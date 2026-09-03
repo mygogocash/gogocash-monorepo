@@ -1,0 +1,683 @@
+# Retire EAS Build compute — all native builds on Depot, Expo down to Free
+
+> **For agentic workers:** measurement-driven infra plan, not feature TDD.
+> Workflow edits are TDD'd against `scripts/ci-workflows.test.mjs`. Never print
+> a secret. Never downgrade the Expo plan before Task 1, Task 3, and Task 5 are
+> all green — on Free the fallback lane is weak and the mistake is expensive.
+
+**Decision (founder, 2026-09-03):** Option 2 — stop paying for EAS Build.
+The **$5,000 Depot credit** upgrades the weak part of that option: iOS does not
+become laptop-bound, it moves to Depot macOS runners.
+
+**Goal:** Expo drops to **Free** and keeps only what it is uniquely good for —
+managed credentials, `appVersionSource: remote` version codes, EAS Submit, and
+EAS Update OTA within Free's 1,000-MAU allowance. All native **compute** moves
+to Depot: Android on Depot CI Linux, iOS on Depot macOS GitHub Actions runners.
+
+**Expected end state:** $0/mo Expo, Depot Startup covered by credit for ~25
+months, against $66/mo today.
+
+| Lane | Where | Rate | `est` monthly at current cadence |
+| --- | --- | --- | --- |
+| Android release | `eas build --local` on `depot-ubuntu-24.04-8` (Depot CI) | $0.024/min, 4x multiplier | 23 builds × ~6 min × 4 ≈ 552 billed min |
+| iOS release | `eas build --local` on `depot-macos-26` (Depot GH Actions) | $0.08/min | 11 builds × ~35 min ≈ 385 min |
+| Submit both | `eas submit --path` | free on every Expo plan | $0 |
+| OTA | EAS Update on Free | 1,000 MAU / 100 GiB included | $0 at 37 MAU |
+
+~940 minutes/month against Startup's **20,000 included** — the usage is noise;
+the subscription is the cost, and the credit covers it.
+
+**Spec:** `docs/eas-build-cost-reduction.md`. Read it first.
+
+## Global constraints
+
+- **Sequencing is the safety mechanism.** Prove `--local` is free **while still
+  on Starter** (Task 1). On Starter a wrong answer costs $2. On Free a wrong
+  answer exhausts a 15-build quota and blocks the release lane —
+  `knowledge/delivery/ota-vs-native.md` already documents that failure.
+- Do not downgrade the Expo plan until Android (Task 3) and iOS (Task 5) both
+  ship a signed, submittable artifact from Depot.
+- Never echo a secret. Secret writes go through
+  `printf '%s' "$VAR" | depot ci secrets set NAME --from-stdin` with the value
+  read by `read -rs`. Keep `set -x` off.
+- Never prefix a Depot or Expo token with `EXPO_PUBLIC_` — that prefix is
+  inlined into the client bundle.
+- Every third-party `uses:` pinned to a full 40-char SHA (enforced by an
+  existing test across `ACTIVE_DEPOT`).
+- The new iOS workflow must use **`depot-macos-26`**, never `macos-latest` or
+  `macos-14`. GitHub bills $0 for external runners; a GitHub-hosted macOS
+  runner bills at a 10x minute multiplier.
+- Every duration labelled `measured` or `est`. A gate without a number is not
+  passed.
+- Baselines to beat: Android EAS `large` warm wall **4.46 min** (`measured`
+  2026-07-28, #1131). iOS has **no measured baseline** — Task 5 Step 1 creates
+  it before anything is compared to it.
+- This worktree has no `node_modules`. `npm ci` at the repo root first.
+- `git push` / `gh` need **KunanonJ**; the active `gh` account reverts, so pin
+  reads with `GH_TOKEN="$(gh auth token --user KunanonJ)" gh ...`.
+- Expo plan changes, store submissions, and keystore handling are **R0** —
+  founder action, not agent action.
+
+---
+
+### Task 0: Confirm the credit terms and capture the two open inputs (human)
+
+The credit is the whole basis for putting iOS on Depot. If it does not cover
+the subscription, Option 2 still works but iOS goes back to a local Mac.
+
+**Files:**
+- Modify: `docs/eas-build-cost-reduction.md` — the "Open inputs" table
+
+- [ ] **Step 1: Confirm what the $5,000 covers**
+  On Depot billing for org `rf185j2sr5` (`gogocash`), record: does the credit
+  apply to the **Startup subscription** or only to metered usage; the **expiry
+  date**; the current plan tier; and month-to-date minutes and cache storage.
+  Why each matters: subscription coverage decides iOS-on-Depot; expiry sets the
+  date this plan's economics change; the tier decides whether macOS is even
+  selectable (macOS is **Startup or Business only**).
+
+- [ ] **Step 2: Upgrade to Startup if not already there**
+  macOS runners are unavailable on Developer. Do this before Task 4 — a
+  `depot-macos-26` job on Developer will not schedule.
+
+- [ ] **Step 3: Get EAS build attribution by profile**
+  ```bash
+  npm ci
+  cd apps/app && npx eas-cli build:list --limit 50 --json --non-interactive > /tmp/eas-builds.json
+  jq -r '[.[] | {p:.platform, prof:.buildProfile}]
+         | group_by(.p + "/" + .prof)
+         | map({lane: (.[0].p + "/" + .[0].prof), n: length})
+         | .[] | "\(.lane)\t\(.n)"' /tmp/eas-builds.json
+  ```
+  This tells us which lanes fire 34 builds a month — the number that has to fit
+  inside Free's 15+15 cloud quota **if** any lane ever falls back to cloud.
+  `--limit` max is 50.
+
+- [ ] **Step 4: Record and commit**
+  ```bash
+  git add docs/eas-build-cost-reduction.md
+  git commit -m "docs(cost): record the Depot credit terms and EAS build attribution"
+  ```
+
+---
+
+### Task 1: Prove `eas build --local` costs neither money nor build quota — on Starter
+
+Expo documents this **nowhere**: not on the pricing page, not in `billing/faq`,
+not in `billing/usage-based-pricing`, not in `build-reference/local-builds`.
+#2131 assumes it. The entire plan rests on it, and the safe place to find out is
+Starter, where being wrong costs $2 instead of a blocked release.
+
+There are **two** questions, and the second one only bites on Free:
+does a local build add to the **dollar** total, and does it consume one of the
+**15 Android / 15 iOS** monthly builds?
+
+**Files:**
+- Modify: `docs/eas-build-cost-reduction.md` — add a "Receipts" section
+
+- [ ] **Step 1: Record both pre-run counters**
+  Expo Billing → Usage: `Total builds` dollars, plus the per-platform build
+  counts. Timestamp it. Screenshot it.
+
+- [ ] **Step 2: Run one local Android build from the Depot lane**
+  Depends on Task 2 Steps 1-6 landing first (the lane cannot currently write an
+  artifact or reach the cache). Dispatch per Task 3 Step 1.
+
+- [ ] **Step 3: Re-read the counters after 24 hours**
+  Expo states Usage may be "delayed by up to 24 hours (one day)". A same-day
+  read proves nothing.
+  - Dollars unchanged **and** count unchanged → proceed with the whole plan.
+  - Dollars unchanged but **count incremented** → local builds draw the 15/15
+    quota. At 34 builds/month, Free is not viable; stay on Starter with
+    Android+iOS on Depot, which still cuts the bill to $19/mo.
+  - Dollars incremented → `--local` is billed. Stop and re-plan: the
+    Depot lanes lose their rationale and only cadence and worker-size levers
+    remain.
+
+- [ ] **Step 4: Record the verdict and commit**
+  ```bash
+  git add docs/eas-build-cost-reduction.md
+  git commit -m "docs(cost): record whether eas build --local bills money or quota"
+  ```
+
+---
+
+### Task 2: Make the Depot Android lane produce a shippable artifact
+
+Two defects make today's lane unmeasurable and unshippable:
+
+1. `native-android.yml` reads `secrets.DEPOT_TOKEN`. **No such secret exists** —
+   `depot ci secrets list` shows only `DEPOT_ORG_TOKEN` in variants
+   `gogocash-doc`/`preview`/`staging`/`production`, no `default`, and the
+   workflow declares no `environment:` so that reference would resolve empty.
+   `withDepotBuildCache.js` degrades to local-only cache on an empty token, so
+   a Gate run today would time a build with **no remote Gradle cache**.
+2. The AAB is written to the working directory and **never uploaded** — it dies
+   with the sandbox.
+
+**Files:**
+- Modify: `.depot/workflows/native-android.yml`
+- Modify: `scripts/ci-workflows.test.mjs` (the `native-android.yml runs eas
+  build --local...` test, ~line 611)
+
+**Interfaces:**
+- Consumes: Depot CI secrets `EXPO_TOKEN` (exists), `DEPOT_TOKEN` (Step 1).
+- Produces: artifact `android-aab-<profile>` containing the signed AAB.
+
+- [ ] **Step 1: Create `DEPOT_TOKEN` from a hidden prompt (founder mints the token)**
+  ```bash
+  read -rs -p "Depot token (not echoed): " DEPOT_TOKEN_VALUE; echo
+  printf '%s' "$DEPOT_TOKEN_VALUE" | depot ci secrets set DEPOT_TOKEN --from-stdin \
+    --description "Gradle remote build cache for native-android.yml (#1131 Gate 3)"
+  unset DEPOT_TOKEN_VALUE
+  depot ci secrets list | grep '^DEPOT_TOKEN'
+  ```
+  Expected: one `DEPOT_TOKEN default` row, today's timestamp, no value printed.
+  Depot's Gradle docs put the token in `password` with `username` empty — which
+  is exactly what `withDepotBuildCache.js` already generates, so an org-scoped
+  token needs no plugin change.
+
+- [ ] **Step 2: Write the failing assertions**
+  Append to the existing native-android test in `scripts/ci-workflows.test.mjs`:
+  ```js
+  assert.match(
+    body,
+    /EAS_LOCAL_BUILD_ARTIFACTS_DIR/,
+    'local build must write the AAB to a known directory',
+  );
+  assert.match(
+    body,
+    /uses:\s*actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/,
+    'the AAB must be uploaded or it dies with the sandbox',
+  );
+  assert.doesNotMatch(
+    body,
+    /secrets\.DEPOT_ORG_TOKEN/,
+    'DEPOT_ORG_TOKEN is environment-scoped and would resolve empty here',
+  );
+  ```
+
+- [ ] **Step 3: Verify RED**
+  ```bash
+  node --test scripts/ci-workflows.test.mjs
+  ```
+  Expected: FAIL on `local build must write the AAB to a known directory`.
+
+- [ ] **Step 4: Fix the workflow**
+  Add to the build step's `env:`:
+  ```yaml
+          EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
+  ```
+  and after it:
+  ```yaml
+      - name: Upload the AAB
+        # Without this the artifact dies with the sandbox and the lane cannot
+        # ship a release, however fast it is.
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: android-aab-${{ inputs.profile }}
+          path: artifacts/*.aab
+          if-no-files-found: error
+          retention-days: 7
+  ```
+  That SHA is already used by `devsecops.yml`, `images.yml`,
+  `railway-config-drift.yml`, and `pre-deploy-verify.yml` — reuse it so the
+  pinning test stays green.
+
+- [ ] **Step 5: Verify GREEN**
+  ```bash
+  node --test scripts/ci-workflows.test.mjs
+  ```
+
+- [ ] **Step 6: Commit**
+  ```bash
+  git add .depot/workflows/native-android.yml scripts/ci-workflows.test.mjs
+  git commit -m "fix(ci): keep the Depot Android AAB and wire its Gradle cache token"
+  ```
+
+---
+
+### Task 3: Gate — Android on Depot CI
+
+The gate #1131 closed without ever running. **Allowed to fail**; an honest
+failure sends Android back to EAS cloud and leaves iOS unaffected.
+
+**Files:**
+- Modify: `docs/eas-build-cost-reduction.md` — timing table
+
+- [ ] **Step 1: Push the branch and run the lane twice**
+  ```bash
+  git push -u origin HEAD
+  depot ci dispatch --repo mygogocash/gogocash-monorepo \
+    --workflow native-android.yml --ref "$(git rev-parse --abbrev-ref HEAD)" \
+    --input profile=preview --input enable_sccache=true
+  # wait for completion, then repeat the identical dispatch
+  ```
+  Run 2 is the comparable number — warm cache against EAS's warm 4.46 min.
+  `preview` is `distribution: internal`, so a failure costs nothing downstream.
+
+- [ ] **Step 2: Capture wall-clock, cache hits, sccache stats**
+  ```bash
+  depot ci status --repo mygogocash/gogocash-monorepo
+  depot ci logs <job-id> > /tmp/depot-android-run2.log
+  grep -cE 'FROM-CACHE' /tmp/depot-android-run2.log
+  grep -A12 'sccache --show-stats' /tmp/depot-android-run2.log
+  depot ci metrics <run-id>
+  ```
+  Zero `FROM-CACHE` on run 2 means the `withDepotBuildCache` plugin path is
+  broken, not that the cache is slow — Depot documents its auto-wired
+  `init.gradle` only for its GitHub Actions runners, not Depot CI sandboxes, so
+  the plugin is what must be working here. Zero sccache hits is a publishable
+  negative: record it and flip `enable_sccache` off rather than claim the layer
+  works.
+
+- [ ] **Step 3: Verify the version code still increments**
+  ```bash
+  cd apps/app && npx eas-cli build:version:get --platform android --non-interactive
+  ```
+  Before and after the two runs. Expected `appBuildVersion` +2. `--local` with
+  `appVersionSource: remote` and `autoIncrement: true` is undocumented in
+  combination (#1131 risk list), and a static build number is a rejected Play
+  upload.
+
+- [ ] **Step 4: Download the AAB and confirm it is signed**
+  ```bash
+  depot ci artifacts list <run-id>
+  depot ci artifacts download <artifact-id> --output-file /tmp/android-aab.zip
+  unzip -o /tmp/android-aab.zip -d /tmp/aab && ls -l /tmp/aab
+  unzip -l /tmp/aab/*.aab | grep -iE 'META-INF/.*\.(RSA|SF|MF)'
+  ```
+  Signature entries present = EAS-managed credentials were fetched and applied
+  with no keystore in the repo.
+
+- [ ] **Step 5: Score and commit**
+  PASS needs all four: signed AAB, `appBuildVersion` +2, run-2 wall within ~2x
+  of 4.46 min, and $/build under $2. At $0.024/min a 4.5-8.5 min build is
+  **$0.11-$0.20**, so cost passes on arithmetic; the risk is wall-clock,
+  because `--local` forfeits EAS's npm, Maven, and ccache servers.
+  ```bash
+  git add docs/eas-build-cost-reduction.md
+  git commit -m "docs(cost): Gate 3 measured — Depot Android lane vs EAS warm baseline"
+  ```
+
+---
+
+### Task 4: Build the iOS lane on Depot macOS
+
+This is the piece the credit unlocks, and the one with no precedent in this
+repo. It needs a **GitHub Actions** workflow, because Depot CI has no macOS
+sandboxes and Depot's GH Actions runner labels are not usable from Depot CI.
+
+Toolchain evidence: EAS builds this app (Expo SDK 57 / RN 0.86) on
+`macos-tahoe-26.5-xcode-26.6`. Depot's `depot-macos-26` is GitHub's
+`macos-26-arm64` image, whose **default Xcode is 26.6** — same compiler.
+CocoaPods 1.17.0 vs EAS's 1.16.2, fastlane 2.237.0 vs 2.236.1. Depot macOS is
+8 vCPU / 24 GB, between EAS iOS medium (5 vCPU / 20 GiB) and large (10 / 40).
+
+**Files:**
+- Create: `.github/workflows/native-ios-macos.yml`
+- Modify: `scripts/ci-workflows.test.mjs` (the "GitHub Actions workflows are
+  retired" test, line 420)
+- Modify: `.github/workflows/README.md`
+- Modify: `docs/GITHUB-ACTIONS-RETIREMENT.md`
+
+**Interfaces:**
+- Consumes: GitHub secret `EXPO_TOKEN` (must be added to the **repo**; the
+  existing one is a Depot CI secret and is not visible to GitHub Actions).
+- Produces: artifact `ios-ipa-<profile>` containing the signed IPA.
+
+- [ ] **Step 1: Write the failing guard assertions first**
+  `scripts/ci-workflows.test.mjs:420-428` currently asserts **zero** `.yml`
+  files in `.github/workflows`. That guard exists because private-repo
+  GitHub-hosted minutes cost money — a reason that does not apply to
+  Depot-hosted runners, which GitHub bills at $0. Amend it to an allowlist of
+  exactly one file instead of deleting it:
+  ```js
+  const GH_MACOS_IOS = '.github/workflows/native-ios-macos.yml';
+
+  test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
+    assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
+    const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => f.endsWith('.yml'));
+    assert.deepEqual(
+      yml,
+      ['native-ios-macos.yml'],
+      `only the Depot macOS iOS lane may live here (found: ${yml.join(', ') || 'none'}); everything else uses .depot/workflows`,
+    );
+    const body = stripComments(read(GH_MACOS_IOS));
+    assert.match(body, /runs-on:\s*depot-macos-26\b/, 'iOS lane must run on Depot macOS, not a GitHub-hosted mac');
+    assert.doesNotMatch(body, /runs-on:\s*macos/i, 'a GitHub-hosted macOS runner bills at a 10x multiplier');
+    assert.match(body, /workflow_dispatch:/, 'release-only lane: manual dispatch');
+    assert.doesNotMatch(body, /^\s*(pull_request|schedule):/m, 'this lane must never gate PRs or run on a timer');
+    assert.match(body, /eas build --local/, 'compute must be ours; EAS supplies credentials only');
+    assert.doesNotMatch(body, /EXPO_PUBLIC_/, 'never expose a token through the client-inlined prefix');
+  });
+  ```
+  Run `node --test scripts/ci-workflows.test.mjs` → expect FAIL.
+
+- [ ] **Step 2: Add `EXPO_TOKEN` as a GitHub repository secret (founder)**
+  The existing `EXPO_TOKEN` lives in Depot CI and GitHub Actions cannot read
+  it. Use the same Expo robot token; do not mint a second one unless rotating.
+  ```bash
+  read -rs -p "Expo token (not echoed): " EXPO_TOKEN_VALUE; echo
+  printf '%s' "$EXPO_TOKEN_VALUE" | GH_TOKEN="$(gh auth token --user KunanonJ)" \
+    gh secret set EXPO_TOKEN --repo mygogocash/gogocash-monorepo
+  unset EXPO_TOKEN_VALUE
+  GH_TOKEN="$(gh auth token --user KunanonJ)" gh secret list --repo mygogocash/gogocash-monorepo | grep EXPO_TOKEN
+  ```
+  Report only the name and timestamp, never the value.
+
+- [ ] **Step 3: Write the workflow**
+  Mirror `native-ios.yml`'s input design — `profile`, `submit` defaulting
+  **off**, queued (not cancelled) concurrency — and mirror
+  `native-android.yml`'s `--local` compute shape. Required elements:
+  - `runs-on: depot-macos-26`
+  - `timeout-minutes: 90` (Depot macOS queues are "not fully elastic" per
+    Depot's docs, so bound the job)
+  - `actions/checkout` and `./.depot/actions/setup-node-monorepo` — the
+    composite action pins Node **26.5.1**, which the image does not default to
+    (it ships 24.18.0). `--local` ignores the `node` pin in `eas.json`, so the
+    workflow owns the Node version.
+  - `sudo xcode-select -s /Applications/Xcode_26.6.app` then `xcodebuild -version`
+    printed — pin the compiler to the version EAS uses instead of inheriting
+    whatever the image defaults to next month.
+  - `npm install --global eas-cli@21.2.0` and assert the version, matching
+    both existing native workflows.
+  - `EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts`
+  - `eas build --local --non-interactive --platform ios --profile "${{ inputs.profile }}"`
+  - upload `artifacts/*.ipa` as `ios-ipa-${{ inputs.profile }}`, pinned to the
+    same `upload-artifact` SHA
+  - a guarded submit step, `if: ${{ inputs.submit }}`, running
+    `eas submit --non-interactive --platform ios --profile ... --path "$IPA"`
+  - a header comment explaining why this one file is allowed to exist in
+    `.github/workflows` while everything else is Depot CI
+
+- [ ] **Step 4: Verify GREEN and update the retirement docs**
+  ```bash
+  node --test scripts/ci-workflows.test.mjs
+  ```
+  Then state the exception in `.github/workflows/README.md` and
+  `docs/GITHUB-ACTIONS-RETIREMENT.md`: GitHub Actions is still retired as a CI
+  surface; this single file exists only because macOS compute is unavailable in
+  Depot CI, it is `workflow_dispatch`-only, and it runs on Depot's runners so
+  GitHub bills nothing.
+
+- [ ] **Step 5: Commit**
+  ```bash
+  git add .github/workflows scripts/ci-workflows.test.mjs docs/GITHUB-ACTIONS-RETIREMENT.md
+  git commit -m "feat(ci): build iOS on Depot macOS runners instead of EAS cloud"
+  ```
+
+---
+
+### Task 5: Gate — iOS on Depot macOS
+
+No iOS baseline exists in this repo. Create it, then compare.
+
+**Files:**
+- Modify: `docs/eas-build-cost-reduction.md` — iOS timing table
+
+- [ ] **Step 1: Create the EAS cloud baseline while still on Starter**
+  ```bash
+  cd apps/app && npx eas-cli build --platform ios --profile beta --non-interactive
+  ```
+  Record wall-clock and the phase breakdown (`Install pods` is expected to
+  dominate — `ios.useFrameworks: "static"` for the Firebase pods is called the
+  biggest iOS build cost in #1131). This costs $4 and is the last iOS build we
+  intend to pay for.
+
+- [ ] **Step 2: Run the Depot lane twice**
+  ```bash
+  GH_TOKEN="$(gh auth token --user KunanonJ)" gh workflow run native-ios-macos.yml \
+    --repo mygogocash/gogocash-monorepo \
+    --ref "$(git rev-parse --abbrev-ref HEAD)" \
+    -f profile=beta -f submit=false
+  GH_TOKEN="$(gh auth token --user KunanonJ)" gh run watch --repo mygogocash/gogocash-monorepo
+  ```
+  Run 2 measures whatever caching the runner actually gives us. Note honestly
+  that **no CocoaPods or Xcode derived-data cache is wired** — Depot Cache
+  supports neither, so unlike Android there is no remote-cache story here.
+  Expect run 2 ≈ run 1. If pod install dominates, adding an
+  `actions/cache` keyed on `Podfile.lock` is the follow-up, not a blocker.
+
+- [ ] **Step 3: Verify the version number increments**
+  ```bash
+  cd apps/app && npx eas-cli build:version:get --platform ios --non-interactive
+  ```
+  Expected `appBuildVersion` +2 across the two runs.
+
+- [ ] **Step 4: Prove the IPA is distributable**
+  ```bash
+  GH_TOKEN="$(gh auth token --user KunanonJ)" gh run download <run-id> \
+    --repo mygogocash/gogocash-monorepo --name ios-ipa-beta --dir /tmp/ios
+  unzip -l /tmp/ios/*.ipa | grep -iE 'embedded.mobileprovision|_CodeSignature'
+  ```
+  Both entries present = the managed distribution cert and provisioning profile
+  were downloaded from EAS and applied on a runner with no Apple credentials of
+  its own. This is the single riskiest assumption in the plan; if it fails,
+  iOS stays on EAS cloud and the Expo plan does **not** drop to Free.
+
+- [ ] **Step 5: One real TestFlight upload with `submit=true` (R0, founder go-ahead)**
+  A `production`-profile submission is the only thing that proves the lane
+  end to end. Do not run it without an explicit go-ahead — the ASC account
+  state and the pending-agreement blocker in `docs/` (#2338) still apply.
+
+- [ ] **Step 6: Score and commit**
+  PASS needs: signed IPA with an embedded profile, `appBuildVersion` +2, job
+  inside `timeout-minutes`, and one accepted ASC upload. `est` cost at
+  $0.08/min: a 25-45 min archive is **$2.00-$3.60**, versus $4 on EAS
+  `large` — and inside Startup's 20,000 included minutes it is $0 marginal.
+  ```bash
+  git add docs/eas-build-cost-reduction.md
+  git commit -m "docs(cost): iOS on Depot macOS measured against the EAS cloud baseline"
+  ```
+
+---
+
+### Task 6: Back up the credentials before touching the Expo plan (human, R0)
+
+#2131 is explicit: the Expo org holds the Play keystore, the iOS certs, and the
+remote version codes, and losing it can brick Play updates. A downgrade does not
+delete credentials — but do this before the plan change, not after.
+
+- [ ] **Step 1: Export and store the Android keystore**
+  ```bash
+  cd apps/app && npx eas-cli credentials -p android
+  ```
+  Save to encrypted storage. **Never** attach it to an issue, a commit, or chat.
+
+- [ ] **Step 2: Record the iOS credential inventory (names only)**
+  ```bash
+  npx eas-cli credentials -p ios
+  ```
+  Record which distribution cert and provisioning profile are in use and their
+  expiry dates. Values and private keys stay on EAS and in the keychain — never
+  in the repo.
+
+- [ ] **Step 3: Note the current remote version numbers**
+  ```bash
+  npx eas-cli build:version:get --platform android --non-interactive
+  npx eas-cli build:version:get --platform ios --non-interactive
+  ```
+  If anything ever resets these, a store upload gets rejected and this is the
+  number to restore to.
+
+---
+
+### Task 7: Downgrade Expo to Free (human, R0)
+
+Only after Task 1, Task 3, and Task 5 are all green.
+
+What Free keeps, per Expo's pricing page: managed credentials, remote version
+codes, **EAS Submit** to both stores, **EAS Update with 1,000 MAU / 100 GiB /
+20 GiB storage and unlimited updates**, 25 projects, and 15 Android + 15 iOS
+cloud builds as an emergency fallback.
+
+What Free gives up: the $45 credit, high-priority queue, the 2-hour timeout
+(drops to **45 minutes**), `large` workers, 3,000 MAU, the Update / Errors /
+Navigation dashboards, 90-day log retention (drops to 30), and 500K Observe
+events (drops to 100K).
+
+- [ ] **Step 1: Downgrade the `gogocash` Expo org to Free**
+
+- [ ] **Step 2: Re-run both Depot lanes on the Free plan**
+  Local builds should be unaffected — but "should" is not a receipt, and the
+  credential download path is the one thing that talks to Expo. Re-run
+  `native-android.yml` and `native-ios-macos.yml` on `preview`/`beta` and
+  confirm both still produce signed artifacts.
+
+- [ ] **Step 3: Prove OTA still publishes on Free**
+  ```bash
+  cd apps/app && npx eas-cli update --channel staging --message "free-plan OTA smoke" --non-interactive
+  ```
+  Then verify delivery on a device per `docs/ota-smoke.md`. OTA is the hotfix
+  lane; do not assume it survived the downgrade.
+
+- [ ] **Step 4: Prove submit still works**
+  One `eas submit --path` to a non-production track (Play `internal`) using an
+  artifact from Task 3.
+
+- [ ] **Step 5: Record the new monthly cost**
+  Expected: **$0 Expo**, Depot Startup against credit. Write it into
+  `knowledge/practice/cost-budget.md` with the credit expiry date, because that
+  date is when this plan needs revisiting.
+
+---
+
+### Task 8: Tripwire the two Free-plan cliffs
+
+Free has no overage pricing — it has **limits**. Crossing one does not produce
+an invoice, it produces an outage. Two of them can actually be reached.
+
+**Files:**
+- Create or modify: an ops alert following the existing `apps/api` ops-alert
+  pattern (see #2335/#2339 for the established shape)
+- Modify: `knowledge/practice/cost-budget.md`
+
+- [ ] **Step 1: Alert on EAS Update MAU approaching 1,000**
+  Current usage is **37 of 3,000** on Starter; Free's ceiling is **1,000**. This
+  is a growth-facing consumer app with a Play and App Store presence — 1,000
+  MAU is a success milestone, and hitting it silently stops OTA delivery to
+  phones. Alert at 60% (600 MAU) so there is time to re-upgrade before the
+  hotfix lane dies.
+
+- [ ] **Step 2: Alert on the 15+15 monthly cloud build quota**
+  Only consumed if a Depot lane fails and someone falls back to EAS cloud. If
+  Task 1 Step 3 proved that local builds **do** draw the quota, this alert
+  becomes load-bearing rather than a backstop.
+
+- [ ] **Step 3: Record both thresholds in the cost policy and commit**
+  ```bash
+  git add knowledge/practice/cost-budget.md
+  git commit -m "feat(ops-alert): warn before the Expo Free MAU and build-quota cliffs"
+  ```
+
+---
+
+### Task 9: Cut the build count
+
+34 native builds in a month is the underlying driver, and it stays a defect
+even when compute is free — every build is still 6-45 minutes of someone's
+waiting. `knowledge/delivery/ota-vs-native.md` already states what OTA can
+carry; nothing forces anyone to check it first.
+
+**Files:**
+- Modify: `docs/store-release-checklist.md`
+- Modify: `knowledge/practice/cost-budget.md`
+
+- [ ] **Step 1: Add an OTA-first gate to the release checklist**
+  One blocking question before any native build: does this diff touch native
+  code, a native module, an `EXPO_PUBLIC_*` read by a config plugin, an Expo
+  SDK version, or a native build input in `eas.json`? If no, it is an
+  `eas update`. Link the knowledge file rather than restating its table.
+
+- [ ] **Step 2: Commit**
+  ```bash
+  git add docs/store-release-checklist.md knowledge/practice/cost-budget.md
+  git commit -m "docs(cost): gate native builds behind an OTA-first check"
+  ```
+
+---
+
+### Task 10: Truth-up the docs and close the loops
+
+**Files:**
+- Modify: `docs/depot.md`, `knowledge/delivery/ci-workflows.md`,
+  `knowledge/practice/cost-budget.md`, `knowledge/delivery/ota-vs-native.md`,
+  `docs/GITHUB-ACTIONS-RETIREMENT.md`
+
+- [ ] **Step 1: Record the constraint that stops the next re-research**
+  In `docs/depot.md`: Depot CI has **no macOS sandboxes**; macOS exists only on
+  the GitHub Actions runner product at Startup tier; that is why exactly one
+  file lives in `.github/workflows`. Without this line someone repeats this
+  whole research pass next quarter.
+
+- [ ] **Step 2: Replace the free-tier framing**
+  `cost-budget.md` and `ota-vs-native.md` both warn about "EAS free-tier
+  Android quota". After Task 7 that is the *actual* plan, with different
+  numbers: 15+15 cloud builds, 45-minute timeout, 1,000 MAU. Rewrite both with
+  the real limits and the tripwires from Task 8.
+
+- [ ] **Step 3: Update the workflow inventory**
+  `knowledge/delivery/ci-workflows.md` and `docs/depot.md` both describe
+  `native-ios.yml` as the iOS lane. Decide its fate explicitly: keep it as the
+  documented EAS-cloud fallback (15 builds/month, 45-minute timeout on Free),
+  or retire it. Do not leave two iOS lanes with no stated precedence.
+
+- [ ] **Step 4: Close the loops on the issues**
+  ```bash
+  cat > /tmp/2131-comment.md <<'EOF'
+  Resolved differently: compute moved to Depot (Android on Depot CI, iOS on
+  depot-macos-26) rather than to local Mac builds, funded by the $5k Depot
+  credit. Expo is now Free and keeps only credentials, remote version codes,
+  EAS Submit, and EAS Update within the 1,000-MAU allowance. Firebase App
+  Distribution is no longer required to stop paying for builds — reopen only if
+  we want a tester inbox outside Play/TestFlight.
+  EOF
+  GH_TOKEN="$(gh auth token --user KunanonJ)" gh issue comment 2131 --body-file /tmp/2131-comment.md
+  ```
+  On **#2132**: EAS Update on Free covers 1,000 MAU against today's 37, so
+  self-hosting the Expo Updates protocol is not needed. Close it as
+  *not needed at current scale*, and point at the Task 8 MAU tripwire as the
+  condition that would reopen it.
+  On **#1131**: Gate 3 finally has a number.
+
+- [ ] **Step 5: Open the PR**
+  ```bash
+  git add docs knowledge
+  git commit -m "docs(cost): record the Depot build lanes and the Expo Free downgrade"
+  GH_TOKEN="$(gh auth token --user KunanonJ)" gh pr create --fill --base main
+  ```
+
+---
+
+## Failure branches
+
+- **Task 1 shows local builds are billed** → the whole compute migration loses
+  its rationale. Stay on Starter, drop `large` workers, cut cadence.
+- **Task 1 shows local builds consume the 15/15 quota** → Free is not viable at
+  34 builds/month. Keep Starter ($19 + $45 credit), still move both lanes to
+  Depot, land at $19/mo.
+- **Task 5 Step 4 shows iOS credentials cannot be applied on the runner** →
+  iOS stays on EAS cloud, the Expo plan stays on **Starter** (Free's 45-minute
+  timeout is a real risk for a static-frameworks iOS build), and only Android
+  moves. Still kills the overage.
+- **Depot macOS queue times exceed the 90-minute timeout** → Depot warns macOS
+  capacity is "not fully elastic" due to Apple licensing. Fall back to EAS
+  cloud iOS for time-critical releases and keep Depot for routine ones.
+- **iOS pod install dominates and nothing caches it** → wire `actions/cache`
+  on `Podfile.lock` + `ios/Pods`. Not a blocker: at $0 marginal inside the
+  included minutes, a slow iOS build costs patience, not money.
+- **Credit does not cover the Startup subscription** → iOS-on-Depot costs
+  $200/mo of real money against $44 of EAS iOS builds. Revert to Starter +
+  Android-on-Depot, and revisit if iOS cadence rises.
+
+## Explicitly out of scope
+
+- Self-hosting `expo-updates` (#2132) — Free's 1,000 MAU covers 37 users.
+- Firebase App Distribution (#2131's tester inbox) — Play Closed Alpha and
+  TestFlight still work on Free, and EAS Submit is included.
+- Replacing EAS managed credentials or `appVersionSource: remote`. Expo Free
+  keeps both; that is the whole reason the org stays alive.
+- Moving `apps/admin-native` builds. It has only `development` and `preview`
+  profiles and accounted for 2 `medium` Android builds ($2) — deal with it after
+  the customer app lane is proven.
