@@ -55,10 +55,10 @@ jobs:
       - name: Setup Node monorepo
         uses: ./.depot/actions/setup-node-monorepo
 
-      - name: Select Xcode 26.6
+      - name: Verify Xcode environment
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.6.app
+          ls -d /Applications/Xcode* 2>/dev/null || true
           xcodebuild -version
 
       - name: Install EAS CLI
