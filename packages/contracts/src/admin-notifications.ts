@@ -15,23 +15,45 @@
 
 /** What kind of work an inbox item represents. */
 export const ADMIN_NOTIFICATION_KINDS = [
-  'withdrawal_pending',
-  'offer_pending_review',
+  "withdrawal_pending",
+  "offer_pending_review",
+  // Someone is BLOCKED behind each of these three, which is the bar for
+  // appearing in the bell at all. A dead brand the system already hid is not
+  // here: nobody is waiting on it, and optional items are how a bell stops
+  // being read.
+  "affiliate_reservation_stuck",
+  "conversion_on_hold",
+  "missing_order_claim",
 ] as const;
 
 export type AdminNotificationKind = (typeof ADMIN_NOTIFICATION_KINDS)[number];
 
 /**
- * `w:<24-hex>` for a withdrawal, `o:<24-hex>` for an offer.
+ * Inbox item keys: `<prefix>:<hex id>`.
  *
- * The prefix keeps the two id spaces from colliding in the shared read-state
- * collection, and makes a key self-describing in a log line.
+ * `w` withdrawal, `o` offer, `s` stuck affiliate reservation, `c` on-hold
+ * conversion, `m` missing-order claim.
+ *
+ * Two id shapes, both hex: 24 characters for a Mongo ObjectId, and 64 for a
+ * stuck reservation, whose id is a sha256 of its identity rather than a
+ * document id.
+ *
+ * The rule stays TIGHT on purpose. This key is accepted from the client on
+ * mark-read and written straight into the shared read-state collection, so a
+ * permissive pattern here is an injection surface rather than a convenience —
+ * hence exact lengths, lowercase hex only, and an ENUMERATED prefix set.
+ *
+ * The prefixes are listed rather than matched as `[a-z]` so this predicate and
+ * the API's `parseAdminNotificationKey` agree exactly. A looser class would let
+ * the frontend accept a key for a kind that does not exist, which the API would
+ * then reject on parse — a divergence with no symptom until someone hits it.
  */
-export const ADMIN_NOTIFICATION_KEY_PATTERN = /^[wo]:[0-9a-f]{24}$/;
+export const ADMIN_NOTIFICATION_KEY_PATTERN =
+  /^[wocms]:(?:[0-9a-f]{24}|[0-9a-f]{64})$/;
 
 export function isAdminNotificationKey(value: unknown): value is string {
   return (
-    typeof value === 'string' && ADMIN_NOTIFICATION_KEY_PATTERN.test(value)
+    typeof value === "string" && ADMIN_NOTIFICATION_KEY_PATTERN.test(value)
   );
 }
 

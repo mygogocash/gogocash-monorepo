@@ -35,6 +35,54 @@ describe('admin notification key contract parity', () => {
     }
   });
 
+  /**
+   * Stuck reservations are keyed by a sha256 of their identity, not by an
+   * ObjectId — 64 hex characters rather than 24. The rule accepts both lengths
+   * and nothing else: this key is accepted FROM the client on mark-read and
+   * written into the shared read-state collection, so a loose pattern here is
+   * an injection surface, not a convenience.
+   */
+  it('accepts both id shapes and rejects everything else', () => {
+    const objectId = '507f1f77bcf86cd799439011';
+    const sha256 = 'a'.repeat(64);
+
+    expect(isAdminNotificationKey(`w:${objectId}`)).toBe(true);
+    expect(isAdminNotificationKey(`s:${sha256}`)).toBe(true);
+
+    // Wrong length, wrong charset, wrong shape, and the classic injections.
+    for (const bad of [
+      `w:${'a'.repeat(23)}`,
+      `w:${'a'.repeat(25)}`,
+      `w:${'a'.repeat(63)}`,
+      `w:${'A'.repeat(24)}`,
+      `w:${'g'.repeat(24)}`,
+      `W:${objectId}`,
+      `:${objectId}`,
+      objectId,
+      `w:${objectId} `,
+      `w:${objectId}\nw:${objectId}`,
+      `w:${objectId}'; drop`,
+      `{"$ne":null}`,
+    ]) {
+      expect(isAdminNotificationKey(bad)).toBe(false);
+    }
+  });
+
+  /** A 64-hex key round-trips as its own kind, not as a truncated ObjectId. */
+  it('round-trips a stuck-reservation key', () => {
+    const sha256 = 'b'.repeat(64);
+    const key = formatAdminNotificationKey(
+      'affiliate_reservation_stuck',
+      sha256,
+    );
+
+    expect(isAdminNotificationKey(key)).toBe(true);
+    expect(parseAdminNotificationKey(key)).toEqual({
+      kind: 'affiliate_reservation_stuck',
+      entityId: sha256,
+    });
+  });
+
   it('gives each kind a distinct prefix, so the two id spaces cannot collide', () => {
     const entityId = '507f1f77bcf86cd799439011';
     const keys = ADMIN_NOTIFICATION_KINDS.map((kind) =>
