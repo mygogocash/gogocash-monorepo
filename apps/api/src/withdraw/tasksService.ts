@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { JobService } from './cronjob/job.service';
 import { WithdrawService } from './withdraw.service';
 
@@ -11,14 +12,30 @@ export class TasksService {
   constructor(
     private readonly jobService: JobService,
     private readonly withdrawService: WithdrawService,
+    /**
+     * Writes whether these flows actually worked, for the daily operations
+     * note. @Optional() so the many places that construct this service in
+     * tests need no new wiring; a missing recorder means the job runs exactly
+     * as before, unreported.
+     */
+    @Optional()
+    private readonly flowHealth?: ScheduledFlowHealthService,
   ) {}
+
+  /** Run `work`, recording the outcome when a recorder is wired. */
+  private async tracked<T>(
+    flow: 'purchase_pull' | 'monthly_ranking_payout',
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return this.flowHealth ? this.flowHealth.record(flow, work) : work();
+  }
 
   // @Cron(CronExpression.EVERY_MINUTE)
   @Cron(CronExpression.EVERY_12_HOURS)
   async handleCron() {
     if (!isLegacyCronEnabled()) return;
     this.logger.debug('Called when the current time is every 12 hours');
-    await this.jobService.syncConversion();
+    await this.tracked('purchase_pull', () => this.jobService.syncConversion());
   }
 
   /*
@@ -55,8 +72,9 @@ export class TasksService {
           three orders of magnitude above that.
         */
         for (let paid = 0; paid < 25; paid += 1) {
-          const morePaid =
-            await this.withdrawService.adminAddRewardConversionForQuest();
+          const morePaid = await this.tracked('monthly_ranking_payout', () =>
+            this.withdrawService.adminAddRewardConversionForQuest(),
+          );
           if (!morePaid) return;
         }
         this.logger.warn(

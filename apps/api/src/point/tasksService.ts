@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { ScheduledFlowHealthService } from 'src/ops-alert/scheduled-flow-health.service';
 import { PointService } from './point.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { InjectModel } from '@nestjs/mongoose';
@@ -34,6 +35,13 @@ export class TasksService {
     private referralPayoutModel: Model<ReferralPayout>,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
+    /**
+     * Writes whether the nightly award actually worked, for the daily
+     * operations note. @Optional() so existing constructions need no new
+     * wiring; without it the job runs exactly as before, unreported.
+     */
+    @Optional()
+    private readonly flowHealth?: ScheduledFlowHealthService,
   ) {}
   // @Cron('45 * * * * *')
   // @Cron(CronExpression.EVERY_MINUTE)
@@ -41,7 +49,12 @@ export class TasksService {
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async scheduledHandleCron() {
     if (!isLegacyCronEnabled()) return;
-    await this.handleCron();
+    // Only the SCHEDULED entry point is recorded. `handleCron` is also invoked
+    // by hand via GET /point/save-points, and a manual re-run must not be able
+    // to paint the nightly flow green.
+    await (this.flowHealth
+      ? this.flowHealth.record('daily_points', () => this.handleCron())
+      : this.handleCron());
   }
 
   // Also invoked manually via GET /point/save-points (superadmin) — keep the

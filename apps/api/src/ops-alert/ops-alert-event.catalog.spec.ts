@@ -21,7 +21,13 @@ describe('ops alert catalog', () => {
       const rendered = renderOpsAlertEvent(key, {});
 
       expect(rendered.subject.trim()).not.toBe('');
-      expect(rendered.lines.length).toBeGreaterThan(0);
+      // The guarantee is "never a subject with an empty body". It was written
+      // as `lines.length > 0` when prose was the only body an alert could
+      // have; the all-fine note's body is its bullet list, and its headline is
+      // the subject itself — printing that twice is what a prose line would do.
+      expect(
+        rendered.lines.length + (rendered.items?.length ?? 0),
+      ).toBeGreaterThan(0);
       // A missing amount must degrade to prose, never to "undefined" or "NaN"
       // in an operator's inbox.
       expect(rendered.text).not.toMatch(/undefined|null|NaN|\[object/i);
@@ -671,6 +677,98 @@ describe('ops alert catalog', () => {
     expect(whole).not.toMatch(/click-mint|at ingest/i);
   });
 
+  /**
+   * The dead man's switch.
+   *
+   * Every other alert here fires when something breaks, and the scheduler
+   * alarm has a hole: most of the warning system runs on the machine it warns
+   * about. A daily "still fine" note closes it, because its ABSENCE is the
+   * signal — and absence cannot be swallowed by a dead worker.
+   */
+  it('renders the daily all-fine note', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_healthy', {
+      occurredAt: '2026-09-03T01:14:00.000Z',
+      machine: 'gogocash-worker',
+      count: '4',
+      brands: '4',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — everything is running fine.',
+    );
+    expect(rendered.items).toEqual([
+      'Monthly ranking payouts',
+      'Daily points',
+      'Pulling new purchases in from the shops',
+      'These alert emails',
+    ]);
+    // Provenance closes the note, after the list it vouches for.
+    expect(rendered.footerRows).toEqual([
+      { label: 'Last check-in', value: '03-09-2026 (08:14)' },
+      { label: 'Machine', value: 'gogocash-worker' },
+    ]);
+    expect(rendered.rows).toBeUndefined();
+    // Nothing to do, so nothing to press. A button here would invite a click
+    // that changes nothing and train the reader to ignore the real ones.
+    expect(rendered.cta).toBeUndefined();
+  });
+
+  /** The list is what is running, so it carries no "Offers:" heading. */
+  it('heads the all-fine list with nothing at all', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_healthy', {
+      occurredAt: '2026-09-03T01:14:00.000Z',
+      machine: 'gogocash-worker',
+    });
+
+    expect(rendered.text).not.toContain('Offers:');
+    expect(rendered.text).not.toContain('Brands:');
+    expect(rendered.text).toContain('• Daily points');
+    // The operator's order: what is running, THEN the proof it is running.
+    expect(rendered.text.indexOf('• Daily points')).toBeLessThan(
+      rendered.text.indexOf('Last check-in'),
+    );
+  });
+
+  /**
+   * The partial-failure shape. Same note, same morning, but the headline
+   * counts and the broken flow is named with a reason the reader can act on.
+   */
+  it('renders the note when one flow has failed', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_healthy', {
+      occurredAt: '2026-09-03T01:14:00.000Z',
+      machine: 'gogocash-worker',
+      count: '3',
+      brands: '4',
+      items:
+        'Monthly ranking payouts, Pulling new purchases in from the shops, These alert emails',
+      failures: 'Daily points is fail — it reported: mongo timed out',
+      occurredAtFailure: '2026-09-03T03:15:00.000Z',
+      machineAction:
+        'Send this email to a developer — the scheduled work runs outside the admin panel.',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — 3/4 is running fine, please come checking on the fail flow.',
+    );
+    expect(rendered.text).toContain(
+      'Daily points is fail — it reported: mongo timed out',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Tracked at', value: '03-09-2026 (10:15)' },
+      {
+        label: 'Requested action',
+        value:
+          'Send this email to a developer — the scheduled work runs outside the admin panel.',
+      },
+    ]);
+    // Only the flows still working appear in the list.
+    expect(rendered.items).toEqual([
+      'Monthly ranking payouts',
+      'Pulling new purchases in from the shops',
+      'These alert emails',
+    ]);
+  });
+
   it('leaves the alerts we have not restructured yet without rows or a CTA', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (
@@ -680,7 +778,8 @@ describe('ops alert catalog', () => {
         key === 'ops.scheduler.heartbeat_conflict' ||
         key === 'ops.scheduler.heartbeat_stale' ||
         key === 'ops.affiliate.tracking_hop_hidden_batch' ||
-        key === 'ops.conversion.attributed_quarantine'
+        key === 'ops.conversion.attributed_quarantine' ||
+        key === 'ops.scheduler.heartbeat_healthy'
       ) {
         continue;
       }

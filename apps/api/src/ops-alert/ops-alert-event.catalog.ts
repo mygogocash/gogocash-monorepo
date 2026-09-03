@@ -31,6 +31,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
   'ops.affiliate.involve_mint_quota_warn',
+  'ops.scheduler.heartbeat_healthy',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -58,6 +59,17 @@ export interface OpsAlertVars {
   /** Pre-truncated, comma-joined names for a batch alert. */
   /** How many records a capped digest could not list. Only when truly trimmed. */
   readonly overflowCount?: string;
+  /** Which service reported, e.g. the scheduler owner's name. Never a member. */
+  readonly machine?: string;
+  /**
+   * One pre-composed sentence per broken flow, comma-joined — already in plain
+   * words, because the reason reaches a non-technical reader unedited.
+   */
+  readonly failures?: string;
+  /** When the failure was recorded, as opposed to the machine's check-in. */
+  readonly occurredAtFailure?: string;
+  /** What the reader should actually do about the failure. */
+  readonly machineAction?: string;
   readonly items?: string;
   readonly occurredAt?: string;
 }
@@ -387,6 +399,59 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // repeated on every row.
     tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * The dead man's switch for the scheduler.
+   *
+   * `heartbeat_stale` below is the alarm, and it has an unavoidable hole: most
+   * of the alerting runs on the very machine it reports on. This note inverts
+   * the signal — it arrives every morning while things are FINE, so its absence
+   * is the warning, and absence cannot be swallowed by a dead worker.
+   *
+   * When a flow has failed it says so in the same note rather than sending a
+   * second one: the reader already opens this every morning.
+   */
+  'ops.scheduler.heartbeat_healthy': {
+    key: 'ops.scheduler.heartbeat_healthy',
+    label: 'Scheduled work healthy (ops)',
+    tag: 'Scheduler',
+    // Counts working-out-of-total. All fine is the quiet case; anything less
+    // says so in the subject, because that is all a phone preview shows.
+    subject: (vars) => {
+      const ok = vars.count?.trim();
+      const total = vars.brands?.trim();
+      return ok && total && ok !== total
+        ? `Operation update — ${ok}/${total} is running fine, please come checking on the fail flow.`
+        : 'Operation update — everything is running fine.';
+    },
+    // The subject IS the headline; repeating it as a body line would print it
+    // twice in the HTML. A broken flow earns a body line, because its reason
+    // cannot fit in a subject.
+    lines: (vars) => bulletItems(vars.failures),
+    // Only the flows still WORKING. A broken one is named above with its
+    // reason; leaving it in the list too would say both things at once.
+    items: (vars) =>
+      vars.items?.trim()
+        ? bulletItems(vars.items)
+        : [
+            'Monthly ranking payouts',
+            'Daily points',
+            'Pulling new purchases in from the shops',
+            'These alert emails',
+          ],
+    itemsLabel: '',
+    // Present only when something failed: an "action" row on a healthy note
+    // would be a request to do nothing.
+    rows: (vars) => [
+      ...optionalRow('Tracked at', bangkokDateTime(vars.occurredAtFailure)),
+      ...optionalRow('Requested action', vars.machineAction),
+    ],
+    // Provenance, not subject matter: the flows are the message, the machine
+    // vouching for them closes the note.
+    footerRows: (vars) => [
+      ...optionalRow('Last check-in', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Machine', vars.machine),
+    ],
   },
   'ops.scheduler.heartbeat_stale': {
     key: 'ops.scheduler.heartbeat_stale',

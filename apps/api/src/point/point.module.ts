@@ -27,6 +27,7 @@ import {
   ReferralPayoutSchema,
 } from './schemas/referral-payout.schema';
 import { MediaModule } from 'src/media/media.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import {
@@ -84,6 +85,11 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // without this import Nest fails bootstrap with UnknownDependenciesException
     // (i.e. a failed deploy health check, not a local error).
     NotificationModule,
+    // The nightly points cron records whether it actually worked, for the
+    // daily operations note. @Optional() injection means a missing import here
+    // fails SILENTLY — the job runs, nothing is recorded, and the note reports
+    // a flow that has "never run". `point.module.spec.ts` pins this.
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },

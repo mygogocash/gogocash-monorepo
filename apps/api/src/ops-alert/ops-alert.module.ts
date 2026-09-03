@@ -21,6 +21,13 @@ import {
   SchedulerHeartbeat,
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
+import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
+import {
+  ScheduledFlowHealth,
+  ScheduledFlowHealthSchema,
+} from './schemas/scheduled-flow-health.schema';
+import { SchedulerHealthyDigestCron } from './scheduler-healthy-digest.cron';
+import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.service';
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
 import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdog.service';
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
@@ -52,6 +59,12 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
       // Legacy-cron owner liveness: the worker beats, every service watches.
       { name: SchedulerHeartbeat.name, schema: SchedulerHeartbeatSchema },
+      // Per-flow outcomes: whether the WORK happened, which the heartbeat
+      // above cannot answer.
+      {
+        name: ScheduledFlowHealth.name,
+        schema: ScheduledFlowHealthSchema,
+      },
       // Read-mostly: the sweep reads pending_review offers and stamps
       // ops_alerted_at. Re-registering a model name in a feature module is the
       // established pattern here (Withdraw is registered in both WithdrawModule
@@ -77,11 +90,17 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     SchedulerHeartbeatWriter,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,
+    SchedulerHealthyDigestService,
+    SchedulerHealthyDigestCron,
+    ScheduledFlowHealthService,
   ],
   exports: [
     OpsAlertService,
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
+    // Exported so the scheduled jobs that live in other modules can record
+    // their own outcomes.
+    ScheduledFlowHealthService,
   ],
 })
 export class OpsAlertModule {}
