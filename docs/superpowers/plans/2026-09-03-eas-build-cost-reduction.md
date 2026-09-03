@@ -175,10 +175,15 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
 
 - [x] **Step 4: Record and commit**
 
-  The credit terms and the lane attribution table are recorded in this file
-  above. Note the intended target `docs/eas-build-cost-reduction.md` was never
-  created — the receipts live here in the plan instead, which is where the
-  reasoning already was. Do not create a second file; update this one.
+  **Correction: `docs/eas-build-cost-reduction.md` does exist** — 203 lines,
+  added by #2351 on 2026-09-03. An earlier note here claimed it was never
+  created and pointed future edits at the plan instead, which was wrong and
+  actively misdirecting: that doc is the intended home and is the more current
+  of the two. It already carries the Starter cycle maths
+  (`$19/mo + $92 builds − $45 credit = $66 this cycle (+$47 over)`) and the
+  `$4,591.37` credit balance.
+
+  Put durable cost findings **there**. This plan file is the working log.
 
 ---
 
@@ -732,12 +737,13 @@ events (drops to 100K).
   **No CLI exposes plan level** — `eas account:view` returns only the username
   and there is no billing or usage command — so this stays a dashboard read.
 
-  > **Unverified detail, do not propagate.** The Free tier card lists
-  > "60 min. on CI/CD Workflows". This plan states elsewhere that Free drops the
-  > build timeout to 45 minutes. Those may be different limits — EAS Workflows
-  > is a separate product from EAS Build — so neither number is confirmed
-  > against the other. Check the build timeout specifically before relying on
-  > it.
+  > **Resolved — both numbers are right, they are different products.**
+  > Verified against [expo.dev/pricing](https://expo.dev/pricing): EAS **Build**
+  > timeout is **45 minutes** on Free and 2 hours on Starter, while **CI/CD
+  > Workflows** is **60 minutes** on Free. The dashboard card lists the
+  > Workflows figure, which is why it appeared to contradict the 45-minute build
+  > timeout recorded in `docs/eas-build-cost-reduction.md` and
+  > `knowledge/delivery/ota-vs-native.md`. Both stand.
 
 - [ ] **Step 2: Re-run both Depot lanes on the Free plan** — NOT yet satisfied
 
