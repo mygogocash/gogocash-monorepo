@@ -625,13 +625,29 @@ events (drops to 100K).
 
 - [ ] **Step 1: Downgrade the `gogocash` Expo org to Free**
 
-- [ ] **Step 2: Re-run both Depot lanes on the Free plan** — Android PASS, iOS BLOCKED
+  Confirm the plan level from the Expo dashboard when doing this, and record the
+  date here. **No CLI exposes it** — `eas account:view` returns only the
+  username, and there is no billing or usage command — so the plan level is a
+  dashboard read or it is not a fact.
 
-  **Android PASS** on Free (Depot CI run `skvmdc0qx6`, profile `preview`):
-  `✔ Incremented versionCode from 99 to 100`, `BUILD SUCCESSFUL in 6m 8s`,
-  artifact `android-preview.zip` (146 MB APK). Credential download and the
-  remote version counter — the two things that could have died with the
-  downgrade — both work on Free.
+- [ ] **Step 2: Re-run both Depot lanes on the Free plan** — NOT yet satisfied
+
+  **This step previously claimed the Android lane had passed "on Free". It had
+  not, and the claim would have caused the Free-plan proof to be skipped after
+  the real downgrade.** Step 1 above is unchecked, and two other places in this
+  plan corroborate Starter: the EAS cloud baseline was taken "while still on
+  Starter", and MAU reads "37 of 3,000" — 3,000 is the **Starter** allowance,
+  Free's is 1,000.
+
+  What Depot CI run `skvmdc0qx6` (Android, profile `preview`) actually proves,
+  independent of plan level: `✔ Incremented versionCode from 99 to 100`,
+  `BUILD SUCCESSFUL in 6m 8s`, artifact `android-preview.zip` (146 MB APK). So
+  the Depot lane works end to end, and credential download plus the remote
+  version counter — the two things that could die with a downgrade — work **on
+  the plan that was active at the time**.
+
+  That is a useful baseline and it is not the Free-plan proof. Re-run this lane
+  after Step 1 and compare against those numbers.
 
   **iOS BLOCKED, and not by anything in this repo.** Every
   `native-ios-macos.yml` dispatch since `33743985448` (10:22) sits `queued` with
