@@ -66,9 +66,11 @@ describe('InvolveModule wiring', () => {
   it.each([
     // cashback.tracked postback email
     ['NotificationModule', NotificationModule],
-    // #1874 — the attributed-quarantine monitoring signal. Silent-missing here
-    // means stuck member money nobody hears about, the exact months-long blind
-    // spot the alert exists to end.
+    // The tracking-hop hidden-shop alert (`involve.service.ts`,
+    // `involve-tracking-liveness.service.ts`). #1874's attributed-quarantine
+    // alert used to depend on this too; it now lives in the daily on-hold
+    // digest inside OpsAlertModule itself, but the import stays load-bearing
+    // for the hop alert.
     ['OpsAlertModule', OpsAlertModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);

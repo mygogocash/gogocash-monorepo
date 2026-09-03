@@ -5,7 +5,13 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { EmailModule } from 'src/email/email.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
+import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
+import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
 import { OpsAlertService } from './ops-alert.service';
 import {
   OpsAlertDelivery,
@@ -55,6 +61,10 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       // reaches the native collection via `deeplinkModel.db.collection(...)`,
       // the same route `InvolveService.mintReservationCollection()` uses.
       { name: Deeplink.name, schema: DeeplinkSchema },
+      // Read-only for the daily on-hold digest: it lists frozen conversions
+      // and never writes one. Registering the schema here rather than
+      // importing WithdrawModule keeps this module's surface to schemas.
+      { name: Conversion.name, schema: ConversionSchema },
     ]),
   ],
   providers: [
@@ -62,6 +72,8 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
     StuckMintReservationCron,
+    OnHoldConversionDigestService,
+    OnHoldConversionDigestCron,
     SchedulerHeartbeatWriter,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,
