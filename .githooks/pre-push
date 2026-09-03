@@ -109,6 +109,9 @@ touched '^packages/' && PACKAGES=1
 # the same suite (CI / delivery scripts · guards), but this local gate fails
 # minutes earlier and works offline — keep both wired.
 DELIVERY_SCRIPTS=0
+# Mirrors the Depot `delivery` path filter: any script change runs the suite.
+# The enumerated entries below stay for documentation of intent.
+touched '^scripts/' && DELIVERY_SCRIPTS=1
 touched '^package\.json$' && DELIVERY_SCRIPTS=1
 touched '^\.githooks/pre-push$' && DELIVERY_SCRIPTS=1
 touched '^\.depot/workflows/ci\.yml$' && DELIVERY_SCRIPTS=1

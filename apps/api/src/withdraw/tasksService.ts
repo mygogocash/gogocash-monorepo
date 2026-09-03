@@ -38,6 +38,22 @@ export class TasksService {
     await this.tracked('purchase_pull', () => this.jobService.syncConversion());
   }
 
+  /**
+   * Daily reconciliation backstop for Involve historical conversion cohorts (#2092).
+   *
+   * Re-evaluates conversion statuses across the last 120 days (past 4 monthly cohorts)
+   * to capture affiliate merchant approvals that occur outside the 30-day window.
+   */
+  @Cron('0 30 3 * * *', { timeZone: 'Asia/Bangkok' })
+  async handleHistoricalReconciliation() {
+    if (!isLegacyCronEnabled()) return;
+    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') return;
+    this.logger.debug('Running daily Involve conversion reconciliation sweep');
+    await this.tracked('purchase_pull', () =>
+      this.jobService.reconcileInvolveHistoricalCohorts(4),
+    );
+  }
+
   /*
     Pay any quest whose prize is due.
 

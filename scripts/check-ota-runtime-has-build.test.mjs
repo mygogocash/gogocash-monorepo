@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 
 import {
   findRuntimeBuildGap,
   LANE_REQUIRED_PLATFORMS,
+  loadProfileChannels,
+  loadRuntimeVersionPolicy,
+  resolveChannel,
+  resolveRuntime,
 } from './check-ota-runtime-has-build.mjs';
 
 /**
@@ -169,4 +173,113 @@ describe('ota-update-production.sh wiring', () => {
     assert.match(source, /OTA_CHANNEL="\$LANE"/);
     assert.match(source, /DECLARED_RUNTIME_VERSION="\$\(/);
   });
+});
+
+// --- eas-cli 22.0.0 dropped `channel` and `runtimeVersion` from build:list ---
+
+test('resolveChannel prefers the direct field when present', () => {
+  assert.equal(
+    resolveChannel({ channel: 'production', buildProfile: 'preview' }, { preview: 'preview' }),
+    'production',
+  );
+});
+
+test('resolveChannel falls back to the eas.json profile mapping', () => {
+  assert.equal(
+    resolveChannel({ channel: null, buildProfile: 'production' }, { production: 'production' }),
+    'production',
+  );
+});
+
+test('resolveChannel stays unresolved for an unmapped profile', () => {
+  assert.equal(resolveChannel({ channel: null, buildProfile: 'mystery' }, { production: 'production' }), null);
+  assert.equal(resolveChannel({ channel: null, buildProfile: null }, { production: 'production' }), null);
+});
+
+test('resolveRuntime falls back to appVersion only under the appVersion policy', () => {
+  const build = { runtimeVersion: null, appVersion: '1.0.7' };
+  assert.equal(resolveRuntime(build, 'appVersion'), '1.0.7');
+  assert.equal(resolveRuntime(build, 'sdkVersion'), null);
+  assert.equal(resolveRuntime(build, null), null);
+});
+
+test('resolveRuntime prefers the direct field when present', () => {
+  assert.equal(resolveRuntime({ runtimeVersion: '1.0.6', appVersion: '1.0.7' }, 'appVersion'), '1.0.6');
+});
+
+test('REGRESSION: the real eas-cli 22 shape resolves instead of failing closed on everything', () => {
+  // Exactly what `eas build:list --profile production --json` returned on
+  // 2026-09-03: both fields null on every record.
+  const rows = [
+    { platform: 'IOS', status: 'FINISHED', channel: null, runtimeVersion: null, buildProfile: 'production', appVersion: '1.0.7' },
+    { platform: 'ANDROID', status: 'FINISHED', channel: null, runtimeVersion: null, buildProfile: 'production', appVersion: '1.0.7' },
+  ];
+  const withMaps = findRuntimeBuildGap({
+    builds: rows,
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+    profileChannels: { production: 'production' },
+    runtimeVersionPolicy: 'appVersion',
+  });
+  assert.equal(withMaps.ok, true);
+
+  // Without the maps it is the old broken behavior: nothing can ever match.
+  const withoutMaps = findRuntimeBuildGap({
+    builds: rows,
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+  });
+  assert.deepEqual(withoutMaps.missingPlatforms, ['android', 'ios']);
+});
+
+test('a real per-platform gap is still reported, not resolved away', () => {
+  // iOS 1.0.7 exists, Android does not — the live 2026-09-03 state.
+  const result = findRuntimeBuildGap({
+    builds: [
+      { platform: 'IOS', status: 'FINISHED', channel: null, runtimeVersion: null, buildProfile: 'production', appVersion: '1.0.7' },
+      { platform: 'ANDROID', status: 'FINISHED', channel: null, runtimeVersion: null, buildProfile: 'production', appVersion: '1.0.5' },
+    ],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+    profileChannels: { production: 'production' },
+    runtimeVersionPolicy: 'appVersion',
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.missingPlatforms, ['android']);
+});
+
+test('an unfinished build never counts, even once resolvable', () => {
+  const result = findRuntimeBuildGap({
+    builds: [
+      { platform: 'IOS', status: 'IN_QUEUE', channel: null, runtimeVersion: null, buildProfile: 'production', appVersion: '1.0.7' },
+      { platform: 'ANDROID', status: 'ERRORED', channel: null, runtimeVersion: null, buildProfile: 'production', appVersion: '1.0.7' },
+    ],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+    profileChannels: { production: 'production' },
+    runtimeVersionPolicy: 'appVersion',
+  });
+  assert.deepEqual(result.missingPlatforms, ['android', 'ios']);
+});
+
+test('loadProfileChannels reads the real eas.json and maps production', () => {
+  const read = () => JSON.stringify({
+    build: { production: { channel: 'production' }, preview: { channel: 'preview' }, local: {} },
+  });
+  assert.deepEqual(loadProfileChannels('eas.json', read), {
+    production: 'production',
+    preview: 'preview',
+  });
+});
+
+test('loadProfileChannels degrades to an empty map rather than throwing', () => {
+  assert.deepEqual(loadProfileChannels('missing.json', () => { throw new Error('ENOENT'); }), {});
+  assert.deepEqual(loadProfileChannels('bad.json', () => 'not json'), {});
+});
+
+test('loadRuntimeVersionPolicy matches the app.config.js literal', () => {
+  const read = () => 'version: "1.0.7",\n  runtimeVersion: {\n    policy: "appVersion",\n  },';
+  assert.equal(loadRuntimeVersionPolicy('app.config.js', read), 'appVersion');
+  assert.equal(loadRuntimeVersionPolicy('app.config.js', () => 'no policy here'), null);
+  assert.equal(loadRuntimeVersionPolicy('x', () => { throw new Error('ENOENT'); }), null);
 });

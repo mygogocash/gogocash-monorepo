@@ -37,11 +37,54 @@ const DELIVERABLE_STATUS = 'FINISHED';
  * production-channel update, so counting it would recreate the exact silent gap
  * this guard closes.
  */
+/**
+ * `eas build:list --json` stopped reporting `channel` and `runtimeVersion`.
+ *
+ * Measured 2026-09-03 on eas-cli 22.0.0: all 50 records came back with
+ * `channel: null` and `runtimeVersion: null`, including builds made with the
+ * `production` profile, which `eas.json` declares as `channel: "production"`.
+ * Because this guard matched on exactly those two fields, `covered` was always
+ * empty and the gap was always [android, ios] — so it could never pass, and it
+ * sits immediately before `eas update` in `scripts/ota-update-production.sh`.
+ * A fail-closed audience check that cannot pass does not protect the hotfix
+ * lane, it removes it.
+ *
+ * The two resolvers below recover the same facts from data EAS itself uses,
+ * and ONLY when the direct field is absent:
+ *
+ * - channel: a build's channel is `eas.json` -> build[buildProfile].channel.
+ *   That is the mapping EAS applies at build time, not an inference.
+ * - runtime: when `app.config.js` sets `runtimeVersion.policy = "appVersion"`,
+ *   the runtime IS the app version by definition. Any other policy (or none)
+ *   is not derivable, so it stays unresolved.
+ *
+ * Unresolved stays unresolved. `null` never equals the target, so a build we
+ * cannot place still fails to count — the fail-closed posture is unchanged.
+ */
+export function resolveChannel(build, profileChannels = {}) {
+  const direct = build?.channel;
+  if (typeof direct === 'string' && direct !== '') return direct;
+  const profile = build?.buildProfile;
+  if (typeof profile !== 'string' || profile === '') return null;
+  const mapped = profileChannels[profile];
+  return typeof mapped === 'string' && mapped !== '' ? mapped : null;
+}
+
+export function resolveRuntime(build, runtimeVersionPolicy = null) {
+  const direct = build?.runtimeVersion;
+  if (typeof direct === 'string' && direct !== '') return direct;
+  if (runtimeVersionPolicy !== 'appVersion') return null;
+  const appVersion = build?.appVersion;
+  return typeof appVersion === 'string' && appVersion !== '' ? appVersion : null;
+}
+
 export function findRuntimeBuildGap({
   builds,
   channel = 'production',
   declaredRuntimeVersion,
   requiredPlatforms = REQUIRED_PLATFORMS,
+  profileChannels = {},
+  runtimeVersionPolicy = null,
 }) {
   if (
     typeof declaredRuntimeVersion !== 'string' ||
@@ -62,8 +105,8 @@ export function findRuntimeBuildGap({
       .filter(
         (build) =>
           String(build?.status ?? '').toUpperCase() === DELIVERABLE_STATUS &&
-          String(build?.channel ?? '') === channel &&
-          String(build?.runtimeVersion ?? '') === runtime,
+          resolveChannel(build, profileChannels) === channel &&
+          resolveRuntime(build, runtimeVersionPolicy) === runtime,
       )
       .map((build) => String(build.platform ?? '').toLowerCase()),
   );
@@ -110,6 +153,40 @@ export const LANE_REQUIRED_PLATFORMS = Object.freeze({
   'production-closed': Object.freeze(['android']),
 });
 
+/**
+ * Read `eas.json`'s buildProfile -> channel map. Missing or unreadable yields
+ * an empty map, which resolves nothing and therefore weakens nothing.
+ */
+export function loadProfileChannels(easJsonPath, readFile) {
+  try {
+    const parsed = JSON.parse(readFile(easJsonPath, 'utf8'));
+    const profiles = parsed?.build ?? {};
+    return Object.fromEntries(
+      Object.entries(profiles)
+        .filter(([, cfg]) => typeof cfg?.channel === 'string' && cfg.channel !== '')
+        .map(([name, cfg]) => [name, cfg.channel]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Read the `runtimeVersion.policy` string out of `app.config.js` textually.
+ * Evaluating the config would execute plugin code and read the environment for
+ * a single string, so this matches the literal instead and returns null when it
+ * cannot -- which leaves runtimes unresolved rather than guessed.
+ */
+export function loadRuntimeVersionPolicy(appConfigPath, readFile) {
+  try {
+    const source = readFile(appConfigPath, 'utf8');
+    const match = source.match(/runtimeVersion:\s*\{\s*policy:\s*["']([^"']+)["']/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const { readFileSync } = await import('node:fs');
   const declaredRuntimeVersion = process.env.DECLARED_RUNTIME_VERSION ?? '';
@@ -129,11 +206,21 @@ async function main() {
     );
   }
 
+  const { fileURLToPath } = await import('node:url');
+  const appDir = fileURLToPath(new URL('../apps/app/', import.meta.url));
+  const profileChannels = loadProfileChannels(`${appDir}eas.json`, readFileSync);
+  const runtimeVersionPolicy = loadRuntimeVersionPolicy(
+    `${appDir}app.config.js`,
+    readFileSync,
+  );
+
   const result = findRuntimeBuildGap({
     builds: readBuilds(readFileSync(buildJsonPath, 'utf8')),
     channel,
     declaredRuntimeVersion,
     requiredPlatforms,
+    profileChannels,
+    runtimeVersionPolicy,
   });
 
   if (result.ok) {
