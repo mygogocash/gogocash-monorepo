@@ -177,7 +177,7 @@ Two defects make today's lane unmeasurable and unshippable:
   is exactly what `withDepotBuildCache.js` already generates, so an org-scoped
   token needs no plugin change.
 
-- [ ] **Step 2: Write the failing assertions**
+- [x] **Step 2: Write the failing assertions**
   Append to the existing native-android test in `scripts/ci-workflows.test.mjs`:
   ```js
   assert.match(
@@ -197,13 +197,13 @@ Two defects make today's lane unmeasurable and unshippable:
   );
   ```
 
-- [ ] **Step 3: Verify RED**
+- [x] **Step 3: Verify RED**
   ```bash
   node --test scripts/ci-workflows.test.mjs
   ```
   Expected: FAIL on `local build must write the AAB to a known directory`.
 
-- [ ] **Step 4: Fix the workflow**
+- [x] **Step 4: Fix the workflow**
   Add to the build step's `env:`:
   ```yaml
           EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
@@ -224,12 +224,12 @@ Two defects make today's lane unmeasurable and unshippable:
   `railway-config-drift.yml`, and `pre-deploy-verify.yml` — reuse it so the
   pinning test stays green.
 
-- [ ] **Step 5: Verify GREEN**
+- [x] **Step 5: Verify GREEN**
   ```bash
   node --test scripts/ci-workflows.test.mjs
   ```
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
   ```bash
   git add .depot/workflows/native-android.yml scripts/ci-workflows.test.mjs
   git commit -m "fix(ci): keep the Depot Android AAB and wire its Gradle cache token"
@@ -326,7 +326,7 @@ CocoaPods 1.17.0 vs EAS's 1.16.2, fastlane 2.237.0 vs 2.236.1. Depot macOS is
   existing one is a Depot CI secret and is not visible to GitHub Actions).
 - Produces: artifact `ios-ipa-<profile>` containing the signed IPA.
 
-- [ ] **Step 1: Write the failing guard assertions first**
+- [x] **Step 1: Write the failing guard assertions first**
   `scripts/ci-workflows.test.mjs:420-428` currently asserts **zero** `.yml`
   files in `.github/workflows`. That guard exists because private-repo
   GitHub-hosted minutes cost money — a reason that does not apply to
@@ -354,7 +354,7 @@ CocoaPods 1.17.0 vs EAS's 1.16.2, fastlane 2.237.0 vs 2.236.1. Depot macOS is
   ```
   Run `node --test scripts/ci-workflows.test.mjs` → expect FAIL.
 
-- [ ] **Step 2: Add `EXPO_TOKEN` as a GitHub repository secret (founder)**
+- [x] **Step 2: Add `EXPO_TOKEN` as a GitHub repository secret (founder)**
   The existing `EXPO_TOKEN` lives in Depot CI and GitHub Actions cannot read
   it. Use the same Expo robot token; do not mint a second one unless rotating.
   ```bash
@@ -366,7 +366,7 @@ CocoaPods 1.17.0 vs EAS's 1.16.2, fastlane 2.237.0 vs 2.236.1. Depot macOS is
   ```
   Report only the name and timestamp, never the value.
 
-- [ ] **Step 3: Write the workflow**
+- [x] **Step 3: Write the workflow**
   Mirror `native-ios.yml`'s input design — `profile`, `submit` defaulting
   **off**, queued (not cancelled) concurrency — and mirror
   `native-android.yml`'s `--local` compute shape. Required elements:
@@ -391,7 +391,7 @@ CocoaPods 1.17.0 vs EAS's 1.16.2, fastlane 2.237.0 vs 2.236.1. Depot macOS is
   - a header comment explaining why this one file is allowed to exist in
     `.github/workflows` while everything else is Depot CI
 
-- [ ] **Step 4: Verify GREEN and update the retirement docs**
+- [x] **Step 4: Verify GREEN and update the retirement docs**
   ```bash
   node --test scripts/ci-workflows.test.mjs
   ```
@@ -401,7 +401,7 @@ CocoaPods 1.17.0 vs EAS's 1.16.2, fastlane 2.237.0 vs 2.236.1. Depot macOS is
   Depot CI, it is `workflow_dispatch`-only, and it runs on Depot's runners so
   GitHub bills nothing.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   ```bash
   git add .github/workflows scripts/ci-workflows.test.mjs docs/GITHUB-ACTIONS-RETIREMENT.md
   git commit -m "feat(ci): build iOS on Depot macOS runners instead of EAS cloud"
@@ -584,13 +584,13 @@ carry; nothing forces anyone to check it first.
 - Modify: `docs/store-release-checklist.md`
 - Modify: `knowledge/practice/cost-budget.md`
 
-- [ ] **Step 1: Add an OTA-first gate to the release checklist**
+- [x] **Step 1: Add an OTA-first gate to the release checklist**
   One blocking question before any native build: does this diff touch native
   code, a native module, an `EXPO_PUBLIC_*` read by a config plugin, an Expo
   SDK version, or a native build input in `eas.json`? If no, it is an
   `eas update`. Link the knowledge file rather than restating its table.
 
-- [ ] **Step 2: Commit**
+- [x] **Step 2: Commit**
   ```bash
   git add docs/store-release-checklist.md knowledge/practice/cost-budget.md
   git commit -m "docs(cost): gate native builds behind an OTA-first check"
