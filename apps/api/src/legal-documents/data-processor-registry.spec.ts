@@ -90,6 +90,7 @@ describe('data processor registry', () => {
       .sort();
     expect(undisclosedNames).toEqual([
       'Accesstrade',
+      'Google AdMob',
       'Google Analytics 4',
       'Google Cloud Storage',
       'Meta Messenger',

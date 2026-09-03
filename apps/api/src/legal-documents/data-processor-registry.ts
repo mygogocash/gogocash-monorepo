@@ -1,6 +1,11 @@
 /**
- * The third parties this API transmits member personal data to, and whether
- * the live Privacy Notice names them.
+ * The third parties this product transmits member personal data to, and
+ * whether the live Privacy Notice names them.
+ *
+ * Scope is the product, not one workspace: the Privacy Notice covers whatever
+ * reaches a third party, so a client-side recipient (an ads SDK bundled into
+ * the app) counts exactly as much as a server-side one. `integration` says
+ * which surface carries it.
  *
  * Why this exists (#2231): the notice's processor table drifted behind the
  * code, and nothing turned red. Seven integrations were shipping member data
@@ -112,6 +117,19 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
     integration: 'apps/api/src/support-inbox',
     receives: 'Support conversation content and sender identity',
     disclosure: undisclosed('#2231'),
+  },
+  {
+    name: 'Google AdMob',
+    aliases: ['AdMob'],
+    integration: 'apps/app/src/ads/rewardedAdGoogleAdapter.android.ts',
+    receives:
+      'Advertising identifier and ad-request context for rewarded ads; also in-app usage events while AdMob user metrics is enabled',
+    // Provisioned 2026-09-03 (#2319): AdMob app
+    // ca-app-pub-5764948750549562~7310824395 with user metrics ON. No data
+    // flows yet -- EXPO_PUBLIC_ENABLE_REWARDED_ADS is 0 in every store
+    // profile -- so this waiver must clear before that flag is flipped, not
+    // merely before the next republish.
+    disclosure: undisclosed('#2231, #2319'),
   },
   {
     name: 'Google Cloud Storage',
