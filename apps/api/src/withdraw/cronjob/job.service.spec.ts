@@ -244,4 +244,58 @@ describe('JobService conversion source writes', () => {
     ).toHaveBeenCalledWith(atConversion, 'accesstrade');
     delete process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION;
   });
+
+  describe('reconcileInvolveHistoricalCohorts', () => {
+    it('queries Involve with custom date range and ingests returned conversions', async () => {
+      const conversion = {
+        conversion_id: 801,
+        conversion_status: 'approved',
+        datetime_conversion: new Date('2026-06-15T00:00:00.000Z'),
+      };
+      const involveService = {
+        getConversionRange: jest.fn().mockResolvedValue({
+          data: { data: [conversion], nextPage: false },
+        }),
+      };
+      const conversionIngestService = {
+        upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = new JobService(
+        involveService as never,
+        conversionIngestService as never,
+        {} as never,
+      );
+
+      const result = await service.reconcileInvolveHistoricalCohorts(2);
+
+      expect(involveService.getConversionRange).toHaveBeenCalled();
+      expect(
+        conversionIngestService.upsertFromAuthoritativePull,
+      ).toHaveBeenCalledWith(conversion, 'involve');
+      expect(result.cohorts.length).toBe(2);
+      expect(result.totalIngested).toBeGreaterThan(0);
+    });
+
+    it('honors INVOLVE_RECONCILIATION_ENABLED=false kill switch', async () => {
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      const involveService = {
+        getConversionRange: jest.fn(),
+      };
+      const conversionIngestService = {
+        upsertFromAuthoritativePull: jest.fn(),
+      };
+      const service = new JobService(
+        involveService as never,
+        conversionIngestService as never,
+        {} as never,
+      );
+
+      const result = await service.reconcileInvolveHistoricalCohorts(3);
+
+      expect(result.skipped).toBe(true);
+      expect(result.totalIngested).toBe(0);
+      expect(involveService.getConversionRange).not.toHaveBeenCalled();
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+  });
 });

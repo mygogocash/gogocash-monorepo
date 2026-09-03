@@ -42,7 +42,10 @@ describe('TasksController', () => {
   };
   let registry: { enabledProviders: jest.Mock };
   let pointService: { addPointsToUser: jest.Mock };
-  let jobService: { syncConversion: jest.Mock };
+  let jobService: {
+    syncConversion: jest.Mock;
+    reconcileInvolveHistoricalCohorts: jest.Mock;
+  };
   let withdrawService: { adminAddRewardConversionForQuest: jest.Mock };
   let pendingReviewAlerts: { sweepAndAlert: jest.Mock };
   let conversionModel: { find: jest.Mock; updateOne: jest.Mock };
@@ -76,7 +79,12 @@ describe('TasksController', () => {
       enabledProviders: jest.fn().mockReturnValue([involveProvider]),
     };
     pointService = { addPointsToUser: jest.fn().mockResolvedValue(undefined) };
-    jobService = { syncConversion: jest.fn().mockResolvedValue(undefined) };
+    jobService = {
+      syncConversion: jest.fn().mockResolvedValue(undefined),
+      reconcileInvolveHistoricalCohorts: jest
+        .fn()
+        .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+    };
     withdrawService = {
       adminAddRewardConversionForQuest: jest.fn().mockResolvedValue(undefined),
     };
@@ -256,6 +264,48 @@ describe('TasksController', () => {
 
       expect(result).toEqual({ message: 'error' });
       expect(tasksService.getSpacialPointNextRound).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('reconcileConversions', () => {
+    it('reconcileConversions > given the correct api key > then it triggers the cohort reconciliation job', async () => {
+      jobService.reconcileInvolveHistoricalCohorts.mockResolvedValue({
+        cohorts: [
+          {
+            cohort: '2026-06',
+            start: '2026-06-01',
+            end: '2026-06-30',
+            ingested: 5,
+          },
+        ],
+        totalIngested: 5,
+      });
+
+      const result = await controller.reconcileConversions(VALID_KEY, '3');
+
+      expect(jobService.reconcileInvolveHistoricalCohorts).toHaveBeenCalledWith(
+        3,
+      );
+      expect(result).toEqual({
+        cohorts: [
+          {
+            cohort: '2026-06',
+            start: '2026-06-01',
+            end: '2026-06-30',
+            ingested: 5,
+          },
+        ],
+        totalIngested: 5,
+      });
+    });
+
+    it('reconcileConversions > given a wrong api key > then the reconciliation job never runs', async () => {
+      const result = await controller.reconcileConversions(WRONG_KEY);
+
+      expect(result).toEqual({ message: 'error' });
+      expect(
+        jobService.reconcileInvolveHistoricalCohorts,
+      ).not.toHaveBeenCalled();
     });
   });
 });
