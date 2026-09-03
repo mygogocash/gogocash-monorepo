@@ -145,6 +145,10 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      - dependency-name: "react-native-reanimated"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
       # RNGMA resolves its Play Services Ads coordinate from its own
       # package.json, so the RNGMA version is the only lever. 16.4.0 moved it
       # 25.0.0 -> 25.4.0, whose Kotlin metadata (2.3.0) is unreadable by the

@@ -112,9 +112,9 @@ describe("mobile Expo SDK target", () => {
     expect(rootPackageJson.devDependencies?.["react-native-worklets"]).toBe(
       "0.11.4",
     );
-    expect(lockfile.packages?.["node_modules/react-native-worklets"]?.version).toBe(
-      "0.11.4",
-    );
+    expect(
+      lockfile.packages?.["node_modules/react-native-worklets"]?.version,
+    ).toBe("0.11.4");
     expect(
       lockfile.packages?.["apps/app/node_modules/react-native-worklets"],
     ).toBeUndefined();
