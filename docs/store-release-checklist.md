@@ -3,6 +3,14 @@
 This ledger records evidence for issue #1124. A green source test or successful
 EAS build is launch preparation, not proof that either store release is live.
 
+## OTA-first gate (preserve native build quota)
+
+Before dispatching ANY native build:
+**Does this diff touch native code (`android/`, `ios/`), a native dependency, an `EXPO_PUBLIC_*` variable read by a config plugin, an Expo SDK version, or a native build setting in `eas.json`?**
+
+- **If NO:** Stop. Do NOT rebuild native binaries. Publish via Expo OTA update (`eas update`) instead. See [`knowledge/delivery/ota-vs-native.md`](../knowledge/delivery/ota-vs-native.md).
+- **If YES:** Proceed with native build lanes below.
+
 ## Release lanes
 
 Run one reviewed platform at a time. Never submit `--latest` or use

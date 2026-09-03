@@ -20,17 +20,26 @@ production dataset.
 ## Build & pipeline quota preservation
 
 Prefer hot updates / dynamic deployment strategies where appropriate — ship
-JS-only fixes over the air (Expo OTA) to conserve native EAS build quota. The
-rules for what OTA can and cannot carry are in
+JS-only fixes over the air (Expo OTA) to conserve native build quota and compute.
+The rules for what OTA can and cannot carry are in
 [ota-vs-native](../delivery/ota-vs-native.md).
 
-EAS free-tier Android quota can block cloud builds entirely; OTA keeps shipping
-while it is exhausted, which is exactly why the distinction is a cost concern
-and not just a mechanics one.
+Every native build is gated by an **OTA-first check** in
+`docs/store-release-checklist.md`. Do not trigger a native build for changes that
+do not touch native code, native modules, plugins, SDK versions, or `eas.json`.
+
+**Depot compute migration (Option 2):**
+- Android native builds run locally on Depot CI (`depot-ubuntu-24.04-8`) via
+  `.depot/workflows/native-android.yml`.
+- iOS native builds run locally on Depot macOS (`depot-macos-26`) via
+  `.github/workflows/native-ios-macos.yml` (sole GitHub Actions exception, $0 GH minutes).
+- Expo drops to **Free** ($0/mo), preserving managed credentials, remote version
+  codes, EAS Submit, and EAS Update (up to 1,000 MAU ceiling).
 
 **Depot is subscribed** — the private repo runs **native Depot CI only**
-(`.depot/workflows/*`); active GitHub Actions workflows are retired so we do not
-burn private-repo Actions minutes. Maximize Depot runners, bake/cache, and GHCR
+(`.depot/workflows/*`) plus the single Depot macOS runner exception in GitHub
+Actions; active GitHub Actions CI workflows remain retired so we do not burn
+private-repo Actions minutes. Maximize Depot runners, bake/cache, and GHCR
 publish. Local git hooks remain load-bearing; see
 [ci-workflows](../delivery/ci-workflows.md).
 
