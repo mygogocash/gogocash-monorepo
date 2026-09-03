@@ -164,17 +164,78 @@ hold the mapping".
 
 **This needs a product decision before wording.** Two routes:
 
-- **Preferred — change the code, keep the promise.** Replace `aff_sub` with an
-  opaque per-click identifier that only GoGoCash can resolve to an account. The
-  notice then becomes accurate as written, and the data-minimisation story in §7
-  stays intact. Note the blast radius: conversion ingest matches on `aff_sub`, so
-  attribution and any historical reconciliation query must migrate together.
-- **Otherwise — correct the notice.** Disclose that a pseudonymous account
-  identifier is transmitted to the Affiliate Network for attribution, name the
-  lawful basis, and drop the "only we hold the mapping" sentence.
+- **Preferred (Option B — Notice Alignment):** Disclose that a pseudonymous
+  internal account identifier (`user_id:<ObjectId>`) is transmitted to Affiliate
+  Networks (Involve Asia, Optimise, Accesstrade) for attribution and
+  reconciliation, confirm that direct personal contact data (name, email,
+  telephone) is never shared, and drop the "only we hold the mapping" sentence.
+- **Alternative (Option A — Code Architecture Migration):** Replace `aff_sub`
+  with an opaque per-click identifier that only GoGoCash can resolve to an
+  account. Blast radius: migration of conversion ingest across Involve,
+  Optimise, and Accesstrade, historical query compatibility, and a dual-read
+  window.
 
-The first is better for the product as well as the notice. Filed for founder
-decision — this draft deliberately does not pick.
+Below are the **Option B** redlines staged for Privacy Notice 3.2:
+
+### §7 (Cashback Attribution)
+
+**EN — before** (3.1)
+
+> 1. You activate a Cashback session for a Partner. We generate a **ClickID** — an opaque identifier that carries no personal data.
+> 2. You are directed to the Partner. The ClickID travels with you.
+> 3. If you complete a purchase, the Partner reports the transaction to the Affiliate Network, referencing the ClickID.
+> 4. The Affiliate Network confirms the Eligible Purchase and reports it to us, again referencing only the ClickID.
+> 5. We match the ClickID to your Account internally and credit the Cashback.
+>
+> **We do not disclose your name, email address, telephone number, or device identifier to Affiliate Networks or Partners for attribution purposes.** The ClickID is the only link, and only we hold the mapping between a ClickID and an Account.
+
+**EN — after** (Option B)
+
+> 1. You activate a Cashback session for a Partner. We generate a session **ClickID** and assign a pseudonymous internal account reference (`user_id:<id>`).
+> 2. You are directed to the Partner. The ClickID and pseudonymous account reference travel with you in the tracking link.
+> 3. If you complete a purchase, the Partner reports the transaction to the Affiliate Network, referencing these identifiers.
+> 4. The Affiliate Network confirms the Eligible Purchase and reports it to us, referencing the ClickID and pseudonymous reference.
+> 5. We match the reference to your Account internally and credit the Cashback.
+>
+> **We do not disclose your name, email address, or telephone number to Affiliate Networks or Partners for attribution purposes.** We disclose only the session ClickID and pseudonymous internal account reference necessary to attribute and reconcile your Cashback.
+
+**TH — before** (3.1)
+
+> 1. ท่านเปิดใช้งานเซสชันเงินคืนสำหรับพันธมิตร เราจะสร้าง **ClickID** ซึ่งเป็นรหัสที่ไม่ระบุตัวตนและไม่มีข้อมูลส่วนบุคคล
+> 2. ท่านจะถูกนำทางไปยังพันธมิตร โดย ClickID จะเดินทางไปพร้อมกับท่าน
+> 3. หากท่านทำการซื้อเสร็จสมบูรณ์ พันธมิตรจะรายงานธุรกรรมไปยังเครือข่ายพันธมิตรโดยอ้างอิง ClickID
+> 4. เครือข่ายพันธมิตรจะยืนยันการซื้อที่เข้าเงื่อนไขและรายงานกลับมายังเรา โดยอ้างอิงเฉพาะ ClickID เท่านั้น
+> 5. เราจะจับคู่ ClickID กับบัญชีของท่านเป็นการภายในและบันทึกเงินคืนให้
+>
+> **เราไม่เปิดเผยชื่อ อีเมล หมายเลขโทรศัพท์ หรือรหัสอุปกรณ์ของท่านแก่เครือข่ายพันธมิตรหรือร้านพันธมิตรเพื่อวัตถุประสงค์ในการระบุแหล่งที่มา** ClickID เป็นเพียงการเชื่อมโยงเดียว และมีเพียงเราเท่านั้นที่ถือครองการจับคู่ระหว่าง ClickID กับบัญชี
+
+**TH — after** (Option B)
+
+> 1. ท่านเปิดใช้งานเซสชันเงินคืนสำหรับพันธมิตร เราจะสร้างรหัสเซสชัน **ClickID** และกำหนดรหัสอ้างอิงบัญชีภายในแบบนามแฝง (`user_id:<id>`)
+> 2. ท่านจะถูกนำทางไปยังพันธมิตร โดย ClickID และรหัสอ้างอิงบัญชีแบบนามแฝงจะเดินทางไปพร้อมกับท่านในลิงก์ติดตาม
+> 3. หากท่านทำการซื้อเสร็จสมบูรณ์ พันธมิตรจะรายงานธุรกรรมไปยังเครือข่ายพันธมิตรโดยอ้างอิงรหัสดังกล่าว
+> 4. เครือข่ายพันธมิตรจะยืนยันการซื้อที่เข้าเงื่อนไขและรายงานกลับมายังเรา โดยอ้างอิง ClickID และรหัสอ้างอิงแบบนามแฝง
+> 5. เราจะจับคู่รหัสอ้างอิงกับบัญชีของท่านเป็นการภายในและบันทึกเงินคืนให้
+>
+> **เราไม่เปิดเผยชื่อ อีเมล หรือหมายเลขโทรศัพท์ของท่านแก่เครือข่ายพันธมิตรหรือร้านพันธมิตรเพื่อวัตถุประสงค์ในการระบุแหล่งที่มา** เราเปิดเผยเฉพาะ ClickID ของเซสชันและรหัสอ้างอิงบัญชีภายในแบบนามแฝงเท่าที่จำเป็นเพื่อระบุแหล่งที่มาและกระทบยอดเงินคืนของท่าน
+
+### §10.2 (Independent Controllers — Affiliate Networks)
+
+**EN — before** (3.1)
+
+> - **Affiliate Networks** — Involve Asia, Optimise, TikTok Shop CPS. They receive the ClickID and transaction reference only, as described in Section 7.
+
+**EN — after** (Option B)
+
+> - **Affiliate Networks** — Involve Asia, Optimise, Accesstrade, TikTok Shop CPS. They receive the ClickID, pseudonymous internal account reference, and transaction reference solely for attribution and reconciliation as described in Section 7.
+
+**TH — before** (3.1)
+
+> - **เครือข่ายพันธมิตร** — Involve Asia, Optimise, TikTok Shop CPS โดยจะได้รับเฉพาะ ClickID และหมายเลขอ้างอิงธุรกรรมตามที่อธิบายไว้ในข้อ 7 เท่านั้น
+
+**TH — after** (Option B)
+
+> - **เครือข่ายพันธมิตร** — Involve Asia, Optimise, Accesstrade, TikTok Shop CPS โดยจะได้รับ ClickID รหัสอ้างอิงบัญชีภายในแบบนามแฝง และหมายเลขอ้างอิงธุรกรรมเพื่อวัตถุประสงค์ในการระบุแหล่งที่มาและกระทบยอดตามที่อธิบายไว้ในข้อ 7
 
 ---
 
@@ -206,12 +267,52 @@ Open: ‹‹COUNSEL CONFIRM›› the assessment, and whether the 1,410,613 lega
 
 ---
 
+## C-06 — §10.1 and §10.2 omit live processors and independent controllers (#2231)
+
+**Severity: required before Privacy Notice 3.2 publish.** As established in
+#2231 and pinned by `apps/api/src/legal-documents/data-processor-registry.spec.ts`,
+the processor table in §10.1 omits several active processors, while listing
+Stripe as a primary payment processor when billing runs through RevenueCat.
+
+### §10.1 Processors acting on our instructions
+
+Fold the following rows into the §10.1 processor table in both language bodies:
+
+**EN — additions to §10.1**
+
+| Processor | Function | Data involved |
+|---|---|---|
+| RevenueCat | Subscription entitlement and in-app billing verification | App User ID, store transaction identifiers, subscription status, purchase timestamp |
+| Google Analytics 4 | Server-side measurement protocol analytics | Pseudonymous client ID, page views, conversion events — consent-gated |
+| Crossmint | Custodial Web3 wallet provisioning and identity mapping | User identifier, custodial wallet address |
+| Meta / Messenger | Customer support message delivery and inbox synchronization | Customer sender ID, message body, message timestamps |
+| Google Cloud Storage / Google Drive | Secure original media archive | Uploaded receipt images, brand assets, file metadata |
+| Salt Edge | Open banking connectivity and bank statement transaction ingest | Account identifier, bank account credentials (handled by aggregator), transaction history — *pre-launch / optional* |
+| Google AdMob | Rewarded video ad serving and fraud verification | Mobile advertising ID (`AD_ID`), approximate IP, device model — *optional / gated* |
+
+**TH — additions to §10.1**
+
+| ผู้ประมวลผล | หน้าที่การทำงาน | ข้อมูลที่เกี่ยวข้อง |
+|---|---|---|
+| RevenueCat | การตรวจสอบสิทธิ์สมาชิกและการเรียกเก็บเงินในการซื้อผ่านแอป | App User ID, รหัสธุรกรรมของ App Store/Play Store, สถานะสมาชิก, เวลาการซื้อ |
+| Google Analytics 4 | การวิเคราะห์สถิติและการวัดผลระดับเซิร์ฟเวอร์ (Measurement Protocol) | Client ID แบบนามแฝง, สถิติการเข้าชมหน้าเว็บ, เหตุการณ์คอนเวอร์ชัน — ต้องได้รับความยินยอม |
+| Crossmint | การจัดเตรียมและเชื่อมโยงกระเป๋าเงิน Web3 | รหัสผู้ใช้งาน, ที่อยู่กระเป๋าเงินดิจิทัล |
+| Meta / Messenger | การรับส่งข้อความและการสนับสนุนลูกค้าผ่านช่องทางแชท | Sender ID ของลูกค้า, เนื้อหาข้อความ, เวลาส่งข้อความ |
+| Google Cloud Storage / Google Drive | การจัดเก็บสำรองไฟล์สื่อต้นฉบับอย่างปลอดภัย | รูปภาพใบเสร็จที่อัปโหลด, ภาพเครื่องหมายการค้า, ข้อมูลเมตาของไฟล์ |
+| Salt Edge | การเชื่อมต่อบริการ Open Banking และการนำเข้าประวัติธุรกรรมธนาคาร | รหัสบัญชี, ข้อมูลรับรองสถาบันการเงิน (จัดการโดยผู้ให้บริการภายนอก), ประวัติรายการเดินบัญชี — *ฟีเจอร์เตรียมเปิดตัว / เลือกเปิดใช้งาน* |
+| Google AdMob | การแสดงโฆษณาวิดีโอแบบให้รางวัลและการป้องกันการฉ้อโกง | รหัสโฆษณาบนมือถือ (`AD_ID`), IP โดยประมาณ, รุ่นอุปกรณ์ — *ทางเลือก / มีระบบควบคุมการเข้าถึง* |
+
+### §10.2 Independent controllers
+
+Add **Accesstrade** alongside Involve Asia, Optimise, and TikTok Shop CPS in both EN and TH (see C-04 above for exact wording).
+
+---
+
 ## Still open, not yet drafted
 
 | Item | Why it is not in this draft |
 | --- | --- |
 | §11 cross-border table | All eight rows are `‹‹CONFIRM››` placeholders. Needs the destination audit finished (PostHog defaults to **US**, SaltEdge is **EU**, Involve **MY/SG**, LINE **JP**), plus the Railway region and R2 jurisdiction, which are not pinned anywhere in the repo |
-| Processor / vendor table | Around fourteen live processors appear absent from it — most importantly **SaltEdge** (open banking) — while it lists **Stripe**, which `STRIPE_BILLING_ENABLED=false` says is not in use. Needs verification per processor before redlining |
 | §6 legitimate-interest summary | The notice offers a summary of the balancing assessment for rows 4, 8, 9, 11, 14. No such assessment exists in the repo. Either write it or stop offering it |
 | Rights §13.4 / 13.7 / 13.8 | Objection, restriction and rectification-as-request have no endpoint. Either build them or qualify the notice |
 | Retention rows generally | Declared 2y / 5y / 24m windows need reconciling against actual TTLs and purge jobs |
