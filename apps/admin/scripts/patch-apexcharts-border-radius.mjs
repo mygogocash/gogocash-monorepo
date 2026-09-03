@@ -25,6 +25,22 @@ if (!apexRoot) {
   process.exit(0);
 }
 
+const apexPkgPath = path.join(apexRoot, "package.json");
+if (fs.existsSync(apexPkgPath)) {
+  try {
+    const apexPkg = JSON.parse(fs.readFileSync(apexPkgPath, "utf8"));
+    const major = parseInt(apexPkg.version, 10);
+    if (major >= 7) {
+      console.log(
+        `[patch-apexcharts] ApexCharts v${apexPkg.version} handles stacked border radius natively; skip patch`,
+      );
+      process.exit(0);
+    }
+  } catch {
+    // If package.json cannot be read, fall through to layout detection
+  }
+}
+
 const READABLE_MARKER =
   'const radiusWhenStackedAll = w.config.plotOptions.bar.borderRadiusWhenStacked === "all";';
 const READABLE_MARKER_W2 =

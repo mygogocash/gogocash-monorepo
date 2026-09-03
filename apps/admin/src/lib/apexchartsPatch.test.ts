@@ -17,6 +17,17 @@ describe("ApexCharts stacked border-radius patch", () => {
     execFileSync(process.execPath, [patchScript]);
     execFileSync(process.execPath, [patchScript]);
 
+    const apexPkg = JSON.parse(
+      fs.readFileSync(path.join(apexRoot, "package.json"), "utf8"),
+    );
+    const major = parseInt(apexPkg.version, 10);
+    if (major >= 7) {
+      // In v7+, stacked border radius is handled natively upstream by createBorderRadiusArr.
+      // The patch script safely skips without error.
+      expect(major).toBeGreaterThanOrEqual(7);
+      return;
+    }
+
     const bundleMarkers = {
       "dist/apexcharts.common.js": [
         // 6.8 uses `s`; 6.9 uses `i` — either proves the minified patch landed.

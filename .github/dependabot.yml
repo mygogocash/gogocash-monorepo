@@ -167,20 +167,13 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
-      # apexcharts 7 dropped its MIT license for a proprietary dual-license
-      # ("SEE LICENSE IN LICENSE" / commercial and OEM restrictions, free only
-      # for entities under $2M annual revenue). Adopting v7 introduces commercial
-      # licensing liability into production.
+      # ApexCharts 7 uses a revenue-based license: free for organizations with
+      # under $2M USD in annual gross revenue; commercial license required above.
+      # GoGoCash operates well within the free tier. ARR threshold monitoring is
+      # tracked in apps/admin/src/lib/licensing/apexcharts-license-guard.ts.
       #
-      # Independently, 7.0.0 removed `plotOptions.bar.borderRadiusWhenStacked`,
-      # breaking apps/admin's postinstall bundle patch (patch-apexcharts-border-radius.mjs)
-      # and causing `npm ci` in setup-node-monorepo to fail across every CI job.
-      # It also trips the delivery guard in scripts/api-react-email-hoist.test.mjs:68,
-      # which asserts that apexcharts remains on v6.
-      #
-      # ApexCharts stays pinned to v6 (MIT). Any future upgrade requires legal/founder
-      # review of the licensing terms and intentional chart refactoring on a
-      # dedicated branch, not a weekly Dependabot bump.
+      # Major version bumps (v8+) remain blocked for deliberate review. Minor and
+      # patch bumps within v7 are allowed in the npm-minor-patch group.
       - dependency-name: "apexcharts"
         update-types: ["version-update:semver-major"]
 
