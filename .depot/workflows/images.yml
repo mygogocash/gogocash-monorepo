@@ -257,8 +257,11 @@ jobs:
                 '
           }
           : > release-evidence/candidate-digests.tsv
-          # Issue #1112 and Option 2 cut over app-web and api.
-          images=(gogocash-app-web gogocash-api)
+          # Issue #1112 cuts over app-web only. The bake may warm/build other
+          # candidates, but they must not enter exact-image evidence or lane
+          # tags until their own runtime-image findings and acceptance plans
+          # are closed. A built candidate is not release evidence.
+          images=(gogocash-app-web)
           for image in "${images[@]}"; do
             case "$image" in
               gogocash-api|gogocash-mongo-backup)
@@ -342,7 +345,7 @@ jobs:
           tsv="release-evidence/${LANE}-exact-image-refs.tsv"
           app_image_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $2; exit }' "$tsv")"
           rollback_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $3; exit }' "$tsv")"
-          api_image_ref="$(awk -F'\t' '$1 == "gogocash-api" { print $2; exit }' "$tsv")"
+          api_image_ref="$(awk -F'\t' '$1 == "gogocash-api" { print $2; exit }' "$tsv" 2>/dev/null || echo "")"
           if [ -z "$app_image_ref" ]; then
             echo "::error::no gogocash-app-web row in exact-image evidence"
             exit 1
