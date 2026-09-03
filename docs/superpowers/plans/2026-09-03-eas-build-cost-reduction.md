@@ -664,12 +664,43 @@ events (drops to 100K).
   `native-android.yml` and `native-ios-macos.yml` on `preview`/`beta` and
   confirm both still produce signed artifacts.
 
-- [ ] **Step 3: Prove OTA still publishes on Free**
+- [ ] **Step 3: Prove OTA still publishes on Free** — two blockers found before the downgrade
+
+  **Do not attribute either of these to the Free plan when you hit them.** Both
+  were found on Starter, on 2026-09-03, before any downgrade.
+
+  **(a) The audience guard could not pass — fixed.** `eas-cli 22.0.0` no longer
+  reports `channel` or `runtimeVersion` in `build:list --json`; all 50 records
+  came back `null` for both, including `production`-profile builds that
+  `eas.json` declares as `channel: "production"`.
+  `scripts/check-ota-runtime-has-build.mjs` matched on exactly those two fields,
+  so it could never pass — and it runs immediately before `eas update` in
+  `scripts/ota-update-production.sh`. A fail-closed audience check that cannot
+  pass does not protect the hotfix lane, it removes it. The guard now resolves
+  channel from the `eas.json` profile map and runtime from `appVersion` under
+  the `appVersion` policy, and only when the direct field is absent.
+
+  **(b) There is a real Android audience gap at 1.0.7.** With the guard working,
+  the live answer is:
+
+  ```
+  No finished production build exists at runtime 1.0.7 for: android.
+  ```
+
+  `version` went to `1.0.7` for the Sign in with Apple build, and only **iOS**
+  1.0.7 was ever built. Because `runtimeVersion` follows `appVersion`, an OTA to
+  `production` today reaches **zero Android installs** — it would print
+  `Published!` and exit 0. Build and release Android 1.0.7 before relying on an
+  OTA, or this step measures nothing.
+
+  Then run the smoke itself:
+
   ```bash
   cd apps/app && npx eas-cli update --channel staging --message "free-plan OTA smoke" --non-interactive
   ```
-  Then verify delivery on a device per `docs/ota-smoke.md`. OTA is the hotfix
-  lane; do not assume it survived the downgrade.
+
+  Verify delivery on a device per `docs/ota-smoke.md`. OTA is the hotfix lane;
+  do not assume it survived the downgrade.
 
 - [ ] **Step 4: Prove submit still works**
   One `eas submit --path` to a non-production track (Play `internal`) using an
