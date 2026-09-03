@@ -571,14 +571,26 @@ const insights: PosthogManifest["insights"] = [
   },
   {
     key: "referral_invite_funnel",
-    name: "Invite share → land → attached signup",
+    name: "Invite share → attached signup",
     description:
-      "referral_link_shared → referral_invite_landed → referral_signup_attached.",
+      "referral_link_shared → referral_signup_attached (referrer conversion).",
     kind: "funnel",
     series: [
       { kind: "event", ref: "referral_link_shared" },
-      { kind: "event", ref: "referral_invite_landed" },
       { kind: "event", ref: "referral_signup_attached" },
+    ],
+    interval: "week",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "referral_land_to_signup_funnel",
+    name: "Invite land → signup",
+    description:
+      "referral_invite_landed → complete_registration (invite landing conversion).",
+    kind: "funnel",
+    series: [
+      { kind: "event", ref: "referral_invite_landed" },
+      { kind: "event", ref: "complete_registration" },
     ],
     interval: "week",
     properties: [ENV_PRODUCTION],
@@ -972,6 +984,7 @@ const dashboards: PosthogManifest["dashboards"] = [
       "referral_invite_landed",
       "referral_signup_attached",
       "referral_signup_attributed",
+      "complete_registration",
     ],
     freshness: "weekly",
     insightKeys: [
@@ -981,6 +994,7 @@ const dashboards: PosthogManifest["dashboards"] = [
       "referral_invite_landed_weekly",
       "referral_signup_attached_weekly",
       "referral_invite_funnel",
+      "referral_land_to_signup_funnel",
     ],
   },
   {
