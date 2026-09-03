@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AdminNotificationInboxResponse,
   AdminNotificationItem,
+  AdminNotificationKind,
 } from "@gogocash/contracts";
 
 import NoData from "@/components/common/NoData";
@@ -39,7 +40,14 @@ function formatRelative(iso: string): string {
   return "Just now";
 }
 
-const ICON_BY_KIND = {
+/**
+ * Typed as a total map over the kinds, so adding one to the shared contract
+ * fails the build here rather than rendering a row with no icon.
+ */
+const ICON_BY_KIND: Record<
+  AdminNotificationKind,
+  { wrapper: string; stroke: string; path: string }
+> = {
   withdrawal_pending: {
     wrapper: "bg-amber-100 dark:bg-amber-900/30",
     stroke: "text-amber-600 dark:text-amber-400",
@@ -50,7 +58,26 @@ const ICON_BY_KIND = {
     stroke: "text-brand-600 dark:text-brand-400",
     path: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
   },
-} as const;
+  // A customer asking where their cashback went — the only queue here they
+  // raised themselves, and the only one whose absence they can see.
+  missing_order_claim: {
+    wrapper: "bg-blue-100 dark:bg-blue-900/30",
+    stroke: "text-blue-600 dark:text-blue-400",
+    path: "M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+  },
+  // Frozen money: the shop is paying us, the member's share is stopped.
+  conversion_on_hold: {
+    wrapper: "bg-warning-100 dark:bg-warning-900/30",
+    stroke: "text-warning-600 dark:text-warning-400",
+    path: "M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z",
+  },
+  // A member locked out of a brand until someone clears the row.
+  affiliate_reservation_stuck: {
+    wrapper: "bg-error-100 dark:bg-error-900/30",
+    stroke: "text-error-600 dark:text-error-400",
+    path: "M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z",
+  },
+};
 
 function InboxRow({
   item,
@@ -137,6 +164,51 @@ function InboxRow({
  * frontend `viewer` — so the button stays enabled and a 403 is rendered inline
  * rather than being hidden behind a disabled control that lies about why.
  */
+/**
+ * The bell's sections, in the order an operator should meet them.
+ *
+ * Rendered from this list rather than hand-copied blocks: two copies was
+ * tolerable, five is not, and a sixth would be copied wrong. The order puts the
+ * queues where a PERSON is blocked above the catalogue work where nobody is.
+ */
+const INBOX_SECTIONS: readonly {
+  kind: AdminNotificationKind;
+  heading: string;
+  emptyUnread: string;
+  emptyAll: string;
+}[] = [
+  {
+    kind: "withdrawal_pending",
+    heading: "Withdrawals",
+    emptyUnread: "No new withdrawal alerts.",
+    emptyAll: "No withdrawals awaiting review.",
+  },
+  {
+    kind: "missing_order_claim",
+    heading: "Missing cashback claims",
+    emptyUnread: "No new claims.",
+    emptyAll: "No claims waiting for review.",
+  },
+  {
+    kind: "conversion_on_hold",
+    heading: "Cashback on hold",
+    emptyUnread: "No new cashback on hold.",
+    emptyAll: "No cashback waiting to be released.",
+  },
+  {
+    kind: "affiliate_reservation_stuck",
+    heading: "Members blocked from a brand",
+    emptyUnread: "No newly blocked members.",
+    emptyAll: "No members blocked from a brand.",
+  },
+  {
+    kind: "offer_pending_review",
+    heading: "Pending brand review",
+    emptyUnread: "No new pending brands.",
+    emptyAll: "No brands awaiting review.",
+  },
+];
+
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [inboxFilter, setInboxFilter] =
@@ -220,7 +292,7 @@ export default function NotificationDropdown() {
   });
 
   const items = data?.items ?? [];
-  const { withdrawals, offers } = partitionByKind(items);
+  const byKind = partitionByKind(items);
   const unreadCount = data?.unreadCount ?? 0;
   const badge = formatUnreadBadge(unreadCount, data?.hasMore ?? false);
   const showDot = unreadCount > 0;
@@ -358,51 +430,37 @@ export default function NotificationDropdown() {
               </p>
             ) : (
               <>
-                <p className="mb-1 px-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase dark:text-gray-500">
-                  Withdrawals
-                </p>
-                {withdrawals.length > 0 ? (
-                  <ul className="flex flex-col">
-                    {withdrawals.map((item) => (
-                      <li key={item.key}>
-                        <InboxRow
-                          item={item}
-                          onClose={closeDropdown}
-                          onMarkRead={() => markRead.mutate([item.key])}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <NoData className="mb-2">
-                    {inboxFilter === "unread"
-                      ? "No new withdrawal alerts."
-                      : "No withdrawals awaiting review."}
-                  </NoData>
-                )}
-
-                <p className="mt-3 mb-1 px-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase dark:text-gray-500">
-                  Pending brand review
-                </p>
-                {offers.length > 0 ? (
-                  <ul className="flex flex-col">
-                    {offers.map((item) => (
-                      <li key={item.key}>
-                        <InboxRow
-                          item={item}
-                          onClose={closeDropdown}
-                          onMarkRead={() => markRead.mutate([item.key])}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <NoData className="mt-3">
-                    {inboxFilter === "unread"
-                      ? "No new pending brands."
-                      : "No brands awaiting review."}
-                  </NoData>
-                )}
+                {INBOX_SECTIONS.map((section, i) => {
+                  const rows = byKind[section.kind] ?? [];
+                  return (
+                    <div key={section.kind}>
+                      <p
+                        className={`${i === 0 ? "mb-1" : "mt-3 mb-1"} px-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase dark:text-gray-500`}
+                      >
+                        {section.heading}
+                      </p>
+                      {rows.length > 0 ? (
+                        <ul className="flex flex-col">
+                          {rows.map((item) => (
+                            <li key={item.key}>
+                              <InboxRow
+                                item={item}
+                                onClose={closeDropdown}
+                                onMarkRead={() => markRead.mutate([item.key])}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <NoData className={i === 0 ? "mb-2" : "mt-3"}>
+                          {inboxFilter === "unread"
+                            ? section.emptyUnread
+                            : section.emptyAll}
+                        </NoData>
+                      )}
+                    </div>
+                  );
+                })}
               </>
             )}
           </div>

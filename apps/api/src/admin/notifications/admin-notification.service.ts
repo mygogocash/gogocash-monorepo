@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import type { Collection } from 'mongoose';
 import { Model, Types } from 'mongoose';
 
 import type {
@@ -7,7 +8,14 @@ import type {
   AdminNotificationItem,
   AdminNotificationUnreadCountResponse,
 } from '@gogocash/contracts';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import {
+  AFFILIATE_MINT_RESERVATION_COLLECTION,
+  type AffiliateMintReservation,
+} from 'src/involve/schemas/affiliate-mint-reservation.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -23,8 +31,16 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
-/** Per-bucket read cap. Two buckets, so at most 100 documents are examined. */
+/** Per-bucket read cap. Five buckets, so at most 250 documents are examined. */
 const BUCKET_LIMIT = 50;
+
+/**
+ * Claim states still waiting on a person.
+ *
+ * `approved` and `rejected` are finished work; showing them is exactly the
+ * staleness this derived inbox exists to make impossible.
+ */
+const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
 const DEFAULT_LIMIT = 50;
 
 interface WithdrawRow {
@@ -41,6 +57,27 @@ interface OfferRow {
   offer_name?: string;
   offer_name_display?: string;
   source?: string;
+  createdAt?: Date;
+}
+
+interface StuckReservationRow {
+  /** sha256 of the reservation identity — 64 hex, not an ObjectId. */
+  _id: string;
+  offer_id?: number;
+  lease_expires_at?: Date;
+}
+
+interface OnHoldConversionRow {
+  _id: Types.ObjectId;
+  conversion_id?: number | string;
+  offer_name?: string;
+  datetime_conversion?: Date;
+}
+
+interface MissingOrderClaimRow {
+  _id: Types.ObjectId;
+  offer_name?: string;
+  status?: string;
   createdAt?: Date;
 }
 
@@ -66,7 +103,23 @@ export class AdminNotificationService {
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(AdminNotificationRead.name)
     private readonly readModel: Model<AdminNotificationRead>,
+    // Reservations have no registered Mongoose model of their own — the native
+    // collection is reached through `deeplinkModel.db`, the same route
+    // `InvolveService.mintReservationCollection()` and the stuck-reservation
+    // sweep both use.
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel: Model<Deeplink>,
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
+    @InjectModel(MissionOrder.name)
+    private readonly missingOrderModel: Model<MissionOrder>,
   ) {}
+
+  private reservations(): Collection<AffiliateMintReservation> {
+    return this.deeplinkModel.db.collection<AffiliateMintReservation>(
+      AFFILIATE_MINT_RESERVATION_COLLECTION,
+    );
+  }
 
   /**
    * #1863: `adminId` is REQUIRED, not optional. Read state is per-admin, and an
@@ -99,39 +152,75 @@ export class AdminNotificationService {
       Object.assign(offerFilter, offerCountry);
     }
 
-    const [withdrawRows, offerRows] = await Promise.all([
-      this.withdrawModel
-        .find(withdrawFilter)
-        .select({
-          _id: 1,
-          user_id: 1,
-          amount_net: 1,
-          currency: 1,
-          method: 1,
-          createdAt: 1,
-        })
-        .sort({ createdAt: -1 })
-        .limit(BUCKET_LIMIT)
-        .lean() as unknown as Promise<WithdrawRow[]>,
-      this.offerModel
-        .find(offerFilter)
-        .select({
-          _id: 1,
-          offer_name: 1,
-          offer_name_display: 1,
-          source: 1,
-          createdAt: 1,
-        })
-        .sort({ createdAt: -1 })
-        .limit(BUCKET_LIMIT)
-        .lean() as unknown as Promise<OfferRow[]>,
-    ]);
+    const [withdrawRows, offerRows, stuckRows, onHoldRows, claimRows] =
+      await Promise.all([
+        this.withdrawModel
+          .find(withdrawFilter)
+          .select({
+            _id: 1,
+            user_id: 1,
+            amount_net: 1,
+            currency: 1,
+            method: 1,
+            createdAt: 1,
+          })
+          .sort({ createdAt: -1 })
+          .limit(BUCKET_LIMIT)
+          .lean() as unknown as Promise<WithdrawRow[]>,
+        this.offerModel
+          .find(offerFilter)
+          .select({
+            _id: 1,
+            offer_name: 1,
+            offer_name_display: 1,
+            source: 1,
+            createdAt: 1,
+          })
+          .sort({ createdAt: -1 })
+          .limit(BUCKET_LIMIT)
+          .lean() as unknown as Promise<OfferRow[]>,
+        // A provider call that started and never reported back. The member is
+        // locked out of that brand until a human clears the row.
+        this.reservations()
+          .find({ status: 'provider_started' })
+          .project({ _id: 1, offer_id: 1, lease_expires_at: 1 })
+          .sort({ lease_expires_at: 1 })
+          .limit(BUCKET_LIMIT)
+          .toArray() as unknown as Promise<StuckReservationRow[]>,
+        // The same freeze reason the daily digest reports, and no other: the
+        // other quarantine causes have different fixes and no Release button.
+        this.conversionModel
+          .find({
+            conversion_status: 'quarantined',
+            flag_reason: 'unmatched_attribution',
+          })
+          .select({
+            _id: 1,
+            conversion_id: 1,
+            offer_name: 1,
+            datetime_conversion: 1,
+          })
+          .sort({ datetime_conversion: -1 })
+          .limit(BUCKET_LIMIT)
+          .lean() as unknown as Promise<OnHoldConversionRow[]>,
+        this.missingOrderModel
+          .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } })
+          .select({ _id: 1, offer_name: 1, status: 1, createdAt: 1 })
+          .sort({ createdAt: -1 })
+          .limit(BUCKET_LIMIT)
+          .lean() as unknown as Promise<MissingOrderClaimRow[]>,
+      ]);
 
     const usernameById = await this.resolveUsernames(withdrawRows);
 
     const items: AdminNotificationItem[] = [
       ...withdrawRows.map((row) => this.toWithdrawItem(row, usernameById)),
       ...offerRows.map((row) => this.toOfferItem(row)),
+      ...stuckRows.map((row) => this.toStuckReservationItem(row)),
+      ...onHoldRows.map((row) => this.toOnHoldConversionItem(row)),
+      ...claimRows.map((row) => this.toMissingOrderClaimItem(row)),
+      // One list across every kind, not blocks per kind: a member frozen for
+      // three days outranks a brand added this morning.
     ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 
     const readKeys = await this.readKeysAmong(
@@ -290,6 +379,74 @@ export class AdminNotificationService {
       secondary: (row.source ?? '').trim() || 'unknown source',
       occurredAt: isoOf(row.createdAt),
       href: `/brands/pending/${entityId}`,
+      read: false,
+    };
+  }
+
+  /**
+   * A provider call that started and never reported back.
+   *
+   * No member name: the reservation row carries a `user_id`, but this inbox is
+   * read by every admin and the row's own identifier is enough to find it on
+   * the Stuck Reservations screen. The brand is what makes it recognisable.
+   */
+  private toStuckReservationItem(
+    row: StuckReservationRow,
+  ): AdminNotificationItem {
+    const entityId = String(row._id);
+    return {
+      key: formatAdminNotificationKey('affiliate_reservation_stuck', entityId),
+      kind: 'affiliate_reservation_stuck',
+      entityId,
+      title: 'Member blocked from a brand',
+      primary: row.offer_id ? `Brand #${row.offer_id}` : 'Unknown brand',
+      secondary: 'Cannot earn cashback until cleared',
+      // The lease expiry is when it became stuck, which is the wait the
+      // operator is being asked to judge.
+      occurredAt: isoOf(row.lease_expires_at),
+      href: '/stuck-reservations',
+      read: false,
+    };
+  }
+
+  /** The shop is paying us; only the member's share is frozen. */
+  private toOnHoldConversionItem(
+    row: OnHoldConversionRow,
+  ): AdminNotificationItem {
+    const entityId = String(row._id);
+    return {
+      key: formatAdminNotificationKey('conversion_on_hold', entityId),
+      kind: 'conversion_on_hold',
+      entityId,
+      title: 'Cashback on hold',
+      primary: (row.offer_name ?? '').trim() || 'Unknown shop',
+      secondary: row.conversion_id
+        ? `Conversion ${row.conversion_id}`
+        : 'Awaiting release',
+      occurredAt: isoOf(row.datetime_conversion),
+      href: '/conversion',
+      read: false,
+    };
+  }
+
+  /**
+   * The only queue here a CUSTOMER raised themselves, and the only one whose
+   * absence they can see: they asked where their cashback went.
+   */
+  private toMissingOrderClaimItem(
+    row: MissingOrderClaimRow,
+  ): AdminNotificationItem {
+    const entityId = String(row._id);
+    return {
+      key: formatAdminNotificationKey('missing_order_claim', entityId),
+      kind: 'missing_order_claim',
+      entityId,
+      title: 'Missing cashback claim',
+      primary: (row.offer_name ?? '').trim() || 'Unknown shop',
+      secondary:
+        row.status === 'under_review' ? 'Under review' : 'Waiting for review',
+      occurredAt: isoOf(row.createdAt),
+      href: '/missing-orders',
       read: false,
     };
   }

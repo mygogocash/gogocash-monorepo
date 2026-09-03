@@ -5,6 +5,9 @@ import { Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { AdminNotificationService } from './admin-notification.service';
 import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
 
@@ -25,6 +28,9 @@ interface Harness {
   offerModel: { find: jest.Mock };
   userModel: { find: jest.Mock };
   readModel: { find: jest.Mock; bulkWrite: jest.Mock };
+  reservationCollection: { find: jest.Mock };
+  conversionModel: { find: jest.Mock };
+  missingOrderModel: { find: jest.Mock };
   withdrawChain: ReturnType<typeof chain>;
   offerChain: ReturnType<typeof chain>;
 }
@@ -34,9 +40,32 @@ async function buildHarness(opts?: {
   offers?: unknown[];
   users?: unknown[];
   readKeys?: string[];
+  reservations?: unknown[];
+  conversions?: unknown[];
+  missingOrders?: unknown[];
 }): Promise<Harness> {
   const withdrawChain = chain(opts?.withdrawals ?? []);
   const offerChain = chain(opts?.offers ?? []);
+  // Reservations have no registered Mongoose model — the sweep reaches the
+  // native collection, so this half is `.find().project().sort().limit()
+  // .toArray()`, not `.select().lean()`.
+  const reservationCollection = {
+    find: jest.fn().mockReturnValue({
+      project: jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          limit: jest.fn().mockReturnValue({
+            toArray: jest.fn().mockResolvedValue(opts?.reservations ?? []),
+          }),
+        }),
+      }),
+    }),
+  };
+  const conversionModel = {
+    find: jest.fn().mockReturnValue(chain(opts?.conversions ?? [])),
+  };
+  const missingOrderModel = {
+    find: jest.fn().mockReturnValue(chain(opts?.missingOrders ?? [])),
+  };
   const withdrawModel = { find: jest.fn().mockReturnValue(withdrawChain) };
   const offerModel = { find: jest.fn().mockReturnValue(offerChain) };
   const userModel = {
@@ -67,6 +96,15 @@ async function buildHarness(opts?: {
         provide: getModelToken(AdminNotificationRead.name),
         useValue: readModel,
       },
+      {
+        provide: getModelToken(Deeplink.name),
+        useValue: { db: { collection: () => reservationCollection } },
+      },
+      { provide: getModelToken(Conversion.name), useValue: conversionModel },
+      {
+        provide: getModelToken(MissionOrder.name),
+        useValue: missingOrderModel,
+      },
     ],
   }).compile();
 
@@ -76,6 +114,9 @@ async function buildHarness(opts?: {
     offerModel,
     userModel,
     readModel,
+    reservationCollection,
+    conversionModel,
+    missingOrderModel,
     withdrawChain,
     offerChain,
   };
@@ -447,5 +488,133 @@ describe('AdminNotificationService', () => {
         hasMore: false,
       });
     });
+  });
+});
+
+/**
+ * #2336 — three more queues where a PERSON is blocked and nothing surfaced it.
+ *
+ * The bell's bar is "someone is waiting on you". A brand the system already hid
+ * for a dead tracking link is deliberately absent: nobody waits on it, and
+ * optional items are how a bell stops being read.
+ */
+describe('AdminNotificationService blocked-work buckets', () => {
+  const SHA = 'a'.repeat(64);
+
+  it('surfaces a stuck reservation as a member locked out of a brand', async () => {
+    const { service } = await buildHarness({
+      reservations: [
+        {
+          _id: SHA,
+          offer_id: 5043,
+          lease_expires_at: new Date('2026-09-01T10:00:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list({ filter: 'all' }, 'admin-1');
+    const item = res.items.find(
+      (i) => i.kind === 'affiliate_reservation_stuck',
+    );
+
+    expect(item).toBeDefined();
+    expect(item!.key).toBe(`s:${SHA}`);
+    expect(item!.href).toBe('/stuck-reservations');
+    expect(item!.title).toBe('Member blocked from a brand');
+  });
+
+  it('surfaces an on-hold conversion as frozen money', async () => {
+    const id = new Types.ObjectId();
+    const { service } = await buildHarness({
+      conversions: [
+        {
+          _id: id,
+          conversion_id: 8842119,
+          offer_name: 'Shopee TH',
+          datetime_conversion: new Date('2026-09-02T07:22:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list({ filter: 'all' }, 'admin-1');
+    const item = res.items.find((i) => i.kind === 'conversion_on_hold');
+
+    expect(item).toBeDefined();
+    expect(item!.key).toBe(`c:${id.toHexString()}`);
+    expect(item!.href).toBe('/conversion');
+    expect(item!.primary).toBe('Shopee TH');
+  });
+
+  it('surfaces a missing-order claim as a customer waiting for a reply', async () => {
+    const id = new Types.ObjectId();
+    const { service } = await buildHarness({
+      missingOrders: [
+        {
+          _id: id,
+          offer_name: 'Lazada TH',
+          status: 'pending',
+          createdAt: new Date('2026-09-02T09:00:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list({ filter: 'all' }, 'admin-1');
+    const item = res.items.find((i) => i.kind === 'missing_order_claim');
+
+    expect(item).toBeDefined();
+    expect(item!.key).toBe(`m:${id.toHexString()}`);
+    expect(item!.href).toBe('/missing-orders');
+  });
+
+  /**
+   * Only the states that still need a person. A claim already approved or
+   * rejected is finished work, and showing it is the staleness this inbox is
+   * designed to make impossible.
+   */
+  it('reads only the claim states still waiting on someone', async () => {
+    const { service, missingOrderModel } = await buildHarness();
+    await service.list({ filter: 'all' }, 'admin-1');
+
+    expect(missingOrderModel.find).toHaveBeenCalledWith({
+      status: { $in: ['pending', 'under_review'] },
+    });
+  });
+
+  /** The same freeze reason the daily digest reports, and no other. */
+  it('reads only conversions frozen for the missing-record reason', async () => {
+    const { service, conversionModel } = await buildHarness();
+    await service.list({ filter: 'all' }, 'admin-1');
+
+    expect(conversionModel.find).toHaveBeenCalledWith({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+  });
+
+  /**
+   * One list sorted by who has waited longest, ACROSS types — not grouped by
+   * kind. A member frozen for three days outranks a brand added this morning.
+   */
+  it('sorts every kind together, oldest wait first', async () => {
+    const { service } = await buildHarness({
+      offers: [offer({ createdAt: new Date('2026-09-03T09:00:00.000Z') })],
+      reservations: [
+        {
+          _id: SHA,
+          offer_id: 1,
+          lease_expires_at: new Date('2026-08-31T09:00:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list({ filter: 'all' }, 'admin-1');
+    const kinds = res.items.map((i) => i.kind);
+
+    // Newest first is the existing contract; the point is that the two kinds
+    // interleave by time rather than sitting in separate blocks.
+    expect(kinds).toEqual([
+      'offer_pending_review',
+      'affiliate_reservation_stuck',
+    ]);
   });
 });

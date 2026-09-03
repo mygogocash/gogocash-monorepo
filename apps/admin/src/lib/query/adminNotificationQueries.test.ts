@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ADMIN_NOTIFICATION_KINDS } from "@gogocash/contracts";
 import type {
   AdminNotificationInboxResponse,
   AdminNotificationItem,
@@ -55,19 +56,36 @@ describe("formatUnreadBadge", () => {
 });
 
 describe("partitionByKind", () => {
-  it("splits the merged feed into the two rendered sections", () => {
+  it("splits the merged feed into the rendered sections", () => {
     const result = partitionByKind([
       item({ key: "w:1" }),
       item({ key: "o:2", kind: "offer_pending_review" }),
       item({ key: "w:3" }),
+      item({ key: "s:4", kind: "affiliate_reservation_stuck" }),
+      item({ key: "c:5", kind: "conversion_on_hold" }),
+      item({ key: "m:6", kind: "missing_order_claim" }),
     ]);
 
-    expect(result.withdrawals.map((i) => i.key)).toEqual(["w:1", "w:3"]);
-    expect(result.offers.map((i) => i.key)).toEqual(["o:2"]);
+    expect(result.withdrawal_pending.map((i) => i.key)).toEqual(["w:1", "w:3"]);
+    expect(result.offer_pending_review.map((i) => i.key)).toEqual(["o:2"]);
+    expect(result.affiliate_reservation_stuck.map((i) => i.key)).toEqual([
+      "s:4",
+    ]);
+    expect(result.conversion_on_hold.map((i) => i.key)).toEqual(["c:5"]);
+    expect(result.missing_order_claim.map((i) => i.key)).toEqual(["m:6"]);
   });
 
-  it("returns empty arrays rather than undefined for an empty feed", () => {
-    expect(partitionByKind([])).toEqual({ withdrawals: [], offers: [] });
+  /**
+   * Keyed by kind rather than by hand-named buckets, so a kind added to the
+   * shared contract cannot be silently dropped from the bell — the section list
+   * is derived from the same vocabulary.
+   */
+  it("returns an empty array for every declared kind, never undefined", () => {
+    const result = partitionByKind([]);
+
+    for (const kind of ADMIN_NOTIFICATION_KINDS) {
+      expect(result[kind]).toEqual([]);
+    }
   });
 });
 
