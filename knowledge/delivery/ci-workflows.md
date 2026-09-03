@@ -28,7 +28,9 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
 | `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
 | `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
-| `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). |
+| `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). Uploads the APK/AAB as an artifact — `--local` writes to the sandbox, so without that step the binary dies with the runner. |
+| `.github/workflows/native-ios-macos.yml` | manual | **The iOS lane.** `eas build --local` on `depot-macos-26`. The ONLY active file in `.github/workflows` — Depot CI has no macOS sandboxes, so macOS is only available on Depot's GitHub Actions runner product. Burns no private-repo Actions minutes. See [depot](../../docs/depot.md). |
+| `native-ios.yml` | manual | **Fallback only.** EAS **cloud** iOS build on `depot-ubuntu-24.04-4` — submits to Expo's fleet rather than compiling locally. Kept as the escape hatch when the macOS lane is broken, but it spends Expo cloud quota (15 builds/month, 45-min timeout on Free). A run here means the primary lane needs fixing. |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain

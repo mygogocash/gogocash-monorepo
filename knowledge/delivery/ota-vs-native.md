@@ -44,9 +44,27 @@ new preview build — not another publish.
 
 ## Quota
 
-EAS free-tier Android quota can block cloud builds entirely. Either the Starter
-plan or wait for the monthly reset. OTA still ships JS-only fixes while blocked,
-which is exactly why the distinction above matters for runway.
+Expo is on **Free**, and native compute moved to Depot — Android on Depot CI,
+iOS on `depot-macos-26` — so a normal native build spends **no Expo quota at
+all**. The limits below apply only when a Depot lane fails and someone falls
+back to an EAS **cloud** build:
+
+| Limit | Free allowance | Warn at |
+| --- | --- | --- |
+| EAS cloud builds | 15 iOS + 15 Android / month | 9 either platform |
+| Cloud build timeout | 45 minutes | — |
+| EAS Update MAU | 1,000 | 600 |
+
+Crossing any of these is an **outage**, not an invoice: Free has no overage
+pricing. Neither counter can be alerted on automatically today, so both are on
+the manual check in
+[store-release-checklist](../../docs/store-release-checklist.md); the reasoning
+is in [cost-budget](../practice/cost-budget.md).
+
+The MAU ceiling is the one that bites hardest here, because it stops **OTA
+delivery** — the very lane this document exists to protect. OTA still ships
+JS-only fixes while cloud builds are blocked, which is exactly why the
+distinction above matters for runway; it stops working if MAU crosses 1,000.
 
 ## Related
 

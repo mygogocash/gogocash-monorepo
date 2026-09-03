@@ -36,6 +36,35 @@ do not touch native code, native modules, plugins, SDK versions, or `eas.json`.
 - Expo drops to **Free** ($0/mo), preserving managed credentials, remote version
   codes, EAS Submit, and EAS Update (up to 1,000 MAU ceiling).
 
+### The two Expo Free cliffs
+
+Free has no overage pricing. Crossing a limit does not produce an invoice, it
+produces an **outage**, so both need watching before they are reached.
+
+| Cliff | Free limit | Warn at | What breaks on crossing |
+| --- | --- | --- | --- |
+| EAS Update MAU | **1,000** | **600** (60%) | OTA delivery stops. The hotfix lane dies silently — no error, updates simply stop reaching phones. |
+| EAS cloud builds | **15 iOS + 15 Android** / month | **9** either platform (60%) | Cloud builds refuse. Only consumed when a Depot lane fails and someone falls back, so sustained burn means the Depot lane is broken. |
+
+MAU was **37 of 3,000** on Starter, so the 1,000 ceiling is not close today. It
+is a *success* threshold: this is a growth-facing consumer app with Play and App
+Store presence, and 1,000 monthly actives is a milestone worth reaching — which
+is exactly when the OTA lane would stop.
+
+**Checked by hand, deliberately, not by an ops alert.** The `apps/api`
+ops-alert catalog is the right shape for a quota tripwire
+(`ops.affiliate.involve_mint_quota_warn` is the precedent), but there is no
+data source for either counter: `EXPO_ACCESS_TOKEN` in the API is the **Push**
+API credential, not billing, and the `eas` CLI exposes no usage or billing
+command. An alert that cannot read its input would never fire while looking
+like coverage, which is worse than a documented manual check.
+
+To automate later, the missing piece is an Expo billing/usage read — an EAS
+GraphQL credential with usage scope, wired to a cron in `apps/api/src/ops-alert`.
+Until that exists, the check lives in
+[store-release-checklist](../../docs/store-release-checklist.md) next to the
+OTA-first gate, where a human is already deciding whether to spend a build.
+
 **Depot is subscribed** — the private repo runs **native Depot CI only**
 (`.depot/workflows/*`) plus the single Depot macOS runner exception in GitHub
 Actions; active GitHub Actions CI workflows remain retired so we do not burn
