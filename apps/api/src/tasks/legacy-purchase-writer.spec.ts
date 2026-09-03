@@ -282,6 +282,40 @@ describe('awardReconciledPurchaseConversion', () => {
     });
   });
 
+  it('given the referralBonus hook throws > then the payout still completes (#2346)', async () => {
+    // Bonus runs AFTER the conversion is stamped completed. An uncaught throw
+    // would abandon the rest of the night's batch and leave this bonus
+    // permanently unscannable (add_point is already true).
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set: any }) => {
+        Object.assign(state, update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const referralBonus = jest.fn(async () => {
+      throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+    });
+
+    await expect(
+      awardReconciledPurchaseConversion(conversion, {
+        conversionModel: conversionModel as never,
+        pointService,
+        thbPerUsd: 35,
+        referralBonus,
+      }),
+    ).resolves.toEqual({
+      payout_key: conversion.legacy_point_payout_key,
+      amount: 200,
+    });
+    expect(referralBonus).toHaveBeenCalledTimes(1);
+    expect(state.add_point).toBe(true);
+    expect(state.legacy_point_reconciliation_status).toBe('completed');
+  });
+
   it('stays backward compatible: no notify dep -> no notification side effects', async () => {
     const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
     const state = { ...conversion } as Record<string, unknown>;

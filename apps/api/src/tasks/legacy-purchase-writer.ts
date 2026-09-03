@@ -185,13 +185,26 @@ export async function awardReconciledPurchaseConversion(
   // Referee cashback is now durably credited + the conversion is completed.
   // Pay the referrer their percentage (idempotent + audited inside the hook).
   // Only reachable for approved+completed conversions, so reversals never pay.
+  //
+  // #2346 — swallow failures here the same way notify does below. The stamp
+  // above already took this conversion out of the payout scan
+  // (`add_point: true`), so a thrown bonus would permanently skip this
+  // referrer AND abort the rest of the night's batch. Ledger + audit keys
+  // are idempotent; a transient hiccup (including audit E11000) must not
+  // look like an un-reconciled cashback.
   if (dependencies.referralBonus) {
-    await dependencies.referralBonus({
-      refereeUserId: userId,
-      sourceCashbackAmount: Number(amount),
-      sourceConversionId: conversion.conversion_id,
-      sourcePayoutKey: payoutKey,
-    });
+    try {
+      await dependencies.referralBonus({
+        refereeUserId: userId,
+        sourceCashbackAmount: Number(amount),
+        sourceConversionId: conversion.conversion_id,
+        sourcePayoutKey: payoutKey,
+      });
+    } catch {
+      // Intentionally silent at this layer: see above. The bonus writer is
+      // idempotent, so a later manual/ops replay of the same payout key is
+      // safe if one is needed.
+    }
   }
 
   // Notification is the last step and is swallowed on failure: the money is
