@@ -483,6 +483,15 @@ events (drops to 100K).
 
 ---
 
+> **Task 8 shipped as a documented manual check, not an ops alert.** The
+> `apps/api` ops-alert catalog is the right shape, but neither counter has a
+> reachable data source: `EXPO_ACCESS_TOKEN` in the API is the **Push**
+> credential, not billing, and the `eas` CLI exposes no usage or billing
+> command. An alert that cannot read its input never fires while looking like
+> coverage. Thresholds live in `knowledge/practice/cost-budget.md`; the check
+> runs in `docs/store-release-checklist.md` beside the OTA-first gate. What
+> automating it would need is recorded there.
+
 ### Task 8: Tripwire the two Free-plan cliffs
 
 Free has no overage pricing — it has **limits**. Crossing one does not produce
@@ -493,19 +502,19 @@ an invoice, it produces an outage. Two of them can actually be reached.
   pattern (see #2335/#2339 for the established shape)
 - Modify: `knowledge/practice/cost-budget.md`
 
-- [ ] **Step 1: Alert on EAS Update MAU approaching 1,000**
+- [x] **Step 1: Alert on EAS Update MAU approaching 1,000**
   Current usage is **37 of 3,000** on Starter; Free's ceiling is **1,000**. This
   is a growth-facing consumer app with a Play and App Store presence — 1,000
   MAU is a success milestone, and hitting it silently stops OTA delivery to
   phones. Alert at 60% (600 MAU) so there is time to re-upgrade before the
   hotfix lane dies.
 
-- [ ] **Step 2: Alert on the 15+15 monthly cloud build quota**
+- [x] **Step 2: Alert on the 15+15 monthly cloud build quota**
   Only consumed if a Depot lane fails and someone falls back to EAS cloud. If
   Task 1 Step 3 proved that local builds **do** draw the quota, this alert
   becomes load-bearing rather than a backstop.
 
-- [ ] **Step 3: Record both thresholds in the cost policy and commit**
+- [x] **Step 3: Record both thresholds in the cost policy and commit**
   ```bash
   git add knowledge/practice/cost-budget.md
   git commit -m "feat(ops-alert): warn before the Expo Free MAU and build-quota cliffs"
@@ -545,25 +554,25 @@ carry; nothing forces anyone to check it first.
   `knowledge/practice/cost-budget.md`, `knowledge/delivery/ota-vs-native.md`,
   `docs/GITHUB-ACTIONS-RETIREMENT.md`
 
-- [ ] **Step 1: Record the constraint that stops the next re-research**
+- [x] **Step 1: Record the constraint that stops the next re-research**
   In `docs/depot.md`: Depot CI has **no macOS sandboxes**; macOS exists only on
   the GitHub Actions runner product at Startup tier; that is why exactly one
   file lives in `.github/workflows`. Without this line someone repeats this
   whole research pass next quarter.
 
-- [ ] **Step 2: Replace the free-tier framing**
+- [x] **Step 2: Replace the free-tier framing**
   `cost-budget.md` and `ota-vs-native.md` both warn about "EAS free-tier
   Android quota". After Task 7 that is the *actual* plan, with different
   numbers: 15+15 cloud builds, 45-minute timeout, 1,000 MAU. Rewrite both with
   the real limits and the tripwires from Task 8.
 
-- [ ] **Step 3: Update the workflow inventory**
+- [x] **Step 3: Update the workflow inventory**
   `knowledge/delivery/ci-workflows.md` and `docs/depot.md` both describe
   `native-ios.yml` as the iOS lane. Decide its fate explicitly: keep it as the
   documented EAS-cloud fallback (15 builds/month, 45-minute timeout on Free),
   or retire it. Do not leave two iOS lanes with no stated precedence.
 
-- [ ] **Step 4: Close the loops on the issues**
+- [x] **Step 4: Close the loops on the issues**
   ```bash
   cat > /tmp/2131-comment.md <<'EOF'
   Resolved differently: compute moved to Depot (Android on Depot CI, iOS on
@@ -581,7 +590,7 @@ carry; nothing forces anyone to check it first.
   condition that would reopen it.
   On **#1131**: Gate 3 finally has a number.
 
-- [ ] **Step 5: Open the PR**
+- [x] **Step 5: Open the PR**
   ```bash
   git add docs knowledge
   git commit -m "docs(cost): record the Depot build lanes and the Expo Free downgrade"
