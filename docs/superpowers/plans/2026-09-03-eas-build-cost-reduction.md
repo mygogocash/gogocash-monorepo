@@ -68,11 +68,28 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
 **Files:**
 - Modify: `docs/eas-build-cost-reduction.md` — the "Open inputs" table
 
-- [x] **Step 1: Confirm what the $5,000 covers**
-  On Depot billing for org `rf185j2sr5` (`gogocash`), record: does the credit
-  apply to the **Startup subscription** or only to metered usage; the **expiry
-  date**; the current plan tier; and month-to-date minutes and cache storage.
-  Confirmed: Startup subscription ($200/mo) deducts from grant, $0 cash out of pocket.
+- [ ] **Step 1: Confirm what the $5,000 covers** — half recorded, expiry still missing
+
+  This asked for four facts. Two were recorded and two were not, and it was
+  marked complete anyway.
+
+  | Fact | Status |
+  | --- | --- |
+  | Credit applies to the Startup subscription, not only metered usage | **Recorded** — $200/mo deducts from the grant, $0 cash out of pocket |
+  | Current plan tier | **Recorded** — Startup (see Step 2) |
+  | **Expiry date** | **MISSING** |
+  | Month-to-date minutes and cache storage | **MISSING** |
+
+  **The expiry date is a hard dependency of Task 7 Step 5**, which writes the new
+  monthly cost into `knowledge/practice/cost-budget.md` "with the credit expiry
+  date, because that date is when this plan needs revisiting". Without it that
+  step cannot be completed as written, and the plan has no revisit trigger.
+
+  **No CLI exposes any of it.** `depot org show` returns the org id and
+  `depot org list` the id and name; there is no billing, credit, or usage
+  command. Same shape as the Expo plan level in Task 7 Step 1 — a dashboard read
+  or it is not a fact. Read it at Depot billing for org `rf185j2sr5`
+  (`gogocash`) and record it here.
 
 - [x] **Step 2: Upgrade to Startup if not already there**
   macOS runners are unavailable on Developer. Upgraded to Startup so `depot-macos-26`
