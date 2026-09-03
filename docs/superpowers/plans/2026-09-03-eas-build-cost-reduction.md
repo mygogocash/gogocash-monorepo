@@ -78,7 +78,27 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
   macOS runners are unavailable on Developer. Upgraded to Startup so `depot-macos-26`
   can schedule.
 
-- [ ] **Step 3: Get EAS build attribution by profile**
+- [x] **Step 3: Get EAS build attribution by profile**
+
+  Run 2026-09-03. 50 builds over 34 days (2026-07-31 → 09-03) = **44.1/month
+  sustained**, against a plan assumption of 34.
+
+  | Lane | n |
+  | --- | --- |
+  | IOS/production | 18 |
+  | ANDROID/production | 13 |
+  | ANDROID/production-closed | 8 |
+  | ANDROID/production-gototrack | 5 |
+  | ANDROID/production-gogopass | 2 |
+  | IOS/production-push-internal | 1 |
+  | ANDROID/production-push-internal | 1 |
+  | ANDROID/preview | 1 |
+  | ANDROID/staging-gogopass | 1 |
+
+  **Per-platform monthly rate vs Free's 15+15: iOS 16.8, Android 27.4.** Both
+  over. This makes Task 1 decisive rather than a formality — if `--local` draws
+  quota, Free is not viable at this cadence and the downgrade must be reversed.
+  September so far: iOS 2/15, Android 5/15.
   ```bash
   npm ci
   cd apps/app && npx eas-cli build:list --limit 50 --json --non-interactive > /tmp/eas-builds.json
@@ -433,7 +453,11 @@ delete credentials — but do this before the plan change, not after.
   expiry dates. Values and private keys stay on EAS and in the keychain — never
   in the repo.
 
-- [ ] **Step 3: Note the current remote version numbers**
+- [x] **Step 3: Note the current remote version numbers**
+
+  Read 2026-09-03: **Android versionCode 99, iOS buildNumber 34** (later 100
+  after the Task 7 Step 2 Android run). Restore targets if the remote counter is
+  ever reset — a lower number is rejected at store upload.
   ```bash
   npx eas-cli build:version:get --platform android --non-interactive
   npx eas-cli build:version:get --platform ios --non-interactive
@@ -459,7 +483,26 @@ events (drops to 100K).
 
 - [ ] **Step 1: Downgrade the `gogocash` Expo org to Free**
 
-- [ ] **Step 2: Re-run both Depot lanes on the Free plan**
+- [ ] **Step 2: Re-run both Depot lanes on the Free plan** — Android PASS, iOS BLOCKED
+
+  **Android PASS** on Free (Depot CI run `skvmdc0qx6`, profile `preview`):
+  `✔ Incremented versionCode from 99 to 100`, `BUILD SUCCESSFUL in 6m 8s`,
+  artifact `android-preview.zip` (146 MB APK). Credential download and the
+  remote version counter — the two things that could have died with the
+  downgrade — both work on Free.
+
+  **iOS BLOCKED, and not by anything in this repo.** Every
+  `native-ios-macos.yml` dispatch since `33743985448` (10:22) sits `queued` with
+  `jobs: 0`: `33746792707`, `33749791783`, `33777617361`, `33779415763`.
+  `GET /actions/runners` returns `total_count: 0` — `depot-macos-26` is
+  provisioned just-in-time by Depot's GitHub App and no runner is appearing.
+  `gh run cancel` answers "already completed" while the run lists as queued;
+  `gh run delete` returns 403.
+
+  Fixing `cancel-in-progress` (now `true`) removed a real latent hazard — stuck
+  runs used to block all later dispatches unrecoverably — but did **not** cure
+  this: the next dispatch still queued with `jobs: 0` and the zombies were not
+  superseded. **Escalate to Depot: macOS runners are not being assigned.**
   Local builds should be unaffected — but "should" is not a receipt, and the
   credential download path is the one thing that talks to Expo. Re-run
   `native-android.yml` and `native-ios-macos.yml` on `preview`/`beta` and
