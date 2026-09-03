@@ -21,29 +21,60 @@ Never put demo passwords in git, chat, or EAS JSON.
 
 Account Holder still must accept any new **Apple Developer Program License Agreement** banner before updating existing apps or submitting new ones.
 
-### Developer information update is in flight (2026-09-03)
+### BLOCKER — agreements are `Pending (New Legal Entity)` (2026-09-03)
 
-App Store Connect shows a banner on the Apps list:
+**Do not submit for review until the Free Apps Agreement reads `Active`.**
+Verified in ASC → Business on 2026-09-03:
 
-> **Developer Information Update In Process** — Your developer information update
-> is currently in process. Until it's complete, the updated Program License
-> Agreement may not go into effect.
+| Agreement | Effective | Status |
+| --- | --- | --- |
+| Free Apps Agreement | Sep 2, 2026 – Jul 29, 2027 | **Pending (New Legal Entity)** |
+| Paid Apps Agreement | — | **Pending (New Legal Entity)** |
 
-This is the individual → organization migration propagating into ASC. Two
-consequences:
+The live 1.0.4 is riding the **old individual entity's** agreement. The new
+organization entity has no active agreement, so a new submission can stall on
+paperwork that has nothing to do with the binary.
 
-- **The App Store "Developer" name still reads `Kunanon Jarat`** on the product
-  page and in TestFlight, even though Apple Developer → Membership details
-  already shows entity name **GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP**,
-  Team ID `N66J8AA6TA`, enrolled as **Organization**. The seller name trails the
-  in-flight update and resolves itself. Do **not** open a support ticket for it;
-  only escalate if the banner clears and the name has not followed.
-- **Check ASC → Business before submitting for review.** Apple wants active
-  agreements to accept a submission. The live 1.0.4 proves the existing
-  agreement holds, but pushing a new version while the entity change is mid-flight
-  risks a submission stalling for an agreement reason unrelated to the binary.
-  If the Paid/Free Apps agreement reads Active, submit; otherwise wait for the
-  banner to clear. TestFlight testing is unaffected either way.
+**Free Apps is the one that gates this app.** Production ships
+`EXPO_PUBLIC_ENABLE_GOGOPASS=0`, so there is no in-app purchase and Paid Apps is
+not required yet — it becomes required before any paid feature ships. Do not let
+Paid Apps block a free-app release.
+
+Remedy, Account Holder only. The page changes as Apple processes, so read the
+**action column** rather than assuming a step is yours:
+
+1. **Legal entity information** — done 2026-09-03. ASC first showed *"To offer
+   apps or other in-app purchases, you must update your legal entity information
+   prior to signing the Paid Apps Agreement"* with an **Edit Legal Entity** link;
+   that banner cleared once the entity was complete. D-U-N-S `94792885` and the
+   registered address are on file.
+2. **Free Apps Agreement** — offers **no action link**. There is nothing to sign;
+   activation is Apple-side while the entity migration completes. Re-check
+   periodically. This is the one that gates a free-app release.
+3. **Paid Apps Agreement** — offers **View and Agree to Terms** once the legal
+   entity is complete. Not required for this app today
+   (`EXPO_PUBLIC_ENABLE_GOGOPASS=0`, no in-app purchase), and signing it does
+   **not** activate Free Apps. Required before any paid feature ships, and it
+   additionally needs banking and tax details to reach `Active`.
+4. Submit only when **Free Apps** reads `Active`.
+
+The trap is assuming the actionable row is the blocking row. Paid Apps is the one
+with a button and the one you do not need; Free Apps is the one you need and the
+one you cannot act on.
+
+**All three migration symptoms are one root cause.** The *Developer Information
+Update In Process* banner on the Apps list, the App Store "Developer" name still
+reading `Kunanon Jarat`, and these pending agreements are the same in-flight
+individual → organization change. Apple Developer → Membership details already
+shows entity name **GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP**, Team ID
+`N66J8AA6TA`, enrolled as **Organization** — the developer account migrated
+cleanly and ASC is the half still catching up. The seller name most likely
+resolves as a consequence of signing rather than independently, so do **not**
+open a support ticket for the name; work the agreement and re-check.
+
+TestFlight testing is unaffected by any of this. Device verification can and
+should proceed in parallel — a failure there needs a new build regardless, so
+finding it during the agreement wait is free.
 
 ### Membership expiry — this lapsing invalidates everything
 
