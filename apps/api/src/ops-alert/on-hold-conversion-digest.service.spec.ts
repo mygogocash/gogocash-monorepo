@@ -10,7 +10,6 @@ import { OnHoldConversionDigestService } from './on-hold-conversion-digest.servi
  * backlog visible as a list rather than as noise.
  */
 describe('OnHoldConversionDigestService', () => {
-  const MINUTE = 60_000;
   const now = new Date('2026-09-02T23:30:00.000Z');
 
   function build(
