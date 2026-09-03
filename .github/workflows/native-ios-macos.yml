@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: EAS build profile
+        description: EAS build profile (use beta or production for App Store credentials)
         required: true
-        default: preview
+        default: beta
         type: choice
         options:
           - preview
@@ -60,6 +60,15 @@ jobs:
           set -euo pipefail
           ls -d /Applications/Xcode* 2>/dev/null || true
           xcodebuild -version
+
+      - name: Ensure Fastlane is installed
+        run: |
+          set -euo pipefail
+          if ! command -v fastlane >/dev/null 2>&1; then
+            echo "Installing fastlane..."
+            brew install fastlane || gem install --user-install fastlane --no-document
+          fi
+          fastlane --version
 
       - name: Install EAS CLI
         run: |
