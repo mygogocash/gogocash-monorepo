@@ -396,6 +396,52 @@ test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', 
   );
 });
 
+test('every delivery-suite script triggers the delivery job in CI and pre-push', () => {
+  // The enumerated filters drifted: 17 of the 27 targets in
+  // `test:delivery-scripts` had no matching path, so editing the Android
+  // signing fingerprint check, the Play production gate, or the OTA audience
+  // guard skipped its own tests while the gate still reported green. Assert the
+  // invariant instead of re-listing paths that will drift again.
+  const manifest = JSON.parse(read('package.json'));
+  const targets = manifest.scripts['test:delivery-scripts']
+    .split(/\s+/)
+    .filter((token) => token.startsWith('scripts/') && token.endsWith('.test.mjs'));
+  assert.ok(targets.length >= 20, 'expected the delivery suite to cover many scripts');
+
+  const ci = stripComments(read(CI));
+  const deliveryFilterStart = ci.indexOf('\n            delivery:');
+  const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
+  const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
+  const prePush = stripComments(read(PRE_PUSH));
+  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
+  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
+  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
+
+  // A prefix rule is what makes this hold for every current and future target.
+  assert.match(
+    deliveryFilter,
+    /^\s+- 'scripts\/\*\*'\s*$/m,
+    'the Depot delivery filter must cover every script the suite runs',
+  );
+  assert.match(
+    prePushDelivery,
+    /^touched '\^scripts\/' && DELIVERY_SCRIPTS=1\s*$/m,
+    'the pre-push delivery filter must cover every script the suite runs',
+  );
+
+  // And prove it actually covers each named target, not just that the rule exists.
+  const ciPatterns = [...deliveryFilter.matchAll(/- '([^']+)'/g)].map((m) => m[1]);
+  const prePushPatterns = [...prePushDelivery.matchAll(/touched '([^']+)'/g)].map((m) => m[1]);
+  for (const target of targets) {
+    const ciHit = ciPatterns.some(
+      (pattern) => pattern === target || (pattern.endsWith('**') && target.startsWith(pattern.slice(0, -2))),
+    );
+    assert.ok(ciHit, `${target} must trigger the Depot delivery job`);
+    const prePushHit = prePushPatterns.some((pattern) => new RegExp(pattern).test(target));
+    assert.ok(prePushHit, `${target} must trigger the pre-push delivery gate`);
+  }
+});
+
 test('delivery source-map contract stays registered in the delivery suite', () => {
   const manifest = JSON.parse(read('package.json'));
   const ci = stripComments(read(CI));
