@@ -97,6 +97,29 @@ Reversing means: create the iOS AdMob app, add `_IOS_` variables, replace the
 plugin, flip the privacy manifest, add `SKAdNetworkItems`, build the ATT
 permission flow, and disclose it. Tracked in #2363.
 
+## Store Android identifiers
+
+Public. They compile into the APK. Sample Google IDs stay on internal
+non-store profiles only.
+
+| Variable | Value |
+| --- | --- |
+| `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` | `ca-app-pub-5764948750549562~7310824395` |
+| `EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID` | `ca-app-pub-5764948750549562/6198877100` |
+
+Pinned in `apps/app/eas.json` on `closedtest`, `beta`, and `production`
+(inherited by `production-closed`, `production-gogopass`,
+`production-push-internal`; `staging-gogopass` inherits `closedtest`). Also
+set as plaintext EAS env on `production` and `preview`. eas.json wins when
+both are present.
+
+`app-ads.txt` is `google.com, pub-5764948750549562, DIRECT, f08c47fec0942fa0`
+at `https://gogocash.co/app-ads.txt`. AdMob stays limited until production
+serves that file.
+
+SSV callback `https://api.gogocash.co/ads/rewarded/ssv` stays unset until
+production is past the ads API. Mint stays fail-closed until then.
+
 ## Kill switch
 
 `REWARDED_ADS_ENABLED` is fail-closed exact `"1"`, same idiom as
