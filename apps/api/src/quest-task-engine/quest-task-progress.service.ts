@@ -1444,8 +1444,7 @@ export class QuestTaskProgressService {
           const current =
             task.task_type === 'friend_referral'
               ? matching.filter(
-                  (row) =>
-                    Boolean(row.active_award) || Boolean(row.completed),
+                  (row) => Boolean(row.active_award) || Boolean(row.completed),
                 ).length
               : matching.reduce(
                   (sum, row) => sum + Number(row.current_value),
@@ -1456,10 +1455,7 @@ export class QuestTaskProgressService {
           // uncapped stays in_progress so the UI does not grey out after
           // the first friend (#2349).
           const state = (():
-            | 'not_started'
-            | 'in_progress'
-            | 'completed'
-            | 'compensated' => {
+            'not_started' | 'in_progress' | 'completed' | 'compensated' => {
             if (task.task_type === 'friend_referral') {
               if (
                 target !== null &&
