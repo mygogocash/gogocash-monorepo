@@ -53,18 +53,36 @@ const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
  * still travels over the wire, and the unread count would still include it —
  * so the badge would promise work the reader cannot find.
  */
-const SUPERADMIN_ONLY_KINDS = new Set<string>(['withdrawal_pending']);
+/**
+ * Sections the two approval tiers see and the lower tiers do not.
+ *
+ * Withdrawals only, and the line sits there because `approver` is the tier the
+ * API gates withdrawal approval on (`roles.guard`: `approver` +
+ * `withdraw:approve`). Editors and viewers cannot approve a payout, so the
+ * queue is not theirs to carry.
+ */
+const APPROVAL_TIER_KINDS = new Set<string>(['withdrawal_pending']);
 
-/** Both spellings of the top tier; see `user-admin.schema.ts`. */
-const SUPERADMIN_ROLE_SPELLINGS = new Set(['superadmin', 'super_admin']);
+/**
+ * Both spellings of both approval tiers; see `user-admin.schema.ts`. Console
+ * invites write `super_admin`/`admin`, API-created accounts write
+ * `superadmin`/`approver`, and matching only one vocabulary would hide the
+ * queue from half the people entitled to it — with no error to show for it.
+ */
+const APPROVAL_TIER_ROLE_SPELLINGS = new Set([
+  'superadmin',
+  'super_admin',
+  'approver',
+  'admin',
+]);
 
 /**
  * Fails CLOSED. An absent or unrecognised role gets the restricted view, never
  * the wider one — failing open would leak the withdrawal queue to whoever
  * arrived with a claim we could not read.
  */
-function seesSuperadminOnlyKinds(actor?: { role?: string }): boolean {
-  return SUPERADMIN_ROLE_SPELLINGS.has(String(actor?.role ?? ''));
+function seesApprovalTierKinds(actor?: { role?: string }): boolean {
+  return APPROVAL_TIER_ROLE_SPELLINGS.has(String(actor?.role ?? ''));
 }
 const DEFAULT_LIMIT = 50;
 
@@ -250,8 +268,7 @@ export class AdminNotificationService {
     ]
       .filter(
         (item) =>
-          !SUPERADMIN_ONLY_KINDS.has(item.kind) ||
-          seesSuperadminOnlyKinds(actor),
+          !APPROVAL_TIER_KINDS.has(item.kind) || seesApprovalTierKinds(actor),
       )
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 

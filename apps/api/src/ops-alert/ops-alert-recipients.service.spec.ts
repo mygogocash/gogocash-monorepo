@@ -37,7 +37,13 @@ describe('OpsAlertRecipientsService', () => {
     ).resolves.toEqual([SHARED, 'boss@gogocash.co', 'ops@gogocash.co']);
   });
 
-  /** Withdrawals are super-admin only, so the approver tier is not copied. */
+  /**
+   * Scheduler faults are super-admin only, so the approver tier is not copied.
+   *
+   * This used withdrawals until the operator opened those to the Admin tier on
+   * 2026-09-03. It is repointed rather than deleted: a narrow audience must
+   * still actually exclude, or the total map would be decoration.
+   */
   it('excludes a role the alert is not addressed to', async () => {
     const { service } = build([
       { email: 'boss@gogocash.co', role: 'super_admin' },
@@ -45,8 +51,20 @@ describe('OpsAlertRecipientsService', () => {
     ]);
 
     await expect(
-      service.recipientsFor('ops.withdrawal.requested', SHARED),
+      service.recipientsFor('ops.scheduler.heartbeat_stale', SHARED),
     ).resolves.toEqual([SHARED, 'boss@gogocash.co']);
+  });
+
+  /** Withdrawals reach both approval tiers, amended by the operator 2026-09-03. */
+  it('copies both approval tiers on a withdrawal', async () => {
+    const { service } = build([
+      { email: 'boss@gogocash.co', role: 'super_admin' },
+      { email: 'ops@gogocash.co', role: 'admin' },
+    ]);
+
+    await expect(
+      service.recipientsFor('ops.withdrawal.requested', SHARED),
+    ).resolves.toEqual([SHARED, 'boss@gogocash.co', 'ops@gogocash.co']);
   });
 
   /**
@@ -119,7 +137,7 @@ describe('OpsAlertRecipientsService', () => {
   /** Reads only what it needs — never the whole admin record. */
   it('asks only for the roles this alert is addressed to', async () => {
     const { service, find } = build([]);
-    await service.recipientsFor('ops.withdrawal.requested', SHARED);
+    await service.recipientsFor('ops.scheduler.heartbeat_stale', SHARED);
 
     expect(find).toHaveBeenCalledWith({
       role: { $in: ['superadmin', 'super_admin'] },

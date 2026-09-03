@@ -714,9 +714,14 @@ describe('AdminNotificationService blocked-work buckets', () => {
 /**
  * Who sees which section.
  *
- * Operator's setup, 2026-09-03: super admins see everything; the Admin
- * (approver) tier sees all of it EXCEPT withdrawals, which the operator
- * handles personally.
+ * Operator's setup, 2026-09-03: super admins and the Admin (approver) tier see
+ * every section. Editors (`support`) and viewers see everything except
+ * withdrawals.
+ *
+ * Withdrawals were super-admin-only for the first routing pass and were opened
+ * to the Admin tier the same day: `approver` is the tier the API gates
+ * withdrawal approval on, so hiding the queue from it left the people who press
+ * Approve unable to see what was waiting.
  *
  * Filtering happens server-side, not in the dropdown: a section hidden only in
  * the UI is still delivered over the wire, and the unread COUNT would still
@@ -737,7 +742,7 @@ describe('AdminNotificationService role visibility', () => {
     expect(res.items.map((i) => i.kind)).toContain('offer_pending_review');
   });
 
-  it('hides withdrawals from the approver tier', async () => {
+  it('shows the approver tier every kind, withdrawals included', async () => {
     const { service } = await buildHarness({
       withdrawals: [withdrawal()],
       offers: [offer()],
@@ -747,8 +752,42 @@ describe('AdminNotificationService role visibility', () => {
       role: 'approver',
     });
 
-    expect(res.items.map((i) => i.kind)).not.toContain('withdrawal_pending');
+    expect(res.items.map((i) => i.kind)).toContain('withdrawal_pending');
     expect(res.items.map((i) => i.kind)).toContain('offer_pending_review');
+  });
+
+  /** The console spells the same tier "admin"; both must resolve. */
+  it('accepts either spelling of a tier that sees withdrawals', async () => {
+    for (const role of ['superadmin', 'super_admin', 'approver', 'admin']) {
+      const { service } = await buildHarness({ withdrawals: [withdrawal()] });
+
+      const res = await service.list({ filter: 'all' }, 'admin-2', HQ_ACCESS, {
+        role: role as never,
+      });
+
+      expect(res.items.map((i) => i.kind)).toContain('withdrawal_pending');
+    }
+  });
+
+  /**
+   * The boundary that now carries the weight. Opening withdrawals to the Admin
+   * tier moved the line down one step, not off the map: editors and viewers
+   * cannot approve a payout, so the queue stays out of their bell.
+   */
+  it('still hides withdrawals from editors and viewers', async () => {
+    for (const role of ['support', 'viewer']) {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal()],
+        offers: [offer()],
+      });
+
+      const res = await service.list({ filter: 'all' }, 'admin-4', HQ_ACCESS, {
+        role: role as never,
+      });
+
+      expect(res.items.map((i) => i.kind)).not.toContain('withdrawal_pending');
+      expect(res.items.map((i) => i.kind)).toContain('offer_pending_review');
+    }
   });
 
   /**
@@ -761,6 +800,9 @@ describe('AdminNotificationService role visibility', () => {
       offers: [offer()],
     });
 
+    const asEditor = await service.unreadCount('admin-4', HQ_ACCESS, {
+      role: 'support',
+    });
     const asAdmin = await service.unreadCount('admin-2', HQ_ACCESS, {
       role: 'approver',
     });
@@ -768,7 +810,8 @@ describe('AdminNotificationService role visibility', () => {
       role: 'superadmin',
     });
 
-    expect(asAdmin.unreadCount).toBe(1);
+    expect(asEditor.unreadCount).toBe(1);
+    expect(asAdmin.unreadCount).toBe(3);
     expect(asSuper.unreadCount).toBe(3);
   });
 

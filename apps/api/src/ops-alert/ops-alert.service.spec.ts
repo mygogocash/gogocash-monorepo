@@ -308,9 +308,9 @@ describe('OpsAlertService', () => {
 /**
  * The routing decision, proved end to end rather than only in the rule table.
  *
- * Operator's setup, 2026-09-03: `info@gogocash.co` on everything, withdrawals
- * and the two scheduler faults to super admins alone, the rest shared with the
- * Admin (approver) tier.
+ * Operator's setup, 2026-09-03: `info@gogocash.co` on everything, the two
+ * scheduler faults to super admins alone, everything else — withdrawals
+ * included, as amended the same day — shared with the Admin (approver) tier.
  */
 describe('OpsAlertService role routing', () => {
   const ADMINS = [
@@ -366,18 +366,43 @@ describe('OpsAlertService role routing', () => {
     return { service: moduleRef.get(OpsAlertService), emailService };
   }
 
-  it('copies super admins alone on a withdrawal', async () => {
+  /**
+   * A machine fault is the narrow case now. Nobody below super admin can
+   * restart a worker, so copying the Admin tier would page someone who can only
+   * forward the mail.
+   */
+  it('copies super admins alone on a scheduler fault', async () => {
+    const { service, emailService } = await harnessWithAdmins();
+
+    await service.dispatch({
+      event: 'ops.scheduler.heartbeat_stale',
+      occurrenceId: 'route-1',
+    });
+
+    expect(emailService.sendEmail.mock.calls[0][0].to).toEqual([
+      OPS_MAILBOX,
+      'boss@gogocash.co',
+    ]);
+  });
+
+  /**
+   * Withdrawals reach the Admin tier too. `approver` is the tier the API gates
+   * withdrawal approval on, so leaving it off gave the people who press Approve
+   * no notice a request had arrived.
+   */
+  it('copies both approval tiers on a withdrawal', async () => {
     const { service, emailService } = await harnessWithAdmins();
 
     await service.dispatch({
       event: 'ops.withdrawal.requested',
-      occurrenceId: 'route-1',
+      occurrenceId: 'route-1b',
       vars: { amount: '1', currency: 'THB' },
     });
 
     expect(emailService.sendEmail.mock.calls[0][0].to).toEqual([
       OPS_MAILBOX,
       'boss@gogocash.co',
+      'ops@gogocash.co',
     ]);
   });
 

@@ -16,12 +16,18 @@ export { OPS_ALERT_EVENT_KEYS };
 export type OpsAlertAudienceRole = 'superadmin' | 'approver';
 
 /**
- * Operator's routing decision, 2026-09-03.
+ * Operator's routing decision, 2026-09-03, amended the same day.
  *
- * Withdrawals and the two scheduler faults are super-admin only: the operator
- * handles payouts personally, and nobody below super admin can restart a
- * machine or change a service setting. Everything else is shared work, so both
- * tiers get it.
+ * The two scheduler faults are super-admin only: nobody below super admin can
+ * restart a machine or change a service setting, so a copy to the Admin tier
+ * would be a page they cannot answer.
+ *
+ * Withdrawals started super-admin only, on the grounds that the operator
+ * handles every payout personally. That was true and still left a hole:
+ * `approver` — the console's "Admin" — is the tier the API actually gates
+ * withdrawal approval on (`roles.guard` requires `approver` plus
+ * `withdraw:approve`). Anyone covering a payout would have had the button and
+ * no notice the request existed. Permission and visibility now match.
  *
  * Declared as a total map over the event keys rather than a lookup with a
  * default. A default would let a NEW alert quietly reach the shared mailbox
@@ -32,7 +38,7 @@ const AUDIENCE_BY_EVENT: Record<
   OpsAlertEventKey,
   readonly OpsAlertAudienceRole[]
 > = {
-  'ops.withdrawal.requested': ['superadmin'],
+  'ops.withdrawal.requested': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],
   'ops.offers.pending_review_batch': ['superadmin', 'approver'],

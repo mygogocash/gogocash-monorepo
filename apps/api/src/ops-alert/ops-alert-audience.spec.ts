@@ -6,19 +6,41 @@ import {
 /**
  * Who each alert reaches, beyond the shared ops mailbox.
  *
- * Set by the operator on 2026-09-03. Two tiers only: `superadmin` and
- * `approver` (the console calls it "Admin"). Editors and viewers are
- * deliberately excluded — they cannot action any of these.
+ * Set by the operator on 2026-09-03, amended the same day to add the Admin
+ * tier to withdrawals. Two tiers only: `superadmin` and `approver` (the console
+ * calls it "Admin"). Editors and viewers are deliberately excluded — they
+ * cannot action any of these.
  */
 describe('audienceForOpsAlert', () => {
-  it('sends money and infrastructure alerts to super admins alone', () => {
+  /**
+   * Only the scheduler faults. Nobody below super admin can restart a machine
+   * or change a service setting, so a copy to the Admin tier would be a page
+   * they cannot answer.
+   */
+  it('sends infrastructure faults to super admins alone', () => {
     for (const key of [
-      'ops.withdrawal.requested',
       'ops.scheduler.heartbeat_stale',
       'ops.scheduler.heartbeat_conflict',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin']);
     }
+  });
+
+  /**
+   * Withdrawals reach the Admin tier as well, amended by the operator on
+   * 2026-09-03 after the first routing shipped.
+   *
+   * `approver` is the tier the API actually gates withdrawal approval on
+   * (`roles.guard` requires `approver` + `withdraw:approve`). Leaving it off
+   * this list gave the people who press Approve no notice a request had
+   * arrived — fine while the operator handles every payout personally, and a
+   * blind spot the moment anyone covers for them.
+   */
+  it('sends withdrawal requests to super admins and admins', () => {
+    expect(audienceForOpsAlert('ops.withdrawal.requested')).toEqual([
+      'superadmin',
+      'approver',
+    ]);
   });
 
   it('sends the shared operational alerts to super admins and admins', () => {
