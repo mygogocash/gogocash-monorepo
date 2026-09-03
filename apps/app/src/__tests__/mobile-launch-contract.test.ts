@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -202,6 +202,37 @@ describe("GoGoCash mobile launch contract", () => {
     >[0]);
 
     expect(config.plugins).toContain("expo-notifications");
+  });
+
+  // The plugin must stay UNCONDITIONAL, and this is the expensive lesson behind
+  // that. It writes `aps-environment` into the entitlements of every IPA from
+  // 1.0.5 onward, and unlike Sign in with Apple there is no strip-plugin to take
+  // the key back out. So the App ID capability is a prerequisite for SIGNING any
+  // iOS build, entirely separate from whether push ships — iOS 1.0.5 (30)
+  // (a133e2f4-17e1-4a37-a444-3c43aec3d885) errored exactly here when the
+  // capability was off, and was misread as a build-profile problem.
+  //
+  // Moving this behind EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS looks like a
+  // tidy-up and is the same bug from the other side: store profiles set the flag
+  // to "0", so the entitlement would vanish from the store IPA while the
+  // provisioning profile still granted it. What keeps push dark is the flag pair
+  // (client `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS` + server `PUSH_ENABLED`) and
+  // the separate production-push-internal channel — never the plugin list.
+  it("expo config > given the push feature flag is off > then the APNs plugin still ships", () => {
+    for (const flag of ["0", "1", undefined]) {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS", flag as string);
+
+      const config = mobileExpoConfig({ config: {} } as Parameters<
+        typeof mobileExpoConfig
+      >[0]);
+
+      expect(
+        config.plugins,
+        `expo-notifications must not depend on the push flag (was ${String(flag)})`,
+      ).toContain("expo-notifications");
+
+      vi.unstubAllEnvs();
+    }
   });
 
   it("production launch contract > given EAS production profile > then it explicitly targets production public endpoints", () => {

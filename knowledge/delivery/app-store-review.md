@@ -1,9 +1,9 @@
 ---
 type: Runbook
 title: App Store review
-description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history, and Sign in with Apple is now enabled for the 1.0.7 IPA while Push Notifications stays parked.
+description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history, and both Sign in with Apple and the APNs signing capability are enabled on the App ID for the 1.0.7 IPA.
 tags: [audience:internal, delivery, ios, app-store]
-timestamp: 2026-09-03T10:20:00+07:00
+timestamp: 2026-09-03T11:05:00+07:00
 ---
 
 # App Store review
@@ -44,10 +44,19 @@ OTA payload, so the two must not share a runtime with a 1.0.6 binary signed
 without it. Restoring Apple restores Google on iOS; they are coupled by
 Guideline 4.8.
 
-**Push Notifications stays parked.** Same Identifiers page, deliberately not
-enabled — see [push-notifications-rollout](../../docs/push-notifications-rollout.md).
-Build plain `production`, never `production-push-internal`, until that is
-unparked; the latter is what failed on the missing `aps-environment`.
+**Push Notifications is also enabled on the App ID, and had to be.** Not a
+change of heart on shipping push — a signing prerequisite. `expo-notifications`
+sits unconditionally in the `app.config.js` plugins array and writes
+`aps-environment` into every IPA from `1.0.5` onward, with no strip-plugin to
+undo it. Without the capability the profile omits it, the binary claims an
+entitlement the profile does not grant, and the build fails to SIGN. That is the
+real cause of iOS `1.0.5 (30)` erroring, not the build profile it used; plain
+`production` would have failed identically.
+
+Push still ships dark: `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS` stays `"0"` on
+store profiles and `PUSH_ENABLED` gates the server. Build plain `production` for
+the store — `production-push-internal` is the dogfood channel and carries the
+client flag on. See [push-notifications-rollout](../../docs/push-notifications-rollout.md).
 
 **`eas credentials -p ios` is not optional.** Enabling the capability does not
 update an existing provisioning profile. A stale profile fails to SIGN and

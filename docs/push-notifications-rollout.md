@@ -38,11 +38,32 @@ Native compatibility boundary: `expo-notifications` first ships in app/runtime
 `1.0.4` runtime/channel. Produce and validate new iOS and Android EAS binaries
 before any `1.0.5` OTA; an OTA alone cannot install the native module.
 
-**iOS APNs is parked** until Apple company verification lets Identifiers enable
-Push Notifications on `co.gogocash.app`. Same lock as Sign in with Apple
-(#2027). Do not ask to enable that checkbox, and do not cut an iOS IPA that
-writes `aps-environment` while the lock holds. Android-internal
-(`production-push-internal` APK) is the native dogfood path.
+**Push Notifications is enabled on the App ID `co.gogocash.app`, and has to be.**
+This was previously parked on the belief that leaving the checkbox off was free.
+It is not. `expo-notifications` is listed **unconditionally** in the
+`app.config.js` plugins array, and that plugin writes `aps-environment` into the
+entitlements of every IPA from `1.0.5` onward. There is no equivalent of
+`withOptionalAppleSignInEntitlement` for APNs, so nothing strips the key back
+out. An App ID without the capability yields a provisioning profile without it,
+the binary then claims an entitlement the profile does not grant, and the build
+fails to **sign** — which is what happened to iOS `1.0.5 (30)`
+(`a133e2f4-17e1-4a37-a444-3c43aec3d885`, 2026-09-02). That failure was read as a
+`production-push-internal` problem; it was not. Plain `production` hits the same
+wall, because the entitlement does not depend on the build profile.
+
+Enabling the capability is therefore a prerequisite for **any** iOS build at
+`1.0.5` or later, and says nothing about whether push ships.
+
+**What actually keeps push dark** is the control surface above:
+`EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS` gates the client permission and
+registration UI, `PUSH_ENABLED` gates the server, and the dogfood build stays on
+its own `production-push-internal` channel. Store profiles keep the client flag
+at `"0"`. Do not read the enabled capability as permission to flip either flag.
+
+Only **Push Notifications** is enabled on the App ID. Broadcast Capability,
+Communication Notifications, and Time Sensitive Notifications are deliberately
+off — `expo-notifications` writes none of their entitlements, so they would be
+unused capability surface.
 
 1. Run the push-device identity audit against the intended database:
 
