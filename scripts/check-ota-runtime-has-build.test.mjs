@@ -374,3 +374,52 @@ test('omitting storeVersions entirely keeps the previous behavior', () => {
   assert.equal(result.ok, false);
   assert.deepEqual(result.missingPlatforms, ['ios']);
 });
+
+// --- eas-cli 22 renamed these fields; read them, don't infer around them ---
+
+test('resolveChannel reads the nested updateChannel.name before inferring', () => {
+  // Profile map deliberately disagrees: the recorded channel must win.
+  const build = { channel: null, updateChannel: { name: 'production' }, buildProfile: 'preview' };
+  assert.equal(resolveChannel(build, { preview: 'preview' }), 'production');
+});
+
+test('resolveRuntime reads the nested runtime.version before inferring', () => {
+  // appVersion deliberately disagrees: the recorded runtime must win.
+  const build = { runtimeVersion: null, runtime: { version: '1.0.6' }, appVersion: '1.0.7' };
+  assert.equal(resolveRuntime(build, 'appVersion'), '1.0.6');
+});
+
+test('the flat legacy key still wins over the nested one', () => {
+  assert.equal(
+    resolveChannel({ channel: 'legacy', updateChannel: { name: 'modern' } }, {}),
+    'legacy',
+  );
+  assert.equal(
+    resolveRuntime({ runtimeVersion: '9.9.9', runtime: { version: '1.0.0' } }, 'appVersion'),
+    '9.9.9',
+  );
+});
+
+test('inference still applies when neither field is recorded', () => {
+  assert.equal(resolveChannel({ buildProfile: 'production' }, { production: 'production' }), 'production');
+  assert.equal(resolveRuntime({ appVersion: '1.0.7' }, 'appVersion'), '1.0.7');
+});
+
+test('REGRESSION: the real eas-cli 22 record shape resolves with no inference at all', () => {
+  // Exactly the payload shape observed 2026-09-03, and no maps supplied.
+  const record = {
+    platform: 'IOS',
+    status: 'FINISHED',
+    updateChannel: { id: '019f9eed', name: 'production' },
+    runtime: { id: '01a06595', version: '1.0.7' },
+    appVersion: '1.0.7',
+  };
+  const result = findRuntimeBuildGap({
+    builds: [record],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+    requiredPlatforms: ['ios'],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.provenBy.ios, 'build record');
+});

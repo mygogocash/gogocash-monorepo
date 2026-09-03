@@ -38,25 +38,33 @@ const DELIVERABLE_STATUS = 'FINISHED';
  * this guard closes.
  */
 /**
- * `eas build:list --json` stopped reporting `channel` and `runtimeVersion`.
+ * `eas build:list --json` RENAMED `channel` and `runtimeVersion` — it did not
+ * drop them.
  *
- * Measured 2026-09-03 on eas-cli 22.0.0: all 50 records came back with
- * `channel: null` and `runtimeVersion: null`, including builds made with the
- * `production` profile, which `eas.json` declares as `channel: "production"`.
- * Because this guard matched on exactly those two fields, `covered` was always
- * empty and the gap was always [android, ios] — so it could never pass, and it
- * sits immediately before `eas update` in `scripts/ota-update-production.sh`.
- * A fail-closed audience check that cannot pass does not protect the hotfix
- * lane, it removes it.
+ * The first fix here was written on the belief the data was gone, because the
+ * flat `channel` and `runtimeVersion` keys read `null` on all 50 records under
+ * eas-cli 22.0.0. They were relocated and nested:
  *
- * The two resolvers below recover the same facts from data EAS itself uses,
- * and ONLY when the direct field is absent:
+ *   channel: "production"     ->  updateChannel: { id, name: "production" }
+ *   runtimeVersion: "1.0.7"   ->  runtime:       { id, version: "1.0.7" }
  *
- * - channel: a build's channel is `eas.json` -> build[buildProfile].channel.
- *   That is the mapping EAS applies at build time, not an inference.
- * - runtime: when `app.config.js` sets `runtimeVersion.policy = "appVersion"`,
- *   the runtime IS the app version by definition. Any other policy (or none)
- *   is not derivable, so it stays unresolved.
+ * That mattered because this guard matched the flat keys, so `covered` was
+ * always empty and the reported gap was always [android, ios] — it could never
+ * pass, while sitting immediately before `eas update` in
+ * `scripts/ota-update-production.sh`. A fail-closed audience check that cannot
+ * pass does not protect the hotfix lane, it removes it.
+ *
+ * Resolution order, most authoritative first:
+ *
+ *   1. the flat legacy key, for older payloads
+ *   2. the nested modern field — what EAS actually recorded for that build
+ *   3. inference: `eas.json` build[profile].channel, and `appVersion` when
+ *      `runtimeVersion.policy = "appVersion"`
+ *
+ * Step 3 is a fallback, not the primary path. It agrees with step 2 today, but
+ * it would diverge for a build whose channel was overridden at build time or a
+ * project on a different runtime policy, and inferring a value that EAS already
+ * recorded is how a guard silently drifts from the thing it is guarding.
  *
  * Unresolved stays unresolved. `null` never equals the target, so a build we
  * cannot place still fails to count — the fail-closed posture is unchanged.
@@ -64,6 +72,8 @@ const DELIVERABLE_STATUS = 'FINISHED';
 export function resolveChannel(build, profileChannels = {}) {
   const direct = build?.channel;
   if (typeof direct === 'string' && direct !== '') return direct;
+  const nested = build?.updateChannel?.name;
+  if (typeof nested === 'string' && nested !== '') return nested;
   const profile = build?.buildProfile;
   if (typeof profile !== 'string' || profile === '') return null;
   const mapped = profileChannels[profile];
@@ -73,6 +83,8 @@ export function resolveChannel(build, profileChannels = {}) {
 export function resolveRuntime(build, runtimeVersionPolicy = null) {
   const direct = build?.runtimeVersion;
   if (typeof direct === 'string' && direct !== '') return direct;
+  const nested = build?.runtime?.version;
+  if (typeof nested === 'string' && nested !== '') return nested;
   if (runtimeVersionPolicy !== 'appVersion') return null;
   const appVersion = build?.appVersion;
   return typeof appVersion === 'string' && appVersion !== '' ? appVersion : null;

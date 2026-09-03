@@ -732,10 +732,21 @@ events (drops to 100K).
   **Do not attribute either of these to the Free plan when you hit them.** Both
   were found on Starter, on 2026-09-03, before any downgrade.
 
-  **(a) The audience guard could not pass — fixed.** `eas-cli 22.0.0` no longer
-  reports `channel` or `runtimeVersion` in `build:list --json`; all 50 records
-  came back `null` for both, including `production`-profile builds that
-  `eas.json` declares as `channel: "production"`.
+  **(a) The audience guard could not pass — fixed.** `eas-cli 22.0.0` **renamed
+  and nested** `channel` and `runtimeVersion` in `build:list --json`; it did not
+  drop them, as first recorded here. The flat keys read `null` on all 50
+  records, which is what made them look gone:
+
+  ```
+  channel: "production"    ->  updateChannel: { id, name: "production" }
+  runtimeVersion: "1.0.7"  ->  runtime:       { id, version: "1.0.7" }
+  ```
+
+  The guard now reads the recorded fields first and only infers when neither is
+  present. The inference — `eas.json` profile map, plus `appVersion` under the
+  `appVersion` policy — agrees with the recorded values today, but would diverge
+  for a build whose channel was overridden at build time or a project on another
+  runtime policy.
   `scripts/check-ota-runtime-has-build.mjs` matched on exactly those two fields,
   so it could never pass — and it runs immediately before `eas update` in
   `scripts/ota-update-production.sh`. A fail-closed audience check that cannot
