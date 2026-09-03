@@ -111,11 +111,12 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
   inside Free's 15+15 cloud quota **if** any lane ever falls back to cloud.
   `--limit` max is 50.
 
-- [ ] **Step 4: Record and commit**
-  ```bash
-  git add docs/eas-build-cost-reduction.md
-  git commit -m "docs(cost): record the Depot credit terms and EAS build attribution"
-  ```
+- [x] **Step 4: Record and commit**
+
+  The credit terms and the lane attribution table are recorded in this file
+  above. Note the intended target `docs/eas-build-cost-reduction.md` was never
+  created — the receipts live here in the plan instead, which is where the
+  reasoning already was. Do not create a second file; update this one.
 
 ---
 
@@ -133,15 +134,44 @@ does a local build add to the **dollar** total, and does it consume one of the
 **Files:**
 - Modify: `docs/eas-build-cost-reduction.md` — add a "Receipts" section
 
-- [ ] **Step 1: Record both pre-run counters**
-  Expo Billing → Usage: `Total builds` dollars, plus the per-platform build
-  counts. Timestamp it. Screenshot it.
+- [x] **Step 1: Record both pre-run counters**
 
-- [ ] **Step 2: Run one local Android build from the Depot lane**
-  Depends on Task 2 Steps 1-6 landing first (the lane cannot currently write an
-  artifact or reach the cache). Dispatch per Task 3 Step 1.
+  **The two halves have different data sources — the plan originally assumed
+  both needed the dashboard. They do not.**
 
-- [ ] **Step 3: Re-read the counters after 24 hours**
+  | Half | Source | Pre-run value (2026-09-03) |
+  | --- | --- | --- |
+  | Build **counts** | `eas-cli build:list` — scriptable, no dashboard | iOS **2**/15, Android **5**/15 |
+  | **Dollars** | Expo Billing → Usage — dashboard only, founder | not captured |
+
+  The count half:
+
+  ```bash
+  cd apps/app && npx eas-cli build:list --limit 50 --json --non-interactive \
+    | jq -r '[.[]|select(.createdAt>="2026-09-01")]|group_by(.platform)
+             |map({p:.[0].platform,n:length})|.[]|"\(.p)\t\(.n)"'
+  ```
+
+  `--limit` max is **50** — passing more returns an empty result rather than an
+  error, which reads exactly like "no builds" if you are not looking for it.
+
+- [x] **Step 2: Run one local Android build from the Depot lane**
+
+  Depot CI run `skvmdc0qx6`, `native-android.yml`, profile `preview`, 2026-09-03.
+  `✔ Incremented versionCode from 99 to 100`, `BUILD SUCCESSFUL in 6m 8s`,
+  artifact `android-preview.zip` (146 MB signed APK).
+
+- [ ] **Step 3: Re-read the counters after 24 hours** — count half already clean, dollar half pending
+
+  Re-read at 2026-09-03T17:37Z, which is **less than 24h** after the build, so
+  this does not settle it. What it does show: counts still iOS **2** / Android
+  **5**, and the newest record in `build:list` is `2026-09-03T04:44:22Z`
+  (`IOS/production`) — which **predates the local build**. The local run created
+  no record at all, rather than a record that has yet to be counted.
+
+  **Deadline: re-read after 2026-09-04T17:37Z.** The count half is the command
+  in Step 1 and needs nobody. The dollar half needs a founder dashboard read.
+
   Expo states Usage may be "delayed by up to 24 hours (one day)". A same-day
   read proves nothing.
   - Dollars unchanged **and** count unchanged → proceed with the whole plan.
