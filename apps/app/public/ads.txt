@@ -1,0 +1,10 @@
+# ads.txt — IAB Tech Lab authorized sellers for websites
+# https://iabtechlab.com/ads-txt/
+#
+# Served from https://gogocash.co/ads.txt for Google AdSense site verification.
+# AdSense Publisher ID mirrors the AdMob account (same Google payments profile).
+# If AdSense dashboard (Account > Settings) shows a different pub-ID, replace
+# the second field below — and the adsbygoogle.js client ID in public/index.html.
+#
+# Fields: <ad system domain>, <publisher id>, <relationship>, <certification authority id>
+google.com, pub-5764948750549562, DIRECT, f08c47fec0942fa0
