@@ -240,7 +240,7 @@ export function validateAppleAppSiteAssociation(document) {
       continue;
     }
     const appId = String(detail.appID ?? "");
-    if (!/^\d+\.co\.gogocash\.app$/.test(appId)) {
+    if (!/^[A-Z0-9]{10}\.co\.gogocash\.app$/.test(appId)) {
       errors.push(
         `applinks.details[${index}].appID must be <TeamID>.co.gogocash.app`,
       );
