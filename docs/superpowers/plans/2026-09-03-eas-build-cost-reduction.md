@@ -680,6 +680,32 @@ events (drops to 100K).
   channel from the `eas.json` profile map and runtime from `appVersion` under
   the `appVersion` policy, and only when the direct field is absent.
 
+  **(c) PLAN-LEVEL CONFLICT — the migration breaks the audience guard.** This
+  outlives Task 7 and needs a decision before the migration finishes.
+
+  Both Depot lanes build with `eas build --local`
+  (`.depot/workflows/native-android.yml` line 106,
+  `.github/workflows/native-ios-macos.yml` line 111). A local build creates
+  **no EAS build record** — that is the very finding that makes this plan work
+  (Task 1). But `check-ota-runtime-has-build.mjs` proves an audience by reading
+  `eas build:list`, which therefore sees **cloud builds only**.
+
+  So the two halves of this plan pull against each other. The more completely
+  native builds move to Depot, the fewer records exist, until the guard can
+  never prove an audience again and the production OTA lane is permanently
+  gated shut. The only reason it is not blocked today is that the one 1.0.7
+  record (`33579f00…`, 04:44:22Z) came from a **cloud** build — the Sign in with
+  Apple TestFlight run, made before the lanes moved.
+
+  There is no CLI source to swap in: `eas submit` has no `list` subcommand, and
+  `eas channel:view` reports branch-to-update mapping, not which runtimes have
+  installed binaries. Any replacement audience source has to be repo-side, which
+  means a human-maintained record — and a ledger that can claim an audience that
+  does not exist reintroduces the exact failure this guard was written to stop.
+
+  **Decision required before Task 7 Step 3 can mean anything.** Options in the
+  handoff; do not close this step by deleting or weakening the guard.
+
   **(b) There is a real Android audience gap at 1.0.7.** With the guard working,
   the live answer is:
 
