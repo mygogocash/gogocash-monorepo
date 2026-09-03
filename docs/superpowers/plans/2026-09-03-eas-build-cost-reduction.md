@@ -1016,7 +1016,39 @@ carry; nothing forces anyone to check it first.
   documented EAS-cloud fallback (15 builds/month, 45-minute timeout on Free),
   or retire it. Do not leave two iOS lanes with no stated precedence.
 
-- [x] **Step 4: Close the loops on the issues**
+- [ ] **Step 4: Close the loops on the issues** — posted, but #2131 asserts a state that has not happened
+
+  Both comments are live and both issues are closed (#2131 at
+  `2026-09-03T15:16:25Z`, #2132 at `14:45:26Z`). #2132 is accurate: it says EAS
+  Update *is included on* Free up to 1,000 MAU against today's 37, which is a
+  statement about the Free tier, not about our account.
+
+  **#2131 is not.** It states:
+
+  > Expo is now on **Free**, keeping the parts we actually depend on…
+
+  Task 7 Step 1, the downgrade, is **unchecked**. The MAU figure recorded
+  elsewhere in this plan is "37 of **3,000**", and 3,000 is the **Starter**
+  allowance — Free's is 1,000. Either that comment is wrong or Task 7 Step 1 is
+  wrongly unchecked; both cannot hold.
+
+  This is a public, closed issue carrying a claim about our billing state, so a
+  reader lands on "the migration completed" when the plan says it has not. The
+  **Expo plan-level dashboard read** in Task 7 Step 1 settles which side is
+  wrong — it is now a public-accuracy question, not only a plan-tally one.
+
+  **Correction is drafted and NOT posted**, because amending a public issue is a
+  founder call:
+
+  > Correction to the comment above: at the time of writing the Expo org had
+  > **not** been downgraded to Free — that step is still open. Everything else
+  > in that comment stands: Android builds on Depot CI and iOS on
+  > `depot-macos-26`, both `eas build --local`, funded by the Depot credit.
+  > What Free *would* keep is unchanged; what has changed is only that we are
+  > not on it yet.
+
+  Re-check this step after the dashboard read, then either post the correction
+  or check Task 7 Step 1.
   ```bash
   cat > /tmp/2131-comment.md <<'EOF'
   Resolved differently: compute moved to Depot (Android on Depot CI, iOS on
