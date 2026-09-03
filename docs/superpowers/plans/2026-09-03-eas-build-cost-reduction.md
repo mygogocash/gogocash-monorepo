@@ -766,8 +766,34 @@ events (drops to 100K).
   means a human-maintained record — and a ledger that can claim an audience that
   does not exist reintroduces the exact failure this guard was written to stop.
 
-  **Decision required before Task 7 Step 3 can mean anything.** Options in the
-  handoff; do not close this step by deleting or weakening the guard.
+  **RESOLVED — Option C, implemented additively.** A live store version is now
+  an audience source alongside the build record. The guard reads the App Store
+  via Apple's public lookup endpoint and the Play listing, needing no new
+  credential, and a platform counts as covered when **either** source proves the
+  runtime.
+
+  Properties that keep this from trading one failure mode for another:
+
+  - **Additive only.** An unreadable store contributes `null` and the
+    build-record path is untouched, so a network failure or a Play layout change
+    can raise coverage but never lower it. `OTA_SKIP_STORE_AUDIENCE=1` disables
+    it outright.
+  - **`production` channel only.** `production-closed` maps to the Play alpha
+    track, which the public listing does not report; crediting a store read
+    there would invent an audience.
+  - **Reports its source.** Output now names which source proved each platform,
+    e.g. `android via build record, ios via store release`.
+
+  This closes the migration conflict: with `eas build:list` permanently empty
+  after the move to `--local`, a store release still proves an audience.
+
+  **Residual weakness, deliberately left.** A build record for the `production`
+  profile that was never submitted still counts, and that is genuinely weaker
+  evidence than a store release — it is why the guard passes iOS at 1.0.7 today
+  on a TestFlight build while the App Store serves 1.0.4. Removing it is a
+  *replacement*, not an addition, and would block legitimate windows where a
+  binary is submitted but the listing has not yet flipped. Revisit once store
+  reads have a track record here.
 
   **(d) The gap is both platforms, and the guard's proxy is weaker than it
   looks.** A build record says a binary was produced; it does not say anyone can

@@ -122,6 +122,28 @@ async function fetchText(url) {
   return response.text();
 }
 
+/**
+ * Read both live store versions. Never throws: a platform that cannot be read
+ * comes back `null`, because callers use this to ADD audience coverage and a
+ * failed read must not be able to remove any.
+ */
+export async function readStoreVersions({ ascAppId, bundleId, androidPackage }) {
+  const out = { ios: null, android: null };
+  try {
+    out.ios = parseAppleVersion(await fetchJson(`${APPLE_LOOKUP}?id=${ascAppId}`), bundleId);
+  } catch {
+    /* unreadable stays null */
+  }
+  try {
+    out.android = parsePlayVersion(
+      await fetchText(`${PLAY_LISTING}?id=${androidPackage}&hl=en&gl=US`),
+    );
+  } catch {
+    /* unreadable stays null */
+  }
+  return out;
+}
+
 async function main(argv) {
   const { readFileSync } = await import('node:fs');
   const { fileURLToPath } = await import('node:url');

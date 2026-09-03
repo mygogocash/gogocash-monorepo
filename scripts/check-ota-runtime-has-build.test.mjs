@@ -283,3 +283,94 @@ test('loadRuntimeVersionPolicy matches the app.config.js literal', () => {
   assert.equal(loadRuntimeVersionPolicy('app.config.js', () => 'no policy here'), null);
   assert.equal(loadRuntimeVersionPolicy('x', () => { throw new Error('ENOENT'); }), null);
 });
+
+// --- Option C: a live store version is an additional audience source ---
+
+const REC = (platform, appVersion) => ({
+  platform,
+  status: 'FINISHED',
+  channel: null,
+  runtimeVersion: null,
+  buildProfile: 'production',
+  appVersion,
+});
+const MAPS = { profileChannels: { production: 'production' }, runtimeVersionPolicy: 'appVersion' };
+
+test('REGRESSION #2394: with no build records at all, a store release still proves the audience', () => {
+  // This is the post-migration state: every native build is `eas build --local`,
+  // so `eas build:list` is empty forever. Without a store source the guard could
+  // never pass again and the hotfix lane would be gated shut.
+  const result = findRuntimeBuildGap({
+    builds: [],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.4',
+    storeVersions: { ios: '1.0.4', android: '1.0.4' },
+    ...MAPS,
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.provenBy, { android: 'store release', ios: 'store release' });
+});
+
+test('a store version below the declared runtime proves nothing', () => {
+  const result = findRuntimeBuildGap({
+    builds: [],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+    storeVersions: { ios: '1.0.4', android: '1.0.5' },
+    ...MAPS,
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.missingPlatforms, ['android', 'ios']);
+});
+
+test('store audience applies only to the production channel', () => {
+  // `production-closed` maps to the Play alpha track, which the public listing
+  // does not report. Crediting it there would invent an audience.
+  const result = findRuntimeBuildGap({
+    builds: [],
+    channel: 'production-closed',
+    declaredRuntimeVersion: '1.0.5',
+    requiredPlatforms: ['android'],
+    storeVersions: { android: '1.0.5' },
+    ...MAPS,
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.missingPlatforms, ['android']);
+});
+
+test('an unreadable store contributes nothing and cannot remove build-record coverage', () => {
+  const result = findRuntimeBuildGap({
+    builds: [REC('IOS', '1.0.7'), REC('ANDROID', '1.0.7')],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.7',
+    storeVersions: { ios: null, android: null },
+    ...MAPS,
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.provenBy, { android: 'build record', ios: 'build record' });
+});
+
+test('the two sources combine per platform', () => {
+  // The live 1.0.4 case: Android had a build record, iOS is proven by the store.
+  const result = findRuntimeBuildGap({
+    builds: [REC('ANDROID', '1.0.4')],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.4',
+    storeVersions: { ios: '1.0.4', android: null },
+    ...MAPS,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.provenBy.android, 'build record');
+  assert.equal(result.provenBy.ios, 'store release');
+});
+
+test('omitting storeVersions entirely keeps the previous behavior', () => {
+  const result = findRuntimeBuildGap({
+    builds: [REC('ANDROID', '1.0.4')],
+    channel: 'production',
+    declaredRuntimeVersion: '1.0.4',
+    ...MAPS,
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.missingPlatforms, ['ios']);
+});
