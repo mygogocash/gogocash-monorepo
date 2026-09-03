@@ -1133,11 +1133,14 @@ export class QuestTaskProgressService {
         session,
       );
       if (capReached) {
+        // Zero current_value so a cap-refused referee row cannot inflate
+        // summed progress if a reader forgets to filter (#2349).
         decision = {
           next: {
             ...decision.next,
             completed: false,
             active_award: false,
+            current_value: 0,
           },
         };
       }
@@ -1420,10 +1423,6 @@ export class QuestTaskProgressService {
         .filter((task) => task.enabled)
         .map((task) => {
           const matching = rows.filter((row) => row.task_key === task.task_key);
-          const current = matching.reduce(
-            (sum, row) => sum + Number(row.current_value),
-            0,
-          );
           const active = matching.filter((row) => row.active_award);
           const completed = matching.filter((row) => row.completed);
           const compensated = matching.some(
@@ -1438,6 +1437,46 @@ export class QuestTaskProgressService {
                 : task.task_type === 'partner_action'
                   ? 1
                   : (quest.reward_caps?.max_referrals_per_user ?? null);
+          // friend_referral is multi-award: one progress row per referee.
+          // Cap-refused rows can still carry current_value:1 but never earn
+          // (#2349). Count currently awarded referees only — not
+          // award_epoch>0, or a reversed friend would stay on the bar.
+          const current =
+            task.task_type === 'friend_referral'
+              ? matching.filter(
+                  (row) =>
+                    Boolean(row.active_award) || Boolean(row.completed),
+                ).length
+              : matching.reduce(
+                  (sum, row) => sum + Number(row.current_value),
+                  0,
+                );
+          // Single-award tasks complete on any active/completed row.
+          // friend_referral completes only at the quest referral ceiling;
+          // uncapped stays in_progress so the UI does not grey out after
+          // the first friend (#2349).
+          const state = (():
+            | 'not_started'
+            | 'in_progress'
+            | 'completed'
+            | 'compensated' => {
+            if (task.task_type === 'friend_referral') {
+              if (
+                target !== null &&
+                target !== undefined &&
+                current >= Number(target)
+              ) {
+                return 'completed';
+              }
+              if (current > 0) return 'in_progress';
+              if (compensated) return 'compensated';
+              return 'not_started';
+            }
+            if (active.length > 0 || completed.length > 0) return 'completed';
+            if (compensated) return 'compensated';
+            if (current > 0) return 'in_progress';
+            return 'not_started';
+          })();
           return {
             task_key: task.task_key,
             task_type: task.task_type,
@@ -1448,14 +1487,7 @@ export class QuestTaskProgressService {
               ? { offer: customerOffer(task) }
               : {}),
             progress: {
-              state: (active.length > 0 || completed.length > 0
-                ? 'completed'
-                : compensated
-                  ? 'compensated'
-                  : current > 0
-                    ? 'in_progress'
-                    : 'not_started') as
-                'not_started' | 'in_progress' | 'completed' | 'compensated',
+              state,
               current,
               target,
               // Kept as a discriminated string so the customer-app widget
