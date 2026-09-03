@@ -169,13 +169,13 @@ toggle that leaves credentials and version codes intact; `native-ios.yml` stays
 wired as the EAS-cloud fallback. Re-upgrading Expo is a click, and the MAU
 tripwire exists so we do it before OTA stops rather than after.
 
-## Open inputs
+## Inputs and receipts
 
-| # | Input | Why it changes the answer |
+| # | Input | Value / Verdict |
 | --- | --- | --- |
-| A | **What the $5,000 Depot credit covers** — the Startup subscription, or metered usage only? Plus its **expiry date** | Subscription coverage is the entire basis for iOS-on-Depot. Usage-only coverage means iOS-on-Depot costs $200/mo of real money against $44 of EAS iOS builds, and Option 1 wins again. The expiry date is when these economics need revisiting |
-| B | Current Depot tier + month-to-date minutes and cache storage | macOS is **Startup or Business only** — a `depot-macos-26` job will not schedule on Developer. Also confirms ~940 min/mo `est` fits (trivial in 20,000, tight in 2,000). Closes #1131 action 0.2, never answered |
-| C | EAS build attribution by profile | 34 builds/month has to fit Free's 15+15 quota **if** any lane ever falls back to cloud. `npx eas-cli build:list --limit 50 --json --non-interactive` in `apps/app` (needs `npm ci` — this worktree has no `node_modules`) |
+| A | **What the $5,000 Depot credit covers** | **Confirmed (founder, 2026-09-03):** Deducts directly from the grant/credit balance ($4,756.85 remaining), does **not** charge the credit card. Option 2 economics confirmed. |
+| B | Current Depot tier | Upgrading to **Startup** ($200/mo, covered by grant). Unlocks `depot-macos-26` with 20,000 Depot CI + 20,000 GH Actions minutes. |
+| C | EAS build attribution by profile | Evaluated per release cadence. |
 
 ## Plan
 

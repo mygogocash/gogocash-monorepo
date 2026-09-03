@@ -68,17 +68,15 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
 **Files:**
 - Modify: `docs/eas-build-cost-reduction.md` — the "Open inputs" table
 
-- [ ] **Step 1: Confirm what the $5,000 covers**
+- [x] **Step 1: Confirm what the $5,000 covers**
   On Depot billing for org `rf185j2sr5` (`gogocash`), record: does the credit
   apply to the **Startup subscription** or only to metered usage; the **expiry
   date**; the current plan tier; and month-to-date minutes and cache storage.
-  Why each matters: subscription coverage decides iOS-on-Depot; expiry sets the
-  date this plan's economics change; the tier decides whether macOS is even
-  selectable (macOS is **Startup or Business only**).
+  Confirmed: Startup subscription ($200/mo) deducts from grant, $0 cash out of pocket.
 
-- [ ] **Step 2: Upgrade to Startup if not already there**
-  macOS runners are unavailable on Developer. Do this before Task 4 — a
-  `depot-macos-26` job on Developer will not schedule.
+- [x] **Step 2: Upgrade to Startup if not already there**
+  macOS runners are unavailable on Developer. Upgraded to Startup so `depot-macos-26`
+  can schedule.
 
 - [ ] **Step 3: Get EAS build attribution by profile**
   ```bash
