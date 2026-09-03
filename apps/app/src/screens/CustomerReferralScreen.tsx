@@ -497,7 +497,14 @@ function ReferralInvitationTable({
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   const category = REFERRAL_TAB_CATEGORIES[activeTab] ?? null;
-  const sourceRows: readonly ReferralInviteRow[] = liveRows ?? REFERRAL_INVITE_ROWS;
+  // #2348 — demo rows are fixtures-only. In backend mode a malformed 200 used
+  // to land here as `liveRows === null` and invent four Success invites. The
+  // resource layer now errors those payloads; this empty fallback is belt and
+  // braces so a future regression cannot render fake points as real money.
+  const useFixtureInviteRows =
+    getMobileEnv().accountDataSource === "fixtures";
+  const sourceRows: readonly ReferralInviteRow[] =
+    liveRows ?? (useFixtureInviteRows ? REFERRAL_INVITE_ROWS : []);
   const byCategory = category
     ? sourceRows.filter((row) => row.category === category)
     : sourceRows;
