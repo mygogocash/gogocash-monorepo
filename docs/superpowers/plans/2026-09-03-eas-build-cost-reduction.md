@@ -486,17 +486,60 @@ No iOS baseline exists in this repo. Create it, then compare.
 
 ---
 
-### Task 6: Back up the credentials before touching the Expo plan (human, R0)
+### Task 6: Back up the credentials before touching the Expo plan (human, R1)
 
-#2131 is explicit: the Expo org holds the Play keystore, the iOS certs, and the
-remote version codes, and losing it can brick Play updates. A downgrade does not
-delete credentials — but do this before the plan change, not after.
+#2131 says the Expo org holds the Play keystore, the iOS certs, and the remote
+version codes, and that losing it can brick Play updates. **That premise
+predates Play App Signing and is no longer accurate for this app** — see Step 1.
+A downgrade does not delete credentials either way, but do this before the plan
+change, not after.
 
-- [ ] **Step 1: Export and store the Android keystore**
+Rated **R1, not R0.** The genuinely unrecoverable asset is the Play *app
+signing* key, and Google holds it, not Expo.
+
+- [ ] **Step 1: Export and store the Android keystore** (founder — key material)
+
+  **The keystore in EAS is the UPLOAD key, not the app signing key.** Play App
+  Signing is enabled for `co.gogocash.app`, so Google holds the app signing key
+  and re-signs every release. Evidence in this repo, three independent places:
+
+  - `docs/store-release-checklist.md` release log, 2026-08-22, `0.9.0 (81)`
+    production — signing column reads **Play App Signing**, and the listing is
+    live.
+  - `assetlinks.json` publishes the **Play App Signing** SHA-256, not the
+    upload SHA.
+  - `scripts/verify-android-signing-fingerprint.mjs` exists precisely because
+    the configured `ANDROID_APP_SIGNING_CERT_SHA1` can be the upload key while
+    Play signs with a different one.
+
+  **What that changes.** Losing the upload key does **not** brick Play updates:
+  Play supports requesting an upload key reset, after which you sign with a new
+  one. It costs a support round-trip and a blocked release window — bad, not
+  terminal. The asset that would be terminal is the app signing key, and an
+  Expo lapse cannot touch it because Expo does not hold it.
+
+  Still worth doing, at R1: a backup turns a support round-trip into a file
+  copy, and the same export also carries the credentials for any lane not
+  covered by Play App Signing.
+
   ```bash
   cd apps/app && npx eas-cli credentials -p android
   ```
-  Save to encrypted storage. **Never** attach it to an issue, a commit, or chat.
+
+  Save to encrypted storage — password manager or an encrypted volume.
+  **Never** attach it to an issue, a commit, a screenshot, or chat, and never
+  paste the keystore password into a terminal that logs history.
+
+  **Verify the backup rather than assuming it.** An unverified keystore backup
+  is not a backup. Against an APK from the track you actually ship:
+
+  ```bash
+  node scripts/verify-android-signing-fingerprint.mjs --apk ./app.apk
+  ```
+
+  Expect the signed-with value to be the **Play App Signing** certificate, not
+  the upload key — that mismatch is the confirmation that Play App Signing is
+  live, not a failure.
 
 - [x] **Step 2: Record the iOS credential inventory (names only)**
 
