@@ -46,6 +46,16 @@ non-personalised. `{ outcome: "rewarded" }` is a refresh hint;
 `playRewardedAd` only reports minted when `GET /ads/rewarded/status` shows a
 new grant.
 
+## Daily Bonus card (#2310)
+
+Surface B. Home composer module `quest_promo` mounts `DailyBonusSection`.
+`RewardedAdsSurface` unmounts the card when the JS flag is off or the
+platform `supportsRewardedAd` is false (iOS and web). Android Watch asks
+for a permit, shows the ad, then refreshes status — the client
+`rewarded` outcome is a toast hint, not a mint. Ad coins stay
+non-withdrawable `ad_reward` points. Hide the composer slot per market
+to drop the card without a flag change.
+
 `withFacebookStorePrivacy` still strips Privacy Sandbox `ACCESS_ADSERVICES_*`
 permissions and the Facebook process-start initializer. It must not strip
 `com.google.android.gms.permission.AD_ID` (#2309). `withRewardedAdsAndroid`

@@ -141,8 +141,9 @@ export default function HomeLayoutPanel({
     <div className="space-y-4">
       <p className="text-sm text-gray-500 dark:text-gray-400">
         Closed catalog. Reorder, show, or hide. Desktop GoLink and mobile
-        shortcuts stay outside this list. Quest promo has no home widget in this
-        binary — On keeps the slot for a later build. {provenance(view)}.
+        shortcuts stay outside this list. Quest promo is the Daily Bonus card
+        (Android, behind the rewarded-ads flag). Hide the slot to keep home
+        unchanged. {provenance(view)}.
       </p>
 
       <ol className="space-y-3">

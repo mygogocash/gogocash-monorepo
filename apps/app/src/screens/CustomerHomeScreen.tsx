@@ -85,6 +85,7 @@ import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
 import { useSessionHomeComposer } from "@mobile/screens/home/homeComposer";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
+import { DailyBonusSection } from "@mobile/ads/DailyBonusSection";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
@@ -467,6 +468,9 @@ export function CustomerHomeScreen() {
             </Fragment>
           );
         }
+        if (moduleId === "quest_promo") {
+          return <DailyBonusSection key={moduleId} />;
+        }
         if (!catalogReady) return null;
         if (moduleId === "top_brands") {
           return <Fragment key={moduleId}>{topBrands}</Fragment>;
@@ -477,7 +481,6 @@ export function CustomerHomeScreen() {
         if (moduleId === "landing_rails") {
           return <Fragment key={moduleId}>{landingRails}</Fragment>;
         }
-        // quest_promo: no home widget in this binary.
         return null;
       })}
       {catalogReady ? null : (

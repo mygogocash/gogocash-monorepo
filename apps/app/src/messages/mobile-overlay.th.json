@@ -1162,5 +1162,18 @@
   "questListBannerGoGoQuest": "แบนเนอร์ GoGoQuest",
   "questListRunningNow": "มี {count} เควสต์ที่กำลังเปิดอยู่",
   "questListEmptyTitle": "ตอนนี้ยังไม่มีเควสต์ที่เปิดอยู่",
-  "questListEmptyBody": "รอบถัดไปกำลังจะเริ่ม กลับมาดูใหม่ในอีกไม่กี่วัน"
+  "questListEmptyBody": "รอบถัดไปกำลังจะเริ่ม กลับมาดูใหม่ในอีกไม่กี่วัน",
+  "dailyBonusTitle": "โบนัสรายวัน",
+  "dailyBonusBody": "ดูคลิปสั้น ๆ เพื่อรับเหรียญโบนัส ได้สูงสุด {count} ครั้งต่อวัน",
+  "dailyBonusWatch": "ดูเลย",
+  "dailyBonusRemaining": "วันนี้เหลืออีก {remaining} ครั้ง",
+  "dailyBonusCap": "กลับมาใหม่พรุ่งนี้",
+  "dailyBonusLoading": "กำลังโหลดโฆษณา…",
+  "dailyBonusSignIn": "เข้าสู่ระบบเพื่อดู",
+  "dailyBonusNoFill": "ตอนนี้ยังไม่มีโฆษณา ลองอีกครั้งในอีกสักครู่",
+  "dailyBonusDismissed": "ดูคลิปให้จบถึงจะได้เหรียญ",
+  "dailyBonusPending": "กำลังยืนยันเหรียญของคุณ จะแสดงในอีกสักครู่",
+  "dailyBonusMinted": "คุณได้รับเหรียญโบนัสแล้ว",
+  "dailyBonusError": "เล่นโฆษณาไม่สำเร็จ ลองใหม่อีกครั้ง",
+  "dailyBonusUnavailable": "โบนัสโฆษณายังใช้ไม่ได้ในเวอร์ชันนี้"
 }

@@ -1085,5 +1085,18 @@
   "questListBannerGoGoQuest": "Ảnh bìa GoGoQuest",
   "questListRunningNow": "{count} nhiệm vụ đang diễn ra",
   "questListEmptyTitle": "Hiện chưa có nhiệm vụ nào đang diễn ra",
-  "questListEmptyBody": "Vòng tiếp theo sắp mở. Hãy quay lại sau vài ngày."
+  "questListEmptyBody": "Vòng tiếp theo sắp mở. Hãy quay lại sau vài ngày.",
+  "dailyBonusTitle": "Thưởng mỗi ngày",
+  "dailyBonusBody": "Xem video ngắn để nhận xu thưởng. Tối đa {count} lần một ngày.",
+  "dailyBonusWatch": "Xem ngay",
+  "dailyBonusRemaining": "Hôm nay còn {remaining} lượt",
+  "dailyBonusCap": "Quay lại vào ngày mai",
+  "dailyBonusLoading": "Đang tải quảng cáo…",
+  "dailyBonusSignIn": "Đăng nhập để xem",
+  "dailyBonusNoFill": "Hiện chưa có quảng cáo. Thử lại sau một lát.",
+  "dailyBonusDismissed": "Xem hết video mới nhận được xu.",
+  "dailyBonusPending": "Chúng tôi đang xác nhận xu của bạn. Sẽ xuất hiện trong giây lát.",
+  "dailyBonusMinted": "Bạn đã nhận xu thưởng.",
+  "dailyBonusError": "Không phát được quảng cáo. Hãy thử lại.",
+  "dailyBonusUnavailable": "Quảng cáo thưởng chưa dùng được trên bản này."
 }

@@ -51,6 +51,7 @@ function contrastRatio(foreground: string, background: string): number {
 
 /** Every label that sits on a `colors.primary` button, verified against its button's style. */
 const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ["ads/DailyBonusCard.tsx", "primaryActionText"],
   ["components/CustomerCookieConsentBanner.tsx", "cookieAcceptText"],
   ["components/CustomerMobileBottomNav.tsx", "bottomNavLabelEmphasized"],
   ["components/CustomerProfileMenu.tsx", "heroWithdrawText"],

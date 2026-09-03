@@ -1162,5 +1162,18 @@
   "questListBannerGoGoQuest": "GoGoQuest banner",
   "questListRunningNow": "{count} quests running now",
   "questListEmptyTitle": "No quest is running right now",
-  "questListEmptyBody": "The next one opens soon. Check back in a few days."
+  "questListEmptyBody": "The next one opens soon. Check back in a few days.",
+  "dailyBonusTitle": "Daily Bonus",
+  "dailyBonusBody": "Watch a short video for bonus coins. Up to {count} a day.",
+  "dailyBonusWatch": "Watch now",
+  "dailyBonusRemaining": "{remaining} left today",
+  "dailyBonusCap": "Come back tomorrow",
+  "dailyBonusLoading": "Loading ad…",
+  "dailyBonusSignIn": "Sign in to watch",
+  "dailyBonusNoFill": "No ad right now. Try again in a moment.",
+  "dailyBonusDismissed": "Watch the whole video to get coins.",
+  "dailyBonusPending": "We're confirming your coins. They'll show up shortly.",
+  "dailyBonusMinted": "You earned bonus coins.",
+  "dailyBonusError": "Could not play the ad. Please try again.",
+  "dailyBonusUnavailable": "Bonus ads are not available on this build."
 }

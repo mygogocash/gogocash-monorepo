@@ -58,6 +58,9 @@ describe("Expo home design parity", () => {
       "LineMiniAppStoreLaunchSection",
     );
     expect(homeFile).not.toContain('webHomeSectionOrder.includes("goLinkBanner")');
+    expect(homeRouter).toContain("DailyBonusSection");
+    expect(homeRouter).toContain('moduleId === "quest_promo"');
+    expect(homeRouter).not.toContain("no home widget in this binary");
   });
 
   it("home desktop shell parity > given desktop Expo web > then renders the Next header, category nav, and cookie banner contract", () => {
