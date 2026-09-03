@@ -604,6 +604,18 @@ signing* key, and Google holds it, not Expo.
   npx eas-cli build:version:get --platform android --non-interactive
   npx eas-cli build:version:get --platform ios --non-interactive
   ```
+
+  Re-verified live 2026-09-03T21:5xZ: **Android versionCode 100, iOS
+  buildNumber 34** — both match what is recorded above.
+
+  > **Note when reading these:** the command prints a warning that twelve
+  > `EXPO_PUBLIC_*` variables are defined in *both* the `production` build
+  > profile `env` block in `eas.json` and the `production` environment on EAS,
+  > and that **the build profile values win**. That is worth knowing before
+  > trusting anything read from the EAS environment during this migration: the
+  > EAS-hosted values are shadowed, not used. It is not a downgrade risk — the
+  > precedence is the same on any plan — but it does mean `eas.json` is the
+  > effective source of truth for those twelve.
   If anything ever resets these, a store upload gets rejected and this is the
   number to restore to.
 
@@ -676,12 +688,19 @@ events (drops to 100K).
   | Fact | Value |
   | --- | --- |
   | Last **successful** iOS run | `33743985448`, `2026-09-03T10:22:59Z` |
+  | Runner that served it | **`depot-5kqvd6gs01`**, label `depot-macos-26` |
   | First **stalled** run | `33746792707`, `10:54:16Z` |
   | Still queued | 5 runs; oldest **>10h** |
   | Jobs created by GitHub | `total_count: 0` — **no job object at all** |
   | Registered runners | `total_count: 0` |
   | `depot-managed-runners` app | installed, `repository_selection: all`, `suspended_at: null` |
   | Job definition | no `if:`, plain `runs-on: depot-macos-26` |
+
+  **Provisioning demonstrably worked that morning.** Runner
+  `depot-5kqvd6gs01` was assigned to `33743985448` and carried it to `success`
+  in 14m20s, producing the unexpired 46,747,277-byte `ios-ipa-beta` artifact.
+  So this is not a lane that never worked — it is one that stopped, 31 minutes
+  later, and has produced no runner since.
 
   **`jobs: total_count 0` is the diagnostic to lead with.** GitHub did not
   create a job and leave it waiting for a runner — it created none. That is
