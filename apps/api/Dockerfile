@@ -60,6 +60,29 @@ ENV NODE_ENV=production
 # Must run as root and therefore before the `USER node` drop below.
 RUN apk add --no-cache --upgrade libcrypto3 libssl3
 
+# Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
+# is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),
+# and the operational scripts below execute through node's require hook, not npm.
+#
+# It is removed because the base image's vendored npm is a real finding surface
+# that our lockfile cannot reach. Trivy on the api image reported 8, one
+# CRITICAL, all under usr/local/lib/node_modules/npm/node_modules/:
+#   tar 7.5.16 (CVE-2026-59873, gzip-bomb DoS), brace-expansion 5.0.6,
+#   ip-address 10.2.0, undici 6.26.0.
+# Those are npm's OWN bundled copies. package-lock.json pins tar 7.5.22 and has
+# no bearing on them, and upgrading npm does not help: 12.0.2, the newest at
+# time of writing, still declares tar ^7.5.19 — short of the 7.5.21 fix.
+#
+# TRADE-OFF, read before reverting: runbooks document operational commands as
+#   npm run migrate:push-device-token-index -w gogocash-api
+# and MONGO_URI resolves only inside Railway's private network, so those get run
+# in THIS image over `railway ssh`. That form no longer works here. The npm
+# script is a thin alias; run the same thing directly:
+#   cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/<name>.ts
+# Flags pass straight through — no `--` separator, since there is no npm to
+# consume it. On a developer machine the npm form is unaffected.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
 # Carry over the build stage's fully-resolved workspace node_modules (hoisted
 # to the monorepo root). A production `npm ci --omit=dev` here with only
 # apps/api/package.json present — not the sibling workspaces (admin/app) the

@@ -65,6 +65,21 @@ Communication Notifications, and Time Sensitive Notifications are deliberately
 off — `expo-notifications` writes none of their entitlements, so they would be
 unused capability surface.
 
+> **Running these inside the API container.** `MONGO_URI` points at
+> `*.railway.internal`, which resolves only inside Railway's private network, so
+> a migration against real data is run in the `gogocash-api` image over
+> `railway ssh`. **That image no longer ships npm** — its vendored
+> tar/brace-expansion/ip-address/undici were a Trivy finding surface our
+> lockfile cannot reach, including a CRITICAL. Use the form the npm script
+> aliases, which takes flags directly with no `--` separator:
+>
+> ```sh
+> cd /app/apps/api
+> node -r ./scripts/register-swc-runtime.cjs scripts/migrate-push-device-index.ts
+> ```
+>
+> The `npm run …` form below is unchanged on a developer machine.
+
 1. Run the push-device identity audit against the intended database:
 
    ```sh

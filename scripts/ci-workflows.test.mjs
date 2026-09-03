@@ -239,6 +239,44 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
   }
 });
 
+test('api runtime image ships no npm (its vendored deps are unreachable by our lockfile)', () => {
+  /*
+   * The base image's npm carries its OWN bundled tar/brace-expansion/
+   * ip-address/undici. Trivy flagged 8 there on the api image, one CRITICAL
+   * (tar 7.5.16, CVE-2026-59873). package-lock.json pins tar 7.5.22 and cannot
+   * reach them, and upgrading npm does not clear it — 12.0.2 still declares
+   * tar ^7.5.19, short of the 7.5.21 fix. Removal is the only lever.
+   *
+   * If this fails because someone reinstated npm: the operational commands that
+   * motivated it run fine as
+   *   cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/<name>.ts
+   * See the Dockerfile comment before reverting.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const removal = runtime.search(/rm -rf \/usr\/local\/lib\/node_modules\/npm/);
+  assert.notEqual(removal, -1, 'apps/api runtime must remove the base image npm (CVE-2026-59873 et al)');
+  assert.match(runtime, /\/usr\/local\/bin\/npm/, 'must remove the npm shim too, not just the library');
+  assert.match(runtime, /\/usr\/local\/bin\/npx/, 'must remove the npx shim too');
+
+  // Needs root, same as the apk upgrade.
+  const userNode = runtime.search(/^USER node\s*$/m);
+  if (userNode !== -1) {
+    assert.ok(removal < userNode, 'npm removal must happen before dropping to USER node');
+  }
+
+  // The start command must not depend on what we just deleted.
+  const railway = read('apps/api/railway.json');
+  assert.doesNotMatch(
+    JSON.parse(railway).deploy?.startCommand ?? '',
+    /\bnpm\b|\bnpx\b/,
+    'apps/api/railway.json startCommand must not invoke npm',
+  );
+});
+
 test('app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456', () => {
   // Images.yml Trivy-scans only gogocash-app-web. nginx:alpine still ships
   // libcrypto3/libssl3 3.5.7-r0; Alpine v3.24 published 3.5.8-r0 on 2026-08-25.
