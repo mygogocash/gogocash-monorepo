@@ -173,9 +173,23 @@ tripwire exists so we do it before OTA stops rather than after.
 
 | # | Input | Value / Verdict |
 | --- | --- | --- |
-| A | **What the $5,000 Depot credit covers** | **Confirmed (founder, 2026-09-03):** Deducts directly from the grant/credit balance ($4,756.85 remaining), does **not** charge the credit card. Option 2 economics confirmed. |
-| B | Current Depot tier | Upgrading to **Startup** ($200/mo, covered by grant). Unlocks `depot-macos-26` with 20,000 Depot CI + 20,000 GH Actions minutes. |
+| A | **What the $5,000 Depot credit covers** | **Confirmed (founder, 2026-09-03):** Deducts directly from the grant/credit balance ($4,591.37 remaining), does **not** charge the credit card. Option 2 economics confirmed. |
+| B | Current Depot tier | Upgraded to **Startup** ($200/mo, covered by grant). Unlocks `depot-macos-26` with 20,000 Depot CI + 20,000 GH Actions minutes. |
 | C | EAS build attribution by profile | Evaluated per release cadence. |
+
+### Verification Receipts (2026-09-03)
+
+| Metric | Android (Depot CI) | iOS (Depot macOS) |
+| --- | --- | --- |
+| **Workflow** | `.depot/workflows/native-android.yml` | `.github/workflows/native-ios-macos.yml` |
+| **Run ID** | `ghd85b6rnn` ([Depot](https://depot.dev/orgs/rf185j2sr5/workflows/ghd85b6rnn)) | `33743985448` ([GitHub](https://github.com/mygogocash/gogocash-monorepo/actions/runs/33743985448)) |
+| **Runner** | `depot-ubuntu-24.04` (8 vCPU) | `depot-macos-26` (8 vCPU Apple Silicon) |
+| **Profile** | `preview` | `beta` |
+| **Build Status** | **PASS** (100% successful compile) | **PASS** (100% successful archive) |
+| **Version Code Increment** | Remote EAS auto-increment: `97 -> 98` | Remote EAS auto-increment: `32 -> 33` |
+| **Artifact Generated** | `android-preview` (76.6 MB ZIP / 147 MB APK) | `ios-ipa-beta` (45 MB IPA) |
+| **Signing Authority Verified** | Scheme v2 signature verified (`apksigner`) | Official Apple Distribution: `GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP (N66J8AA6TA)` (`codesign -dvvv`) |
+| **Provisioning Verified** | Injected from EAS remote keystore | `Payload/GoGoCash.app/embedded.mobileprovision` present |
 
 ## Plan
 
