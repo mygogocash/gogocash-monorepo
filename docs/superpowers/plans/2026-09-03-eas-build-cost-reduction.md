@@ -614,14 +614,24 @@ events (drops to 100K).
 
 ---
 
-> **Task 8 shipped as a documented manual check, not an ops alert.** The
-> `apps/api` ops-alert catalog is the right shape, but neither counter has a
-> reachable data source: `EXPO_ACCESS_TOKEN` in the API is the **Push**
-> credential, not billing, and the `eas` CLI exposes no usage or billing
-> command. An alert that cannot read its input never fires while looking like
-> coverage. Thresholds live in `knowledge/practice/cost-budget.md`; the check
-> runs in `docs/store-release-checklist.md` beside the OTA-first gate. What
-> automating it would need is recorded there.
+> **Task 8 shipped half automated and half manual — the original note was
+> wrong about one of the two counters.** It said neither had a reachable data
+> source. True for MAU, false for builds: the build cliff needs a build
+> **count**, not a billing endpoint, and `eas build:list --json` is exactly
+> that.
+>
+> - **Cloud builds 15+15 — automated.** `npm run cost:eas-build-quota`
+>   (`scripts/eas-build-quota-check.mjs`) counts the current UTC month per
+>   platform, warns at 60%, and exits non-zero on over-quota. It reports
+>   `unknown` rather than a number whenever the 50-record page could be hiding
+>   older same-month builds, because an undercount is indistinguishable from
+>   headroom. No new credential — it reuses the operator's `eas-cli` login.
+> - **EAS Update MAU — still manual.** No reachable source. An alert that
+>   cannot read its input never fires while looking like coverage, so it stays
+>   in `docs/store-release-checklist.md` beside the OTA-first gate. Automating
+>   it needs an EAS GraphQL credential with usage scope.
+>
+> Thresholds live in `knowledge/practice/cost-budget.md`.
 
 ### Task 8: Tripwire the two Free-plan cliffs
 

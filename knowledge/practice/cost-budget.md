@@ -51,19 +51,46 @@ is a *success* threshold: this is a growth-facing consumer app with Play and App
 Store presence, and 1,000 monthly actives is a milestone worth reaching — which
 is exactly when the OTA lane would stop.
 
-**Checked by hand, deliberately, not by an ops alert.** The `apps/api`
-ops-alert catalog is the right shape for a quota tripwire
-(`ops.affiliate.involve_mint_quota_warn` is the precedent), but there is no
-data source for either counter: `EXPO_ACCESS_TOKEN` in the API is the **Push**
-API credential, not billing, and the `eas` CLI exposes no usage or billing
-command. An alert that cannot read its input would never fire while looking
-like coverage, which is worse than a documented manual check.
+**The two cliffs have different data sources, so they are checked
+differently.** This previously read "there is no data source for either
+counter". That is right about MAU and wrong about builds: the build cliff never
+needed a billing endpoint, only a build **count**, and `eas build:list --json`
+is exactly that.
 
-To automate later, the missing piece is an Expo billing/usage read — an EAS
-GraphQL credential with usage scope, wired to a cron in `apps/api/src/ops-alert`.
-Until that exists, the check lives in
-[store-release-checklist](../../docs/store-release-checklist.md) next to the
-OTA-first gate, where a human is already deciding whether to spend a build.
+| Cliff | Source | How it is checked |
+| --- | --- | --- |
+| EAS Update MAU | Expo dashboard only | By hand, per the release checklist |
+| Cloud builds 15+15 | `eas build:list --json` | `npm run cost:eas-build-quota` |
+
+```sh
+npm run cost:eas-build-quota      # exits 1 on over-quota or unknown
+```
+
+`scripts/eas-build-quota-check.mjs` counts the current UTC month per platform
+and warns at 60%. Three things it deliberately does:
+
+- **Counts every record, including `ERRORED` and `CANCELED`.** Whether Expo
+  refunds a failed build against the allowance is undocumented. Overcounting
+  warns early; undercounting warns never.
+- **Refuses to report headroom it cannot prove.** `--limit` caps at **50** and
+  returns an *empty result rather than an error* when exceeded. A full page of
+  50 may be truncated, and a truncated page undercounts. When the oldest record
+  in the page falls inside the current month, the check reports `unknown` and
+  exits non-zero rather than a comfortable-looking number.
+- **Needs no new credential.** It reuses the operator's existing `eas-cli`
+  login. `EXPO_ACCESS_TOKEN` in the API remains the **Push** credential and is
+  not involved.
+
+Local builds do not appear here and should not: `eas build --local` creates no
+build record at all, so every record this counts is a cloud build — precisely
+the population the quota governs.
+
+**MAU still has no reachable source.** An alert that cannot read its input
+would never fire while looking like coverage, which is worse than a documented
+manual check, so that one stays in
+[store-release-checklist](../../docs/store-release-checklist.md) beside the
+OTA-first gate. Automating it needs an EAS GraphQL credential with usage scope
+wired to a cron in `apps/api/src/ops-alert`.
 
 **Depot is subscribed** — the private repo runs **native Depot CI only**
 (`.depot/workflows/*`) plus the single Depot macOS runner exception in GitHub
