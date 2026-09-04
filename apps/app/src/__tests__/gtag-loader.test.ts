@@ -125,20 +125,26 @@ describe("ensureGtagLoaded", () => {
     const commands = (windowStub.dataLayer ?? []).map((command) =>
       Array.from(command as ArrayLike<unknown>),
     );
+    const privacyConfig = {
+      allow_ad_personalization_signals: false,
+      allow_google_signals: false,
+      send_page_view: false,
+      user_id: null,
+    };
     expect(commands.slice(2)).toEqual([
-      ["config", "G-TESTPROP", { send_page_view: false, user_id: null }],
+      ["config", "G-TESTPROP", privacyConfig],
       [
         "consent",
         "update",
         expect.objectContaining({ analytics_storage: "granted" }),
       ],
-      ["config", "G-TESTPROP", { send_page_view: false, user_id: null }],
+      ["config", "G-TESTPROP", privacyConfig],
       [
         "consent",
         "update",
         expect.objectContaining({ analytics_storage: "denied" }),
       ],
-      ["config", "G-TESTPROP", { send_page_view: false, user_id: null }],
+      ["config", "G-TESTPROP", privacyConfig],
       [
         "consent",
         "update",
