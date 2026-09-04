@@ -458,9 +458,32 @@ export interface CashbackActivationConfirmedProps {
   journey_id?: string;
 }
 
+export const CASHBACK_ACTIVATION_LAST_STAGES = [
+  "login_required",
+  "mint_failed",
+  "mint_failed_terms_review",
+  "redirect_stalled",
+  "redirect_left_screen",
+] as const;
+
+export type CashbackActivationLastStage =
+  (typeof CASHBACK_ACTIVATION_LAST_STAGES)[number];
+
+/** Retired first-shop last_stage. Must not re-enter the contract (GGC-281). */
+export const CONTINUED_WITHOUT_CASHBACK_LAST_STAGE =
+  "continued_without_cashback";
+
+export function isCashbackActivationLastStage(
+  value: string,
+): value is CashbackActivationLastStage {
+  return (CASHBACK_ACTIVATION_LAST_STAGES as readonly string[]).includes(
+    value,
+  );
+}
+
 export interface CashbackActivationAbandonedProps {
   brand_id: string;
-  last_stage: string;
+  last_stage: CashbackActivationLastStage;
   elapsed_ms?: number;
   /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
   journey_id?: string;

@@ -20,6 +20,7 @@ import {
   queryLengthBand,
   type ActivationDetailInput,
   type BrandDetailSourceSection,
+  type CashbackActivationLastStage,
   type EventName,
 } from "@gogocash/analytics-schema";
 
@@ -232,7 +233,7 @@ export function trackCashbackActivationAbandoned(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
     brandId: string;
-    lastStage: string;
+    lastStage: CashbackActivationLastStage;
     elapsedMs?: number;
   },
 ): void {

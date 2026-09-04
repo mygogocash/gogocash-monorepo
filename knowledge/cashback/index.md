@@ -12,11 +12,12 @@ How GoGoCash represents a cashback offer and how its rate and branding must be
 rendered. Read this before quoting any percentage to a user.
 
 The activation mechanics live in [gototrack](../gototrack/index.md); this domain
-covers what an offer *is*, plus the catalog first-shop homepage CTA
-([homepage-cta](./homepage-cta.md)).
+covers what an offer *is*, plus the catalog first-shop path
+([first-shop](./first-shop.md)) and homepage CTA ([homepage-cta](./homepage-cta.md)).
 
 ## Concepts
 
+- [first-shop](./first-shop.md) — login then mint on session; guest shop is not the default
 - [homepage-cta](./homepage-cta.md) — pick a shop then Shop Now; Paste and Go is not the homepage default
 - [offer](./offer.md) — the Offer entity, commissions, and per-offer Max cap
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings

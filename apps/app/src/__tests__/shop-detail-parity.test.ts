@@ -237,6 +237,11 @@ describe("Shop detail parity", () => {
     expect(shopFile).toContain("consumePendingShopNowIntent");
     expect(shopFile).toContain("handleShopNow");
     expect(shopFile).toContain("ShopRedirectOverlay");
+    expect(shopFile).toContain("decideShopNowPath");
+    expect(shopFile).toContain("canResumeMintOnSession");
+    expect(shopFile).toContain("login_then_mint");
+    expect(shopFile).toContain("mint_on_session");
+    expect(shopFile).not.toContain("continued_without_cashback");
   });
 
   it("shop detail parity > given WebMCP confirm > then existing Shop Now mint runs", () => {

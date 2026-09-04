@@ -11,8 +11,9 @@ import type { MobileSessionIdentity } from "@mobile/auth/session";
  * Involve echoes aff_sub into conversion postbacks, which is how the API
  * credits the purchase to the user.
  *
- * Returns null on ANY problem. Shop Detail treats null as fail-closed and asks
- * before opening an unattributed URL; GoGoLink retains its existing explicit
+ * Returns null on ANY problem. Shop Detail treats null as fail-closed and
+ * stays on GoGoCash (Stay / retry / Review Terms) — it never opens an
+ * unattributed merchant URL. GoGoLink retains its existing explicit
  * product-link fallback behavior.
  */
 function credentialFreeHttpUrl(value: unknown): string | null {
@@ -94,9 +95,10 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
- * Why a mint fell back to the anonymous tracking link. Surfaced so lost
- * attribution is measurable: "provider down" and "user not signed in" are
- * both a null return, but only one of them is a bug worth paging about.
+ * Why a mint returned null instead of a user-owned tracking link. Surfaced
+ * so lost attribution is measurable: "provider down" and "user not signed
+ * in" are both a null return, but only one of them is a bug worth paging
+ * about. Callers stay fail-closed; they do not open the raw tracking_link.
  */
 export type MintFallbackReason =
   | "missing_auth"
