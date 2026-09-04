@@ -89,15 +89,17 @@ describe("GGC-283 homepage primary CTA (render)", () => {
     ).toBeTruthy();
   });
 
-  it("mobile home > given first paint > then shop-pick is visible and Paste and Go is covered", () => {
+  it("mobile home > given first paint > then shop-pick is absent and Paste and Go is covered", () => {
     setViewportWidth(390);
     renderHome();
 
-    const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
-    expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
+    expect(screen.queryByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeNull();
     expect(
-      screen.getByRole("link", { name: HOME_PRIMARY_CTA_LABEL }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: HOME_PRIMARY_CTA_LABEL }),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Had a MyCashBack account? Link it to recover your balance."),
+    ).toBeNull();
     expect(
       screen.queryByRole("button", { name: HOME_PASTE_AND_GO_LABEL }),
     ).toBeNull();
@@ -114,9 +116,13 @@ describe("GGC-283 homepage primary CTA (render)", () => {
       setViewportWidth(width);
       renderHome();
 
-      const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
-      expect(isOrderIdClaimHref(primary.getAttribute("href"))).toBe(false);
-      expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
+      if (width >= 1280) {
+        const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
+        expect(isOrderIdClaimHref(primary.getAttribute("href"))).toBe(false);
+        expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
+      } else {
+        expect(screen.queryByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeNull();
+      }
       expect(
         screen.queryByRole("link", { name: ORDER_ID_CLAIM_MENU_LABEL }),
       ).toBeNull();

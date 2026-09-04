@@ -74,7 +74,7 @@ describe("wallet hero panel — the fade stops in mint, not at the page colour",
     }
     // The pick still happens at the call site, now by handing the painter the theme flag.
     expect(shell).toMatch(/WALLET_HERO_PANEL_STOPS\[isDark \? "dark" : "light"\]/);
-    expect(shell).toContain("<WalletHeroPanelFade isDark={colors.isDark} />");
+    expect(shell).toMatch(/<WalletHeroPanelFade isDark=\{colors\.isDark\} size=\{panelSize\}/);
   });
 
   it("themes the flat colour under the fade", () => {

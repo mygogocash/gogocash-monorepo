@@ -559,6 +559,17 @@ describe("i18n screen copy coverage — mobile/tablet home header greeting", () 
   });
 });
 
+describe("i18n screen copy coverage — home GoGoLink paste lead", () => {
+  it("translates Paste link to earn Cashback into Thai and Vietnamese", () => {
+    expect(translateCopy("Paste link to earn Cashback", "th")).toBe(
+      "วางลิงก์เพื่อรับเงินคืน",
+    );
+    expect(translateCopy("Paste link to earn Cashback", "vi")).toBe(
+      "Dán link để nhận hoàn tiền",
+    );
+  });
+});
+
 describe("i18n screen copy coverage — CustomerLinkCashbackScreen", () => {
   it("translates all link-cashback prose copy to Thai", () => {
     // goGoCashImageLabel ("GoGoCash") + myCashbackImageAlt ("MyCashBack") are brand names — excluded.

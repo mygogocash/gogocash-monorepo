@@ -68,10 +68,11 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
       sandwich.indexOf("desktopGoLinkBanner"),
     );
 
-    expect(header).toContain("HomePrimaryShopCta");
-    expect(header.indexOf("HomePrimaryShopCta")).toBeLessThan(
-      header.indexOf("MobileTabletGoLinkBannerCollapse"),
-    );
+    // Phone header: shop-pick + MyCashBack recovery nudge crowded GoGoLink.
+    // Desktop still mounts shop-pick. All Shops stays on Explore / /shops.
+    expect(header).not.toContain("HomePrimaryShopCta");
+    expect(header).not.toContain("MyCashbackSetupNudgeBanner");
+    expect(header).toContain("MobileTabletGoLinkBannerCollapse");
   });
 
   it("desktop Paste and Go is outline secondary, not a second filled primary", () => {

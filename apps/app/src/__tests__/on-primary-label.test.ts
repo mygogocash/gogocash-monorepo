@@ -87,7 +87,6 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/discovery/customerDiscoveryStyles.ts", "shopXtraBadgeText"],
   ["screens/home/customerHomeStyles.ts", "mobileTabletGoLinkActionText"],
   ["screens/home/customerHomeStyles.ts", "desktopGoLinkGoBadgeText"],
-  ["screens/home/customerHomeStyles.ts", "desktopGoLinkStepNumText"],
   ["screens/home/customerHomeStyles.ts", "searchResultActionText"],
 ];
 
@@ -98,7 +97,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
  * list at the top of the file first, and the 220 characters after that are other imports.
  */
 const ON_PRIMARY_ICONS: ReadonlyArray<readonly [string, string]> = [
-  ["components/AccountPageShell.tsx", "<ArrowsClockwiseIcon"],
+  ["components/AccountPageShell.tsx", "<BanknoteIcon"],
   ["components/CustomerMobileBottomNav.tsx", "const color = emphasized"],
   ["screens/CustomerWithdrawMethodScreen.tsx", "<AddIcon"],
   ["screens/CustomerGoGoTrackScreen.tsx", "<ShieldIcon"],

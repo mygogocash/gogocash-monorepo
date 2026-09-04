@@ -1,7 +1,9 @@
 /**
  * Week A homepage primary CTA (GGC-283 / GGC-280).
  *
- * Pick a shop, then Shop Now. Paste and Go stays available, not the default.
+ * Pick a shop, then Shop Now. Desktop home still mounts this pill.
+ * Phone header does not — it crowded GoGoLink. Paste and Go stays
+ * available, not the default. All Shops remains `/shops`.
  */
 
 export const HOME_PRIMARY_CTA_LABEL = "Pick a shop, then tap Shop Now";

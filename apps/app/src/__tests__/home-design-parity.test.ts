@@ -300,10 +300,13 @@ describe("Expo home design parity", () => {
     expect(homeFile).toContain("isValidGoLinkUrl");
     expect(homeFile).toContain("desktopGoLinkSteps");
     expect(homeFile).toMatch(
-      /desktopGoLinkHeadlineRow: \{\s+alignItems: "flex-start",\s+flexDirection: "column",\s+gap: 12,\s+\}/,
+      /desktopGoLinkSteps: \{\s+alignItems: "center",\s+flexDirection: "row",\s+flexShrink: 1,\s+flexWrap: "wrap",\s+gap: 6,\s+maxWidth: "100%",\s+\}/,
     );
-    expect(homeFile).toMatch(
-      /desktopGoLinkSteps: \{\s+alignItems: "center",\s+flexDirection: "row",\s+flexShrink: 1,\s+flexWrap: "wrap",\s+gap: 8,\s+maxWidth: "100%",\s+\}/,
+    const bannerFile = readMobileFile("src/screens/home/DesktopGoLinkBanner.tsx");
+    expect(bannerFile).toContain('tc("Paste link to earn Cashback")');
+    expect(bannerFile).not.toContain('tc("Easy to earn cashback by just")');
+    expect(bannerFile.indexOf("styles.desktopGoLinkControls")).toBeLessThan(
+      bannerFile.indexOf("styles.desktopGoLinkSteps"),
     );
   });
 

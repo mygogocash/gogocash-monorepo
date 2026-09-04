@@ -159,42 +159,15 @@ export function DesktopGoLinkBanner({
             </View>
           ) : null}
         </View>
-        <View style={styles.desktopGoLinkHeadlineRow}>
-          <Text
-            nativeID="golink-banner-heading"
-            style={[
-              styles.desktopGoLinkTitle,
-              isMobileTabletHeader ? styles.mobileTabletGoLinkTitle : null,
-            ]}
-          >
-            {tc("Easy to earn cashback by just")}
-          </Text>
-          <View style={styles.desktopGoLinkSteps}>
-            <View style={styles.desktopGoLinkStep}>
-              <View style={styles.desktopGoLinkStepNum}>
-                <Text style={styles.desktopGoLinkStepNumText}>1</Text>
-              </View>
-              <CopyIcon color={pickThemed(colors, colors.primaryDark, colors.accent)} size={15} strokeWidth={homeIconStrokeWidth} />
-              <Text style={styles.desktopGoLinkStepText}>{tc("Copy link")}</Text>
-            </View>
-            <Text style={styles.desktopGoLinkStepArrow}>›</Text>
-            <View style={styles.desktopGoLinkStep}>
-              <View style={styles.desktopGoLinkStepNum}>
-                <Text style={styles.desktopGoLinkStepNumText}>2</Text>
-              </View>
-              <ClipboardIcon color={pickThemed(colors, colors.primaryDark, colors.accent)} size={15} strokeWidth={homeIconStrokeWidth} />
-              <Text style={styles.desktopGoLinkStepText}>{tc("Paste here")}</Text>
-            </View>
-            <Text style={styles.desktopGoLinkStepArrow}>›</Text>
-            <View style={styles.desktopGoLinkStep}>
-              <View style={styles.desktopGoLinkStepNum}>
-                <Text style={styles.desktopGoLinkStepNumText}>3</Text>
-              </View>
-              <ShoppingBagIcon color={pickThemed(colors, colors.primaryDark, colors.accent)} size={15} strokeWidth={homeIconStrokeWidth} />
-              <Text style={styles.desktopGoLinkStepText}>{tc("Shop & earn")}</Text>
-            </View>
-          </View>
-        </View>
+        <Text
+          nativeID="golink-banner-heading"
+          style={[
+            styles.desktopGoLinkTitle,
+            isMobileTabletHeader ? styles.mobileTabletGoLinkTitle : null,
+          ]}
+        >
+          {tc("Paste link to earn Cashback")}
+        </Text>
         <View
           style={[
             styles.desktopGoLinkControls,
@@ -227,6 +200,7 @@ export function DesktopGoLinkBanner({
               pressScale={motion.scale.subtlePress}
               style={[
                 styles.desktopGoLinkInputShell,
+                isMobileTabletHeader ? styles.mobileTabletGoLinkInputShell : null,
                 goLinkError ? styles.desktopGoLinkInputShellError : null,
               ]}
             >
@@ -274,6 +248,48 @@ export function DesktopGoLinkBanner({
               {tc(webGoLinkFeature.ctaLabel)}
             </Text>
           </MotionPressable>
+        </View>
+        <View
+          style={[
+            styles.desktopGoLinkSteps,
+            comingSoon ? comingSoonStyles.dimmed : null,
+          ]}
+        >
+          <View style={styles.desktopGoLinkStep}>
+            <View style={styles.desktopGoLinkStepNum}>
+              <Text style={styles.desktopGoLinkStepNumText}>1</Text>
+            </View>
+            <CopyIcon
+              color={pickThemed(colors, "rgba(10, 92, 74, 0.55)", colors.muted)}
+              size={13}
+              strokeWidth={homeIconStrokeWidth}
+            />
+            <Text style={styles.desktopGoLinkStepText}>{tc("Copy link")}</Text>
+          </View>
+          <Text style={styles.desktopGoLinkStepArrow}>›</Text>
+          <View style={styles.desktopGoLinkStep}>
+            <View style={styles.desktopGoLinkStepNum}>
+              <Text style={styles.desktopGoLinkStepNumText}>2</Text>
+            </View>
+            <ClipboardIcon
+              color={pickThemed(colors, "rgba(10, 92, 74, 0.55)", colors.muted)}
+              size={13}
+              strokeWidth={homeIconStrokeWidth}
+            />
+            <Text style={styles.desktopGoLinkStepText}>{tc("Paste here")}</Text>
+          </View>
+          <Text style={styles.desktopGoLinkStepArrow}>›</Text>
+          <View style={styles.desktopGoLinkStep}>
+            <View style={styles.desktopGoLinkStepNum}>
+              <Text style={styles.desktopGoLinkStepNumText}>3</Text>
+            </View>
+            <ShoppingBagIcon
+              color={pickThemed(colors, "rgba(10, 92, 74, 0.55)", colors.muted)}
+              size={13}
+              strokeWidth={homeIconStrokeWidth}
+            />
+            <Text style={styles.desktopGoLinkStepText}>{tc("Shop & earn")}</Text>
+          </View>
         </View>
       </View>
     </View>

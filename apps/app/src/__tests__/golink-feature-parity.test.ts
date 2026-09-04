@@ -122,19 +122,19 @@ describe("GoGoLink feature parity", () => {
     const homeFile = readHomeSources(mobileRoot);
 
     expect(homeFile).toMatch(
-      /desktopGoLinkStep:\s*\{[\s\S]*?backgroundColor: pickThemed\(colors, "rgba\(255, 255, 255, 0\.6\)", colors\.fieldMuted\)/,
+      /desktopGoLinkStep:\s*\{[\s\S]*?backgroundColor: "transparent"/,
     );
     expect(homeFile).toMatch(
-      /desktopGoLinkStep:\s*\{[\s\S]*?borderColor: pickThemed\(colors, "rgba\(255, 255, 255, 0\.75\)", colors\.borderStrong\)/,
+      /desktopGoLinkStepNum:\s*\{[\s\S]*?backgroundColor: "transparent"/,
     );
     expect(homeFile).toMatch(
-      /desktopGoLinkStepText:\s*\{[\s\S]*?color: pickThemed\(colors, "#0A5C4A", colors\.accent\)/,
+      /desktopGoLinkStepText:\s*\{[\s\S]*?color: pickThemed\(colors, "rgba\(10, 92, 74, 0\.62\)", colors\.muted\)/,
     );
     expect(homeFile).toMatch(
       /desktopGoLinkStepArrow:\s*\{[\s\S]*?color: pickThemed\(colors, "rgba\(10, 92, 74, 0\.45\)", colors\.accentSoft\)/,
     );
     expect(homeFile).toContain(
-      "pickThemed(colors, colors.primaryDark, colors.accent)",
+      'pickThemed(colors, "rgba(10, 92, 74, 0.55)", colors.muted)',
     );
     expect(homeFile).toMatch(
       /desktopGoLinkEyebrow:\s*\{[\s\S]*?backgroundColor: pickThemed\(colors/,

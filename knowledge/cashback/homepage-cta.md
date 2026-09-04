@@ -29,6 +29,10 @@ paste path is the bulk of `unattributed_manual_link` orphans.
   input (row). Do not restack Paste above the input.
 - Mobile/tablet header GoLink paste box starts covered. The chevron still
   reveals it. Desktop keeps the paste banner **below** the shop-pick CTA.
+- Phone header does **not** mount the shop-pick pill or the MyCashBack
+  recovery nudge — they crowded GoGoLink. Desktop still shows shop-pick.
+  All Shops stays on Explore Brand / `/shops`. MyCashBack linking stays
+  on Profile.
 - GoGoLink tab, `/golink`, and the paste box remain for members who already
   have a merchant URL.
 

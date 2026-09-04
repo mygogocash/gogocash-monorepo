@@ -3,7 +3,6 @@ import {
   Banknote as BanknoteIcon,
   ChevronDown as ChevronDownIcon,
   ChevronUp as ChevronUpIcon,
-  ArrowsClockwise as ArrowsClockwiseIcon,
   ExternalLink as ExternalLinkIcon,
   Hourglass as HourglassIcon,
   Info as InfoIcon,
@@ -29,15 +28,10 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, {
-  Defs,
-  LinearGradient,
-  Path as SvgPath,
-  Rect as SvgRect,
-  Stop,
-} from "react-native-svg";
+import Svg, { Path as SvgPath } from "react-native-svg";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { MaskedUserIdRow } from "@mobile/components/MaskedUserIdRow";
 import { getProfileMenuIcon } from "@mobile/components/profileMenuIcons";
 import { LogoutConfirmCard } from "@mobile/components/LogoutConfirmCard";
@@ -526,7 +520,8 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
 // radii. Stretched (preserveAspectRatio="none") so the curve tracks the box.
 // ENG.svg dip only: the panel is ONE uninterrupted gradient surface and the
 // notch is this flat header-green intrusion drawn over its top edge — no
-// gradient joint exists, so no seam can render at any width.
+// gradient joint exists. Percentage Svg width still left a right-edge seam on
+// native (2026-09-04); fade and dip take onLayout size instead.
 /*
  * Widened from "0.327 84.297 352.452 12.769" so the dip is EXACTLY centred.
  *
@@ -549,17 +544,16 @@ const WALLET_HERO_BEZEL_INSET = 14;
 const WALLET_HERO_NOTCH_PATH =
   "M113.301 84.2969C122.012 84.2969 129.379 91.3678 137.188 95.231C139.562 96.4054 142.235 97.0654 145.063 97.0654H207.589C210.417 97.0654 213.091 96.4053 215.464 95.231C223.273 91.3678 230.64 84.2969 239.352 84.2969L113.301 84.2969Z";
 
-const WALLET_HERO_PANEL_GRADIENT = "walletHeroPanelGradient";
-
 /*
  * The approved frosted fade, on one surface — the notch dip is a flat green overlay, so
- * there is no second gradient to join and no seam can render at any width.
+ * there is no second gradient to join.
  *
- * PAINTED WITH SVG, NOT A CSS GRADIENT: this used to be a `backgroundImage` string, which is
- * a react-native-web property. React Native has no CSS gradients, so the shipped iOS and
- * Android app silently dropped it and rendered the flat fallback colour instead — the browser
- * showed the fade, the phone did not, from the same source. Svg renders on both, and it is
- * already how every other gradient in this app is drawn.
+ * PAINTED WITH LinearGradientFill, NOT A CSS GRADIENT: this used to be a `backgroundImage`
+ * string, which is a react-native-web property. React Native has no CSS gradients, so the
+ * shipped iOS and Android app silently dropped it and rendered the flat fallback colour
+ * instead. Then the Svg replacement used width/height "100%", which native does not always
+ * resolve against the parent — founder screenshots 2026-09-04 showed a vertical seam on the
+ * right of the pocket. Numeric onLayout size is the same contract as MobileTabletHomeHeader.
  *
  * Light, owner call 2026-08-12 ("Option B · mint bezel"): the dark fade ends at #F7F8F7,
  * which is the light page background exactly, so the bottom of the card dissolved into the
@@ -581,22 +575,19 @@ const WALLET_HERO_PANEL_STOPS = {
 } as const;
 
 /** The panel's fade, painted behind its content. */
-function WalletHeroPanelFade({ isDark }: { isDark: boolean }) {
+function WalletHeroPanelFade({
+  isDark,
+  size,
+}: {
+  isDark: boolean;
+  size: { height: number; width: number };
+}) {
   return (
-    <Svg height="100%" style={StyleSheet.absoluteFill} width="100%">
-      <Defs>
-        <LinearGradient id={WALLET_HERO_PANEL_GRADIENT} x1="0" x2="0" y1="0" y2="1">
-          {WALLET_HERO_PANEL_STOPS[isDark ? "dark" : "light"].map(([offset, color]) => (
-            <Stop key={offset} offset={offset} stopColor={color} />
-          ))}
-        </LinearGradient>
-      </Defs>
-      <SvgRect
-        fill={`url(#${WALLET_HERO_PANEL_GRADIENT})`}
-        height="100%"
-        width="100%"
-      />
-    </Svg>
+    <LinearGradientFill
+      direction="toBottom"
+      size={size}
+      stops={WALLET_HERO_PANEL_STOPS[isDark ? "dark" : "light"]}
+    />
   );
 }
 
@@ -629,6 +620,9 @@ export function AccountWalletHeroCard({
   const { width } = useWindowDimensions();
   const isCompact = width < COMPACT_WALLET_HERO_MAX_WIDTH;
   const avatarSize = isCompact ? COMPACT_WALLET_AVATAR_SIZE : DESKTOP_WALLET_AVATAR_SIZE;
+  const [panelSize, setPanelSize] = useState<{ height: number; width: number } | null>(
+    null,
+  );
 
   return (
     <View style={styles.walletHeroCard} testID="account-wallet-hero">
@@ -662,22 +656,39 @@ export function AccountWalletHeroCard({
         </View>
       </View>
       <View style={styles.walletHeroPanel}>
-        <View style={styles.walletHeroPanelBody}>
+        <View
+          onLayout={(event) => {
+            const { height, width: panelWidth } = event.nativeEvent.layout;
+            if (panelWidth <= 0 || height <= 0) {
+              return;
+            }
+            setPanelSize((prev) =>
+              prev && prev.width === panelWidth && prev.height === height
+                ? prev
+                : { height, width: panelWidth },
+            );
+          }}
+          style={styles.walletHeroPanelBody}
+        >
           {/* Behind the notch on purpose: the dip is drawn over the panel's top edge, so a
               fade painted after it would cover the dip. */}
-          <WalletHeroPanelFade isDark={colors.isDark} />
-          <Svg
-            height={WALLET_HERO_NOTCH_DIP_HEIGHT}
-            preserveAspectRatio="none"
-            style={styles.walletHeroNotchDip}
-            viewBox={WALLET_HERO_NOTCH_VIEWBOX}
-            width="100%"
-          >
-            <SvgPath
-              d={WALLET_HERO_NOTCH_PATH}
-              fill={webProfileWalletHeroSurface.headerColor}
-            />
-          </Svg>
+          {panelSize ? (
+            <WalletHeroPanelFade isDark={colors.isDark} size={panelSize} />
+          ) : null}
+          {panelSize ? (
+            <Svg
+              height={WALLET_HERO_NOTCH_DIP_HEIGHT}
+              preserveAspectRatio="none"
+              style={styles.walletHeroNotchDip}
+              viewBox={WALLET_HERO_NOTCH_VIEWBOX}
+              width={panelSize.width}
+            >
+              <SvgPath
+                d={WALLET_HERO_NOTCH_PATH}
+                fill={webProfileWalletHeroSurface.headerColor}
+              />
+            </Svg>
+          ) : null}
         <Text style={styles.walletKicker}>{tc("Total Cashback Available")}</Text>
         <View style={styles.walletAmountRow}>
           <Text style={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}>
@@ -689,7 +700,7 @@ export function AccountWalletHeroCard({
         <Link asChild href="/withdraw">
           <MotionPressable pressScale={0.98} style={styles.walletWithdrawButton}>
             <Text style={styles.walletWithdrawText}>{tc("Withdraw")}</Text>
-            <ArrowsClockwiseIcon
+            <BanknoteIcon
               color={colors.onPrimary}
               size={16}
               strokeWidth={typography.iconStrokeWidth}
