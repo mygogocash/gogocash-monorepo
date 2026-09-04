@@ -16,6 +16,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
+- **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
@@ -50,6 +51,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## cashback
 
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
+- **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback, then mint via existing Shop Now / GoLink. `knowledge/cashback/gogocompare.md`
 - **GoGoLink** — Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink. `knowledge/cashback/golink.md`
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`

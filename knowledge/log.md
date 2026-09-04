@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-04** — Added [first-shop](./cashback/first-shop.md): Week A first
+  shop is login then mint on session. Guest /
+  `continued_without_cashback` is not the default path (GGC-281 / GGC-280).
 - **2026-08-29** — Customer inbox: LINE `id_line` auto-link + admin attach;
   read-only snapshot (country, last conversion, open missing orders).
 - **2026-08-28** — Added [customer-inbox](./product/customer-inbox.md): LINE OA

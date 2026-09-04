@@ -65,6 +65,10 @@ import {
   inactiveShopShouldReturnHome,
   merchantHttpStatus,
 } from "@mobile/features/frozenShopUx";
+import {
+  canResumeMintOnSession,
+  decideShopNowPath,
+} from "@mobile/features/firstShopPath";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { listedRateOutcome } from "@mobile/api/compareRank";
@@ -86,6 +90,7 @@ import {
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
+import type { CashbackActivationLastStage } from "@gogocash/analytics-schema";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
@@ -325,11 +330,12 @@ export function CustomerShopDetailScreen({
 
   // Mint the per-user tracked link while the redirect overlay plays:
   // the raw tracking_link carries no aff_sub, so conversions through it cannot
-  // credit the buyer. Mint failures stay closed until the member explicitly
-  // chooses whether to continue without cashback.
+  // credit the buyer. Mint failures stay on GoGoCash (Stay / retry / Review
+  // Terms). Shop Now never opens an unattributed merchant URL.
   const session = useMobileSessionSnapshot();
   const webmcp = useWebMcpSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
+  const hasSessionIdentity = Boolean(snapshotIdentity);
   const screenOwnerRef = useRef(snapshotIdentity);
   if (!screenOwnerRef.current && snapshotIdentity) {
     screenOwnerRef.current = snapshotIdentity;
@@ -673,7 +679,16 @@ export function CustomerShopDetailScreen({
   };
 
   const handleShopNow = () => {
-    if (!authReady || clickoutInFlightRef.current) {
+    if (clickoutInFlightRef.current) {
+      return;
+    }
+
+    const shopNowPath = decideShopNowPath({
+      authReady,
+      isAuthed,
+      hasSessionIdentity,
+    });
+    if (shopNowPath === "wait") {
       return;
     }
 
@@ -691,27 +706,34 @@ export function CustomerShopDetailScreen({
       ...shopActivationDetail(shop, liveXtra, xtraShopId),
     });
 
-    if (!isAuthed) {
-      trackCashbackActivationAbandoned(null, {
-        brandId: shop.id,
-        lastStage: "login_required",
-        elapsedMs:
-          activationStartedAtRef.current == null
-            ? undefined
-            : Date.now() - activationStartedAtRef.current,
-      });
-      setPendingShopNowIntent(shop.id);
-      // Preserve the Xtra marker so the post-login redirect still takes the
-      // pre-minted trackingLink + aff_sub path rather than minting (#711).
-      const callback =
-        liveXtra && xtraShopId
-          ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
-          : `/shop/${shop.id}`;
-      router.push(buildLoginRedirectWithCallback(callback) as never);
-      return;
+    switch (shopNowPath) {
+      case "login_then_mint": {
+        trackCashbackActivationAbandoned(null, {
+          brandId: shop.id,
+          lastStage: "login_required",
+          elapsedMs:
+            activationStartedAtRef.current == null
+              ? undefined
+              : Date.now() - activationStartedAtRef.current,
+        });
+        setPendingShopNowIntent(shop.id);
+        // Preserve the Xtra marker so the post-login redirect still takes the
+        // pre-minted trackingLink + aff_sub path rather than minting (#711).
+        const callback =
+          liveXtra && xtraShopId
+            ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
+            : `/shop/${shop.id}`;
+        router.push(buildLoginRedirectWithCallback(callback) as never);
+        return;
+      }
+      case "mint_on_session":
+        beginShopNowRedirect();
+        return;
+      default: {
+        const _exhaustive: never = shopNowPath;
+        return _exhaustive;
+      }
     }
-
-    beginShopNowRedirect();
   };
 
   const handleShopNowRef = useRef(handleShopNow);
@@ -746,7 +768,17 @@ export function CustomerShopDetailScreen({
 
   const handleUseCoupon = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
-    if (!authReady || clickoutInFlightRef.current) return;
+    if (clickoutInFlightRef.current) return;
+
+    const shopNowPath = decideShopNowPath({
+      authReady,
+      isAuthed,
+      hasSessionIdentity,
+    });
+    if (shopNowPath === "wait") {
+      return;
+    }
+
     activationStartedAtRef.current = Date.now();
     activationDestinationUrlRef.current = coupon.destinationUrl;
     trackCashbackActivationStarted(null, {
@@ -761,20 +793,29 @@ export function CustomerShopDetailScreen({
         coupon.destinationUrl,
       ),
     });
-    if (!isAuthed) {
-      trackCashbackActivationAbandoned(null, {
-        brandId: shop.id,
-        lastStage: "login_required",
-        elapsedMs:
-          activationStartedAtRef.current == null
-            ? undefined
-            : Date.now() - activationStartedAtRef.current,
-      });
-      setPendingShopNowIntent(shop.id, { couponId: coupon.id });
-      router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
-      return;
+
+    switch (shopNowPath) {
+      case "login_then_mint": {
+        trackCashbackActivationAbandoned(null, {
+          brandId: shop.id,
+          lastStage: "login_required",
+          elapsedMs:
+            activationStartedAtRef.current == null
+              ? undefined
+              : Date.now() - activationStartedAtRef.current,
+        });
+        setPendingShopNowIntent(shop.id, { couponId: coupon.id });
+        router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
+        return;
+      }
+      case "mint_on_session":
+        beginCouponRedirect(coupon);
+        return;
+      default: {
+        const _exhaustive: never = shopNowPath;
+        return _exhaustive;
+      }
     }
-    beginCouponRedirect(coupon);
   };
 
   /**
@@ -806,7 +847,7 @@ export function CustomerShopDetailScreen({
    * (this attempt really is over either way — the member must re-tap Shop Now
    * after accepting), distinguishing property.
    */
-  const finishFailedRedirect = (lastStage: string) => {
+  const finishFailedRedirect = (lastStage: CashbackActivationLastStage) => {
     setRedirecting(false);
     setRedirectFailed(false);
     setFailureKind(null);
@@ -916,7 +957,14 @@ export function CustomerShopDetailScreen({
   );
 
   useEffect(() => {
-    if (!authReady || !isAuthed || merchantResource.status !== "ready") {
+    if (
+      !canResumeMintOnSession({
+        authReady,
+        isAuthed,
+        hasSessionIdentity,
+        merchantReady: merchantResource.status === "ready",
+      })
+    ) {
       return;
     }
 
@@ -946,6 +994,7 @@ export function CustomerShopDetailScreen({
     authReady,
     couponResource.source,
     couponResource.status,
+    hasSessionIdentity,
     isAuthed,
     merchantResource.status,
     shop.id,

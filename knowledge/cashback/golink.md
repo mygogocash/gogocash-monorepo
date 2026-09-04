@@ -122,5 +122,6 @@ upgraded — re-pasting the product URL surfaces the Xtra offer).
 
 ## Related
 
+[first-shop](./first-shop.md) (Week A: mint after login; logged-out paste stays inert),
 [offer](./offer.md), [commission-parsing](./commission-parsing.md),
 [postback-pipeline](../ledger/postback-pipeline.md)

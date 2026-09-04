@@ -12,10 +12,12 @@ How GoGoCash represents a cashback offer and how its rate and branding must be
 rendered. Read this before quoting any percentage to a user.
 
 The activation mechanics live in [gototrack](../gototrack/index.md); this domain
-covers what an offer *is*, not how to turn one on.
+covers what an offer *is*, plus the catalog first-shop path
+([first-shop](./first-shop.md)).
 
 ## Concepts
 
+- [first-shop](./first-shop.md) — login then mint on session; guest shop is not the default
 - [offer](./offer.md) — the Offer entity, commissions, and per-offer Max cap
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix

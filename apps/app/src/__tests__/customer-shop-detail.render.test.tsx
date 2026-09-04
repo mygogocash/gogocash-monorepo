@@ -2252,6 +2252,46 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     expect(windowOpen).not.toHaveBeenCalled();
   });
 
+  it("GGC-281 > post-login resume keeps the mint intent until session identity exists", async () => {
+    // Native first frame (and any lag between auth-guard and snapshot) can be
+    // isAuthed without a session identity. Consuming the pending Shop Now
+    // intent there drops mint-on-session: the member is logged in, the shop
+    // is on screen, and nothing is minted.
+    couponRedirectMocks.session.current = null;
+    mountMerchant("Resume Merchant", "merchant-resume");
+    const navigate = webNavigationSpy();
+    setPendingShopNowIntent("merchant-resume");
+
+    const firstPaint = renderScreen();
+
+    expect(peekPendingShopNowIntent("merchant-resume")).toEqual({});
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    firstPaint.unmount();
+
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    renderScreen();
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
+  it("GGC-281 > authed Shop Now waits for session identity instead of guest shop", () => {
+    couponRedirectMocks.session.current = null;
+    mountMerchant("Wait Merchant", "merchant-wait");
+    const navigate = webNavigationSpy();
+
+    renderScreen();
+    clickShopNow("Wait Merchant");
+
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(couponRedirectMocks.routerPush).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(peekPendingShopNowIntent("merchant-wait")).toBeNull();
+  });
+
   it("#1405 > a bfcache restore clears the overlay so the next click-out still works", async () => {
     mountMerchant("Bfcache Merchant", "merchant-bfcache");
     const navigate = webNavigationSpy();
