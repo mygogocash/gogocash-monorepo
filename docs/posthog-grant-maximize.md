@@ -64,9 +64,10 @@ https://us.posthog.com/project/214303/dashboard/2063621
 
 ## Declarative manifest apply (founder key required)
 
-Railway production `gogocash-api` has the ingestion project token used by the
-runtime. It must **never** receive `POSTHOG_PERSONAL_API_KEY`: personal keys
-are control-plane credentials, not runtime ingestion credentials.
+Railway production `gogocash-api` and `@gogocash/mobile` have the ingestion
+project token used by the runtime. They must **never** receive
+`POSTHOG_PERSONAL_API_KEY`: personal keys are control-plane credentials, not
+runtime ingestion credentials.
 
 Use `.depot/workflows/posthog-control-plane.yml`: `plan` reads with the
 environment-scoped read-only key; `apply` is main-only, requires protected
