@@ -3,7 +3,7 @@ type: Policy
 title: GA4 web telemetry
 description: Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race.
 tags: [audience:internal, platform, analytics]
-timestamp: 2026-09-04T00:00:00Z
+timestamp: 2026-09-04T15:45:00Z
 ---
 
 # GA4 web telemetry
@@ -18,6 +18,7 @@ destination and must never be treated as money-path truth.
 | Check | Result |
 | --- | --- |
 | Railway `@gogocash/mobile` / production `EXPO_PUBLIC_GA4_MEASUREMENT_ID` | Set (`G-…`, length 12) — matches web stream **gogocash-web** on property **gogocash-7518f** (`516488620`), account GoGoCash `363654959` |
+| Live streams on `516488620` | `gogocash-web` (receiving), `gogocash-android`, `GoGoCash iOS` — orphan Firebase web stream `15716183648` deleted |
 | Live `app.gogocash.co` web export bundle | Same measurement id inlined; gtag loader present |
 | Consent gate | Before Accept: no gtag. After Accept: gtag.js + `google-analytics.com/g/s/collect` |
 | Realtime | Green (consented web traffic: page_view / scroll / engagement) |
@@ -26,9 +27,22 @@ destination and must never be treated as money-path truth.
 | Data retention | Event + user data **14 months**; reset on new activity ON |
 | Reporting identity | Blended (User-ID first) — already on; left unchanged |
 | Google signals | **OFF** — leave off |
-| Search Console | `sc-domain:gogocash.co` linked to dormant property **GoGoCash `499367236`** (stream `gogocash site`) — not moved without explicit go |
+| Search Console | `sc-domain:gogocash.co` linked to live **gogocash-web** on `516488620` (moved from dormant `499367236` on 2026-09-04) |
+| Google Ads link | Live property linked to Ads customer `…9862` (Personalized Advertising Enabled at product-link level; client still denies ad_storage / `allow_ad_personalization_signals`) |
 | API Measurement Protocol | Off (`GA4_MEASUREMENT_PROTOCOL_*` unset) — keep off unless a conversion backfill is approved |
 | Native Firebase Analytics SDK | Not wired — checklist app-stream tasks do not apply |
+
+### Account hygiene (2026-09-04)
+
+| Property | ID | Action |
+| --- | --- | --- |
+| gogocash-7518f | `516488620` | **LIVE** — keep |
+| GoGoCash | `499367236` | Left — still has Ads link `…9862` |
+| gogocash-app-staging | `530325945` | Left — staging-named streams, ambiguous |
+| landing-page-4ae23 | `530146057` | Left — has Ads link |
+| gogocash-acp | `517635730` | Trash (final delete ~2026-10-09) |
+| landing-page-4ae23 | `528949745` | Trash (final delete ~2026-10-09) |
+| abdull-b03b4 | `518271839` | Untouched — inventory later if needed |
 
 The GA Admin **Tasks** wizard can stay at ~9/13 even with live Realtime —
 the board often stays gated on "Set up data collection". Prefer Realtime and
@@ -85,8 +99,8 @@ contract. PostHog owns product funnels; GA4 is marketing measurement only.
 | Turn on Google signals | **Skip / leave off** | Client sets `allow_google_signals: false`; ad_storage stays denied |
 | Create audiences | Defer | Prefer PostHog cohorts for product; GA audiences only if Ads needs them |
 | Enable enhanced measurement | **Done** on gogocash-web (all 7) | Scroll / outbound / site-search; no Ads linkage required |
-| Connect Search Console | Blocked on live property | Linked to dormant `GoGoCash 499367236` — move only with explicit founder go |
-| Connect Google Ads / Optimize advertising | Gate 1 — founder only | Links measurement into ad targeting |
+| Connect Search Console | **Done** on live `gogocash-web` | Moved from dormant `499367236` → `516488620` on 2026-09-04 |
+| Connect Google Ads / Optimize advertising | Linked on live property (`…9862`) | Product link exists; client still denies ad_storage / ad personalization signals |
 | Add first-party data / User-ID | Done (Blended + live `user_id`) | Client already sends `user_id` on identify |
 | Key events | Done for money+signup | `affiliate_link_opened`, `complete_registration` |
 | Data retention | Done — 14 months | Event data raised from 2 months |
