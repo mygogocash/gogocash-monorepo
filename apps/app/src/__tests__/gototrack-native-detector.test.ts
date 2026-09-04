@@ -42,4 +42,20 @@ describe("GoGoTrack native Android detector adapter", () => {
     await expect(detector.hasNotificationListenerPermission()).resolves.toBe(false);
     await expect(detector.openNotificationListenerSettings()).resolves.toBeUndefined();
   });
+
+  it("prompt dismissal > given native bridge > then forwards, and resolves when the bridge omits it", async () => {
+    // #2379 — the /gototrack/activate route clears the served prompt on
+    // arrival through this bridge.
+    const dismissPromptNotification = vi.fn(async () => undefined);
+    const detector = createNativeAndroidDetector(
+      createNative({ dismissPromptNotification }),
+    );
+    await expect(detector.dismissPromptNotification?.()).resolves.toBeUndefined();
+    expect(dismissPromptNotification).toHaveBeenCalledOnce();
+
+    const legacyDetector = createNativeAndroidDetector(createNative());
+    await expect(
+      legacyDetector.dismissPromptNotification?.(),
+    ).resolves.toBeUndefined();
+  });
 });

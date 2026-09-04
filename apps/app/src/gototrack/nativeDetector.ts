@@ -12,6 +12,7 @@ export interface GototrackNativeModule {
   getCurrentForegroundPackage(): Promise<string | null>;
   startDetection(): Promise<void>;
   stopDetection(): Promise<void>;
+  dismissPromptNotification?(): Promise<void>;
   syncBackgroundPromptConfig?(config: {
     enabled: boolean;
     authToken?: string | null;
@@ -41,6 +42,8 @@ export function createNativeAndroidDetector(
     getCurrentForegroundPackage: () => native.getCurrentForegroundPackage(),
     startDetection: () => native.startDetection(),
     stopDetection: () => native.stopDetection(),
+    dismissPromptNotification: () =>
+      native.dismissPromptNotification?.() ?? Promise.resolve(),
     syncBackgroundPromptConfig: (config) =>
       native.syncBackgroundPromptConfig?.(config) ?? Promise.resolve(),
     // Deferred (UsageStats-only MVP): no NotificationListenerService shipped yet.

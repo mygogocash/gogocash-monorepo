@@ -96,6 +96,24 @@ describe("GoGoTrack monitor service contract", () => {
     // pipeline as the "Dismiss" action.
     expect(monitorSource).toContain(".setDeleteIntent(");
   });
+
+  it("accept opens activation directly, never via broadcast trampoline (#2379)", () => {
+    // The old path (action -> GototrackPromptReceiver -> startActivity) is
+    // a notification trampoline: the broadcast context carries no
+    // background-activity privilege, so Android 16 (targetSdk 36)
+    // BAL-blocks the launch and the tap visibly does nothing. The Accept
+    // action must be an activity PendingIntent carrying the deeplink, which
+    // inherits the notification tap's launch privilege.
+    expect(monitorSource).toContain("PendingIntent.getActivity(");
+    expect(monitorSource).not.toContain("ACTION_ACCEPT");
+    // Body taps previously did nothing (no content intent). Route them to
+    // the same activation intent; setAutoCancel dismisses on tap.
+    expect(monitorSource).toContain(".setContentIntent(acceptPending)");
+    // The deeplink stays scoped to our own package — `packageName` in this
+    // scope is the *merchant* package, so the scoping must read the app
+    // package explicitly.
+    expect(monitorSource).toContain("setPackage(applicationContext.packageName)");
+  });
 });
 
 describe("GototrackPromptPreferences contract", () => {
@@ -135,5 +153,17 @@ describe("GototrackDetectorModule contract", () => {
     );
     // No expo-notifications — the mandate is native APIs only.
     expect(detectorModuleSource).not.toContain("expo-notifications");
+  });
+
+  it("exposes prompt dismissal for the activate route (#2379)", () => {
+    // Accept/body taps open /gototrack/activate directly now, and action
+    // taps don't auto-cancel — so the route clears the prompt on arrival
+    // through this bridge instead of leaving a served prompt posted.
+    expect(detectorModuleSource).toContain("dismissPromptNotification");
+    expect(detectorModuleSource).toContain("NotificationManagerCompat.from");
+    expect(detectorModuleSource).toContain(".cancel(");
+    expect(detectorModuleSource).toContain(
+      "GototrackMonitorService.NOTIFICATION_ID_PROMPT",
+    );
   });
 });
