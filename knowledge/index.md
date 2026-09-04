@@ -34,7 +34,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 
 ## Domains
 
-- [cashback](./cashback/index.md) — offers, rates, first-shop path, homepage CTA, commission parsing, offer Max cap
+- [cashback](./cashback/index.md) — offers, rates, first-shop path, homepage CTA, order-ID claim backstop, commission parsing, offer Max cap
 - [gototrack](./gototrack/index.md) — merchants, detection, activation
 - [ledger](./ledger/index.md) — postback to wallet, conversion net (fee + Max cap)
 - [delivery](./delivery/index.md) — environments and deploy lanes

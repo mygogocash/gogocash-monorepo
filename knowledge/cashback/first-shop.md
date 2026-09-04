@@ -42,7 +42,9 @@ Phone at register is GoGoCash identity, not MyCashback linking.
 ## Follow-ups (not this policy)
 
 - GGC-283: homepage primary CTA is "เลือกร้าน แล้วกดช้อปเลย", not Paste and Go.
-- GGC-282: order-ID claim is a backstop, not a homepage CTA.
+  See [homepage-cta](./homepage-cta.md).
+- GGC-282: order-ID claim is a backstop, not a homepage CTA. See
+  [order-id-claim](./order-id-claim.md).
 
 ## Source
 

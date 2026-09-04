@@ -14,6 +14,7 @@ import {
   learnCenterGuideLinks,
   shortcutCardCatalog,
 } from "@mobile/design/webDesignParity";
+import { ORDER_ID_CLAIM_ROUTE } from "@mobile/features/orderIdClaim";
 import { useCopy } from "@mobile/i18n/useCopy";
 
 /**
@@ -43,7 +44,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 const SHORTCUT_CARD_ROUTES = {
   terms: "/terms-of-service",
   withdraw: "/withdraw",
-  missingOrders: "/missing-orders",
+  missingOrders: ORDER_ID_CLAIM_ROUTE,
   inviteFriends: "/referral",
 } as const;
 

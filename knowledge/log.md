@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-04** — Added [order-id-claim](./cashback/order-id-claim.md): Week A
+  missing-conversion order-ID claim is a recovery backstop only, not a
+  homepage CTA (GGC-282 / GGC-280).
 - **2026-09-04** — Added [homepage-cta](./cashback/homepage-cta.md): Week A
   homepage primary CTA is pick a shop then Shop Now
   (`เลือกร้าน แล้วกดช้อปเลย`). Paste and Go is secondary (GGC-283 / GGC-280).

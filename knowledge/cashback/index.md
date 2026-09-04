@@ -13,12 +13,14 @@ rendered. Read this before quoting any percentage to a user.
 
 The activation mechanics live in [gototrack](../gototrack/index.md); this domain
 covers what an offer *is*, plus the catalog first-shop path
-([first-shop](./first-shop.md)) and homepage CTA ([homepage-cta](./homepage-cta.md)).
+([first-shop](./first-shop.md)), homepage CTA ([homepage-cta](./homepage-cta.md)),
+and order-ID claim backstop ([order-id-claim](./order-id-claim.md)).
 
 ## Concepts
 
 - [first-shop](./first-shop.md) — login then mint on session; guest shop is not the default
 - [homepage-cta](./homepage-cta.md) — pick a shop then Shop Now; Paste and Go is not the homepage default
+- [order-id-claim](./order-id-claim.md) — missing-conversion claim is a recovery backstop, not a homepage CTA
 - [offer](./offer.md) — the Offer entity, commissions, and per-offer Max cap
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix

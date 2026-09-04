@@ -20,4 +20,5 @@ bug class.
 
 Related: [GoGoSpend](../product/gogospend.md) lives at `/spend` (Profile + Home
 strip). It is not a tab. Homepage first-shop CTA is
-[homepage-cta](../cashback/homepage-cta.md).
+[homepage-cta](../cashback/homepage-cta.md). Order-ID claim is a backstop, not a
+homepage CTA — [order-id-claim](../cashback/order-id-claim.md).

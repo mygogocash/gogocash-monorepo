@@ -25,6 +25,11 @@ import {
   HOME_PRIMARY_CTA_LABEL,
   HOME_PRIMARY_CTA_TEST_ID,
 } from "@mobile/features/homePrimaryCta";
+import {
+  ORDER_ID_CLAIM_MENU_LABEL,
+  ORDER_ID_CLAIM_ROUTE,
+  isOrderIdClaimHref,
+} from "@mobile/features/orderIdClaim";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
 
@@ -102,4 +107,25 @@ describe("GGC-283 homepage primary CTA (render)", () => {
       screen.getAllByRole("button", { name: HOME_PASTE_AND_GO_LABEL }).length,
     ).toBeGreaterThan(0);
   });
+
+  it.each([390, 1280] as const)(
+    "home width %s > given first paint > then order-ID claim is not a homepage CTA",
+    (width) => {
+      setViewportWidth(width);
+      renderHome();
+
+      const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
+      expect(isOrderIdClaimHref(primary.getAttribute("href"))).toBe(false);
+      expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
+      expect(
+        screen.queryByRole("link", { name: ORDER_ID_CLAIM_MENU_LABEL }),
+      ).toBeNull();
+      expect(
+        screen.queryAllByRole("link").some((node) =>
+          isOrderIdClaimHref(node.getAttribute("href")),
+        ),
+      ).toBe(false);
+      expect(ORDER_ID_CLAIM_ROUTE).toBe("/missing-orders");
+    },
+  );
 });
