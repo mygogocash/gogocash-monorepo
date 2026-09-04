@@ -34,15 +34,19 @@ destination and must never be treated as money-path truth.
 
 ### Account hygiene (2026-09-04)
 
+Audit rule: do **not** trash on a 7-day zero alone — widen to year-to-date before delete.
+
 | Property | ID | Action |
 | --- | --- | --- |
-| gogocash-7518f | `516488620` | **LIVE** — keep |
-| GoGoCash | `499367236` | Left — still has Ads link `…9862` |
-| gogocash-app-staging | `530325945` | Left — staging-named streams, ambiguous |
-| landing-page-4ae23 | `530146057` | Left — has Ads link |
-| gogocash-acp | `517635730` | Trash (final delete ~2026-10-09) |
-| landing-page-4ae23 | `528949745` | Trash (final delete ~2026-10-09) |
-| abdull-b03b4 | `518271839` | Untouched — inventory later if needed |
+| gogocash-7518f | `516488620` | **LIVE** — keep; SC + Ads `…9862` intact; Google signals OFF |
+| GoGoCash | `499367236` | Ads unlink done; **keep** — YTD ~5.1K users / 599K events (legacy web) |
+| landing-page-4ae23 | `530146057` | Ads unlink done; **keep** — YTD data + Firebase link to `landing-page-4ae23` |
+| gogocash-app-staging | `530325945` | Left — staging-named streams |
+| abdull-b03b4 | `518271839` | Inventoried — YTD 1 user / 20 events (single test); no SC/Ads; **keep** unless founder re-trashes |
+| gogocash-acp | `517635730` | Trash (final delete ~2026-10-09) — re-check YTD before purge |
+| landing-page-4ae23 | `528949745` | Trash (final delete ~2026-10-09) — re-check YTD before purge |
+
+Only the live property should feed Google Ads now (stale Ads links removed from `499367236` and `530146057`).
 
 The GA Admin **Tasks** wizard can stay at ~9/13 even with live Realtime —
 the board often stays gated on "Set up data collection". Prefer Realtime and
