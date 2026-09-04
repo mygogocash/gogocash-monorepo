@@ -1,4 +1,11 @@
-import { Controller, Get, Logger, Param, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Logger,
+  Param,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { TasksService } from './tasks.service';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util';
@@ -111,5 +118,17 @@ export class TasksController {
       return { message: 'error' };
     }
     return this.tasksService.getSpacialPointNextRound();
+  }
+
+  @Get('reconcile-conversions/:id')
+  async reconcileConversions(
+    @Param('id') id: string,
+    @Query('months') months?: string,
+  ) {
+    if (!isFirebaseCronSecret(id)) {
+      return { message: 'error' };
+    }
+    const monthsBack = months ? parseInt(months, 10) : 4;
+    return await this.jobService.reconcileInvolveHistoricalCohorts(monthsBack);
   }
 }

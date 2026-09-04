@@ -25,6 +25,7 @@ import type {
   DashboardInsightRangeValue,
   DashboardInsightsResponse,
 } from "@/types/api";
+import { checkApexChartsLicenseCompliance } from "@/lib/licensing/apexcharts-license-guard";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
@@ -77,6 +78,21 @@ function StatisticsChartContent({
   const summaryTotals = useMemo(
     () => getSummaryTotalsFromBundle(bundle),
     [bundle],
+  );
+
+  const annualizedRevenueThb = useMemo(() => {
+    const yearEarnings = insights.statistics?.year
+      ? getSummaryTotalsFromBundle(insights.statistics.year).estimatedEarnings
+      : 0;
+    if (yearEarnings > 0) return yearEarnings;
+
+    const currentPayout = insights.kpis?.current?.conversionTotalPayout ?? 0;
+    return currentPayout > 0 ? currentPayout * 12 : 0;
+  }, [insights]);
+
+  const licenseReport = useMemo(
+    () => checkApexChartsLicenseCompliance(annualizedRevenueThb),
+    [annualizedRevenueThb],
   );
 
   const summaryCards = useMemo(
@@ -393,6 +409,23 @@ function StatisticsChartContent({
           ))}
         </div>
       </div>
+
+      {licenseReport.status !== "COMPLIANT" && (
+        <div
+          role="alert"
+          aria-label="ApexCharts License Alert"
+          className={
+            licenseReport.status === "LIMIT_EXCEEDED_MIGRATION_REQUIRED"
+              ? "border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 mb-4 rounded-xl border px-4 py-3 text-sm"
+              : "border-warning-200 bg-warning-50 text-warning-800 dark:border-warning-800 dark:bg-warning-950/30 dark:text-warning-200 mb-4 rounded-xl border px-4 py-3 text-sm"
+          }
+        >
+          <p className="font-semibold">{licenseReport.message}</p>
+          {licenseReport.recommendation && (
+            <p className="mt-1 text-xs">{licenseReport.recommendation}</p>
+          )}
+        </div>
+      )}
 
       <div className={`custom-scrollbar ${ADMIN_TABLE_SCROLL_CLASS}`}>
         <div

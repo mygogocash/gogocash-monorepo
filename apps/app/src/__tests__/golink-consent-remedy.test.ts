@@ -85,6 +85,18 @@ describe("goLinkFailureRemedy", () => {
   });
 
   /*
+   * #2254 — the server backstop for the same fact: AFFILIATE_DESTINATION_UNVERIFIED
+   * surfaces as `destination_mismatch` after #2269 split it out of
+   * `offer_unavailable` for counting. It must keep the coverage explanation,
+   * not the generic retry notice — a static allowlist reproduces identically.
+   */
+  it("goLinkFailureRemedy > given an unverified product destination > then the coverage notice is owed", () => {
+    expect(
+      goLinkFailureRemedy({ attributed: false, reason: "destination_mismatch" }),
+    ).toBe("coverage");
+  });
+
+  /*
    * A thrown/aborted click-out resolves to no outcome at all. It must not be
    * read as consent — the member has not been shown a Terms gate, so silently
    * routing it to the wall would name a cause that never happened.

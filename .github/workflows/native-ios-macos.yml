@@ -37,9 +37,22 @@ on:
         default: false
         type: boolean
 
+# A stuck queued run must not be able to deadlock the lane.
+#
+# 2026-09-03: three consecutive dispatches sat `queued` with `jobs: 0` for hours
+# — 33746792707, 33749791783, 33777617361 — because no runner was ever assigned
+# and, with `cancel-in-progress: false`, every later dispatch queued behind them
+# in the same group. Neither escape worked: `gh run cancel` answered "Cannot
+# cancel a workflow run that is completed" while `gh run list` still reported
+# `queued`, and `gh run delete` returned HTTP 403. The lane was unrecoverable.
+#
+# This is a manual `workflow_dispatch` lane: a human dispatching again IS the
+# intent to supersede. `true` costs a re-dispatch if you interrupt a genuine
+# in-flight build, which is recoverable; `false` cost the entire lane, which was
+# not.
 concurrency:
   group: native-ios-${{ github.ref }}-${{ inputs.profile }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read

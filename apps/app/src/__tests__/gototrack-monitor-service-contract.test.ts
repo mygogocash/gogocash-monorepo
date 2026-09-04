@@ -97,22 +97,22 @@ describe("GoGoTrack monitor service contract", () => {
     expect(monitorSource).toContain(".setDeleteIntent(");
   });
 
-  it("accept opens activation directly, never via broadcast trampoline (#2379)", () => {
-    // The old path (action -> GototrackPromptReceiver -> startActivity) is
-    // a notification trampoline: the broadcast context carries no
-    // background-activity privilege, so Android 16 (targetSdk 36)
-    // BAL-blocks the launch and the tap visibly does nothing. The Accept
-    // action must be an activity PendingIntent carrying the deeplink, which
-    // inherits the notification tap's launch privilege.
+  it("uses direct PendingIntent.getActivity and setContentIntent to prevent BAL trampoline blocking (#2379)", () => {
+    // #2379 — Accept action cannot route through a BroadcastReceiver trampoline
+    // because Android 12+ / 16 blocks background activity starts (BAL_BLOCK).
+    // It must use PendingIntent.getActivity directly and wire setContentIntent.
     expect(monitorSource).toContain("PendingIntent.getActivity(");
-    expect(monitorSource).not.toContain("ACTION_ACCEPT");
-    // Body taps previously did nothing (no content intent). Route them to
-    // the same activation intent; setAutoCancel dismisses on tap.
     expect(monitorSource).toContain(".setContentIntent(acceptPending)");
+    expect(monitorSource).toContain("FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP");
+    // No broadcast trampoline remains: the old action -> receiver ->
+    // startActivity path BAL-blocks on Android 16, so the receiver action
+    // must be gone from the monitor (the receiver branch itself stays as a
+    // fallback for prompts posted before the fix).
+    expect(monitorSource).not.toContain("ACTION_ACCEPT");
     // The deeplink stays scoped to our own package — `packageName` in this
     // scope is the *merchant* package, so the scoping must read the app
     // package explicitly.
-    expect(monitorSource).toContain("setPackage(applicationContext.packageName)");
+    expect(monitorSource).toContain("setPackage(this@GototrackMonitorService.packageName)");
   });
 });
 

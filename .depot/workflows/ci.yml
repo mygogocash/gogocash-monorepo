@@ -114,6 +114,14 @@ jobs:
               - 'AGENTS.md'
               - 'CLAUDE.md'
             delivery:
+              # Every script that `npm run test:delivery-scripts` covers must
+              # trigger this job. It was an enumerated list, and 17 of the 27
+              # suite targets were missing from it -- including the Android
+              # signing fingerprint, the Play production gate, and the OTA
+              # audience guard -- so editing any of them skipped its own tests
+              # here while the gate still reported green. A prefix cannot drift
+              # out of sync the way a list can.
+              - 'scripts/**'
               - 'package.json'
               - '.githooks/pre-push'
               - '.depot/workflows/ci.yml'

@@ -68,17 +68,78 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
 **Files:**
 - Modify: `docs/eas-build-cost-reduction.md` — the "Open inputs" table
 
-- [x] **Step 1: Confirm what the $5,000 covers**
-  On Depot billing for org `rf185j2sr5` (`gogocash`), record: does the credit
-  apply to the **Startup subscription** or only to metered usage; the **expiry
-  date**; the current plan tier; and month-to-date minutes and cache storage.
-  Confirmed: Startup subscription ($200/mo) deducts from grant, $0 cash out of pocket.
+- [ ] **Step 1: Confirm what the $5,000 covers** — half recorded, expiry still missing
+
+  This asked for four facts. Two were recorded and two were not, and it was
+  marked complete anyway.
+
+  | Fact | Status |
+  | --- | --- |
+  | Credit applies to the Startup subscription, not only metered usage | **Recorded** — $200/mo deducts from the grant, $0 cash out of pocket |
+  | Current plan tier | **Recorded** — Startup (see Step 2) |
+  | **Expiry date** | **ANSWERED — there is none** |
+  | Month-to-date minutes and cache storage | **MISSING** |
+
+  **The grant expires one year after redeem** (founder, 2026-09-03). The billing
+  page does not show that date — it shows only
+  `Remaining Committed Usage Credit: $4,591.37` and `Next Invoice: Oct 1, 2026
+  ($0.00)`, which is a balance, not the deadline behind it. $408.63 of the
+  $5,000 is consumed. **Record the exact redeem date here**; the Depot GitHub
+  apps were installed 2026-07-28, so the deadline is on the order of 2027-07,
+  but that is inferred and not a fact.
+
+  **This inverts the cost strategy, and the plan was written the wrong way
+  round.** A credit that expires unspent is forfeited, so the risk is
+  *underspending*, not overspending:
+
+  | | |
+  | --- | --- |
+  | Remaining | **$4,591.37** |
+  | Runway to expiry | ~11 months |
+  | Startup subscription over that window | ~$2,200 |
+  | **Forfeited if nothing else is spent** | **~$2,391** |
+
+  So roughly **$425/month of Depot spend is free** until expiry — $200 of it the
+  subscription, the rest metered headroom. Maximising builder size, cache, and
+  concurrency is the *correct* use of this grant, not a cost risk. Revisit on
+  the **redeem-date deadline**, not on the balance, and not on `Next Invoice`.
+
+  **The expiry date is a hard dependency of Task 7 Step 5**, which writes the new
+  monthly cost into `knowledge/practice/cost-budget.md` "with the credit expiry
+  date, because that date is when this plan needs revisiting". Without it that
+  step cannot be completed as written, and the plan has no revisit trigger.
+
+  **No CLI exposes any of it.** `depot org show` returns the org id and
+  `depot org list` the id and name; there is no billing, credit, or usage
+  command. Same shape as the Expo plan level in Task 7 Step 1 — a dashboard read
+  or it is not a fact. Read it at Depot billing for org `rf185j2sr5`
+  (`gogocash`) and record it here.
 
 - [x] **Step 2: Upgrade to Startup if not already there**
   macOS runners are unavailable on Developer. Upgraded to Startup so `depot-macos-26`
   can schedule.
 
-- [ ] **Step 3: Get EAS build attribution by profile**
+- [x] **Step 3: Get EAS build attribution by profile**
+
+  Run 2026-09-03. 50 builds over 34 days (2026-07-31 → 09-03) = **44.1/month
+  sustained**, against a plan assumption of 34.
+
+  | Lane | n |
+  | --- | --- |
+  | IOS/production | 18 |
+  | ANDROID/production | 13 |
+  | ANDROID/production-closed | 8 |
+  | ANDROID/production-gototrack | 5 |
+  | ANDROID/production-gogopass | 2 |
+  | IOS/production-push-internal | 1 |
+  | ANDROID/production-push-internal | 1 |
+  | ANDROID/preview | 1 |
+  | ANDROID/staging-gogopass | 1 |
+
+  **Per-platform monthly rate vs Free's 15+15: iOS 16.8, Android 27.4.** Both
+  over. This makes Task 1 decisive rather than a formality — if `--local` draws
+  quota, Free is not viable at this cadence and the downgrade must be reversed.
+  September so far: iOS 2/15, Android 5/15.
   ```bash
   npm ci
   cd apps/app && npx eas-cli build:list --limit 50 --json --non-interactive > /tmp/eas-builds.json
@@ -91,11 +152,38 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
   inside Free's 15+15 cloud quota **if** any lane ever falls back to cloud.
   `--limit` max is 50.
 
-- [ ] **Step 4: Record and commit**
-  ```bash
-  git add docs/eas-build-cost-reduction.md
-  git commit -m "docs(cost): record the Depot credit terms and EAS build attribution"
-  ```
+  **Re-verified 2026-09-03.** The lane table reproduces exactly, and the
+  arithmetic holds: 50 builds / 34 days x 30 = 44.1; iOS 19 -> 16.8; Android
+  31 -> 27.4.
+
+  **What the rate actually measures**, because the page limit defines the
+  window: a full 50-record page always yields "50 builds over however many days
+  that took", so this is cadence across the **most recent 50 builds**, not a
+  census of a fixed calendar month. Truncation shortens the window in
+  proportion, so it cannot understate the rate — but do not read 44.1 as "August
+  had 44 builds".
+
+  **A discrepancy worth not re-investigating:** `build:list --profile production`
+  returns **38** records while only **31** production-profile builds appear in
+  the unfiltered 50. Both are correct. The filtered query spends its own
+  50-record budget on one profile, so it reaches back to 2026-07-26 while the
+  unfiltered page stops at 07-31; the 7 extras are genuine `production` builds
+  from those 5 earlier days. EAS is **not** relabelling profiles that
+  `extends: production`, which matters because
+  `scripts/check-ota-runtime-has-build.mjs` resolves a build's channel from
+  `buildProfile`.
+
+- [x] **Step 4: Record and commit**
+
+  **Correction: `docs/eas-build-cost-reduction.md` does exist** — 203 lines,
+  added by #2351 on 2026-09-03. An earlier note here claimed it was never
+  created and pointed future edits at the plan instead, which was wrong and
+  actively misdirecting: that doc is the intended home and is the more current
+  of the two. It already carries the Starter cycle maths
+  (`$19/mo + $92 builds − $45 credit = $66 this cycle (+$47 over)`) and the
+  `$4,591.37` credit balance.
+
+  Put durable cost findings **there**. This plan file is the working log.
 
 ---
 
@@ -113,15 +201,69 @@ does a local build add to the **dollar** total, and does it consume one of the
 **Files:**
 - Modify: `docs/eas-build-cost-reduction.md` — add a "Receipts" section
 
-- [ ] **Step 1: Record both pre-run counters**
-  Expo Billing → Usage: `Total builds` dollars, plus the per-platform build
-  counts. Timestamp it. Screenshot it.
+- [x] **Step 1: Record both pre-run counters**
 
-- [ ] **Step 2: Run one local Android build from the Depot lane**
-  Depends on Task 2 Steps 1-6 landing first (the lane cannot currently write an
-  artifact or reach the cache). Dispatch per Task 3 Step 1.
+  **The two halves have different data sources — the plan originally assumed
+  both needed the dashboard. They do not.**
 
-- [ ] **Step 3: Re-read the counters after 24 hours**
+  | Half | Source | Pre-run value (2026-09-03) |
+  | --- | --- | --- |
+  | Build **counts** | `eas-cli build:list` — scriptable, no dashboard | iOS **2**/15, Android **5**/15 |
+  | **Dollars** | Expo Billing → Usage — dashboard only, founder | not captured |
+
+  The count half:
+
+  ```bash
+  cd apps/app && npx eas-cli build:list --limit 50 --json --non-interactive \
+    | jq -r '[.[]|select(.createdAt>="2026-09-01")]|group_by(.platform)
+             |map({p:.[0].platform,n:length})|.[]|"\(.p)\t\(.n)"'
+  ```
+
+  `--limit` max is **50** — passing more returns an empty result rather than an
+  error, which reads exactly like "no builds" if you are not looking for it.
+
+- [x] **Step 2: Run one local Android build from the Depot lane**
+
+  Depot CI run `skvmdc0qx6`, `native-android.yml`, profile `preview`, 2026-09-03.
+  `✔ Incremented versionCode from 99 to 100`, `BUILD SUCCESSFUL in 6m 8s`,
+  artifact `android-preview.zip` (146 MB signed APK).
+
+- [ ] **Step 3: Re-read the counters after 24 hours** — count half already clean, dollar half pending
+
+  Re-read at 2026-09-03T17:37Z, which is **less than 24h** after the build, so
+  this does not settle it. What it does show: counts still iOS **2** / Android
+  **5**, and the newest record in `build:list` is `2026-09-03T04:44:22Z`
+  (`IOS/production`) — which **predates the local build**. The local run created
+  no record at all, rather than a record that has yet to be counted.
+
+  **Deadline: re-read after 2026-09-04T17:37Z.**
+
+  **Use the reconciliation, not the before/after.** The original branches below
+  ask whether the count "incremented", which any cloud build in the interval
+  would confound. There is a sharper test, and it comes from the same fact that
+  makes this measurable at all: local builds create no build record, so
+  `build:list` counts **cloud builds and nothing else**. A local build can never
+  move that number.
+
+  So the record count is the exact number of builds Expo has a record for, and
+  the dashboard counter is what governs quota. Compare *those two*:
+
+  ```sh
+  npm run cost:eas-build-quota:reconcile
+  ```
+
+  | Billing → Usage vs record count | Meaning |
+  | --- | --- |
+  | **equal** | local builds do **not** draw quota — proceed with the plan |
+  | **dashboard higher** | the excess **is** local builds drawing quota |
+  | **dashboard lower** | usage lag; re-read after the 24h window |
+
+  Nothing but local builds can explain a dashboard number above the record
+  count, which is why this survives an interval that was not quiet. The command
+  reports drift against the committed baseline
+  (`scripts/eas-build-quota-baseline.json`, iOS 2 / Android 5 at
+  2026-09-03T19:03Z) and states which branch applies.
+
   Expo states Usage may be "delayed by up to 24 hours (one day)". A same-day
   read proves nothing.
   - Dollars unchanged **and** count unchanged → proceed with the whole plan.
@@ -132,7 +274,30 @@ does a local build add to the **dollar** total, and does it consume one of the
     Depot lanes lose their rationale and only cadence and worker-size levers
     remain.
 
-- [ ] **Step 4: Record the verdict and commit**
+- [ ] **Step 4: Record the verdict and commit** — mechanism proven, billing read still pending
+
+  **`eas build --local` creates no EAS build record.** Measured 2026-09-03
+  around the Depot CI run `skvmdc0qx6` (Android, profile `preview`):
+
+  | Counter | Before | After |
+  | --- | --- | --- |
+  | September iOS builds | 2 | 2 |
+  | September Android builds | 5 | 5 |
+  | Builds created in the surrounding 2h | — | 0 |
+
+  The run incremented the remote `versionCode` 99 → 100 and produced a signed
+  146 MB APK, so it *did* talk to EAS — for the version counter and credentials
+  only. Nothing appeared in `eas build:list`.
+
+  A build that is never recorded cannot be counted against a 15+15 allowance, so
+  the mechanism points at **local builds not drawing quota**. Still open: the
+  Expo Billing → Usage dollars/counts read at +24h, which is the only thing that
+  can confirm the *dollar* half. Do not close this step on the mechanism alone.
+
+  Weight of the answer, per Task 0 Step 3: real cadence is **44.1 builds/month**
+  (iOS 16.8, Android 27.4) against Free's 15+15. If the billing read contradicts
+  the above, Free is not viable and the downgrade must be reversed.
+
   ```bash
   git add docs/eas-build-cost-reduction.md
   git commit -m "docs(cost): record whether eas build --local bills money or quota"
@@ -162,7 +327,27 @@ Two defects make today's lane unmeasurable and unshippable:
 - Consumes: Depot CI secrets `EXPO_TOKEN` (exists), `DEPOT_TOKEN` (Step 1).
 - Produces: artifact `android-aab-<profile>` containing the signed AAB.
 
-- [ ] **Step 1: Create `DEPOT_TOKEN` from a hidden prompt (founder mints the token)**
+- [ ] **Step 1: Create `DEPOT_TOKEN` from a hidden prompt (founder mints the token)** — optimization, blocks nothing
+
+  **This gates no other step and is not on the critical path.** `DEPOT_TOKEN`
+  buys a remote Gradle build cache; without it the cache degrades to local-only
+  and the build still succeeds, just slower. The gate is in
+  `apps/app/plugins/withDepotBuildCache.js`:
+
+  ```groovy
+  def gogocashDepotToken = System.getenv("DEPOT_TOKEN") ?: ""
+  enabled = !gogocashDepotToken.empty
+  push    = !gogocashDepotToken.empty
+  ```
+
+  `.depot/workflows/native-android.yml` documents it as optional in the same
+  terms, and the Android lane has already built green without it — Depot CI run
+  `skvmdc0qx6`, `BUILD SUCCESSFUL in 6m 8s`. The token-gating is pinned by
+  `apps/app/src/__tests__/eas-android-perf-contract.test.ts` ("withDepotBuildCache
+  is registered and token-gated", 8/8 passing).
+
+  So do this whenever convenient, or not at all. It is a wall-clock improvement,
+  not a prerequisite for the downgrade or for any lane.
   ```bash
   read -rs -p "Depot token (not echoed): " DEPOT_TOKEN_VALUE; echo
   printf '%s' "$DEPOT_TOKEN_VALUE" | depot ci secrets set DEPOT_TOKEN --from-stdin \
@@ -413,19 +598,83 @@ No iOS baseline exists in this repo. Create it, then compare.
 
 ---
 
-### Task 6: Back up the credentials before touching the Expo plan (human, R0)
+### Task 6: Back up the credentials before touching the Expo plan (human, R1)
 
-#2131 is explicit: the Expo org holds the Play keystore, the iOS certs, and the
-remote version codes, and losing it can brick Play updates. A downgrade does not
-delete credentials — but do this before the plan change, not after.
+#2131 says the Expo org holds the Play keystore, the iOS certs, and the remote
+version codes, and that losing it can brick Play updates. **That premise
+predates Play App Signing and is no longer accurate for this app** — see Step 1.
+A downgrade does not delete credentials either way, but do this before the plan
+change, not after.
 
-- [ ] **Step 1: Export and store the Android keystore**
+Rated **R1, not R0.** The genuinely unrecoverable asset is the Play *app
+signing* key, and Google holds it, not Expo.
+
+- [ ] **Step 1: Export and store the Android keystore** (founder — key material)
+
+  **The keystore in EAS is the UPLOAD key, not the app signing key.** Play App
+  Signing is enabled for `co.gogocash.app`, so Google holds the app signing key
+  and re-signs every release. Evidence in this repo, three independent places:
+
+  - `docs/store-release-checklist.md` release log, 2026-08-22, `0.9.0 (81)`
+    production — signing column reads **Play App Signing**, and the listing is
+    live.
+  - `assetlinks.json` publishes the **Play App Signing** SHA-256, not the
+    upload SHA.
+  - `scripts/verify-android-signing-fingerprint.mjs` exists precisely because
+    the configured `ANDROID_APP_SIGNING_CERT_SHA1` can be the upload key while
+    Play signs with a different one.
+
+  **What that changes.** Losing the upload key does **not** brick Play updates:
+  Play supports requesting an upload key reset, after which you sign with a new
+  one. It costs a support round-trip and a blocked release window — bad, not
+  terminal. The asset that would be terminal is the app signing key, and an
+  Expo lapse cannot touch it because Expo does not hold it.
+
+  Still worth doing, at R1: a backup turns a support round-trip into a file
+  copy, and the same export also carries the credentials for any lane not
+  covered by Play App Signing.
+
   ```bash
   cd apps/app && npx eas-cli credentials -p android
   ```
-  Save to encrypted storage. **Never** attach it to an issue, a commit, or chat.
 
-- [ ] **Step 2: Record the iOS credential inventory (names only)**
+  Save to encrypted storage — password manager or an encrypted volume.
+  **Never** attach it to an issue, a commit, a screenshot, or chat, and never
+  paste the keystore password into a terminal that logs history.
+
+  **Verify the backup rather than assuming it.** An unverified keystore backup
+  is not a backup. Against an APK from the track you actually ship:
+
+  ```bash
+  node scripts/verify-android-signing-fingerprint.mjs --apk ./app.apk
+  ```
+
+  Expect the signed-with value to be the **Play App Signing** certificate, not
+  the upload key — that mismatch is the confirmation that Play App Signing is
+  live, not a failure.
+
+- [x] **Step 2: Record the iOS credential inventory (names only)**
+
+  Captured 2026-09-03 during the Sign in with Apple work. Identifiers and expiry
+  only — private keys stay on EAS and in the keychain.
+
+  | Item | Value | Expires |
+  | --- | --- | --- |
+  | Apple Team | `N66J8AA6TA` — GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP | — |
+  | Distribution certificate | serial `3940BB9DBDAE41E6F6B87E3AC28BC19A` | **2027-09-03** |
+  | Provisioning profile | portal id `8492KD9224` (active, App Store) | **2027-09-03** |
+  | ASC API key | `8WYTZ7U68N` "Expo EAS Key", issuer `f0cdc54e-0ede-45cc-9b0e-76879e278b24` | — |
+
+  Both the certificate and profile were **reissued on 2026-09-03**: the
+  individual → organization migration invalidated the previous pair
+  (`39176EA7…` / `962DLPWUT7`) while still displaying a 2027 expiry. The
+  diagnostic is `0/1 Distribution Certificates are currently valid`, visible
+  only under `eas credentials -p ios` → *Use an existing one*.
+
+  **Membership auto-renew is OFF and renews 2027-07-30** — earlier than both
+  expiries above, so that is the real deadline. A lapse invalidates every
+  certificate and profile and delists the apps.
+
   ```bash
   npx eas-cli credentials -p ios
   ```
@@ -433,11 +682,27 @@ delete credentials — but do this before the plan change, not after.
   expiry dates. Values and private keys stay on EAS and in the keychain — never
   in the repo.
 
-- [ ] **Step 3: Note the current remote version numbers**
+- [x] **Step 3: Note the current remote version numbers**
+
+  Read 2026-09-03: **Android versionCode 99, iOS buildNumber 34** (later 100
+  after the Task 7 Step 2 Android run). Restore targets if the remote counter is
+  ever reset — a lower number is rejected at store upload.
   ```bash
   npx eas-cli build:version:get --platform android --non-interactive
   npx eas-cli build:version:get --platform ios --non-interactive
   ```
+
+  Re-verified live 2026-09-03T21:5xZ: **Android versionCode 100, iOS
+  buildNumber 34** — both match what is recorded above.
+
+  > **Note when reading these:** the command prints a warning that twelve
+  > `EXPO_PUBLIC_*` variables are defined in *both* the `production` build
+  > profile `env` block in `eas.json` and the `production` environment on EAS,
+  > and that **the build profile values win**. That is worth knowing before
+  > trusting anything read from the EAS environment during this migration: the
+  > EAS-hosted values are shadowed, not used. It is not a downgrade risk — the
+  > precedence is the same on any plan — but it does mean `eas.json` is the
+  > effective source of truth for those twelve.
   If anything ever resets these, a store upload gets rejected and this is the
   number to restore to.
 
@@ -457,31 +722,275 @@ What Free gives up: the $45 credit, high-priority queue, the 2-hour timeout
 Navigation dashboards, 90-day log retention (drops to 30), and 500K Observe
 events (drops to 100K).
 
-- [ ] **Step 1: Downgrade the `gogocash` Expo org to Free**
+- [x] **Step 1: Downgrade the `gogocash` Expo org to Free** — actioned, lands 2026-09-05
 
-- [ ] **Step 2: Re-run both Depot lanes on the Free plan**
+  Read from Expo billing 2026-09-03: **Starter, `Canceled - active until
+  September 5, 2026`**, with `Upcoming plan: Free` and `Plan change will happen
+  on September 5, 2026`. The cancellation is already submitted, so this
+  completes on its own — no further action, and nothing to do on the day.
+
+  **We are therefore on Starter right now, not Free.** That settles two
+  contradictions this plan was carrying: Task 7 Step 2's "Android PASS on Free"
+  was wrong (see that step), and the closed-issue comment on #2131 saying
+  "Expo is now on Free" is wrong (see Task 10 Step 4).
+
+  **No CLI exposes plan level** — `eas account:view` returns only the username
+  and there is no billing or usage command — so this stays a dashboard read.
+
+  > **Resolved — both numbers are right, they are different products.**
+  > Verified against [expo.dev/pricing](https://expo.dev/pricing): EAS **Build**
+  > timeout is **45 minutes** on Free and 2 hours on Starter, while **CI/CD
+  > Workflows** is **60 minutes** on Free. The dashboard card lists the
+  > Workflows figure, which is why it appeared to contradict the 45-minute build
+  > timeout recorded in `docs/eas-build-cost-reduction.md` and
+  > `knowledge/delivery/ota-vs-native.md`. Both stand.
+
+- [ ] **Step 2: Re-run both Depot lanes on the Free plan** — NOT yet satisfied
+
+  **This step previously claimed the Android lane had passed "on Free". It had
+  not, and the claim would have caused the Free-plan proof to be skipped after
+  the real downgrade.** Step 1 above is unchecked, and two other places in this
+  plan corroborate Starter: the EAS cloud baseline was taken "while still on
+  Starter", and MAU reads "37 of 3,000" — 3,000 is the **Starter** allowance,
+  Free's is 1,000.
+
+  What Depot CI run `skvmdc0qx6` (Android, profile `preview`) actually proves,
+  independent of plan level: `✔ Incremented versionCode from 99 to 100`,
+  `BUILD SUCCESSFUL in 6m 8s`, artifact `android-preview.zip` (146 MB APK). So
+  the Depot lane works end to end, and credential download plus the remote
+  version counter — the two things that could die with a downgrade — work **on
+  the plan that was active at the time**.
+
+  That is a useful baseline and it is not the Free-plan proof. Re-run this lane
+  after Step 1 and compare against those numbers.
+
+  **iOS BLOCKED, and not by anything in this repo.** Every
+  `native-ios-macos.yml` dispatch since `33743985448` (10:22) sits `queued` with
+  `jobs: 0`: `33746792707`, `33749791783`, `33777617361`, `33779415763`.
+  `GET /actions/runners` returns `total_count: 0` — `depot-macos-26` is
+  provisioned just-in-time by Depot's GitHub App and no runner is appearing.
+  `gh run cancel` answers "already completed" while the run lists as queued;
+  `gh run delete` returns 403.
+
+  Fixing `cancel-in-progress` (now `true`) removed a real latent hazard — stuck
+  runs used to block all later dispatches unrecoverably — but did **not** cure
+  this: the next dispatch still queued with `jobs: 0` and the zombies were not
+  superseded.
+
+  **The concurrency group is ruled out.** The remaining theory was that every
+  dispatch landed in `native-ios-<ref>-preview` behind the zombies, so run
+  `33781076910` was dispatched with `profile=beta` to land in a *different*
+  group, `native-ios-<ref>-beta`, sharing nothing with the stuck runs. It queued
+  with `jobs: 0` for nine minutes exactly like the others. Two independent
+  concurrency groups stalling identically, while `GET /actions/runners` reports
+  `total_count: 0`, means the group was never the mechanism.
+
+  **Escalate to Depot: macOS runners are not being assigned.** Evidence, as of
+  2026-09-03T21:40Z, with every repo-side cause ruled out:
+
+  | Fact | Value |
+  | --- | --- |
+  | Last **successful** iOS run | `33743985448`, `2026-09-03T10:22:59Z` |
+  | Runner that served it | **`depot-5kqvd6gs01`**, label `depot-macos-26` |
+  | First **stalled** run | `33746792707`, `10:54:16Z` |
+  | Still queued | 5 runs; oldest **>10h** |
+  | Jobs created by GitHub | `total_count: 0` — **no job object at all** |
+  | Registered runners | `total_count: 0` |
+  | `depot-managed-runners` app | installed, `repository_selection: all`, `suspended_at: null` |
+  | Job definition | no `if:`, plain `runs-on: depot-macos-26` |
+
+  **Provisioning demonstrably worked that morning.** Runner
+  `depot-5kqvd6gs01` was assigned to `33743985448` and carried it to `success`
+  in 14m20s, producing the unexpired 46,747,277-byte `ios-ipa-beta` artifact.
+  So this is not a lane that never worked — it is one that stopped, 31 minutes
+  later, and has produced no runner since.
+
+  **`jobs: total_count 0` is the diagnostic to lead with.** GitHub did not
+  create a job and leave it waiting for a runner — it created none. That is
+  upstream of runner assignment, and it happens while Depot's runner app is
+  installed and unsuspended with access to every repository.
+
+  **Ruled out, so Depot does not re-tread them:**
+
+  - *Concurrency.* Two different groups stall identically, and the stalls began
+    at 10:54 — **`cancel-in-progress: true` did not land until 16:33:51Z**, over
+    five hours later. That change was never implicated in either direction.
+  - *App access.* Installed, all repositories, not suspended.
+  - *Workflow definition.* No job-level condition that could suppress the job.
+
+  **One correlation worth handing over, not a proven cause:** #2356 merged at
+  `10:53:53Z` and the first stall began `10:54:16Z`, **23 seconds later**. It
+  adds only a `actions/cache` step for CocoaPods — it does not touch `runs-on`,
+  concurrency, or permissions — so there is no mechanism by which it should stop
+  job creation. Say so, but let Depot decide whether it matters.
+
+  This is not fixable from this repository — do not spend another commit on it.
   Local builds should be unaffected — but "should" is not a receipt, and the
   credential download path is the one thing that talks to Expo. Re-run
   `native-android.yml` and `native-ios-macos.yml` on `preview`/`beta` and
   confirm both still produce signed artifacts.
 
-- [ ] **Step 3: Prove OTA still publishes on Free**
+- [ ] **Step 3: Prove OTA still publishes on Free** — two blockers found before the downgrade
+
+  **Do not attribute either of these to the Free plan when you hit them.** Both
+  were found on Starter, on 2026-09-03, before any downgrade.
+
+  **(a) The audience guard could not pass — fixed.** `eas-cli 22.0.0` **renamed
+  and nested** `channel` and `runtimeVersion` in `build:list --json`; it did not
+  drop them, as first recorded here. The flat keys read `null` on all 50
+  records, which is what made them look gone:
+
+  ```
+  channel: "production"    ->  updateChannel: { id, name: "production" }
+  runtimeVersion: "1.0.7"  ->  runtime:       { id, version: "1.0.7" }
+  ```
+
+  The guard now reads the recorded fields first and only infers when neither is
+  present. The inference — `eas.json` profile map, plus `appVersion` under the
+  `appVersion` policy — agrees with the recorded values today, but would diverge
+  for a build whose channel was overridden at build time or a project on another
+  runtime policy.
+  `scripts/check-ota-runtime-has-build.mjs` matched on exactly those two fields,
+  so it could never pass — and it runs immediately before `eas update` in
+  `scripts/ota-update-production.sh`. A fail-closed audience check that cannot
+  pass does not protect the hotfix lane, it removes it. The guard now resolves
+  channel from the `eas.json` profile map and runtime from `appVersion` under
+  the `appVersion` policy, and only when the direct field is absent.
+
+  **(c) PLAN-LEVEL CONFLICT — the migration breaks the audience guard.** This
+  outlives Task 7 and needs a decision before the migration finishes.
+
+  Both Depot lanes build with `eas build --local`
+  (`.depot/workflows/native-android.yml` line 106,
+  `.github/workflows/native-ios-macos.yml` line 111). A local build creates
+  **no EAS build record** — that is the very finding that makes this plan work
+  (Task 1). But `check-ota-runtime-has-build.mjs` proves an audience by reading
+  `eas build:list`, which therefore sees **cloud builds only**.
+
+  So the two halves of this plan pull against each other. The more completely
+  native builds move to Depot, the fewer records exist, until the guard can
+  never prove an audience again and the production OTA lane is permanently
+  gated shut. The only reason it is not blocked today is that the one 1.0.7
+  record (`33579f00…`, 04:44:22Z) came from a **cloud** build — the Sign in with
+  Apple TestFlight run, made before the lanes moved.
+
+  There is no CLI source to swap in: `eas submit` has no `list` subcommand, and
+  `eas channel:view` reports branch-to-update mapping, not which runtimes have
+  installed binaries. Any replacement audience source has to be repo-side, which
+  means a human-maintained record — and a ledger that can claim an audience that
+  does not exist reintroduces the exact failure this guard was written to stop.
+
+  **RESOLVED — Option C, implemented additively.** A live store version is now
+  an audience source alongside the build record. The guard reads the App Store
+  via Apple's public lookup endpoint and the Play listing, needing no new
+  credential, and a platform counts as covered when **either** source proves the
+  runtime.
+
+  Properties that keep this from trading one failure mode for another:
+
+  - **Additive only.** An unreadable store contributes `null` and the
+    build-record path is untouched, so a network failure or a Play layout change
+    can raise coverage but never lower it. `OTA_SKIP_STORE_AUDIENCE=1` disables
+    it outright.
+  - **`production` channel only.** `production-closed` maps to the Play alpha
+    track, which the public listing does not report; crediting a store read
+    there would invent an audience.
+  - **Reports its source.** Output now names which source proved each platform,
+    e.g. `android via build record, ios via store release`.
+
+  This closes the migration conflict: with `eas build:list` permanently empty
+  after the move to `--local`, a store release still proves an audience.
+
+  **Residual weakness, deliberately left.** A build record for the `production`
+  profile that was never submitted still counts, and that is genuinely weaker
+  evidence than a store release — it is why the guard passes iOS at 1.0.7 today
+  on a TestFlight build while the App Store serves 1.0.4. Removing it is a
+  *replacement*, not an addition, and would block legitimate windows where a
+  binary is submitted but the listing has not yet flipped. Revisit once store
+  reads have a track record here.
+
+  **(d) The gap is both platforms, and the guard's proxy is weaker than it
+  looks.** A build record says a binary was produced; it does not say anyone can
+  install it. Read from the stores on 2026-09-03, with no credential needed:
+
+  | | Store serves | An OTA at runtime 1.0.7 reaches |
+  | --- | --- | --- |
+  | iOS | **1.0.4** | nobody |
+  | Android | **1.0.5** | nobody |
+
+  The guard passes iOS at 1.0.7 purely on the TestFlight build record, while the
+  App Store is still serving 1.0.4. `npm run store:live-version` reports this.
+  It is a **reporter, not a gate**, pending the Option A/B/C decision — wiring a
+  scraped Android read into the lane that blocks hotfixes would trade one
+  failure mode for another.
+
+  This also settles Option C's feasibility: Apple publishes an official
+  credential-free lookup returning the live `version`; Play has no equivalent
+  API, so Android is a brittle page match that returns null rather than
+  guessing.
+
+  **(b) There is a real Android audience gap at 1.0.7.** With the guard working,
+  the live answer is:
+
+  ```
+  No finished production build exists at runtime 1.0.7 for: android.
+  ```
+
+  `version` went to `1.0.7` for the Sign in with Apple build, and only **iOS**
+  1.0.7 was ever built. Because `runtimeVersion` follows `appVersion`, an OTA to
+  `production` today reaches **zero Android installs** — it would print
+  `Published!` and exit 0. Build and release Android 1.0.7 before relying on an
+  OTA, or this step measures nothing.
+
+  Then run the smoke itself:
+
   ```bash
   cd apps/app && npx eas-cli update --channel staging --message "free-plan OTA smoke" --non-interactive
   ```
-  Then verify delivery on a device per `docs/ota-smoke.md`. OTA is the hotfix
-  lane; do not assume it survived the downgrade.
+
+  Verify delivery on a device per `docs/ota-smoke.md`. OTA is the hotfix lane;
+  do not assume it survived the downgrade.
 
 - [ ] **Step 4: Prove submit still works**
   One `eas submit --path` to a non-production track (Play `internal`) using an
   artifact from Task 3.
 
-- [ ] **Step 5: Record the new monthly cost**
+- [ ] **Step 5: Record the new monthly cost** — retarget: balance, not expiry date
+
   Expected: **$0 Expo**, Depot Startup against credit. Write it into
-  `knowledge/practice/cost-budget.md` with the credit expiry date, because that
-  date is when this plan needs revisiting.
+  `knowledge/practice/cost-budget.md`.
+
+  **Do not look for a credit expiry date — there is none** (Task 0 Step 1). The
+  revisit trigger is a **balance threshold** on
+  `Remaining Committed Usage Credit`, which read **$4,591.37** on 2026-09-03
+  against a $5,000 grant.
+
+  **Also record the final Starter bill, which this plan did not anticipate.**
+  The upcoming Expo invoice for the period ending 2026-09-05 is **$47.00**, all
+  of it `Builds` additional usage on top of Starter's included $45 build credit
+  — so roughly $92 of build spend in one cycle. The plan's framing that being
+  wrong on Starter "costs $2" was about a single probe build, not the cycle.
 
 ---
+
+> **Task 8 shipped half automated and half manual — the original note was
+> wrong about one of the two counters.** It said neither had a reachable data
+> source. True for MAU, false for builds: the build cliff needs a build
+> **count**, not a billing endpoint, and `eas build:list --json` is exactly
+> that.
+>
+> - **Cloud builds 15+15 — automated.** `npm run cost:eas-build-quota`
+>   (`scripts/eas-build-quota-check.mjs`) counts the current UTC month per
+>   platform, warns at 60%, and exits non-zero on over-quota. It reports
+>   `unknown` rather than a number whenever the 50-record page could be hiding
+>   older same-month builds, because an undercount is indistinguishable from
+>   headroom. No new credential — it reuses the operator's `eas-cli` login.
+> - **EAS Update MAU — still manual.** No reachable source. An alert that
+>   cannot read its input never fires while looking like coverage, so it stays
+>   in `docs/store-release-checklist.md` beside the OTA-first gate. Automating
+>   it needs an EAS GraphQL credential with usage scope.
+>
+> Thresholds live in `knowledge/practice/cost-budget.md`.
 
 ### Task 8: Tripwire the two Free-plan cliffs
 
@@ -493,19 +1002,19 @@ an invoice, it produces an outage. Two of them can actually be reached.
   pattern (see #2335/#2339 for the established shape)
 - Modify: `knowledge/practice/cost-budget.md`
 
-- [ ] **Step 1: Alert on EAS Update MAU approaching 1,000**
+- [x] **Step 1: Alert on EAS Update MAU approaching 1,000**
   Current usage is **37 of 3,000** on Starter; Free's ceiling is **1,000**. This
   is a growth-facing consumer app with a Play and App Store presence — 1,000
   MAU is a success milestone, and hitting it silently stops OTA delivery to
   phones. Alert at 60% (600 MAU) so there is time to re-upgrade before the
   hotfix lane dies.
 
-- [ ] **Step 2: Alert on the 15+15 monthly cloud build quota**
+- [x] **Step 2: Alert on the 15+15 monthly cloud build quota**
   Only consumed if a Depot lane fails and someone falls back to EAS cloud. If
   Task 1 Step 3 proved that local builds **do** draw the quota, this alert
   becomes load-bearing rather than a backstop.
 
-- [ ] **Step 3: Record both thresholds in the cost policy and commit**
+- [x] **Step 3: Record both thresholds in the cost policy and commit**
   ```bash
   git add knowledge/practice/cost-budget.md
   git commit -m "feat(ops-alert): warn before the Expo Free MAU and build-quota cliffs"
@@ -545,25 +1054,57 @@ carry; nothing forces anyone to check it first.
   `knowledge/practice/cost-budget.md`, `knowledge/delivery/ota-vs-native.md`,
   `docs/GITHUB-ACTIONS-RETIREMENT.md`
 
-- [ ] **Step 1: Record the constraint that stops the next re-research**
+- [x] **Step 1: Record the constraint that stops the next re-research**
   In `docs/depot.md`: Depot CI has **no macOS sandboxes**; macOS exists only on
   the GitHub Actions runner product at Startup tier; that is why exactly one
   file lives in `.github/workflows`. Without this line someone repeats this
   whole research pass next quarter.
 
-- [ ] **Step 2: Replace the free-tier framing**
+- [x] **Step 2: Replace the free-tier framing**
   `cost-budget.md` and `ota-vs-native.md` both warn about "EAS free-tier
   Android quota". After Task 7 that is the *actual* plan, with different
   numbers: 15+15 cloud builds, 45-minute timeout, 1,000 MAU. Rewrite both with
   the real limits and the tripwires from Task 8.
 
-- [ ] **Step 3: Update the workflow inventory**
+- [x] **Step 3: Update the workflow inventory**
   `knowledge/delivery/ci-workflows.md` and `docs/depot.md` both describe
   `native-ios.yml` as the iOS lane. Decide its fate explicitly: keep it as the
   documented EAS-cloud fallback (15 builds/month, 45-minute timeout on Free),
   or retire it. Do not leave two iOS lanes with no stated precedence.
 
-- [ ] **Step 4: Close the loops on the issues**
+- [ ] **Step 4: Close the loops on the issues** — posted, but #2131 asserts a state that has not happened
+
+  Both comments are live and both issues are closed (#2131 at
+  `2026-09-03T15:16:25Z`, #2132 at `14:45:26Z`). #2132 is accurate: it says EAS
+  Update *is included on* Free up to 1,000 MAU against today's 37, which is a
+  statement about the Free tier, not about our account.
+
+  **#2131 is not.** It states:
+
+  > Expo is now on **Free**, keeping the parts we actually depend on…
+
+  Task 7 Step 1, the downgrade, is **unchecked**. The MAU figure recorded
+  elsewhere in this plan is "37 of **3,000**", and 3,000 is the **Starter**
+  allowance — Free's is 1,000. Either that comment is wrong or Task 7 Step 1 is
+  wrongly unchecked; both cannot hold.
+
+  This is a public, closed issue carrying a claim about our billing state, so a
+  reader lands on "the migration completed" when the plan says it has not. The
+  **Expo plan-level dashboard read** in Task 7 Step 1 settles which side is
+  wrong — it is now a public-accuracy question, not only a plan-tally one.
+
+  **Correction is drafted and NOT posted**, because amending a public issue is a
+  founder call:
+
+  > Correction to the comment above: at the time of writing the Expo org had
+  > **not** been downgraded to Free — that step is still open. Everything else
+  > in that comment stands: Android builds on Depot CI and iOS on
+  > `depot-macos-26`, both `eas build --local`, funded by the Depot credit.
+  > What Free *would* keep is unchanged; what has changed is only that we are
+  > not on it yet.
+
+  Re-check this step after the dashboard read, then either post the correction
+  or check Task 7 Step 1.
   ```bash
   cat > /tmp/2131-comment.md <<'EOF'
   Resolved differently: compute moved to Depot (Android on Depot CI, iOS on
@@ -581,7 +1122,7 @@ carry; nothing forces anyone to check it first.
   condition that would reopen it.
   On **#1131**: Gate 3 finally has a number.
 
-- [ ] **Step 5: Open the PR**
+- [x] **Step 5: Open the PR**
   ```bash
   git add docs knowledge
   git commit -m "docs(cost): record the Depot build lanes and the Expo Free downgrade"

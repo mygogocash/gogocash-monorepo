@@ -163,6 +163,7 @@ describe('S3 sweep — ungated admin WRITE routes now declare a tier', () => {
     ['updatePoints'],
     ['updateStatusConversionIsPending'],
     ['getSpacialPointNextRound'],
+    ['reconcileConversions'],
   ])('TasksController.%s inherits superadmin', (method) => {
     expect(effectiveRoles(TasksController, method)).toContain('superadmin');
     expect(effectiveRoles(TasksController, method)).not.toContain('viewer');

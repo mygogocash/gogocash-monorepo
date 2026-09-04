@@ -24,11 +24,16 @@ export class JobService {
     this.end = new Date(this.end_date).toISOString().split('T')[0];
   }
 
-  async syncConversion(conversion_ids?: string) {
-    const start_date = new Date().setDate(new Date().getDate() - 30);
-    const end_date = new Date().setDate(new Date().getDate());
-    const start = new Date(start_date).toISOString().split('T')[0];
-    const end = new Date(end_date).toISOString().split('T')[0];
+  async syncConversion(
+    conversion_ids?: string,
+    dateRange?: { start_date: string; end_date: string },
+  ) {
+    const defaultStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
+    const defaultEnd = new Date().toISOString().split('T')[0];
+    const start = dateRange?.start_date || defaultStart;
+    const end = dateRange?.end_date || defaultEnd;
     const allOffers = await this.involveService.getConversionRange(
       {
         page: 1,
@@ -41,10 +46,10 @@ export class JobService {
       conversion_ids ? { conversion_id: conversion_ids } : undefined,
     );
 
-    let allConversions = allOffers.data.data;
+    let allConversions = allOffers?.data?.data || [];
     let currentPage = 1;
 
-    while (allOffers.data.nextPage) {
+    while (allOffers?.data?.nextPage) {
       currentPage++;
       const nextConversions = await this.involveService.getConversionRange(
         {
@@ -57,12 +62,18 @@ export class JobService {
         },
         conversion_ids ? { conversion_id: conversion_ids } : undefined,
       );
-      allConversions = allConversions.concat(nextConversions.data.data);
-      allOffers.data.nextPage = nextConversions.data.nextPage;
+      if (nextConversions?.data?.data) {
+        allConversions = allConversions.concat(nextConversions.data.data);
+      }
+      if (allOffers?.data) {
+        allOffers.data.nextPage = nextConversions?.data?.nextPage;
+      }
     }
-    this.logger.log(`allConversions new count: ${allConversions?.length}`);
+    this.logger.log(
+      `allConversions count [${start}..${end}]: ${allConversions?.length}`,
+    );
 
-    if (allConversions?.length === 0) return;
+    if (allConversions?.length === 0) return { ingested: 0 };
     for (const conversion of allConversions) {
       await this.conversionIngestService.upsertFromAuthoritativePull(
         conversion,
@@ -70,6 +81,78 @@ export class JobService {
       );
     }
     this.logger.log(`done: ${allConversions?.length}`);
+    return { ingested: allConversions.length };
+  }
+
+  /**
+   * Reconciles Involve conversions across historical monthly cohorts (#2092).
+   *
+   * By default, pulls active monthly cohorts up to `monthsBack` in the past
+   * (e.g. 4 months: current month + past 3 months, covering the full 90-120 day
+   * e-commerce reconciliation lifecycle).
+   */
+  async reconcileInvolveHistoricalCohorts(monthsBack = 4): Promise<{
+    cohorts: Array<{
+      cohort: string;
+      start: string;
+      end: string;
+      ingested: number;
+    }>;
+    totalIngested: number;
+    skipped?: boolean;
+  }> {
+    if (process.env.INVOLVE_RECONCILIATION_ENABLED === 'false') {
+      this.logger.log(
+        'Involve historical reconciliation disabled via INVOLVE_RECONCILIATION_ENABLED=false',
+      );
+      return { cohorts: [], totalIngested: 0, skipped: true };
+    }
+
+    const now = new Date();
+    const results: Array<{
+      cohort: string;
+      start: string;
+      end: string;
+      ingested: number;
+    }> = [];
+    let totalIngested = 0;
+
+    for (let m = monthsBack - 1; m >= 0; m--) {
+      const d = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1),
+      );
+      const year = d.getUTCFullYear();
+      const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const cohort = `${year}-${month}`;
+
+      const start = `${cohort}-01`;
+      const lastDay = new Date(
+        Date.UTC(year, d.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      const end = `${cohort}-${String(lastDay).padStart(2, '0')}`;
+
+      this.logger.log(
+        `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
+      );
+      try {
+        const syncResult = await this.syncConversion(undefined, {
+          start_date: start,
+          end_date: end,
+        });
+        const count = syncResult?.ingested ?? 0;
+        results.push({ cohort, start, end, ingested: count });
+        totalIngested += count;
+      } catch (err) {
+        this.logger.error(
+          `Failed to reconcile cohort ${cohort}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    this.logger.log(
+      `Involve historical reconciliation completed: ${totalIngested} conversions ingested across ${results.length} cohorts.`,
+    );
+    return { cohorts: results, totalIngested };
   }
 
   async syncConversionByConversionId(conversionId?: string) {

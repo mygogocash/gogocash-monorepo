@@ -9,7 +9,8 @@ no active `.github/workflows/*.yml` (retired under `_retired/`).
 | --- | --- | --- |
 | Native Depot CI | `.depot/workflows/*` | PR gate, DevSecOps, bake, image publish, pre-deploy verify, backup break-glass |
 | Native Android (EAS local) | `.depot/workflows/native-android.yml` | Manual `eas build --local` on `depot-ubuntu-24.04-8` (#1131). Credentials stay on EAS. |
-| Native iOS (EAS cloud) | `.depot/workflows/native-ios.yml` | Manual EAS **cloud** build on `depot-ubuntu-24.04-4`. Not `--local`: an iOS build needs macOS/Xcode, so the runner submits and Expo's fleet compiles. Optional opt-in submit to App Store Connect. |
+| Native iOS (**primary**) | `.github/workflows/native-ios-macos.yml` | `eas build --local` on `depot-macos-26` (Xcode pinned). Compute is Depot's, billed to the subscription. **Use this lane.** |
+| Native iOS (fallback) | `.depot/workflows/native-ios.yml` | Manual EAS **cloud** build on `depot-ubuntu-24.04-4`. Not `--local`: an iOS build needs macOS/Xcode, so the runner submits and Expo's fleet compiles. **Kept deliberately** as the escape hatch when the macOS lane is broken — but it spends Expo cloud quota, which on Free is 15 builds/month with a 45-minute timeout. Every run here is a signal the primary lane needs fixing. |
 | Container builds | `docker-bake.hcl` | `cache-warm` + `preview` + `production` groups |
 | Project link | `depot.json` → `8jr212srbj` | Local `depot build` / bake share the same cache |
 | Deploy registry | `ghcr.io/mygogocash/*` | Durable tags Railway can pull (Depot Registry stays the build cache) |
@@ -32,6 +33,22 @@ COMMIT_SHA=$(git rev-parse HEAD) depot bake -f docker-bake.hcl --project 8jr212s
 npm run depot:build:api
 npm run depot:bake
 ```
+
+## macOS is not on Depot CI — this is why one workflow lives in `.github`
+
+Depot CI (`.depot/workflows/*`) has **no macOS sandboxes**. macOS exists only on
+Depot's **GitHub Actions runner** product (`depot-macos-26`), which requires the
+**Startup** tier. iOS needs Xcode, so a native iOS build cannot run on Depot CI
+at any size.
+
+That is the entire reason `.github/workflows/native-ios-macos.yml` exists as the
+**single** exception to the GitHub Actions retirement — see
+[GITHUB-ACTIONS-RETIREMENT](./GITHUB-ACTIONS-RETIREMENT.md). It burns no
+private-repo Actions minutes because Depot supplies the runner.
+
+Written down so the next person does not re-run the whole "can we move iOS to
+Depot CI?" research pass and arrive back here. The answer is no, and the
+workaround is already shipped.
 
 ## Runner sizing
 

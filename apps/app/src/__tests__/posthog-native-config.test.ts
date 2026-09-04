@@ -32,12 +32,12 @@ describe("posthog native config > env and dependencies", () => {
   // satisfies its intent and only the tracked minor moves. Contrast the
   // react-native-screens pin in expo-go-compatibility.test.ts, which holds a
   // version DOWN after a launch crash and must not be advanced this way.
-  it("pins posthog-react-native to a current 4.63.x release", () => {
+  it("pins posthog-react-native to a current 4.66.x release", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
     const version = packageJson.dependencies?.["posthog-react-native"] ?? "";
-    expect(version).toMatch(/^4\.63(\.|$)/);
+    expect(version).toMatch(/^4\.66(\.|$)/);
   });
 
   // D8: pin posthog-js so session_recording config keys stay verifiable against a major.
@@ -65,7 +65,9 @@ describe("posthog native config > env and dependencies", () => {
   });
 
   it("dual-SDK split keeps posthog-react-native out of the web client module", () => {
-    const webClient = readMobileFile("src/analytics/createPostHogClient.web.ts");
+    const webClient = readMobileFile(
+      "src/analytics/createPostHogClient.web.ts",
+    );
     const nativeClient = readMobileFile(
       "src/analytics/createPostHogClient.native.ts",
     );
@@ -76,7 +78,7 @@ describe("posthog native config > env and dependencies", () => {
     expect(webClient).not.toMatch(/from ["']posthog-react-native["']/);
     expect(webClient).toContain("disable_session_recording: true");
     expect(webClient).toContain("maskAllInputs: true");
-    expect(webClient).toContain('blockSelector: \'[data-ph-block="true"]\'');
+    expect(webClient).toContain("blockSelector: '[data-ph-block=\"true\"]'");
     expect(nativeClient).toMatch(/from ["']posthog-react-native["']/);
     expect(nativeClient).not.toMatch(/from ["']posthog-js["']/);
     // D8: native must never enable session replay.
@@ -151,14 +153,18 @@ describe("posthog native config > env and dependencies", () => {
 
   it("proxies first-party /ingest through app-web nginx (not the Nest API)", () => {
     const nginx = readMobileFile("nginx.conf.template");
-    const webClient = readMobileFile("src/analytics/createPostHogClient.web.ts");
+    const webClient = readMobileFile(
+      "src/analytics/createPostHogClient.web.ts",
+    );
 
     expect(nginx).toMatch(/location\s+\^~\s+\/ingest\/static\//);
     expect(nginx).toContain("us-assets.i.posthog.com");
     expect(nginx).toMatch(/location\s+\^~\s+\/ingest\//);
     expect(nginx).toContain("us.i.posthog.com");
     expect(nginx).toContain("proxy_ssl_server_name on");
-    expect(nginx).toMatch(/proxy_set_header\s+Host\s+us(-assets)?\.i\.posthog\.com/);
+    expect(nginx).toMatch(
+      /proxy_set_header\s+Host\s+us(-assets)?\.i\.posthog\.com/,
+    );
 
     expect(webClient).toMatch(/api_host:\s*["']\/ingest["']/);
   });
@@ -210,6 +216,8 @@ describe("posthog native config > env and dependencies", () => {
     // into Location: http://host:8080/privacy-notice — broken on the public edge.
     const nginx = readMobileFile("nginx.conf.template");
     expect(nginx).toMatch(/absolute_redirect\s+off\s*;/);
-    expect(nginx).toMatch(/location\s+=\s+\/privacy-policy\s*\{[^}]*return\s+301\s+\/privacy-notice\s*;/s);
+    expect(nginx).toMatch(
+      /location\s+=\s+\/privacy-policy\s*\{[^}]*return\s+301\s+\/privacy-notice\s*;/s,
+    );
   });
 });

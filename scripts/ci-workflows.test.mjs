@@ -239,6 +239,60 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
   }
 });
 
+test('api runtime image ships no TypeScript compiler (its Go binary carries stdlib CVEs)', () => {
+  /*
+   * TypeScript 7 is written in Go, so `tsc` is a native binary and Trivy scans
+   * it as a gobinary. It reported 10 HIGH against Go stdlib + golang.org/x/text
+   * on this image, all under app/node_modules/@typescript/typescript-linux-x64.
+   * They track the Go toolchain TypeScript was built with — unpatchable from
+   * here and unreachable by any lockfile bump.
+   *
+   * Safe to delete because the runtime never compiles TypeScript: the build
+   * stage uses `swc src -d dist`, and register-swc-runtime.cjs requires only
+   * @swc/core. Do NOT generalise this into a devDependency prune — the
+   * wholesale node_modules copy is what keeps @swc present for in-container
+   * migrations, which is the whole reason apps/api/scripts ships at all.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  const runtime = source.slice(runtimeStart);
+
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/@typescript/,
+    'apps/api runtime must delete node_modules/@typescript (Go binary, 10 HIGH)',
+  );
+  assert.match(
+    runtime,
+    /apps\/api\/node_modules\/@typescript/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+
+  // @swc must survive — it is what runs the .ts operational scripts in-container.
+  assert.doesNotMatch(
+    runtime,
+    /rm -rf[^\n]*@swc/,
+    'must not remove @swc: register-swc-runtime.cjs depends on it',
+  );
+});
+
+test('the iOS lane lets a new dispatch supersede a stuck one', () => {
+  /*
+   * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
+   * depot-macos-26 runner was assigned. With cancel-in-progress:false each new
+   * dispatch queued BEHIND them in the same concurrency group, and neither
+   * escape hatch worked — `gh run cancel` said "already completed" while the
+   * run still listed as queued, and `gh run delete` returned 403. The lane was
+   * unrecoverable without this.
+   *
+   * It is a manual workflow_dispatch build lane, so a human dispatching again
+   * is the intent to supersede.
+   */
+  const w = read('.github/workflows/native-ios-macos.yml');
+  assert.match(w, /cancel-in-progress:\s*true/, 'iOS lane must let a new dispatch cancel a stuck predecessor');
+  assert.match(w, /group:\s*native-ios-/, 'iOS lane must keep a per-ref/profile concurrency group');
+});
+
 test('api runtime image ships no npm (its vendored deps are unreachable by our lockfile)', () => {
   /*
    * The base image's npm carries its OWN bundled tar/brace-expansion/
@@ -340,6 +394,52 @@ test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', 
     read(E2E_COMPOSE),
     /image:\s*mongo:8\.0\.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd/,
   );
+});
+
+test('every delivery-suite script triggers the delivery job in CI and pre-push', () => {
+  // The enumerated filters drifted: 17 of the 27 targets in
+  // `test:delivery-scripts` had no matching path, so editing the Android
+  // signing fingerprint check, the Play production gate, or the OTA audience
+  // guard skipped its own tests while the gate still reported green. Assert the
+  // invariant instead of re-listing paths that will drift again.
+  const manifest = JSON.parse(read('package.json'));
+  const targets = manifest.scripts['test:delivery-scripts']
+    .split(/\s+/)
+    .filter((token) => token.startsWith('scripts/') && token.endsWith('.test.mjs'));
+  assert.ok(targets.length >= 20, 'expected the delivery suite to cover many scripts');
+
+  const ci = stripComments(read(CI));
+  const deliveryFilterStart = ci.indexOf('\n            delivery:');
+  const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
+  const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
+  const prePush = stripComments(read(PRE_PUSH));
+  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
+  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
+  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
+
+  // A prefix rule is what makes this hold for every current and future target.
+  assert.match(
+    deliveryFilter,
+    /^\s+- 'scripts\/\*\*'\s*$/m,
+    'the Depot delivery filter must cover every script the suite runs',
+  );
+  assert.match(
+    prePushDelivery,
+    /^touched '\^scripts\/' && DELIVERY_SCRIPTS=1\s*$/m,
+    'the pre-push delivery filter must cover every script the suite runs',
+  );
+
+  // And prove it actually covers each named target, not just that the rule exists.
+  const ciPatterns = [...deliveryFilter.matchAll(/- '([^']+)'/g)].map((m) => m[1]);
+  const prePushPatterns = [...prePushDelivery.matchAll(/touched '([^']+)'/g)].map((m) => m[1]);
+  for (const target of targets) {
+    const ciHit = ciPatterns.some(
+      (pattern) => pattern === target || (pattern.endsWith('**') && target.startsWith(pattern.slice(0, -2))),
+    );
+    assert.ok(ciHit, `${target} must trigger the Depot delivery job`);
+    const prePushHit = prePushPatterns.some((pattern) => new RegExp(pattern).test(target));
+    assert.ok(prePushHit, `${target} must trigger the pre-push delivery gate`);
+  }
 });
 
 test('delivery source-map contract stays registered in the delivery suite', () => {

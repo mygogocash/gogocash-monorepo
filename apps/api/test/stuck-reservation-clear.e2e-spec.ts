@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 import type { ClientSession, Model } from 'mongoose';
-import type { Collection } from 'mongodb';
 import { createHash } from 'node:crypto';
 
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from '../src/involve/schemas/affiliate-mint-reservation.schema';
@@ -38,7 +37,7 @@ const destinationHash = (destination: string) =>
 
 suite('stuck reservation clear — real Mongo', () => {
   let connection: mongoose.Connection;
-  let reservationCollection: Collection;
+  let reservationCollection: mongoose.mongo.Collection;
   let deeplinkModel: Model<Deeplink>;
   let activityModel: Model<AdminActivityEvent>;
   let adminActivity: AdminActivityService;

@@ -37,11 +37,67 @@ const DELIVERABLE_STATUS = 'FINISHED';
  * production-channel update, so counting it would recreate the exact silent gap
  * this guard closes.
  */
+/**
+ * `eas build:list --json` RENAMED `channel` and `runtimeVersion` — it did not
+ * drop them.
+ *
+ * The first fix here was written on the belief the data was gone, because the
+ * flat `channel` and `runtimeVersion` keys read `null` on all 50 records under
+ * eas-cli 22.0.0. They were relocated and nested:
+ *
+ *   channel: "production"     ->  updateChannel: { id, name: "production" }
+ *   runtimeVersion: "1.0.7"   ->  runtime:       { id, version: "1.0.7" }
+ *
+ * That mattered because this guard matched the flat keys, so `covered` was
+ * always empty and the reported gap was always [android, ios] — it could never
+ * pass, while sitting immediately before `eas update` in
+ * `scripts/ota-update-production.sh`. A fail-closed audience check that cannot
+ * pass does not protect the hotfix lane, it removes it.
+ *
+ * Resolution order, most authoritative first:
+ *
+ *   1. the flat legacy key, for older payloads
+ *   2. the nested modern field — what EAS actually recorded for that build
+ *   3. inference: `eas.json` build[profile].channel, and `appVersion` when
+ *      `runtimeVersion.policy = "appVersion"`
+ *
+ * Step 3 is a fallback, not the primary path. It agrees with step 2 today, but
+ * it would diverge for a build whose channel was overridden at build time or a
+ * project on a different runtime policy, and inferring a value that EAS already
+ * recorded is how a guard silently drifts from the thing it is guarding.
+ *
+ * Unresolved stays unresolved. `null` never equals the target, so a build we
+ * cannot place still fails to count — the fail-closed posture is unchanged.
+ */
+export function resolveChannel(build, profileChannels = {}) {
+  const direct = build?.channel;
+  if (typeof direct === 'string' && direct !== '') return direct;
+  const nested = build?.updateChannel?.name;
+  if (typeof nested === 'string' && nested !== '') return nested;
+  const profile = build?.buildProfile;
+  if (typeof profile !== 'string' || profile === '') return null;
+  const mapped = profileChannels[profile];
+  return typeof mapped === 'string' && mapped !== '' ? mapped : null;
+}
+
+export function resolveRuntime(build, runtimeVersionPolicy = null) {
+  const direct = build?.runtimeVersion;
+  if (typeof direct === 'string' && direct !== '') return direct;
+  const nested = build?.runtime?.version;
+  if (typeof nested === 'string' && nested !== '') return nested;
+  if (runtimeVersionPolicy !== 'appVersion') return null;
+  const appVersion = build?.appVersion;
+  return typeof appVersion === 'string' && appVersion !== '' ? appVersion : null;
+}
+
 export function findRuntimeBuildGap({
   builds,
   channel = 'production',
   declaredRuntimeVersion,
   requiredPlatforms = REQUIRED_PLATFORMS,
+  profileChannels = {},
+  runtimeVersionPolicy = null,
+  storeVersions = {},
 }) {
   if (
     typeof declaredRuntimeVersion !== 'string' ||
@@ -62,23 +118,46 @@ export function findRuntimeBuildGap({
       .filter(
         (build) =>
           String(build?.status ?? '').toUpperCase() === DELIVERABLE_STATUS &&
-          String(build?.channel ?? '') === channel &&
-          String(build?.runtimeVersion ?? '') === runtime,
+          resolveChannel(build, profileChannels) === channel &&
+          resolveRuntime(build, runtimeVersionPolicy) === runtime,
       )
       .map((build) => String(build.platform ?? '').toLowerCase()),
   );
 
+  // A live store version is a STRONGER audience proof than a build record: it
+  // means users can install that runtime, not merely that a binary was made.
+  // Only the `production` channel maps to a public store listing -- the alpha
+  // and internal tracks behind the other channels are not what these reads see,
+  // so crediting them there would invent an audience.
+  const storeCovered = new Set(
+    channel === 'production'
+      ? Object.entries(storeVersions)
+          .filter(([, version]) => typeof version === 'string' && version === runtime)
+          .map(([platform]) => platform.toLowerCase())
+      : [],
+  );
+
   const missingPlatforms = requiredPlatforms.filter(
-    (platform) => !covered.has(platform),
+    (platform) => !covered.has(platform) && !storeCovered.has(platform),
+  );
+
+  const provenBy = Object.fromEntries(
+    requiredPlatforms
+      .filter((platform) => covered.has(platform) || storeCovered.has(platform))
+      .map((platform) => [
+        platform,
+        storeCovered.has(platform) ? 'store release' : 'build record',
+      ]),
   );
 
   if (missingPlatforms.length === 0) {
-    return { missingPlatforms: [], ok: true, runtime };
+    return { missingPlatforms: [], ok: true, runtime, provenBy };
   }
 
   return {
     missingPlatforms,
     ok: false,
+    provenBy,
     reason:
       `No finished ${channel} build exists at runtime ${runtime} for: ` +
       `${missingPlatforms.join(', ')}. An OTA published to ${channel} would ` +
@@ -110,6 +189,40 @@ export const LANE_REQUIRED_PLATFORMS = Object.freeze({
   'production-closed': Object.freeze(['android']),
 });
 
+/**
+ * Read `eas.json`'s buildProfile -> channel map. Missing or unreadable yields
+ * an empty map, which resolves nothing and therefore weakens nothing.
+ */
+export function loadProfileChannels(easJsonPath, readFile) {
+  try {
+    const parsed = JSON.parse(readFile(easJsonPath, 'utf8'));
+    const profiles = parsed?.build ?? {};
+    return Object.fromEntries(
+      Object.entries(profiles)
+        .filter(([, cfg]) => typeof cfg?.channel === 'string' && cfg.channel !== '')
+        .map(([name, cfg]) => [name, cfg.channel]),
+    );
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Read the `runtimeVersion.policy` string out of `app.config.js` textually.
+ * Evaluating the config would execute plugin code and read the environment for
+ * a single string, so this matches the literal instead and returns null when it
+ * cannot -- which leaves runtimes unresolved rather than guessed.
+ */
+export function loadRuntimeVersionPolicy(appConfigPath, readFile) {
+  try {
+    const source = readFile(appConfigPath, 'utf8');
+    const match = source.match(/runtimeVersion:\s*\{\s*policy:\s*["']([^"']+)["']/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const { readFileSync } = await import('node:fs');
   const declaredRuntimeVersion = process.env.DECLARED_RUNTIME_VERSION ?? '';
@@ -129,16 +242,53 @@ async function main() {
     );
   }
 
+  const { fileURLToPath } = await import('node:url');
+  const appDir = fileURLToPath(new URL('../apps/app/', import.meta.url));
+  const easJsonRaw = (() => {
+    try {
+      return JSON.parse(readFileSync(`${appDir}eas.json`, 'utf8'));
+    } catch {
+      return null;
+    }
+  })();
+  const profileChannels = loadProfileChannels(`${appDir}eas.json`, readFileSync);
+  const runtimeVersionPolicy = loadRuntimeVersionPolicy(
+    `${appDir}app.config.js`,
+    readFileSync,
+  );
+
+  // Store audience (Option C). Additive only: an unreadable store contributes
+  // nothing and the build-record path is unchanged, so this can raise coverage
+  // but never lower it. Skipped entirely with OTA_SKIP_STORE_AUDIENCE=1.
+  let storeVersions = {};
+  if (process.env.OTA_SKIP_STORE_AUDIENCE !== '1') {
+    try {
+      const identityFile = readFileSync(`${appDir}src/config/mobileAppConfig.ts`, 'utf8');
+      const { parseAppIdentity, readStoreVersions } = await import('./store-live-version.mjs');
+      const { bundleId, androidPackage } = parseAppIdentity(identityFile);
+      const ascAppId = easJsonRaw?.submit?.production?.ios?.ascAppId;
+      storeVersions = await readStoreVersions({ ascAppId, bundleId, androidPackage });
+    } catch (error) {
+      console.warn(`[check-ota-runtime-has-build] store audience unavailable: ${error.message}`);
+    }
+  }
+
   const result = findRuntimeBuildGap({
     builds: readBuilds(readFileSync(buildJsonPath, 'utf8')),
     channel,
     declaredRuntimeVersion,
     requiredPlatforms,
+    profileChannels,
+    runtimeVersionPolicy,
+    storeVersions,
   });
 
   if (result.ok) {
+    const how = Object.entries(result.provenBy ?? {})
+      .map(([platform, source]) => `${platform} via ${source}`)
+      .join(', ');
     console.log(
-      `[check-ota-runtime-has-build] OK — runtime ${result.runtime} has a finished ${channel} build on ${requiredPlatforms.join(' + ')}.`,
+      `[check-ota-runtime-has-build] OK — runtime ${result.runtime} has an audience on ${channel}: ${how}.`,
     );
     return;
   }

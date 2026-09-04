@@ -59,6 +59,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## compliance
 
+- **ApexCharts licensing and ARR ceiling** — ApexCharts v7 revenue-based licensing, $2M USD ceiling, ARR guardrails, and migration to TanStack Charts. `knowledge/compliance/apexcharts-licensing.md`
 - **Data rights** — Export requests must hit the real endpoint. Admin reads of personal data are access-logged. `knowledge/compliance/data-rights.md`
 - **Fail-open feature flags (postmortem class)** — EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class. `knowledge/compliance/fail-open-feature-flags.md`
 - **GoGoTrack detection data** — Only enabled-merchant packages are uploaded, unmatched rows keep no observation fields, and detection events expire after 90 days. `knowledge/compliance/gototrack-detection-data.md`

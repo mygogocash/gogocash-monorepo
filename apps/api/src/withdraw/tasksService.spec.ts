@@ -102,6 +102,57 @@ describe('Withdraw TasksService', () => {
 
       expect(jobService.syncConversion).toHaveBeenCalledTimes(1);
     });
+
+    it('skips the historical reconciliation sweep when CRON_ENABLED=false', async () => {
+      process.env.CRON_ENABLED = 'false';
+      const jobService = {
+        reconcileInvolveHistoricalCohorts: jest
+          .fn()
+          .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+      };
+      const service = new TasksService(jobService as never, {} as never);
+
+      await service.handleHistoricalReconciliation();
+
+      expect(
+        jobService.reconcileInvolveHistoricalCohorts,
+      ).not.toHaveBeenCalled();
+      delete process.env.CRON_ENABLED;
+    });
+
+    it('skips the historical reconciliation sweep when INVOLVE_RECONCILIATION_ENABLED=false', async () => {
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      const jobService = {
+        reconcileInvolveHistoricalCohorts: jest
+          .fn()
+          .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+      };
+      const service = new TasksService(jobService as never, {} as never);
+
+      await service.handleHistoricalReconciliation();
+
+      expect(
+        jobService.reconcileInvolveHistoricalCohorts,
+      ).not.toHaveBeenCalled();
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+
+    it('runs the historical reconciliation sweep when enabled', async () => {
+      delete process.env.CRON_ENABLED;
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      const jobService = {
+        reconcileInvolveHistoricalCohorts: jest
+          .fn()
+          .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+      };
+      const service = new TasksService(jobService as never, {} as never);
+
+      await service.handleHistoricalReconciliation();
+
+      expect(jobService.reconcileInvolveHistoricalCohorts).toHaveBeenCalledWith(
+        4,
+      );
+    });
   });
 
   it('coalesces overlapping in-process cron/manual calls onto one bounded run', async () => {

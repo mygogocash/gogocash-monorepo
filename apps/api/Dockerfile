@@ -92,6 +92,26 @@ COPY package.json ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
+
+# Drop the TypeScript compiler from the runtime. TypeScript 7 is written in Go
+# and ships as a native binary per platform, so Trivy scans it as a gobinary and
+# reported 10 HIGH against Go's stdlib and golang.org/x/text on this image —
+# every finding in `app/node_modules/@typescript/typescript-linux-x64/lib/tsc`.
+# Those track the Go toolchain TypeScript was built with; we cannot patch them,
+# and no lockfile bump reaches them.
+#
+# Nothing here needs it. The build stage compiles with `swc src -d dist`, the
+# .ts operational scripts execute through scripts/register-swc-runtime.cjs which
+# requires ONLY @swc/core, and nothing under apps/api imports `typescript`.
+# `tsc` is the typecheck script — a CI concern, not a runtime one.
+#
+# Surgical on purpose. The node_modules copy above is deliberately wholesale
+# (see the scripts comment below: @swc has to survive for the require hook), so
+# a blanket devDependency prune would break in-container migrations. This
+# removes the one package that carries findings, and takes ~54MB with it.
+RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
+           ./apps/api/node_modules/@typescript ./apps/api/node_modules/typescript
+
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under
 # the api package only; without a root copy, boot dies with MODULE_NOT_FOUND

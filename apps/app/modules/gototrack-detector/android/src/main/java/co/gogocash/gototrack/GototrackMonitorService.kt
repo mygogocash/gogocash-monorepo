@@ -189,19 +189,14 @@ class GototrackMonitorService : Service() {
         detectionEventId,
       )
 
-    // #2379 — Accept must launch the activation screen directly. Routing it
-    // through GototrackPromptReceiver (action -> broadcast -> startActivity)
-    // is a notification trampoline: the broadcast context carries no
-    // background-activity privilege, so Android 16 (targetSdk 36) BAL-blocks
-    // the launch and the tap visibly does nothing. An activity PendingIntent
-    // inherits the notification tap's launch privilege. The receiver's
-    // accept branch stays as a fallback for prompts posted before
-    // this update. NOTE: `packageName` here is the *merchant* package — the
-    // deeplink must stay scoped to our own package.
+    // Android 12+ / 16 (targetSdk 36) notification trampoline BAL fix (#2379):
+    // Use an Activity Intent directly with PendingIntent.getActivity so tapping Accept
+    // (or tapping the notification body) carries foreground launch privilege without a receiver hop.
     val acceptIntent =
       Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        setPackage(applicationContext.packageName)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        setPackage(this@GototrackMonitorService.packageName)
+      }
       }
     val dismissIntent =
       Intent(this, GototrackPromptReceiver::class.java).apply {
@@ -250,6 +245,7 @@ class GototrackMonitorService : Service() {
         )
         .setOngoing(false)
         .setAutoCancel(true)
+        .setContentIntent(acceptPending)
         // F2 — re-posting the same (id, tag) notification without
         // setOnlyAlertOnce re-buzzes the user. The cooldown is the calm
         // period; setOnlyAlertOnce keeps that calm period actually calm.

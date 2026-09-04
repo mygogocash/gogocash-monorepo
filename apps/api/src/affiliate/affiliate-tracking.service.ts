@@ -410,6 +410,14 @@ export class AffiliateTrackingService {
         targetUrl: providerTargetUrl,
       })
     ) {
+      // #2254 — countable server-side, not only via client analytics. The client
+      // reports this 422 as `destination_mismatch` (#2269), but old builds or
+      // blocked telemetry would otherwise leave the volume unanswerable again —
+      // which is exactly how this block stayed invisible. Host only, never the
+      // full URL: query params can identify the member (see hostOrUnparseable).
+      this.logger.warn(
+        `Offer ${request.offer_id} (${request.source}:${offer.offer_id}:${offer.merchant_id}) refused an unverified product destination: host ${providerTargetUrl ? hostOrUnparseable(providerTargetUrl) : '(missing)'}. #2254`,
+      );
       throw new UnprocessableEntityException({
         message:
           'Cashback tracking cannot preserve this product destination yet.',

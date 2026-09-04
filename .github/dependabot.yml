@@ -145,6 +145,11 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      - dependency-name: "react-native-reanimated"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
       # RNGMA resolves its Play Services Ads coordinate from its own
       # package.json, so the RNGMA version is the only lever. 16.4.0 moved it
       # 25.0.0 -> 25.4.0, whose Kotlin metadata (2.3.0) is unreadable by the
@@ -163,6 +168,15 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+      # ApexCharts 7 uses a revenue-based license: free for organizations with
+      # under $2M USD in annual gross revenue; commercial license required above.
+      # GoGoCash operates well within the free tier. ARR threshold monitoring is
+      # tracked in apps/admin/src/lib/licensing/apexcharts-license-guard.ts.
+      #
+      # Major version bumps (v8+) remain blocked for deliberate review. Minor and
+      # patch bumps within v7 are allowed in the npm-minor-patch group.
+      - dependency-name: "apexcharts"
+        update-types: ["version-update:semver-major"]
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions
