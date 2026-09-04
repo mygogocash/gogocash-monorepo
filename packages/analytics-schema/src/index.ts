@@ -2122,11 +2122,12 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     description: "Merchant app launch detected",
   },
   gototrack_activation_completed: {
-    source: "server",
+    source: "both",
     destinations: ["PH"],
     pii: "none",
     owner: "gototrack",
-    description: "GoGoTrack background activation complete",
+    description:
+      "GoGoTrack activation complete — server mint is authoritative; the client also captures so PostHog Surveys can trigger on-device",
   },
   gototrack_agent_merchant_matched: {
     source: "server",

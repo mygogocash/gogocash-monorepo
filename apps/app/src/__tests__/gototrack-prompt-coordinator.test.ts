@@ -7,10 +7,12 @@ vi.mock("@mobile/gototrack/telemetry", () => ({
   trackGoGoTrackPromptShown: vi.fn(),
   trackGoGoTrackPromptAccepted: vi.fn(),
   trackGoGoTrackActivationStarted: vi.fn(),
+  trackGoGoTrackActivationCompleted: vi.fn(),
   trackGoGoTrackDeeplinkOpened: vi.fn(),
 }));
 
 import { createGoGoTrackPromptCoordinator } from "@mobile/gototrack/promptCoordinator";
+import { trackGoGoTrackActivationCompleted } from "@mobile/gototrack/telemetry";
 
 const samplePayload = {
   packageName: "com.shopee.th",
@@ -54,6 +56,17 @@ describe("GoGoTrackPromptCoordinator", () => {
       source: "gototrack_background_prompt",
     });
     expect(openUrl).toHaveBeenCalledWith("https://track.gogocash.co/shopee");
+    expect(trackGoGoTrackActivationCompleted).toHaveBeenCalledWith({
+      merchantId: "shopee",
+      activationEventId: "act-1",
+      offerId: 101,
+      networkMerchantId: 201,
+      source: "gototrack_background_prompt",
+      merchantName: "Shopee",
+    });
+    expect(
+      vi.mocked(trackGoGoTrackActivationCompleted).mock.invocationCallOrder[0],
+    ).toBeLessThan(openUrl.mock.invocationCallOrder[0]);
     expect(coordinator.getState().nativePromptActive).toBe(false);
   });
 

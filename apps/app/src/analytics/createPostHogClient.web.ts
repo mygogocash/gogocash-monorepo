@@ -209,6 +209,10 @@ export function createPostHogClient(
         // scripts enabled in the PostHog project load; consent gating above
         // still applies because init never runs without product_analytics.
         opt_in_site_apps: true,
+        // Popover surveys (GoGoTrack post-activation id 019fa665-…). Default
+        // is already false; pin it so a later defaults bump cannot dark the
+        // grant survey again.
+        disable_surveys: false,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
         before_send: suppressVendorOptInEvent,
@@ -319,4 +323,9 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
 /** Test / debug helper — current route last passed to setRoute. */
 export function _getPostHogRouteForTesting(): string | null {
   return currentRoute;
+}
+
+/** True while the web SDK is live and capturing (product_analytics granted). */
+export function isWebPostHogCapturing(): boolean {
+  return live;
 }

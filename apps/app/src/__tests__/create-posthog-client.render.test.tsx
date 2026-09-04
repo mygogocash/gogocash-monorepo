@@ -223,6 +223,55 @@ describe("createPostHogClient (native)", () => {
       ]),
     );
   });
+
+  it("getSurveys > given the live GoGoTrack survey URL gate > then strips url and inactive targeting flag", async () => {
+    const { createPostHogClient, getNativePostHogVendor, PostHog } =
+      await loadNativeFactory();
+
+    createPostHogClient(
+      { posthogKey: "phc_survey" },
+      { analyticsConsentGranted: true },
+    );
+
+    expect(getNativePostHogVendor()).toBe(PostHog.lastInstance);
+
+    const liveId = "019fa665-c63f-0000-a955-e012699b581c";
+    const instance = PostHog.lastInstance as StubPostHog & {
+      surveysToReturn: unknown[];
+      getSurveys: () => Promise<unknown>;
+    };
+    instance.surveysToReturn = [
+      {
+        id: liveId,
+        conditions: { url: "gototrack", urlMatchType: "icontains" },
+        internal_targeting_flag_key: "survey-targeting-90cda3722f-custom",
+        feature_flag_keys: [
+          {
+            key: "internal_targeting_flag_key",
+            value: "survey-targeting-90cda3722f-custom",
+          },
+        ],
+      },
+      { id: "other", conditions: { url: "keep-me" } },
+    ];
+
+    const surveys = (await instance.getSurveys()) as Array<{
+      id: string;
+      conditions?: { url?: string };
+      internal_targeting_flag_key?: string | null;
+      feature_flag_keys?: Array<{ key?: string; value?: string | null }>;
+    }>;
+
+    expect(surveys[0]?.id).toBe(liveId);
+    expect(surveys[0]?.conditions?.url).toBeUndefined();
+    expect(surveys[0]?.internal_targeting_flag_key).toBeNull();
+    expect(
+      surveys[0]?.feature_flag_keys?.find(
+        (entry) => entry.key === "internal_targeting_flag_key",
+      )?.value,
+    ).toBeNull();
+    expect(surveys[1]).toEqual({ id: "other", conditions: { url: "keep-me" } });
+  });
 });
 
 describe("createPostHogClient (web / posthog-js)", () => {
@@ -276,6 +325,7 @@ describe("createPostHogClient (web / posthog-js)", () => {
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
         opt_in_site_apps: true,
+        disable_surveys: false,
         disable_session_recording: true,
         logs: expect.objectContaining({
           serviceName: "gogocash-app",

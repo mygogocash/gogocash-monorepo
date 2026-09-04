@@ -8,6 +8,7 @@ vi.mock("@mobile/gototrack/telemetry", () => ({
   trackGoGoTrackPermissionRequested: vi.fn(),
   trackGoGoTrackPermissionGranted: vi.fn(),
   trackGoGoTrackPermissionDenied: vi.fn(),
+  trackGoGoTrackActivationCompleted: vi.fn(),
 }));
 
 import type { GoGoTrackDetectionResponse } from "@mobile/gototrack/api";
@@ -136,6 +137,17 @@ describe("GoGoTrack session controller", () => {
       offerId: 101,
       networkMerchantId: 201,
       source: "gototrack",
+    });
+    const { trackGoGoTrackActivationCompleted } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+    expect(trackGoGoTrackActivationCompleted).toHaveBeenCalledWith({
+      merchantId: "shopee",
+      activationEventId: "evt1",
+      offerId: 101,
+      networkMerchantId: 201,
+      source: "gototrack",
+      merchantName: undefined,
     });
   });
 

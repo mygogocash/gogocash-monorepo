@@ -7,6 +7,7 @@ vi.mock("@mobile/gototrack/telemetry", () => ({
   trackGoGoTrackPermissionRequested: vi.fn(),
   trackGoGoTrackPermissionGranted: vi.fn(),
   trackGoGoTrackPermissionDenied: vi.fn(),
+  trackGoGoTrackActivationCompleted: vi.fn(),
 }));
 
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";

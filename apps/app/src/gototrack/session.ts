@@ -11,6 +11,7 @@ import {
   runExclusiveGoGoTrackActivation,
 } from "./activationMutex";
 import {
+  trackGoGoTrackActivationCompleted,
   trackGoGoTrackPermissionDenied,
   trackGoGoTrackPermissionGranted,
   trackGoGoTrackPermissionRequested,
@@ -221,6 +222,14 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
             offerId,
             networkMerchantId,
             source: "gototrack",
+          });
+          trackGoGoTrackActivationCompleted({
+            merchantId,
+            activationEventId: activation.activationEventId,
+            offerId,
+            networkMerchantId,
+            source: "gototrack",
+            merchantName: match.merchantName,
           });
           return { deeplink: activation.deeplink };
         },

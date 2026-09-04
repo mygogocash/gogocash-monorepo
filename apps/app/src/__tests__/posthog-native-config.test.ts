@@ -136,6 +136,7 @@ describe("posthog native config > env and dependencies", () => {
     expect(postHogRootWeb).not.toMatch(/<\s*PostHogProvider\b/);
     expect(postHogRootNative).toMatch(/from ["']posthog-react-native["']/);
     expect(postHogRootNative).toContain("autocapture={false}");
+    expect(postHogRootNative).toContain("PostHogSurveyProvider");
 
     expect(observability).toContain("posthogKey");
     expect(observability).toContain("posthogHost");
