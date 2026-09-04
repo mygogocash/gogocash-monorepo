@@ -459,6 +459,8 @@ describe("Expo home design parity", () => {
 
     expect(homeFile).toContain("useWindowDimensions");
     expect(homeFile).toContain("getResponsiveHomeLayoutMetrics");
+    expect(homeFile).toContain("withBrandRailDensity");
+    expect(homeFile).toContain("discover-brand-rail-density-v1");
     expect(homeFile).toContain("styles.brandGrid");
     // Top Brands stays one continuous two-row group, but its visual reading order
     // must match the saved admin sequence.

@@ -235,6 +235,35 @@ export function getPromoSectionPageSize(
   );
 }
 
+/**
+ * UI-only experiment arm for `discover-brand-rail-density-v1`.
+ * `test` shows one extra row of Top Brands / Trending above the fold (2 → 3).
+ * Travel and Makeup stay one-row via getPromoSectionRowsPerPage.
+ */
+export type BrandRailDensityVariant = "control" | "test";
+
+export function withBrandRailDensity(
+  homeLayout: HomeLayoutMetrics,
+  variant: BrandRailDensityVariant,
+): HomeLayoutMetrics {
+  if (variant !== "test") {
+    return homeLayout;
+  }
+
+  const topBrandRowsPerPage = homeLayout.topBrandRowsPerPage + 1;
+  const topBrandGridHeight =
+    topBrandRowsPerPage * homeLayout.topBrandCardHeight +
+    (topBrandRowsPerPage - 1) * homeLayout.topBrandGap;
+
+  return {
+    ...homeLayout,
+    topBrandCardsPerPage:
+      homeLayout.topBrandColumns * topBrandRowsPerPage,
+    topBrandGridHeight,
+    topBrandRowsPerPage,
+  };
+}
+
 export function getPagedScrollIndex(
   event: NativeSyntheticEvent<NativeScrollEvent>,
   pageWidth: number,

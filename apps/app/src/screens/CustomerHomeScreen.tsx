@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { liveHomeLayoutModuleIds } from "@gogocash/contracts";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useToast } from "@mobile/hooks/useToast";
 
@@ -100,6 +101,7 @@ import { PromoSection } from "./home/PromoSection";
 import { TopBrandSection } from "./home/TopBrandSection";
 import { BrandCategorySection } from "./home/BrandCategorySection";
 import { resolveBrandCategoryTiles } from "./home/brandCategoryTiles";
+import { withBrandRailDensity } from "./home/homeHelpers";
 import {
   isHomeTopBrandsSection,
   scrollHomeTopBrandsIntoView,
@@ -141,7 +143,15 @@ export function CustomerHomeScreen() {
     section?: string | string[];
   }>();
   const { width } = useWindowDimensions();
-  const homeLayout = getResponsiveHomeLayoutMetrics(width);
+  const brandRailDensity = useUiFlag<"control" | "test">(
+    "discover-brand-rail-density-v1",
+    "control",
+    ["control", "test"],
+  );
+  const homeLayout = withBrandRailDensity(
+    getResponsiveHomeLayoutMetrics(width),
+    brandRailDensity,
+  );
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [desktopGoLinkGuidelineOpen, setDesktopGoLinkGuidelineOpen] = useState(false);
   const [desktopGoLinkResultHref, setDesktopGoLinkResultHref] = useState("");

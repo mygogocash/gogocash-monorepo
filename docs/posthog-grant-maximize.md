@@ -16,7 +16,8 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 | UI flag + experiment | `gototrack-education-v1` running (control/test 50/50) | Wired via `getUiFlag` in GoGoTrack onboarding |
 | UI flag + experiment | `home-search-popular-order-v1` active (control/test 50/50) | Wired via `useUiFlag` on home search popover + `/search`; `test` reverses popular order |
 | UI flag + experiment | `quest-history-empty-state-v1` (boolean) | Wired on `/quest/history` empty monthly + bonuses; `true` nudges with Open Quest CTA |
-| Reserved UI-only flags | `discover-brand-rail-density-v1` | Created inactive; not wired |
+| UI flag + experiment | `discover-brand-rail-density-v1` (control/test) | Wired on home Top Brands / Trending; `test` adds one row (2→3) above the fold |
+| Reserved UI-only flags | — | None remaining from the initial four |
 | Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
 | Activation Detail dashboard | **Live** in project 214303 (`activation_detail`, dashboard id `2063621`) | Bangkok hour/weekday, brand_name, Xtra shop_name, GoGoLink product_title, surface mix |
 | API friction hygiene | Client skips `api_request_failed` for 401/403 (`error_class=auth`) | Mirrors `$exception` expected-auth policy; frees session budget for 5xx/network |
@@ -98,6 +99,9 @@ re-plan was all `noop`. Railway runtime must not hold that personal key.
 - `useUiFlag("quest-history-empty-state-v1", false, …)` in
   `QuestHistoryView` — `true` swaps empty monthly/rewards copy and adds an
   Open Quest CTA.
+- `useUiFlag("discover-brand-rail-density-v1", "control", …)` in
+  `CustomerHomeScreen` — `test` applies `withBrandRailDensity` (one extra
+  Top Brands / Trending row; Travel/Makeup stay one-row).
 - Money-path modules remain banned from flag imports
   (`analytics-flag-money-path-ban.test.ts`).
 - Web heatmaps: `createPostHogClient.web.ts` sets `capture_heatmaps: true`,

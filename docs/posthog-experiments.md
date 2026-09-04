@@ -42,11 +42,10 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 | `discover-brand-rail-density-v1` | Discover / Brand rail | Number of brand tiles shown above the fold | `"control"` |
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
-reward amounts, or conversion status. All four exist in PostHog 214303.
-`gototrack-education-v1`, `home-search-popular-order-v1`, and
-`quest-history-empty-state-v1` are wired in the app. Activate
-`quest-history-empty-state-v1` in PostHog (boolean 50/50) when ready to
-measure; `discover-brand-rail-density-v1` stays inactive reserved.
+reward amounts, or conversion status. All four exist in PostHog 214303 and are
+wired in the app. Activate `quest-history-empty-state-v1` (boolean 50/50) and
+`discover-brand-rail-density-v1` (control/test 50/50) in PostHog when ready to
+measure exposures.
 
 ## Experiment design record: `gototrack-education-v1`
 
