@@ -174,7 +174,7 @@ export function createPostHogClient(
       // Fresh key (or first boot): init with privacy-first defaults.
       // capture_pageview off — we emit typed page_view via the bus.
       // opt_out_capturing_by_default — belt-and-suspenders; we opt in below.
-      // Session recording keys verified against posthog-js@1.417.x
+      // Session recording keys verified against posthog-js@1.422.x
       // (@posthog/types SessionRecordingOptions + disable_session_recording).
       // Recording stays off until SessionReplayGate calls startSessionRecording.
       //

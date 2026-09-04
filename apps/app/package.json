@@ -83,7 +83,7 @@
     "firebase": "^12.18.0",
     "libphonenumber-js": "^1.13.12",
     "phosphor-react-native": "^3.0.6",
-    "posthog-js": "1.417.4",
+    "posthog-js": "1.422.5",
     "posthog-react-native": "4.66.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",

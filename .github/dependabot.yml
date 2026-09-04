@@ -89,11 +89,11 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
-      # posthog-native-config.test.ts:45 pins posthog-js to exact 1.410.x
-      # (regex /^1\.410\.\d+$/) so the session_recording config keys stay
-      # verifiable against a known surface; the 1.411.0 MINOR in #1722 failed
-      # it. PATCH IS DELIBERATELY STILL ALLOWED: patches satisfy the pin's
-      # regex and carry fixes without moving the recording surface (#1731).
+      # posthog-native-config.test.ts pins posthog-js to exact 1.422.x
+      # (regex /^1\.422\.\d+$/) so session_recording config keys stay
+      # verifiable against a known surface. Minors are deliberate PRs (PostHog
+      # Health + min-release-age=7); PATCH IS DELIBERATELY STILL ALLOWED within
+      # the pinned minor (#1731).
       - dependency-name: "posthog-js"
         update-types:
           - "version-update:semver-major"
