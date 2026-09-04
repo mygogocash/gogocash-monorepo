@@ -47,7 +47,7 @@ export default function QuestRoute() {
           rankByQuestId={rankByQuestId}
         />
       ) : (
-        <CustomerQuestScreen />
+        <CustomerQuestScreen questId={view.questId} />
       )}
       {/* EAS Observe TTI: the quest screen renders progressively — QuestTaskResourceState
           sits INLINE beside the task rows rather than replacing the screen, and the panel

@@ -116,6 +116,48 @@ describe("the quest page, addressed by quest id", () => {
     expect(paths()[0]).toBe(`/point/quest-leaderboard/${QUEST_ID}`);
   });
 
+  it("given the reserved leaderboard path segment > then the board is the live quest, never /point/quest-leaderboard/leaderboard", async () => {
+    const liveQuestId = "6007b9532f1833859a76be24";
+    mocks.get.mockResolvedValue([]);
+
+    renderHook(
+      () =>
+        useQuestLeaderboard(
+          {
+            startPath: "2026-09-01",
+            endPath: "2026-09-30",
+            questId: liveQuestId,
+          },
+          { questId: "leaderboard" },
+        ),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
+    expect(paths()[0]).toBe(`/point/quest-leaderboard/${liveQuestId}`);
+    expect(paths().join("\n")).not.toContain(
+      "/point/quest-leaderboard/leaderboard",
+    );
+  });
+
+  it("given the reserved leaderboard path segment > then the window is the open quest, not a named miss", async () => {
+    const liveQuestId = "6007b9532f1833859a76be24";
+    mocks.get.mockResolvedValue({
+      _id: liveQuestId,
+      start_date: "2026-08-31T18:09:00.000Z",
+      end_date: "2026-09-30T16:59:00.000Z",
+    });
+
+    const { result } = renderHook(
+      () => useQuestWindow({ questId: "leaderboard" }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(paths()).toEqual(["/point/get-quest-open"]);
+    expect(result.current.window?.questId).toBe(liveQuestId);
+  });
+
   it("given a quest id > then my place comes from that quest's board", async () => {
     mocks.get.mockResolvedValue({
       leaderboard: [],

@@ -25,6 +25,23 @@ export const questMyPointSumEndpoint = "/point/get-my-point-sum-all-month";
 export const questLeaderboardByQuestEndpoint = "/point/quest-leaderboard";
 export const questRankByQuestEndpoint = "/point/quest-rank";
 
+/**
+ * Expo static files under `app/quest/` (`history`, `leaderboard`) share a
+ * folder with `[questId]`. Those path segments are not Mongo ids and must
+ * never become `/point/quest-leaderboard/:questId`.
+ */
+const RESERVED_CUSTOMER_QUEST_ROUTE_IDS = new Set(["history", "leaderboard"]);
+
+export function namedCustomerQuestId(
+  value: string | undefined | null,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const id = value.trim();
+  if (!id) return undefined;
+  if (RESERVED_CUSTOMER_QUEST_ROUTE_IDS.has(id.toLowerCase())) return undefined;
+  return id;
+}
+
 export function questLeaderboardByQuestPath(questId: string): string {
   return `${questLeaderboardByQuestEndpoint}/${encodeURIComponent(questId)}`;
 }
@@ -55,6 +72,13 @@ export type QuestLeaderboardRow = {
 export type QuestWindow = {
   startPath: string;
   endPath: string;
+  /**
+   * Live quest Mongo id when the payload carried one.
+   *
+   * The board is addressed by this id (`/point/quest-leaderboard/:questId`).
+   * Date-only reads remain for history windows that are not a live quest.
+   */
+  questId?: string;
   bannerEn?: string;
   bannerTh?: string;
   subBannerEn?: string;
@@ -230,6 +254,7 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
   return {
     startPath,
     endPath,
+    ...optional("questId", namedCustomerQuestId(firstText(row._id))),
     ...optional("bannerEn", firstText(row.banner_en)),
     ...optional("bannerTh", firstText(row.banner_th)),
     ...optional("subBannerEn", firstText(row.sub_banner_en)),

@@ -2994,6 +2994,8 @@ export class PointService {
       access,
     );
 
+    const effectiveStatus = this.withEffectiveQuestStatus(quest as any).status;
+
     return {
       data_source: dataSource,
       empty_range_start_date:
@@ -3006,7 +3008,7 @@ export class PointService {
         _id: String((quest as any)._id),
         start_date: quest.start_date,
         end_date: quest.end_date,
-        status: quest.status,
+        status: effectiveStatus,
         reward_status: quest.reward_status,
         reward_distribution_mode:
           (quest as any).reward_distribution_mode ?? 'campaign_end',

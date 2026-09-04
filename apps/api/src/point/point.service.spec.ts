@@ -3297,6 +3297,27 @@ describe('PointService', () => {
       ]);
     });
 
+    it('getQuestAdminLeaderboard > given stored status scheduled on a live window > then payload status is open', async () => {
+      jest.useFakeTimers({ now: new Date('2026-09-04T12:00:00.000Z') });
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          status: 'scheduled',
+          start_date: new Date('2026-08-31T18:09:00.000Z'),
+          end_date: new Date('2026-09-30T16:59:00.000Z'),
+          rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
+        }),
+      );
+      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([]);
+
+      try {
+        const result = await service.getQuestAdminLeaderboard(questId);
+        expect(result.quest.status).toBe('open');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('getQuestAdminLeaderboard > given empty selected range in local mode > then it returns the latest available leaderboard with source dates', async () => {
       questModel.findById.mockReturnValue(
         makeQuery({
@@ -3801,6 +3822,14 @@ describe('PointService', () => {
       await expect(
         service.getQuestLeaderboardForQuest('not-an-id'),
       ).rejects.toThrow(/invalid quest id/i);
+    });
+
+    it('given the reserved path segment leaderboard > then it is rejected as an invalid quest id', async () => {
+      questModel.findOne.mockClear();
+      await expect(
+        service.getQuestLeaderboardForQuest('leaderboard'),
+      ).rejects.toThrow(/invalid quest id/i);
+      expect(questModel.findOne).not.toHaveBeenCalled();
     });
 
     it('given a signed-in customer > then the bundle carries that quest board and their place in it', async () => {

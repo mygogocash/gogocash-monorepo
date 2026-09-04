@@ -31,6 +31,7 @@ import {
   questLeaderboardEndpoint,
   questMyPointSumEndpoint,
   questMyRankEndpoint,
+  namedCustomerQuestId,
   questRankByQuestPath,
   questWindowEndpoint,
   questWindowForQuestId,
@@ -277,7 +278,7 @@ export function useQuestWindow(
 ): QuestWindowResult {
   const env = useMemo(() => getMobileEnv(), []);
   const backend = env.accountDataSource === "backend";
-  const questId = options.questId;
+  const questId = namedCustomerQuestId(options.questId);
   // Naming a quest switches the SOURCE, not just a filter: `get-quest-open`
   // returns one quest and the server chooses it, so there is nothing to select
   // from. The live list carries every running quest, which is the only place a
@@ -354,7 +355,9 @@ export function useQuestLeaderboard(
   // Naming a quest replaces the date pair as the address. The by-id read is
   // already a bundle for a signed-in customer, so it slots straight into the
   // same live-bundle branch; signed out it is the public board.
-  const questId = options.questId;
+  const questId =
+    namedCustomerQuestId(options.questId) ??
+    namedCustomerQuestId(window?.questId);
   const query = useQuery<unknown, Error>({
     enabled:
       backend &&
@@ -497,7 +500,9 @@ export function useMyQuestRank(
     requestIdentity !== null;
   // A named quest answers with the same bundle shape either way, so the by-id
   // read serves both branches below.
-  const questId = options.questId;
+  const questId =
+    namedCustomerQuestId(options.questId) ??
+    namedCustomerQuestId(window?.questId);
   const query = useQuery<unknown, Error>({
     enabled:
       backend &&

@@ -13,6 +13,7 @@ import {
   questMyPointSumEndpoint,
   questMyRankEndpoint,
   questWindowEndpoint,
+  namedCustomerQuestId,
   questLeaderboardByQuestPath,
   questRankByQuestPath,
   questWindowForQuestId,
@@ -202,6 +203,7 @@ describe("mapQuestWindow", () => {
     expect(win).toMatchObject({
       startPath: "2026-07-01",
       endPath: "2026-07-31",
+      questId: "6a43f952106c296bf96389be",
     });
     expect(win?.bannerEn).toBe("1j5ZVzJtHTAwP0XNrWWU70QxZs7Kld2Ns");
     expect(win?.scoring).toEqual({
@@ -397,6 +399,21 @@ describe("quest reads addressed by quest id", () => {
       "/point/quest-leaderboard/quest-1",
     );
     expect(questRankByQuestPath("quest-1")).toBe("/point/quest-rank/quest-1");
+  });
+
+  /**
+   * Prod 4 Sep 2026: guest GET /quest/leaderboard bound Expo [questId] to the
+   * path segment "leaderboard", then called /point/quest-leaderboard/leaderboard
+   * and got 400 Invalid quest id. Reserved route words are not quest ids.
+   */
+  it("given the reserved leaderboard path segment > then it is not a quest id", () => {
+    expect(namedCustomerQuestId("leaderboard")).toBeUndefined();
+    expect(namedCustomerQuestId("Leaderboard")).toBeUndefined();
+    expect(namedCustomerQuestId("history")).toBeUndefined();
+    expect(namedCustomerQuestId("6007b9532f1833859a76be24")).toBe(
+      "6007b9532f1833859a76be24",
+    );
+    expect(namedCustomerQuestId("quest-1")).toBe("quest-1");
   });
 
   it("given an id carrying url characters > then they are escaped rather than injected", () => {
