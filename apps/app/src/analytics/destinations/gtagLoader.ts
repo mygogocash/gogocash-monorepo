@@ -19,6 +19,17 @@ const deniedConsent = {
   analytics_storage: "denied",
 } as const;
 
+/**
+ * Privacy flags re-asserted on every `gtag("config", …)`. Identify/reset and
+ * consent sync must not drop these — Google can re-enable signals defaults on
+ * a bare config call.
+ */
+export const GTAG_PRIVACY_CONFIG = {
+  allow_ad_personalization_signals: false,
+  allow_google_signals: false,
+  send_page_view: false,
+} as const;
+
 export function isGtagLoaded(): boolean {
   return loadedMeasurementId !== null;
 }
@@ -98,7 +109,7 @@ export function updateGtagAnalyticsConsent(
   // Clear any config-scoped identity without producing a page view. This is
   // essential when consent was revoked while a different account signed in.
   window.gtag("config", id, {
-    send_page_view: false,
+    ...GTAG_PRIVACY_CONFIG,
     user_id: null,
   });
   windowFlags[disableKey] = !granted;
@@ -121,11 +132,7 @@ export function configureGtagMeasurement(measurementId: string): boolean {
     return false;
   }
 
-  window.gtag("config", id, {
-    allow_ad_personalization_signals: false,
-    allow_google_signals: false,
-    send_page_view: false,
-  });
+  window.gtag("config", id, { ...GTAG_PRIVACY_CONFIG });
   // RouteAnalyticsTracker's landing event runs before this parent effect, while
   // the GA adapter is still unregistered. Emit exactly one vendor page view
   // here; later route changes continue through the typed analytics bus.

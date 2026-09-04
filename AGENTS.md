@@ -131,7 +131,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## platform
 
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
-- **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
+- **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing/logs gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
