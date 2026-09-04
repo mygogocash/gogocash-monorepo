@@ -20,6 +20,7 @@ import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.se
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -268,6 +269,7 @@ export class UserService {
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
+    @Optional() private readonly pdpaConsent?: PdpaConsentService,
   ) {}
 
   /**
@@ -868,6 +870,29 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `PDPA export purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2292 — detach PDPA consent account-link bridge rows. Under PDPA s.33
+      // (Right to Erasure) and s.39 (Consent Accountability), historical consent
+      // audit events are retained for 5 years per statutory obligation (Notice row 12),
+      // but the account-link bridge tying this erased person to physical install
+      // IDs (consentId) must be severed so an erased user cannot continue to
+      // be tracked across devices.
+      try {
+        const detached = await this.pdpaConsent?.detachUserOnAccountDeletion(
+          user._id,
+        );
+        if ((detached?.detached ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Detached ${detached?.detached} PDPA consent account-link(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `PDPA consent link detachment failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

@@ -32,6 +32,7 @@ describe('PdpaConsentService.recordConsent', () => {
       findOneAndUpdate: jest
         .fn()
         .mockResolvedValue({ _id: new Types.ObjectId() }),
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }),
     };
     const decisionCache = {
       getOrCompute: jest.fn(
@@ -863,5 +864,69 @@ describe('PdpaConsentService.linkConsentToUser', () => {
       service.linkConsentToUser('install-abc', 'not-an-objectid'),
     ).resolves.toEqual({ linked: false });
     expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PdpaConsentService.detachUserOnAccountDeletion', () => {
+  const build = () => {
+    const consentModel = {
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+    };
+    const decisionCache = {
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+      undefined,
+    );
+    return { service, consentModel, decisionCache };
+  };
+
+  it('detaches ACCOUNT_LINK rows and invalidates decision cache for the user', async () => {
+    const { service, consentModel, decisionCache } = build();
+    const userId = new Types.ObjectId();
+    consentModel.deleteMany.mockResolvedValueOnce({ deletedCount: 2 });
+
+    const result = await service.detachUserOnAccountDeletion(userId);
+
+    expect(result).toEqual({ detached: 2 });
+    expect(consentModel.deleteMany).toHaveBeenCalledWith(
+      {
+        userId,
+        method: 'ACCOUNT_LINK',
+      },
+      { allowAccountLinkPurge: true },
+    );
+    expect(decisionCache.invalidate).toHaveBeenCalledWith({
+      userId: userId.toHexString(),
+    });
+  });
+
+  it('accepts string hex ObjectId', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+    consentModel.deleteMany.mockResolvedValueOnce({ deletedCount: 1 });
+
+    const result = await service.detachUserOnAccountDeletion(userId);
+
+    expect(result).toEqual({ detached: 1 });
+    expect(consentModel.deleteMany).toHaveBeenCalledWith(
+      {
+        userId: new Types.ObjectId(userId),
+        method: 'ACCOUNT_LINK',
+      },
+      { allowAccountLinkPurge: true },
+    );
+  });
+
+  it('skips and returns 0 detached when userId is invalid', async () => {
+    const { service, consentModel, decisionCache } = build();
+
+    const result = await service.detachUserOnAccountDeletion('not-valid-id');
+
+    expect(result).toEqual({ detached: 0 });
+    expect(consentModel.deleteMany).not.toHaveBeenCalled();
+    expect(decisionCache.invalidate).not.toHaveBeenCalled();
   });
 });

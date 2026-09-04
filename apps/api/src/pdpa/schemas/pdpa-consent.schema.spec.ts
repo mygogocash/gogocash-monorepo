@@ -95,6 +95,38 @@ describe('PdpaConsentSchema immutability', () => {
     ).rejects.not.toThrow(IMMUTABLE);
   });
 
+  it('allows authorized ACCOUNT_LINK detachment on account erasure (#2292)', async () => {
+    const Probe = probeModel();
+    const id = new Types.ObjectId();
+
+    // Authorized detachment: targets only ACCOUNT_LINK rows for a specific userId
+    // with allowAccountLinkPurge=true. Connection error expected, NOT IMMUTABLE.
+    await expect(
+      Probe.deleteMany({ userId: id, method: 'ACCOUNT_LINK' }, {
+        allowAccountLinkPurge: true,
+      } as never),
+    ).rejects.not.toThrow(IMMUTABLE);
+
+    // Missing explicit allowAccountLinkPurge flag must be rejected
+    await expect(
+      Probe.deleteMany({ userId: id, method: 'ACCOUNT_LINK' }),
+    ).rejects.toThrow(IMMUTABLE);
+
+    // Targeting non-ACCOUNT_LINK consent decisions must be rejected even with flag
+    await expect(
+      Probe.deleteMany({ userId: id, method: 'BANNER' }, {
+        allowAccountLinkPurge: true,
+      } as never),
+    ).rejects.toThrow(IMMUTABLE);
+
+    // Unscoped deleteMany without userId must be rejected even with flag
+    await expect(
+      Probe.deleteMany({ method: 'ACCOUNT_LINK' }, {
+        allowAccountLinkPurge: true,
+      } as never),
+    ).rejects.toThrow(IMMUTABLE);
+  });
+
   it('does not deduplicate decision rows (append-only timeline, not upserted state)', () => {
     const uniqueIndexes = PdpaConsentSchema.indexes().filter(
       ([, options]) => (options as { unique?: boolean }).unique,

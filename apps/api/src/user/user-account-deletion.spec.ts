@@ -12,6 +12,7 @@ import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
@@ -43,6 +44,7 @@ describe('UserService account deletion', () => {
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
   let spendImport: { purgeForUser: jest.Mock };
   let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
+  let pdpaConsent: { detachUserOnAccountDeletion: jest.Mock };
   let deleteManyWithdrawMethods: jest.Mock;
 
   const userId = new Types.ObjectId().toHexString();
@@ -67,6 +69,9 @@ describe('UserService account deletion', () => {
     };
     pdpaExportRetention = {
       purgeExportsForUser: jest.fn().mockResolvedValue(0),
+    };
+    pdpaConsent = {
+      detachUserOnAccountDeletion: jest.fn().mockResolvedValue({ detached: 1 }),
     };
     deleteManyWithdrawMethods = jest.fn().mockResolvedValue({
       deletedCount: 0,
@@ -111,6 +116,10 @@ describe('UserService account deletion', () => {
         {
           provide: PdpaExportRetentionService,
           useValue: pdpaExportRetention,
+        },
+        {
+          provide: PdpaConsentService,
+          useValue: pdpaConsent,
         },
       ],
     }).compile();
@@ -288,6 +297,42 @@ describe('UserService account deletion', () => {
 
     // The anonymizing $set must not run: a user row marked anonymized while
     // the R2 dossier survives would never be retried.
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  it('purgeDueAccountDeletions > given an account with linked PDPA consent > then detaches the ACCOUNT_LINK mapping (#2292)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-pdpa-detach',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(pdpaConsent.detachUserOnAccountDeletion).toHaveBeenCalledWith(
+      dueUser._id,
+    );
+    expect(updateOne).toHaveBeenCalled();
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given PDPA consent detachment fails > then the account is retried next run, not half-anonymized (#2292)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-pdpa-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    pdpaConsent.detachUserOnAccountDeletion.mockRejectedValueOnce(
+      new Error('mongo connection dropped'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
   });

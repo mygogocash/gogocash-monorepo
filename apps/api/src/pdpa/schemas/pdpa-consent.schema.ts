@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
+import { ACCOUNT_LINK_METHOD } from '../account-link-identity';
 
 export type PdpaConsentDocument = HydratedDocument<PdpaConsent>;
 
@@ -19,12 +20,16 @@ export class PdpaConsentPurpose {
 const PdpaConsentPurposeSchema =
   SchemaFactory.createForClass(PdpaConsentPurpose);
 
-// prod-readiness F13: durable PDPA consent audit record. NOTE FOR LEGAL REVIEW:
-// this is a sensible starting schema — confirm the required fields, whether an
-// anonymous (pre-login) consentId is sufficient, and the retention period.
-// Cookie/tracking consent is captured for anonymous visitors, so `consentId`
-// (a stable per-install id supplied by the client) is the primary key; `userId`
-// is linked only when a signed-in user accepts.
+/**
+ * Durable PDPA consent audit record (PDPA B.E. 2562 s.24(6), s.39; Privacy Notice row 12).
+ * - Cookie/tracking consent is captured for anonymous visitors, so `consentId`
+ *   (a stable per-install id supplied by the client) is the primary key.
+ * - `userId` is linked via ACCOUNT_LINK bridge rows when an authenticated user
+ *   signs in, enabling server-side purpose checks (#1465).
+ * - On account deletion (#2292), ACCOUNT_LINK bridge rows are detached so that
+ *   erased members cannot be tracked across device installs, while the underlying
+ *   consent audit records remain immutable for the 5-year statutory retention period.
+ */
 @Schema({ timestamps: true, collection: 'pdpa-consent' })
 export class PdpaConsent {
   @Prop({ type: String, required: true, index: true })
@@ -92,7 +97,23 @@ PdpaConsentSchema.pre('updateMany', rejectConsentMutation);
 PdpaConsentSchema.pre('replaceOne', rejectConsentMutation);
 PdpaConsentSchema.pre('findOneAndReplace', rejectConsentMutation);
 PdpaConsentSchema.pre('deleteOne', rejectConsentMutation);
-PdpaConsentSchema.pre('deleteMany', rejectConsentMutation);
+PdpaConsentSchema.pre('deleteMany', function () {
+  const filter = this.getFilter();
+  const options = this.getOptions() as
+    { allowAccountLinkPurge?: boolean } | undefined;
+  // #2292 — on account erasure (PDPA s.33), the ACCOUNT_LINK bridge mapping
+  // tying the erased userId to physical client install IDs (consentId) is detached
+  // to prevent persistent re-identification, while immutable consent evidence
+  // is preserved for statutory accountability (s.24(6), s.39).
+  if (
+    options?.allowAccountLinkPurge === true &&
+    filter?.method === ACCOUNT_LINK_METHOD &&
+    filter?.userId
+  ) {
+    return;
+  }
+  rejectConsentMutation();
+});
 PdpaConsentSchema.pre(
   'deleteOne',
   { document: true, query: false },
