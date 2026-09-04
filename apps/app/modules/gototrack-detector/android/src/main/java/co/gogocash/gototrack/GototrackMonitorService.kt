@@ -197,7 +197,6 @@ class GototrackMonitorService : Service() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         setPackage(this@GototrackMonitorService.packageName)
       }
-      }
     val dismissIntent =
       Intent(this, GototrackPromptReceiver::class.java).apply {
         action = GototrackPromptReceiver.ACTION_DISMISS
