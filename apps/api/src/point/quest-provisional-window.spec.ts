@@ -158,4 +158,26 @@ describe('graceOutlastsPayout', () => {
       }),
     ).toBe(true);
   });
+
+  /**
+   * Production GGQ September 2026 (verified 2026-09-04): campaign_end at
+   * 2026-09-30T16:59Z. The official configure script refuses --grace-days 6
+   * until payout moves to after_days (the 7th), because grace always ends
+   * after campaign_end.
+   */
+  it('given GGQ September 2026 campaign_end > then the standard 6-day grace is refused', () => {
+    const w = buildQuestProvisionalWindow({
+      month: '2026-09',
+      graceDays: 6,
+      state: 'live',
+    });
+
+    expect(
+      graceOutlastsPayout(w, {
+        end_date: new Date('2026-09-30T16:59:00.000Z'),
+        reward_distribution_mode: 'campaign_end',
+        reward_distribution_delay_days: 0,
+      }),
+    ).toBe(true);
+  });
 });

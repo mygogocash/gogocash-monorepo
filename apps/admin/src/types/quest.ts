@@ -342,7 +342,10 @@ export interface QuestLeaderboardResponse {
  * as "no warnings" rather than assuming the list is always present.
  */
 export interface QuestConfigWarning {
-  code: "QUEST_LIVE_WITHOUT_TASKS" | "QUEST_LIVE_WITHOUT_REWARDS";
+  code:
+    | "QUEST_LIVE_WITHOUT_TASKS"
+    | "QUEST_LIVE_WITHOUT_REWARDS"
+    | "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING";
   message: string;
 }
 

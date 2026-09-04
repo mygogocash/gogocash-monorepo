@@ -75,6 +75,8 @@ const NO_TASKS =
   "This quest is live with no tasks. Customers are seeing an automatic brand list instead of yours. Add tasks now.";
 const NO_PRIZES =
   "This quest is live with no prizes. Members are earning points with nothing to win. Add a prize now.";
+const NO_SCORING =
+  "This quest is live without tracked-pending scoring. Customers see an empty leaderboard because pending shops do not count yet. Turn on tracked-pending scoring for this month.";
 
 const liveQuest = (
   overrides: Partial<ResponseQuestDate> = {},
@@ -144,6 +146,27 @@ describe("QuestTable config warnings", () => {
     const panel = document.getElementById("quest-detail-panel-tasks");
     expect(panel).toBeTruthy();
     expect(panel?.textContent).toContain(NO_TASKS);
+  });
+
+  it("given a live quest without tracked-pending scoring > then the warning is inside the Leaderboard screen", async () => {
+    renderEditor(
+      liveQuest({
+        config_warnings: [
+          {
+            code: "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING",
+            message: NO_SCORING,
+          },
+        ],
+      }),
+    );
+
+    const leaderboard = await screen.findByRole("button", {
+      name: /^Leaderboard$/,
+    });
+    fireEvent.click(leaderboard);
+    const panel = document.getElementById("quest-detail-panel-leaderboard");
+    expect(panel).toBeTruthy();
+    expect(panel?.textContent).toContain(NO_SCORING);
   });
 
   it("given a live quest with no prizes > then the warning is inside the Rewards step", async () => {

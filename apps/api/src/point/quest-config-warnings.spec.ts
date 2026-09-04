@@ -1,4 +1,5 @@
 import {
+  QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
   QUEST_LIVE_WITHOUT_REWARDS,
   QUEST_LIVE_WITHOUT_TASKS,
   questConfigWarnings,
@@ -21,7 +22,81 @@ const codes = (quest: Record<string, unknown>) =>
 
 describe('questConfigWarnings', () => {
   it('given a fully configured live quest > then nothing is reported', () => {
-    expect(questConfigWarnings(liveQuest(), NOW)).toEqual([]);
+    expect(
+      questConfigWarnings(
+        liveQuest({
+          provisional_scoring: {
+            policy: 'tracked_pending_v1',
+            state: 'live',
+          },
+        }),
+        NOW,
+      ),
+    ).toEqual([]);
+  });
+
+  /**
+   * GGQ September 2026 after month-roll: live, prizes and tasks set, but
+   * `provisional_scoring` never written. The customer Quest tab then serves
+   * the legacy approved-only board, which is empty while merchant approvals
+   * still take weeks — "No activity yet" with other members' pending shops
+   * invisible. Same silent class as the empty-task launch.
+   */
+  it('given a live GGQ without tracked-pending scoring > then it warns that the customer board is empty', () => {
+    const warnings = questConfigWarnings(liveQuest(), NOW);
+    expect(warnings.map((warning) => warning.code)).toContain(
+      QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
+    );
+    expect(
+      warnings.find(
+        (warning) => warning.code === QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
+      )?.message,
+    ).toContain('empty leaderboard');
+  });
+
+  it('given scoring still in shadow > then the customer board is still the legacy one', () => {
+    expect(
+      codes(
+        liveQuest({
+          provisional_scoring: {
+            policy: 'tracked_pending_v1',
+            state: 'shadow',
+          },
+        }),
+      ),
+    ).toContain(QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING);
+  });
+
+  it('given live or frozen scoring > then it stays quiet', () => {
+    expect(
+      codes(
+        liveQuest({
+          provisional_scoring: {
+            policy: 'tracked_pending_v1',
+            state: 'live',
+          },
+        }),
+      ),
+    ).not.toContain(QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING);
+    expect(
+      codes(
+        liveQuest({
+          provisional_scoring: {
+            policy: 'tracked_pending_v1',
+            state: 'frozen',
+          },
+        }),
+      ),
+    ).not.toContain(QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING);
+  });
+
+  it('given a live task_v2 or sponsor quest > then it does not demand tracked-pending scoring', () => {
+    expect(codes(liveQuest({ reward_model: 'task_v2' }))).not.toContain(
+      QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
+    );
+    expect(codes(liveQuest({ quest_type: 'sponsor' }))).not.toContain(
+      QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
+    );
   });
 
   /**
@@ -30,7 +105,6 @@ describe('questConfigWarnings', () => {
    */
   it('given a live quest with no tasks > then it warns, naming what customers see', () => {
     const warnings = questConfigWarnings(liveQuest({ tasks: [] }), NOW);
-    expect(warnings).toHaveLength(1);
     expect(warnings[0].code).toBe(QUEST_LIVE_WITHOUT_TASKS);
     // Describes the customer-visible consequence, not the internal state, so
     // an operator can judge urgency without reading the code.
@@ -48,6 +122,7 @@ describe('questConfigWarnings', () => {
   it('given a live quest with no prizes > then it warns that points buy nothing', () => {
     expect(codes(liveQuest({ rewards: [] }))).toEqual([
       QUEST_LIVE_WITHOUT_REWARDS,
+      QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
     ]);
   });
 
@@ -55,6 +130,7 @@ describe('questConfigWarnings', () => {
     expect(codes(liveQuest({ tasks: [], rewards: [] }))).toEqual([
       QUEST_LIVE_WITHOUT_TASKS,
       QUEST_LIVE_WITHOUT_REWARDS,
+      QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
     ]);
   });
 
@@ -110,6 +186,7 @@ describe('questConfigWarnings', () => {
     expect(questConfigWarnings({}, NOW).map((w) => w.code)).toEqual([
       QUEST_LIVE_WITHOUT_TASKS,
       QUEST_LIVE_WITHOUT_REWARDS,
+      QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
     ]);
   });
 });

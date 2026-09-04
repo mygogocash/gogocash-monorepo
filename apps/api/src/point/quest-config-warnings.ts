@@ -1,10 +1,16 @@
 import { isActiveQuestRecord } from './quest-active-filter';
+import { normalizeQuestType } from './quest-type';
 
 export const QUEST_LIVE_WITHOUT_TASKS = 'QUEST_LIVE_WITHOUT_TASKS';
 export const QUEST_LIVE_WITHOUT_REWARDS = 'QUEST_LIVE_WITHOUT_REWARDS';
+export const QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING =
+  'QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING';
 
 export type QuestConfigWarning = {
-  code: typeof QUEST_LIVE_WITHOUT_TASKS | typeof QUEST_LIVE_WITHOUT_REWARDS;
+  code:
+    | typeof QUEST_LIVE_WITHOUT_TASKS
+    | typeof QUEST_LIVE_WITHOUT_REWARDS
+    | typeof QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING;
   message: string;
 };
 
@@ -60,5 +66,27 @@ export function questConfigWarnings(
     });
   }
 
+  if (shouldWarnMissingProvisionalScoring(quest)) {
+    warnings.push({
+      code: QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING,
+      message:
+        'This quest is live without tracked-pending scoring. Customers see an empty leaderboard because pending shops do not count yet. Turn on tracked-pending scoring for this month.',
+    });
+  }
+
   return warnings;
+}
+
+function shouldWarnMissingProvisionalScoring(
+  quest: Record<string, unknown>,
+): boolean {
+  // task_v2 ranks from its own ledger prefix; sponsor quests are not the
+  // monthly GGQ allowlist. Neither uses tracked-pending scoring.
+  if (quest.reward_model === 'task_v2') return false;
+  if (normalizeQuestType(quest.quest_type) === 'sponsor') return false;
+  const scoring =
+    quest.provisional_scoring && typeof quest.provisional_scoring === 'object'
+      ? (quest.provisional_scoring as { state?: unknown })
+      : null;
+  return scoring?.state !== 'live' && scoring?.state !== 'frozen';
 }

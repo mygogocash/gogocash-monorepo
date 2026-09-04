@@ -3998,6 +3998,7 @@ export default function QuestTable({
               role="tabpanel"
               aria-labelledby="quest-detail-tab-leaderboard"
             >
+              {questConfigWarningFor("QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING")}
               <div className="mb-3 flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
                 <div>
                   <h5 className="text-base font-semibold text-gray-900 dark:text-white">
