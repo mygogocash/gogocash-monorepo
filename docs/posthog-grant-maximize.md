@@ -21,7 +21,7 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 | Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
 | Activation Detail dashboard | **Live** in project 214303 (`activation_detail`, dashboard id `2063621`) | Bangkok hour/weekday, brand_name, Xtra shop_name, GoGoLink product_title, surface mix |
 | API friction hygiene | Client skips `api_request_failed` for 401/403 (`error_class=auth`) | Mirrors `$exception` expected-auth policy; frees session budget for 5xx/network |
-| Control-plane key | `POSTHOG_PERSONAL_API_KEY` must **not** live on Railway `gogocash-api` | Removed 2026-09-04; use Depot protected env or local operator shell only |
+| Control-plane key | `POSTHOG_PERSONAL_API_KEY` must **not** live on Railway | Removed from `gogocash-api` and `@gogocash/mobile` (2026-09-04); use Depot protected env or local operator shell only. **Rotate** any key that was previously on Railway. |
 
 ### Live PostHog links
 
@@ -54,6 +54,11 @@ https://us.posthog.com/project/214303/dashboard/2063621
 - **Owner:** founder / CTO
 - **Env:** Railway preview `@gogocash/mobile` only — never production in this pass
 - **Rate:** `0.05` (clamped by client to `[0, 0.1]`)
+- **Blocked (2026-09-04 audit):** preview `@gogocash/mobile` and preview
+  `gogocash-api` currently have **no** `EXPO_PUBLIC_POSTHOG_*` /
+  `POSTHOG_*` vars. Arming soak requires a **distinct preview PostHog
+  project/key** (never production 214303), then set
+  `EXPO_PUBLIC_SESSION_REPLAY_SAMPLE_RATE=0.05` and redeploy.
 - **Checklist:** follow [`docs/posthog-phase4-replay.md`](./posthog-phase4-replay.md)
 - **1-week PII spot-check:** review recordings on allowlisted routes only (`/`, `/discover`, `/brand`, `/quest`, `/golink`, `/gototrack`, …). If anything sensitive leaks, unset the preview env var (or set `0`) and redeploy; `forceReplaySamplingOff()` remains the runtime kill switch.
 
