@@ -736,10 +736,9 @@ describe('AffiliateTrackingService', () => {
     );
   });
 
-  it('fails closed on the device-rejected campaign product short link', async () => {
-    // #1410: involve 5031/103877 mints landed on Shopee HomeActivity on a real
-    // device, so product-targeted mints for that exact campaign must stop at
-    // the boundary instead of silently untracking the member.
+  it('temporarily allows #2254 dogfood product mint for involve 5031/103877', async () => {
+    // Temporary CEO Gate 2 dogfood: empty UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS
+    // so Android can prove product vs Home. KEEP or REVERT after GH #2254.
     const { service, provider } = build({
       offer: {
         offer_id: 5031,
@@ -747,10 +746,6 @@ describe('AffiliateTrackingService', () => {
         source: 'involve',
         preview_url: 'https://shopee.co.th/daily-deals',
         tracking_link: 'https://invol.co/c/5031',
-        // #1516 — the alias table maps a REVIEWED authority to its short
-        // domain. This used to reach shopee.co.th through the preview_url
-        // fallback; with that closed, the authority has to be reviewed, which
-        // is also how every production Shopee offer now looks.
         merchant_domains: ['shopee.co.th'],
       },
       deeplink: 'https://invol.co/member-link',
@@ -762,18 +757,16 @@ describe('AffiliateTrackingService', () => {
           source: 'involve',
           offer_id: 5031,
           merchant_id: 103877,
-          deeplink: 'https://shp.ee/aBcD123',
+          deeplink: 'https://shopee.co.th/opaanlp/12700335/43081183143',
         },
         userId,
       ),
-    ).rejects.toMatchObject({
-      response: {
-        message:
-          'Cashback tracking cannot preserve this product destination yet.',
-        code: 'AFFILIATE_DESTINATION_UNVERIFIED',
-      },
-    });
-    expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+    ).resolves.toEqual({ deeplink: 'https://invol.co/member-link' });
+    expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetUrl: 'https://shopee.co.th/opaanlp/12700335/43081183143',
+      }),
+    );
   });
 
   it('rejects a merchant-owned short domain under a different merchant', async () => {

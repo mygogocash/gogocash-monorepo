@@ -36,6 +36,7 @@ import {
   goLinkBrandTokenFromUrl,
   mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
+  allowsGoLinkParentProductMintDogfood,
   goLinkProductRequiresXtraCoverage,
   parseShopeeShopIdFromUrl,
   shouldLookupGoLinkXtraShop,
@@ -270,6 +271,9 @@ export function useGoLinkResolution(
          * Refusing costs real earnings on uncovered products, which is why it is
          * scoped to product urls only: a Shopee shop or home link has nothing to
          * preserve and still mints through the parent.
+         *
+         * Temporary #2254 / GGC-332: allowlisted shops may use parentOffer when
+         * Xtra rows are empty. That exception is explicit and shop-scoped.
          */
         const requiresCoverage = goLinkProductRequiresXtraCoverage({
           brandToken,
@@ -278,7 +282,19 @@ export function useGoLinkResolution(
           url: matchUrl,
           region: catalogCountry,
         });
-        const offer = xtraOffer ?? (requiresCoverage ? null : parentOffer);
+        // Temporary #2254 / GGC-332: allowlisted empty-Xtra shops may mint the
+        // parent Involve 5031/103877 campaign. Lookup FAILURE still fail-closes
+        // as coverage_check_failed — empty rows is not the same fact.
+        const allowParentProductMint =
+          requiresCoverage &&
+          !xtraLookup.failed &&
+          allowsGoLinkParentProductMintDogfood({
+            shopId,
+            offer: parentOffer,
+          });
+        const offer =
+          xtraOffer ??
+          (requiresCoverage && !allowParentProductMint ? null : parentOffer);
 
         if (active) {
           setMatch({
@@ -498,6 +514,10 @@ export async function openGoLinkTracked(
    * mis-mint, no navigation) and re-pasting the product URL surfaces the Xtra
    * offer through resolution, which now expands short links itself — so this
    * branch is reachable only by a non-short marketing redirect or a fast tap.
+   *
+   * Temporary #2254 / GGC-332 exception: allowlisted shops on the parent
+   * Involve 5031/103877 offer may proceed to parent mint. Other empty-Xtra
+   * Shopee products stay fail-closed.
    */
   if (
     !isLiveXtraOffer(offer) &&
@@ -505,6 +525,10 @@ export async function openGoLinkTracked(
       brandToken: goLinkBrandTokenFromUrl(clickTarget),
       url: clickTarget,
       region: region ?? null,
+    }) &&
+    !allowsGoLinkParentProductMintDogfood({
+      shopId: parseShopeeShopIdFromUrl(clickTarget),
+      offer,
     })
   ) {
     trackAffiliateLinkFailed(null, {

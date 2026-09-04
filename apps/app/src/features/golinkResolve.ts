@@ -352,6 +352,54 @@ export function goLinkProductRequiresXtraCoverage(options: {
   return parseShopeeShopIdFromUrl(options.url) !== null;
 }
 
+/**
+ * Temporary #2254 / GGC-332 Track A dogfood (CEO Gate 2).
+ *
+ * Empty-Xtra Shopee product URLs for these shop IDs may fall through to the
+ * parent Involve campaign (offer 5031 / merchant 103877) so Android can prove
+ * product page vs HomeActivity plus attribution. KEEP or REVERT after PASS/FAIL
+ * on GH #2254. Not a blanket parent-CPS policy. Do not invent rates.
+ */
+const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_SHOP_IDS: ReadonlySet<string> =
+  new Set(["12700335", "33910323"]);
+
+const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_OFFER_ID = 5031;
+const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_MERCHANT_ID = 103877;
+
+function isGoLinkParentProductMintDogfoodShop(
+  shopId: string | null | undefined,
+): boolean {
+  return Boolean(
+    shopId && GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_SHOP_IDS.has(shopId),
+  );
+}
+
+function isGoLinkParentProductMintDogfoodOffer(
+  offer:
+    | Pick<GoLinkOfferLike, "source" | "offer_id" | "merchant_id">
+    | null
+    | undefined,
+): boolean {
+  return (
+    offer?.source === "involve" &&
+    offer.offer_id === GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_OFFER_ID &&
+    offer.merchant_id === GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_MERCHANT_ID
+  );
+}
+
+export function allowsGoLinkParentProductMintDogfood(options: {
+  readonly shopId: string | null | undefined;
+  readonly offer:
+    | Pick<GoLinkOfferLike, "source" | "offer_id" | "merchant_id">
+    | null
+    | undefined;
+}): boolean {
+  return (
+    isGoLinkParentProductMintDogfoodShop(options.shopId) &&
+    isGoLinkParentProductMintDogfoodOffer(options.offer)
+  );
+}
+
 /** Exact shopId lookup against GET /explore/shops (Involve country label). */
 export function buildGoLinkXtraShopQuery(options: {
   readonly shopId: string | number;

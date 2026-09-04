@@ -50,9 +50,12 @@ function previewResolvingTo(resolvedUrl: string | null, title: string | null = n
   };
 }
 
-/** The parent Shopee catalog offer — the one that lands on the home feed. */
+/** The parent Shopee catalog offer — Involve 5031 / 103877. */
 const PARENT_OFFER = {
   _id: "parent-shopee",
+  offer_id: 5031,
+  merchant_id: 103877,
+  source: "involve" as const,
   offer_name: "Shopee",
   offer_name_display: "Shopee",
   merchant_domains: ["shopee.co.th"],
@@ -134,8 +137,8 @@ describe("useGoLinkResolution — uncovered Shopee product (#1410)", () => {
 
     await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
 
-    // The whole point: NOT the parent offer. Before the gate this was
-    // status "matched" carrying PARENT_OFFER and its 0.29% rate.
+    // Shop 123456 is intentionally NOT in the #2254 dogfood allowlist, so the
+    // empty-Xtra product still refuses the parent campaign.
     expect(result.current.match.offer).toBeNull();
     expect(result.current.match.status).toBe("product_not_covered");
   });
@@ -225,7 +228,7 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
     ).toBe(true);
   });
 
-  it("given the walk expands it to an uncovered product > then fails closed as product_not_covered", async () => {
+  it("given the walk expands it to an uncovered product on a dogfood shop > then matches the parent offer", async () => {
     fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(EXPANDED_PRODUCT));
     stubFetch({ xtraRows: [] });
 
@@ -234,11 +237,30 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
     );
 
     await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
-    // Before this gate the short link matched PARENT_OFFER and advertised its
-    // rate — the exact mis-sell the production handset run reproduced.
+    // Temporary #2254 / GGC-332: shop 33910323 is allowlisted for parent mint.
+    expect(result.current.match.status).toBe("matched");
+    expect(result.current.match.offer).toMatchObject({
+      offer_id: 5031,
+      merchant_id: 103877,
+      source: "involve",
+    });
+    expect(result.current.match.offer?.isXtra).not.toBe(true);
+    expect(result.current.productPreview.resolvedUrl).toBe(EXPANDED_PRODUCT);
+  });
+
+  it("given the walk expands it to an uncovered NON-allowlisted shop > then fails closed as product_not_covered", async () => {
+    const uncoveredExpanded = "https://shopee.co.th/opaanlp/55555555/11111111";
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(uncoveredExpanded));
+    stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
     expect(result.current.match.offer).toBeNull();
     expect(result.current.match.status).toBe("product_not_covered");
-    expect(result.current.productPreview.resolvedUrl).toBe(EXPANDED_PRODUCT);
+    expect(result.current.productPreview.resolvedUrl).toBe(uncoveredExpanded);
   });
 
   /*
@@ -246,13 +268,11 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
    *
    * The modal footer said "Link from s.shopee.co.th", which reads as "we judged
    * the short host". Production `POST /golink/preview` actually expands this
-   * token to `/opaanlp/12700335/43081183143` (shop 12700335). That shop has no
-   * Involve Xtra row, so the coverage gate is the real refusal — the same
-   * verdict a canonical product URL for that shop would get. Throwing the walk
-   * away on the fail-closed path is what made the footer cite the short host
-   * and sent operators hunting an expand bug that is not there.
+   * token to `/opaanlp/12700335/43081183143` (shop 12700335). Temporary #2254 /
+   * GGC-332 dogfood lets that empty-Xtra shop mint the parent Involve campaign;
+   * the footer must still name the expanded host, not the pasted short host.
    */
-  it("given the 2026-09-04 short link expands to an uncovered shop > then keeps the expanded destination on the coverage verdict", async () => {
+  it("given the 2026-09-04 short link expands to an empty-Xtra dogfood shop > then matches the parent offer and keeps the expanded destination", async () => {
     const ggc331Short = "https://s.shopee.co.th/8KpFUUfV1s";
     const ggc331Expanded =
       "https://shopee.co.th/opaanlp/12700335/43081183143?__mobile__=1";
@@ -262,8 +282,13 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
     const { result } = renderHook(() => useGoLinkResolution(true, ggc331Short));
 
     await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
-    expect(result.current.match.offer).toBeNull();
-    expect(result.current.match.status).toBe("product_not_covered");
+    expect(result.current.match.status).toBe("matched");
+    expect(result.current.match.offer).toMatchObject({
+      offer_id: 5031,
+      merchant_id: 103877,
+      source: "involve",
+    });
+    expect(result.current.match.offer?.isXtra).not.toBe(true);
     expect(
       calls.some(
         (c) => c.includes("/explore/shops") && c.includes("shopId=12700335"),
@@ -322,7 +347,11 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
     );
 
     await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
-    expect(result.current.match.status).toBe("product_not_covered");
+    expect(result.current.match.status).toBe("matched");
+    expect(result.current.match.offer).toMatchObject({
+      offer_id: 5031,
+      merchant_id: 103877,
+    });
     // The walk must have been asked with a schemed URL the API accepts.
     expect(fetchGoLinkPreview).toHaveBeenCalledWith(
       expect.objectContaining({ url: "https://s.shopee.co.th/3LPkLZg1iP" }),

@@ -12,6 +12,7 @@ import {
   matchGoLinkOffer,
   parseShopeeShopIdFromUrl,
   goLinkProductRequiresXtraCoverage,
+  allowsGoLinkParentProductMintDogfood,
   shouldLookupGoLinkXtraShop,
 } from "@mobile/features/golinkResolve";
 import { translateCopy } from "@mobile/i18n/messages";
@@ -429,6 +430,7 @@ describe("GoGoLink live wiring (source signals)", () => {
     expect(hookSource).toContain("shouldLookupGoLinkXtraShop(");
     expect(hookSource).toContain("buildGoLinkXtraShopQuery(");
     expect(hookSource).toContain("mapXtraShopToGoLinkOffer(");
+    expect(hookSource).toContain("allowsGoLinkParentProductMintDogfood(");
     expect(hookSource).toContain("/explore/shops?");
     // Regression: unscoped page-1 scrape missed Shopee TH on staging.
     expect(hookSource).not.toContain('limit: "100"');
@@ -549,6 +551,47 @@ describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
         brandToken: "shopee",
         url: "https://s.shopee.co.th/AbCdEfGh",
         region: "TH",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("allowsGoLinkParentProductMintDogfood (#2254 / GGC-332)", () => {
+  const parent = {
+    source: "involve" as const,
+    offer_id: 5031,
+    merchant_id: 103877,
+  };
+
+  it("allows only the two dogfood shop IDs on the parent Involve campaign", () => {
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "12700335",
+        offer: parent,
+      }),
+    ).toBe(true);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "33910323",
+        offer: parent,
+      }),
+    ).toBe(true);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "123456",
+        offer: parent,
+      }),
+    ).toBe(false);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: null,
+        offer: parent,
+      }),
+    ).toBe(false);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "12700335",
+        offer: { source: "involve", offer_id: 5030, merchant_id: 103876 },
       }),
     ).toBe(false);
   });
