@@ -202,6 +202,21 @@ describe("parseShopeeShopIdFromUrl", () => {
     ).toBe("1234");
   });
 
+  it("given the GGC-331 production expand (query string, shop 12700335) > then returns that shop id", () => {
+    expect(
+      parseShopeeShopIdFromUrl(
+        "https://shopee.co.th/opaanlp/12700335/43081183143?__mobile__=1",
+      ),
+    ).toBe("12700335");
+    expect(
+      goLinkProductRequiresXtraCoverage({
+        brandToken: "shopee",
+        url: "https://shopee.co.th/opaanlp/12700335/43081183143?__mobile__=1",
+        region: "TH",
+      }),
+    ).toBe(true);
+  });
+
   it("given username-shaped paths that are not products > then returns null", () => {
     // Two segments (a shop page) — not a product.
     expect(parseShopeeShopIdFromUrl("https://shopee.co.th/shop/123456")).toBeNull();
@@ -386,6 +401,16 @@ describe("GoGoLink live wiring (source signals)", () => {
     expect(propsBlock).toContain("live: boolean;");
     expect(propsBlock).toContain("match: GoLinkResolutionState;");
     expect(propsBlock).toContain("productPreview: GoLinkProductPreview;");
+  });
+
+  it("GGC-331 > the coverage modal footer prefers the expanded host, not the pasted short host", () => {
+    // The 2026-09-04 screenshot cited "Link from s.shopee.co.th" after a
+    // successful expand, which is how the short-host hunch started. The dialog
+    // must prefer productPreview.resolvedUrl so the footer names the
+    // destination that was actually judged.
+    expect(screenSource).toContain(
+      "getGoLinkSourceHost(productPreview.resolvedUrl || href)",
+    );
   });
 
   it("the shared hook + helper own the catalog match, preview fetch, and create-affiliate mint", () => {

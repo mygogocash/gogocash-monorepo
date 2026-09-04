@@ -114,6 +114,28 @@ limitation: the click-time refusal does not do an Xtra lookup, so a covered
 shop reached via a non-short marketing redirect is refused rather than
 upgraded — re-pasting the product URL surfaces the Xtra offer).
 
+### GGC-331 — `s.shopee.co.th` paste is coverage, not expand
+
+Verified 2026-09-04 against production `POST /golink/preview` and
+`GET /explore/shops`.
+
+The modal **"Cashback isn't available for this shop's products yet."** plus
+footer **"Link from s.shopee.co.th"** is `product_not_covered`, not unmatched
+host and not `link_unresolved`.
+
+| Check | Result |
+| --- | --- |
+| Short-link expand | Works. `https://s.shopee.co.th/8KpFUUfV1s` → `https://shopee.co.th/opaanlp/12700335/43081183143?…` (HTTP 301 under the API User-Agent `GoGoCash-GoLinkPreview/1.0`; a browser UA often gets a 200 ULS interstitial instead). |
+| Shopee TH catalog | Live. `Shopee` (offer 5031 / merchant 103877, 0.29%) and `Shopee TH (KOL) - CPS` (5030 / 103876, 18.13%). |
+| Shop 12700335 Xtra | Empty. `GET /explore/shops?shopId=12700335&country=Thailand` returns `total: 0`. Production Xtra inventory otherwise has thousands of shops. |
+| Parent product mint | Blocked. `involve:5031:103877` is in `UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS` (#1410 / #2254). Do not lift without signed-in Android product+attribution proof. 5030 is KOL-only and not enrolled. |
+| Footer host | Was the **pasted** host, even after a successful expand. That is why the screenshot read as an allowlist miss. The coverage modal now prefers `productPreview.resolvedUrl`. |
+
+A canonical product URL for the same shop takes the same fail-closed path.
+Enabling `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` does not save this shop; it
+only restores Xtra mint for shops that actually have a row. Explore stays dark
+on production EAS (`"0"`) until that flag is an explicit launch.
+
 ## Surfaces
 
 - `/golink` redirects home unless fully `enabled` (`app/golink.tsx`)

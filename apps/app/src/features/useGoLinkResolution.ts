@@ -205,6 +205,10 @@ export function useGoLinkResolution(
           if (!expanded || goLinkTargetRequiresResolution(expanded)) {
             if (active) {
               setMatch({ offer: null, status: "link_unresolved" });
+              // GGC-331 — keep the walk on the fail-closed path so the dialog
+              // footer can name what was actually fetched, even when that is
+              // still the short host.
+              setProductPreview(preResolvedPreview);
             }
             // The catalog fetch raced ahead of this walk and nothing below
             // will await it now — detach it so its rejection (offline, API
@@ -287,15 +291,19 @@ export function useGoLinkResolution(
                   : "product_not_covered"
                 : "unmatched",
           });
+          // GGC-331 — a fail-closed coverage verdict used to drop the walk, so
+          // the modal footer cited the pasted short host after a successful
+          // expand and read as a host-mismatch bug. Keep the destination that
+          // was judged on every path that already paid for the walk.
+          if (preResolvedPreview) {
+            setProductPreview(preResolvedPreview);
+          }
         }
-        if (offer && active) {
-          // A short link already paid for its walk above — reuse it.
-          const preview =
-            preResolvedPreview ??
-            (await fetchGoLinkPreview({
-              apiUrl: env.apiUrl,
-              url: targetHref,
-            }));
+        if (offer && active && !preResolvedPreview) {
+          const preview = await fetchGoLinkPreview({
+            apiUrl: env.apiUrl,
+            url: targetHref,
+          });
           if (active) {
             setProductPreview(preview);
           }

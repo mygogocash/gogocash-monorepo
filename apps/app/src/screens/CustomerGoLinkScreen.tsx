@@ -714,7 +714,7 @@ export function GoLinkResultDialog({
   const styles = useThemedStyles(createGoLinkScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const sourceHost = getGoLinkSourceHost(href);
+  const sourceHost = getGoLinkSourceHost(productPreview.resolvedUrl || href);
   const matchedOffer = live && match.status === "matched" ? match.offer : null;
   const merchantLogoUri = matchedOffer
     ? resolveOfferMediaUrl(resolvePublicOfferLogo(matchedOffer), getMobileEnv().apiUrl, {
