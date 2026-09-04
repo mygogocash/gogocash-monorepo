@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Pressable, ScrollView, Text, View } from "react-native";
 import type { LiveCompactBrandCard } from "@mobile/account/brandCatalogResource";
 import {
+  orderPopularSearchTerms,
   rankPopularLiveBrandTerms,
   resolveSearchSuggestionItem,
 } from "@mobile/account/searchSuggestionResource";
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
 import { trackSearchResultClicked, trackSearchSubmit } from "@mobile/analytics/events";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -58,7 +60,16 @@ export function HomeSearchPopularPopover({
   const { matches: searchMatches, status: searchStatus } = useOfferSearch(query);
   const fallbackTint = pickThemed(colors, colors.fieldMuted, colors.field);
   const liveFallbackTerms = useMemo(() => rankPopularLiveBrandTerms(liveCards), [liveCards]);
-  const popularTerms = useFeaturedSearchTerms(liveFallbackTerms);
+  const featuredTerms = useFeaturedSearchTerms(liveFallbackTerms);
+  const popularOrderVariant = useUiFlag<"control" | "test">(
+    "home-search-popular-order-v1",
+    "control",
+    ["control", "test"],
+  );
+  const popularTerms = useMemo(
+    () => orderPopularSearchTerms(featuredTerms, popularOrderVariant),
+    [featuredTerms, popularOrderVariant],
+  );
   const popularItems = useMemo(
     () => popularTerms.map((term) => resolveSearchSuggestionItem(term, liveCards, fallbackTint)),
     [fallbackTint, liveCards, popularTerms],

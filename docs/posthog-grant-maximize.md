@@ -14,15 +14,19 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 | Web heatmaps | `capture_heatmaps` + `capture_pageleave` + click autocapture on web SDK | [`docs/posthog-heatmaps.md`](./posthog-heatmaps.md); native off |
 | API + web logs | API OTLP Nest dual-write (kill-switched); web `logs` identity without console capture | [`docs/posthog-logs.md`](./posthog-logs.md) |
 | UI flag + experiment | `gototrack-education-v1` running (control/test 50/50) | Wired via `getUiFlag` in GoGoTrack onboarding |
-| Reserved UI-only flags | `home-search-popular-order-v1`, `quest-history-empty-state-v1`, `discover-brand-rail-density-v1` | Created inactive; not wired |
+| UI flag + experiment | `home-search-popular-order-v1` active (control/test 50/50) | Wired via `useUiFlag` on home search popover + `/search`; `test` reverses popular order |
+| Reserved UI-only flags | `quest-history-empty-state-v1`, `discover-brand-rail-density-v1` | Created inactive; not wired |
 | Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
-| Activation Detail dashboard | In git (`activation_detail` in `packages/analytics-schema/posthog/manifest.ts`) — apply with founder personal API key | Bangkok hour/weekday, brand_name, Xtra shop_name, GoGoLink product_title, surface mix |
+| Activation Detail dashboard | **Live** in project 214303 (`activation_detail`, dashboard id `2063621`) | Bangkok hour/weekday, brand_name, Xtra shop_name, GoGoLink product_title, surface mix |
+| API friction hygiene | Client skips `api_request_failed` for 401/403 (`error_class=auth`) | Mirrors `$exception` expected-auth policy; frees session budget for 5xx/network |
+| Control-plane key | `POSTHOG_PERSONAL_API_KEY` must **not** live on Railway `gogocash-api` | Removed 2026-09-04; use Depot protected env or local operator shell only |
 
 ### Live PostHog links
 
 - Experiment: https://us.posthog.com/project/214303/experiments/390325
 - Survey: https://us.posthog.com/project/214303/surveys/019fa665-c63f-0000-a955-e012699b581c
 - Education flag usage dashboard: https://us.posthog.com/project/214303/dashboard/1914638
+- Activation Detail: https://us.posthog.com/project/214303/dashboard/2063621
 
 ## Activation Detail (Shop Now / Activate)
 
@@ -39,7 +43,9 @@ When a member taps Activate / Shop Now, events now carry:
 | `destination_host` / `destination_kind` | Parsed from the merchant URL. **Never the URL itself.** |
 | `product_title` | GoGoLink OG title only — not an Involve SKU catalog |
 
-Apply to production project 214303 with `npm run analytics:posthog:plan` then the protected `analytics:posthog:apply` job. Until apply, the dashboard exists in git only.
+Applied to production project 214303 via `npm run analytics:posthog:plan` then
+`analytics:posthog:apply` (2026-09-04). Dashboard:
+https://us.posthog.com/project/214303/dashboard/2063621
 
 ## Preview replay soak
 
@@ -75,16 +81,19 @@ npm run analytics:posthog:plan
 
 Source of truth: [`packages/analytics-schema/posthog/manifest.ts`](../packages/analytics-schema/posthog/manifest.ts).
 
-**Plan receipt (this pass):** without `POSTHOG_PERSONAL_API_KEY`,
-`npm run analytics:posthog:plan` exits with
-`Missing required environment variable(s): POSTHOG_PERSONAL_API_KEY` — expected
-outside an operator shell or protected control-plane job.
+**Apply receipt (2026-09-04):** with an operator-shell personal key +
+`POSTHOG_ALERT_SUBSCRIBER_IDS=founder=<id>`, `analytics:posthog:apply` created
+`activation_detail` (dashboard `2063621`) and the activation/referral insights;
+re-plan was all `noop`. Railway runtime must not hold that personal key.
 
 ## Client wiring
 
 - `getUiFlag("gototrack-education-v1", "control")` in
   `CustomerGoGoTrackScreen` onboarding — `test` shows the expanded
   “Why GoGoTrack needs Usage Access…” education card.
+- `useUiFlag("home-search-popular-order-v1", "control", …)` in
+  `HomeSearchPopularPopover` and `CustomerSearchScreen` — `test` reverses
+  popular suggestion order via `orderPopularSearchTerms`.
 - Money-path modules remain banned from flag imports
   (`analytics-flag-money-path-ban.test.ts`).
 - Web heatmaps: `createPostHogClient.web.ts` sets `capture_heatmaps: true`,

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { mapOfferCatalogToCompactBrandCards } from "@mobile/account/brandCatalogResource";
 import {
+  orderPopularSearchTerms,
   rankPopularLiveBrandTerms,
   resolveSearchSuggestionItem,
 } from "@mobile/account/searchSuggestionResource";
@@ -96,6 +97,8 @@ describe("search suggestion UI wiring", () => {
 
     expect(searchScreen).toMatch(/useFeaturedSearchTerms\(\s*liveFallbackTerms\s*\)/);
     expect(searchScreen).toContain("rankPopularLiveBrandTerms(");
+    expect(searchScreen).toContain("orderPopularSearchTerms(");
+    expect(searchScreen).toContain("home-search-popular-order-v1");
   });
 
   it("SearchSuggestionsGrid > given a live logo > then the real logo wins over the fallback initials (issue #248)", () => {
@@ -196,5 +199,29 @@ describe("rankPopularLiveBrandTerms", () => {
     const popover = readMobileFile("src/screens/home/HomeSearchPopularPopover.tsx");
 
     expect(popover).toContain("rankPopularLiveBrandTerms(");
+    expect(popover).toContain("orderPopularSearchTerms(");
+    expect(popover).toContain("home-search-popular-order-v1");
+  });
+});
+
+describe("orderPopularSearchTerms", () => {
+  it("given control > then keeps input order", () => {
+    expect(orderPopularSearchTerms(["A", "B", "C"], "control")).toEqual([
+      "A",
+      "B",
+      "C",
+    ]);
+  });
+
+  it("given test > then reverses popular suggestions without dropping membership", () => {
+    expect(orderPopularSearchTerms(["A", "B", "C"], "test")).toEqual([
+      "C",
+      "B",
+      "A",
+    ]);
+  });
+
+  it("given a single term > then does not reverse", () => {
+    expect(orderPopularSearchTerms(["Only"], "test")).toEqual(["Only"]);
   });
 });

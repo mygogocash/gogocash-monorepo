@@ -50,6 +50,13 @@ export function decideApiRequestFailedEmit(args: {
   nowMs?: number;
 }): ApiFailedBudgetDecision {
   const errorClass = classifyApiErrorClass(args.statusCode);
+  // Mirror $exception hygiene: expired/missing session 401/403 is expected
+  // client auth noise, not API friction. Emitting it burns the session budget
+  // and inflates Error and Release Quality with prefetch fan-out.
+  if (errorClass === "auth") {
+    return { emit: false, errorClass };
+  }
+
   const nowMs = args.nowMs ?? Date.now();
   const key = failedKey(args.endpointGroup, args.statusCode, errorClass);
   const bucket = failedBuckets.get(key);

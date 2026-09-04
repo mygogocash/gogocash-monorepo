@@ -37,14 +37,14 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 | Flag key | Surface | Purpose | Safe default |
 | --- | --- | --- | --- |
 | `gototrack-education-v1` | GoGoTrack onboarding (`/gototrack/onboarding`) | A/B the activation education copy/flow (see experiment below) | `"control"` |
-| `home-search-popular-order-v1` | `HomeSearchPopularPopover` | Reorder popular-search suggestions | `"control"` |
+| `home-search-popular-order-v1` | `HomeSearchPopularPopover` + `/search` | Reorder popular-search suggestions (`test` = reverse) | `"control"` |
 | `quest-history-empty-state-v1` | Quest history empty state | Alternate empty-state copy/CTA to nudge quest starts | `false` |
 | `discover-brand-rail-density-v1` | Discover / Brand rail | Number of brand tiles shown above the fold | `"control"` |
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
-reward amounts, or conversion status. All four exist in PostHog 214303;
-only `gototrack-education-v1` is wired in the app. The other three are
-inactive reserved flags for later one-line call sites.
+reward amounts, or conversion status. All four exist in PostHog 214303.
+`gototrack-education-v1` and `home-search-popular-order-v1` are active and
+wired in the app. The remaining two stay inactive reserved flags.
 
 ## Experiment design record: `gototrack-education-v1`
 
