@@ -43,8 +43,10 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
 reward amounts, or conversion status. All four exist in PostHog 214303.
-`gototrack-education-v1` and `home-search-popular-order-v1` are active and
-wired in the app. The remaining two stay inactive reserved flags.
+`gototrack-education-v1`, `home-search-popular-order-v1`, and
+`quest-history-empty-state-v1` are wired in the app. Activate
+`quest-history-empty-state-v1` in PostHog (boolean 50/50) when ready to
+measure; `discover-brand-rail-density-v1` stays inactive reserved.
 
 ## Experiment design record: `gototrack-education-v1`
 

@@ -15,7 +15,8 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 | API + web logs | API OTLP Nest dual-write (kill-switched); web `logs` identity without console capture | [`docs/posthog-logs.md`](./posthog-logs.md) |
 | UI flag + experiment | `gototrack-education-v1` running (control/test 50/50) | Wired via `getUiFlag` in GoGoTrack onboarding |
 | UI flag + experiment | `home-search-popular-order-v1` active (control/test 50/50) | Wired via `useUiFlag` on home search popover + `/search`; `test` reverses popular order |
-| Reserved UI-only flags | `quest-history-empty-state-v1`, `discover-brand-rail-density-v1` | Created inactive; not wired |
+| UI flag + experiment | `quest-history-empty-state-v1` (boolean) | Wired on `/quest/history` empty monthly + bonuses; `true` nudges with Open Quest CTA |
+| Reserved UI-only flags | `discover-brand-rail-density-v1` | Created inactive; not wired |
 | Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
 | Activation Detail dashboard | **Live** in project 214303 (`activation_detail`, dashboard id `2063621`) | Bangkok hour/weekday, brand_name, Xtra shop_name, GoGoLink product_title, surface mix |
 | API friction hygiene | Client skips `api_request_failed` for 401/403 (`error_class=auth`) | Mirrors `$exception` expected-auth policy; frees session budget for 5xx/network |
@@ -94,6 +95,9 @@ re-plan was all `noop`. Railway runtime must not hold that personal key.
 - `useUiFlag("home-search-popular-order-v1", "control", …)` in
   `HomeSearchPopularPopover` and `CustomerSearchScreen` — `test` reverses
   popular suggestion order via `orderPopularSearchTerms`.
+- `useUiFlag("quest-history-empty-state-v1", false, …)` in
+  `QuestHistoryView` — `true` swaps empty monthly/rewards copy and adds an
+  Open Quest CTA.
 - Money-path modules remain banned from flag imports
   (`analytics-flag-money-path-ban.test.ts`).
 - Web heatmaps: `createPostHogClient.web.ts` sets `capture_heatmaps: true`,
@@ -122,5 +126,6 @@ npx vitest run --config vitest.config.ts \
   src/__tests__/posthog-logs.test.ts
 npx vitest run --config vitest.render.config.ts \
   src/__tests__/gototrack-education-flag.render.test.tsx \
+  src/__tests__/quest-history-empty-flag.render.test.tsx \
   src/__tests__/session-replay-gate.render.test.tsx
 ```

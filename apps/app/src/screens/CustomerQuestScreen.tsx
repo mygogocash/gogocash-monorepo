@@ -41,6 +41,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 import { getMobileEnv } from "@mobile/config/env";
@@ -1633,6 +1634,11 @@ function QuestPlayerSummaryDialog({
 function QuestHistoryView() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  const emptyNudge = useUiFlag(
+    "quest-history-empty-state-v1",
+    false,
+    [false, true],
+  );
   /*
    * #1417 — the round window, my-rank and their derived period/score/days-left
    * strings all belonged to the deleted "This quest round" section. Every one of
@@ -1650,6 +1656,12 @@ function QuestHistoryView() {
   // #1864 — the multiplexed one-liner became per-status shared route states
   // below: loading announces itself, an error is an error, signed-out asks for
   // a sign-in, and only a settled empty gets the honest empty copy.
+  const emptyQuestAction = emptyNudge
+    ? {
+        href: "/quest",
+        label: tc(webQuestHistory.emptyNudgeCta),
+      }
+    : undefined;
 
   return (
     /*
@@ -1734,7 +1746,12 @@ function QuestHistoryView() {
           />
         ) : (
           <CustomerRouteState
-            body={tc(webQuestHistory.emptyMonthly)}
+            action={emptyQuestAction}
+            body={tc(
+              emptyNudge
+                ? webQuestHistory.emptyMonthlyNudge
+                : webQuestHistory.emptyMonthly,
+            )}
             embedded
             reason="zero"
             testID="quest-monthly-empty"
@@ -1752,7 +1769,12 @@ function QuestHistoryView() {
           {tc(webQuestHistory.rewardsSectionHint)}
         </Text>
         <CustomerRouteState
-          body={tc(webQuestHistory.emptyRewards)}
+          action={emptyQuestAction}
+          body={tc(
+            emptyNudge
+              ? webQuestHistory.emptyRewardsNudge
+              : webQuestHistory.emptyRewards,
+          )}
           embedded
           reason="zero"
           testID="quest-rewards-empty"

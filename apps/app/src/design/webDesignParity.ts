@@ -4074,10 +4074,15 @@ export const webQuestHistory = {
     "Taller bars mean a stronger month—use it to spot when you shopped most.",
   emptyMonthly:
     "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
+  emptyMonthlyNudge:
+    "No points yet this round—open Quest, pick a task, and shop through GoGoCash so your next month shows up here.",
   pointsSuffix: "pts",
   rewardsSection: "Bonuses you earned",
   rewardsSectionHint:
     "Extra points or perks unlocked from quests—great to review before the next round.",
   emptyRewards:
     "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+  emptyRewardsNudge:
+    "Bonuses unlock when you finish quest tasks—head to Quest and start one now.",
+  emptyNudgeCta: "Open Quest",
 } as const;
