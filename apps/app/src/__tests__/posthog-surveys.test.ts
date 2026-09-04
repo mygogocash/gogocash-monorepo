@@ -11,7 +11,7 @@ function readMobileFile(relativePath: string) {
 }
 
 /**
- * GGC-326 / GH #2425 — GoGoTrack post-activation PostHog survey
+ * GGC-327 / GH #2425 — GoGoTrack post-activation PostHog survey
  * (id 019fa665-c63f-0000-a955-e012699b581c) never shown since 2026-07-28.
  *
  * Required wiring:
