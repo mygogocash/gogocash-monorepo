@@ -32,8 +32,11 @@ import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import {
   assertBrandMintCircuitAllowsAttempt,
+  brandMintCircuitShouldHideCatalog,
+  brandMintCircuitState,
   brandMintFailureCircuitInc,
   brandMintSuccessCircuitSet,
+  mintOfferLookupAvailabilityFilter,
 } from './brand-mint-circuit';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
 import { Category } from 'src/offer/schemas/category.schema';
@@ -80,6 +83,7 @@ import {
   buildManagedAffiliateSyncUpdate,
   missingFromFeedUnavailableFilter,
   resolveConfiguredSyncMarket,
+  availableAffiliateSyncPatch,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
@@ -2156,16 +2160,50 @@ export class InvolveService implements OnModuleInit {
 
   private async recordBrandMintCircuitFailure(
     offerObjectId: Types.ObjectId | undefined,
+    options?: { hideCatalog?: boolean },
   ): Promise<void> {
     if (!offerObjectId) return;
     const now = new Date();
+    const hideCatalog = options?.hideCatalog !== false;
+    let updated: {
+      consecutive_mint_failures?: number;
+      tracking_liveness_skip_auto_hide?: boolean;
+    } | null = null;
+    try {
+      updated = await this.offerModel
+        .findOneAndUpdate(
+          { _id: offerObjectId },
+          {
+            $inc: { consecutive_mint_failures: 1 },
+            $set: brandMintFailureCircuitInc(now),
+          },
+          {
+            new: true,
+            projection:
+              'consecutive_mint_failures tracking_liveness_skip_auto_hide',
+          },
+        )
+        .lean();
+    } catch {
+      return;
+    }
+    if (
+      !hideCatalog ||
+      !updated ||
+      !brandMintCircuitShouldHideCatalog(
+        updated.consecutive_mint_failures ?? 0,
+      ) ||
+      updated.tracking_liveness_skip_auto_hide === true
+    ) {
+      return;
+    }
     await this.offerModel
       .updateOne(
-        { _id: offerObjectId },
         {
-          $inc: { consecutive_mint_failures: 1 },
-          $set: brandMintFailureCircuitInc(now),
+          _id: offerObjectId,
+          tracking_liveness_skip_auto_hide: { $ne: true },
         },
+        { $set: unavailableAffiliateSyncPatch(now) },
       )
       .catch(() => undefined);
   }
@@ -2178,7 +2216,12 @@ export class InvolveService implements OnModuleInit {
     await this.offerModel
       .updateOne(
         { _id: offerObjectId },
-        { $set: brandMintSuccessCircuitSet(now) },
+        {
+          $set: {
+            ...brandMintSuccessCircuitSet(now),
+            ...availableAffiliateSyncPatch(now),
+          },
+        },
       )
       .catch(() => undefined);
   }
@@ -2195,9 +2238,13 @@ export class InvolveService implements OnModuleInit {
         {
           offer_id: identity.offer_id,
           source: { $in: ['involve', null] },
-          ...ACTIVE_OFFER_FILTER,
+          disabled: { $ne: true },
+          status: { $nin: ['pending_review', 'rejected'] },
+          // Circuit-hidden rows must still load so half-open can recover and
+          // clear partner_availability. Browse stays on ACTIVE_OFFER_FILTER.
+          ...mintOfferLookupAvailabilityFilter(),
         },
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at partner_availability',
       )
       .lean<{
         _id?: Types.ObjectId;
@@ -2210,6 +2257,7 @@ export class InvolveService implements OnModuleInit {
         provider_merchant_id?: number;
         consecutive_mint_failures?: number;
         mint_circuit_last_failure_at?: Date | null;
+        partner_availability?: string;
       } | null>();
     if (!storedOffer) {
       // #2156 — a delisted/disabled row must not mint under the caller's
@@ -2233,6 +2281,20 @@ export class InvolveService implements OnModuleInit {
       }
     }
     assertBrandMintCircuitAllowsAttempt(storedOffer);
+    // Half-open: put the card back in browse before the recovery mint so a
+    // success (or a later member retry) is not stranded behind unavailable.
+    if (
+      storedOffer?._id &&
+      storedOffer.partner_availability === 'unavailable' &&
+      brandMintCircuitState(storedOffer, new Date()) === 'half_open'
+    ) {
+      await this.offerModel
+        .updateOne(
+          { _id: storedOffer._id },
+          { $set: availableAffiliateSyncPatch(new Date()) },
+        )
+        .catch(() => undefined);
+    }
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {
       offer_id: liveIds?.offer_id ?? identity.offer_id,
@@ -2298,7 +2360,9 @@ export class InvolveService implements OnModuleInit {
         );
         throw providerRejectionException(status, error);
       }
-      await this.recordBrandMintCircuitFailure(storedOffer?._id);
+      await this.recordBrandMintCircuitFailure(storedOffer?._id, {
+        hideCatalog: false,
+      });
       const statusCode = providerHttpStatus(error);
       this.logAffiliateMintReservationDiagnostic({
         level: 'warn',

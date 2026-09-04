@@ -140,13 +140,14 @@ describe("@gogocash/brand-shell", () => {
     ).toBe("/search?q=cashback");
   });
 
-  it("brandLocaleRegion > given the shared chooser > then includes Vietnamese and Laos in mobile order", () => {
+  it("brandLocaleRegion > given the shared chooser > then mirrors shipped locale packs only", () => {
     expect(brandLocaleRegion.languages.map((language) => language.code)).toEqual(
       ["en", "th", "vi"],
     );
     expect(brandLocaleRegion.languages.map((language) => language.label)).toEqual(
       ["English", "ไทย", "Tiếng Việt"],
     );
+    // Unshipped identity packs (fil/lo/id/ms) stay out of the picker.
     expect(brandLocaleRegion.regions.map((region) => region.code)).toEqual([
       "TH",
       "TW",

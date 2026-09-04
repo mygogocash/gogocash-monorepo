@@ -18,7 +18,7 @@ import {
 import { LineMiniAppStoreLaunchCard } from "@mobile/components/LineMiniAppStoreLaunchCard";
 
 describe("LineMiniAppStoreLaunchCard", () => {
-  it("LINE mini-app > then it renders nothing", () => {
+  it("LINE mini-app with a store identifier > then it shows the ready card and both store links", () => {
     render(
       createElement(LineMiniAppStoreLaunchCard, {
         hasEmailPassword: true,
@@ -27,9 +27,9 @@ describe("LineMiniAppStoreLaunchCard", () => {
       }),
     );
 
-    expect(screen.queryByTestId("line-mini-app-store-launch")).toBeNull();
+    expect(screen.getByTestId("line-mini-app-store-launch")).toBeTruthy();
+    expect(screen.getByText(lineMiniAppStoreLaunchReadyTitle)).toBeTruthy();
     expect(screen.queryByText(lineMiniAppStoreLaunchTitle)).toBeNull();
-    expect(screen.queryByText(lineMiniAppStoreLaunchReadyTitle)).toBeNull();
     expect(screen.queryByText(lineMiniAppStoreLaunchBody)).toBeNull();
     expect(
       screen.queryByRole("link", { name: lineMiniAppStoreLaunchPhoneAction }),
@@ -38,11 +38,13 @@ describe("LineMiniAppStoreLaunchCard", () => {
       screen.queryByRole("link", { name: lineMiniAppStoreLaunchEmailAction }),
     ).toBeNull();
     expect(
-      screen.queryByRole("link", {
+      screen.getByRole("link", {
         name: lineMiniAppStoreLaunchAppStoreAction,
       }),
-    ).toBeNull();
-    expect(screen.queryByText(lineMiniAppStoreLaunchPlaySoon)).toBeNull();
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: lineMiniAppStoreLaunchPlaySoon }),
+    ).toBeTruthy();
   });
 
   it("outside LINE mini-app > then it renders nothing", () => {

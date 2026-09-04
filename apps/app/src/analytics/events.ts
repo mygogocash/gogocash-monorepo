@@ -297,15 +297,20 @@ export function trackAffiliateLinkFailed(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
     brandId: string;
+    brandName?: string;
     failureStage: string;
     failureReason: string;
   },
 ): void {
-  trackClientEvent(ANALYTICS_EVENTS.affiliateLinkFailed, {
-    brand_id: args.brandId,
-    failure_stage: args.failureStage,
-    failure_reason: args.failureReason,
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.affiliateLinkFailed,
+    compact({
+      brand_id: args.brandId,
+      brand_name: args.brandName,
+      failure_stage: args.failureStage,
+      failure_reason: args.failureReason,
+    }),
+  );
 }
 
 export function trackPromotionSelect(

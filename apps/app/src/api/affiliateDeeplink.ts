@@ -217,6 +217,15 @@ export function mintFallbackReasonForHttpError(
   if (status === 422 && code === "INVOLVE_MINT_QUOTA_RATIONED") {
     return "quota_rationed";
   }
+  if (
+    (status === 400 || status === 422) &&
+    (code === "OFFER_NOT_AVAILABLE" ||
+      code === "OFFER_NOT_ACTIVE" ||
+      code === "OFFER_MANUAL_NO_PROVIDER" ||
+      code === "MINT_IDENTITY_INVALID")
+  ) {
+    return "offer_unavailable";
+  }
   return fallbackReasonForStatus(status);
 }
 

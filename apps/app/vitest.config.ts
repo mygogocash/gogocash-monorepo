@@ -88,6 +88,16 @@ export default defineConfig({
           "./src/test-support/expoDocumentPickerStub.ts",
         ),
       },
+      // Superconductor worktrees often symlink root node_modules to the primary
+      // checkout. Point schema imports at THIS worktree so local edits are what
+      // projectEventPayload allowlists during unit tests.
+      {
+        find: "@gogocash/analytics-schema",
+        replacement: path.resolve(
+          __dirname,
+          "../../packages/analytics-schema/src/index.ts",
+        ),
+      },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },
     ],
   },

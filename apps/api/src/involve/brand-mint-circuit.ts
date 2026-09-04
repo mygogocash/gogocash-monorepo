@@ -72,3 +72,34 @@ export function brandMintFailureCircuitInc(now: Date): {
     mint_circuit_updated_at: now,
   };
 }
+
+/**
+ * Wave A / PostHog inbox — once the circuit opens, leave `ACTIVE_OFFER_FILTER`
+ * too. Refusal alone still left the card in browse and invited retries; hiding
+ * via `partner_availability: unavailable` stops the member from finding it.
+ */
+export function brandMintCircuitShouldHideCatalog(
+  consecutiveFailuresAfterInc: number,
+): boolean {
+  return consecutiveFailuresAfterInc >= BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD;
+}
+
+/**
+ * Mint lookup may still load circuit-hidden rows so half-open recovery can
+ * clear `partner_availability: unavailable` after a successful generate.
+ * Browse stays on `ACTIVE_OFFER_FILTER` and will not surface them while open.
+ */
+export function mintOfferLookupAvailabilityFilter(): {
+  $or: Array<Record<string, unknown>>;
+} {
+  return {
+    $or: [
+      { partner_availability: { $ne: 'unavailable' } },
+      {
+        consecutive_mint_failures: {
+          $gte: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+        },
+      },
+    ],
+  };
+}

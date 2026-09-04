@@ -62,10 +62,10 @@ describe("i18n screen copy coverage — GoGoCompare", () => {
 describe("i18n screen copy coverage — LINE mini-app store launch", () => {
   it("translates store-launch and email-link prose to Thai", () => {
     expectAllTranslatedToThai([
-      "GoGoCash is on the App Store",
-      "Download the iPhone app now. Google Play is coming soon. Before you download, link a phone number or an email and password so you can sign in with the same account and cashback.",
+      "GoGoCash is on the App Store and Google Play",
+      "Download the app now on the App Store or Google Play. Before you download, link a phone number or an email and password so you can sign in with the same account and cashback.",
       "Get it on the App Store",
-      "Coming soon to Google Play",
+      "Get it on Google Play",
       "Link email and create a password",
       "You're ready for the GoGoCash app",
       "Sign in on the app with your linked phone number or email. Same account, same cashback.",

@@ -25,6 +25,11 @@ import { reviewedMerchantAuthorities } from './merchant-authorities';
 // service, and the mint's own suite still imports it from here.
 export { reviewedMerchantAuthorities };
 
+/** Wave A — refuse non-positive / non-finite mint triples before catalogue lookup. */
+function isFinitePositiveMintId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
 /** A request validated against the catalogue, with its provider resolved. */
 type ResolvedMintTarget = {
   provider: AffiliateNetworkProvider;
@@ -268,6 +273,15 @@ export class AffiliateTrackingService {
   private async resolveMintTarget(
     request: CreateTrackingLinkDto,
   ): Promise<ResolvedMintTarget> {
+    if (
+      !isFinitePositiveMintId(request.offer_id) ||
+      !isFinitePositiveMintId(request.merchant_id)
+    ) {
+      throw new BadRequestException({
+        message: 'Affiliate mint identity is invalid',
+        code: 'MINT_IDENTITY_INVALID',
+      });
+    }
     const targetUrl = request.deeplink.trim()
       ? safeTrackingUrlOrNull(request.deeplink)
       : undefined;
@@ -318,11 +332,22 @@ export class AffiliateTrackingService {
         unmanaged &&
         !this.providers.providerFor(String(unmanaged.source ?? ''))
       ) {
-        throw new BadRequestException(
-          'Affiliate offer is a manual integration with no partner network to mint from',
-        );
+        throw new BadRequestException({
+          message:
+            'Affiliate offer is a manual integration with no partner network to mint from',
+          code: 'OFFER_MANUAL_NO_PROVIDER',
+        });
       }
-      throw new BadRequestException('Affiliate offer is not available');
+      if (unmanaged) {
+        throw new BadRequestException({
+          message: 'Affiliate offer is not available',
+          code: 'OFFER_NOT_ACTIVE',
+        });
+      }
+      throw new BadRequestException({
+        message: 'Affiliate offer is not available',
+        code: 'OFFER_NOT_AVAILABLE',
+      });
     }
     const storedTrackingLink = safeTrackingUrlOrNull(offer.tracking_link);
     // Current no-code coupons expose the catalog tracking link as their public

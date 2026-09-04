@@ -150,7 +150,7 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   cashback_activation_started: ["brand_id", "offer_id", "cashback_rate", "source_section", "journey_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
   affiliate_deeplink_generated: ["brand_id", "offer_id", "merchant_id", "network", "aff_sub", "link_type", "generation_ms", "source_flow", "journey_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
   affiliate_link_opened: ["brand_id", "open_method", "time_to_open_ms", "activation_event_id", "journey_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
-  affiliate_link_failed: ["brand_id", "failure_stage", "failure_reason", "journey_id"],
+  affiliate_link_failed: ["brand_id", "brand_name", "failure_stage", "failure_reason", "journey_id"],
   cashback_activation_confirmed: ["brand_id", "confirmation_method", "elapsed_ms", "journey_id"],
   cashback_activation_abandoned: ["brand_id", "last_stage", "elapsed_ms", "journey_id"],
   store_return_detected: ["brand_id", "away_duration_s", "purchase_intent_signal"],

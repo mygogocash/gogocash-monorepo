@@ -1223,6 +1223,11 @@ export class OfferService implements OnApplicationBootstrap {
         // Involve inventory, or a cached/deeplinked id keeps sending
         // members into a 100% failing activate.
         source: { $ne: 'manual' },
+        // Wave A — refuse cards whose mint triple cannot resolve. A row can
+        // pass every other gate and still burn /deeplink/generate when
+        // offer_id / merchant_id are missing or non-positive.
+        offer_id: { $type: 'number', $gt: 0 },
+        merchant_id: { $type: 'number', $gt: 0 },
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
@@ -2086,10 +2091,10 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /**
-   * Market ladder for singleton content documents (M0.5, SEA expansion):
-   * exact market → 'TH' → legacy pre-market document (no market field). A
-   * market with no authored content intentionally inherits the TH curation
-   * rather than serving an empty home.
+   * Market ladder for singleton content documents (M0.5 / Wave B):
+   * exact market → legacy pre-market document (no market field).
+   * Non-TH markets no longer inherit Thailand curation — an empty home beats
+   * serving shops that cannot pay cashback in that market (#2193 / PostHog inbox).
    */
   private async findMarketContentDocument<T>(
     model: Model<T>,
@@ -2098,7 +2103,7 @@ export class OfferService implements OnApplicationBootstrap {
     const ladder: Record<string, unknown>[] =
       market === 'TH'
         ? [{ market: 'TH' }, { market: { $exists: false } }]
-        : [{ market }, { market: 'TH' }, { market: { $exists: false } }];
+        : [{ market }, { market: { $exists: false } }];
     for (const filter of ladder) {
       const document = await model.findOne(filter as any).exec();
       if (document) return document;
@@ -2113,9 +2118,10 @@ export class OfferService implements OnApplicationBootstrap {
    * are dropped; no config → empty list (the client falls back to fixtures).
    */
   async getDisplayTopBrands(country?: string) {
+    const market = toMarket(country);
     const config = await this.findMarketContentDocument(
       this.topBrandConfigModel,
-      toMarket(country),
+      market,
     );
     const desktopEntries = resolveDeviceBrandEntries(config, 'desktop');
     const mobileEntries = resolveDeviceBrandEntries(config, 'mobile');
@@ -2149,9 +2155,13 @@ export class OfferService implements OnApplicationBootstrap {
     // curation is short, fill the remaining slots with the highest-conversion
     // brands not already shown, preserving admin order. Only aggregate when a
     // fill is actually needed (skips the query on a fully-curated rail).
+    // Wave B — skip conversion fill for uncured non-TH markets so global/TH
+    // ranking cannot reintroduce Thai shops after the ladder stop.
+    const allowConversionFill = config != null || market === 'TH';
     if (
-      dataDesktop.length < MIN_TOP_BRANDS ||
-      dataMobile.length < MIN_TOP_BRANDS
+      allowConversionFill &&
+      (dataDesktop.length < MIN_TOP_BRANDS ||
+        dataMobile.length < MIN_TOP_BRANDS)
     ) {
       const excluded = new Set(unionIds.map((id) => String(id)));
       const fillCards = await this.resolveTopBrandConversionFill(excluded);
@@ -2323,17 +2333,11 @@ export class OfferService implements OnApplicationBootstrap {
    */
   async getDisplayLandingRails(country?: string) {
     const market = toMarket(country);
-    // Market ladder (M0.5): rails authored for the market win outright; a
-    // market with none falls back to the TH set, then to legacy pre-market
-    // rails. Sets never mix — a half-VN, half-TH home is worse than either.
+    // Wave B — market-authored rails win; legacy untagged rails are last resort.
+    // Do not fall back to TH for uncured markets (Thai shops that cannot pay).
     let railDocs = await this.landingRailConfigModel
       .find({ enabled: { $ne: false }, market })
       .exec();
-    if (railDocs.length === 0 && market !== 'TH') {
-      railDocs = await this.landingRailConfigModel
-        .find({ enabled: { $ne: false }, market: 'TH' })
-        .exec();
-    }
     if (railDocs.length === 0) {
       railDocs = await this.landingRailConfigModel
         .find({ enabled: { $ne: false }, market: { $exists: false } })

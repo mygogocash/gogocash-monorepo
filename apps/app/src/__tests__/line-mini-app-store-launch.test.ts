@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
   APP_STORE_LISTING_URL,
+  PLAY_STORE_LISTING_URL,
   lineMiniAppHasStoreSignInIdentifier,
   lineMiniAppStoreLaunchAppStoreAction,
   lineMiniAppStoreLaunchBody,
@@ -16,9 +17,9 @@ import {
 } from "@mobile/account/lineMiniAppStoreLaunch";
 
 describe("shouldShowLineMiniAppStoreLaunch", () => {
-  it("LINE mini-app > then hide the store launch section", () => {
+  it("LINE mini-app > then show the store launch section", () => {
     expect(shouldShowLineMiniAppStoreLaunch({ inLineMiniApp: true })).toBe(
-      false,
+      true,
     );
   });
 
@@ -80,13 +81,16 @@ describe("LINE mini-app store launch copy i18n", () => {
     expect(translateCopy(english, "vi")).not.toBe(english);
   });
 
-  it("pins the App Store listing to the live GoGoCash id", () => {
+  it("pins the App Store and Play Store listings to the live GoGoCash ids", () => {
     expect(APP_STORE_LISTING_URL).toBe("https://apps.apple.com/app/id6795988412");
+    expect(PLAY_STORE_LISTING_URL).toBe(
+      "https://play.google.com/store/apps/details?id=co.gogocash.app",
+    );
   });
 
   it("pins Thai announcement copy so a reword cannot silently drop it", () => {
     expect(translateCopy(lineMiniAppStoreLaunchTitle, "th")).toBe(
-      "GoGoCash อยู่บน App Store แล้ว",
+      "GoGoCash อยู่บน App Store และ Google Play แล้ว",
     );
   });
 });

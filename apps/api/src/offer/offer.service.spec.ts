@@ -1297,6 +1297,8 @@ describe('OfferService', () => {
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
         source: { $ne: 'manual' },
+        offer_id: { $type: 'number', $gt: 0 },
+        merchant_id: { $type: 'number', $gt: 0 },
       });
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('tracking_link'),
@@ -2980,6 +2982,31 @@ describe('OfferService', () => {
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 
+    it('getDisplayTopBrands > given VN with only TH curation > then returns empty and never loads TH', async () => {
+      topBrandConfigModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) => ({
+          exec: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.market === 'TH'
+                ? { brands: [{ offerId: 'th-only', cashback: '10%' }] }
+                : null,
+            ),
+        }),
+      );
+
+      await expect(service.getDisplayTopBrands('VN')).resolves.toEqual({
+        data: [],
+        dataDesktop: [],
+        dataMobile: [],
+      });
+      expect(topBrandConfigModel.findOne).not.toHaveBeenCalledWith({
+        market: 'TH',
+      });
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+    });
+
     it('getDisplayTopBrands > given saved entries > then resolves saved order with live offer cashback', async () => {
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({
@@ -3451,6 +3478,32 @@ describe('OfferService', () => {
       await expect(service.getDisplayLandingRails()).resolves.toEqual({
         data: [],
       });
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getDisplayLandingRails > given VN with only TH rails > then returns empty and never loads TH', async () => {
+      landingRailConfigModel.find.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(
+            filter?.market === 'TH'
+              ? [
+                  {
+                    railId: 'th-rail',
+                    title: 'Thai only',
+                    enabled: true,
+                    brands: [{ offerId: 'th1', cashback: '5%' }],
+                  },
+                ]
+              : [],
+          ),
+      );
+
+      await expect(service.getDisplayLandingRails('VN')).resolves.toEqual({
+        data: [],
+      });
+      expect(landingRailConfigModel.find).not.toHaveBeenCalledWith(
+        expect.objectContaining({ market: 'TH' }),
+      );
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 

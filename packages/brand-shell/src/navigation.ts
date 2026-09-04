@@ -4,6 +4,18 @@ import {
   resolveBrandDestination,
 } from "./destinations";
 
+/**
+ * Picker rows for locale packs that have catalogs in this binary.
+ * Keep in lockstep with `COUNTRY_LOCALE_PACKS` where `shipped: true`
+ * (`packages/contracts/src/country-registry.ts`). Shipping a new pack means
+ * flipping that flag AND adding a row here (PostHog inbox Wave B4).
+ */
+const SHIPPED_LOCALE_LANGUAGE_ROWS = [
+  { code: "en", flag: "🇬🇧", label: "English" },
+  { code: "th", flag: "🇹🇭", label: "ไทย" },
+  { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
+] as const;
+
 export const brandHeaderNavItems = [
   {
     id: "top-brands",
@@ -62,6 +74,10 @@ export const brandHeaderNavItems = [
   readonly active: boolean;
 }>;
 
+/**
+ * Language picker rows come only from shipped locale packs (see
+ * `SHIPPED_LOCALE_LANGUAGE_ROWS`). Unshipped identity packs stay out.
+ */
 export const brandLocaleRegion = {
   ariaLabel: "Choose language and region",
   defaultLanguage: "en",
@@ -70,11 +86,7 @@ export const brandLocaleRegion = {
     language: "LANGUAGE",
     region: "REGION",
   },
-  languages: [
-    { code: "en", flag: "🇬🇧", label: "English" },
-    { code: "th", flag: "🇹🇭", label: "ไทย" },
-    { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
-  ],
+  languages: [...SHIPPED_LOCALE_LANGUAGE_ROWS],
   regions: [
     { code: "TH", flag: "🇹🇭", label: "Thailand" },
     { code: "TW", flag: "🇹🇼", label: "Taiwan" },

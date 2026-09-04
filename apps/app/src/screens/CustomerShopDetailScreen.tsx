@@ -396,6 +396,7 @@ export function CustomerShopDetailScreen({
       clickoutInFlightRef.current = false;
       trackAffiliateLinkFailed(null, {
         brandId: shop.id,
+        brandName: shop.brand,
         failureStage: "open",
         failureReason: "session_identity_changed",
       });
@@ -459,6 +460,7 @@ export function CustomerShopDetailScreen({
     redirectOpenedRef.current = false;
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
+      brandName: shop.brand,
       failureStage: "open",
       failureReason: outcome.reason,
     });
@@ -504,6 +506,7 @@ export function CustomerShopDetailScreen({
     }
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
+      brandName: shop.brand,
       failureStage: "mint",
       failureReason: reason,
     });
@@ -597,6 +600,7 @@ export function CustomerShopDetailScreen({
         if (!attributed) {
           trackAffiliateLinkFailed(null, {
             brandId: shop.id,
+            brandName: shop.brand,
             failureStage: "register",
             failureReason: "xtra_click_registration_failed",
           });

@@ -446,6 +446,8 @@ export interface AffiliateLinkFailedProps {
   brand_id: string;
   failure_stage: string;
   failure_reason: string;
+  /** Optional merchant display name for brand-level failure grouping. */
+  brand_name?: string;
   /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
   journey_id?: string;
 }

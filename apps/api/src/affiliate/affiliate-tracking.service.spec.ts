@@ -153,7 +153,11 @@ describe('AffiliateTrackingService', () => {
         },
         userId,
       ),
-    ).rejects.toThrow(/manual integration/i);
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'OFFER_MANUAL_NO_PROVIDER',
+      }),
+    });
   });
 
   it('keeps the generic refusal when no offer row exists at all', async () => {
@@ -171,7 +175,61 @@ describe('AffiliateTrackingService', () => {
         { source: 'involve', offer_id: 999, merchant_id: 999, deeplink: '' },
         userId,
       ),
-    ).rejects.toThrow('Affiliate offer is not available');
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'OFFER_NOT_AVAILABLE',
+        message: 'Affiliate offer is not available',
+      }),
+    });
+  });
+
+  it('names an inactive catalogue hit separately from a total miss', async () => {
+    const lean = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ source: 'involve' });
+    const select = jest.fn().mockReturnValue({ lean });
+    const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const registry = {
+      providerFor: jest.fn().mockReturnValue({ isEnabled: () => true }),
+    };
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      registry as never,
+    );
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'involve',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'OFFER_NOT_ACTIVE' }),
+    });
+  });
+
+  it('refuses non-positive mint identities before catalogue lookup', async () => {
+    const offerModel = { findOne: jest.fn() };
+    const registry = { providerFor: jest.fn() };
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      registry as never,
+    );
+
+    await expect(
+      service.mintForUser(
+        { source: 'involve', offer_id: 0, merchant_id: 103877, deeplink: '' },
+        userId,
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'MINT_IDENTITY_INVALID' }),
+    });
+    expect(offerModel.findOne).not.toHaveBeenCalled();
   });
 
   it('treats the exact stored coupon tracking link as a general mint', async () => {

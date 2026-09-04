@@ -76,6 +76,21 @@ describe("mintFallbackReasonForHttpError (#1410 device follow-up)", () => {
       mintFallbackReasonForHttpError(422, "INVOLVE_MINT_QUOTA_RATIONED"),
     ).toBe("quota_rationed");
   });
+
+  it("classifies named catalogue refusals as offer_unavailable (Wave A)", () => {
+    expect(
+      mintFallbackReasonForHttpError(400, "OFFER_NOT_AVAILABLE"),
+    ).toBe("offer_unavailable");
+    expect(mintFallbackReasonForHttpError(400, "OFFER_NOT_ACTIVE")).toBe(
+      "offer_unavailable",
+    );
+    expect(
+      mintFallbackReasonForHttpError(400, "OFFER_MANUAL_NO_PROVIDER"),
+    ).toBe("offer_unavailable");
+    expect(
+      mintFallbackReasonForHttpError(400, "MINT_IDENTITY_INVALID"),
+    ).toBe("offer_unavailable");
+  });
 });
 
 describe("activateManualTrackingLink", () => {
