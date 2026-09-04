@@ -265,7 +265,14 @@ export function DesktopGoLinkBanner({
               isMobileTabletHeader ? styles.mobileTabletGoLinkAction : null,
             ]}
           >
-            <Text style={styles.desktopGoLinkActionText}>{tc(webGoLinkFeature.ctaLabel)}</Text>
+            <Text
+              style={[
+                styles.desktopGoLinkActionText,
+                isMobileTabletHeader ? styles.mobileTabletGoLinkActionText : null,
+              ]}
+            >
+              {tc(webGoLinkFeature.ctaLabel)}
+            </Text>
           </MotionPressable>
         </View>
       </View>

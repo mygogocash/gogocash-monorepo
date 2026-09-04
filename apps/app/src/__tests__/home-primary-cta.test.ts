@@ -73,4 +73,44 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
       header.indexOf("MobileTabletGoLinkBannerCollapse"),
     );
   });
+
+  it("desktop Paste and Go is outline secondary, not a second filled primary", () => {
+    const styles = readFileSync(
+      resolve(mobileRoot, "src/screens/home/customerHomeStyles.ts"),
+      "utf8",
+    );
+    const banner = readFileSync(
+      resolve(mobileRoot, "src/screens/home/DesktopGoLinkBanner.tsx"),
+      "utf8",
+    );
+    const shopCta = styles.slice(
+      styles.indexOf("homePrimaryShopCta:"),
+      styles.indexOf("homePrimaryShopCtaOnHero:"),
+    );
+    const pasteAction = styles.slice(
+      styles.indexOf("desktopGoLinkAction:"),
+      styles.indexOf("mobileTabletGoLinkAction:"),
+    );
+    const pasteText = styles.slice(
+      styles.indexOf("desktopGoLinkActionText:"),
+      styles.indexOf("mobileTabletGoLinkActionText:"),
+    );
+    const controls = styles.slice(
+      styles.indexOf("desktopGoLinkControls:"),
+      styles.indexOf("mobileTabletGoLinkControls:"),
+    );
+
+    expect(shopCta).toContain("backgroundColor: colors.primary");
+    expect(pasteAction).not.toContain("backgroundColor: colors.primary");
+    expect(pasteAction).toContain("borderWidth: 1");
+    expect(pasteAction).not.toMatch(/boxShadow:\s*"0 8px 28px/);
+    expect(pasteText).not.toContain("color: colors.onPrimary");
+    expect(pasteText).toContain("color: colors.primary");
+    expect(controls).toContain('flexDirection: "row"');
+
+    const inputAt = banner.indexOf("styles.desktopGoLinkInputField");
+    const actionAt = banner.indexOf("styles.desktopGoLinkAction,");
+    expect(inputAt).toBeGreaterThan(-1);
+    expect(actionAt).toBeGreaterThan(inputAt);
+  });
 });

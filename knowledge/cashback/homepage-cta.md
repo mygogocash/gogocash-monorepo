@@ -22,6 +22,11 @@ paste path is the bulk of `unattributed_manual_link` orphans.
 ## Required
 
 - Primary homepage control is the shop-pick CTA, not Paste and Go.
+- Shop-pick is the **only filled primary**. Desktop home Paste and Go is
+  outline/secondary (not the same green+glow fill). Hierarchy is visual, not
+  position-only.
+- Inside the desktop GoLink banner, Paste and Go stays **beside** the paste
+  input (row). Do not restack Paste above the input.
 - Mobile/tablet header GoLink paste box starts covered. The chevron still
   reveals it. Desktop keeps the paste banner **below** the shop-pick CTA.
 - GoGoLink tab, `/golink`, and the paste box remain for members who already

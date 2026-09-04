@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
@@ -28,16 +28,16 @@ export function HomePrimaryShopCta({
         accessibilityLabel={label}
         accessibilityRole="link"
         pressScale={motion.scale.press}
-        style={[styles.homePrimaryShopCta, onHero ? styles.homePrimaryShopCtaOnHero : null]}
+        style={StyleSheet.flatten([styles.homePrimaryShopCta, onHero ? styles.homePrimaryShopCtaOnHero : null])}
         testID={HOME_PRIMARY_CTA_TEST_ID}
       >
         <Text
           ellipsizeMode="tail"
           numberOfLines={2}
-          style={[
+          style={StyleSheet.flatten([
             styles.homePrimaryShopCtaText,
             onHero ? styles.homePrimaryShopCtaTextOnHero : null,
-          ]}
+          ])}
         >
           {label}
         </Text>
