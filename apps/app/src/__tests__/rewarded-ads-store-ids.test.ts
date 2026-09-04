@@ -16,6 +16,8 @@ const mobileRoot = path.resolve(testDir, "../..");
 
 const ANDROID_APP_ID = "ca-app-pub-5764948750549562~7310824395";
 const ANDROID_REWARDED_UNIT_ID = "ca-app-pub-5764948750549562/6198877100";
+const IOS_APP_ID = "ca-app-pub-5764948750549562~5246807373";
+const IOS_REWARDED_UNIT_ID = "ca-app-pub-5764948750549562/9016380623";
 
 function quotedNames(block: string): string[] {
   return [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
@@ -112,6 +114,14 @@ describe("store AdMob identifiers (#2319)", () => {
   );
 
   it.each(requireAppIdProfiles)(
+    "%s pins the real iOS App ID",
+    (profile) => {
+      const env = resolveBuildEnv(eas, profile);
+      expect(env.EXPO_PUBLIC_ADMOB_IOS_APP_ID).toBe(IOS_APP_ID);
+    },
+  );
+
+  it.each(requireAppIdProfiles)(
     "%s pins the real rewarded unit and rejects Google's sample",
     (profile) => {
       const env = resolveBuildEnv(eas, profile);
@@ -120,6 +130,9 @@ describe("store AdMob identifiers (#2319)", () => {
       );
       expect(env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID).not.toBe(
         GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID,
+      );
+      expect(env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID).toBe(
+        IOS_REWARDED_UNIT_ID,
       );
     },
   );
@@ -140,6 +153,11 @@ describe("store AdMob identifiers (#2319)", () => {
       expect(env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID, profile).toBeUndefined();
       expect(
         env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID,
+        profile,
+      ).toBeUndefined();
+      expect(env.EXPO_PUBLIC_ADMOB_IOS_APP_ID, profile).toBeUndefined();
+      expect(
+        env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID,
         profile,
       ).toBeUndefined();
     }

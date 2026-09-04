@@ -121,7 +121,7 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
   {
     name: 'Google AdMob',
     aliases: ['AdMob'],
-    integration: 'apps/app/src/ads/rewardedAdGoogleAdapter.android.ts',
+    integration: 'apps/app/src/ads/rewardedAdGoogleAdapter.ts',
     receives:
       'Advertising identifier and ad-request context for rewarded ads; also in-app usage events while AdMob user metrics is enabled',
     // Provisioned 2026-09-03 (#2319): AdMob app

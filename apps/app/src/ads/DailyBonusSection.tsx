@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Platform } from "react-native";
 
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
@@ -22,7 +23,7 @@ import { RewardedAdsSurface } from "./RewardedAdsSurface";
 import { rewardedAdPlatformClient } from "./rewardedAdClient";
 import { RewardedAdError } from "./rewardedAdClient.types";
 import type { RewardedAdPlatformClient } from "./rewardedAdClient.types";
-import { resolveRewardedAdUnitId } from "./rewardedAdConfig";
+import { resolvePlatformRewardedAdUnitId } from "./rewardedAdConfig";
 import { createRewardedAdsApi } from "./rewardedAdsApi";
 
 export type DailyBonusSectionProps = {
@@ -104,10 +105,12 @@ function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
     if (inFlight.current || !playable) return;
     const started = identity;
     const env = getMobileEnv();
-    const adUnitId = resolveRewardedAdUnitId({
+    const adUnitId = resolvePlatformRewardedAdUnitId({
+      androidUnitId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID,
       appEnv: env.appEnv,
-      configured: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID,
+      iosUnitId: process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID,
       isProductionDestination: isProductionMobileEnv(env),
+      platformOS: Platform.OS,
     });
     if (!adUnitId) {
       show(tc(DAILY_BONUS_COPY.unavailable), { variant: "error" });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { translateCopy } from "@mobile/i18n/messages";
 import {
+  iosConsentBanner,
   nativeConsentBanner,
   resolveBannerAcceptGrants,
   resolveConsentBannerCopy,
@@ -38,7 +40,9 @@ describe("consent banner copy", () => {
   for (const platform of NATIVE_PLATFORMS) {
     it(`${platform} says nothing about cookies`, () => {
       const copy = resolveConsentBannerCopy(platform);
-      expect(copy).toBe(nativeConsentBanner);
+      expect(copy).toBe(
+        platform === "ios" ? iosConsentBanner : nativeConsentBanner,
+      );
       for (const [field, value] of Object.entries(copy)) {
         expect(
           value,
@@ -48,11 +52,23 @@ describe("consent banner copy", () => {
     });
   }
 
-  it("native states the no-tracking denial Apple asked for, without a link", () => {
+  it("android states the no-tracking denial Apple asked for, without a link", () => {
     expect(nativeConsentBanner.bodyPart1).toContain(
       "does not track you across other companies' apps or websites",
     );
     expect(nativeConsentBanner.bodyPart1).toContain("data brokers");
+  });
+
+  it("ios does not claim no-tracking and does not preview ATT on first launch", () => {
+    expect(iosConsentBanner.bodyPart1).not.toMatch(/does not track/i);
+    expect(iosConsentBanner.bodyPart1).not.toMatch(/AdMob|advertising identifier|system prompt/i);
+    expect(iosConsentBanner.bodyPart1).toContain("data brokers");
+    expect(translateCopy(iosConsentBanner.bodyPart1, "th")).not.toBe(
+      iosConsentBanner.bodyPart1,
+    );
+    expect(translateCopy(iosConsentBanner.bodyPart1, "vi")).not.toBe(
+      iosConsentBanner.bodyPart1,
+    );
   });
 
   it("native withholds the marketing grant the affirmative button cannot honour", () => {

@@ -97,6 +97,7 @@ describe("native runtime roster", () => {
     { introducedIn: "1.0.4", pkg: "expo-document-picker" },
     { introducedIn: "1.0.5", pkg: "expo-notifications" },
     { introducedIn: "1.0.6", pkg: "react-native-google-mobile-ads" },
+    { introducedIn: "1.0.8", pkg: "expo-tracking-transparency" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);
@@ -149,6 +150,10 @@ describe("native runtime roster", () => {
     expect(
       NATIVE_RUNTIME.some((e) => e.pkg === "react-native-google-mobile-ads"),
     ).toBe(true);
+    expect(pkg.dependencies["expo-tracking-transparency"]).toBeDefined();
+    expect(
+      NATIVE_RUNTIME.some((e) => e.pkg === "expo-tracking-transparency"),
+    ).toBe(true);
   });
 
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {
@@ -160,7 +165,7 @@ describe("native runtime roster", () => {
   // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
   // LINE SDK runtime and remains higher than that closed train.
   it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
-    expect(configVersion).toBe("1.0.7");
+    expect(configVersion).toBe("1.0.8");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

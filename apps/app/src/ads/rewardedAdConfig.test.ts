@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID,
+  GOOGLE_SAMPLE_IOS_REWARDED_UNIT_ID,
+  resolvePlatformRewardedAdUnitId,
   resolveRewardedAdUnitId,
 } from "./rewardedAdConfig";
 
@@ -53,5 +55,31 @@ describe("resolveRewardedAdUnitId", () => {
         isProductionDestination: true,
       }),
     ).toBeNull();
+    expect(
+      resolveRewardedAdUnitId({
+        configured: GOOGLE_SAMPLE_IOS_REWARDED_UNIT_ID,
+        appEnv: "production",
+      }),
+    ).toBeNull();
+  });
+
+  it("picks the iOS unit and iOS sample by platform", () => {
+    expect(
+      resolvePlatformRewardedAdUnitId({
+        platformOS: "ios",
+        iosUnitId: " ca-app-pub-ios/rewarded ",
+        androidUnitId: "ca-app-pub-android/rewarded",
+      }),
+    ).toBe("ca-app-pub-ios/rewarded");
+    expect(
+      resolvePlatformRewardedAdUnitId({
+        platformOS: "ios",
+      }),
+    ).toBe(GOOGLE_SAMPLE_IOS_REWARDED_UNIT_ID);
+    expect(
+      resolvePlatformRewardedAdUnitId({
+        platformOS: "android",
+      }),
+    ).toBe(GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID);
   });
 });

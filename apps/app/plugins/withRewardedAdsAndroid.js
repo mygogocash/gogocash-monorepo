@@ -1,6 +1,5 @@
-// Android-only AdMob APPLICATION_ID. Do not register the vendor Expo plugin:
-// Path B (#2307) forbids iOS ATT and Apple conversion-attribution keys.
-// iOS autolinking excludes the Google Mobile Ads native module.
+// Android AdMob APPLICATION_ID. iOS Info.plist is withRewardedAdsIos.js.
+// Do not register the vendor Expo plugin — it would duplicate this metadata.
 
 const { createRunOncePlugin, withAndroidManifest } = require("@expo/config-plugins");
 

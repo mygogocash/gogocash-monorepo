@@ -97,9 +97,55 @@ The 13 Aug 2026 4.8 / 5.1.2(i) notes still matter historically. This IPA hid
 Google rather than adding Sign in with Apple. Never paste the Apple/Google
 paragraph into Review Notes for 0.7.0 (20) — that binary cannot honour it.
 
-### Active: 1.0.7 (Sign in with Apple)
+### Active: 1.0.8 (AdMob + ATT)
 
-Use this block for the 1.0.7 IPA and anything after it. `app.config.js` sets
+Use this block for the 1.0.8 IPA and anything after it. Native AdMob + ATT
+ship in this runtime. The Daily Bonus card stays hidden while
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS=0`.
+
+**Paste the whole block. Do not reuse the 1.0.7 notes** — those said ATT does
+not apply.
+
+```text
+SIGN-IN (required — Guideline 2.1)
+
+1. First launch may show an analytics consent sheet. Either choice continues.
+   This is Thailand PDPA analytics consent. The iOS app has no WebView and
+   sets no cookies. Google AdMob is in the binary for rewarded video; App
+   Tracking Transparency is requested only if you tap Watch on Daily Bonus
+   (that card is off on this store profile).
+2. You will land on Sign in. Tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked. That is expected.
+3. If the screen shows a phone field, tap "Use email instead".
+4. Use the Email and Password in App Review Information (not phone OTP).
+5. After sign-in, Home shows live cashback offers. Wallet, GoGoLink, Quest,
+   and Profile are in the tab bar.
+
+This is version 1.0.8, bundle co.gogocash.app, the official GoGoCash
+iOS app operated with https://gogocash.co. See the Resolution Center reply
+for company authorization (Guideline 4.1).
+
+Do not complete a real withdrawal. Payout methods are PromptPay / Thai bank.
+
+Account deletion: Profile → Account Settings → delete, or
+https://app.gogocash.co/account-deletion
+
+Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS
+one-time code, and email with password. Sign in with Apple is presented first,
+above Google. It requests only name and email, fully supports Hide My Email —
+an account created from a private relay address works normally.
+
+To verify Sign in with Apple: tick the two consent checkboxes, tap Apple, and
+complete the system sheet. To see the first-run path again afterwards, revoke via
+Settings > Apple ID > Sign-In & Security > Sign in with Apple > GoGoCash > Stop
+Using Apple ID.
+```
+
+### Historical: 1.0.7 (Sign in with Apple)
+
+Use this block only for the 1.0.7 IPA. `app.config.js` sets
 `appleSignInEntitlementEnabled = true`, so `resolveAuthSocialProviders` returns
 `["apple", "google"]` on iOS with Apple first — Apple and Google are coupled by
 Guideline 4.8 and come back in the same release.

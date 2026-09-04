@@ -34,8 +34,8 @@ itself does not process card checkout for merchants.
 - Contains ads: **Yes** (Android AdMob rewarded video in the 1.0.6+ binary.
   The JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` may still be `"0"` — Play
   cares about the SDK in the AAB, not the flag.)
-- iOS still excludes the ad SDK (Path B). Do not paste this Ads answer into
-  App Store Connect.
+- iOS 1.0.8+ also ships the ads SDK + ATT. Use App Store Connect App Privacy
+  (`store/ios/APP_PRIVACY.md`), not this Play Ads answer.
 - Ads to children: **No** — 18+ only, Restrict Minor Access, not
   child-directed.
 - Affiliate / offer listings are product content, not a second ad network.

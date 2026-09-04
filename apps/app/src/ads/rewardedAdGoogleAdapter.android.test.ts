@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
   createGoogleMobileAdsAdapter,
   type GoogleMobileAdsSdk,
-} from "./rewardedAdGoogleAdapter.android";
+} from "./rewardedAdGoogleAdapter";
 import { RewardedAdError } from "./rewardedAdClient.types";
 
 type Listener = (...args: unknown[]) => void;
@@ -47,6 +51,14 @@ function createSdk() {
 }
 
 describe("Android Google Mobile Ads adapter", () => {
+  it("has no .android.ts shim Metro would resolve to itself", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    expect(existsSync(resolve(here, "rewardedAdGoogleAdapter.ts"))).toBe(true);
+    expect(existsSync(resolve(here, "rewardedAdGoogleAdapter.android.ts"))).toBe(
+      false,
+    );
+  });
+
   it("initializes 18+ non-child-directed request config before initialize", async () => {
     const { sdk } = createSdk();
     const mobileAds = {

@@ -158,6 +158,7 @@ const lineNativeConfigured = Boolean(
 );
 const admobAndroidAppId =
   process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID?.trim() ?? "";
+const admobIosAppId = process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID?.trim() ?? "";
 
 const facebookSignInPlugin = [
   "./plugins/withFacebookAndroidLogin",
@@ -264,6 +265,10 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.8: iOS AdMob rewarded SDK + ATT + SKAdNetwork (#2363 reversal). 1.0.7
+  // iOS binaries exclude react-native-google-mobile-ads from autolinking and
+  // have no GADApplicationIdentifier / ATT keys. runtimeVersion follows
+  // appVersion so this JS never OTAs onto them.
   // 1.0.7: turns the Sign in with Apple entitlement on (Option A → the App
   // Store profile now carries `com.apple.developer.applesignin`). No new native
   // module — expo-apple-authentication has shipped in every binary since 0.8.0 —
@@ -275,7 +280,7 @@ const mobileExpoConfig = ({ config }) => ({
   // the version is what keeps the two signing lineages apart. Restoring Apple
   // also restores Google on iOS — they are coupled by Guideline 4.8.
   // 1.0.6: Android AdMob rewarded SDK + stop stripping AD_ID (#2309/#2310).
-  // Path B excludes the module from iOS autolinking. 1.0.5 binaries do not
+  // 1.0.7 still excluded the module from iOS autolinking. 1.0.5 binaries do not
   // contain play-services-ads; runtimeVersion follows appVersion so this JS
   // never OTAs onto them.
   // 1.0.5: adds the expo-notifications native module. 1.0.4 binaries do not
@@ -293,7 +298,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.7",
+  version: "1.0.8",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -329,6 +334,35 @@ const mobileExpoConfig = ({ config }) => ({
     // Standard HTTPS / OS crypto only — export-compliance boolean for ASC.
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
+    },
+    privacyManifests: {
+      NSPrivacyCollectedDataTypes: [
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeDeviceID",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypePurposes: [
+            "NSPrivacyCollectedDataTypePurposeThirdPartyAdvertising",
+            "NSPrivacyCollectedDataTypePurposeAnalytics",
+          ],
+          NSPrivacyCollectedDataTypeTracking: true,
+        },
+        {
+          NSPrivacyCollectedDataType:
+            "NSPrivacyCollectedDataTypeAdvertisingData",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypePurposes: [
+            "NSPrivacyCollectedDataTypePurposeThirdPartyAdvertising",
+          ],
+          NSPrivacyCollectedDataTypeTracking: true,
+        },
+      ],
+      NSPrivacyTracking: true,
+      NSPrivacyTrackingDomains: [
+        "pagead2.googlesyndication.com",
+        "googleads.g.doubleclick.net",
+        "www.googleadservices.com",
+        "www.googlesyndication.com",
+      ],
     },
     ...(googleServicesIos ? { googleServicesFile: googleServicesIos } : {}),
     // `gogocash.co` is the host people actually type, copy from the address bar,
@@ -555,10 +589,10 @@ const mobileExpoConfig = ({ config }) => ({
     // strip com.google.android.gms.permission.AD_ID — AdMob needs it, and an
     // app-level tools:node="remove" is app-wide (#2309 / #2215).
     "./plugins/withFacebookStorePrivacy",
-    // Android-only AdMob APPLICATION_ID. Do not register the vendor Expo
-    // plugin — Path B keeps iOS out of ATT and Apple conversion attribution
-    // (#2307). Production EAS fails closed without
-    // EXPO_PUBLIC_ADMOB_ANDROID_APP_ID.
+    // AdMob APPLICATION_ID. Local plugins (not the vendor plugin) so Android
+    // keeps AD_ID + fail-closed sample fallback, and iOS gets ATT / SKAdNetwork
+    // with the same requireAppId contract. Production EAS fails closed without
+    // the platform App ID.
     [
       "./plugins/withRewardedAdsAndroid",
       {
@@ -568,6 +602,24 @@ const mobileExpoConfig = ({ config }) => ({
           isProductionBuildProfile ||
           (process.env.EXPO_PUBLIC_APP_ENV ?? envDefaults.appEnv) ===
             "production",
+      },
+    ],
+    [
+      "./plugins/withRewardedAdsIos",
+      {
+        iosAppId: admobIosAppId,
+        requireAppId:
+          isStoreAdsBuildProfile ||
+          isProductionBuildProfile ||
+          (process.env.EXPO_PUBLIC_APP_ENV ?? envDefaults.appEnv) ===
+            "production",
+      },
+    ],
+    [
+      "expo-tracking-transparency",
+      {
+        userTrackingPermission:
+          "GoGoCash uses your advertising identifier to show and measure rewarded video ads.",
       },
     ],
     // Play Console 81 (0.9.0): edge-to-edge on pre-15 Android, androidx

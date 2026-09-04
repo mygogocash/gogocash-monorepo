@@ -27,7 +27,13 @@ Answer **Yes, we collect data from this app** → then declare:
 | Data type | Linked to user | Used for tracking | Purpose |
 | --- | --- | --- | --- |
 | User ID | Yes | No | App Functionality, Analytics |
-| Device ID | Yes | No | Analytics (PostHog, **only after consent**) |
+| Device ID | Yes | **Yes** (IDFA via ATT, only if the member allows tracking) | Analytics (PostHog, **only after consent**); Third-Party Advertising (Google AdMob rewarded video) |
+
+### Advertising Data
+
+| Data type | Linked to user | Used for tracking | Purpose |
+| --- | --- | --- | --- |
+| Advertising Data | Yes | **Yes** | Third-Party Advertising — Google AdMob rewarded video (impressions / attribution) |
 
 ### Financial Info
 
@@ -60,29 +66,27 @@ Answer **Yes, we collect data from this app** → then declare:
 
 ## Tracking
 
-- **Do you or your third-party partners use data for tracking?** → **No** for this
-  build (PostHog is analytics under PDPA/cookie consent, not cross-app advertising
-  tracking). Reconfirm if ATT / advertising SDKs are ever added.
+- **Do you or your third-party partners use data for tracking?** → **Yes**
+  (Google AdMob rewarded video + SKAdNetwork. PostHog remains analytics under
+  PDPA consent, not cross-app advertising tracking).
 
-### 2026-08-13 — Guideline 5.1.2(i) rejection, and why this answer did not change
+### ATT / AdMob (1.0.8)
+
+The IPA includes `react-native-google-mobile-ads` and `expo-tracking-transparency`.
+`NSUserTrackingUsageDescription` and `SKAdNetworkItems` are in Info.plist.
+ATT is requested when the member taps Watch on Daily Bonus, not on first launch.
+Denied ATT still loads non-personalised ads. The JS flag
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` stays `"0"` on store profiles until ads are
+turned on; the native SDK is in the binary either way.
+
+The PDPA consent sheet must not say "cookie" (Guideline 5.1.2(i), 2026-08-13)
+and must not claim the iOS app does not track. iOS copy names AdMob; Android
+copy is unchanged.
+
+### 2026-08-13 — Guideline 5.1.2(i) rejection (historical)
 
 App Review rejected submission `64251591-0394-46a3-a9d5-10d3111b83bd` because the
 native consent prompt carried the website's cookie wording ("We use cookies in the
 delivery of our services" / "Accept all cookies"), and read as a tracking consent
-without App Tracking Transparency.
-
-Resolved with Apple's **first** stated remediation — "if you do not collect cookies
-for tracking purposes on Apple devices, remove the cookie prompts or revise them to
-clarify you do not track users" — because the iOS binary genuinely does not track:
-no IDFA access, no `ATTrackingManager`, no advertising or attribution SDK (the Meta
-SDK is excluded from iOS autolinking), no data-broker sharing, and GA4/gtag cannot
-load without a DOM. The prompt now says the app does not track across other
-companies' apps or websites; the Privacy Center rows that mentioned advertising
-cookies are hidden on native.
-
-**This "No" therefore stays "No", and ATT stays out of the binary.** Both halves are
-CI-enforced: `src/__tests__/ios-app-privacy-declarations.test.ts` fails if
-`expo-tracking-transparency`, `NSUserTrackingUsageDescription`, `NSPrivacyTrackingDomains`,
-or `SKAdNetworkItems` ever appear, and `src/__tests__/consent-banner-copy.test.ts`
-fails if any native consent string says "cookie" again. Revisit this answer before
-adding any advertising or attribution SDK — not after.
+without App Tracking Transparency. Cookie language stays banned on native.
+Tracking is now disclosed via ATT + this nutrition label, not via a cookie prompt.

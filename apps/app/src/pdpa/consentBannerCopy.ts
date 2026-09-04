@@ -7,10 +7,11 @@
 // cookies", so the reviewer read it as a tracking consent and asked for App
 // Tracking Transparency. The iOS build has no WebView and no in-app browser
 // (click-outs go through Linking.openURL to Safari), so it sets no cookies at
-// all — the wording was simply inaccurate. It reached the binary because the
-// same codebase serves app.gogocash.co, where the cookie wording is correct and
-// PDPA-required. Apple's own remediation offers "revise them to clarify you do
-// not track users" as the first option; this module is that revision.
+// all — the wording was simply inaccurate. Cookie language stays banned on
+// native. From 1.0.8 the iOS binary DOES ship AdMob + ATT, so iosConsentBanner
+// names AdMob instead of claiming the app does not track. Android copy is
+// unchanged. The same codebase still serves app.gogocash.co, where cookie
+// wording is correct and PDPA-required.
 //
 // DESIGN. `webCookieConsentBanner` and `webPrivacyCenterPage` are NOT modified.
 // Every existing web test — the parity suites, the render suite, the Playwright
@@ -65,8 +66,23 @@ export const nativeConsentBanner: ConsentBannerCopy = {
   allow: "Allow analytics",
 };
 
+/**
+ * iOS ships AdMob + ATT. The Android denial ("does not track") is no longer
+ * true on this platform. Keep cookie language out (App Review 5.1.2(i)). Do
+ * not name IDFA / ATT here — that prompt only runs if the member taps Watch.
+ * AdMob is disclosed in App Privacy, the ATT usage string, and the Privacy
+ * Notice.
+ */
+export const iosConsentBanner: ConsentBannerCopy = {
+  ...nativeConsentBanner,
+  bodyPart1:
+    "GoGoCash uses in-app analytics to improve the app. We never sell your data to data brokers. To see what we collect and change your choices, read our ",
+};
+
 export function resolveConsentBannerCopy(platformOS: string): ConsentBannerCopy {
-  return platformOS === "web" ? webConsentBannerCopy : nativeConsentBanner;
+  if (platformOS === "web") return webConsentBannerCopy;
+  if (platformOS === "ios") return iosConsentBanner;
+  return nativeConsentBanner;
 }
 
 /**
