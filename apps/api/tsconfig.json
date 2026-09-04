@@ -4,11 +4,9 @@
   // load-bearing rationale; the resolved config is identical either way.
   "extends": "@gogocash/tsconfig/base.json",
   "compilerOptions": {
-    // TS 7 removed node10 resolution (the old commonjs default). node16 is the
-    // faithful replacement for this CJS Nest app: no package.json "type" field →
-    // every file stays CJS, emit is unchanged, and dependency types resolve via
-    // the "require" exports condition — matching what Node does at runtime.
-    "module": "node16",
+    // TS 7 supports node20 resolution, modeling Node 20+ require(esm) support.
+    // This allows CJS Nest app to consume ESM-shipped NestJS 12 packages without TS1479.
+    "module": "node20",
     "moduleResolution": "node16",
     "allowImportingTsExtensions": true,
     // react-email templates (src/email/templates/*.tsx) are typechecked with the

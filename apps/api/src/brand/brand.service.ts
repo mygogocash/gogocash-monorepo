@@ -86,10 +86,10 @@ interface BrandLean extends Brand {
   createdAt?: Date;
   updatedAt?: Date;
 }
-interface VariantLean extends Offer {
+export interface VariantLean extends Offer {
   _id: Types.ObjectId;
 }
-interface BrandRouteLean extends BrandRoute {
+export interface BrandRouteLean extends BrandRoute {
   _id: Types.ObjectId;
 }
 export type BrandMediaFiles = {
