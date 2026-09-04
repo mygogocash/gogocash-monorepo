@@ -2178,7 +2178,7 @@ export class InvolveService implements OnModuleInit {
             $set: brandMintFailureCircuitInc(now),
           },
           {
-            new: true,
+            returnDocument: 'after',
             projection:
               'consecutive_mint_failures tracking_liveness_skip_auto_hide',
           },
