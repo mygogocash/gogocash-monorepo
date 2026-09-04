@@ -68,6 +68,22 @@ function query<T>(value: T) {
   return result;
 }
 
+/**
+ * Live Involve mint lookup vs the #2156 dead-row follow-up.
+ *
+ * Wave A stopped spreading `ACTIVE_OFFER_FILTER` (top-level
+ * `partner_availability`) and uses `mintOfferLookupAvailabilityFilter()` (`$or`)
+ * so circuit-hidden rows can still load for half-open recovery. The dead follow-up
+ * stays identity-only (`offer_id` + `source`). Discriminate on `disabled` / `$or`,
+ * not `partner_availability`.
+ */
+function isLiveInvolveMintLookup(filter: Record<string, unknown>): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(filter, 'disabled') ||
+    Object.prototype.hasOwnProperty.call(filter, '$or')
+  );
+}
+
 function reservationValueMatches(actual: unknown, expected: unknown): boolean {
   if (expected instanceof Types.ObjectId) {
     return actual instanceof Types.ObjectId && actual.equals(expected);
@@ -639,10 +655,7 @@ describe('InvolveService', () => {
       const deadHit = query({ _id: new Types.ObjectId(), offer_id: 4896 });
       offerModel.findOne.mockImplementation(
         (filter: Record<string, unknown>) =>
-          filter &&
-          Object.prototype.hasOwnProperty.call(filter, 'partner_availability')
-            ? liveMiss
-            : deadHit,
+          filter && isLiveInvolveMintLookup(filter) ? liveMiss : deadHit,
       );
 
       await expect(
