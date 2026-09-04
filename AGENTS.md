@@ -16,6 +16,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
+- **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
@@ -52,6 +53,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
 - **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback, then mint via existing Shop Now / GoLink. `knowledge/cashback/gogocompare.md`
 - **GoGoLink** — Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink. `knowledge/cashback/golink.md`
+- **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`

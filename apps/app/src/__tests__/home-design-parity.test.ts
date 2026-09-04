@@ -976,7 +976,7 @@ describe("Expo home design parity", () => {
       /const headerActionIconSize\s*=\s*isTabletFrame\s*\?\s*24\s*:\s*20/,
     );
     expect(homeScreenSource).toMatch(
-      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(false\)/,
+      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(\s*HOME_GOLINK_COVERED_BY_DEFAULT,\s*\)/,
     );
     expect(homeScreenSource).toContain("isGoLinkCovered={mobileTabletGoLinkCovered}");
     expect(homeScreenSource).toContain("setMobileTabletGoLinkCovered((covered) => !covered)");

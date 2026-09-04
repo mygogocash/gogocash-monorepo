@@ -1,0 +1,42 @@
+---
+type: Policy
+title: Homepage CTA
+description: Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default.
+tags: [audience:public, cashback, money-path]
+timestamp: 2026-09-04T00:00:00Z
+---
+
+# Homepage CTA
+
+Week A ([GGC-283](https://linear.app/gogocash/issue/GGC-283) /
+[GGC-280](https://linear.app/gogocash/issue/GGC-280)).
+
+The homepage primary CTA is **pick a shop, then tap Shop Now**. Thai copy is
+locked: `เลือกร้าน แล้วกดช้อปเลย`. English source is
+`Pick a shop, then tap Shop Now`. The action is All Shops (`/shops`), then
+existing Shop Now mint-on-session.
+
+Paste and Go / GoGoLink stays reachable. It is not the homepage default. That
+paste path is the bulk of `unattributed_manual_link` orphans.
+
+## Required
+
+- Primary homepage control is the shop-pick CTA, not Paste and Go.
+- Mobile/tablet header GoLink paste box starts covered. The chevron still
+  reveals it. Desktop keeps the paste banner **below** the shop-pick CTA.
+- GoGoLink tab, `/golink`, and the paste box remain for members who already
+  have a merchant URL.
+
+## Forbidden
+
+- Do not make Paste and Go the first-shop homepage CTA.
+- Do not "fix" logged-out GoGoLink paste — it is inert by design.
+- Do not rebuild MyCashback linking. Week B wallet stays parked.
+- Order-ID claim (GGC-282) is a backstop, not a homepage CTA.
+
+## Source
+
+`apps/app/src/features/homePrimaryCta.ts`,
+`apps/app/src/screens/home/HomePrimaryShopCta.tsx`,
+`apps/app/src/screens/CustomerHomeScreen.tsx`,
+`apps/app/src/screens/home/MobileTabletHomeHeader.tsx`

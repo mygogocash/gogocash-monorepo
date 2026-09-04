@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-04** — Added [homepage-cta](./cashback/homepage-cta.md): Week A
+  homepage primary CTA is pick a shop then Shop Now
+  (`เลือกร้าน แล้วกดช้อปเลย`). Paste and Go is secondary (GGC-283 / GGC-280).
 - **2026-08-29** — Customer inbox: LINE `id_line` auto-link + admin attach;
   read-only snapshot (country, last conversion, open missing orders).
 - **2026-08-28** — Added [customer-inbox](./product/customer-inbox.md): LINE OA

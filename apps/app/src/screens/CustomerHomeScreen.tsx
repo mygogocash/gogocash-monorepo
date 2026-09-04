@@ -39,6 +39,7 @@ import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { getMobileEnv } from "@mobile/config/env";
+import { HOME_GOLINK_COVERED_BY_DEFAULT } from "@mobile/features/homePrimaryCta";
 import {
   openGoLinkTracked,
   useGoLinkResolution,
@@ -76,6 +77,7 @@ import { motion } from "@mobile/theme/motion";
 import { configureStageChange } from "@mobile/theme/stageChange";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
+import { HomePrimaryShopCta } from "./home/HomePrimaryShopCta";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import {
   bottomNavScrollProps,
@@ -119,9 +121,13 @@ export function CustomerHomeScreen() {
   }
   const mobileTabletGreetingName =
     typeof session?.username === "string" ? session.username.trim() || undefined : undefined;
-  const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(false);
+  const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(
+    HOME_GOLINK_COVERED_BY_DEFAULT,
+  );
   const reducedMotion = useReducedMotion();
-  const goLinkToggleProgress = useRef(new Animated.Value(0)).current;
+  const goLinkToggleProgress = useRef(
+    new Animated.Value(HOME_GOLINK_COVERED_BY_DEFAULT ? 1 : 0),
+  ).current;
   const desktopScrollRef = useRef<ScrollView>(null);
   const mobileScrollRef = useRef<ScrollView>(null);
   const mobileScrollOffsetRef = useRef(0);
@@ -451,6 +457,7 @@ export function CustomerHomeScreen() {
   const catalogReady = brandCatalogResource.status === "ready";
   const chromeSandwich = (
     <>
+      {homeLayout.isDesktop ? <HomePrimaryShopCta /> : null}
       {desktopGoLinkBanner}
       {browseShortcuts}
     </>

@@ -19,4 +19,5 @@ bug class.
 - [theme-scope](./theme-scope.md) — dark mode is customer-app only
 
 Related: [GoGoSpend](../product/gogospend.md) lives at `/spend` (Profile + Home
-strip). It is not a tab.
+strip). It is not a tab. Homepage first-shop CTA is
+[homepage-cta](../cashback/homepage-cta.md).

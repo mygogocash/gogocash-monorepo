@@ -119,6 +119,8 @@ upgraded — re-pasting the product URL surfaces the Xtra offer).
 - `/golink` redirects home unless fully `enabled` (`app/golink.tsx`)
 - Home paste box + both bottom-nav copies — see
   [bottom-nav-duplication](../surfaces/bottom-nav-duplication.md)
+- Homepage primary CTA is shop-pick, not this paste box — see
+  [homepage-cta](./homepage-cta.md)
 
 ## Related
 

@@ -20,6 +20,7 @@ import { homeIconStrokeWidth, mobileTabletHeaderGradientStops } from "./homeAsse
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { resolveMobileTabletHomeHeaderPaddingTop } from "./homeHeaderSafeArea";
 import { useHomeScreenStyles } from "./homeScreenHooks";
+import { HomePrimaryShopCta } from "./HomePrimaryShopCta";
 import { MobileTabletGoLinkBannerCollapse } from "./MobileTabletGoLinkBannerCollapse";
 import { type MobileTabletHomeHeaderProps } from "./homeTypes";
 
@@ -134,6 +135,8 @@ export function MobileTabletHomeHeader({
       <LineMiniAppStoreLaunchSection />
       <MyCashbackSetupNudgeBanner />
       <GoGoSpendHomeStrip />
+
+      <HomePrimaryShopCta variant="onHero" />
 
       {goLinkMode !== "hidden" ? (
         <MobileTabletGoLinkBannerCollapse
