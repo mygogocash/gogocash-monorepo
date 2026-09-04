@@ -26,7 +26,8 @@ function isoAtGrace(offsetMs: number): string {
   return atGrace(offsetMs).toISOString();
 }
 const NOW = new Date(
-  Date.parse(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at) - 60 * 60 * 1000,
+  Date.parse(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at) -
+    60 * 60 * 1000,
 );
 const FREEZE_AT = atGrace(5 * 60_000);
 const RANKED_ROW_PREIMAGE = {

@@ -47,7 +47,8 @@ function isoAtGrace(offsetMs: number): string {
   return new Date(GRACE_END_MS + offsetMs).toISOString();
 }
 const NOW = new Date(
-  Date.parse(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at) - 60 * 60 * 1000,
+  Date.parse(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at) -
+    60 * 60 * 1000,
 );
 const FREEZE_NOW = new Date(GRACE_END_MS + 5 * 60_000);
 const BASE_ARGS = [
