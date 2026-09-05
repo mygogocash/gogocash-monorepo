@@ -64,6 +64,24 @@ describe("Product Hunt badge (render)", () => {
     expect(attrNames(badge)).toEqual(expect.arrayContaining(["href", "aria-label"]));
   });
 
+  it("exposes Help Center as the LINE official chat, matching Profile", () => {
+    renderFooter();
+
+    const help = screen.getByRole("link", { name: "Help Center" });
+    expect(help.getAttribute("href")).toBe("https://lin.ee/7om5sAr");
+  });
+
+  it("sits under the footer logo, not on the copyright row", () => {
+    renderFooter();
+
+    const logo = screen.getByLabelText("GoGoCash footer home");
+    const badge = screen.getByLabelText(webDesktopFooter.productHunt.label);
+    const copyright = screen.getByText(/Copyright/);
+
+    expect(logo.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(badge.compareDocumentPosition(copyright) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("loads the badge image from our own origin, not from Product Hunt", () => {
     renderFooter();
 

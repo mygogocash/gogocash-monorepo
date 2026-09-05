@@ -94,6 +94,14 @@ describe("@gogocash/brand-shell", () => {
     expect(
       shell.footer.sections
         .flatMap((section) => section.items)
+        .find((item) => item.label === "Help Center"),
+    ).toMatchObject({
+      destinationId: "line-official",
+      href: "https://lin.ee/7om5sAr",
+    });
+    expect(
+      shell.footer.sections
+        .flatMap((section) => section.items)
         .find((item) => item.label === "Cookie Settings"),
     ).toMatchObject({
       destinationId: "customer-cookie-settings",

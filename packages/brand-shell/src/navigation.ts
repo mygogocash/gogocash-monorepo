@@ -169,6 +169,11 @@ export const brandFooterDefinition = {
           openInNewTab: true,
         },
         {
+          label: "Help Center",
+          destinationId: "line-official",
+          openInNewTab: true,
+        },
+        {
           label: "System Status",
           destinationId: "system-status",
           openInNewTab: true,

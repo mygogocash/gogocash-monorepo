@@ -846,6 +846,11 @@ describe("GoGoCash web design parity", () => {
             href: "https://gogocash.gitbook.io/doc",
             external: true,
           },
+          {
+            label: "Help Center",
+            href: "https://lin.ee/7om5sAr",
+            external: true,
+          },
           { label: "System Status", href: "https://status.gogocash.co/", external: true },
           {
             label: "Cookie Settings",
@@ -894,6 +899,22 @@ describe("GoGoCash web design parity", () => {
         section.items.map((item) => item.label),
       ),
     ).not.toContain("How GoGoCash Makes Money");
+  });
+
+  it("Help Center footer link > given the profile Help Center row > then they share the LINE official URL", () => {
+    const footerHelp = webDesktopFooter.sections
+      .flatMap((section) => section.items)
+      .find((item) => item.label === "Help Center");
+    const profileHelp = profileHubMenuItems.find(
+      (item) => item.label === "Help Center",
+    );
+
+    expect(footerHelp).toEqual({
+      label: "Help Center",
+      href: "https://lin.ee/7om5sAr",
+      external: true,
+    });
+    expect(profileHelp?.href).toBe(footerHelp?.href);
   });
 
   it("Learn Center footer link > given any customer host > then opens the public GitBook docs", () => {

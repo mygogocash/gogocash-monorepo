@@ -71,6 +71,7 @@ export function CustomerDesktopFooter({
               accessibilityLabel="GoGoCash footer home"
               label={webDesktopFooter.logoLabel}
             />
+            <FooterProductHuntBadge />
           </View>
 
           <View style={[styles.sectionGrid, { gap: footerGrid.gap }]}>
@@ -119,8 +120,6 @@ export function CustomerDesktopFooter({
             ))}
           </View>
         </View>
-
-        <FooterProductHuntBadge />
 
         <Text style={styles.disclaimer}>{tc(webDesktopFooter.disclaimer)}</Text>
       </View>
@@ -295,6 +294,7 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
   },
   footerBrand: {
     alignItems: "flex-start",
+    gap: 24,
     maxWidth: 384,
     minWidth: 220,
   },
