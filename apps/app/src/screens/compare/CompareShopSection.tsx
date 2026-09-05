@@ -9,7 +9,7 @@ import { caveatCopy } from "@mobile/screens/compare/CompareVsCard";
 import { compareCopy } from "@mobile/screens/compareCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
-import { Info as InfoIcon } from "@mobile/theme/icons";
+import { Eye as EyeIcon, EyeSlash as EyeSlashIcon } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
@@ -23,8 +23,9 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
  * keep the hero card and its "Rank this shop" button instead.
  *
  * The competitor is "Other" until the member asks who it is. The rate is the
- * comparison, so it is never withheld; only the brand is, and one tap reveals
- * it for good.
+ * comparison, so it is never withheld; only the brand is. The eye toggles it
+ * both ways — revealing is not a one-way door, so a member who uncovered the
+ * name can put it back.
  */
 export function CompareShopSection({
   gogoCashRate,
@@ -56,44 +57,64 @@ export function CompareShopSection({
           </Text>
         </View>
         <View style={styles.row}>
-          {platformRevealed ? (
-            <Text style={styles.name} testID="shop-compare-other-revealed">
-              {tc(compareCopy.shopbackLabel)}
-            </Text>
-          ) : (
-            <Pressable
-              /*
-               * The hint rides the accessible NAME rather than
-               * accessibilityHint: react-native-web does not forward
-               * accessibilityHint at all, and this app IS the web build, so a
-               * hint-only affordance would reach nobody on the site.
-               * CustomerAuthScreen documents the same native-only gap.
-               */
-              accessibilityLabel={[
-                tc(compareCopy.otherPlatform),
-                tc(compareCopy.otherPlatformHint),
-              ].join(" · ")}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: false }}
-              /*
-               * `accessibilityState` alone leaves aria-expanded UNSET on web —
-               * the same gap CustomerFaqAccordion documents. Native reads the
-               * state; the web build needs the attribute spelled out.
-               */
-              aria-expanded={false}
-              hitSlop={TAP_TARGET_HIT_SLOP}
-              onPress={() => setPlatformRevealed(true)}
-              style={styles.otherControl}
-              testID="shop-compare-other-toggle"
+          <Pressable
+            /*
+             * The hint rides the accessible NAME rather than
+             * accessibilityHint: react-native-web does not forward
+             * accessibilityHint at all, and this app IS the web build, so a
+             * hint-only affordance would reach nobody on the site.
+             * CustomerAuthScreen documents the same native-only gap.
+             */
+            accessibilityLabel={[
+              platformRevealed
+                ? tc(compareCopy.shopbackLabel)
+                : tc(compareCopy.otherPlatform),
+              platformRevealed
+                ? tc(compareCopy.otherPlatformHideHint)
+                : tc(compareCopy.otherPlatformHint),
+            ].join(" · ")}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: platformRevealed }}
+            /*
+             * `accessibilityState` alone leaves aria-expanded UNSET on web —
+             * the same gap CustomerFaqAccordion documents. Native reads the
+             * state; the web build needs the attribute spelled out.
+             */
+            aria-expanded={platformRevealed}
+            hitSlop={TAP_TARGET_HIT_SLOP}
+            onPress={() => setPlatformRevealed((revealed) => !revealed)}
+            style={styles.otherControl}
+            testID="shop-compare-other-toggle"
+          >
+            <Text
+              style={styles.name}
+              testID={
+                platformRevealed ? "shop-compare-other-revealed" : undefined
+              }
             >
-              <Text style={styles.name}>{tc(compareCopy.otherPlatform)}</Text>
-              <InfoIcon
+              {platformRevealed
+                ? tc(compareCopy.shopbackLabel)
+                : tc(compareCopy.otherPlatform)}
+            </Text>
+            {/*
+             * Open eye = "tap to see"; struck-through eye = "tap to hide".
+             * The icon states what the tap will do, matching the password
+             * reveal pattern members already know.
+             */}
+            {platformRevealed ? (
+              <EyeSlashIcon
                 color={colors.muted}
                 size={16}
                 strokeWidth={typography.iconStrokeWidth}
               />
-            </Pressable>
-          )}
+            ) : (
+              <EyeIcon
+                color={colors.muted}
+                size={16}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+            )}
+          </Pressable>
           <Text style={styles.theirRate} testID="shop-compare-their-rate">
             {shopback.rate}
           </Text>

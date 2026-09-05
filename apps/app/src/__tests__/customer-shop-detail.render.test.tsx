@@ -3276,8 +3276,28 @@ describe("GoGoCompare placement on the shop page", () => {
       "Shopback",
     );
     expect(section.textContent).not.toContain("Other");
-    // The reveal is one-way and never touches the rates.
-    expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
+    // The reveal never touches the rates.
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+  });
+
+  it("lose > the eye toggles the platform back off again", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("shop-compare-other-revealed")).toBeTruthy();
+
+    fireEvent.click(toggle);
+
+    // Back to anonymous: the control survives, so this is not a one-way door.
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("shop-compare-other-revealed")).toBeNull();
+    expect(toggle.textContent).toContain("Other");
+
+    const section = screen.getByTestId("shop-compare-section");
     expect(section.textContent).toContain("0.29%");
     expect(section.textContent).toContain("10%");
   });
@@ -3288,11 +3308,16 @@ describe("GoGoCompare placement on the shop page", () => {
     liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
     renderScreen();
 
-    expect(
-      screen
-        .getByTestId("shop-compare-other-toggle")
-        .getAttribute("aria-label"),
-    ).toBe("Other · Tap to see the platform");
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    expect(toggle.getAttribute("aria-label")).toBe(
+      "Other · Tap to see the platform",
+    );
+
+    // Revealed, the same control has to announce the opposite action.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-label")).toBe(
+      "Shopback · Tap to hide the platform",
+    );
   });
 
   it("win > our listed rate beats Shopback > card stays in the hero and the rail carries the Best rate tag", () => {

@@ -49,4 +49,5 @@ export const compareCopy = {
   bestRateNow: "Best rate now",
   otherPlatform: "Other",
   otherPlatformHint: "Tap to see the platform",
+  otherPlatformHideHint: "Tap to hide the platform",
 } as const;
