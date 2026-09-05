@@ -1129,10 +1129,10 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByTestId("coupon-conditions").textContent).toBe(
       "New Traveloka Users Only · No minimum spend",
     );
-    // Admin's own sentence stays, as an optional extra line.
-    expect(screen.getByTestId("coupon-description").textContent).toBe(
-      "Cannot be combined with other coupons.",
-    );
+    // Admin's own sentence is not on the face of the coupon: it duplicated the
+    // structured fields and contradicted them. It lives behind the terms now.
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+    expect(screen.queryByText(/Cannot be combined/)).toBeNull();
     // Uppercased on the card the way the brand's own posts set a code.
     expect(
       window.getComputedStyle(screen.getByTestId("coupon-name")).textTransform,
@@ -1164,6 +1164,42 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByTestId("coupon-quantity").textContent).toBe(
       "Limited for first 12 persons only!",
     );
+  });
+
+  it("social coupon > given a description > then it waits behind the terms panel", () => {
+    renderSocialCoupon();
+
+    // Nothing of it on the face.
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Read terms & conditions/ }),
+    );
+
+    expect(screen.getByTestId("coupon-terms-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+    expect(screen.getByText("Full terms apply.")).toBeTruthy();
+  });
+
+  it("social coupon > given only a description and no terms > then the panel still opens", () => {
+    renderSocialCoupon({ termsAndConditions: null });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Read terms & conditions/ }),
+    );
+
+    expect(screen.getByTestId("coupon-terms-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+  });
+
+  it("social coupon > given neither description nor terms > then there is no panel", () => {
+    renderSocialCoupon({ description: null, termsAndConditions: null });
+
+    expect(
+      screen.queryByRole("button", { name: /Read terms & conditions/ }),
+    ).toBeNull();
   });
 
   it("says the coupon is unlimited when admin set no quantity, and keeps the period", () => {

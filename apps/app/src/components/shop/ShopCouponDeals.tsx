@@ -305,11 +305,6 @@ function ShopCouponCard({
             {conditions}
           </Text>
         ) : null}
-        {adminNote ? (
-          <Text style={styles.description} testID="coupon-description">
-            {adminNote}
-          </Text>
-        ) : null}
         {/* Owner, 2026-09-05: a coupon is either limited with a quantity admin
             typed, or unlimited — the line always says which. The count is the
             amount admin set, not what is left: "first 40 persons" is a claim
@@ -383,7 +378,7 @@ function ShopCouponCard({
           </Text>
         )}
       </View>
-      {coupon.termsAndConditions ? (
+      {coupon.termsAndConditions || adminNote ? (
         <View style={styles.termsSection}>
           <MotionPressable
             accessibilityLabel={`${tc("Read terms & conditions for")} ${coupon.name}`}
@@ -402,7 +397,27 @@ function ShopCouponCard({
             </Text>
           </MotionPressable>
           {termsExpanded ? (
-            <Text style={styles.termsText}>{coupon.termsAndConditions}</Text>
+            <>
+              {/* Owner, 2026-09-05: admin's own sentence used to print on the
+                  face of the coupon, where it repeated the discount, the cap,
+                  the minimum spend and the dates the structured fields already
+                  carry — and contradicted them whenever those changed. It sits
+                  with the terms now, above them, for the reader who opens the
+                  panel. */}
+              {adminNote ? (
+                <Text
+                  style={styles.termsText}
+                  testID="coupon-terms-description"
+                >
+                  {adminNote}
+                </Text>
+              ) : null}
+              {coupon.termsAndConditions ? (
+                <Text style={styles.termsText}>
+                  {coupon.termsAndConditions}
+                </Text>
+              ) : null}
+            </>
           ) : null}
         </View>
       ) : null}
@@ -485,19 +500,6 @@ function createStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 13.5,
       lineHeight: 19,
-      textAlign: "center",
-    },
-    description: {
-      alignSelf: "stretch",
-      borderColor: colors.border,
-      borderStyle: "dashed",
-      borderTopWidth: 1,
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 13.5,
-      lineHeight: 19,
-      marginTop: 2,
-      paddingTop: 8,
       textAlign: "center",
     },
     quantityText: {
