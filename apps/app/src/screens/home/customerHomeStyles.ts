@@ -1055,31 +1055,6 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     color: colors.primaryDark,
     fontWeight: "600",
   },
-  homePrimaryShopCta: {
-    alignItems: "center",
-    alignSelf: "stretch",
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    justifyContent: "center",
-    minHeight: 48,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    boxShadow: "0 8px 28px -6px rgba(0, 204, 153, 0.55)",
-  },
-  homePrimaryShopCtaOnHero: {
-    backgroundColor: pickThemed(colors, "#FFFFFF", colors.card),
-    boxShadow: "0 8px 22px rgba(0, 0, 0, 0.12)",
-  },
-  homePrimaryShopCtaText: {
-    color: colors.onPrimary,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  homePrimaryShopCtaTextOnHero: {
-    color: pickThemed(colors, "#009D78", colors.primary),
-  },
 });
 }
 

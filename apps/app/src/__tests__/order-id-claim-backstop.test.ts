@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { profileHubMenuItems } from "@mobile/design/webDesignParity";
-import { HOME_PRIMARY_CTA_HREF } from "@mobile/features/homePrimaryCta";
 import {
   ORDER_ID_CLAIM_MENU_LABEL,
   ORDER_ID_CLAIM_ROUTE,
@@ -38,14 +37,9 @@ describe("GGC-282 order-ID claim is a backstop, not a homepage CTA", () => {
   });
 
   it("does not make claim the homepage primary CTA or a competing home control", () => {
-    expect(HOME_PRIMARY_CTA_HREF).toBe("/shops");
-    expect(isOrderIdClaimHref(HOME_PRIMARY_CTA_HREF)).toBe(false);
-    expect(HOME_PRIMARY_CTA_HREF).not.toBe(ORDER_ID_CLAIM_ROUTE);
-
     const home = readHomeSources(mobileRoot);
     expect(home).not.toContain(ORDER_ID_CLAIM_ROUTE);
     expect(home).not.toContain(ORDER_ID_CLAIM_SHORTCUT_ID);
-    expect(home).toContain("HomePrimaryShopCta");
   });
 
   it("still reaches claim from wallet, help, withdraw, and the profile rail", () => {

@@ -78,7 +78,6 @@ import { motion } from "@mobile/theme/motion";
 import { configureStageChange } from "@mobile/theme/stageChange";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
-import { HomePrimaryShopCta } from "./home/HomePrimaryShopCta";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import {
   bottomNavScrollProps,
@@ -467,7 +466,6 @@ export function CustomerHomeScreen() {
   const catalogReady = brandCatalogResource.status === "ready";
   const chromeSandwich = (
     <>
-      {homeLayout.isDesktop ? <HomePrimaryShopCta /> : null}
       {desktopGoLinkBanner}
       {browseShortcuts}
     </>

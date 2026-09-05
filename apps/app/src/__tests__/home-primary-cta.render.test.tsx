@@ -19,12 +19,11 @@ vi.mock("react-native", async () => {
 
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { ToastProvider } from "@mobile/components/Toast";
-import {
-  HOME_PASTE_AND_GO_LABEL,
-  HOME_PRIMARY_CTA_HREF,
-  HOME_PRIMARY_CTA_LABEL,
-  HOME_PRIMARY_CTA_TEST_ID,
-} from "@mobile/features/homePrimaryCta";
+import { HOME_PASTE_AND_GO_LABEL } from "@mobile/features/homePrimaryCta";
+
+/** Retired desktop shop-pick pill — must not come back on any breakpoint. */
+const RETIRED_SHOP_CTA_TEST_ID = "home-primary-shop-cta";
+const RETIRED_SHOP_CTA_LABEL = "Pick a shop, then tap Shop Now";
 import {
   ORDER_ID_CLAIM_MENU_LABEL,
   ORDER_ID_CLAIM_ROUTE,
@@ -67,35 +66,28 @@ afterEach(() => {
 });
 
 describe("GGC-283 homepage primary CTA (render)", () => {
-  it("desktop home > given first paint > then shop-pick is the primary CTA and Paste and Go is secondary", () => {
+  it("desktop home > given first paint > then shop-pick is gone and Paste and Go remains", () => {
     setViewportWidth(1280);
     renderHome();
 
-    const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
-    expect(primary).toBeTruthy();
-    expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
+    expect(screen.queryByTestId(RETIRED_SHOP_CTA_TEST_ID)).toBeNull();
     expect(
-      screen.getByRole("link", { name: HOME_PRIMARY_CTA_LABEL }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: RETIRED_SHOP_CTA_LABEL }),
+    ).toBeNull();
 
     const pasteButtons = screen.getAllByRole("button", {
       name: HOME_PASTE_AND_GO_LABEL,
     });
     expect(pasteButtons.length).toBeGreaterThan(0);
-
-    expect(
-      primary.compareDocumentPosition(pasteButtons[0]) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   it("mobile home > given first paint > then shop-pick is absent and Paste and Go is covered", () => {
     setViewportWidth(390);
     renderHome();
 
-    expect(screen.queryByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeNull();
+    expect(screen.queryByTestId(RETIRED_SHOP_CTA_TEST_ID)).toBeNull();
     expect(
-      screen.queryByRole("link", { name: HOME_PRIMARY_CTA_LABEL }),
+      screen.queryByRole("link", { name: RETIRED_SHOP_CTA_LABEL }),
     ).toBeNull();
     expect(
       screen.queryByText("Had a MyCashBack account? Link it to recover your balance."),
@@ -116,13 +108,7 @@ describe("GGC-283 homepage primary CTA (render)", () => {
       setViewportWidth(width);
       renderHome();
 
-      if (width >= 1280) {
-        const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
-        expect(isOrderIdClaimHref(primary.getAttribute("href"))).toBe(false);
-        expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
-      } else {
-        expect(screen.queryByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeNull();
-      }
+      expect(screen.queryByTestId(RETIRED_SHOP_CTA_TEST_ID)).toBeNull();
       expect(
         screen.queryByRole("link", { name: ORDER_ID_CLAIM_MENU_LABEL }),
       ).toBeNull();
