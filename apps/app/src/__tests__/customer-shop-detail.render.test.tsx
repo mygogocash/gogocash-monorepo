@@ -469,6 +469,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         max_cap_currency: "THB",
         one_time_use_enabled: false,
         usage_per_user: 3,
+        quantity: 40,
         remaining_quantity: 4,
         terms_and_conditions: "Valid for members only.",
         start_date: "2026-07-10",
@@ -493,7 +494,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       "members · Min spend THB 100",
     );
     expect(screen.getByTestId("coupon-quantity").textContent).toBe(
-      "Limited · 4 left",
+      "Limited for first 40 persons only!",
     );
     expect(screen.getByTestId("coupon-period").textContent).toBe(
       "Now to 22 Jul 2026",
@@ -1091,6 +1092,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     startDate: "2026-08-01",
     startTime: "00:01",
     termsAndConditions: "Full terms apply.",
+    totalQuantity: 40,
     usagePerUser: 1,
   };
 
@@ -1136,7 +1138,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       window.getComputedStyle(screen.getByTestId("coupon-name")).textTransform,
     ).toBe("uppercase");
     expect(screen.getByTestId("coupon-quantity").textContent).toBe(
-      "Limited · 40 left",
+      "Limited for first 40 persons only!",
     );
     expect(screen.getByTestId("coupon-period").textContent).toBe(
       "Now to 30 Sep 2026",
@@ -1144,6 +1146,24 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(
       screen.getByRole("button", { name: "Copy code GOTRAVEL2026" }),
     ).toBeTruthy();
+  });
+
+  it("social coupon > given codes already claimed > then counts the amount admin set, not what is left", () => {
+    // "first 40 persons" is a promise about the size of the offer, so it must
+    // stay 40 after three people take it — not tick down to 37.
+    renderSocialCoupon({ remainingQuantity: 37, totalQuantity: 40 });
+
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited for first 40 persons only!",
+    );
+  });
+
+  it("social coupon > given an older coupon with no stored amount > then falls back to what is left", () => {
+    renderSocialCoupon({ remainingQuantity: 12, totalQuantity: null });
+
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited for first 12 persons only!",
+    );
   });
 
   it("says the coupon is unlimited when admin set no quantity, and keeps the period", () => {
@@ -1183,6 +1203,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       startDate: "2026-07-10",
       startTime: "09:30",
       termsAndConditions: null,
+      totalQuantity: null,
       usagePerUser: 1,
     };
 
@@ -1235,6 +1256,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       startDate: null,
       startTime: null,
       termsAndConditions: "Legacy terms.",
+      totalQuantity: null,
       usagePerUser: null,
     };
 

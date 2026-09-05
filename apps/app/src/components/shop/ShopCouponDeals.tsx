@@ -311,10 +311,16 @@ function ShopCouponCard({
           </Text>
         ) : null}
         {/* Owner, 2026-09-05: a coupon is either limited with a quantity admin
-            typed, or unlimited — the line always says which. */}
+            typed, or unlimited — the line always says which. The count is the
+            amount admin set, not what is left: "first 40 persons" is a claim
+            about the size of the offer, so it must not tick down as codes go.
+            Older coupons that never stored an amount fall back to the
+            remaining count, which is the only number they have. */}
         <Text style={styles.quantityText} testID="coupon-quantity">
           {coupon.remainingQuantity !== null
-            ? tc("Limited · {count} left", { count: coupon.remainingQuantity })
+            ? tc("Limited for first {count} persons only!", {
+                count: coupon.totalQuantity ?? coupon.remainingQuantity,
+              })
             : tc("Unlimited for you all!")}
         </Text>
         {period ? (

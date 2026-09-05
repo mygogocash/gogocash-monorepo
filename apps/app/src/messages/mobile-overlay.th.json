@@ -1191,7 +1191,7 @@
   "couponNoMinimumSpend": "ไม่มีขั้นต่ำ",
   "couponMinSpend": "ขั้นต่ำ",
   "couponGetCode": "รับโค้ด",
-  "couponLimitedLeft": "จำนวนจำกัด · เหลือ {count} สิทธิ์",
+  "couponLimitedFirstPersons": "จำกัดเพียง {count} คนแรกเท่านั้น!",
   "couponUnlimited": "ไม่จำกัดจำนวน ทุกคนรับได้!",
   "couponGetCodeNow": "รับโค้ดเลย!"
 }

@@ -1191,7 +1191,7 @@
   "couponNoMinimumSpend": "No minimum spend",
   "couponMinSpend": "Min spend",
   "couponGetCode": "Get code",
-  "couponLimitedLeft": "Limited · {count} left",
+  "couponLimitedFirstPersons": "Limited for first {count} persons only!",
   "couponUnlimited": "Unlimited for you all!",
   "couponGetCodeNow": "Get code now!"
 }

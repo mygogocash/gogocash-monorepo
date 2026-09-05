@@ -88,6 +88,7 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
     startDate: optionalText(row.start_date),
     startTime: optionalText(row.start_time),
     termsAndConditions: optionalText(row.terms_and_conditions),
+    totalQuantity: optionalNumber(row.quantity),
     usagePerUser,
   };
 }

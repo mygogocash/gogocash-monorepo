@@ -21,5 +21,7 @@ export type ShopCoupon = {
   startDate: string | null;
   startTime: string | null;
   termsAndConditions: string | null;
+  /** The amount admin typed, before anyone claimed a code. */
+  totalQuantity: number | null;
   usagePerUser: number | null;
 };
