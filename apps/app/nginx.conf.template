@@ -49,6 +49,68 @@ server {
         try_files $uri =404;
     }
 
+    # Public agent resources — exact match so a missing file 404s instead of
+    # falling through to the SPA shell as text/html. Empty `types` drops the
+    # inherited xml/txt MIME map so default_type wins. charset stays a
+    # separate directive so gzip_types can still match the bare MIME.
+    location = /sitemap.md {
+        types { }
+        default_type text/markdown;
+        charset utf-8;
+        charset_types text/markdown;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /skills.md {
+        types { }
+        default_type text/markdown;
+        charset utf-8;
+        charset_types text/markdown;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /llms.txt {
+        types { }
+        default_type text/plain;
+        charset utf-8;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /robots.txt {
+        types { }
+        default_type text/plain;
+        charset utf-8;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /rss.xml {
+        types { }
+        default_type application/rss+xml;
+        charset utf-8;
+        charset_types application/rss+xml;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /sitemap.xml {
+        types { }
+        default_type application/xml;
+        charset utf-8;
+        charset_types application/xml;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
     # Web push service worker. MUST NOT be cached: browsers re-check /sw.js on
     # navigation, so a cached copy pins the origin to an old worker and keeps
     # handling pushes with pre-deploy logic. Scope is the whole origin because
@@ -107,7 +169,7 @@ server {
 
     # gzip the text-y assets (JS bundle is multi-MB).
     gzip            on;
-    gzip_types      text/plain text/css application/javascript application/json application/manifest+json image/svg+xml;
+    gzip_types      text/plain text/css text/markdown application/javascript application/json application/manifest+json application/xml application/rss+xml image/svg+xml;
     gzip_min_length 1024;
 
     # Hashed static assets (_expo/static/...) are immutable — cache hard.

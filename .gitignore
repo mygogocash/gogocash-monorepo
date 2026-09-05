@@ -49,6 +49,10 @@ apps/admin/public/env-manifest.json
 # reading these files. Never commit one.
 apps/app/public/robots.txt
 apps/app/public/sitemap.xml
+apps/app/public/sitemap.md
+apps/app/public/llms.txt
+apps/app/public/skills.md
+apps/app/public/rss.xml
 
 # Editor/tool backup copies. `packages/contracts/src/offer-display-tags.ts.bak`
 # reached main this way — swept in by the Phase 4 shared-packages migration

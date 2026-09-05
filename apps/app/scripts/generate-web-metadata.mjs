@@ -7,7 +7,7 @@ import {
   ENV_MANIFEST_FILENAME,
   serializeEnvManifest,
 } from "./webEnvManifest.mjs";
-import { buildRobotsTxt, buildSitemapXml } from "./webMetadataContent.mjs";
+import { GENERATED_WEB_METADATA_FILES } from "./webMetadataContent.mjs";
 import { assertWebExportEnv } from "./webExportEnvGuard.mjs";
 
 // Runs before `expo export`. A hosted build that lost its EXPO_PUBLIC_* args
@@ -29,8 +29,9 @@ const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || fallbackSiteUrl;
 // placeholder host being committed. Do not re-add them to git — assert the
 // generators in web-metadata-content.test.ts instead.
 fs.mkdirSync(publicDir, { recursive: true });
-fs.writeFileSync(path.join(publicDir, "sitemap.xml"), buildSitemapXml(siteUrl));
-fs.writeFileSync(path.join(publicDir, "robots.txt"), buildRobotsTxt(siteUrl));
+for (const file of GENERATED_WEB_METADATA_FILES) {
+  fs.writeFileSync(path.join(publicDir, file.name), file.build(siteUrl));
+}
 // Cross-environment build-reuse guard (#646). public/ is copied verbatim into
 // the export output, so this ships alongside the bundle and lets
 // scripts/railway-acceptance.sh ask the DEPLOYED artifact which API host it was

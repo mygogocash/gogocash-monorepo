@@ -45,11 +45,11 @@ describe("GoGoCash Expo web metadata parity", () => {
       "index.html",
       "home/banner.webp",
       "home/og-overview.webp",
-      "llms.txt",
     ];
-    // robots.txt and sitemap.xml are deliberately absent: they are generated
-    // per-environment at build time and gitignored, so they do not exist in a
-    // fresh checkout. Their content is asserted in web-metadata-content.test.ts.
+    // robots.txt, sitemap.xml, sitemap.md, llms.txt, skills.md, and rss.xml
+    // are generated per-environment at build time and gitignored, so they do
+    // not exist in a fresh checkout. Their content is asserted in
+    // web-metadata-content.test.ts.
 
     for (const fileName of expectedFiles) {
       expect(fs.existsSync(path.join(publicDir, fileName)), fileName).toBe(true);
@@ -125,6 +125,12 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('<meta name="theme-color" content="#00B14F"');
     expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('<link rel="manifest" href="/site.webmanifest"');
+    expect(html).toContain(
+      '<link rel="alternate" type="application/rss+xml" title="GoGoCash" href="/rss.xml"',
+    );
+    expect(html).toContain(
+      '<link rel="describedby" type="text/plain" title="llms.txt" href="/llms.txt"',
+    );
     expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="any"');
     expect(html).toContain('<link rel="canonical" href="https://gogocash.co/"');
     expect(html).toContain('<meta property="og:site_name" content="GoGoCash"');
@@ -157,11 +163,5 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('"@type": "SoftwareApplication"');
     expect(html).toContain('"sameAs": ["https://docs.gogocash.co/"]');
     expect(html).not.toContain("learn.gogocash.co");
-
-    const llms = readPublicText("llms.txt");
-    expect(llms).toContain("# GoGoCash");
-    expect(llms).not.toContain("learn.gogocash.co");
-    expect(llms).not.toContain("## Learn");
-    expect(llms).toContain("https://gogocash.co/home/og-overview.webp");
   });
 });

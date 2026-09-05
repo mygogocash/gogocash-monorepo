@@ -9,9 +9,10 @@ import { describe, expect, it } from "vitest";
  *
  * `apps/app/public/` is the live document root of https://gogocash.co, which
  * is the developer website on the Play listing AdMob crawls. Verified against
- * production: `public/llms.txt` serves byte-identical as `text/plain`, while a
- * missing path falls through to the SPA shell as `text/html` -- which is
- * exactly how AdMob's first verification attempt failed.
+ * production: `public/app-ads.txt` must serve as `text/plain`. A missing
+ * path that falls through to the SPA shell as `text/html` is exactly how
+ * AdMob's first verification attempt failed. Agent resources use the same
+ * exact-match 404 pattern so `/llms.txt` cannot become HTML either.
  */
 const APP_ADS = readFileSync(
   join(__dirname, "..", "..", "public", "app-ads.txt"),
