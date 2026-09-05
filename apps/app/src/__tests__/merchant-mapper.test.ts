@@ -496,7 +496,11 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.bannerUri).toBe("https://cdn.example/cover.png");
   });
 
-  it("#471 > given active upsize product lines > then shop detail uses upsize rates", () => {
+  // Upsize highlight (owner, 2026-09-04): a live per-line upsize no longer
+  // REPLACES the normal list. The upsized lines move into `upsizeRates` (new
+  // rate only — the normal rate is hidden while the window runs) and every
+  // normal line that was not upsized stays in `productRates`, in admin order.
+  it("#471 > given active upsize product lines > then upsized lines move to upsizeRates and the normal list keeps the rest", () => {
     const shop = mapMerchantOfferToShopDetail(
       {
         ...liveOffer,
@@ -504,6 +508,8 @@ describe("mapMerchantOfferToShopDetail", () => {
         commissions: [{ Commission: "2.8%" }],
         product_type: [
           { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+          { name: "OPPO Find X9", pay_in: "cashback", commission_info: "1.5" },
+          { name: "Tablets", pay_in: "cashback", commission_info: "2" },
         ],
         upsize_all_product_types: false,
         upsize_start_date: "2020-01-01",
@@ -519,9 +525,279 @@ describe("mapMerchantOfferToShopDetail", () => {
       fixtureShop,
     );
 
+    expect(shop.upsizeRates).toEqual([
+      { name: "OPPO Find X9", previousRate: "1.5%", rate: "3.5%" },
+    ]);
+    expect(shop.productRates).toEqual([
+      { name: "Phones", rate: "2.8%" },
+      { name: "Tablets", rate: "2%" },
+    ]);
+    expect(shop.upsizeEndsOn).toBe("2099-12-31");
+    expect(shop.allProductTypes).toBe(false);
+  });
+
+  it("upsize highlight > given an upsized line above the base ceiling > then the hero is the highest rate on the page", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 2.8,
+        commissions: [{ Commission: "2.8%" }],
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [
+          { name: "Phones", pay_in: "cashback", commission_info: "3.5" },
+        ],
+      },
+      fixtureShop,
+    );
+
     expect(shop.cashback).toBe("3.5%");
     expect(shop.extraCashback).toBe("3.5%");
-    expect(shop.productRates).toEqual([{ name: "OPPO Find X9", rate: "3.5%" }]);
+    // The one upsized type left the normal list, which is now empty.
+    expect(shop.productRates).toEqual([]);
+    expect(shop.upsizeRates).toEqual([
+      { name: "Phones", previousRate: "2.8%", rate: "3.5%" },
+    ]);
+  });
+
+  it("upsize highlight > given a normal line above every upsized line > then the hero keeps the base ceiling", () => {
+    // Traveloka, 2026-09-04: eSIM 9.8% outranks the 3.92% upsize.
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 9.8,
+        commissions: undefined,
+        product_type: [
+          { name: "Hotel", pay_in: "cashback", commission_info: 2.43 },
+          {
+            name: "International Flights",
+            pay_in: "cashback",
+            commission_info: 0.66,
+          },
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 1.96,
+          },
+          {
+            name: "Disneyland and Universal Studios Tickets",
+            pay_in: "cashback",
+            commission_info: 0.49,
+          },
+          {
+            name: "Participating eSIM (GoHub and Billion Connect)",
+            pay_in: "cashback",
+            commission_info: 9.8,
+          },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-09-30",
+        upsize_product_types: [
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 3.92,
+          },
+          {
+            name: "International Flights",
+            pay_in: "cashback",
+            commission_info: 0.98,
+          },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.cashback).toBe("9.8%");
+    expect(shop.upsizeRates).toEqual([
+      { name: "Attractions and Tours", previousRate: "1.96%", rate: "3.92%" },
+      { name: "International Flights", previousRate: "0.66%", rate: "0.98%" },
+    ]);
+    expect(shop.productRates).toEqual([
+      { name: "Hotel", rate: "2.43%" },
+      { name: "Disneyland and Universal Studios Tickets", rate: "0.49%" },
+      { name: "Participating eSIM (GoHub and Billion Connect)", rate: "9.8%" },
+    ]);
+    // "Cashback starting from … up to …" spans the box and the list together.
+    expect(shop.rateSummary).toEqual({ from: "0.49%", upTo: "9.8%" });
+    expect(shop.upsizeEndsOn).toBe("2099-09-30");
+  });
+
+  // Owner pick, 2026-09-04 ("A's rows, C's tag"): a boosted row shows the
+  // pre-upsize rate crossed out beside the new one, so the old rate travels
+  // with the upsized line. It is null when the line has no normal twin.
+  it("upsize highlight > given an upsized line with a normal twin > then it carries the pre-upsize rate", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 9.8,
+        commissions: undefined,
+        product_type: [
+          { name: "Hotel", pay_in: "cashback", commission_info: 2.43 },
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 1.96,
+          },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-09-30",
+        upsize_product_types: [
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 3.92,
+          },
+          { name: "Songkran bundle", pay_in: "cashback", commission_info: 5 },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([
+      { name: "Attractions and Tours", rate: "3.92%", previousRate: "1.96%" },
+      { name: "Songkran bundle", rate: "5%", previousRate: null },
+    ]);
+  });
+
+  it("upsize highlight > given a custom upsize line matching no normal line > then it joins upsizeRates and the normal list is untouched", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 2.8,
+        commissions: [{ Commission: "2.8%" }],
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [
+          { name: "Songkran bundle", pay_in: "cashback", commission_info: "5" },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([
+      { name: "Songkran bundle", previousRate: null, rate: "5%" },
+    ]);
+    expect(shop.productRates).toEqual([{ name: "Phones", rate: "2.8%" }]);
+    expect(shop.cashback).toBe("5%");
+    expect(shop.rateSummary).toEqual({ from: "2.8%", upTo: "5%" });
+  });
+
+  it("upsize highlight > name matching ignores case and surrounding spaces", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 2.8,
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+          { name: "Tablets", pay_in: "cashback", commission_info: "2" },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [
+          { name: "  phones ", pay_in: "cashback", commission_info: "3" },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([
+      { name: "phones", previousRate: "2.8%", rate: "3%" },
+    ]);
+    expect(shop.productRates).toEqual([{ name: "Tablets", rate: "2%" }]);
+  });
+
+  // Review finding, 2026-09-04: forcing the per-line list on whenever an upsize
+  // is live un-hid the rows an admin had deliberately suppressed with
+  // "All product types", and dropped the summary line below the advertised rate.
+  it("upsize highlight > given an All-product-types brand > then a per-line upsize never exposes the suppressed rows", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 5,
+        commissions: undefined,
+        all_product_types: true,
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "5" },
+          { name: "Tablets", pay_in: "cashback", commission_info: "2" },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [
+          { name: "Phones", pay_in: "cashback", commission_info: "9" },
+        ],
+      },
+      fixtureShop,
+    );
+
+    // The breakdown stays hidden, so "Tablets 2%" never reaches the member.
+    expect(shop.allProductTypes).toBe(true);
+    expect(shop.productRates).toEqual([{ name: "Lazada TH", rate: "9%" }]);
+    // The promo itself still surfaces — but with no struck-out old rate, which
+    // would republish the very per-line rate "All product types" suppresses.
+    expect(shop.upsizeRates).toEqual([
+      { name: "Phones", previousRate: null, rate: "9%" },
+    ]);
+    expect(shop.cashback).toBe("9%");
+    expect(shop.rateSummary).toEqual({ from: "9%", upTo: "9%" });
+  });
+
+  it("upsize highlight > given no end date > then upsizeEndsOn is null while the box still shows", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 2.8,
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: null,
+        upsize_product_types: [
+          { name: "Phones", pay_in: "cashback", commission_info: "3.5" },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([
+      { name: "Phones", previousRate: "2.8%", rate: "3.5%" },
+    ]);
+    expect(shop.upsizeEndsOn).toBeNull();
+  });
+
+  it("upsize highlight > given upsize lines with no usable rate > then falls back to the base list with no box", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 2.8,
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+        ],
+        upsize_all_product_types: false,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_product_types: [{ name: "Phones", pay_in: "cashback" }],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.upsizeRates).toEqual([]);
+    expect(shop.upsizeEndsOn).toBeNull();
+    expect(shop.productRates).toEqual([{ name: "Phones", rate: "2.8%" }]);
+    expect(shop.cashback).toBe("2.8%");
   });
 
   it("#471 > given expired upsize > then shop detail keeps base cashback", () => {
@@ -549,6 +825,9 @@ describe("mapMerchantOfferToShopDetail", () => {
 
     expect(shop.cashback).toBe("2.8%");
     expect(shop.productRates).toEqual([{ name: "Phones", rate: "2.8%" }]);
+    // No box outside the window.
+    expect(shop.upsizeRates).toEqual([]);
+    expect(shop.upsizeEndsOn).toBeNull();
   });
 
   it("#471 > given active all-product upsize commission > then headline uses special commission", () => {
@@ -659,6 +938,9 @@ describe("mapMerchantOfferToShopDetail", () => {
     );
 
     expect(shop.allProductTypes).toBe(true);
+    // One headline rate for everything: nothing to highlight per line.
+    expect(shop.upsizeRates).toEqual([]);
+    expect(shop.upsizeEndsOn).toBeNull();
   });
 
   // #955 — admin Max cap must surface on shop detail; fixture prose must not leak.

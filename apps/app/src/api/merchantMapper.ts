@@ -8,6 +8,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import {
   formatMerchantCashback,
   formatPercentValue,
+  parsePercentNumber,
   summarizeCashbackRange,
   type ProductTypeCashbackRow,
 } from "@mobile/api/offerCashbackFormat";
@@ -32,7 +33,7 @@ type ShopDetailIdentity = {
   trackingUrl?: string;
 };
 
-type ProductRate = {
+export type ProductRate = {
   name: string;
   rate: string;
 };
@@ -112,14 +113,14 @@ function resolveOfferSource(
     : undefined;
 }
 
-/** #465 — map non-tagline product_type rows into the shop detail rate list. */
-export function mapProductTypeRates(
+/**
+ * Non-tagline, non-cash product_type rows with a usable rate, in admin order.
+ * Empty when nothing is usable — callers decide on a fallback.
+ */
+export function mapProductTypeRows(
   productType: readonly ProductTypeCashbackRow[] | null | undefined,
-  fallback: ProductRate,
 ): ProductRate[] {
-  if (!Array.isArray(productType) || productType.length === 0) {
-    return [fallback];
-  }
+  if (!Array.isArray(productType)) return [];
   const rows: ProductRate[] = [];
   for (const row of productType) {
     if (!row || typeof row !== "object") continue;
@@ -135,12 +136,23 @@ export function mapProductTypeRates(
     if (!name || !rate) continue;
     rows.push({ name, rate });
   }
+  return rows;
+}
+
+/** #465 — map non-tagline product_type rows into the shop detail rate list. */
+export function mapProductTypeRates(
+  productType: readonly ProductTypeCashbackRow[] | null | undefined,
+  fallback: ProductRate,
+): ProductRate[] {
+  const rows = mapProductTypeRows(productType);
   return rows.length > 0 ? rows : [fallback];
 }
 
 /**
- * #471 — when an upsize window is live, prefer upsize rates for shop detail
- * headline + product list; otherwise use the base offer cashback fields.
+ * #471 — an active ALL-product upsize swaps the headline commission for the
+ * special one. Per-line upsizes no longer touch this source: the upsized lines
+ * are surfaced separately by `resolveUpsizeHighlight` and the base fields keep
+ * feeding the hero and the normal list (owner decision, 2026-09-04).
  */
 export function resolveActiveShopCashback(
   offer: MerchantOfferResponse,
@@ -150,39 +162,101 @@ export function resolveActiveShopCashback(
   product_type?: readonly ProductTypeCashbackRow[] | null;
   commissions?: MerchantOfferResponse["commissions"];
 } {
-  if (!isUpsizeActiveNow(offer, nowMs)) {
-    return {
-      commission_store: offer.commission_store,
-      product_type: offer.product_type as ProductTypeCashbackRow[] | undefined,
-      commissions: offer.commissions,
-    };
-  }
-
-  const upsizeAll = offer.upsize_all_product_types !== false;
-  if (upsizeAll && offer.upsize_special_commission != null) {
+  if (isActiveAllProductUpsize(offer, nowMs)) {
     return {
       commission_store: offer.upsize_special_commission,
       product_type: undefined,
       commissions: undefined,
     };
   }
-
-  const upsizeRows = offer.upsize_product_types as
-    ProductTypeCashbackRow[] | undefined;
-  if (Array.isArray(upsizeRows) && upsizeRows.length > 0) {
-    return {
-      commission_store: undefined,
-      product_type: upsizeRows,
-      commissions: undefined,
-    };
-  }
-
-  // Configured but empty lines / missing commission — fall back to base rates.
   return {
     commission_store: offer.commission_store,
     product_type: offer.product_type as ProductTypeCashbackRow[] | undefined,
     commissions: offer.commissions,
   };
+}
+
+/** Live upsize that sets one special commission for every product type. */
+function isActiveAllProductUpsize(
+  offer: MerchantOfferResponse,
+  nowMs: number,
+): boolean {
+  return (
+    isUpsizeActiveNow(offer, nowMs) &&
+    offer.upsize_all_product_types !== false &&
+    offer.upsize_special_commission != null
+  );
+}
+
+/** An upsized line plus the rate it replaced, so the row can strike the old one. */
+export type UpsizeRate = ProductRate & {
+  /** The line's pre-upsize rate, or null when no normal line carries that name. */
+  previousRate: string | null;
+};
+
+export type UpsizeHighlight = {
+  /** Upsized lines in admin order, each with its pre-upsize rate. Empty when no per-line upsize is live. */
+  rates: UpsizeRate[];
+  /** Admin end date (YYYY-MM-DD) for "Now to {date}"; null when open-ended or no highlight. */
+  endsOn: string | null;
+};
+
+const NO_UPSIZE_HIGHLIGHT: UpsizeHighlight = { rates: [], endsOn: null };
+
+/**
+ * Upsize highlight (owner, 2026-09-04): while a per-line upsize is live, the
+ * upsized lines sit in their own box ABOVE the normal list instead of replacing
+ * it. The normal rate of an upsized line is hidden for the window's duration.
+ */
+export function resolveUpsizeHighlight(
+  offer: MerchantOfferResponse,
+  nowMs: number = Date.now(),
+): UpsizeHighlight {
+  if (!isUpsizeActiveNow(offer, nowMs)) return NO_UPSIZE_HIGHLIGHT;
+  if (isActiveAllProductUpsize(offer, nowMs)) return NO_UPSIZE_HIGHLIGHT;
+  const upsized = mapProductTypeRows(
+    offer.upsize_product_types as ProductTypeCashbackRow[] | undefined,
+  );
+  if (upsized.length === 0) return NO_UPSIZE_HIGHLIGHT;
+  // Owner pick, 2026-09-04: the boosted row strikes out the rate it replaced,
+  // so pair each upsized line with its normal twin by name. An
+  // "All product types" brand keeps its per-line rates hidden, so it never
+  // gets a struck-out old rate — that would republish the suppressed row.
+  const before = new Map(
+    offer.all_product_types === true
+      ? []
+      : mapProductTypeRows(
+          offer.product_type as ProductTypeCashbackRow[] | undefined,
+        ).map((row) => [normalizeRateName(row.name), row.rate] as const),
+  );
+  const rates = upsized.map((row) => ({
+    ...row,
+    previousRate: before.get(normalizeRateName(row.name)) ?? null,
+  }));
+  return { rates, endsOn: isoCalendarDate(offer.upsize_end_date) };
+}
+
+/** "YYYY-MM-DD" prefix of an admin date string, or null. */
+function isoCalendarDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? trimmed.slice(0, 10) : null;
+}
+
+/** Upsize lines pair with normal lines by name; admin picks names from the same list. */
+function normalizeRateName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+/** Highest formatted percent among candidates (`"9.8%"`), or null when none parse. */
+function highestPercent(candidates: readonly (string | null)[]): string | null {
+  let max: number | null = null;
+  for (const candidate of candidates) {
+    const n = candidate == null ? null : parsePercentNumber(candidate);
+    if (n == null) continue;
+    if (max == null || n > max) max = n;
+  }
+  return max == null ? null : formatPercentValue(max);
 }
 
 /** Positive finite number, or null (hides Max cap in the rail). */
@@ -244,6 +318,13 @@ type LiveShopDetailFields = {
   rateSummary: { from: string; upTo: string };
   /** #472 — admin Extra Cashback tag toggle (`offer_display_tags.extra_cashback_tag`). */
   showExtraCashbackTag: boolean;
+  /**
+   * Upsize highlight — upsized lines (new rate only) shown in a box above the
+   * normal list while a per-line upsize is live. Empty otherwise.
+   */
+  upsizeRates: ProductRate[];
+  /** Admin end date (YYYY-MM-DD) behind "Now to {date}"; null when open-ended. */
+  upsizeEndsOn: string | null;
   source?: "involve" | "optimise" | "manual" | "accesstrade";
   /** Admin "Expire in {n} days" tag; null when off. */
   expireInDays: number | null;
@@ -374,23 +455,49 @@ export function mapMerchantOfferToShopDetail<
     fixtureShop.brand;
   // Never fall back to fixture cashback on a live offer — that leaks Grocery Galaxy
   // rates (e.g. 26.5%) onto merchants whose commission fields are empty.
-  // #471 — active upsize overrides base commission / product_type for display.
+  // #471 — an active all-product upsize overrides the headline commission.
   const cashbackSource = resolveActiveShopCashback(offer);
-  const cashback = formatMerchantCashback(cashbackSource) ?? "—";
+  const baseCashback = formatMerchantCashback(cashbackSource);
   const apiBaseUrl = getMobileEnv().apiUrl;
+  // Upsize highlight — live per-line upsize: upsized lines move to their own
+  // box, the normal list keeps every line that was not upsized.
+  const upsizeHighlight = resolveUpsizeHighlight(offer);
+  const perLineUpsize = upsizeHighlight.rates.length > 0;
   // #465 — when admin marks "All product types", show one headline row only.
-  // Per-line lists still render for `all_product_types === false` (and legacy
-  // payloads that omit the flag) or for active per-line upsize (#471).
-  const upsizeActive = isUpsizeActiveNow(offer);
-  const preferProductTypeList = upsizeActive
-    ? offer.upsize_all_product_types === false
+  // Per-line lists still render for `all_product_types === false` and for
+  // legacy payloads that omit the flag. A live per-line upsize must NOT force
+  // the list on: that would publish the very rows the admin chose to suppress.
+  const preferProductTypeList = isActiveAllProductUpsize(offer, Date.now())
+    ? false
     : offer.all_product_types !== true;
-  const productRates = preferProductTypeList
-    ? mapProductTypeRates(cashbackSource.product_type, {
-        name: brand,
-        rate: cashback,
-      })
-    : [{ name: brand, rate: cashback }];
+  const upsizedNames = new Set(
+    upsizeHighlight.rates.map((row) => normalizeRateName(row.name)),
+  );
+  // The hero never contradicts a line under it: the base headline, or the
+  // highest upsized/normal line on the page, whichever is higher.
+  const cashback = perLineUpsize
+    ? (highestPercent([
+        baseCashback,
+        ...upsizeHighlight.rates.map((row) => row.rate),
+        ...mapProductTypeRows(
+          offer.product_type as ProductTypeCashbackRow[] | undefined,
+        ).map((row) => row.rate),
+      ]) ?? "—")
+    : (baseCashback ?? "—");
+  const productRates = !preferProductTypeList
+    ? [{ name: brand, rate: cashback }]
+    : perLineUpsize
+      ? mapProductTypeRows(
+          offer.product_type as ProductTypeCashbackRow[] | undefined,
+        ).filter((row) => !upsizedNames.has(normalizeRateName(row.name)))
+      : mapProductTypeRates(cashbackSource.product_type, {
+          name: brand,
+          rate: cashback,
+        });
+  // "Cashback starting from … up to …" spans the box and the list together.
+  const displayedRates = [...upsizeHighlight.rates, ...productRates].map(
+    (row) => row.rate,
+  );
 
   // #955 — structured Max cap; never inherit fixture “50 THB” prose.
   const maxCap = resolveActiveShopMaxCap(offer);
@@ -441,12 +548,14 @@ export function mapMerchantOfferToShopDetail<
         ? undefined
         : offer.policy_category_id?.trim() || undefined,
     productRates,
-    rateSummary: summarizeCashbackRange(productRates.map((row) => row.rate)) ??
+    rateSummary: summarizeCashbackRange(displayedRates) ??
       summarizeCashbackRange(cashback === "—" ? [] : [cashback]) ?? {
         from: "0%",
         upTo: "0%",
       },
     showExtraCashbackTag: offer.offer_display_tags?.extra_cashback_tag === true,
+    upsizeRates: upsizeHighlight.rates,
+    upsizeEndsOn: upsizeHighlight.endsOn,
     source: resolveOfferSource(offer.source),
     expireInDays: resolveExpireInDays(offer),
     // Admin/partner-configured windows when the API sends them; otherwise the

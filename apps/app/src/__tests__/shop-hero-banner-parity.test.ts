@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { radii } from "@mobile/theme/tokens";
-
 const screenSource = readFileSync(
   resolve(__dirname, "../screens/CustomerShopDetailScreen.tsx"),
   "utf8",
@@ -62,22 +60,33 @@ describe("shop hero summary card overlap", () => {
     expect(summaryCardStyleBlock()).toMatch(/marginTop:\s*"-3\.25%"/);
   });
 
+  // Owner, 2026-09-04: mobile pulls the card 10px further over the banner than
+  // desktop. Expressed as a percentage for the same reason as the base value —
+  // a flat pixel pull is #1090 all over again on a narrow phone.
+  it("keeps the mobile overlap proportional too", () => {
+    const mobile =
+      screenSource.match(
+        /\n {4}summaryCardMobile:\s*\{[\s\S]*?\n {4}\},/,
+      )?.[0] ?? "";
+    expect(mobile, "summaryCardMobile style block not found").not.toBe("");
+    expect(mobile).toMatch(/marginTop:\s*"-6\.16%"/);
+    expect(mobile).not.toMatch(/marginTop:\s*-?[\d.]+\s*,/);
+  });
+
   it("never pins the overlap to a fixed pixel value", () => {
     // A bare number here is px in React Native and reintroduces the regression.
     expect(summaryCardStyleBlock()).not.toMatch(/marginTop:\s*-?[\d.]+\s*,/);
   });
 
-  // #1332 — the cover shipped at 24 and the intro card at 32, which read as a
-  // heavily rounded hero with a pill under it rather than the reference's
-  // compact card. They must round together: a mismatch between the two is what
-  // makes them look like separate objects instead of one composition.
-  it("rounds the cover and intro card together at the 8px reference radius", () => {
-    expect(heroBannerStyleBlock()).toMatch(/borderRadius:\s*radii\.sm/);
-    expect(summaryCardStyleBlock()).toMatch(/borderRadius:\s*radii\.sm/);
-    expect(radii.sm).toBe(8);
-
-    // Literals drift independently of the scale; the token cannot.
-    expect(heroBannerStyleBlock()).not.toMatch(/borderRadius:\s*\d+/);
-    expect(summaryCardStyleBlock()).not.toMatch(/borderRadius:\s*\d+/);
+  // #1332 set both to 8 so the cover and the card read as one composition.
+  // Owner, 2026-09-04, looking at the live page: the cover rounds at 20 and the
+  // card at 12 — the NOTE box radius — deliberately no longer matching. Raised
+  // with them first; they chose the mismatch. Both are literals because 20 and
+  // 12 are not on the token scale, which web-design-parity.test.ts freezes.
+  it("rounds the cover at 20 and the intro card as a full pill", () => {
+    expect(heroBannerStyleBlock()).toMatch(/borderRadius:\s*20\s*,/);
+    // Owner, 2026-09-04: fully rounded at both sizes, so it lives on the
+    // shared block and neither breakpoint overrides it.
+    expect(summaryCardStyleBlock()).toMatch(/borderRadius:\s*radii\.chip/);
   });
 });

@@ -299,6 +299,21 @@ describe("Shop detail parity", () => {
     expect(shopFile).toMatch(/shopNowButton:[\s\S]*?flexShrink: 0/);
   });
 
+  // Owner, 2026-09-05: the category chip shipped a hardcoded T-shirt for every
+  // brand, so Travel wore a Fashion icon. It now uses the same glyph the rest
+  // of the app derives from the category — admin `icon_key` first, label second.
+  it("shop detail parity > given the category chip > then it wears the admin category icon, never a fixed glyph", () => {
+    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+
+    expect(shopFile).toContain("<CategoryGlyph");
+    expect(shopFile).toMatch(/category=\{shop\.category\}/);
+    expect(shopFile).toMatch(
+      /iconKey=\{categoryIconKeys\[shop\.category\]\}/,
+    );
+    expect(shopFile).toContain("resolveCategoryIconKeys(");
+    expect(shopFile).not.toContain("ShirtIcon");
+  });
+
   // #426 — left rail is legal/policy; right panel keeps Cashback Tips.
   it("shop detail parity > given policy terms card > then it is not labeled Cashback Tips and bullets are muted", () => {
     expect(webShopDetailGroceryGalaxy.terms.title).toBe("Terms & Conditions");

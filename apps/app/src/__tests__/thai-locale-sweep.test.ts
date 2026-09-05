@@ -46,7 +46,16 @@ describe("Thai locale sweep — catalog coverage", () => {
       // Live-mode mapper templates (brand prefix dropped so tc can match)
       "Cashback rates, tracking windows, exclusions, and availability can change. Final approval remains subject to the merchant and partner network.",
       "Cashback is tracked through GoGoCash after you open the merchant link and complete an eligible order.",
+      // Upsize highlight box (owner, 2026-09-04).
+      "Upsized",
     ]);
+  });
+
+  it("upsize highlight date line translates and keeps its placeholder", () => {
+    expectAllTranslatedToThai(["Now to {date}"]);
+    expect(translateCopy("Now to {date}", "th", { date: "30 ก.ย. 2569" })).toBe(
+      "วันนี้ถึง 30 ก.ย. 2569",
+    );
   });
 
   it("auth + toast error copy translates", () => {
@@ -189,6 +198,8 @@ describe("Thai locale sweep — render sites are tc()-wrapped", () => {
       'tc("up to")',
       'tc("NOTE")',
       'tc("Cashback Tracking Period")',
+      'tc("Upsized")',
+      'tc("Now to {date}"',
       'tc("Explore more brands")',
       'tc("Explore more Shops")',
       'tc("Explore more Deals")',

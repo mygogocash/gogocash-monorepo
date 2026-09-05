@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppState, Linking } from "react-native";
@@ -1262,6 +1263,191 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByText("after validation")).toBeTruthy();
     // The tracking window collapses into the combined step.
     expect(screen.queryByText("within 7 day")).toBeNull();
+  });
+
+  // Upsize highlight (owner, 2026-09-04, "A's rows, C's tag"): a live per-line
+  // upsize puts its lines at the TOP of the same rate list, each striking out
+  // the rate it replaced, under a chip in the shape of the Extra Cashback tag.
+  describe("upsize highlight", () => {
+    // Traveloka as served by the public offer API on 2026-09-04, with the
+    // window pushed out so the fixture stays live.
+    const travelokaUpsize = {
+      _id: "merchant-traveloka",
+      offer_name: "Traveloka",
+      offer_name_display: "Traveloka",
+      commission_store: 9.8,
+      tracking_link: "https://tracking.example/traveloka",
+      all_product_types: false,
+      product_type: [
+        { name: "Hotel", pay_in: "cashback", commission_info: 2.43 },
+        {
+          name: "International Flights",
+          pay_in: "cashback",
+          commission_info: 0.66,
+        },
+        { name: "Domestic Flights", pay_in: "cashback", commission_info: 0.5 },
+        {
+          name: "Airport Transfer",
+          pay_in: "cashback",
+          commission_info: 3.43,
+        },
+        { name: "Cruise", pay_in: "cashback", commission_info: 1.47 },
+        { name: "Car Rental", pay_in: "cashback", commission_info: 3.43 },
+        { name: "Food and Drink", pay_in: "cashback", commission_info: 2.45 },
+        { name: "Beauty and Spa", pay_in: "cashback", commission_info: 2.45 },
+        {
+          name: "Attractions and Tours",
+          pay_in: "cashback",
+          commission_info: 1.96,
+        },
+        {
+          name: "Disneyland and Universal Studios Tickets",
+          pay_in: "cashback",
+          commission_info: 0.49,
+        },
+        {
+          name: "Participating eSIM (GoHub and Billion Connect)",
+          pay_in: "cashback",
+          commission_info: 9.8,
+        },
+      ],
+      upsize_all_product_types: false,
+      upsize_start_date: "2020-01-01",
+      upsize_end_date: "2099-09-30",
+      upsize_product_types: [
+        {
+          name: "Attractions and Tours",
+          pay_in: "cashback",
+          commission_info: 3.92,
+        },
+        {
+          name: "International Flights",
+          pay_in: "cashback",
+          commission_info: 0.98,
+        },
+      ],
+    };
+
+    function renderUpsize(overrides: Record<string, unknown> = {}) {
+      merchantResourceState.data = { ...travelokaUpsize, ...overrides };
+      merchantResourceState.source = "backend";
+      return renderScreen();
+    }
+
+    it("puts the upsized lines at the top of the rate list, old rate struck", () => {
+      renderUpsize();
+
+      const list = screen.getByTestId("shop-detail-product-rate-list");
+      expect(within(list).getByText("Attractions and Tours")).toBeTruthy();
+      expect(within(list).getByText("3.92%")).toBeTruthy();
+      expect(within(list).getByText("International Flights")).toBeTruthy();
+      expect(within(list).getByText("0.98%")).toBeTruthy();
+
+      // The rate each upsized line replaced stays on the row, crossed out.
+      const struck = within(list).getAllByTestId("shop-detail-rate-was");
+      expect(struck.map((node) => node.textContent?.trim())).toEqual([
+        "1.96%",
+        "0.66%",
+      ]);
+      expect(
+        struck.every(
+          (node) =>
+            window
+              .getComputedStyle(node)
+              .getPropertyValue("text-decoration-line") === "line-through",
+        ),
+      ).toBe(true);
+
+      // Each upsized type appears once: it left its old place in the list.
+      expect(screen.getAllByText("Attractions and Tours")).toHaveLength(1);
+      // …and sits above the first normal line.
+      const boosted = within(list).getByText("Attractions and Tours");
+      const hotel = within(list).getByText("Hotel");
+      expect(
+        Boolean(
+          boosted.compareDocumentPosition(hotel) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ).toBe(true);
+    });
+
+    it("hero is the highest rate on the page and the summary spans both lists", () => {
+      renderUpsize();
+
+      // eSIM 9.8% outranks the 3.92% upsize, so the hero stays 9.8%.
+      expect(screen.getByText("9.8%")).toBeTruthy();
+      expect(screen.getByText("Cashback starting from 0.49%")).toBeTruthy();
+      expect(screen.getByText("up to 9.8%")).toBeTruthy();
+    });
+
+    it("carries the claim and the date in one chip, and no date when open-ended", () => {
+      const first = renderUpsize();
+      const tag = screen.getByTestId("shop-detail-upsize-tag");
+      expect(within(tag).getByText("🔥")).toBeTruthy();
+      expect(within(tag).getByText(/Upsized/)).toBeTruthy();
+      expect(within(tag).getByText("Now to 30 Sep 2099")).toBeTruthy();
+      first.unmount();
+
+      renderUpsize({ upsize_end_date: null });
+      expect(screen.getByTestId("shop-detail-upsize-tag")).toBeTruthy();
+      expect(screen.queryByText(/^Now to /)).toBeNull();
+    });
+
+    it("collapses only the normal lines: upsized lines always show", () => {
+      renderUpsize();
+
+      // Nine normal lines → the first five show, four hide.
+      expect(screen.getByText("View more (4)")).toBeTruthy();
+      expect(screen.getByText("Car Rental")).toBeTruthy();
+      expect(screen.queryByText("Food and Drink")).toBeNull();
+      expect(screen.getByText("3.92%")).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId("shop-detail-product-rate-toggle"));
+
+      expect(
+        screen.getByText("Participating eSIM (GoHub and Billion Connect)"),
+      ).toBeTruthy();
+      expect(screen.getByText("3.92%")).toBeTruthy();
+    });
+
+    // The list container is nothing but a 1px top border, so it must never
+    // render empty — but two upsized lines are enough to fill it on their own.
+    it("keeps the list for the upsized lines when every product type is upsized", () => {
+      renderUpsize({
+        product_type: [
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 1.96,
+          },
+        ],
+        upsize_product_types: [
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 3.92,
+          },
+        ],
+      });
+
+      const list = screen.getByTestId("shop-detail-product-rate-list");
+      expect(within(list).getByText("3.92%")).toBeTruthy();
+      expect(within(list).getByTestId("shop-detail-rate-was")).toBeTruthy();
+      expect(
+        screen.queryByTestId("shop-detail-product-rate-toggle"),
+      ).toBeNull();
+    });
+
+    it("renders no box and today's list when the window is not live", () => {
+      renderUpsize({ upsize_end_date: "2020-12-31" });
+
+      expect(screen.queryByTestId("shop-detail-upsize-tag")).toBeNull();
+      expect(screen.queryByText(/Upsized/)).toBeNull();
+      expect(screen.queryByTestId("shop-detail-rate-was")).toBeNull();
+      // International Flights is back in the normal list at its normal rate.
+      expect(screen.getByText("0.66%")).toBeTruthy();
+      expect(screen.getByText("View more (6)")).toBeTruthy();
+    });
   });
 
   // #564 — the product-type cashback list collapses to the first 5 rows with a

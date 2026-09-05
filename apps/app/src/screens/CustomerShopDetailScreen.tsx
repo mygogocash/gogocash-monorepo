@@ -7,7 +7,6 @@ import {
   CheckCircle as CheckCircleIcon,
   Heart as HeartIcon,
   Info as InfoIcon,
-  Shirt as ShirtIcon,
   ShoppingBag as ShoppingBagIcon,
   Share2 as ShareIcon,
   Trophy as TrophyIcon,
@@ -24,14 +23,17 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useIntl } from "react-intl";
 
 import sideWatchImage from "../../assets/home-side-watch.png";
 import questBannerImage from "../../assets/quest-banner-en.png";
+import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
   getFixtureShopDirectoryResults,
+  resolveCategoryIconKeys,
   resolveLiveDirectoryStores,
 } from "@mobile/account/directoryCatalogResource";
 import {
@@ -78,6 +80,7 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
+import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
 import { CompareShopSection } from "@mobile/screens/compare/CompareShopSection";
 import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
 import { compareCopy } from "@mobile/screens/compareCopy";
@@ -196,6 +199,14 @@ type ShopDetail = Omit<
   trackingPeriod: readonly TrackingPeriodStep[];
   trackingUrl?: string;
   competitorRateLabels?: ShopCompetitorRateLabel[];
+  /** Upsize highlight — upsized lines (new rate only) boxed above the normal list while live. */
+  upsizeRates?: readonly {
+    name: string;
+    previousRate?: string | null;
+    rate: string;
+  }[];
+  /** Admin end date (YYYY-MM-DD) behind "Now to {date}"; null/absent when open-ended. */
+  upsizeEndsOn?: string | null;
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
@@ -1284,7 +1295,7 @@ function ShopHero({
       : shopBannerAssets[shop.bannerAsset];
 
   return (
-    <View style={styles.heroWrap}>
+    <View style={[styles.heroWrap, isDesktop ? null : styles.heroWrapMobile]}>
       <View style={styles.heroBanner}>
         {shop.bannerUri && !bannerFailed ? (
           <ExpoImage
@@ -1353,7 +1364,12 @@ function ShopHeroSummaryCard({
   // #427 — banner already represents the brand on this page; do not show the
   // 1:1 logo chip before the name (cards still use the square logo).
   const brandIdentity = (
-    <View style={styles.summaryTitleWrap}>
+    <View
+      style={[
+        styles.summaryTitleWrap,
+        isDesktop ? styles.summaryTitleWrapDesktop : null,
+      ]}
+    >
       <Text
         numberOfLines={isDesktop ? 1 : 2}
         style={[
@@ -1398,10 +1414,17 @@ function ShopHeroSummaryCard({
       pressScale={0.98}
       style={StyleSheet.flatten([
         styles.shopNowButton,
-        isDesktop ? null : styles.shopNowButtonCompact,
+        isDesktop ? styles.shopNowButtonDesktop : styles.shopNowButtonCompact,
       ])}
     >
-      <Text style={styles.shopNowText}>{tc(shop.shopNowLabel)}</Text>
+      <Text
+        style={[
+          styles.shopNowText,
+          isDesktop ? null : styles.shopNowTextCompact,
+        ]}
+      >
+        {tc(shop.shopNowLabel)}
+      </Text>
     </MotionPressable>
   );
 
@@ -1410,7 +1433,10 @@ function ShopHeroSummaryCard({
   // dead zone bottom-left for short brand names (design feedback 2026-07-10).
   return (
     <View
-      style={[styles.summaryCard, isDesktop ? styles.summaryCardDesktop : null]}
+      style={[
+        styles.summaryCard,
+        isDesktop ? styles.summaryCardDesktop : styles.summaryCardMobile,
+      ]}
     >
       {isDesktop ? (
         <>
@@ -1445,8 +1471,28 @@ function ShopCashbackRail({
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const { locale } = useIntl();
+  // Owner, 2026-09-05: the category chip wears the icon admin set for that
+  // category, exactly like the directory and category screens do.
+  const categoryIconResource = useCustomerAccountResource({
+    fixtureData: undefined,
+    resourceId: "categoryList",
+  });
+  const categoryIconKeys = resolveCategoryIconKeys(
+    categoryIconResource.source,
+    categoryIconResource.data,
+  );
   const [showAllRates, setShowAllRates] = useState(false);
   const productRates = shop.productRates;
+  // Upsize highlight (owner, 2026-09-04): the upsized lines head the SAME rate
+  // list and never collapse; only the normal lines below them do.
+  const upsizeRates = shop.upsizeRates ?? [];
+  // The chip shows even on an "All product types" brand: the per-type list stays
+  // suppressed there, but the promo the admin configured must still be visible.
+  const showUpsize = upsizeRates.length > 0;
+  const upsizeEndsOn = showUpsize
+    ? formatUpsizeEndDate(shop.upsizeEndsOn, locale)
+    : null;
   const canCollapseRates = productRates.length > PRODUCT_RATE_COLLAPSED_LIMIT;
   const visibleRates =
     canCollapseRates && !showAllRates
@@ -1460,6 +1506,43 @@ function ShopCashbackRail({
         {tc("Max cap")} {shop.maxCap} {shop.maxCapCurrency ?? "THB"}
       </Text>
     ) : null;
+  // The claim and the window ride one chip, in the shape of the Extra Cashback
+  // tag a few rows above, so nothing new has to be learned to read it.
+  const upsizeTag = showUpsize ? (
+    <View
+      style={[styles.extraTag, styles.upsizeTag]}
+      testID="shop-detail-upsize-tag"
+    >
+      <Text style={styles.fireIcon}>🔥</Text>
+      <Text style={styles.tagText}>
+        {tc("Upsized")}{" "}
+        {upsizeEndsOn ? (
+          <Text style={styles.tagStrong}>
+            {tc("Now to {date}", { date: upsizeEndsOn })}
+          </Text>
+        ) : null}
+      </Text>
+    </View>
+  ) : null;
+  // A boosted line keeps the row it always had; only its rate changes, and the
+  // rate it replaced stays beside it, struck through.
+  const upsizeRows = upsizeRates.map((rate) => (
+    <View key={`upsize-${rate.name}`} style={styles.productRateRow}>
+      <Text style={[styles.productRateName, styles.productRateNameUp]}>
+        {rate.name}
+      </Text>
+      <View style={styles.productRateValueGroup}>
+        {rate.previousRate ? (
+          <Text style={styles.productRateWas} testID="shop-detail-rate-was">
+            {rate.previousRate}
+          </Text>
+        ) : null}
+        <Text style={[styles.productRateValue, styles.productRateValueUp]}>
+          {rate.rate}
+        </Text>
+      </View>
+    </View>
+  ));
   return (
     <View style={styles.cashbackRail}>
       <View style={styles.cashbackHeader}>
@@ -1472,10 +1555,11 @@ function ShopCashbackRail({
           href={`/category/${encodeURIComponent(shop.category)}` as never}
         >
           <MotionPressable pressScale={0.98} style={styles.categoryTag}>
-            <ShirtIcon
+            <CategoryGlyph
+              category={shop.category}
               color={colors.ink}
+              iconKey={categoryIconKeys[shop.category]}
               size={18}
-              strokeWidth={typography.iconStrokeWidth}
             />
             <Text style={styles.tagText}>{shop.category}</Text>
           </MotionPressable>
@@ -1518,7 +1602,18 @@ function ShopCashbackRail({
           <Text style={styles.disclaimer}>{tc(shop.maxPerTransaction)}</Text>
         ) : null}
         {shop.allProductTypes ? (
-          maxCapRow
+          <>
+            {maxCapRow}
+            {upsizeTag}
+            {upsizeRows.length === 0 ? null : (
+              <View
+                style={styles.productRateList}
+                testID="shop-detail-product-rate-list"
+              >
+                {upsizeRows}
+              </View>
+            )}
+          </>
         ) : (
           <>
             <View style={styles.rateSummaryRow}>
@@ -1530,29 +1625,36 @@ function ShopCashbackRail({
               </Text>
             </View>
             {maxCapRow}
-            <View style={styles.productRateList}>
-              {visibleRates.map((rate) => (
-                <View key={rate.name} style={styles.productRateRow}>
-                  <Text style={styles.productRateName}>{rate.name}</Text>
-                  <Text style={styles.productRateValue}>{rate.rate}</Text>
-                </View>
-              ))}
-              {canCollapseRates ? (
-                <MotionPressable
-                  accessibilityRole="button"
-                  onPress={() => setShowAllRates((prev) => !prev)}
-                  pressScale={0.98}
-                  style={styles.productRateToggle}
-                  testID="shop-detail-product-rate-toggle"
-                >
-                  <Text style={styles.productRateToggleText}>
-                    {showAllRates
-                      ? tc("View less")
-                      : `${tc("View more")} (${hiddenRateCount})`}
-                  </Text>
-                </MotionPressable>
-              ) : null}
-            </View>
+            {upsizeTag}
+            {upsizeRows.length + visibleRates.length === 0 ? null : (
+              <View
+                style={styles.productRateList}
+                testID="shop-detail-product-rate-list"
+              >
+                {upsizeRows}
+                {visibleRates.map((rate) => (
+                  <View key={rate.name} style={styles.productRateRow}>
+                    <Text style={styles.productRateName}>{rate.name}</Text>
+                    <Text style={styles.productRateValue}>{rate.rate}</Text>
+                  </View>
+                ))}
+                {canCollapseRates ? (
+                  <MotionPressable
+                    accessibilityRole="button"
+                    onPress={() => setShowAllRates((prev) => !prev)}
+                    pressScale={0.98}
+                    style={styles.productRateToggle}
+                    testID="shop-detail-product-rate-toggle"
+                  >
+                    <Text style={styles.productRateToggleText}>
+                      {showAllRates
+                        ? tc("View less")
+                        : `${tc("View more")} (${hiddenRateCount})`}
+                    </Text>
+                  </MotionPressable>
+                ) : null}
+              </View>
+            )}
           </>
         )}
         <View style={styles.noteBox}>
@@ -1985,6 +2087,10 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       alignItems: "center",
       paddingBottom: 32,
     },
+    // Owner, 2026-09-04: mobile closes the gap under the hero.
+    heroWrapMobile: {
+      paddingBottom: 0,
+    },
     heroBanner: {
       // Follows the 1200x410 banner design ratio at every width — deliberately
       // no minimum-height override: one used to square the frame on phones,
@@ -1992,10 +2098,10 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       // hard on both sides. Pinned by shop-hero-banner-parity.test.ts.
       aspectRatio: 1200 / 410,
       backgroundColor: "#D9D9D9",
-      // #1332 — reference composition is a compact 8px card, not a heavily
-      // rounded hero. radii.sm IS 8; using the token keeps it moving with the
-      // scale instead of drifting as a literal.
-      borderRadius: radii.sm,
+      // #1332 held this at 8 to match the card below. Owner, 2026-09-04, looking
+      // at the live page: the cover rounds at 20 and the card at 12, no longer
+      // matching. A literal because 20 is not on the frozen radii scale.
+      borderRadius: 20,
       overflow: "hidden",
       position: "relative",
       width: "100%",
@@ -2007,13 +2113,12 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     summaryCard: {
       alignItems: "stretch",
       backgroundColor: colors.card,
-      // #1332 — matches the banner's 8px so the two read as one composition
-      // rather than a pill floating under a rounded hero.
-      borderRadius: radii.sm,
+      // Owner, 2026-09-04: a full pill at both sizes. Pinned by
+      // shop-hero-banner-parity.test.ts.
+      borderRadius: radii.chip,
       boxShadow: "0 4px 20px rgba(0,0,0,0.12)",
       flexDirection: "column",
       gap: 12,
-      minHeight: 68,
       // #1090 — straddle the banner's bottom edge by a CONSTANT share of the
       // banner height, not a constant pixel count. heroBanner is aspectRatio
       // 1200/410 with no fixed height, so a flat `-39` was 9.5% of the art on
@@ -2029,22 +2134,41 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       width: "90%",
       zIndex: 2,
     },
+    // Owner, 2026-09-04: mobile insides only — 20 on the left, 8 everywhere else.
+    summaryCardMobile: {
+      // 10px further over the banner than the shared -3.25%, kept as a share of
+      // the width so it does not become a fixed pull on a narrow phone.
+      marginTop: "-6.16%",
+      paddingBottom: 8,
+      paddingLeft: 20,
+      paddingRight: 8,
+      paddingTop: 8,
+    },
     summaryCardDesktop: {
       alignItems: "center",
       alignSelf: "center",
       flexDirection: "row",
       gap: 10,
       maxWidth: 720,
+      // Owner, 2026-09-04: mobile fits its content; desktop keeps the 68pt card.
+      minHeight: 68,
+      // Owner, 2026-09-04: 22 on the left, 18 everywhere else.
+      paddingBottom: 18,
+      paddingLeft: 22,
+      paddingRight: 18,
+      paddingTop: 18,
       width: "100%",
     },
     summaryTitleWrap: {
       flex: 1,
       justifyContent: "center",
-      minHeight: 48,
       minWidth: 0,
     },
+    summaryTitleWrapDesktop: {
+      minHeight: 48,
+    },
     summaryTitleMobile: {
-      fontSize: 17,
+      fontSize: 18,
       lineHeight: 22,
       width: "100%",
     },
@@ -2061,17 +2185,21 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       height: 44,
       width: 44,
     },
+    // Owner, 2026-09-04: mobile only — same insides as the category tag, and no
+    // fixed height, so the padding sets the height. Deliberately under the 44pt
+    // tap floor; raised with them and they chose the tighter button.
     shopNowButtonCompact: {
-      height: 44,
       minWidth: 0,
-      paddingHorizontal: 16,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
     },
+    // Owner, 2026-09-04: desktop size. Mobile overrides it below at 18.
     summaryTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 17,
+      fontSize: 28,
       fontWeight: "600",
-      lineHeight: 22,
+      lineHeight: 34,
     },
     // #1090 — the reference stages a bare heart on the card, no chip behind it.
     // The 48pt box stays (touch target); only the fill and border go.
@@ -2089,16 +2217,23 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       backgroundColor: pickThemed(colors, colors.ink, colors.primary),
       borderRadius: radii.chip,
       flexShrink: 0,
-      height: 48,
       justifyContent: "center",
       minWidth: 126,
       paddingHorizontal: 18,
     },
+    // Desktop keeps its fixed height; mobile lets the padding set it.
+    shopNowButtonDesktop: {
+      height: 48,
+    },
     shopNowText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 18,
       fontWeight: "600",
+    },
+    // Owner, 2026-09-04: mobile only. Desktop is theirs to do later.
+    shopNowTextCompact: {
+      fontSize: 14,
     },
     detailGrid: {
       gap: 32,
@@ -2157,6 +2292,8 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       flexWrap: "wrap",
       gap: 10,
     },
+    // Owner, 2026-09-04: the category chip is deliberately shorter than the
+    // 44pt tap floor. Raised with them, and they chose the tighter box.
     categoryTag: {
       alignItems: "center",
       backgroundColor: colors.background,
@@ -2166,9 +2303,8 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
       flexDirection: "row",
       gap: 8,
-      minHeight: 44,
       paddingHorizontal: 14,
-      paddingVertical: 8,
+      paddingVertical: 6,
     },
     extraTag: {
       alignItems: "center",
@@ -2268,6 +2404,35 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
+    },
+    // The chip sits in a column, not the tag row, so it has to stop itself from
+    // stretching the full width the way the other tags never have to.
+    upsizeTag: {
+      alignSelf: "flex-start",
+    },
+    // Upsize highlight (owner pick, 2026-09-04, "A's rows, C's tag"). A boosted
+    // line keeps the row geometry every other line has; only its name darkens,
+    // its rate turns green, and the rate it replaced sits beside it struck out.
+    productRateNameUp: {
+      color: colors.ink,
+    },
+    productRateValueGroup: {
+      alignItems: "baseline",
+      columnGap: 6,
+      flexDirection: "row",
+    },
+    productRateValueUp: {
+      color: colors.primaryDark,
+      fontVariant: ["tabular-nums"],
+      fontWeight: "700",
+    },
+    productRateWas: {
+      color: colors.muted,
+      fontSize: 12,
+      fontVariant: ["tabular-nums"],
+      fontWeight: typography.bodyWeight,
+      opacity: 0.75,
+      textDecorationLine: "line-through",
     },
     noteBox: {
       backgroundColor: pickThemed(colors, "#F7FDFB", colors.card),
