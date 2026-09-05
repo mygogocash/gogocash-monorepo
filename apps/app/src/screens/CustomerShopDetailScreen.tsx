@@ -257,6 +257,10 @@ export function CustomerShopDetailScreen({
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  // Owner, 2026-09-05: a tablet gets the desktop hero card, not the phone one.
+  // Only the card moves down to the tablet breakpoint; the page layout below
+  // still switches at desktop.
+  const wideSummaryCard = width >= mobileShellLayout.tabletBreakpoint;
   const showBottomNav = !isDesktop;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
@@ -820,7 +824,9 @@ export function CustomerShopDetailScreen({
               : Date.now() - activationStartedAtRef.current,
         });
         setPendingShopNowIntent(shop.id, { couponId: coupon.id });
-        router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
+        router.push(
+          buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never,
+        );
         return;
       }
       case "mint_on_session":
@@ -1079,6 +1085,7 @@ export function CustomerShopDetailScreen({
         isDesktop={isDesktop}
         onShopNow={handleShopNow}
         shop={shop}
+        wideSummaryCard={wideSummaryCard}
       />
       <View
         style={[styles.detailGrid, isDesktop ? styles.detailGridDesktop : null]}
@@ -1277,12 +1284,15 @@ function ShopHero({
   isDesktop,
   onShopNow,
   shop,
+  wideSummaryCard,
 }: {
   /** null hides the card — the comparison is demoted or the feature is off. */
   compare: HeroCompare | null;
   isDesktop: boolean;
   onShopNow: () => void;
   shop: ShopDetail;
+  /** Tablet and up: the card takes its desktop sizing. */
+  wideSummaryCard: boolean;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const [bannerFailed, setBannerFailed] = useState(false);
@@ -1323,9 +1333,9 @@ function ShopHero({
             the reference. */}
       </View>
       <ShopHeroSummaryCard
-        isDesktop={isDesktop}
         onShopNow={onShopNow}
         shop={shop}
+        wideSummaryCard={wideSummaryCard}
       />
       {compare ? (
         <CompareVsCard
@@ -1339,13 +1349,14 @@ function ShopHero({
 }
 
 function ShopHeroSummaryCard({
-  isDesktop,
   onShopNow,
   shop,
+  wideSummaryCard,
 }: {
-  isDesktop: boolean;
   onShopNow: () => void;
   shop: ShopDetail;
+  /** Tablet and up: desktop sizing for the card, its name and its button. */
+  wideSummaryCard: boolean;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
@@ -1367,14 +1378,14 @@ function ShopHeroSummaryCard({
     <View
       style={[
         styles.summaryTitleWrap,
-        isDesktop ? styles.summaryTitleWrapDesktop : null,
+        wideSummaryCard ? styles.summaryTitleWrapDesktop : null,
       ]}
     >
       <Text
-        numberOfLines={isDesktop ? 1 : 2}
+        numberOfLines={wideSummaryCard ? 1 : 2}
         style={[
           styles.summaryTitle,
-          isDesktop ? null : styles.summaryTitleMobile,
+          wideSummaryCard ? null : styles.summaryTitleMobile,
         ]}
         testID="shop-detail-brand-name"
       >
@@ -1395,7 +1406,7 @@ function ShopHeroSummaryCard({
       pressScale={0.96}
       style={StyleSheet.flatten([
         styles.favoriteButton,
-        isDesktop ? null : styles.favoriteButtonCompact,
+        wideSummaryCard ? null : styles.favoriteButtonCompact,
       ])}
     >
       <HeartIcon
@@ -1414,13 +1425,15 @@ function ShopHeroSummaryCard({
       pressScale={0.98}
       style={StyleSheet.flatten([
         styles.shopNowButton,
-        isDesktop ? styles.shopNowButtonDesktop : styles.shopNowButtonCompact,
+        wideSummaryCard
+          ? styles.shopNowButtonDesktop
+          : styles.shopNowButtonCompact,
       ])}
     >
       <Text
         style={[
           styles.shopNowText,
-          isDesktop ? null : styles.shopNowTextCompact,
+          wideSummaryCard ? null : styles.shopNowTextCompact,
         ]}
       >
         {tc(shop.shopNowLabel)}
@@ -1435,10 +1448,10 @@ function ShopHeroSummaryCard({
     <View
       style={[
         styles.summaryCard,
-        isDesktop ? styles.summaryCardDesktop : styles.summaryCardMobile,
+        wideSummaryCard ? styles.summaryCardDesktop : styles.summaryCardMobile,
       ]}
     >
-      {isDesktop ? (
+      {wideSummaryCard ? (
         <>
           {brandIdentity}
           {showFavorite ? favoriteButton : null}

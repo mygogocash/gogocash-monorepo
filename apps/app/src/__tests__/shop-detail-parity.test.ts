@@ -314,6 +314,27 @@ describe("Shop detail parity", () => {
     expect(shopFile).not.toContain("ShirtIcon");
   });
 
+  // Owner, 2026-09-05: the hero card was switching to its desktop sizing only at
+  // the 1024 desktop breakpoint, so a tablet got the phone card. The card (and
+  // only the card) now switches at the 768 tablet breakpoint; the page layout
+  // still switches at 1024.
+  it("shop detail parity > given a tablet > then the hero card uses desktop sizing", () => {
+    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+
+    expect(shopFile).toMatch(
+      /const wideSummaryCard =\s*width >= mobileShellLayout\.tabletBreakpoint/,
+    );
+    expect(shopFile).toContain("wideSummaryCard={wideSummaryCard}");
+    // The card's own styling reads the tablet flag, never isDesktop.
+    const card =
+      shopFile.match(
+        /function ShopHeroSummaryCard\(\{[\s\S]*?\n\}\n\nfunction /,
+      )?.[0] ?? "";
+    expect(card, "ShopHeroSummaryCard body not found").not.toBe("");
+    expect(card).not.toMatch(/\bisDesktop\b/);
+    expect(card).toMatch(/wideSummaryCard \? styles\.summaryCardDesktop/);
+  });
+
   // #426 — left rail is legal/policy; right panel keeps Cashback Tips.
   it("shop detail parity > given policy terms card > then it is not labeled Cashback Tips and bullets are muted", () => {
     expect(webShopDetailGroceryGalaxy.terms.title).toBe("Terms & Conditions");
