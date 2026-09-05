@@ -58,12 +58,12 @@ ENV NODE_ENV=production
 # the exact-image scan scope (#2357), which is why that scope was reverted.
 #
 # Must run as root and therefore before the `USER node` drop below.
-# libuuid 2.42.1-r0 → 2.42.3-r0 (util-linux HIGH CVEs; same class as app-web
-# nginx runtime on 2026-09-05). Keep in sync even while Images only scans
-# gogocash-app-web — the api image is alpine and will inherit the finding.
-# Pin libuuid so BuildKit cannot reuse a cached apk layer that still had
-# 2.42.1-r0 after Alpine published 2.42.3-r0 (Images FAIL on 65b2a8ba).
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r0
+# libuuid 2.42.3-r0 is on Alpine v3.24 aarch64 and edge/main, but NOT yet on
+# v3.24 x86_64 (Images bake is linux/amd64). Pin from edge/main only.
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 \
+ && apk add --no-cache --upgrade \
+      --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main \
+      libuuid=2.42.3-r0
 
 # Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
 # is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),

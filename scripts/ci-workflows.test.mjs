@@ -240,8 +240,13 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
 
   assert.match(
     runtime,
-    /apk add --no-cache --upgrade [^\n]*\blibuuid=2\.42\.3-r0\b/,
-    'apps/api/Dockerfile runtime must pin libuuid=2.42.3-r0 (util-linux HIGH CVEs; busts stale apk cache)',
+    /--repository=https:\/\/dl-cdn\.alpinelinux\.org\/alpine\/edge\/main/,
+    'apps/api/Dockerfile must pull libuuid from Alpine edge/main until v3.24 x86_64 publishes 2.42.3-r0',
+  );
+  assert.match(
+    runtime,
+    /libuuid=2\.42\.3-r0/,
+    'apps/api/Dockerfile runtime must pin libuuid=2.42.3-r0 (util-linux HIGH CVEs)',
   );
 });
 
@@ -398,7 +403,8 @@ test('app-web nginx runtime upgrades Alpine expat past CVE-2026-66046/76641', ()
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine v3.24
-  // published 2.42.3-r0; nginx:alpine had not rebuilt yet.
+  // published 2.42.3-r0 on aarch64 + edge, but not yet on x86_64 — the arch
+  // Depot Images bakes. Pin from edge/main; a v3.24-only pin breaks world.
   for (const file of [
     'apps/app/Dockerfile.web',
     'apps/app/Dockerfile.web.depot',
@@ -410,13 +416,18 @@ test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () =>
     const runtime = source.slice(lastFrom);
     assert.match(
       runtime,
-      /apk add --no-cache --upgrade [^\n]*\blibuuid=2\.42\.3-r0\b/,
-      `${file} runtime must pin libuuid=2.42.3-r0 (util-linux HIGH CVEs; busts stale apk cache)`,
+      /--repository=https:\/\/dl-cdn\.alpinelinux\.org\/alpine\/edge\/main/,
+      `${file} must pull libuuid from Alpine edge/main until v3.24 x86_64 publishes 2.42.3-r0`,
+    );
+    assert.match(
+      runtime,
+      /libuuid=2\.42\.3-r0/,
+      `${file} runtime must pin libuuid=2.42.3-r0 (util-linux HIGH CVEs)`,
     );
     const userNginx = runtime.search(/^USER nginx\s*$/m);
     if (userNginx !== -1) {
       assert.ok(
-        runtime.search(/apk add --no-cache --upgrade [^\n]*\blibuuid=2\.42\.3-r0\b/) < userNginx,
+        runtime.search(/libuuid=2\.42\.3-r0/) < userNginx,
         `${file} must upgrade libuuid before dropping to USER nginx`,
       );
     }

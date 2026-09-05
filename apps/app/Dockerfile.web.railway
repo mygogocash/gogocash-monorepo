@@ -182,9 +182,14 @@ ENV PORT=8080
 #                          CVE-2026-78408/78409/78410)
 # Upgrades of the base image's own packages, not new dependencies.
 # Drop an entry once nginx:alpine ships the fixed version itself.
-# Pin libuuid so BuildKit cannot reuse a cached apk layer that still had
-# 2.42.1-r0 after Alpine published 2.42.3-r0 (Images FAIL on 65b2a8ba).
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libexpat libuuid=2.42.3-r0 \
+# libuuid 2.42.3-r0 is on Alpine v3.24 aarch64 and edge/main, but NOT yet on
+# v3.24 x86_64 (Images bake is linux/amd64). Pinning from v3.24 breaks the
+# world on Depot; pull the exact fixed package from edge/main only.
+# Drop once v3.24 x86_64 publishes 2.42.3-r0 (or nginx:alpine rebuilds).
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libexpat \
+ && apk add --no-cache --upgrade \
+      --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main \
+      libuuid=2.42.3-r0 \
  && rm -f /etc/nginx/conf.d/default.conf \
  && mkdir -p /etc/nginx/templates /var/cache/nginx /var/run \
  && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run
