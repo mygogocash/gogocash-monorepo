@@ -240,8 +240,8 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
 
   assert.match(
     runtime,
-    /apk add --no-cache --upgrade [^\n]*\blibuuid\b/,
-    'apps/api/Dockerfile runtime must upgrade libuuid to 2.42.3-r0 (util-linux HIGH CVEs)',
+    /apk add --no-cache --upgrade [^\n]*\blibuuid=2\.42\.3-r0\b/,
+    'apps/api/Dockerfile runtime must pin libuuid=2.42.3-r0 (util-linux HIGH CVEs; busts stale apk cache)',
   );
 });
 
@@ -410,13 +410,13 @@ test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () =>
     const runtime = source.slice(lastFrom);
     assert.match(
       runtime,
-      /apk add --no-cache --upgrade [^\n]*\blibuuid\b/,
-      `${file} runtime must upgrade libuuid to 2.42.3-r0 (util-linux HIGH CVEs)`,
+      /apk add --no-cache --upgrade [^\n]*\blibuuid=2\.42\.3-r0\b/,
+      `${file} runtime must pin libuuid=2.42.3-r0 (util-linux HIGH CVEs; busts stale apk cache)`,
     );
     const userNginx = runtime.search(/^USER nginx\s*$/m);
     if (userNginx !== -1) {
       assert.ok(
-        runtime.search(/apk add --no-cache --upgrade [^\n]*\blibuuid\b/) < userNginx,
+        runtime.search(/apk add --no-cache --upgrade [^\n]*\blibuuid=2\.42\.3-r0\b/) < userNginx,
         `${file} must upgrade libuuid before dropping to USER nginx`,
       );
     }
