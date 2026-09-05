@@ -1186,5 +1186,12 @@
   "mobileFooterProductHunt": "Find GoGoCash on Product Hunt",
   "homePrimaryShopCta": "Pick a shop, then tap Shop Now",
   "mobileShopUpsizedPill": "Upsized",
-  "mobileShopUpsizeNowTo": "Now to {date}"
+  "mobileShopUpsizeNowTo": "Now to {date}",
+  "couponOffUpTo": "{discount}, up to {cap}",
+  "couponNoMinimumSpend": "No minimum spend",
+  "couponMinSpend": "Min spend",
+  "couponGetCode": "Get code",
+  "couponLimitedLeft": "Limited · {count} left",
+  "couponUnlimited": "Unlimited for you all!",
+  "couponGetCodeNow": "Get code now!"
 }

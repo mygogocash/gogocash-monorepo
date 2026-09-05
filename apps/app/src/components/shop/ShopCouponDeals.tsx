@@ -1,5 +1,6 @@
 import { Image, StyleSheet, Text, View } from "react-native";
 import { useEffect, useRef, useState } from "react";
+import { useIntl } from "react-intl";
 
 import walletNoDataImage from "../../../assets/wallet-no-data.png";
 import type { CustomerAccountResourceStatus } from "@mobile/account/customerAccountResource";
@@ -8,10 +9,10 @@ import {
   recordCouponEngagement,
 } from "@mobile/api/couponAnalytics";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
-import {
-  trackCouponCopied,
-  trackCouponViewed,
-} from "@mobile/analytics/events";
+// Same "Now to <date>" presentation as the upsize chip, so a member reads one
+// date format across the brand page.
+import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
+import { trackCouponCopied, trackCouponViewed } from "@mobile/analytics/events";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
@@ -19,7 +20,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { getMobileEnv } from "@mobile/config/env";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
-import { Copy as CopyIcon } from "@mobile/theme/icons";
+import { ArrowRight as ArrowRightIcon } from "@mobile/theme/icons";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -29,6 +30,8 @@ import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type ShopCouponDealsProps = {
   brandId: string;
+  /** Shown at the head of each coupon, the way the brand's own posts do. */
+  brandName: string;
   coupons: readonly ShopCoupon[];
   emptySubtitle: string;
   emptyTitle: string;
@@ -49,8 +52,44 @@ function formatDiscount(coupon: ShopCoupon): string | null {
     : `${value}% off`;
 }
 
+/**
+ * The one line that carries the saving: the discount, plus the cap when admin
+ * set one. "8% off, up to THB 100".
+ */
+function formatHeadline(
+  coupon: ShopCoupon,
+  withCap: (discount: string, cap: string) => string,
+): string | null {
+  const discount = formatDiscount(coupon);
+  if (!discount) return null;
+  if (coupon.maxCap === null) return discount;
+  const currency = coupon.maxCapCurrency ? `${coupon.maxCapCurrency} ` : "";
+  return withCap(discount, `${currency}${coupon.maxCap}`);
+}
+
+/**
+ * Who it is for and what it takes to qualify, built from the structured fields
+ * so it reads the same on every coupon. Empty when admin set neither.
+ */
+function formatConditions(
+  coupon: ShopCoupon,
+  labels: { minimumSpend: string; noMinimum: string },
+): string | null {
+  const parts: string[] = [];
+  if (coupon.eligibility) parts.push(coupon.eligibility);
+  parts.push(
+    coupon.minimumSpend
+      ? `${labels.minimumSpend} ${coupon.minimumSpendCurrency ?? ""} ${coupon.minimumSpend}`
+          .replace(/\s+/g, " ")
+          .trim()
+      : labels.noMinimum,
+  );
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export function ShopCouponDeals({
   brandId,
+  brandName,
   coupons,
   emptySubtitle,
   emptyTitle,
@@ -80,6 +119,7 @@ export function ShopCouponDeals({
           {coupons.map((coupon) => (
             <ShopCouponCard
               brandId={brandId}
+              brandName={brandName}
               coupon={coupon}
               key={coupon.id}
               onUseCoupon={onUseCoupon}
@@ -166,10 +206,12 @@ function DealsEmptyState({
 
 function ShopCouponCard({
   brandId,
+  brandName,
   coupon,
   onUseCoupon,
 }: {
   brandId: string;
+  brandName: string;
   coupon: ShopCoupon;
   onUseCoupon: (coupon: ShopCoupon) => void;
 }) {
@@ -177,7 +219,19 @@ function ShopCouponCard({
   const { colors } = useTheme();
   const tc = useCopy();
   const toast = useToast();
-  const discount = formatDiscount(coupon);
+  const { locale } = useIntl();
+  const headline = formatHeadline(coupon, (discount, cap) =>
+    tc("{discount}, up to {cap}", { cap, discount }),
+  );
+  const conditions = formatConditions(coupon, {
+    minimumSpend: tc("Min spend"),
+    noMinimum: tc("No minimum spend"),
+  });
+  // Admin types this in a textarea, so it arrives with hard line breaks. The
+  // card flows it as one paragraph instead of honouring where they hit return.
+  const adminNote = coupon.description?.replace(/\s+/g, " ").trim() || null;
+  const endsOn = formatUpsizeEndDate(coupon.endDate, locale);
+  const period = endsOn ? tc("Now to {date}", { date: endsOn }) : null;
   const apiUrl = getMobileEnv().apiUrl;
   const viewEventId = useRef(createCouponEventId("view"));
   const [termsExpanded, setTermsExpanded] = useState(false);
@@ -231,93 +285,98 @@ function ShopCouponCard({
   };
 
   return (
-    <View
-      accessibilityLabel={coupon.name}
-      accessibilityRole="summary"
-      style={styles.couponCard}
-    >
-      <View style={styles.couponHeader}>
-        <Text style={styles.couponName}>{coupon.name}</Text>
-        {discount ? <Text style={styles.discountBadge}>{discount}</Text> : null}
-      </View>
-      {coupon.description ? (
-        <Text style={styles.description}>{coupon.description}</Text>
-      ) : null}
-      {coupon.minimumSpend ? (
-        <Text style={styles.metaText}>
-          {tc("Minimum spend")} {coupon.minimumSpendCurrency ?? ""}{" "}
-          {coupon.minimumSpend}
+    <View accessibilityLabel={coupon.name} accessibilityRole="summary">
+      <View style={styles.couponBody}>
+        <Text style={styles.couponBrand} testID="coupon-brand">
+          {brandName}
         </Text>
-      ) : null}
-      {coupon.startDate ? (
-        <Text style={styles.metaText}>
-          {tc("Valid from")} {coupon.startDate}
-          {coupon.startTime ? ` ${coupon.startTime}` : ""}
+        <Text style={styles.couponName} testID="coupon-name">
+          {coupon.name}
         </Text>
-      ) : null}
-      {coupon.endDate ? (
-        <Text style={styles.metaText}>
-          {tc("Valid until")} {coupon.endDate}
-          {coupon.endTime ? ` ${coupon.endTime}` : ""}
-        </Text>
-      ) : null}
-      {coupon.eligibility ? (
-        <Text style={styles.metaText}>
-          {tc("Eligibility")} {coupon.eligibility}
-        </Text>
-      ) : null}
-      {coupon.maxCap !== null ? (
-        <Text style={styles.metaText}>
-          {tc("Maximum discount")} {coupon.maxCapCurrency ?? ""} {coupon.maxCap}
-        </Text>
-      ) : null}
-      {!coupon.oneTimeUse && coupon.usagePerUser !== null ? (
-        <Text style={styles.metaText}>
-          {coupon.usagePerUser} {tc("uses per user")}
-        </Text>
-      ) : coupon.oneTimeUse ? (
-        <Text style={styles.metaText}>{tc("One use per user")}</Text>
-      ) : null}
-      {coupon.remainingQuantity !== null ? (
-        <Text style={styles.metaText}>
-          {coupon.remainingQuantity} {tc("remaining")}
-        </Text>
-      ) : null}
-      {hasVisibleCode ? (
-        <View style={styles.codeRow}>
-          <Text selectable style={styles.codeText}>
-            {coupon.code}
+        {headline ? (
+          <View style={styles.headlineBand}>
+            <Text style={styles.headlineText} testID="coupon-headline">
+              {headline}
+            </Text>
+          </View>
+        ) : null}
+        {conditions ? (
+          <Text style={styles.conditionsText} testID="coupon-conditions">
+            {conditions}
           </Text>
+        ) : null}
+        {adminNote ? (
+          <Text style={styles.description} testID="coupon-description">
+            {adminNote}
+          </Text>
+        ) : null}
+        {/* Owner, 2026-09-05: a coupon is either limited with a quantity admin
+            typed, or unlimited — the line always says which. */}
+        <Text style={styles.quantityText} testID="coupon-quantity">
+          {coupon.remainingQuantity !== null
+            ? tc("Limited · {count} left", { count: coupon.remainingQuantity })
+            : tc("Unlimited for you all!")}
+        </Text>
+        {period ? (
+          <Text style={styles.periodText} testID="coupon-period">
+            {period}
+          </Text>
+        ) : null}
+        <View style={styles.perforation}>
+          <View
+            style={[styles.perforationNotch, styles.perforationNotchLeft]}
+          />
+          <View
+            style={[styles.perforationNotch, styles.perforationNotchRight]}
+          />
+        </View>
+        {hasVisibleCode ? (
           <MotionPressable
             accessibilityLabel={`${tc("Copy code")} ${coupon.code}`}
             accessibilityRole="button"
             onPress={handleCopyCode}
             pressScale={motion.scale.subtlePress}
-            style={styles.copyButton}
+            style={styles.actionPill}
           >
-            <CopyIcon color={colors.primaryDark} size={16} strokeWidth={2} />
-            <Text style={styles.copyText}>{tc("Copy code")}</Text>
+            <Text style={styles.actionLabel}>
+              {tc("Get code")}{" "}
+              <Text style={styles.actionCode}>{coupon.code}</Text>
+            </Text>
+            <View style={styles.actionArrow}>
+              <ArrowRightIcon
+                color={colors.onPrimaryDark}
+                size={18}
+                strokeWidth={2}
+              />
+            </View>
           </MotionPressable>
-        </View>
-      ) : coupon.codeEnabled ? (
-        <Text accessibilityRole="alert" style={styles.unavailableText}>
-          {tc("Coupon code unavailable")}
-        </Text>
-      ) : coupon.destinationUrl ? (
-        <MotionPressable
-          accessibilityLabel={`${tc("Use coupon")} ${coupon.name}`}
-          accessibilityRole="button"
-          onPress={handleUseCoupon}
-          pressScale={motion.scale.subtlePress}
-          style={styles.useButton}
-        >
-          <Text style={styles.useButtonText}>{tc("Use coupon")}</Text>
-        </MotionPressable>
-      ) : (
-        <Text accessibilityRole="alert" style={styles.unavailableText}>
-          {tc("Coupon link unavailable")}
-        </Text>
-      )}
+        ) : coupon.codeEnabled ? (
+          <Text accessibilityRole="alert" style={styles.unavailableText}>
+            {tc("Coupon code unavailable")}
+          </Text>
+        ) : coupon.destinationUrl ? (
+          <MotionPressable
+            accessibilityLabel={`${tc("Get code now!")} ${coupon.name}`}
+            accessibilityRole="button"
+            onPress={handleUseCoupon}
+            pressScale={motion.scale.subtlePress}
+            style={styles.actionPill}
+          >
+            <Text style={styles.actionLabel}>{tc("Get code now!")}</Text>
+            <View style={styles.actionArrow}>
+              <ArrowRightIcon
+                color={colors.onPrimaryDark}
+                size={18}
+                strokeWidth={2}
+              />
+            </View>
+          </MotionPressable>
+        ) : (
+          <Text accessibilityRole="alert" style={styles.unavailableText}>
+            {tc("Coupon link unavailable")}
+          </Text>
+        )}
+      </View>
       {coupon.termsAndConditions ? (
         <View style={styles.termsSection}>
           <MotionPressable
@@ -354,43 +413,161 @@ function createStyles(colors: ThemeColors) {
     couponList: {
       gap: spacing.md,
     },
-    couponCard: {
+    // Owner pick, 2026-09-05 ("Design D"): the shape GoGoCash already posts on
+    // social — the saving on a solid brand-green band, a dashed tear, and the
+    // code in the pill below it. The dark cap the posts carry was dropped on
+    // owner review, 2026-09-05.
+    couponBody: {
+      alignItems: "center",
       backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: radii.lg,
-      borderWidth: 1,
+      // 26 is off the frozen radii scale, so it is a literal on purpose.
+      borderRadius: 26,
+      // The same soft lift as the hero summary card, in place of the 1px
+      // border the card used to draw — the reference posts float, they are
+      // not outlined.
+      boxShadow: "0 4px 20px rgba(0,0,0,0.12)",
       gap: spacing.sm,
-      padding: spacing.lg,
+      paddingBottom: 18,
+      paddingHorizontal: 20,
+      paddingTop: 22,
     },
-    couponHeader: {
-      alignItems: "flex-start",
-      flexDirection: "row",
-      gap: spacing.sm,
-      justifyContent: "space-between",
+    couponBrand: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 20,
+      fontWeight: "700",
+      textAlign: "center",
     },
     couponName: {
       color: colors.ink,
-      flex: 1,
-      fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: "700",
-    },
-    discountBadge: {
-      backgroundColor: colors.primarySoft,
-      borderRadius: radii.chip,
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: 14,
-      fontWeight: "700",
-      overflow: "hidden",
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    description: {
-      color: colors.ink,
       fontFamily: typography.family,
       fontSize: 15,
-      lineHeight: 22,
+      fontStyle: "italic",
+      fontWeight: "500",
+      letterSpacing: 1.2,
+      textAlign: "center",
+      textTransform: "uppercase",
+    },
+    // A highlighter, not a wash: brand green carries dark ink at 8.7:1, where
+    // the app's pale mint measures 1.13:1 on a white card and says nothing.
+    headlineBand: {
+      alignSelf: "stretch",
+      backgroundColor: colors.primary,
+      borderRadius: radii.sm,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      // Owner, 2026-09-05: the band sits slightly off square, like a marker
+      // stroke. The text inside carries its own tilt on top of this one.
+      transform: [{ rotate: "-2deg" }],
+    },
+    headlineText: {
+      color: colors.onPrimaryDark,
+      fontFamily: typography.family,
+      fontSize: 22,
+      fontVariant: ["tabular-nums"],
+      fontWeight: "700",
+      textAlign: "center",
+      // Owner, 2026-09-05: the words land at -1deg ON SCREEN. The band around
+      // them is already at -2deg and a child's rotation adds to its parent's,
+      // so +1 here is what renders as -1.
+      transform: [{ rotate: "1deg" }],
+    },
+    conditionsText: {
+      // Deep green, not the brand green: at 13.5px the brand green measures
+      // 2.97:1 on a white card, well under the 4.5 floor. This one is 7.91:1.
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 13.5,
+      lineHeight: 19,
+      textAlign: "center",
+    },
+    description: {
+      alignSelf: "stretch",
+      borderColor: colors.border,
+      borderStyle: "dashed",
+      borderTopWidth: 1,
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13.5,
+      lineHeight: 19,
+      marginTop: 2,
+      paddingTop: 8,
+      textAlign: "center",
+    },
+    quantityText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 19,
+      fontStyle: "italic",
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    periodText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14.5,
+      fontStyle: "italic",
+      fontVariant: ["tabular-nums"],
+      textAlign: "center",
+    },
+    // The dashed tear, with a notch bitten out of each edge of the card.
+    perforation: {
+      alignSelf: "stretch",
+      borderColor: colors.border,
+      borderStyle: "dashed",
+      borderTopWidth: 1,
+      marginBottom: 4,
+      marginTop: 14,
+      position: "relative",
+    },
+    perforationNotch: {
+      backgroundColor: colors.background,
+      borderRadius: radii.chip,
+      height: 16,
+      position: "absolute",
+      top: -8,
+      width: 16,
+    },
+    perforationNotchLeft: {
+      left: -28,
+    },
+    perforationNotchRight: {
+      right: -28,
+    },
+    actionPill: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexDirection: "row",
+      // Owner, 2026-09-05: [18][label][10][arrow][6]. The label takes the space
+      // that is left and centres its text inside it, so the gap to the arrow is
+      // a real 10 rather than whatever the text happened to leave over.
+      gap: spacing.sm,
+      minHeight: 52,
+      paddingLeft: 18,
+      paddingRight: 6,
+    },
+    actionLabel: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 19,
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    actionCode: {
+      fontWeight: "500",
+      letterSpacing: 1.2,
+    },
+    actionArrow: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
     },
     metaText: {
       color: colors.muted,

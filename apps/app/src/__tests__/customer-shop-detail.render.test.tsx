@@ -483,13 +483,26 @@ describe("CustomerShopDetailScreen (render)", () => {
     renderScreen();
 
     expect(screen.getByText("Love U")).toBeTruthy();
-    expect(screen.getByText("THB 10 off")).toBeTruthy();
-    expect(screen.getByText("Minimum spend THB 100")).toBeTruthy();
-    expect(screen.getByText("Valid from 2026-07-10 09:30")).toBeTruthy();
-    expect(screen.getByText("Valid until 2026-07-22 22:15")).toBeTruthy();
-    expect(screen.queryByText("Copy code")).toBeNull();
+    // Owner pick, 2026-09-05: the saving is one band, the conditions one line,
+    // and the window always reads "Now to <end date>" — the old per-field
+    // "Minimum spend" / "Valid from" / "Valid until" stack is gone.
+    expect(screen.getByTestId("coupon-headline").textContent).toBe(
+      "THB 10 off, up to THB 500",
+    );
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "members · Min spend THB 100",
+    );
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited · 4 left",
+    );
+    expect(screen.getByTestId("coupon-period").textContent).toBe(
+      "Now to 22 Jul 2026",
+    );
+    expect(screen.queryByText("Minimum spend THB 100")).toBeNull();
+    expect(screen.queryByText("Valid from 2026-07-10 09:30")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy code/ })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Use coupon Love U" }),
+      screen.getByRole("button", { name: "Get code now! Love U" }),
     ).toBeTruthy();
     const termsButton = screen.getByRole("button", {
       name: "Read terms & conditions for Love U",
@@ -498,10 +511,11 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.queryByText("Valid for members only.")).toBeNull();
     fireEvent.click(termsButton);
     expect(screen.getByText("Valid for members only.")).toBeTruthy();
-    expect(screen.getByText("Eligibility members")).toBeTruthy();
-    expect(screen.getByText("Maximum discount THB 500")).toBeTruthy();
-    expect(screen.getByText("3 uses per user")).toBeTruthy();
-    expect(screen.getByText("4 remaining")).toBeTruthy();
+    // The old per-field stack is folded into the band, the conditions line and
+    // the quantity line, all asserted above.
+    expect(screen.queryByText("Eligibility members")).toBeNull();
+    expect(screen.queryByText("Maximum discount THB 500")).toBeNull();
+    expect(screen.queryByText("4 remaining")).toBeNull();
     expect(screen.queryByText("No deals available right now")).toBeNull();
   });
 
@@ -530,7 +544,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
@@ -587,7 +601,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Catalog link deal" }),
+      screen.getByRole("button", { name: "Get code now! Catalog link deal" }),
     );
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
@@ -944,7 +958,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     const loggedOutRender = renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
 
     expect(couponRedirectMocks.routerPush).toHaveBeenCalledWith(
@@ -1015,7 +1029,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
     await screen.findByText("Cashback tracking unavailable");
     expect(openUrl).not.toHaveBeenCalled();
@@ -1046,10 +1060,104 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByText("Coupon link unavailable")).toBeTruthy();
     expect(
       screen.queryByRole("button", {
-        name: "Use coupon Unavailable link deal",
+        name: "Get code now! Unavailable link deal",
       }),
     ).toBeNull();
   });
+  // Owner pick, 2026-09-05 ("Design D"): the coupon card takes the shape of the
+  // brand's own social coupon — brand, code name, a solid brand-green band with
+  // the saving, one built conditions line, the optional sentence admin wrote,
+  // the quantity when it is limited, and "Now to <end date>" always.
+  const socialCoupon = {
+    code: "GOTRAVEL2026",
+    codeEnabled: true,
+    description: "Cannot be combined with other coupons.",
+    destinationUrl: "https://tracking.example/gotravel",
+    discount: 8,
+    discountCurrency: "THB",
+    discountType: "percent" as const,
+    endDate: "2026-09-30",
+    endTime: "23:59",
+    eligibility: "New Traveloka Users Only",
+    id: "coupon-social",
+    link: null,
+    maxCap: 100,
+    maxCapCurrency: "THB",
+    minimumSpend: null,
+    minimumSpendCurrency: null,
+    name: "GoTravel2026",
+    oneTimeUse: true,
+    remainingQuantity: 40,
+    startDate: "2026-08-01",
+    startTime: "00:01",
+    termsAndConditions: "Full terms apply.",
+    usagePerUser: 1,
+  };
+
+  function renderSocialCoupon(overrides: Record<string, unknown> = {}) {
+    return render(
+      createElement(
+        ToastProvider,
+        {},
+        createElement(ShopCouponDeals, {
+          brandId: "shop-1",
+          brandName: "Traveloka",
+          coupons: [{ ...socialCoupon, ...overrides }],
+          emptySubtitle: "No coupons",
+          emptyTitle: "No coupons",
+          onRetry: vi.fn(),
+          onUseCoupon: vi.fn(),
+          status: "ready" as const,
+          title: "Deals",
+        }),
+      ),
+    );
+  }
+
+  it("lays the coupon out as the brand's social coupon, fed only by admin fields", () => {
+    renderSocialCoupon();
+
+    expect(screen.getByTestId("coupon-brand").textContent).toBe("Traveloka");
+    expect(screen.getByTestId("coupon-name").textContent).toBe("GoTravel2026");
+    // The saving is one band, built from discount + max cap.
+    expect(screen.getByTestId("coupon-headline").textContent).toBe(
+      "8% off, up to THB 100",
+    );
+    // One built conditions line from eligibility + minimum spend.
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · No minimum spend",
+    );
+    // Admin's own sentence stays, as an optional extra line.
+    expect(screen.getByTestId("coupon-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+    // Uppercased on the card the way the brand's own posts set a code.
+    expect(
+      window.getComputedStyle(screen.getByTestId("coupon-name")).textTransform,
+    ).toBe("uppercase");
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited · 40 left",
+    );
+    expect(screen.getByTestId("coupon-period").textContent).toBe(
+      "Now to 30 Sep 2026",
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy code GOTRAVEL2026" }),
+    ).toBeTruthy();
+  });
+
+  it("says the coupon is unlimited when admin set no quantity, and keeps the period", () => {
+    renderSocialCoupon({ remainingQuantity: null, description: null });
+
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Unlimited for you all!",
+    );
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+    expect(screen.getByTestId("coupon-period").textContent).toBe(
+      "Now to 30 Sep 2026",
+    );
+  });
+
   it("invokes the no-code coupon callback with the selected coupon", () => {
     const onUseCoupon = vi.fn();
     const coupon = {
@@ -1084,6 +1192,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         {},
         createElement(ShopCouponDeals, {
           brandId: "shop-1",
+          brandName: "Traveloka",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -1096,7 +1205,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon No-code deal" }),
+      screen.getByRole("button", { name: "Get code now! No-code deal" }),
     );
     expect(onUseCoupon).toHaveBeenCalledTimes(1);
     expect(onUseCoupon).toHaveBeenCalledWith(coupon);
@@ -1135,6 +1244,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         {},
         createElement(ShopCouponDeals, {
           brandId: "shop-1",
+          brandName: "Traveloka",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -1148,9 +1258,11 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     expect(screen.getByText("Coupon code unavailable")).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Use coupon Malformed code deal" }),
+      screen.queryByRole("button", {
+        name: "Get code now! Malformed code deal",
+      }),
     ).toBeNull();
-    expect(screen.queryByText("Copy code")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy code/ })).toBeNull();
   });
   it("renders a code coupon with copy and terms actions but no use CTA", () => {
     couponResourceState.data = [
@@ -1170,14 +1282,16 @@ describe("CustomerShopDetailScreen (render)", () => {
     renderScreen();
 
     expect(screen.getByText("SAVE20")).toBeTruthy();
-    expect(screen.getByText("Copy code")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Copy code SAVE20" }),
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Read terms & conditions for Save 20",
       }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Use coupon Save 20" }),
+      screen.queryByRole("button", { name: "Get code now! Save 20" }),
     ).toBeNull();
   });
 

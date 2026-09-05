@@ -109,6 +109,7 @@ describe("ShopCouponDeals loading window (#1868)", () => {
     render(
       createElement(ShopCouponDeals, {
         brandId: "brand-1",
+        brandName: "Traveloka",
         coupons: [],
         emptySubtitle: "No deals yet",
         emptyTitle: "Nothing here",
@@ -129,6 +130,7 @@ describe("ShopCouponDeals loading window (#1868)", () => {
     render(
       createElement(ShopCouponDeals, {
         brandId: "brand-1",
+        brandName: "Traveloka",
         coupons: [],
         emptySubtitle: "No deals yet",
         emptyTitle: "Nothing here",
@@ -149,6 +151,7 @@ describe("ShopCouponDeals loading window (#1868)", () => {
     render(
       createElement(ShopCouponDeals, {
         brandId: "brand-1",
+        brandName: "Traveloka",
         coupons: [],
         emptySubtitle: "No deals yet",
         emptyTitle: "Nothing here",

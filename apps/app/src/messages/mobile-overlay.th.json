@@ -1186,5 +1186,12 @@
   "mobileFooterProductHunt": "ค้นหา GoGoCash บน Product Hunt",
   "homePrimaryShopCta": "เลือกร้าน แล้วกดช้อปเลย",
   "mobileShopUpsizedPill": "อัปไซซ์",
-  "mobileShopUpsizeNowTo": "วันนี้ถึง {date}"
+  "mobileShopUpsizeNowTo": "วันนี้ถึง {date}",
+  "couponOffUpTo": "{discount} สูงสุด {cap}",
+  "couponNoMinimumSpend": "ไม่มีขั้นต่ำ",
+  "couponMinSpend": "ขั้นต่ำ",
+  "couponGetCode": "รับโค้ด",
+  "couponLimitedLeft": "จำนวนจำกัด · เหลือ {count} สิทธิ์",
+  "couponUnlimited": "ไม่จำกัดจำนวน ทุกคนรับได้!",
+  "couponGetCodeNow": "รับโค้ดเลย!"
 }

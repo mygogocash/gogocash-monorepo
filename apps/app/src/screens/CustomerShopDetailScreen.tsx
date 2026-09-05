@@ -1122,6 +1122,7 @@ export function CustomerShopDetailScreen({
           <ShopQuestBanner shop={shop} />
           <ShopCouponDeals
             brandId={shop.id}
+            brandName={shop.brand}
             coupons={coupons}
             emptySubtitle={shop.deals.emptySubtitle}
             emptyTitle={shop.deals.emptyTitle}
