@@ -235,6 +235,18 @@ still depends on `^1.0.2`. Expiry means re-run this reachability review.
 scope; `scripts/image-size-reachability.test.mjs` pins the lockfile copy,
 Metro range, and `--legacy-peer-deps` install policy.
 
+## Alpine base images lag published apk fixes
+
+`images.yml` fails closed on HIGH/CRITICAL for the scanned
+`gogocash-app-web` digest. Runtime is `FROM nginx:alpine`, which often lags
+Alpine's own package index. When Trivy reports a fixed Alpine package (example
+2026-09-05: `libuuid` `2.42.1-r0` → `2.42.3-r0` for seven util-linux HIGHs),
+upgrade it in the nginx runtime `RUN apk add --no-cache --upgrade …` on all
+three `Dockerfile.web*` files — do not wait for `nginx:alpine` to rebuild, and
+do not waive a CVE that already has a published apk. Keep `apps/api/Dockerfile`
+(node alpine) on the same packages. Contract tests in
+`scripts/ci-workflows.test.mjs`; ops skill `.claude/skills/gogocash-app-web-images`.
+
 ## Related
 
 [guard-ordering](../identity/guard-ordering.md) — auth before rate limiting, so
