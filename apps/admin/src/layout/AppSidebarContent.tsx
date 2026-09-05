@@ -36,7 +36,10 @@ import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
 import AdminBrandMark from "@/components/common/AdminBrandMark";
-import { ADMIN_OVERLAY_GAP_CLASS } from "@/lib/adminResponsive";
+import {
+  ADMIN_OVERLAY_GAP_CLASS,
+  publishAdminSidebarRight,
+} from "@/lib/adminResponsive";
 
 export type NavItem = {
   name: string;
@@ -550,6 +553,27 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
     toggleMobileSidebar,
   } = useSidebar();
   const pathname = usePathname();
+  // Owner, 2026-09-05: anything that has to sit beside the sidebar (the coupon editor's
+  // content overlay) needs its live right edge: the width animates between 290
+  // and 90, and off-canvas it is negative. Watching the box covers the whole
+  // 300ms transition, which a state-derived number would miss.
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = sidebarRef.current;
+    if (!el) return;
+    const publish = () => publishAdminSidebarRight(el);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    el.addEventListener("transitionend", publish);
+    window.addEventListener("resize", publish);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("transitionend", publish);
+      window.removeEventListener("resize", publish);
+      publishAdminSidebarRight(null);
+    };
+  }, []);
   const { can, apiRole } = usePermissions();
   const visibleNavItems = useMemo(
     () => filterNav(navItems, can, apiRole),
@@ -723,6 +747,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
 
   return (
     <aside
+      ref={sidebarRef}
       className={`fixed left-0 z-50 flex h-auto flex-col overflow-hidden border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:top-0 lg:bottom-auto lg:mt-0 lg:h-screen lg:overflow-visible dark:border-gray-800 dark:bg-gray-900 dark:text-white ${ADMIN_OVERLAY_GAP_CLASS} ${
         isExpanded || isMobileOpen
           ? "w-[290px]"

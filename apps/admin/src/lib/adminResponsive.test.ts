@@ -3,13 +3,16 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ADMIN_CONTENT_OVERLAY_CLASS,
   ADMIN_DOCK_CONTENT_PAD_CLASS,
   ADMIN_HEADER_BOTTOM_CSS_VAR,
+  ADMIN_SIDEBAR_RIGHT_CSS_VAR,
   ADMIN_OVERLAY_GAP_CLASS,
   ADMIN_SUBNAV_SCROLL_CLASS,
   ADMIN_SUBNAV_TAB_CLASS,
   ADMIN_TABLE_SCROLL_CLASS,
   publishAdminHeaderBottom,
+  publishAdminSidebarRight,
   scrollAdminSubnavTabIntoView,
 } from "./adminResponsive";
 
@@ -155,5 +158,108 @@ describe("scrollAdminSubnavTabIntoView", () => {
     expect(calls).toEqual([
       { inline: "center", block: "nearest", behavior: "instant" },
     ]);
+  });
+});
+
+describe("publishAdminSidebarRight", () => {
+  it("given the expanded desktop sidebar > then publishes its right edge", () => {
+    const aside = document.createElement("aside");
+    aside.getBoundingClientRect = () =>
+      ({
+        bottom: 900,
+        top: 0,
+        height: 900,
+        left: 0,
+        right: 290,
+        width: 290,
+        x: 0,
+        y: 0,
+        toJSON() {
+          return {};
+        },
+      }) as DOMRect;
+
+    publishAdminSidebarRight(aside);
+    expect(
+      document.documentElement.style.getPropertyValue(
+        ADMIN_SIDEBAR_RIGHT_CSS_VAR,
+      ),
+    ).toBe("290px");
+  });
+
+  it("given the off-canvas phone sidebar > then publishes zero, not a negative edge", () => {
+    const aside = document.createElement("aside");
+    aside.getBoundingClientRect = () =>
+      ({
+        bottom: 700,
+        top: 120,
+        height: 580,
+        left: -290,
+        right: 0,
+        width: 290,
+        x: -290,
+        y: 120,
+        toJSON() {
+          return {};
+        },
+      }) as DOMRect;
+
+    publishAdminSidebarRight(aside);
+    expect(
+      document.documentElement.style.getPropertyValue(
+        ADMIN_SIDEBAR_RIGHT_CSS_VAR,
+      ),
+    ).toBe("0px");
+  });
+
+  it("given the sidebar unmounts > then the variable is cleared", () => {
+    publishAdminSidebarRight(null);
+    expect(
+      document.documentElement.style.getPropertyValue(
+        ADMIN_SIDEBAR_RIGHT_CSS_VAR,
+      ),
+    ).toBe("");
+  });
+});
+
+describe("ADMIN_CONTENT_OVERLAY_CLASS", () => {
+  // Owner, 2026-09-05: a full-screen editor hid the menu bar and the header, so the
+  // operator lost every other way out of the page. An overlay that fills only
+  // the content area keeps both on screen and usable.
+  it("given the content overlay > then it starts under the live header", () => {
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain(ADMIN_HEADER_BOTTOM_CSS_VAR);
+  });
+
+  it("given desktop > then it starts at the sidebar's right edge", () => {
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain(
+      `lg:left-[var(${ADMIN_SIDEBAR_RIGHT_CSS_VAR},0px)]`,
+    );
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain("left-0");
+  });
+
+  it("given a phone > then it stops above the dock and fills the width", () => {
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain("5.5rem");
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain("lg:bottom-0");
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain("right-0");
+  });
+
+  it("given the overlay > then it is fixed, never inset-0", () => {
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).toContain("fixed");
+    expect(ADMIN_CONTENT_OVERLAY_CLASS).not.toContain("inset-0");
+  });
+
+  // Tailwind generates a rule only for class names it can read as literal text
+  // in a source file. Assembled by interpolation, the desktop left offset
+  // produced no CSS at all and the overlay silently sat on top of the menu bar.
+  // (Do not spell a class name out in a comment here either — the scanner reads
+  // comments too, and an illustrative one becomes real, broken CSS.)
+  it("given the source > then every class is written literally for the scanner", () => {
+    const source = readFileSync(
+      resolve(__dirname, "./adminResponsive.ts"),
+      "utf8",
+    );
+    for (const className of ADMIN_CONTENT_OVERLAY_CLASS.split(" ")) {
+      expect(source).toContain(className);
+    }
   });
 });
