@@ -269,7 +269,7 @@ describe("openGoLinkTracked", () => {
       "https://shopee.co.th/opaanlp/33910323/46611519741",
     ],
   ])(
-    "#2254 dogfood > given parent involve 5031/103877 and allowlisted shop %s > then mints the parent campaign",
+    "#2254 FAIL revert > given parent involve 5031/103877 and former dogfood shop %s > then fails closed",
     async (_shopId, productUrl) => {
       const offer: GoLinkOfferLike = {
         tracking_link: "https://invl.me/aff_m?offer_id=5031",
@@ -277,22 +277,15 @@ describe("openGoLinkTracked", () => {
         merchant_id: 103877,
         offer_id: 5031,
       };
-      mintUserTrackingLink.mockResolvedValueOnce(
-        "https://invl.me/aff_m?offer_id=5031&aff_sub=user_id%3A660f0000abc",
-      );
 
       const result = await openGoLinkTracked(offer, productUrl, CALL_ARGS);
 
-      expect(result.attributed).toBe(true);
-      expect(mintUserTrackingLink).toHaveBeenCalledWith(
-        expect.objectContaining({
-          deeplink: productUrl,
-          offerId: 5031,
-          merchantId: 103877,
-          source: "involve",
-        }),
-      );
-      expect(navigate).toHaveBeenCalled();
+      expect(result).toEqual({
+        attributed: false,
+        reason: "product_not_covered",
+      });
+      expect(mintUserTrackingLink).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
     },
   );
 

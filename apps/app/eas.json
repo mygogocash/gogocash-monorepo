@@ -187,6 +187,7 @@
       "extends": "production",
       "channel": "production-push-internal",
       "environment": "production",
+      "resourceClass": "medium",
       "android": {
         "distribution": "internal"
       },

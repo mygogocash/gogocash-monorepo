@@ -353,15 +353,15 @@ export function goLinkProductRequiresXtraCoverage(options: {
 }
 
 /**
- * Temporary #2254 / GGC-332 Track A dogfood (CEO Gate 2).
+ * #2254 / GGC-332 Track A dogfood REVERTED after Android FAIL (5 Sep Seeker).
  *
- * Empty-Xtra Shopee product URLs for these shop IDs may fall through to the
- * parent Involve campaign (offer 5031 / merchant 103877) so Android can prove
- * product page vs HomeActivity plus attribution. KEEP or REVERT after PASS/FAIL
- * on GH #2254. Not a blanket parent-CPS policy. Do not invent rates.
+ * Product pastes for Involve 5031/103877 still settled on Shopee HomeActivity_.
+ * Keep this set empty so empty-Xtra product URLs stay fail-closed on the client
+ * while the API blocks the same campaign via UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS.
+ * Not a blanket parent-CPS policy. Do not invent rates.
  */
 const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_SHOP_IDS: ReadonlySet<string> =
-  new Set(["12700335", "33910323"]);
+  new Set();
 
 const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_OFFER_ID = 5031;
 const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_MERCHANT_ID = 103877;

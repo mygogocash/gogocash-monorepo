@@ -563,19 +563,19 @@ describe("allowsGoLinkParentProductMintDogfood (#2254 / GGC-332)", () => {
     merchant_id: 103877,
   };
 
-  it("allows only the two dogfood shop IDs on the parent Involve campaign", () => {
+  it("keeps the #2254 dogfood shop allowlist empty after Android FAIL", () => {
     expect(
       allowsGoLinkParentProductMintDogfood({
         shopId: "12700335",
         offer: parent,
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       allowsGoLinkParentProductMintDogfood({
         shopId: "33910323",
         offer: parent,
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       allowsGoLinkParentProductMintDogfood({
         shopId: "123456",

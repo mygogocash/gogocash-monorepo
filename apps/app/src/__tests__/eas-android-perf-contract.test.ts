@@ -83,6 +83,13 @@ describe("EAS Android perf contract (#1131)", () => {
     expect(eas.build.preview?.resourceClass).toBeUndefined();
   });
 
+  it("production-push-internal overrides large → medium so dogfood builds without a paid large-worker plan (#2254)", () => {
+    expect(eas.build["production-push-internal"]?.resourceClass).toBe("medium");
+    expect(resolveProfile("production-push-internal").resourceClass).toBe(
+      "medium",
+    );
+  });
+
   it("EAS pins Node 26 and upgrades npm before ci (devEngines)", () => {
     for (const name of profiles) {
       expect(resolveProfile(name).node, name).toBe("26.5.1");

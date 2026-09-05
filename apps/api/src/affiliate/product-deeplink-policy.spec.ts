@@ -11,18 +11,17 @@ describe('product deeplink policy', () => {
   };
 
   it.each([
-    'https://shopee.co.th/opaanlp/12700335/43081183143',
     'https://shopee.co.th/opaanlp/33910323/46611519741',
     'https://shopee.co.th/product/33910323/46611519741',
     'https://shopee.co.th/AngelBrabra-i.33910323.46611519741',
     'https://s.shopee.co.th/3LPkLZg1iP',
     'https://th.shp.ee/opaque-token',
   ])(
-    'temporarily allows the #2254 dogfood campaign product destination %s',
+    'blocks the device-rejected campaign product destination %s',
     (targetUrl) => {
       expect(
         isUnverifiedProductDeeplinkRequest({ ...campaign, targetUrl }),
-      ).toBe(false);
+      ).toBe(true);
     },
   );
 

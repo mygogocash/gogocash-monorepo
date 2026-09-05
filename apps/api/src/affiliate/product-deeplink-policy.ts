@@ -14,19 +14,18 @@ type ProductDeeplinkRequest = {
  *
  * #1410: Involve offer 5031 / merchant 103877 produced a member-attributed
  * Shopee short link, but both a resolved product URL and a full product URL
- * settled on Shopee HomeActivity. A server-side redirect probe is not a
- * substitute: it records a synthetic provider click and cannot reproduce
- * Android App Links.
+ * settled on Shopee HomeActivity. Keep the block narrow and remove an entry
+ * only after the exact campaign passes signed-in Android product + attribution
+ * acceptance. A server-side redirect probe is not a substitute: it records a
+ * synthetic provider click and cannot reproduce Android App Links.
  *
- * Temporary #2254 / GGC-332 Track A dogfood (CEO Gate 2): this set is EMPTY so
- * Android can paste a real Shopee product URL and prove product-page vs Home
- * plus attribution. KEEP empty after PASS; REVERT `involve:5031:103877` after
- * FAIL. Not a permanent all-product policy. Do not invent rates.
- *
- * Refusals stay countable when an entry exists: the client reports this 422 as
- * `destination_mismatch` (#2269).
+ * #2254 owns lifting this. Android dogfood on 5 Sep (Seeker, APK 1.0.8/106)
+ * **FAIL**ed: Shop Now still settled on `HomeActivity_` for both the short link
+ * and `/opaanlp/12700335/...`, so the entry stays. The entry has no expiry BY
+ * DESIGN — only a device PASS can remove it. Refusals are countable: the client
+ * reports this 422 as `destination_mismatch` (#2269).
  */
-const UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS = new Set<string>();
+const UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS = new Set(['involve:5031:103877']);
 
 const SHOPEE_HOST =
   /(^|\.)shopee\.(?:com(?:\.[a-z]{2})?|co\.[a-z]{2}|[a-z]{2})$/i;

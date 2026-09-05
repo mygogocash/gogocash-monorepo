@@ -98,14 +98,6 @@ parent campaign. A FAILED `/explore/shops` lookup is tracked apart from an
 empty result: coverage UNKNOWN renders the retryable `coverage_check_failed`
 state, never the non-retryable verdict copy.
 
-**Temporary #2254 / GGC-332 Track A dogfood (CEO Gate 2):** empty-Xtra product
-URLs for shop IDs `12700335` (primary) and `33910323` (optional historical) may
-fall through to the parent Involve offer (`5031` / merchant `103877`) — the live
-catalog rate, never an invented one. All other empty-Xtra Shopee products stay
-fail-closed. KEEP or REVERT after Android PASS/FAIL on GH #2254. This is not
-Option 2 (all empty-Xtra → parent CPS) and does not flip
-`EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS`.
-
 **Short links resolve before matching (#1410).** For redirect-only Shopee hosts
 (`shp.ee`, `*.shp.ee`, `s.shopee.*`) the hook runs the preview redirect walk
 FIRST and judges the expanded destination — Xtra lookup, coverage gate, and the
@@ -120,32 +112,27 @@ a Shopee TH product on a non-Xtra offer refuses with reason
 `product_not_covered` instead of minting the parent campaign (accepted
 limitation: the click-time refusal does not do an Xtra lookup, so a covered
 shop reached via a non-short marketing redirect is refused rather than
-upgraded — re-pasting the product URL surfaces the Xtra offer). The #2254
-dogfood shop IDs above are the only click-boundary exception, and only when
-the matched offer is parent Involve 5031/103877.
+upgraded — re-pasting the product URL surfaces the Xtra offer).
 
 ### GGC-331 — `s.shopee.co.th` paste is coverage, not expand
 
 Verified 2026-09-04 against production `POST /golink/preview` and
 `GET /explore/shops`.
 
-On current production (before this dogfood), the modal **"Cashback isn't
-available for this shop's products yet."** plus footer **"Link from
-s.shopee.co.th"** is `product_not_covered`, not unmatched host and not
-`link_unresolved`. With the #2254 temp allow, this sample shop reaches parent
-mint; the footer still prefers the expanded host.
+The modal **"Cashback isn't available for this shop's products yet."** plus
+footer **"Link from s.shopee.co.th"** is `product_not_covered`, not unmatched
+host and not `link_unresolved`.
 
 | Check | Result |
 | --- | --- |
 | Short-link expand | Works. `https://s.shopee.co.th/8KpFUUfV1s` → `https://shopee.co.th/opaanlp/12700335/43081183143?…` (HTTP 301 under the API User-Agent `GoGoCash-GoLinkPreview/1.0`; a browser UA often gets a 200 ULS interstitial instead). |
 | Shopee TH catalog | Live. `Shopee` (offer 5031 / merchant 103877, 0.29%) and `Shopee TH (KOL) - CPS` (5030 / 103876, 18.13%). |
 | Shop 12700335 Xtra | Empty. `GET /explore/shops?shopId=12700335&country=Thailand` returns `total: 0`. Production Xtra inventory otherwise has thousands of shops. |
-| Parent product mint | Temporary #2254 / GGC-332 dogfood: `UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS` is empty so Android can prove product vs Home. KEEP empty after PASS; REVERT `involve:5031:103877` after FAIL. Client still fail-closes empty-Xtra products except shops `12700335` and `33910323`, which may mint parent 5031/103877. 5030 is KOL-only and not enrolled. Do not invent rates. |
+| Parent product mint | Blocked. `involve:5031:103877` is in `UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS` (#1410 / #2254). Do not lift without signed-in Android product+attribution proof. 5030 is KOL-only and not enrolled. |
 | Footer host | Was the **pasted** host, even after a successful expand. That is why the screenshot read as an allowlist miss. The coverage modal now prefers `productPreview.resolvedUrl`. |
 
-A canonical product URL for the same shop takes the same parent-mint dogfood
-path for `12700335` / `33910323` only. Enabling
-`EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` does not save other empty shops; it
+A canonical product URL for the same shop takes the same fail-closed path.
+Enabling `EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` does not save this shop; it
 only restores Xtra mint for shops that actually have a row. Explore stays dark
 on production EAS (`"0"`) until that flag is an explicit launch.
 
