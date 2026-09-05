@@ -64,7 +64,7 @@ describe("buildCouponPreviewLines > headline", () => {
 describe("buildCouponPreviewLines > conditions", () => {
   it("given eligibility and no minimum > then joins them with a dot", () => {
     expect(lines({ eligibility: "New Traveloka Users Only" }).conditions).toBe(
-      "New Traveloka Users Only · No minimum spend",
+      "New Traveloka Users Only · One use per person · No minimum spend",
     );
   });
 
@@ -76,11 +76,11 @@ describe("buildCouponPreviewLines > conditions", () => {
         min_spend_enabled: true,
         min_spend_currency: "THB",
       }).conditions,
-    ).toBe("members · Min spend THB 100");
+    ).toBe("members · One use per person · Min spend THB 100");
   });
 
   it("given no eligibility > then the line is only the spend rule", () => {
-    expect(lines().conditions).toBe("No minimum spend");
+    expect(lines().conditions).toBe("One use per person · No minimum spend");
   });
 });
 
@@ -151,5 +151,27 @@ describe("buildCouponPreviewLines > brand, name and button", () => {
 
   it("given a coupon name > then it is carried through untouched", () => {
     expect(lines({ name: "GoTravel2026" }).name).toBe("GoTravel2026");
+  });
+});
+
+describe("buildCouponPreviewLines > uses per person", () => {
+  it("given several uses each > then it counts them, as the card does", () => {
+    expect(
+      lines({
+        eligibility: "members",
+        one_time_use_enabled: false,
+        usage_per_user: "3",
+      }).conditions,
+    ).toBe("members · 3 uses per person · No minimum spend");
+  });
+
+  it("given the switch off and no number > then no per-person claim is made", () => {
+    expect(
+      lines({
+        eligibility: "members",
+        one_time_use_enabled: false,
+        usage_per_user: "",
+      }).conditions,
+    ).toBe("members · No minimum spend");
   });
 });

@@ -1193,5 +1193,7 @@
   "couponGetCode": "Get code",
   "couponLimitedFirstPersons": "Limited for first {count} persons only!",
   "couponUnlimited": "Unlimited for you all!",
-  "couponGetCodeNow": "Get code now!"
+  "couponGetCodeNow": "Get code now!",
+  "couponOneUsePerPerson": "One use per person",
+  "couponUsesPerPerson": "{count} uses per person"
 }

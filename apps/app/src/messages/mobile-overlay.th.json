@@ -1193,5 +1193,7 @@
   "couponGetCode": "รับโค้ด",
   "couponLimitedFirstPersons": "จำกัดเพียง {count} คนแรกเท่านั้น!",
   "couponUnlimited": "ไม่จำกัดจำนวน ทุกคนรับได้!",
-  "couponGetCodeNow": "รับโค้ดเลย!"
+  "couponGetCodeNow": "รับโค้ดเลย!",
+  "couponOneUsePerPerson": "ใช้ได้ 1 ครั้งต่อคน",
+  "couponUsesPerPerson": "ใช้ได้ {count} ครั้งต่อคน"
 }

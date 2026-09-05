@@ -60,7 +60,7 @@ describe("CouponPreview", () => {
       "8% off, up to THB 100",
     );
     expect(screen.getByTestId("coupon-preview-conditions").textContent).toBe(
-      "New Traveloka Users Only · No minimum spend",
+      "New Traveloka Users Only · One use per person · No minimum spend",
     );
     expect(screen.getByTestId("coupon-preview-quantity").textContent).toBe(
       "Limited for first 100 persons only!",

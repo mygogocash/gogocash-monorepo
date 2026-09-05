@@ -77,10 +77,24 @@ function formatHeadline(form: CouponRequestForm): string | null {
   return `${discount}, up to ${currency ? `${currency} ` : ""}${cap}`;
 }
 
+/** How many times one person may use the coupon, mirroring the card's rule. */
+function usesPerPerson(form: CouponRequestForm): number | null {
+  if (form.one_time_use_enabled === true) return 1;
+  const typed = Number(text(form.usage_per_user));
+  if (Number.isFinite(typed) && typed > 0) return typed;
+  return form.one_time_use_enabled === false ? null : 1;
+}
+
 function formatConditions(form: CouponRequestForm): string | null {
   const parts: string[] = [];
   const eligibility = text(form.eligibility);
   if (eligibility) parts.push(eligibility);
+  const perPerson = usesPerPerson(form);
+  if (perPerson !== null) {
+    parts.push(
+      perPerson === 1 ? "One use per person" : `${perPerson} uses per person`,
+    );
+  }
   const minimumSpend = form.min_spend_enabled ? text(form.min_spend) : null;
   parts.push(
     minimumSpend
