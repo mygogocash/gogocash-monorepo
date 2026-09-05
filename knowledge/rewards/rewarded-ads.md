@@ -77,8 +77,11 @@ ATT fires when the member taps Watch, not on first launch. Store JS flag
 native SDK is in the 1.0.8+ binary either way. Do not OTA this JS onto 1.0.7
 iOS binaries.
 
-AdMob remains an open waiver in the processor registry (#2231, #2319) until
-Privacy Notice 3.2 names it. Disclose before submitting the 1.0.8 IPA.
+Privacy Notice 3.2 publication bytes name Google AdMob
+(`privacyNotice32Markdown`, `PRIVACY_3_2_CONTENT_SHA256`). Live Mongo and
+the in-app bundle stay on 3.1 until Legal Management publishes those
+bytes. Disclose on the live notice before submitting the 1.0.8 IPA. Store
+JS flag stays `"0"`.
 
 ## Store identifiers
 

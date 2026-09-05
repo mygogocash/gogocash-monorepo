@@ -19,9 +19,9 @@
  * is make the gap explicit and make *new* drift impossible: adding a processor
  * without either disclosing it or filing a waiver fails the build.
  *
- * When Privacy Notice 3.2 publishes and names these processors, the guard test
- * will demand each waiver flip to `disclosed` — so the registry updates as
- * part of the republish rather than being forgotten.
+ * Privacy Notice 3.2 publication bytes live in `privacyNotice32Markdown`.
+ * When Legal Management publishes those bytes, flip each waiver to
+ * `disclosed` and floor the bundled notice on 3.2 in the same change.
  */
 export type ProcessorDisclosure =
   | { readonly state: 'disclosed' }
@@ -40,7 +40,7 @@ export interface DataProcessor {
 }
 
 const disclosed: ProcessorDisclosure = { state: 'disclosed' };
-/** Every waiver points at the issue that must clear it. */
+/** File a waiver with `undisclosed('#issue')` when a new processor is not named yet. */
 const undisclosed = (trackedBy: string): ProcessorDisclosure => ({
   state: 'undisclosed',
   trackedBy,
@@ -107,8 +107,6 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
     name: 'Accesstrade',
     integration: 'apps/api/src/accesstrade',
     receives: 'Outbound click attribution and conversion postbacks',
-    // Also carries the raw account id, same as Involve and Optimise (#2220),
-    // and is absent from the notice's independent-controller list entirely.
     disclosure: undisclosed('#2231, #2220'),
   },
   {
@@ -124,11 +122,6 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
     integration: 'apps/app/src/ads/rewardedAdGoogleAdapter.ts',
     receives:
       'Advertising identifier and ad-request context for rewarded ads; also in-app usage events while AdMob user metrics is enabled',
-    // Provisioned 2026-09-03 (#2319): AdMob app
-    // ca-app-pub-5764948750549562~7310824395 with user metrics ON. No data
-    // flows yet -- EXPO_PUBLIC_ENABLE_REWARDED_ADS is 0 in every store
-    // profile -- so this waiver must clear before that flag is flipped, not
-    // merely before the next republish.
     disclosure: undisclosed('#2231, #2319'),
   },
   {

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseLegalMarkdown } from "@mobile/legal/legalMarkdown";
 import { bundledLegalDocuments } from "@mobile/legal/bundledLegalDocuments";
-import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
+import {
+  currentPrivacyNoticeMarkdown,
+  privacyNotice32Markdown,
+} from "@mobile/legal/currentPrivacyNoticeMarkdown";
 import { currentTermsOfServiceMarkdown } from "@mobile/legal/currentTermsOfServiceMarkdown";
 
 describe("full landing-page terms markdown", () => {
@@ -123,6 +126,26 @@ describe("full landing-page terms markdown", () => {
       "**Effective Date:** 1 August 2026",
     );
     expect(currentPrivacyNoticeMarkdown).not.toContain("**Version:** 3.0");
+  });
+
+  it("keeps Privacy Notice 3.2 as a publication candidate until Legal Management publishes", () => {
+    expect(privacyNotice32Markdown).toContain("**Version:** 3.2");
+    expect(privacyNotice32Markdown).toContain("**เวอร์ชัน:** 3.2");
+    expect(privacyNotice32Markdown).toContain("**Effective Date:** 5 September 2026");
+    expect(privacyNotice32Markdown).not.toContain("GoGoSense");
+    expect(privacyNotice32Markdown).toContain("GoGoTrack");
+    expect(privacyNotice32Markdown).toContain("Google AdMob");
+    expect(privacyNotice32Markdown).toContain("RevenueCat");
+    expect(privacyNotice32Markdown).toContain("Accesstrade");
+    expect(privacyNotice32Markdown).toContain("Google Analytics 4");
+    expect(privacyNotice32Markdown).toContain("Salt Edge");
+    expect(privacyNotice32Markdown).toContain("Meta / Messenger");
+    expect(privacyNotice32Markdown).toContain("Google Cloud Storage");
+    expect(privacyNotice32Markdown).not.toContain("90 days from the observation");
+    expect(privacyNotice32Markdown).not.toContain("The ClickID is the only link");
+    expect(privacyNotice32Markdown).not.toContain(
+      "ClickID เป็นตัวเชื่อมโยงเพียงอย่างเดียว",
+    );
   });
 
   // Position recorded in docs/legal/thai-alignment/pdpa-section-41-dpo-assessment.md

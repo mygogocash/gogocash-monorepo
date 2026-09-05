@@ -1,7 +1,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { currentPrivacyNoticeMarkdown } from '../../../app/src/legal/currentPrivacyNoticeMarkdown';
+import {
+  currentPrivacyNoticeMarkdown,
+  privacyNotice32Markdown,
+} from '../../../app/src/legal/currentPrivacyNoticeMarkdown';
 import {
   DATA_PROCESSORS,
   processorNameTokens,
@@ -22,9 +25,8 @@ function isNamedInNotice(processor: DataProcessor): boolean {
 /**
  * #2231 — the processor table drifted behind the code and nothing turned red.
  *
- * These tests do not claim Privacy Notice 3.1 is correct; it demonstrably is
- * not, and it is byte-pinned so it cannot be fixed here. They make the gap
- * explicit and stop it widening.
+ * These tests pin the bundled / live 3.1 notice. 3.2 publication bytes are
+ * tested separately; waivers flip only after Legal Management publishes.
  */
 describe('data processor registry', () => {
   it('registers no processor twice', () => {
@@ -97,5 +99,17 @@ describe('data processor registry', () => {
       'RevenueCat',
       'Salt Edge',
     ]);
+  });
+
+  it('names every waived processor in the 3.2 publication candidate', () => {
+    const candidate = privacyNotice32Markdown.toLowerCase();
+    const unnamed = DATA_PROCESSORS.filter(
+      (p) =>
+        p.disclosure.state === 'undisclosed' &&
+        !processorNameTokens(p).some((token) =>
+          candidate.includes(token.toLowerCase()),
+        ),
+    ).map((p) => p.name);
+    expect(unnamed).toEqual([]);
   });
 });
