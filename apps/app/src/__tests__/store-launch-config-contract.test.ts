@@ -510,6 +510,8 @@ describe("store launch configuration contract", () => {
     expect(eas.build["production-push-internal"]).toEqual({
       extends: "production",
       channel: "production-push-internal",
+      // #2254 — override inherited `large` so EAS free/paid-plan builds can run
+      resourceClass: "medium",
       environment: "production",
       android: { distribution: "internal" },
       ios: { distribution: "store" },
