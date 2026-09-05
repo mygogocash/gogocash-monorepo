@@ -13,8 +13,7 @@ describe("FormCoupon legacy URL removal", () => {
   });
 
   it("keeps dates, discount, and coupon constraints in the form", () => {
-    expect(source).toContain('{formItem.filedName === "name" ? (');
-    expect(source).toContain("{validPeriodFields}");
+    expect(source).toContain("{availablePeriodFields}");
     expect(source).toContain("{discountFields}");
     expect(source).toContain("{minSpendFields}");
     expect(source).toContain("{unlimitedAmountFields}");

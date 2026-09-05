@@ -32,14 +32,18 @@ export type CouponSubmitPayload = {
 /** JSON body for POST /offer/update-coupon (no file fields — must not use FormData). */
 export function buildCouponSubmitPayload(
   form: CouponRequestForm,
-  options: { discount: number; quantity: number },
+  options: { discount: number; quantity: number; today: string },
 ): CouponSubmitPayload {
   const payload: CouponSubmitPayload = {
     name: form.name,
     description: form.description ?? "",
     code: form.code_enabled ? form.code : "",
     offer_id: form.offer_id,
-    start_date: form.start_date,
+    // Owner, 2026-09-05: the form stopped asking for a start date. A coupon is live from
+    // the moment it is saved, which is what the customer card's "Now to <end
+    // date>" promises. The API still rejects an empty start_date, and an
+    // already-scheduled coupon keeps whatever date it was given.
+    start_date: form.start_date?.trim() || options.today,
     end_date: form.end_date,
     eligibility: form.eligibility ?? "",
     min_spend: form.min_spend_enabled ? form.min_spend : "",
