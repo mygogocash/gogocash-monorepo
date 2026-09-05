@@ -16,6 +16,7 @@
 //   #43 sharp    < 0.35.0             (libvips CVE-2026-33327/33328/35590/35591)
 //   #82/#83/#84 undici < 6.28.0       (CVE-2026-16728/-16729/-15157)
 //   #87 re2      < 1.26.1             (GHSA-j4r3-hg7j-8chg / CVE-2026-71498)
+//   multer   < 2.3.0                  (CVE-2026-77078 / CVE-2026-82333)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -568,9 +569,16 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "node_modules/@nestjs/swagger",
     dependency: "js-yaml",
-    wants: "5.3.0",
+    wants: "5.4.1",
     reason:
-      "@nestjs/swagger pins js-yaml to exactly 5.3.0. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
+      "@nestjs/swagger 12.0.1 pins js-yaml to exactly 5.4.1. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
+  },
+  {
+    requiredBy: "node_modules/@nestjs/platform-express",
+    dependency: "multer",
+    wants: "2.2.0",
+    reason:
+      "@nestjs/platform-express 12.0.1 pins multer to exactly 2.2.0. FileInterceptor imports multer from that package, so a nested apps/api 2.3.0 never loads. The root override forces 2.3.0 for CVE-2026-77078 and CVE-2026-82333.",
   },
 ];
 
@@ -627,6 +635,17 @@ test("lockfile > re2 > every copy is >= 1.26.1 (Dependabot #87)", () => {
     stale,
     [],
     "re2 below 1.26.1 — CVE-2026-71498, out-of-bounds heap read in replace/split. Bump the superstatic-scoped override AND the matching allowScripts key in the same commit, or the native build is skipped silently",
+  );
+});
+
+test("lockfile > multer > every copy is >= 2.3.0 (CVE-2026-77078 / CVE-2026-82333)", () => {
+  const stale = lockEntriesFor("multer").filter(
+    ({ version }) => compareVersions(version, "2.3.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "multer below 2.3.0 — CVE-2026-77078 (RangeError DoS via crafted field names) and CVE-2026-82333 (sparse-array CPU DoS). Nest FileInterceptor loads the hoisted copy, so a nested 2.3.0 under apps/api is not enough; force a root override and regenerate",
   );
 });
 
