@@ -25,9 +25,7 @@ describe("learn center in-app viewer", () => {
     expect(learnCenterGuideLinks.shopping).toBe(
       "https://gogocash.gitbook.io/doc/learn-center/how-to-shopping",
     );
-    expect(learnCenterGuideLinks.guide).toBe(
-      "https://gogocash.gitbook.io/doc/learn-center",
-    );
+    expect(learnCenterGuideLinks.guide).toBe("https://docs.gogocash.co/");
   });
 
   it("missing orders > given the cashback card > then it opens the in-app viewer", () => {

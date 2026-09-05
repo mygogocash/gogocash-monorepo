@@ -47,6 +47,7 @@ describe("@gogocash/brand-shell", () => {
   it("resolves destination IDs without hardcoded production customer hosts for Learn", () => {
     const previewConfig = { environment: "preview" } as const;
 
+    expect(LEARN_CENTER_PUBLIC_HREF).toBe("https://docs.gogocash.co/");
     expect(resolveBrandDestination("customer-fashion", previewConfig)).toBe(
       "https://preview.gogocash.co/category/Fashion",
     );

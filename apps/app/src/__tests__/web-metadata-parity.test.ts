@@ -155,7 +155,7 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('"@type": "Organization"');
     expect(html).toContain('"@type": "WebSite"');
     expect(html).toContain('"@type": "SoftwareApplication"');
-    expect(html).toContain('"sameAs": ["https://gogocash.gitbook.io/doc"]');
+    expect(html).toContain('"sameAs": ["https://docs.gogocash.co/"]');
     expect(html).not.toContain("learn.gogocash.co");
 
     const llms = readPublicText("llms.txt");

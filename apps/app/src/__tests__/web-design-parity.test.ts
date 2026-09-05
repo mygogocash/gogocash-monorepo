@@ -843,7 +843,7 @@ describe("GoGoCash web design parity", () => {
           { label: "Terms of Service", href: "/terms-of-service" },
           {
             label: "Learn Center",
-            href: "https://gogocash.gitbook.io/doc",
+            href: "https://docs.gogocash.co/",
             external: true,
           },
           {
@@ -917,32 +917,32 @@ describe("GoGoCash web design parity", () => {
     expect(profileHelp?.href).toBe(footerHelp?.href);
   });
 
-  it("Learn Center footer link > given any customer host > then opens the public GitBook docs", () => {
-    const gitbookDocs = "https://gogocash.gitbook.io/doc";
-    expect(learnCenterUrls.preview).toBe(gitbookDocs);
-    expect(learnCenterUrls.production).toBe(gitbookDocs);
+  it("Learn Center footer link > given any customer host > then opens the public docs hub", () => {
+    const docsHub = "https://docs.gogocash.co/";
+    expect(learnCenterUrls.preview).toBe(docsHub);
+    expect(learnCenterUrls.production).toBe(docsHub);
     expect(
       resolveLearnCenterHref({
         currentHostname: "preview.gogocash.co",
         frontendUrl: "https://gogocash.co",
       }),
-    ).toBe(gitbookDocs);
+    ).toBe(docsHub);
     expect(
       resolveLearnCenterHref({
         currentHostname: "gogocash.co",
         frontendUrl: "https://preview.gogocash.co",
       }),
-    ).toBe(gitbookDocs);
+    ).toBe(docsHub);
     expect(
       resolveLearnCenterHref({
         frontendUrl: "https://preview.gogocash.co",
       }),
-    ).toBe(gitbookDocs);
+    ).toBe(docsHub);
     expect(
       resolveLearnCenterHref({
         frontendUrl: "https://app.gogocash.co",
       }),
-    ).toBe(gitbookDocs);
+    ).toBe(docsHub);
   });
 
   it("profile hub > given web ProfileMenu > then mobile renders the same real profile sections", () => {

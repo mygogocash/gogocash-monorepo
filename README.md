@@ -107,9 +107,9 @@ Servers whose env var is absent simply fail to start — the rest keep working.
 > about a shape, that's a bug, not a preference.
 
 The marketing/landing site lives in its **own repo**
-(`mygogocash/gogocash-landing-page`). Learn/docs content is on GitBook at
-[gogocash.gitbook.io/doc](https://gogocash.gitbook.io/doc) — the former Payload
-Learn CMS was retired.
+(`mygogocash/gogocash-landing-page`). Learn/docs content is on
+[docs.gogocash.co](https://docs.gogocash.co/) — the former Payload Learn CMS was
+retired.
 
 ---
 

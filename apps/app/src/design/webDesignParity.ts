@@ -15,6 +15,7 @@ import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
   brandLocaleRegion,
   createBrandShell,
+  LEARN_CENTER_ARTICLE_ORIGIN,
   LEARN_CENTER_PUBLIC_HREF,
   resolveBrandShellOrigins,
   type BrandShellEnvironment as SharedBrandShellEnvironment,
@@ -1609,13 +1610,13 @@ export const shortcutCardCatalog = {
  */
 export const learnCenterGuideLinks = {
   /** "How to get Cashback" card → the shopping walkthrough article. */
-  shopping: `${LEARN_CENTER_PUBLIC_HREF}/learn-center/how-to-shopping`,
+  shopping: `${LEARN_CENTER_ARTICLE_ORIGIN}/learn-center/how-to-shopping`,
   /**
    * The Learn Center hub. Carried the "Step by step User Guide" card until that
    * card became Terms & Conditions the same day; kept because the hub still needs
    * a home in the app and the owner asked for one to be proposed.
    */
-  guide: `${LEARN_CENTER_PUBLIC_HREF}/learn-center`,
+  guide: LEARN_CENTER_PUBLIC_HREF,
 } as const;
 
 export function resolveLearnCenterHref(_args?: {
@@ -1678,7 +1679,7 @@ export function getWebLearnCenterHref(_args: {
 // - Website → customer-home (relative `/` on-app; absolute app.gogocash.co off-app)
 // - Cookie Settings → /privacy-center (customer Privacy Center)
 // - Privacy/Terms/Agents → relative via currentOrigin on the customer host
-// - Learn Center → public GitBook docs (https://gogocash.gitbook.io/doc)
+// - Learn Center → public docs hub (https://docs.gogocash.co/)
 export const webDesktopFooter = {
   logoLabel: webBrandShell.footer.logoLabel,
   copyrightTemplate: webBrandShell.footer.copyrightTemplate,

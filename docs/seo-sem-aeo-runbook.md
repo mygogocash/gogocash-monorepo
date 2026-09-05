@@ -1,7 +1,7 @@
 # SEO / SEM / AEO runbook (TH + EN)
 
 Companion to the Expo OG + crawl work in `apps/app`. Long-form Learn content
-lives on GitBook at `https://gogocash.gitbook.io/doc` (Payload Learn CMS retired).
+lives at `https://docs.gogocash.co/` (Payload Learn CMS retired).
 
 ## 1. Product apex (Expo) — already in monorepo
 
@@ -15,11 +15,11 @@ After `@gogocash/mobile` production deploy:
    - [X Card Validator](https://cards-dev.twitter.com/validator) (or equivalent)
    - Re-share in iMessage / LINE (first fetch caches the image)
 
-## 2. Learn / docs (GitBook)
+## 2. Learn / docs
 
-Public docs: `https://gogocash.gitbook.io/doc`.
+Public docs: `https://docs.gogocash.co/`.
 
-SEM landings should use the customer apex (`https://gogocash.co/`) or GitBook
+SEM landings should use the customer apex (`https://gogocash.co/`) or docs
 article URLs — not `learn.gogocash.co` (retired, no redirect).
 
 ## 3. Google Search Console / Bing

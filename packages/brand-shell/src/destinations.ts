@@ -50,8 +50,11 @@ const customerDestinationPaths = {
   "customer-rss": "/rss.xml",
 } as const;
 
-/** Public docs (GitBook). Learn CMS retired 2026-07 — no per-env override. */
-export const LEARN_CENTER_PUBLIC_HREF =
+/** Public Learn hub on docs.gogocash.co. Learn CMS retired 2026-07 — no per-env override. */
+export const LEARN_CENTER_PUBLIC_HREF = "https://docs.gogocash.co/" as const;
+
+/** GitBook article origin for in-app walkthroughs that still live there. */
+export const LEARN_CENTER_ARTICLE_ORIGIN =
   "https://gogocash.gitbook.io/doc" as const;
 
 const externalDestinations = {

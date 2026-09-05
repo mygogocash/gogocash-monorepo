@@ -66,7 +66,7 @@ flowchart TB
   App --> FB
 ```
 
-**Outside this monorepo:** marketing/landing site (`gogocash-landing-page`). Public Learn/docs live on GitBook at `https://gogocash.gitbook.io/doc` (Payload Learn CMS retired).
+**Outside this monorepo:** marketing/landing site (`gogocash-landing-page`). Public Learn/docs live at `https://docs.gogocash.co/` (Payload Learn CMS retired).
 
 ---
 

@@ -553,7 +553,7 @@ test.describe("mobile design QA parity", () => {
     ).toHaveCount(0);
     await expect(
       desktopFooter.getByRole("link", { name: "Learn Center" })
-    ).toHaveAttribute("href", "https://gogocash.gitbook.io/doc");
+    ).toHaveAttribute("href", "https://docs.gogocash.co/");
     await expect(
       desktopFooter.getByRole("link", { name: "Help Center" })
     ).toHaveAttribute("href", "https://lin.ee/7om5sAr");
