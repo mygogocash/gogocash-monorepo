@@ -345,11 +345,15 @@ describe('API route inventory', () => {
     // 2026-09-03: Involve conversion reconciliation backstop (#2092).
     // GET /tasks/reconcile-conversions/:id is role-gated (superadmin) / internal key.
     // +1 path / +1 total / +1 role_gated
+    // 2026-09-05: Mongo readiness probe (#2453). GET /health/ready is public,
+    // like the /health liveness probe next to it — a monitor must be able to
+    // reach it without credentials. It reports reachability only, never data.
+    // +1 path / +1 total / +1 public
     expect(inventory.counts).toEqual({
-      total: 498,
+      total: 499,
       controllers: 77,
-      paths: 429,
-      public: 80,
+      paths: 430,
+      public: 81,
       authenticated: 118,
       role_gated: 293,
       partner_scoped: 1,
