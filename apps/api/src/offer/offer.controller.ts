@@ -44,6 +44,7 @@ import {
   FileFieldsInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import {
   MISSING_ORDER_EVIDENCE_MAX_FILES,
@@ -146,7 +147,7 @@ export class OfferController {
         { name: 'logo_circle', maxCount: 1 },
         { name: 'banner_mobile', maxCount: 1 },
       ],
-      { limits: { fileSize: resolveMaxUploadBytes() } },
+      { limits: multerLimits({ fileSize: resolveMaxUploadBytes() }) },
     ),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -519,7 +520,7 @@ export class OfferController {
   // see missing-order-evidence.constraints.ts.
   @UseInterceptors(
     FilesInterceptor('documents', MISSING_ORDER_EVIDENCE_MAX_FILES, {
-      limits: { fileSize: resolveMissingOrderEvidenceMaxBytes() },
+      limits: multerLimits({ fileSize: resolveMissingOrderEvidenceMaxBytes() }),
     }),
   )
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

@@ -18,6 +18,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import {
   ApiBearerAuth,
   ApiConsumes,
@@ -223,7 +224,9 @@ export class SpendController {
   @ApiBearerAuth()
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: SPEND_MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', {
+      limits: multerLimits({ fileSize: SPEND_MAX_UPLOAD_BYTES }),
+    }),
   )
   @Post('imports')
   async enqueueImport(
@@ -266,7 +269,9 @@ export class SpendController {
   @ApiBearerAuth()
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: SPEND_MAX_UPLOAD_BYTES } }),
+    FileInterceptor('file', {
+      limits: multerLimits({ fileSize: SPEND_MAX_UPLOAD_BYTES }),
+    }),
   )
   @Post('slips/read')
   async readSlip(

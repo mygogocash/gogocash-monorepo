@@ -40,6 +40,7 @@ import {
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
@@ -258,7 +259,7 @@ export class PointController {
     // prod-readiness F11: cap multipart body size at the multer layer (Multer
     // buffers each field into memory before validation runs).
     FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   /**
@@ -313,7 +314,7 @@ export class PointController {
     // prod-readiness F11: cap multipart body size at the multer layer (Multer
     // buffers each field into memory before validation runs).
     FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -395,7 +396,7 @@ export class PointController {
     // prod-readiness F11: cap multipart body size at the multer layer (Multer
     // buffers each field into memory before validation runs).
     FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)

@@ -15,6 +15,8 @@ import { GoogleDriveService } from './google-drive.service';
 import { CreateGoogleDriveDto } from './dto/create-google-drive.dto';
 import { UpdateGoogleDriveDto } from './dto/update-google-drive.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { Response } from 'express';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
@@ -37,7 +39,11 @@ export class GoogleDriveController {
   constructor(private readonly googleDriveService: GoogleDriveService) {}
 
   @Post('upload')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
+    }),
+  )
   async uploadFile(
     @UploadedFile() file: Express.Multer.File,
     @Body('folderId') folderId: string,

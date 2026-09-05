@@ -39,6 +39,7 @@ import { ApiBearerAuth, ApiResponse, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -150,7 +151,7 @@ export class UserController {
   // mimetype check runs). Mirrors the post-upload resolveMaxUploadBytes() cap.
   @UseInterceptors(
     FileInterceptor('avatar', {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   async uploadProfileAvatar(

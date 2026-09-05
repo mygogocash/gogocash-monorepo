@@ -57,4 +57,10 @@ describe('saveMissingOrder multipart limits', () => {
 
     expect(options?.limits?.fileSize).toBe(5 * 1024 * 1024);
   });
+
+  it('opts into multer fieldArrayIndexLimit so GHSA-535w-7cp7-47q4 is closed', () => {
+    const [, , options] = saveMissingOrderCall();
+
+    expect(options?.limits?.fieldArrayIndexLimit).toBe(1);
+  });
 });

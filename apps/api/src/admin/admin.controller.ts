@@ -99,6 +99,12 @@ import {
   FileFieldsInterceptor,
   FileInterceptor,
 } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+
+const ADMIN_UPLOAD_LIMITS = {
+  limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
+};
 
 // Strip unknown fields + coerce types (no global ValidationPipe in this app).
 // Shared by unauthenticated admin-auth bodies and validated admin list bodies.
@@ -786,7 +792,7 @@ export class AdminController {
   // findOne(@Param('id') id: string) {
   //   return this.adminService.findOne(id);
   // }
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', ADMIN_UPLOAD_LIMITS))
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -856,13 +862,16 @@ export class AdminController {
   //   // FileInterceptor('logo_mobile'),
   // )
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'logo_desktop', maxCount: 1 },
-      { name: 'logo_mobile', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-      { name: 'logo_circle', maxCount: 1 },
-      { name: 'banner_mobile', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'logo_desktop', maxCount: 1 },
+        { name: 'logo_mobile', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+        { name: 'logo_circle', maxCount: 1 },
+        { name: 'banner_mobile', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
@@ -1077,10 +1086,13 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
@@ -1205,13 +1217,16 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image_1', maxCount: 1 },
-      { name: 'image_2', maxCount: 1 },
-      { name: 'image_3', maxCount: 1 },
-      { name: 'image_4', maxCount: 1 },
-      { name: 'image_5', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image_1', maxCount: 1 },
+        { name: 'image_2', maxCount: 1 },
+        { name: 'image_3', maxCount: 1 },
+        { name: 'image_4', maxCount: 1 },
+        { name: 'image_5', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -1248,11 +1263,14 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image_1', maxCount: 1 },
-      { name: 'image_2', maxCount: 1 },
-      { name: 'image_3', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image_1', maxCount: 1 },
+        { name: 'image_2', maxCount: 1 },
+        { name: 'image_3', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
@@ -1293,13 +1311,16 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image_1', maxCount: 1 },
-      { name: 'image_2', maxCount: 1 },
-      { name: 'image_3', maxCount: 1 },
-      { name: 'image_4', maxCount: 1 },
-      { name: 'image_5', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image_1', maxCount: 1 },
+        { name: 'image_2', maxCount: 1 },
+        { name: 'image_3', maxCount: 1 },
+        { name: 'image_4', maxCount: 1 },
+        { name: 'image_5', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
