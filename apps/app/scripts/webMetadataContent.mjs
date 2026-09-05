@@ -63,7 +63,7 @@ function markdownLink(siteUrl, pathOrHref, label) {
   return `[${label}](${href})`;
 }
 
-export function parseMobileParityRoutes(source) {
+function parseMobileParityRoutes(source) {
   const routes = [];
   const pattern =
     /id:\s*"([^"]+)"\s*,\s*webPath:\s*"([^"]+)"[\s\S]*?requiresAuth:\s*(true|false)/g;
