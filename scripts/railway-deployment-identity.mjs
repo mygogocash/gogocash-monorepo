@@ -26,7 +26,7 @@ import { APP_WEB_IMAGE_REF_PATTERN } from "./railway-lane-check.mjs";
  * here only concedes that a converged service may be idle; it grants no
  * exemption from the commit-SHA and image-digest checks below.
  */
-export const CONVERGED_DEPLOYMENT_STATUSES = new Set(["SUCCESS", "SLEEPING"]);
+const CONVERGED_DEPLOYMENT_STATUSES = new Set(["SUCCESS", "SLEEPING"]);
 
 function requireText(value, label) {
   if (typeof value !== "string" || value.length === 0) {
