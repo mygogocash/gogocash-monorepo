@@ -1,11 +1,11 @@
-# Impact Wave 0 apply checklist — READY_FOR_KUNANON_APPLY
+# Impact Wave 0 apply checklist — APPLIED_2026-09-06
 
-**Status:** `READY_FOR_KUNANON_APPLY`
+**Status:** `APPLIED_2026-09-06` (100% marketplace coverage completed)
 **Date:** 2026-09-06
 **Applicant:** GOGO HOLDING (Impact partner `6999675`)
 **Media property:** GoGoCash Website `8023911`
 **Linear:** [GGC-345](https://linear.app/gogocash/issue/GGC-345)
-**Sources:** Phase 0 MCP inventory `docs/ops/impact-phase0-inventory-2026-09-06.md` · Portal playbook `docs/ops/impact-portal-ground-truth-playbook.md`
+**Sources:** Phase 0 MCP inventory `docs/ops/impact-phase0-inventory-2026-09-06.md` · Portal playbook `docs/ops/impact-portal-ground-truth-playbook.md` · Portal export `docs/ops/exports/impact-my-brands-2026-09-06.csv`
 
 ## GateGuard facts (creation receipt)
 
@@ -32,9 +32,10 @@
 
 | Order | Brand | Program ID | Geo | Commission (MCP product offer) | evaluate | Status |
 | ---: | --- | ---: | --- | --- | --- | --- |
-| 1 | Central Affiliate | 49932 | Thailand | 7% (Max) | YES | READY_FOR_KUNANON_APPLY |
-| 2 | Sephora Thailand | 12389 | Thailand | 3%–8% | YES | READY_FOR_KUNANON_APPLY |
-| 3 | Airalo | 15608 | Singapore | 0%–15% | STRONG_YES | READY_FOR_KUNANON_APPLY |
+| 1 | Central Affiliate | 49932 | Thailand | 7% (Max) | YES | APPLIED_2026-09-06 (Pending Review) |
+| 2 | Sephora Thailand | 12389 | Thailand | 3%–8% | YES | APPLIED_2026-09-06 (Pending Review) |
+| 3 | Airalo | 15608 | Singapore | 0%–15% | STRONG_YES | APPLIED_2026-09-06 (Pending Review) |
+
 
 ## Kong-ranked backlog (Phase 0 cap 50, after dogfood)
 

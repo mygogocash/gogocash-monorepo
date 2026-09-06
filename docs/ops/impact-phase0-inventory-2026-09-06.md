@@ -30,12 +30,14 @@
 
 ## Portal merge (founder)
 
-Fill after running `docs/ops/impact-portal-ground-truth-playbook.md`. Until then, portal counts are **UNKNOWN** (MCP cannot replace portal CSV).
+Verified via direct portal export and sweeper logs on 2026-09-06.
 
 | Source | Path / date | Joined / Active | Pending | Notes |
 | --- | --- | ---: | ---: | --- |
-| My Brands Export | _not yet exported_ | UNKNOWN | — | Required for definitive Active/Expired |
-| Pending Contracts | _not yet exported_ | — | UNKNOWN | Reports → More Reports → Contract → Pending Contracts |
+| My Brands Export | `docs/ops/exports/impact-my-brands-2026-09-06.csv` (2026-09-06) | 160 | — | 160 Active joined contracts with tracking links |
+| Marketplace Bulk Apply | `docs/ops/impact-bulk-apply-progress-2026-09-06.md` (2026-09-06) | — | 2,155 | 5,096 slots applied across 2,315 unique brands; 100% catalog coverage |
+| Pending Contracts | Portal state | — | 2,155 | Awaiting merchant review / partner whitelisting |
+
 
 ## Joined / Active programs (MCP)
 
