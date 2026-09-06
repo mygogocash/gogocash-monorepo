@@ -1,7 +1,9 @@
 import { isInvolveTrackingUrl } from 'src/involve/involve-tracking-hop';
 
 import {
+  IMPACT_TRUSTED_TRACKING_HOSTS,
   INVOLVE_TRUSTED_TRACKING_HOSTS,
+  isTrustedImpactTrackingLink,
   isTrustedInvolveTrackingLink,
 } from './tracking-link-authority';
 
@@ -47,6 +49,40 @@ describe('INVOLVE_TRUSTED_TRACKING_HOSTS (#2155)', () => {
     );
     expect(
       isTrustedInvolveTrackingLink('https://miniurl.app.attacker.example/x'),
+    ).toBe(false);
+  });
+});
+
+describe('IMPACT_TRUSTED_TRACKING_HOSTS', () => {
+  const originalEnv = process.env.IMPACT_TRACKING_HOSTS;
+
+  afterEach(() => {
+    if (originalEnv === undefined) delete process.env.IMPACT_TRACKING_HOSTS;
+    else process.env.IMPACT_TRACKING_HOSTS = originalEnv;
+  });
+
+  it('pins the catalogue-evidenced set for Impact tracking hosts', () => {
+    expect([...IMPACT_TRUSTED_TRACKING_HOSTS].sort()).toEqual(
+      ['7eer.net', 'evyy.net', 'impact.com', 'pxf.io', 'sjv.io'].sort(),
+    );
+  });
+
+  it.each([...IMPACT_TRUSTED_TRACKING_HOSTS])(
+    'trusts %s on mint without IMPACT_TRACKING_HOSTS',
+    (host) => {
+      delete process.env.IMPACT_TRACKING_HOSTS;
+      const url = `https://${host}/c/6999675/1234/5678`;
+      expect(isTrustedImpactTrackingLink(url)).toBe(true);
+    },
+  );
+
+  it('rejects suffix-spoof hosts that are not the registrable domain', () => {
+    delete process.env.IMPACT_TRACKING_HOSTS;
+    expect(
+      isTrustedImpactTrackingLink('https://sjv.io.attacker.example/x'),
+    ).toBe(false);
+    expect(
+      isTrustedImpactTrackingLink('https://impact.com.attacker.example/x'),
     ).toBe(false);
   });
 });

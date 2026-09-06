@@ -6,7 +6,8 @@
     "e2e/**",
     "scripts/figma-brand-logos/**",
     "scripts/firebase-staging-auth-setup.mjs",
-    "scripts/generate-thai-postal-data.mjs"
+    "scripts/generate-thai-postal-data.mjs",
+    "scripts/ops/**"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,

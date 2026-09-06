@@ -8,7 +8,7 @@ import {
 import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 
-export function isImpactEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+function isImpactEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
     env.IMPACT_ACCOUNT_ID?.trim() ||
     env.IMPACT_PARTNER_ID?.trim() ||
