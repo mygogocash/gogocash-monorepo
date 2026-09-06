@@ -1016,7 +1016,16 @@ test('pre-deploy acceptance binds GitHub services to exact Railway commit identi
   assert.match(v, /railway status/, 'must resolve live Railway deployment metadata');
   assert.match(v, /\.latestDeployment/, 'must inspect the latest deployment');
   assert.match(v, /\.meta\.commitHash/, 'must bind deployment evidence to the source SHA');
-  assert.match(identity, /deployment\.status\s*!==\s*["']SUCCESS["']/, 'must require terminal deployment success');
+  assert.match(
+    identity,
+    /CONVERGED_DEPLOYMENT_STATUSES\s*=\s*new Set\(\["SUCCESS", "SLEEPING"\]\)/,
+    'converged states are exactly SUCCESS and the scaled-to-zero SLEEPING that follows it',
+  );
+  assert.match(
+    identity,
+    /!CONVERGED_DEPLOYMENT_STATUSES\.has\(deployment\.status\)/,
+    'must fail closed on every status outside the converged set',
+  );
   assert.match(
     v,
     /RAILWAY_DEPLOYMENT_KIND="\$identity_kind"/,
