@@ -62,15 +62,7 @@ metadata, and deep links must emit only canonical hosts. Live DB is Railway
 Mongo `rs0`. Cloud Run is parked for rollback — see
 [production-cutover-status](./production-cutover-status.md).
 
-| Canonical (Railway) | Legacy inbound compatibility                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `api.gogocash.co`   | `api-beta.gogocash.co` remains a direct alias only for installed old clients until host-level traffic reaches zero |
-| `admin.gogocash.co` | `admin-beta.gogocash.co` permanently redirects with path/query preserved                                           |
-| `app.gogocash.co`   | `beta.gogocash.co` permanently redirects with path/query preserved                                                 |
-
-The legacy hosts are never valid production output. Do not put them in
-`EXPO_PUBLIC_*`, `NEXT_PUBLIC_*`, `NEXTAUTH_URL`, email templates, OAuth
-callbacks, sitemaps, or newly issued deep links.
+Legacy `*-beta` aliases (`beta.gogocash.co`, `api-beta.gogocash.co`, `admin-beta.gogocash.co`) are fully retired. All production builds, EAS profiles, and services use exclusively the canonical hostnames below.
 
 ## Canonical hostnames
 

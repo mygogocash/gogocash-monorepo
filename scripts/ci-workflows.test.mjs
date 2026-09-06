@@ -1002,9 +1002,9 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
     /echo "api_url=https:\/\/api-beta\.gogocash\.co"/,
     'production lane must not treat api-beta as its own API host',
   );
-  assert.match(v, /echo "legacy_app_url=https:\/\/beta\.gogocash\.co"/);
-  assert.match(v, /echo "legacy_admin_url=https:\/\/admin-beta\.gogocash\.co"/);
-  assert.match(v, /echo "legacy_api_url=https:\/\/api-beta\.gogocash\.co"/);
+  assert.match(v, /echo "legacy_app_url="/);
+  assert.match(v, /echo "legacy_admin_url="/);
+  assert.match(v, /echo "legacy_api_url="/);
   assert.match(v, /LEGACY_APP_URL:.*legacy_app_url/);
   assert.match(v, /LEGACY_ADMIN_URL:.*legacy_admin_url/);
   assert.match(v, /LEGACY_API_URL:.*legacy_api_url/);
