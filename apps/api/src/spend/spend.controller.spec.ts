@@ -107,6 +107,44 @@ describe('SpendController allowlist', () => {
   });
 });
 
+/**
+ * The month dropdown on the summary card (owner call 2026-09-06). Same gate as
+ * every other read here: a member outside the product allowlist gets a 404, not
+ * a list of the months they have records in.
+ */
+describe('SpendController month list', () => {
+  it('given an allowed member > then it hands back the months the service found', async () => {
+    const months = [
+      { month: '2026-09', expense_minor: 8900, income_minor: 0 },
+      { month: '2026-08', expense_minor: 24000, income_minor: 3200000 },
+    ];
+    const spend = { listMonths: jest.fn().mockResolvedValue(months) };
+    const controller = makeController(spend, true);
+
+    await expect(controller.listMonths(reqWithSub(USER_ID))).resolves.toEqual(
+      months,
+    );
+    expect(spend.listMonths).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it('given a member product access denies > then it 404s without asking the service', async () => {
+    const spend = { listMonths: jest.fn() };
+    const controller = makeController(spend, false);
+
+    await expect(
+      controller.listMonths(reqWithSub(USER_ID)),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(spend.listMonths).not.toHaveBeenCalled();
+  });
+
+  it('given a session with no subject > then it 401s', async () => {
+    const controller = makeController({ listMonths: jest.fn() }, true);
+    await expect(
+      controller.listMonths({ user: {} } as Request),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
 function makeController(
   spend: Record<string, unknown>,
   allowed: boolean,

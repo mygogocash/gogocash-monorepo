@@ -304,12 +304,16 @@ describe('API route inventory', () => {
     // stored and never handed back). All five are Firebase-authenticated
     // member routes behind the same product-access allowlist as the rest of
     // spend — no new controller, no new public surface.
+    // +0 controllers / +1 paths / +1 total / +1 authenticated 2026-09-06:
+    // GoGoSpend gains GET /spend/months (historical recorded months with per-month
+    // totals for the summary card's month dropdown). Firebase-authenticated
+    // behind AuthGuard + SpendAllowlistGuard — no new controller, no new public surface.
     expect(inventory.counts).toEqual({
-      total: 487,
+      total: 488,
       controllers: 74,
-      paths: 419,
+      paths: 420,
       public: 76,
-      authenticated: 115,
+      authenticated: 116,
       role_gated: 289,
       partner_scoped: 1,
       internal: 6,

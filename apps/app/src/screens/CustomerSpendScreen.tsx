@@ -1,5 +1,5 @@
 import { Redirect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { IntlContext } from "react-intl";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
@@ -22,6 +23,7 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import Svg, {
   Circle,
   Defs,
+  G,
   LinearGradient,
   Path,
   RadialGradient,
@@ -30,24 +32,30 @@ import Svg, {
 } from "react-native-svg";
 
 import { ApiError } from "@mobile/api/client";
-import { Download } from "@mobile/theme/icons";
+import { ChevronDown, Download } from "@mobile/theme/icons";
 import { SpendNewCategorySheet } from "@mobile/components/SpendNewCategorySheet";
 import {
   addSpendTx,
   createSpendCategory,
   fetchSpendCategories,
+  fetchSpendMonths,
   fetchSpendSummary,
   fetchSpendTxs,
   readSpendSlip,
   type SpendCategoryRow,
+  type SpendMonthRow,
   type SpendSummary,
   type SpendTxRow,
   type SpendTxType,
 } from "@mobile/spend/spendResource";
 import {
   monthOverMonthPercent,
+  previousMonth,
   slipAmountToInput,
+  sortSpendSlices,
   spendCategoryLookFor,
+  spendDonutArcs,
+  spendMonthLabel,
   spendPanelGradient,
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
@@ -183,6 +191,15 @@ export function CustomerSpendScreen() {
   /** The date printed on the slip, which outranks today until the row is saved. */
   const [slipDate, setSlipDate] = useState<string | null>(null);
 
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    bangkokMonth(0),
+  );
+  const [months, setMonths] = useState<SpendMonthRow[]>([]);
+  const [monthDropdownOpen, setMonthDropdownOpen] = useState(false);
+  const [summaryFilter, setSummaryFilter] = useState<"all" | "in" | "out">(
+    "all",
+  );
+
   const [summary, setSummary] = useState<SpendSummary | null>(null);
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
   const [txs, setTxs] = useState<SpendTxRow[]>([]);
@@ -213,22 +230,24 @@ export function CustomerSpendScreen() {
 
   const refresh = useCallback(async () => {
     try {
-      const [thisMonth, previous, rows, mine] = await Promise.all([
-        fetchSpendSummary(),
-        fetchSpendSummary(bangkokMonth(-1)).catch(() => null),
-        fetchSpendTxs().catch(() => [] as SpendTxRow[]),
+      const [thisMonth, previous, monthList, rows, mine] = await Promise.all([
+        fetchSpendSummary(selectedMonth),
+        fetchSpendSummary(previousMonth(selectedMonth)).catch(() => null),
+        fetchSpendMonths().catch(() => [] as SpendMonthRow[]),
+        fetchSpendTxs(selectedMonth).catch(() => [] as SpendTxRow[]),
         // Fails quiet: a chip row of starters is a far better outcome than a
         // page that will not draw because one list did not arrive.
         fetchSpendCategories().catch(() => [] as SpendCategoryRow[]),
       ]);
       setSummary(thisMonth);
       setLastMonth(previous);
+      setMonths(monthList);
       setTxs(rows);
       setOwnCategories(mine);
     } catch {
       // Allowlist 404 or a session gap: leave the add panel usable.
     }
-  }, []);
+  }, [selectedMonth]);
 
   useEffect(() => {
     void refresh();
@@ -416,12 +435,75 @@ export function CustomerSpendScreen() {
     return <SpendIntro onLeave={onLeaveIntro} styles={styles} tc={tc} />;
   }
 
+  const intl = useContext(IntlContext);
+  const locale = intl?.locale ?? "en";
+
   const spent = summary?.expense_minor ?? 0;
   const came = summary?.income_minor ?? 0;
+  const leftOver = came - spent;
   const change = monthOverMonthPercent(spent, lastMonth?.expense_minor ?? 0);
   const cashback = txs
     .filter((row) => row.source === "autolog" && row.type === "income")
     .reduce((total, row) => total + row.amount_minor, 0);
+
+  const activeSlices = useMemo(() => {
+    if (!summary) return [];
+    if (summaryFilter === "in") return summary.pie_in ?? [];
+    return summary.pie ?? [];
+  }, [summary, summaryFilter]);
+
+  const SPEND_DONUT_RADIUS = 45;
+  const SPEND_DONUT_CIRCUMFERENCE = 2 * Math.PI * SPEND_DONUT_RADIUS;
+
+  const colourForCategory = useCallback(
+    (categoryName: string) =>
+      spendCategoryLookFor(categoryName, ownCategories).hue ??
+      themeColors.muted,
+    [ownCategories, themeColors.muted],
+  );
+
+  const donutArcs = useMemo(
+    () =>
+      spendDonutArcs(
+        activeSlices,
+        SPEND_DONUT_CIRCUMFERENCE,
+        colourForCategory,
+      ),
+    [activeSlices, colourForCategory],
+  );
+
+  const orderedSlices = useMemo(
+    () => sortSpendSlices(activeSlices),
+    [activeSlices],
+  );
+
+  const totalSlicesAmount = useMemo(
+    () => orderedSlices.reduce((sum, s) => sum + s.amount_minor, 0),
+    [orderedSlices],
+  );
+
+  const dropdownMonths = useMemo(() => {
+    if (months.length === 0) {
+      return [
+        {
+          month: selectedMonth,
+          expense_minor: summary?.expense_minor ?? 0,
+          income_minor: summary?.income_minor ?? 0,
+        },
+      ];
+    }
+    if (!months.some((m) => m.month === selectedMonth)) {
+      return [
+        {
+          month: selectedMonth,
+          expense_minor: summary?.expense_minor ?? 0,
+          income_minor: summary?.income_minor ?? 0,
+        },
+        ...months,
+      ];
+    }
+    return months;
+  }, [months, selectedMonth, summary]);
 
   return (
     <ProfileSubPageFrame keyboardAware title={tc("GoGoSpend")}>
@@ -558,7 +640,7 @@ export function CustomerSpendScreen() {
               onChangeText={setAmount}
               inputMode="decimal"
               placeholder="0"
-              placeholderTextColor={styles.placeholder.color}
+              placeholderTextColor={themeColors.placeholder}
               style={styles.amountInput}
               accessibilityLabel={tc("Amount in baht")}
             />
@@ -581,7 +663,7 @@ export function CustomerSpendScreen() {
                 width={18}
                 height={18}
                 fill="none"
-                stroke={styles.cameraGlyph.color}
+                stroke={themeColors.primary}
                 strokeWidth={1.75}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -647,7 +729,7 @@ export function CustomerSpendScreen() {
             value={note}
             onChangeText={setNote}
             placeholder={tc("Note (optional)")}
-            placeholderTextColor={styles.placeholder.color}
+            placeholderTextColor={themeColors.placeholder}
             style={styles.input}
           />
         </View>
@@ -709,45 +791,244 @@ export function CustomerSpendScreen() {
         </View>
       </Pressable>
 
-      {/* ── this month ──────────────────────────────────────────────── */}
-      <View style={styles.card}>
-        <Text style={styles.cardLabel}>{tc("This month so far")}</Text>
-        <View style={styles.summaryTop}>
-          <View style={styles.summaryOut}>
-            <Text style={styles.bigNumber}>{formatBaht(spent)}</Text>
-            {change === null ? (
-              <Text style={styles.step}>{tc("No last month to compare")}</Text>
-            ) : (
-              <Text style={change <= 0 ? styles.deltaDown : styles.deltaUp}>
-                {change <= 0 ? "▼" : "▲"} {Math.abs(change)}%{" "}
-                {tc("vs last month")}
-              </Text>
-            )}
+      {/* ── summary card ─────────────────────────────────────────────── */}
+      <View style={[styles.card, styles.summaryHeroCard]}>
+        {/* 1 · month dropdown */}
+        <View style={styles.monthSection}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
+            onPress={() => setMonthDropdownOpen((open) => !open)}
+            style={styles.monthDropdown}
+          >
+            <Text style={styles.monthDropdownLabel}>
+              {spendMonthLabel(selectedMonth, locale)}
+            </Text>
+            <ChevronDown
+              color={themeColors.muted}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </Pressable>
+
+          {monthDropdownOpen ? (
+            <View style={styles.monthMenu}>
+              {dropdownMonths.map((m) => {
+                const isSelected = m.month === selectedMonth;
+                return (
+                  <Pressable
+                    key={m.month}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setSelectedMonth(m.month);
+                      setMonthDropdownOpen(false);
+                    }}
+                    style={[
+                      styles.monthMenuItem,
+                      isSelected && styles.monthMenuItemActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.monthMenuItemText,
+                        isSelected && styles.monthMenuItemTextActive,
+                      ]}
+                    >
+                      {spendMonthLabel(m.month, locale)}
+                    </Text>
+                    <Text style={styles.monthMenuItemSub}>
+                      {formatSummaryBaht(m.expense_minor)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+
+        {/* 2 · status */}
+        <View style={styles.segmentRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSummaryFilter("all")}
+            style={[
+              styles.segmentButton,
+              summaryFilter === "all" && styles.segmentButtonActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentButtonLabel,
+                summaryFilter === "all" && styles.segmentButtonLabelActive,
+              ]}
+            >
+              {tc("All")}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSummaryFilter("in")}
+            style={[
+              styles.segmentButton,
+              summaryFilter === "in" && styles.segmentButtonActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentButtonLabel,
+                summaryFilter === "in" && styles.segmentButtonLabelActive,
+              ]}
+            >
+              {tc("Money in")}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setSummaryFilter("out")}
+            style={[
+              styles.segmentButton,
+              summaryFilter === "out" && styles.segmentButtonActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.segmentButtonLabel,
+                summaryFilter === "out" && styles.segmentButtonLabelActive,
+              ]}
+            >
+              {tc("Money out")}
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* 3 · frames */}
+        <View style={styles.framesRow}>
+          <View style={styles.frameCard}>
+            <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+            <Text style={[styles.frameValue, styles.frameValuePos]}>
+              +{formatSummaryBaht(came)}
+            </Text>
           </View>
-          <View style={styles.summaryIn}>
-            <Text style={styles.metric}>{formatBaht(came)}</Text>
-            <Text style={styles.step}>{tc("came in")}</Text>
+          <View style={styles.frameCard}>
+            <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+            <Text style={styles.frameValue}>{formatSummaryBaht(spent)}</Text>
+          </View>
+          <View style={styles.frameCard}>
+            <Text style={styles.frameLabel}>{tc("Left over")}</Text>
+            <Text
+              style={[styles.frameValue, leftOver >= 0 && styles.frameValuePos]}
+            >
+              {leftOver >= 0
+                ? `+${formatSummaryBaht(leftOver)}`
+                : `-${formatSummaryBaht(Math.abs(leftOver))}`}
+            </Text>
           </View>
         </View>
 
-        {summary?.pie.map((slice) => (
-          <View key={slice.category} style={styles.pieRow}>
-            <View style={styles.pieHeader}>
-              <Text style={styles.metric}>{tc(slice.category)}</Text>
-              <Text style={styles.metric}>
-                {formatBaht(slice.amount_minor)}
-              </Text>
-            </View>
-            <View style={styles.pieTrack}>
-              <View
-                style={[
-                  styles.pieBar,
-                  { width: pieWidth(slice.amount_minor, spent) },
-                ]}
+        {change === null ? (
+          <Text style={styles.step}>{tc("No last month to compare")}</Text>
+        ) : (
+          <Text style={change <= 0 ? styles.deltaDown : styles.deltaUp}>
+            {change <= 0 ? "▼" : "▲"} {Math.abs(change)}% {tc("vs last month")}
+          </Text>
+        )}
+
+        {/* 4 · donut */}
+        <View style={styles.sectionLeadRow}>
+          <Text style={styles.sectionLeadText}>
+            {tc(
+              summaryFilter === "in" ? "Where it came from" : "Where it went",
+            )}
+          </Text>
+        </View>
+
+        <View style={styles.donutWrap}>
+          <Svg
+            accessibilityRole="image"
+            height={104}
+            viewBox="0 0 118 118"
+            width={104}
+          >
+            <G fill="none" transform="rotate(-90 59 59)">
+              <Circle
+                cx={59}
+                cy={59}
+                r={SPEND_DONUT_RADIUS}
+                stroke={themeColors.fieldMuted}
+                strokeWidth={15}
               />
-            </View>
+              {donutArcs.map((arc) => (
+                <Circle
+                  key={arc.category}
+                  cx={59}
+                  cy={59}
+                  r={SPEND_DONUT_RADIUS}
+                  stroke={arc.colour}
+                  strokeDasharray={`${arc.length} ${SPEND_DONUT_CIRCUMFERENCE}`}
+                  strokeDashoffset={arc.offset}
+                  strokeWidth={15}
+                />
+              ))}
+            </G>
+          </Svg>
+
+          <View style={styles.donutLegend}>
+            {donutArcs.length === 0 ? (
+              <Text style={styles.step}>
+                {tc(
+                  summaryFilter === "in"
+                    ? "No money in recorded"
+                    : "Nothing recorded yet",
+                )}
+              </Text>
+            ) : (
+              donutArcs.map((arc) => {
+                const look = spendCategoryLookFor(arc.category, ownCategories);
+                return (
+                  <View key={arc.category} style={styles.donutLegendRow}>
+                    <View
+                      style={[styles.donutDot, { backgroundColor: arc.colour }]}
+                    />
+                    <Text numberOfLines={1} style={styles.donutLegendText}>
+                      {look.emoji ? `${look.emoji} ` : ""}
+                      {tc(arc.category)}
+                    </Text>
+                  </View>
+                );
+              })
+            )}
           </View>
-        ))}
+        </View>
+
+        {/* 5 · list */}
+        {orderedSlices.map((slice) => {
+          const look = spendCategoryLookFor(slice.category, ownCategories);
+          const colour = colourForCategory(slice.category);
+          return (
+            <View key={slice.category} style={styles.pieRow}>
+              <View style={styles.pieHeader}>
+                <Text style={styles.metric}>
+                  {look.emoji ? `${look.emoji} ` : ""}
+                  {tc(slice.category)}
+                </Text>
+                <Text style={styles.metric}>
+                  {formatBaht(slice.amount_minor)}
+                </Text>
+              </View>
+              <View style={styles.pieTrack}>
+                <View
+                  style={[
+                    styles.pieBar,
+                    {
+                      backgroundColor: colour,
+                      width: pieWidth(slice.amount_minor, totalSlicesAmount),
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+          );
+        })}
 
         {cashback > 0 ? (
           <View style={styles.pieHeader}>
@@ -767,8 +1048,8 @@ export function CustomerSpendScreen() {
         {summary && isSpendPieShareUnlocked(summary.successful_import_count) ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => void onSharePie()}
             disabled={busy}
+            onPress={() => void onSharePie()}
             style={styles.secondaryButton}
           >
             <Text style={styles.secondaryLabel}>
@@ -1005,6 +1286,14 @@ function bangkokMonth(offset = 0): string {
 function formatBaht(minor: number): string {
   return `฿${(minor / 100).toLocaleString("th-TH", {
     minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function formatSummaryBaht(minor: number): string {
+  const baht = minor / 100;
+  return `฿${baht.toLocaleString("th-TH", {
+    minimumFractionDigits: minor % 100 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;
 }
@@ -1654,6 +1943,173 @@ function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.body,
       fontWeight: typography.bodyWeight,
       lineHeight: typography.bodyLineHeight,
+    },
+    summaryHeroCard: {
+      borderColor: pickThemed(colors, "#3B4A44", colors.borderStrong),
+      gap: spacing.md,
+    },
+    monthSection: {
+      position: "relative",
+      zIndex: 10,
+    },
+    monthDropdown: {
+      alignItems: "center",
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    monthDropdownLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
+    },
+    monthMenu: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      marginTop: spacing.xs,
+      overflow: "hidden",
+    },
+    monthMenuItem: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+    },
+    monthMenuItemActive: {
+      backgroundColor: colors.primarySoft,
+    },
+    monthMenuItemText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      lineHeight: typography.bodyLineHeight,
+    },
+    monthMenuItemTextActive: {
+      color: colors.primary,
+      fontWeight: typography.actionWeight,
+    },
+    monthMenuItemSub: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
+      lineHeight: typography.captionLineHeight,
+    },
+    segmentRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    segmentButton: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.xs,
+    },
+    segmentButtonActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    segmentButtonLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12.5,
+      fontWeight: typography.captionWeight,
+      lineHeight: 16,
+    },
+    segmentButtonLabelActive: {
+      color: colors.onPrimaryDark,
+      fontWeight: typography.actionWeight,
+    },
+    framesRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    frameCard: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      flex: 1,
+      gap: 3,
+      minWidth: 0,
+      paddingHorizontal: 9,
+      paddingVertical: 10,
+    },
+    frameLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.captionWeight,
+      lineHeight: 14,
+    },
+    frameValue: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+      lineHeight: 18,
+    },
+    frameValuePos: {
+      color: colors.primary,
+    },
+    sectionLeadRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+    },
+    sectionLeadText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.labelWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    donutWrap: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    donutLegend: {
+      flex: 1,
+      gap: 5,
+      minWidth: 0,
+    },
+    donutLegendRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 7,
+    },
+    donutDot: {
+      borderRadius: 3,
+      flexShrink: 0,
+      height: 10,
+      width: 10,
+    },
+    donutLegendText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: typography.bodyWeight,
+      lineHeight: 16,
     },
   });
 }
