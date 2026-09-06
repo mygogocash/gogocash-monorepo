@@ -11,6 +11,7 @@ const COVERAGE_SOURCES = [
   'involve',
   'optimise',
   'accesstrade',
+  'impact',
   'manual',
 ] as const;
 

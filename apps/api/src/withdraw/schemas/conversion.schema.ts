@@ -79,7 +79,10 @@ export class Conversion {
    * (string-prefixed) so the existing unique `conversion_id` index stays
    * collision-free even when two networks reuse the same numeric id.
    */
-  @Prop({ default: 'involve', enum: ['involve', 'optimise', 'accesstrade'] })
+  @Prop({
+    default: 'involve',
+    enum: ['involve', 'optimise', 'accesstrade', 'impact'],
+  })
   source: string;
 
   /**

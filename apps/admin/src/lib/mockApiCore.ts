@@ -497,6 +497,15 @@ function mockAffiliateCatalogCoverage() {
         last_synced_at: null,
       },
       {
+        source: "impact",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+      {
         source: "manual",
         enabled: false,
         total: 0,
@@ -3841,6 +3850,7 @@ async function handleMockPOST(
         },
         { source: "optimise", status: "skipped", reason: "disabled" },
         { source: "accesstrade", status: "skipped", reason: "disabled" },
+        { source: "impact", status: "skipped", reason: "disabled" },
       ],
       pendingReviewAlerted: 0,
       coverage: coverage.sources,

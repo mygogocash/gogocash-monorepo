@@ -12,7 +12,7 @@ const MAX_REVIEW_REFERENCE_LENGTH = 512;
 const REVIEW_REFERENCE_FINGERPRINT_CONTEXT =
   'gogocash/merchant-domain-authority/review-reference/v1\0';
 
-type AuthoritySource = 'involve' | 'optimise' | 'accesstrade';
+type AuthoritySource = 'involve' | 'optimise' | 'accesstrade' | 'impact';
 type CurrentDomainsState = 'absent' | 'empty';
 
 export type MerchantDomainAuthorityManifest = {
@@ -156,7 +156,12 @@ function sourceForInventory(value: unknown): AuthoritySource | null {
 }
 
 function isAuthoritySource(value: unknown): value is AuthoritySource {
-  return value === 'involve' || value === 'optimise' || value === 'accesstrade';
+  return (
+    value === 'involve' ||
+    value === 'optimise' ||
+    value === 'accesstrade' ||
+    value === 'impact'
+  );
 }
 
 function isoDate(value: unknown): string | null {
@@ -183,7 +188,7 @@ function authorityFilter() {
   return {
     ...ACTIVE_OFFER_FILTER,
     $or: [
-      { source: { $in: ['involve', 'optimise', 'accesstrade'] } },
+      { source: { $in: ['involve', 'optimise', 'accesstrade', 'impact'] } },
       { source: { $exists: false } },
     ],
   };

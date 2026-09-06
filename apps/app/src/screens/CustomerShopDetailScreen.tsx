@@ -191,7 +191,7 @@ type ShopDetail = Omit<
   noteToUser?: string;
   offerId?: number;
   policyCategoryId?: string;
-  source?: "involve" | "optimise" | "manual" | "accesstrade";
+  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
   /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
   showExtraCashbackTag?: boolean;
   /** Admin "Expire in {n} days" tag; null/absent when off. */

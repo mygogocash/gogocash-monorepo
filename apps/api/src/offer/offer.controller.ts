@@ -380,7 +380,7 @@ export class OfferController {
   @ApiQuery({
     name: 'source',
     required: false,
-    enum: ['involve', 'optimise', 'manual', 'accesstrade'],
+    enum: ['involve', 'optimise', 'manual', 'accesstrade', 'impact'],
     description: 'Admin-only affiliate network filter.',
   })
   @ApiQuery({

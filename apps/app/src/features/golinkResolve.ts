@@ -24,7 +24,7 @@ export type GoLinkOfferLike = {
   logo_desktop?: string;
   disabled?: boolean;
   status?: string;
-  source?: "involve" | "optimise" | "manual" | "accesstrade";
+  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
   /** Involve Commission Xtra shop — pre-minted trackingLink + aff_sub, no mint. */
   isXtra?: boolean;
   /** Exact Xtra row identity used by the server to resolve its shop link. */

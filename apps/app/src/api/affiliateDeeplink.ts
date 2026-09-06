@@ -166,7 +166,7 @@ export type MintFallbackDetail = {
   retryAfterSeconds?: number;
 };
 
-export type AffiliateNetworkSource = "involve" | "optimise" | "accesstrade";
+export type AffiliateNetworkSource = "involve" | "optimise" | "accesstrade" | "impact";
 
 class MintTimeoutError extends Error {
   constructor() {
