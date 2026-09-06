@@ -36,11 +36,7 @@ export type OfferDocument = HydratedDocument<Offer>;
 
 /** Affiliate network the offer was ingested from (or `'manual'` for admin-created brands). */
 export type OfferSource =
-  | 'involve'
-  | 'optimise'
-  | 'manual'
-  | 'accesstrade'
-  | 'impact';
+  'involve' | 'optimise' | 'manual' | 'accesstrade' | 'impact';
 
 /** Sync behavior is metadata for the existing money-path Offer integration. */
 export type OfferSyncMode = 'manual' | 'managed';

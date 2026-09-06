@@ -4,10 +4,7 @@ import { isOptimiseEnabled } from 'src/optimise/optimise.provider';
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 
 export type AffiliateNetworkId =
-  | 'involve_asia'
-  | 'optimise'
-  | 'accesstrade'
-  | 'impact';
+  'involve_asia' | 'optimise' | 'accesstrade' | 'impact';
 
 export type AffiliateNetworkDto = {
   id: AffiliateNetworkId;

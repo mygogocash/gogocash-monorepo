@@ -52,12 +52,8 @@ export function isImpactActiveContractGateOpen(
  * Sync/mint dispatch gate: credentials AND Active-contract gate.
  * Without both, the registry reports the provider as disabled.
  */
-export function isImpactEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return (
-    isImpactCredentialsPresent(env) && isImpactActiveContractGateOpen(env)
-  );
+export function isImpactEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isImpactCredentialsPresent(env) && isImpactActiveContractGateOpen(env);
 }
 
 function assertImpactProductionReady(

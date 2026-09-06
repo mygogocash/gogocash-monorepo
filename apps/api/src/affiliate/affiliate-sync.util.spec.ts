@@ -142,5 +142,4 @@ describe('affiliate-sync.util', () => {
       { source: 'impact', status: 'skipped', reason: 'disabled' },
     ]);
   });
-
 });
