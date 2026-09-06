@@ -9,7 +9,7 @@ timestamp: 2026-07-26T00:00:00Z
 # Device acceptance
 
 Validating GoGoTrack on a physical Android. Preflight defaults to
-`api.dev.gogocash.co`.
+`api-staging.gogocash.co`.
 
 ## What the founder must supply
 

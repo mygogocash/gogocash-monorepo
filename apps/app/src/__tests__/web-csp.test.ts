@@ -204,7 +204,7 @@ describe("customer web CSP", () => {
         "https://api.gogocash.co",
         "https://api-preview.gogocash.co",
         "https://api-staging.gogocash.co",
-        "https://api.dev.gogocash.co",
+        "https://api-staging.gogocash.co",
         "https://identitytoolkit.googleapis.com",
         "https://securetoken.googleapis.com",
         "https://apis.google.com",

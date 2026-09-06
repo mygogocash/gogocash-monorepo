@@ -22,7 +22,7 @@ describe("gototrackEnv", () => {
     expect(
       resolveGoGoTrackApiUrl(
         { EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co" },
-        "https://api.dev.gogocash.co",
+        "https://api-staging.gogocash.co",
       ),
     ).toBe("https://api-staging.gogocash.co");
   });

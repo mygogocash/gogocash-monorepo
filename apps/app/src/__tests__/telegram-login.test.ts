@@ -49,7 +49,7 @@ describe("telegram login > exchangeTelegramAuth", () => {
     } as unknown as Response);
 
     await exchangeTelegramAuth({
-      apiUrl: "https://api.dev.gogocash.co",
+      apiUrl: "https://api-staging.gogocash.co",
       country: "TH",
       fetchImpl,
       getConsentId: async () => "install-telegram",
@@ -57,7 +57,7 @@ describe("telegram login > exchangeTelegramAuth", () => {
     } as Parameters<typeof exchangeTelegramAuth>[0] & { country: string });
 
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://api.dev.gogocash.co/auth/log-in/telegram");
+    expect(url).toBe("https://api-staging.gogocash.co/auth/log-in/telegram");
     expect((init.headers as Record<string, string>)["X-PDPA-Consent-ID"]).toBe(
       "install-telegram",
     );
@@ -72,7 +72,7 @@ describe("telegram login > exchangeTelegramAuth", () => {
     } as unknown as Response);
 
     await exchangeTelegramAuth({
-      apiUrl: "https://api.dev.gogocash.co",
+      apiUrl: "https://api-staging.gogocash.co",
       fetchImpl,
       payload: telegramPayload,
       referralId: "K7M2QX",
@@ -92,7 +92,7 @@ describe("telegram login > exchangeTelegramAuth", () => {
     } as unknown as Response);
 
     await exchangeTelegramAuth({
-      apiUrl: "https://api.dev.gogocash.co",
+      apiUrl: "https://api-staging.gogocash.co",
       fetchImpl,
       payload: telegramPayload,
     });
@@ -105,7 +105,7 @@ describe("telegram login > exchangeTelegramAuth", () => {
 
   it("maps the backend provider into the persisted session", async () => {
     const session = await exchangeTelegramAuth({
-      apiUrl: "https://api.dev.gogocash.co",
+      apiUrl: "https://api-staging.gogocash.co",
       fetchImpl: vi.fn().mockResolvedValue({
         json: () => Promise.resolve(okResponse),
         ok: true,

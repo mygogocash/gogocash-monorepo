@@ -220,7 +220,7 @@ describe("persistVerifiedBirthdate", () => {
     const put = vi.fn(async () => ({}));
     vi.mocked(getSharedMobileApiClient).mockResolvedValue({ put } as never);
 
-    await persistVerifiedBirthdate("https://api.dev.gogocash.co", "1990-01-01");
+    await persistVerifiedBirthdate("https://api-staging.gogocash.co", "1990-01-01");
 
     // `birthdate` is already in the API's SELF_EDITABLE_PROFILE_FIELDS allowlist, so this
     // needs no backend change.
@@ -236,7 +236,7 @@ describe("persistVerifiedBirthdate", () => {
     vi.mocked(getSharedMobileApiClient).mockResolvedValue(null);
 
     await expect(
-      persistVerifiedBirthdate("https://api.dev.gogocash.co", "1990-01-01"),
+      persistVerifiedBirthdate("https://api-staging.gogocash.co", "1990-01-01"),
     ).rejects.toThrow("No mobile session store is available.");
   });
 
@@ -247,7 +247,7 @@ describe("persistVerifiedBirthdate", () => {
     vi.mocked(getSharedMobileApiClient).mockResolvedValue({ put } as never);
 
     await expect(
-      persistVerifiedBirthdate("https://api.dev.gogocash.co", "1990-01-01"),
+      persistVerifiedBirthdate("https://api-staging.gogocash.co", "1990-01-01"),
     ).rejects.toThrow("boom");
   });
 });

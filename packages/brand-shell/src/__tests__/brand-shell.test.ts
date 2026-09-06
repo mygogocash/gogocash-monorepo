@@ -30,10 +30,10 @@ describe("@gogocash/brand-shell", () => {
     expect(
       resolveBrandShellOrigins({
         environment: "local",
-        customerOrigin: "https://app.dev.gogocash.co/",
+        customerOrigin: "https://app-staging.gogocash.co/",
       }),
     ).toEqual({
-      customer: "https://app.dev.gogocash.co",
+      customer: "https://app-staging.gogocash.co",
     });
 
     expect(() =>

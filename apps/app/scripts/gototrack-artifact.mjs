@@ -18,7 +18,7 @@ const defaultProfile = "development";
 const defaultPlatform = "android";
 const defaultAuthTokenEnv = "GOGOTRACK_AUTH_TOKEN";
 const defaultSource = "github";
-const defaultApiUrl = "https://api.dev.gogocash.co";
+const defaultApiUrl = "https://api-staging.gogocash.co";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const repositoryPackageManager = JSON.parse(
   readFileSync(resolve(repoRoot, "package.json"), "utf8"),

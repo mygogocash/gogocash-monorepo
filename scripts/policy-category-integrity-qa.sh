@@ -69,8 +69,8 @@ esac
 
 case "$ENVIRONMENT" in
   dev)
-    EXPECTED_API_URL='https://api.dev.gogocash.co'
-    EXPECTED_ADMIN_URL='https://admin.dev.gogocash.co'
+    EXPECTED_API_URL='https://api-staging.gogocash.co'
+    EXPECTED_ADMIN_URL='https://admin-staging.gogocash.co'
     ;;
   staging)
     EXPECTED_API_URL='https://api-staging.gogocash.co'
@@ -84,6 +84,10 @@ esac
 [[ "$ADMIN_URL" == "$EXPECTED_ADMIN_URL" ]] ||
   refuse "ADMIN_URL must exactly equal $EXPECTED_ADMIN_URL"
 [[ "$API_URL" != *'api.gogocash.co'* ]] || refuse 'production API is forbidden'
+[[ "$API_URL" != *'-beta.gogocash.co'* ]] ||
+  refuse 'legacy production alias (*-beta) is forbidden'
+[[ "$ADMIN_URL" != *'-beta.gogocash.co'* ]] ||
+  refuse 'legacy production alias (*-beta) is forbidden'
 [[ "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]] ||
   refuse 'CANDIDATE_SHA must be an exact lowercase 40-character Git SHA'
 [[ "$QA_OWNER" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] ||

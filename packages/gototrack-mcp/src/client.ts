@@ -98,7 +98,7 @@ export function resolveGototrackMcpConfig(
   const apiUrl =
     readTrimmedEnv(env, 'GOGOCASH_API_URL') ||
     readTrimmedEnv(env, 'EXPO_PUBLIC_API_URL') ||
-    'https://api.dev.gogocash.co';
+    'https://api-staging.gogocash.co';
   const authToken =
     readTrimmedEnv(env, 'GOGOTRACK_AUTH_TOKEN') ||
     readTrimmedEnv(env, 'GOTOTRACK_AUTH_TOKEN') ||

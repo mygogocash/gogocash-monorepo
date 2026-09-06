@@ -287,7 +287,7 @@ describe("mapQuestTaskCatalog > offer logo host resolution", () => {
   });
 
   it("given a server-relative logo_uri > then resolves it against the API host", () => {
-    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
 
     const catalog = mapQuestTaskCatalog({
       ...catalogPayload,
@@ -309,12 +309,12 @@ describe("mapQuestTaskCatalog > offer logo host resolution", () => {
     });
 
     expect(catalog?.rows[0].logoUri).toBe(
-      "https://api.dev.gogocash.co/media/brands/klook.png",
+      "https://api-staging.gogocash.co/media/brands/klook.png",
     );
   });
 
   it("given an absolute logo_uri > then leaves the host alone", () => {
-    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
 
     const catalog = mapQuestTaskCatalog(catalogPayload);
     const brandRow = catalog?.rows.find((row) => row.taskKey === "klook");

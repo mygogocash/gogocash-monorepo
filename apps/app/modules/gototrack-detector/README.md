@@ -33,7 +33,7 @@ Prerequisites (owner-provided — not in the repo):
    MONGO_URI="$DEV_MONGO_URI" npm run gototrack:seed-merchants -w gogocash-api -- --enable-first
    ```
    Point `MONGO_URI` at the Railway **dev** Mongo (`mongo-staging` service in the dev
-   environment). Preflight and the dev-client APK default to `https://api.dev.gogocash.co`.
+   environment). Preflight and the dev-client APK default to `https://api-staging.gogocash.co`.
    If preflight reports `GET /gototrack/merchants returned 404`, the dev API deployment
    is missing the GoGoTrack module — redeploy `gogocash-api` on Railway dev before seeding.
 

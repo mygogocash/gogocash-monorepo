@@ -70,7 +70,7 @@ describe('issue #339 revision-bound QA evidence', () => {
       schema: 'gogocash.issue339.dev-evidence.v2',
       issue: 339,
       qaEnvironment: 'dev',
-      apiUrl: 'https://api.dev.gogocash.co',
+      apiUrl: 'https://api-staging.gogocash.co',
       environmentIdentity: 'dev',
       deployedRevision: REVISION,
       localRevision: REVISION,
@@ -123,7 +123,9 @@ describe('issue #339 revision-bound QA evidence', () => {
   });
 
   it.each([
-    ['API URL', { apiUrl: 'https://api-staging.gogocash.co' }],
+    // The retired production alias must be rejected even when the evidence
+    // signature is valid, so a stale runner cannot re-bind proof to api-beta.
+    ['API URL', { apiUrl: 'https://api-beta.gogocash.co' }],
     ['QA environment', { qaEnvironment: 'staging' }],
     ['environment identity', { environmentIdentity: 'staging' }],
     [

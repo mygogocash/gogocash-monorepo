@@ -159,7 +159,7 @@ describe("production must not serve mock data", () => {
       isProductionMobileEnv({
         ...prod,
         appEnv: "dev",
-        apiUrl: "https://api.dev.gogocash.co",
+        apiUrl: "https://api-staging.gogocash.co",
         frontendUrl: "https://app-dev.gogocash.co",
       }),
     ).toBe(false);

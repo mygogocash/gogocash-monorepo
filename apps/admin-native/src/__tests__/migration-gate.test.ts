@@ -118,8 +118,8 @@ describe("webAdminUrl", () => {
       "https://admin-staging.gogocash.co/withdraw/abc123",
     );
     expect(
-      webAdminUrl("/withdraw/abc123", "https://admin.dev.gogocash.co///"),
-    ).toBe("https://admin.dev.gogocash.co/withdraw/abc123");
+      webAdminUrl("/withdraw/abc123", "https://admin-preview.gogocash.co///"),
+    ).toBe("https://admin-preview.gogocash.co/withdraw/abc123");
   });
 
   it("maps the root path to the bare origin", () => {

@@ -85,9 +85,6 @@ async function bootstrap() {
   // requests (useful for public GETs, curl, Swagger UI, etc.).
   const CORS_ALLOWLIST = [
     // Dev (nested env)
-    'https://app.dev.gogocash.co',
-    'https://admin.dev.gogocash.co',
-    'https://dev.gogocash.co',
     // Staging (nested env)
     'https://app.staging.gogocash.co',
     'https://admin.staging.gogocash.co',

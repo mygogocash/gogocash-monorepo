@@ -6,7 +6,7 @@ set -Eeuo pipefail
 
 MODE="${MODE:-dry-run}"
 QA_ENV="${QA_ENV:-dev}"
-API_URL="${API_URL:-https://api.dev.gogocash.co}"
+API_URL="${API_URL:-https://api-staging.gogocash.co}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-evidence/issue-339}"
 CONFIRM_NONPROD_WRITE="${CONFIRM_NONPROD_WRITE:-}"
 DEV_EVIDENCE_FILE="${DEV_EVIDENCE_FILE:-}"
@@ -18,14 +18,21 @@ MONGO_HELPER="$SCRIPT_DIR/staging-coupon-qa-mongo.cjs"
 EVIDENCE_HELPER="$SCRIPT_DIR/staging-coupon-qa-evidence.cjs"
 QA_SCRIPT_PATH="$SCRIPT_DIR/staging-coupon-qa.sh"
 
+# `*-beta` is a LEGACY PRODUCTION alias, not a lane: packages/contracts
+# lists beta/api-beta/admin-beta in LEGACY_PRODUCTION_ORIGINS, and
+# api-beta.gogocash.co fingerprints identically to api.gogocash.co on
+# /offer/deployment-proof. Matching only the canonical host was fail-open.
 if [[ "$API_URL" == "https://api.gogocash.co" ]] ||
-  [[ "$API_URL" == *"app.gogocash.co"* ]]; then
+  [[ "$API_URL" == *"app.gogocash.co"* ]] ||
+  [[ "$API_URL" == *"api-beta.gogocash.co"* ]] ||
+  [[ "$API_URL" == *"admin-beta.gogocash.co"* ]] ||
+  [[ "$API_URL" == *"//beta.gogocash.co"* ]]; then
   printf '[FAIL] Production target is forbidden.\n' >&2
   exit 6
 fi
 
 case "$QA_ENV:$API_URL" in
-  dev:https://api.dev.gogocash.co|staging:https://api-staging.gogocash.co) ;;
+  dev:https://api-staging.gogocash.co|staging:https://api-staging.gogocash.co) ;;
   *)
     printf '[FAIL] API_URL is not permitted for QA_ENV.\n' >&2
     exit 6

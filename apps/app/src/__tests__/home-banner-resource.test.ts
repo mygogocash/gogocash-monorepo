@@ -260,7 +260,7 @@ describe("mapBackendHomeBanners > image ref resolution", () => {
   });
 
   it("given a server-relative image ref > then resolves it against the API host", () => {
-    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
 
     const doc: BannerHomeDocument = {
       image_1: "/media/banner-home/hero.png",
@@ -268,7 +268,7 @@ describe("mapBackendHomeBanners > image ref resolution", () => {
     };
 
     expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
-      "https://api.dev.gogocash.co/media/banner-home/hero.png",
+      "https://api-staging.gogocash.co/media/banner-home/hero.png",
     );
   });
 

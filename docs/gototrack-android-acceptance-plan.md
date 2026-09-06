@@ -6,10 +6,10 @@
 
 | Surface | URL / service |
 | --- | --- |
-| API | `https://api.dev.gogocash.co` (`gogocash-api`) |
-| Admin | `https://admin.dev.gogocash.co` (`gogocash-admin`) |
+| API | `https://api-staging.gogocash.co` (`gogocash-api`) |
+| Admin | `https://admin-staging.gogocash.co` (`gogocash-admin`) |
 | Mongo | `mongo-staging` (Railway dev) — `mongo:8.0.4` + start command `GLIBC_TUNABLES=glibc.pthread.rseq=1` |
-| Customer native | EAS **`development`** profile → `EXPO_PUBLIC_API_URL=https://api.dev.gogocash.co` |
+| Customer native | EAS **`development`** profile → `EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co` |
 | Customer Expo web on Railway | `@gogocash/mobile` at **0 replicas** (use local Metro + dev-client for Android QA) |
 
 **Out of scope:** iOS DeviceActivity in-merchant detection (entitlement pending), deferred MVP (NotificationListener, screenshots), production Play Store submission.
@@ -51,7 +51,7 @@ Looks for monitor/prompt copy: `GoGoTrack is watching for cashback`, `Cashback a
 | 2 — Preflight exit codes | **Done** (`preflightExitCode`, fail scenarios) |
 | 3 — Regression audit (27 vitest + API specs) | **Done** |
 | 4 — `GOGOTRACK_*` env rename | **Done** (`GOGOTRACK_AUTH_TOKEN` primary; `GOTOTRACK_AUTH_TOKEN` / `GOGOSENSE_AUTH_TOKEN` fallback) |
-| 5 — Device acceptance | **Done** — Seeker `SM02G4061912033` vs `api.dev.gogocash.co`; full preflight **22/22 pass** with `--require-nudge --tap-nudge --open-deeplink` (evidence: `/tmp/gototrack-acceptance-evidence/`, 2026-06-30) |
+| 5 — Device acceptance | **Done** — Seeker `SM02G4061912033` vs `api-staging.gogocash.co`; full preflight **22/22 pass** with `--require-nudge --tap-nudge --open-deeplink` (evidence: `/tmp/gototrack-acceptance-evidence/`, 2026-06-30) |
 | 5D — Maestro nudge | **Optional / pending** |
 | 7 — Background system prompts | **Code done** — Phase 7 device checklist + `--require-background-prompt` preflight; **device pass pending EAS rebuild** (owner) |
 | 6 — Merge gates (`test:gototrack` + API + `typecheck`) | **Green** (2026-06-30) |
@@ -160,13 +160,13 @@ See module README and existing `gototrack-*.test.ts` / `*.render.test.tsx` / `go
 
 - [x] `GOGOTRACK_AUTH_TOKEN` primary; `GOTOTRACK_AUTH_TOKEN` / `GOGOSENSE_AUTH_TOKEN` fallback (preflight `resolveAuthToken`)
 - [x] Preflight `--require-auth` fails without token
-- [x] Default API URL: `https://api.dev.gogocash.co` (`eas.json` **development**, `.env.example`, preflight, artifact helper)
+- [x] Default API URL: `https://api-staging.gogocash.co` (`eas.json` **development**, `.env.example`, preflight, artifact helper)
 
 ---
 
 ## Phase 5 — Device acceptance ✅
 
-**Verified 2026-06-30** on Seeker `SM02G4061912033` against `https://api.dev.gogocash.co`.
+**Verified 2026-06-30** on Seeker `SM02G4061912033` against `https://api-staging.gogocash.co`.
 
 **Full preflight (exit 0, 22/22 pass):** `--require-auth --require-nudge --tap-nudge --open-deeplink --capture-device-evidence` with customer JWT from `/tmp/gototrack-auth.env` (`GOGOTRACK_AUTH_TOKEN`), merchants seeded (`gogosense_merchants`, Shopee enabled), EAS dev APK SHA-256 `fc92704d645441aa36de6862842a46c17fb2942296cd2fef931f88255fbe3912`, evidence at `/tmp/gototrack-acceptance-evidence/` (`preflight-report.json`, `acceptance-checklist.md`, activation nudge + deeplink captures).
 
@@ -181,9 +181,9 @@ See module README and existing `gototrack-*.test.ts` / `*.render.test.tsx` / `go
 | Item | How to verify |
 | --- | --- |
 | **`mongo-staging` Online** | Railway dev → green; logs show `mongod startup complete`. Image **`mongo:8.0.4`**. Start command must export **`GLIBC_TUNABLES=glibc.pthread.rseq=1`** (not `rseq=0` — that overrides the service variable and triggers SERVER-121912 on kernel 6.19+). |
-| **API `/gototrack/*` live** | `curl -sS https://api.dev.gogocash.co/gototrack/merchants` → 200 JSON array (may be `[]` before seed) |
-| **Admin (optional brand CRUD)** | `https://admin.dev.gogocash.co` — needs `NEXTAUTH_SECRET` + `NEXTAUTH_URL=https://admin.dev.gogocash.co` on `gogocash-admin`. Seed admin in **Railway → `gogocash-api` → dev → Shell**: `npm run seed:local-admin -w gogocash-api -- --force --email admin@gogocash.co --password 1234 --username admin` |
-| **≥1 enabled GoGoTrack merchant** | Seed into **`gogosense_merchants`** (not `gototrack_merchants`): TCP proxy or Railway Shell — `npm run gototrack:seed-merchants -w gogocash-api -- --enable-first`. Verify: `curl -sS https://api.dev.gogocash.co/gototrack/merchants` → ≥1 row. |
+| **API `/gototrack/*` live** | `curl -sS https://api-staging.gogocash.co/gototrack/merchants` → 200 JSON array (may be `[]` before seed) |
+| **Admin (optional brand CRUD)** | `https://admin-staging.gogocash.co` — needs `NEXTAUTH_SECRET` + `NEXTAUTH_URL=https://admin-staging.gogocash.co` on `gogocash-admin`. Seed admin in **Railway → `gogocash-api` → dev → Shell**: `npm run seed:local-admin -w gogocash-api -- --force --email admin@gogocash.co --password 1234 --username admin` |
+| **≥1 enabled GoGoTrack merchant** | Seed into **`gogosense_merchants`** (not `gototrack_merchants`): TCP proxy or Railway Shell — `npm run gototrack:seed-merchants -w gogocash-api -- --enable-first`. Verify: `curl -sS https://api-staging.gogocash.co/gototrack/merchants` → ≥1 row. |
 | **`INVOLVE_SECRET`** | Required for `POST /gototrack/activate` / affiliate deeplinks on dev. **Set** on Railway dev as of 2026-06-30 (activation probe passes in preflight). |
 | **`EXPO_TOKEN`** | GitHub secret for `deploy-app-native-eas.yml` |
 | **`GOGOTRACK_AUTH_TOKEN`** | Customer JWT for preflight `--require-auth` API probes (primary env var). Fallback: `GOTOTRACK_AUTH_TOKEN`, `GOGOSENSE_AUTH_TOKEN`. Obtain from dev API after seeding a customer, or export from E2E seed flow. **Not** the admin token. |
@@ -193,13 +193,13 @@ See module README and existing `gototrack-*.test.ts` / `*.render.test.tsx` / `go
 
 ```bash
 # apps/app/.env
-EXPO_PUBLIC_API_URL=https://api.dev.gogocash.co
+EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co
 EXPO_PUBLIC_APP_ENV=dev
 EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend   # or fixtures + OTP 123456 for UI-only (no live API user)
 EXPO_PUBLIC_FRONTEND_URL=http://localhost:8081
 ```
 
-Restart Metro after edits. **`localhost:8080` on a physical phone points at the phone** — always use `api.dev.gogocash.co` for device QA.
+Restart Metro after edits. **`localhost:8080` on a physical phone points at the phone** — always use `api-staging.gogocash.co` for device QA.
 
 **Sign-in on native Android:** works since APK 40 (app 0.2.0) via `@react-native-firebase/auth` — Play Integrity app verification, test number `+66 999999999` / `654321` needs no SMS (device-verified 2026-07-10; see `docs/firebase-native-eas.md`). For device QA:
 

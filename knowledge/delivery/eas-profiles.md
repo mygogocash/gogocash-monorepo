@@ -15,7 +15,7 @@ Android compute on Depot uses `eas build --local` — see
 
 | Profile             | Targets                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| `development`       | `api.dev.gogocash.co` (4 ABIs, internal)                                                        |
+| `development`       | `api-staging.gogocash.co` (4 ABIs, internal)                                                        |
 | `preview`           | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs)                   |
 | `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
 | `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |

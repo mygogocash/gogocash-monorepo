@@ -56,7 +56,7 @@ describe('staging-coupon-qa safety guards', () => {
     const result = run();
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('NO NETWORK / NO WRITES');
-    expect(result.stdout).toContain('https://api.dev.gogocash.co (dev)');
+    expect(result.stdout).toContain('https://api-staging.gogocash.co (dev)');
     expect(existsSync(curlMarker)).toBe(false);
     expect(existsSync(nodeMarker)).toBe(false);
     expect(existsSync(join(sandbox, 'evidence'))).toBe(false);
@@ -64,9 +64,12 @@ describe('staging-coupon-qa safety guards', () => {
 
   it.each([
     ['dev', 'https://api.gogocash.co'],
-    ['dev', 'https://api-staging.gogocash.co'],
-    ['staging', 'https://api.dev.gogocash.co'],
-    ['dev', 'http://api.dev.gogocash.co'],
+    ['dev', 'https://api-preview.gogocash.co'],
+    // api-beta is a LEGACY PRODUCTION alias, not a lane: it fingerprints
+    // identically to api.gogocash.co on /offer/deployment-proof, so it must be
+    // refused even though its name reads like a non-prod host.
+    ['staging', 'https://api-beta.gogocash.co'],
+    ['dev', 'http://api-staging.gogocash.co'],
   ])('refuses mismatched or unsafe target %s %s', (qaEnv, apiUrl) => {
     const result = run({ QA_ENV: qaEnv, API_URL: apiUrl });
     expect(result.status).toBe(6);

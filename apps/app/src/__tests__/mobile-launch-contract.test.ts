@@ -263,7 +263,7 @@ describe("GoGoCash mobile launch contract", () => {
 
     expect(easConfig.build.development.env).toMatchObject({
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
-      EXPO_PUBLIC_API_URL: "https://api.dev.gogocash.co",
+      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
       EXPO_PUBLIC_APP_ENV: "dev",
       EXPO_PUBLIC_FRONTEND_URL: "http://localhost:8081",
     });

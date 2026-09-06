@@ -39,7 +39,7 @@ because Aside is where the signed-in operator profiles live.
 ## Prefer dev over staging for mobile
 
 For mobile, Android, and GoGoTrack work, prefer **Railway dev**
-(`api.dev.gogocash.co`) over staging. Preflight already defaults there — see
+(`api-staging.gogocash.co`) over staging. Preflight already defaults there — see
 [device-acceptance](../gototrack/device-acceptance.md).
 
 ## Maximize paid platform credits

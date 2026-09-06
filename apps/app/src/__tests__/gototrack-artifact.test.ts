@@ -242,7 +242,7 @@ printf 'arg=%s\\n' "$@"
 
   it("prints the acceptance preflight command with install, nudge, and deeplink gates", () => {
     const command = artifact.buildPreflightCommand({
-      apiUrl: "https://api.dev.gogocash.co",
+      apiUrl: "https://api-staging.gogocash.co",
       apkPath:
         "/tmp/gogocash-eas-artifacts-28014696785/gogocash-development-android/gogocash-development-android.apk",
       authTokenEnv: "GOGOTRACK_AUTH_TOKEN",
@@ -264,7 +264,7 @@ printf 'arg=%s\\n' "$@"
     expect(command).toContain("run gototrack:preflight -w @gogocash/mobile --");
     expect(command).toContain('--auth-token "$GOGOTRACK_AUTH_TOKEN"');
     expect(command).toContain("--require-auth");
-    expect(command).toContain("--api-url 'https://api.dev.gogocash.co'");
+    expect(command).toContain("--api-url 'https://api-staging.gogocash.co'");
     expect(command).toContain("--device 'emulator-5554'");
     expect(command).toContain(
       "--install-apk '/tmp/gogocash-eas-artifacts-28014696785/",

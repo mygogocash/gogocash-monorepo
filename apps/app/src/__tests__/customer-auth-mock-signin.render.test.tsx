@@ -100,7 +100,7 @@ describe("CustomerAuthScreen — mock sign-in button visibility", () => {
 
   it("given a staging host > then the button is absent (local-only, not just non-prod)", () => {
     enableMockSignIn();
-    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://app-staging.gogocash.co");
     renderLogin();
     expect(screen.queryByText(MOCK_BUTTON)).toBeNull();

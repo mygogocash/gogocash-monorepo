@@ -32,7 +32,7 @@
 # Railway hostname. The URI value is never printed, logged, or put in argv.
 #
 # Optional:
-#   API_URL=https://api.dev.gogocash.co      # default: staging
+#   API_URL=https://api-staging.gogocash.co      # default: staging
 #   EVIDENCE_DIR=evidence/issue-34
 #
 # Exit codes: 0 pass, 2 missing prerequisites, 3 guard refusal,
@@ -492,7 +492,7 @@ URL_PARTS="$(API_URL_INPUT="$API_URL" node -e '
 IFS=$'\t' read -r API_HOST API_PROTOCOL SAFE_API_ORIGIN <<<"$URL_PARTS"
 
 case "$API_HOST" in
-  api.dev.gogocash.co|api-staging.gogocash.co)
+  api-staging.gogocash.co)
     if [ "$API_PROTOCOL" != "https:" ]; then
       fail 'API_URL is not permitted by the nonproduction safety policy.'
       exit 6

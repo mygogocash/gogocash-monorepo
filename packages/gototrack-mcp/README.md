@@ -15,7 +15,7 @@ MCP server exposing GoGoTrack agent tools for Cursor, Claude Desktop, and ChatGP
 
 | Variable | Required | Default |
 | --- | --- | --- |
-| `GOGOCASH_API_URL` | No | `https://api.dev.gogocash.co` |
+| `GOGOCASH_API_URL` | No | `https://api-staging.gogocash.co` |
 | `GOGOTRACK_AUTH_TOKEN` | For auth tools | — |
 | `GOGOCASH_OKF_RESOURCES` | No | unset — resources **disabled**. Set to `1` to expose `audience:public` OKF concepts. |
 | `GOGOCASH_OKF_ROOT` | No | `knowledge` |
@@ -59,7 +59,7 @@ Fallbacks: `EXPO_PUBLIC_API_URL`, `GOTOTRACK_AUTH_TOKEN`, `GOGOSENSE_AUTH_TOKEN`
       "command": "node",
       "args": ["/absolute/path/to/gogocash-monorepo/packages/gototrack-mcp/dist/index.js"],
       "env": {
-        "GOGOCASH_API_URL": "https://api.dev.gogocash.co",
+        "GOGOCASH_API_URL": "https://api-staging.gogocash.co",
         "GOGOTRACK_AUTH_TOKEN": "<customer-jwt>"
       }
     }

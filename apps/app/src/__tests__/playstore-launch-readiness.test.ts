@@ -246,16 +246,17 @@ describe("Play Store launch readiness", () => {
     // exercise the new stack at beta.gogocash.co before the canonical
     // app/api.gogocash.co cutover. Same store-safe surface as closedtest
     // (GoGoTrack OFF, no Sentry upload); its own OTA channel so beta JS
-    // updates never reach staging-channel testers. APP_ENV stays "staging"
-    // while the beta stack runs staging-grade creds — flips to "production"
-    // together with the real-credential swap.
+    // updates never reach staging-channel testers. APP_ENV is "production":
+    // the *-beta hosts are the Railway production services, so the declared
+    // env now matches where the build actually points instead of relying on
+    // the URL-based fallback in config/env.ts to trip the production guards.
     const beta = easJson.build.beta;
     expect(beta.channel).toBe("beta");
     expect(beta.distribution).toBeUndefined(); // AAB, store-uploadable
     expect(beta.autoIncrement).toBe(true);
     expect(beta.env.EXPO_PUBLIC_API_URL).toBe("https://api-beta.gogocash.co");
     expect(beta.env.EXPO_PUBLIC_FRONTEND_URL).toBe("https://beta.gogocash.co");
-    expect(beta.env.EXPO_PUBLIC_APP_ENV).toBe("staging");
+    expect(beta.env.EXPO_PUBLIC_APP_ENV).toBe("production");
     expect(beta.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
     expect(beta.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
     expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
@@ -309,7 +310,7 @@ describe("Play Store launch readiness", () => {
     expect(gt.distribution).toBe("internal");
     expect(gt.channel).toBe("gototrack");
     expect(gt.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("1");
-    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api.dev.gogocash.co");
+    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api-staging.gogocash.co");
     expect(gt.env.EXPO_PUBLIC_EAS_PROJECT_ID).toBe(
       "0039c25f-f88e-491d-8da9-85b8d6e66558",
     );

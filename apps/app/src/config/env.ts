@@ -39,8 +39,14 @@ export function getMobileEnv(): MobileEnv {
       process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() ||
       expoExtra.posthogHost ||
       "",
+    // EAS stores this under EXPO_PUBLIC_POSTHOG_API_KEY. Both spellings are
+    // accepted so a build cannot silently fall through to the no-op client
+    // (createPostHogClient.native.ts returns noOpPostHogClient on a falsy key).
     posthogKey:
-      process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() || expoExtra.posthogKey || "",
+      process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() ||
+      process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim() ||
+      expoExtra.posthogKey ||
+      "",
     gaMeasurementId:
       process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID?.trim() ||
       expoExtra.gaMeasurementId ||
@@ -66,8 +72,9 @@ const PRODUCTION_HOSTS = [
   "app.gogocash.co",
   // Former beta aliases — same Railway production services. Keep matching them
   // so builds that still point at *-beta (or leave EXPO_PUBLIC_APP_ENV at
-  // "staging") still trip production guards, including
-  // shouldBlockProductionFixtureData.
+  // "staging") still trip every guard that routes through
+  // isProductionMobileEnv: the validateMobileEnv HTTPS and fixtures checks,
+  // analytics gating in analytics/bus.ts, mock sign-in, and RevenueCat.
   "beta.gogocash.co",
   "api-beta.gogocash.co",
 ] as const;

@@ -72,7 +72,7 @@ describe('staging-money-contract-qa safety guards', () => {
     expect(readFileSync(SCRIPT, 'utf8')).not.toContain('FORCE_API_URL');
   });
 
-  it.each(['http://api.dev.gogocash.co', 'http://api-staging.gogocash.co'])(
+  it.each(['http://api-staging.gogocash.co', 'http://api-staging.gogocash.co'])(
     'refuses non-HTTPS remote target %s without a network call',
     (apiUrl) => {
       const result = run({ API_URL: apiUrl });

@@ -198,10 +198,10 @@ describe("quest task resource", () => {
     expect(client.get).toHaveBeenCalledWith("/point/quest-progress");
     expect(questTaskEndpoint).toBe("/point/quest-progress");
     expect(
-      questTaskQueryKey("https://api.dev.gogocash.co", "user-1", "th"),
+      questTaskQueryKey("https://api-staging.gogocash.co", "user-1", "th"),
     ).toEqual([
       "quest-task-progress",
-      "https://api.dev.gogocash.co",
+      "https://api-staging.gogocash.co",
       "/point/quest-progress",
       "user-1",
       "th",

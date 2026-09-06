@@ -28,8 +28,8 @@ describe("admin-native EAS build profiles", () => {
 
   it("pairs every API environment with an explicit web-admin fallback", () => {
     expect(eas.build.development?.env).toMatchObject({
-      EXPO_PUBLIC_API_URL: "https://api.dev.gogocash.co",
-      EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin.dev.gogocash.co",
+      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin-staging.gogocash.co",
     });
     expect(eas.build.preview?.env).toMatchObject({
       EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
