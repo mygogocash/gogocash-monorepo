@@ -98,4 +98,3 @@ export function isTrustedImpactTrackingLink(
     ...configuredTrackingAuthorities(process.env.IMPACT_TRACKING_HOSTS),
   ]);
 }
-

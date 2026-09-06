@@ -36,12 +36,7 @@ export type OfferDocument = HydratedDocument<Offer>;
 
 /** Affiliate network the offer was ingested from (or `'manual'` for admin-created brands). */
 export type OfferSource =
-  | 'involve'
-  | 'optimise'
-  | 'manual'
-  | 'accesstrade'
-  | 'impact';
-
+  'involve' | 'optimise' | 'manual' | 'accesstrade' | 'impact';
 
 /** Sync behavior is metadata for the existing money-path Offer integration. */
 export type OfferSyncMode = 'manual' | 'managed';
@@ -84,7 +79,6 @@ export class Offer {
   /** Whether upstream affiliate network supports product-level deep linking. */
   @Prop({ type: Boolean, required: false })
   allows_deep_linking?: boolean;
-
 
   @Prop({ default: 0 })
   is_require_approval: number;

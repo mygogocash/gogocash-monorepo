@@ -5,9 +5,7 @@ import { ImpactAffiliateProvider } from './impact.provider';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: Offer.name, schema: OfferSchema },
-    ]),
+    MongooseModule.forFeature([{ name: Offer.name, schema: OfferSchema }]),
   ],
   providers: [ImpactAffiliateProvider],
   exports: [ImpactAffiliateProvider],

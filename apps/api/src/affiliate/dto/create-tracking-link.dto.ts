@@ -10,7 +10,6 @@ const NETWORK_SOURCES: readonly NetworkSource[] = [
   'impact',
 ] as const;
 
-
 export class CreateTrackingLinkDto {
   @IsEnum(NETWORK_SOURCES)
   @ApiProperty({ enum: NETWORK_SOURCES })

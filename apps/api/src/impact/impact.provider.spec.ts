@@ -48,10 +48,7 @@ describe('ImpactAffiliateProvider', () => {
         ),
       ).toBe(true);
       expect(
-        provider.isTrustedTrackingLink(
-          'https://impact.com/click/123',
-          null,
-        ),
+        provider.isTrustedTrackingLink('https://impact.com/click/123', null),
       ).toBe(true);
     });
 
@@ -85,7 +82,8 @@ describe('ImpactAffiliateProvider', () => {
           exec: jest.fn().mockResolvedValue({
             offer_id: 50251,
             source: 'impact',
-            tracking_link: 'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
+            tracking_link:
+              'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
             allows_deep_linking: true,
           }),
         }),
@@ -107,7 +105,8 @@ describe('ImpactAffiliateProvider', () => {
           exec: jest.fn().mockResolvedValue({
             offer_id: 50251,
             source: 'impact',
-            tracking_link: 'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
+            tracking_link:
+              'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
             allows_deep_linking: true,
           }),
         }),
@@ -121,7 +120,9 @@ describe('ImpactAffiliateProvider', () => {
       });
 
       expect(result.deeplink).toContain('subId1=user_abc');
-      expect(result.deeplink).toContain('u=https%3A%2F%2Fwww.popai.pro%2Fpricing');
+      expect(result.deeplink).toContain(
+        'u=https%3A%2F%2Fwww.popai.pro%2Fpricing',
+      );
     });
 
     it('does not append u param when allows_deep_linking is false', async () => {
@@ -130,7 +131,8 @@ describe('ImpactAffiliateProvider', () => {
           exec: jest.fn().mockResolvedValue({
             offer_id: 50251,
             source: 'impact',
-            tracking_link: 'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
+            tracking_link:
+              'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
             allows_deep_linking: false,
           }),
         }),
@@ -165,7 +167,8 @@ describe('ImpactAffiliateProvider', () => {
         lean: () => ({
           exec: jest.fn().mockResolvedValue({
             offer_id: 50251,
-            tracking_link: 'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
+            tracking_link:
+              'https://sheetspopaipro.sjv.io/c/6999675/3834578/50251',
           }),
         }),
       });
