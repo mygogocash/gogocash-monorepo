@@ -229,18 +229,16 @@ ENV PORT=8080
 # moving at all, not just this image.
 #   libcrypto3/libssl3 -> 3.5.8-r0 (CVE-2026-14456)
 #   libexpat           -> 2.8.4-r0 (CVE-2026-66046, CVE-2026-76641)
-#   libuuid            -> 2.42.3-r0 (CVE-2026-53612/53613/53614, CVE-2026-76642,
+#   libuuid            -> 2.42.3-r1 (CVE-2026-53612/53613/53614, CVE-2026-76642,
 #                          CVE-2026-78408/78409/78410)
 # Upgrades of the base image's own packages, not new dependencies.
 # Drop an entry once nginx:alpine ships the fixed version itself.
-# libuuid 2.42.3-r0 is on Alpine v3.24 aarch64 and edge/main, but NOT yet on
-# v3.24 x86_64 (Images bake is linux/amd64). Pinning from v3.24 breaks the
-# world on Depot; pull the exact fixed package from edge/main only.
-# Drop once v3.24 x86_64 publishes 2.42.3-r0 (or nginx:alpine rebuilds).
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 libexpat \
- && apk add --no-cache --upgrade \
-      --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main \
-      libuuid=2.42.3-r0 \
+# Alpine superseded 2.42.3-r0 with 2.42.3-r1 (Trivy still reports HIGH
+# CVE-2026-78408 against r0), and v3.24 main now carries r1 on both x86_64 and
+# aarch64 — so the edge/main repository override is no longer needed. Keep the
+# exact version pin: it is also what busts a stale apk layer in the BuildKit
+# cache when the package moves.
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libexpat libuuid=2.42.3-r1 \
  && rm -f /etc/nginx/conf.d/default.conf \
  && mkdir -p /etc/nginx/templates /var/cache/nginx /var/run \
  && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run
