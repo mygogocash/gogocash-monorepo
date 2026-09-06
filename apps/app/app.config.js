@@ -649,11 +649,13 @@ const mobileExpoConfig = ({ config }) => ({
     // 4.8-illegal Google-alone path).
     appleSignInEntitlementEnabled,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST ?? "",
-    // Mirrors the alias chain in src/config/env.ts. `||` rather than `??` so an
-    // env var present but empty still falls through to the EAS-side name.
+    // Mirrors the alias chain in src/config/env.ts, trim included: `||` rather
+    // than `??` so an env var present but empty falls through to the EAS-side
+    // name, and `.trim()` so a whitespace-only value does the same instead of
+    // shadowing the alias with a key the client treats as falsy anyway.
     posthogKey:
-      process.env.EXPO_PUBLIC_POSTHOG_KEY ||
-      process.env.EXPO_PUBLIC_POSTHOG_API_KEY ||
+      process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() ||
+      process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim() ||
       "",
     gaMeasurementId: process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID ?? "",
     sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN ?? "",

@@ -81,8 +81,11 @@ const PRODUCTION_HOSTS = [
 
 function isProductionHost(url: string): boolean {
   try {
-    const { host } = new URL(url);
-    return PRODUCTION_HOSTS.some((production) => host === production);
+    // `hostname`, not `host`: the latter includes an explicit port, so a URL
+    // like https://api.gogocash.co:8443 would miss the list and silently
+    // disable every guard. A port does not change which service is addressed.
+    const { hostname } = new URL(url);
+    return PRODUCTION_HOSTS.some((production) => hostname === production);
   } catch {
     return false;
   }
