@@ -81,6 +81,11 @@ export class Offer {
   @Prop({ type: [String], required: false })
   merchant_domains?: string[];
 
+  /** Whether upstream affiliate network supports product-level deep linking. */
+  @Prop({ type: Boolean, required: false })
+  allows_deep_linking?: boolean;
+
+
   @Prop({ default: 0 })
   is_require_approval: number;
 
