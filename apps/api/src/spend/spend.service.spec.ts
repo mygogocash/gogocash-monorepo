@@ -421,3 +421,135 @@ describe('SpendService deleting', () => {
     expect(created.txs).toHaveLength(1);
   });
 });
+
+/**
+ * Owner call 2026-09-06: the summary card gets a month dropdown, and it lists
+ * only the months a member actually has records in.
+ *
+ * The app cannot work this out for itself. It can ask for any month it likes,
+ * but "which months have anything in them?" is a question about the whole
+ * collection, and asking month by month until one comes back empty would be
+ * both slow and wrong — a member who skipped February still has January.
+ */
+describe('SpendService month list', () => {
+  it('given records across three months > then lists them newest first, each totalled', async () => {
+    const { service } = makeService();
+    await service.addTx(USER_ID, {
+      amount_minor: 1250000,
+      type: 'expense',
+      occurred_on: '2026-07-14',
+      category: 'Household',
+    });
+    await service.addTx(USER_ID, {
+      amount_minor: 3200000,
+      type: 'income',
+      occurred_on: '2026-08-01',
+      category: 'Salary',
+    });
+    await service.addTx(USER_ID, {
+      amount_minor: 24000,
+      type: 'expense',
+      occurred_on: '2026-08-19',
+      category: 'Food',
+    });
+    await service.addTx(USER_ID, {
+      amount_minor: 8900,
+      type: 'expense',
+      occurred_on: '2026-09-01',
+      category: 'Food',
+    });
+
+    await expect(service.listMonths(USER_ID)).resolves.toEqual([
+      { month: '2026-09', expense_minor: 8900, income_minor: 0 },
+      { month: '2026-08', expense_minor: 24000, income_minor: 3200000 },
+      { month: '2026-07', expense_minor: 1250000, income_minor: 0 },
+    ]);
+  });
+
+  it("given a transfer between the member's own wallets > then it counts in neither total", async () => {
+    const { service } = makeService();
+    await service.addTx(USER_ID, {
+      amount_minor: 50000,
+      type: 'transfer',
+      occurred_on: '2026-09-02',
+      category: 'Transfer',
+    });
+    await service.addTx(USER_ID, {
+      amount_minor: 7500,
+      type: 'expense',
+      occurred_on: '2026-09-03',
+      category: 'Food',
+    });
+
+    await expect(service.listMonths(USER_ID)).resolves.toEqual([
+      { month: '2026-09', expense_minor: 7500, income_minor: 0 },
+    ]);
+  });
+
+  it('given a member with nothing recorded > then the list is empty', async () => {
+    const { service } = makeService();
+    await expect(service.listMonths(USER_ID)).resolves.toEqual([]);
+  });
+
+  it('given another member with records > then their months are not listed', async () => {
+    const { service } = makeService();
+    await service.addTx(OTHER_USER_ID, {
+      amount_minor: 99900,
+      type: 'expense',
+      occurred_on: '2026-05-05',
+      category: 'Food',
+    });
+
+    await expect(service.listMonths(USER_ID)).resolves.toEqual([]);
+  });
+});
+
+/**
+ * The same card lets a member switch the ring and the list from money out to
+ * money in, so the summary has to break BOTH down by category. It only ever
+ * broke down expenses, and the list of transactions cannot stand in: that call
+ * is capped at 200 rows a month, so a busy month would quietly under-report.
+ */
+describe('SpendService summary money-in breakdown', () => {
+  it('given money in from two sources > then the summary breaks it down by category', async () => {
+    const { service } = makeService();
+    await service.addTx(USER_ID, {
+      amount_minor: 3200000,
+      type: 'income',
+      occurred_on: '2026-09-01',
+      category: 'Salary',
+    });
+    await service.addTx(USER_ID, {
+      amount_minor: 150000,
+      type: 'income',
+      occurred_on: '2026-09-05',
+      category: 'Freelance',
+    });
+    await service.addTx(USER_ID, {
+      amount_minor: 8900,
+      type: 'expense',
+      occurred_on: '2026-09-06',
+      category: 'Food',
+    });
+
+    const summary = await service.summary(USER_ID, '2026-09');
+    expect(summary.pie).toEqual([{ category: 'Food', amount_minor: 8900 }]);
+    expect(summary.pie_in).toEqual([
+      { category: 'Salary', amount_minor: 3200000 },
+      { category: 'Freelance', amount_minor: 150000 },
+    ]);
+  });
+
+  it('given a month with money out only > then the money-in breakdown is empty', async () => {
+    const { service } = makeService();
+    await service.addTx(USER_ID, {
+      amount_minor: 8900,
+      type: 'expense',
+      occurred_on: '2026-09-06',
+      category: 'Food',
+    });
+
+    const summary = await service.summary(USER_ID, '2026-09');
+    expect(summary.pie_in).toEqual([]);
+  });
+});

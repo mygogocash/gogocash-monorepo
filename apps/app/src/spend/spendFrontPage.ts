@@ -302,3 +302,118 @@ export function spendCategoryLookFor(
   }
   return spendCategoryLook(name);
 }
+
+/** One category's share of a month, as `/spend/summary` hands it back. */
+export type SpendSlice = {
+  category: string;
+  amount_minor: number;
+};
+
+/**
+ * Biggest first, ties settled by name.
+ *
+ * The ring and the list underneath it read the same array, so the order has to
+ * be decided once, here. Two categories that landed on the same amount would
+ * otherwise swap places between renders — the server returns them in whatever
+ * order the map iterated — and a legend that reshuffles while you read it looks
+ * broken even though the numbers are right.
+ *
+ * Copies rather than sorts in place: the caller is holding the server's own
+ * array in state, and reordering it there would be a change nothing asked for.
+ */
+export function sortSpendSlices(slices: readonly SpendSlice[]): SpendSlice[] {
+  return [...slices].sort(
+    (a, b) =>
+      b.amount_minor - a.amount_minor || a.category.localeCompare(b.category),
+  );
+}
+
+export type SpendDonutArc = SpendSlice & {
+  colour: string;
+  /** Length of this arc along the ring, in the same units as `circumference`. */
+  length: number;
+  /** Where the arc starts, already negated for `strokeDashoffset`. */
+  offset: number;
+};
+
+/**
+ * The ring on the summary card, as arcs laid end to end around a circle.
+ *
+ * Returns nothing at all for an empty month rather than a full circle of
+ * "Other": there is no honest ring to draw when nothing was recorded, and a
+ * total of zero would divide.
+ */
+export function spendDonutArcs(
+  slices: readonly SpendSlice[],
+  circumference: number,
+  colourFor: (category: string) => string,
+): SpendDonutArc[] {
+  const ordered = sortSpendSlices(slices).filter(
+    (slice) => slice.amount_minor > 0,
+  );
+  const total = ordered.reduce((sum, slice) => sum + slice.amount_minor, 0);
+  if (total <= 0) return [];
+
+  let used = 0;
+  return ordered.map((slice) => {
+    const length = (slice.amount_minor / total) * circumference;
+    const arc = {
+      ...slice,
+      colour: colourFor(slice.category),
+      length,
+      // `-used` on the first arc is negative zero, which is not 0 to anything
+      // that compares strictly — including the tests below.
+      offset: used ? -used : 0,
+    };
+    used += length;
+    return arc;
+  });
+}
+
+/**
+ * "September 2026", in the member's own language.
+ *
+ * `calendar: "gregory"` is deliberate. Thai defaults to the Buddhist era, so
+ * the same month would read 2569 here and 2026 on every date beside it — the
+ * transaction rows, the slip photos, the bank's own statements. One calendar
+ * across the feature, and it is the one the money arrived on.
+ *
+ * Anything that is not a real `YYYY-MM` comes straight back out. A dropdown
+ * showing a raw month code is a small ugliness; one showing a confidently
+ * wrong date is a lie about someone's money.
+ */
+export function spendMonthLabel(month: string, locale: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month.trim());
+  if (!match) return month;
+  const year = Number(match[1]);
+  const mon = Number(match[2]);
+  if (mon < 1 || mon > 12) return month;
+
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      calendar: "gregory",
+      month: "long",
+      timeZone: "UTC",
+      year: "numeric",
+    }).format(new Date(Date.UTC(year, mon - 1, 1)));
+  } catch {
+    // No Intl data for this locale on this device — the code still names it.
+    return month;
+  }
+}
+
+/**
+ * Previous month code `YYYY-MM`.
+ *
+ * For comparing against last month when any month is selected from the dropdown.
+ */
+export function previousMonth(month: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month.trim());
+  if (!match) return month;
+  const year = Number(match[1]);
+  const mon = Number(match[2]);
+  if (mon < 1 || mon > 12) return month;
+  if (mon === 1) return `${year - 1}-12`;
+  const prev = String(mon - 1).padStart(2, "0");
+  return `${year}-${prev}`;
+}

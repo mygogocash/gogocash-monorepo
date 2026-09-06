@@ -162,6 +162,23 @@ export class SpendController {
     return { ...body, successful_import_count };
   }
 
+  /*
+   * The months a member has records in, for the summary card's dropdown.
+   *
+   * Read once when the card opens and again only when a row is added, so it
+   * shares the same generous window as the other reads rather than earning one
+   * of its own.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('months')
+  async listMonths(@Req() req: Request) {
+    const userId = await this.requireAllowlisted(req);
+    return this.spend.listMonths(userId);
+  }
+
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token')
