@@ -4,6 +4,8 @@ import { OptimiseModule } from 'src/optimise/optimise.module';
 import { OptimiseAffiliateProvider } from 'src/optimise/optimise.provider';
 import { AccesstradeModule } from 'src/accesstrade/accesstrade.module';
 import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provider';
+import { ImpactModule } from 'src/impact/impact.module';
+import { ImpactAffiliateProvider } from 'src/impact/impact.provider';
 import { AFFILIATE_PROVIDERS } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { InvolveAffiliateProvider } from './involve.provider';
@@ -32,6 +34,7 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     InvolveModule,
     OptimiseModule,
     AccesstradeModule,
+    ImpactModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
@@ -42,17 +45,20 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     InvolveAffiliateProvider,
     OptimiseAffiliateProvider,
     AccesstradeAffiliateProvider,
+    ImpactAffiliateProvider,
     {
       provide: AFFILIATE_PROVIDERS,
       useFactory: (
         involve: InvolveAffiliateProvider,
         optimise: OptimiseAffiliateProvider,
         accesstrade: AccesstradeAffiliateProvider,
-      ) => [involve, optimise, accesstrade],
+        impact: ImpactAffiliateProvider,
+      ) => [involve, optimise, accesstrade, impact],
       inject: [
         InvolveAffiliateProvider,
         OptimiseAffiliateProvider,
         AccesstradeAffiliateProvider,
+        ImpactAffiliateProvider,
       ],
     },
     AffiliateProviderRegistry,
@@ -60,6 +66,7 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     JwtService,
     RateLimitGuard,
   ],
+
   exports: [AffiliateProviderRegistry],
 })
 export class AffiliateModule {}

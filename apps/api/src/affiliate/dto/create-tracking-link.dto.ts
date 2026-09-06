@@ -7,7 +7,9 @@ const NETWORK_SOURCES: readonly NetworkSource[] = [
   'involve',
   'optimise',
   'accesstrade',
+  'impact',
 ] as const;
+
 
 export class CreateTrackingLinkDto {
   @IsEnum(NETWORK_SOURCES)

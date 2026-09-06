@@ -26,7 +26,8 @@
  */
 
 /** Affiliate network an offer / deeplink / conversion originated from. */
-export type NetworkSource = 'involve' | 'optimise' | 'accesstrade';
+export type NetworkSource = 'involve' | 'optimise' | 'accesstrade' | 'impact';
+
 
 /**
  * The narrow port each affiliate network adapter implements. Callers depend on
