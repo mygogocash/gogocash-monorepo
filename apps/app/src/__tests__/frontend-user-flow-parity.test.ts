@@ -662,7 +662,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: [
       "Money out",
       "Money in",
-      "This month so far",
+      "Where it went",
       "View all",
       "ProfileSubPageFrame",
     ],

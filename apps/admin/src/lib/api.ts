@@ -211,7 +211,7 @@ export type CanonicalBrand = {
 
 export type AffiliateIntegrationCandidate = {
   _id: string;
-  source: "involve" | "optimise" | "accesstrade";
+  source: "involve" | "optimise" | "accesstrade" | "impact";
   offer_id: number;
   merchant_id: number;
   provider_external_id?: string;
@@ -223,7 +223,7 @@ export type AffiliateIntegrationCandidate = {
 
 export type AffiliateIntegrationSyncResult = {
   integration_id: string;
-  source: "involve" | "optimise" | "accesstrade";
+  source: "involve" | "optimise" | "accesstrade" | "impact";
   partner_availability: "unknown" | "available" | "unavailable";
   partner_last_synced_at: string;
   partner_last_sync_state: "succeeded" | "failed";
@@ -232,7 +232,7 @@ export type AffiliateIntegrationSyncResult = {
 };
 
 export type AttachAffiliateIntegrationInput = {
-  source: "involve" | "optimise" | "accesstrade" | "manual";
+  source: "involve" | "optimise" | "accesstrade" | "impact" | "manual";
   sync_mode: "manual" | "managed";
   integration_id?: string;
   tracking_link?: string;
@@ -2253,7 +2253,7 @@ class ApiClient {
   }
 
   async getAffiliateIntegrationCandidates(
-    source?: "involve" | "optimise" | "accesstrade",
+    source?: "involve" | "optimise" | "accesstrade" | "impact",
     search?: string,
   ): Promise<AffiliateIntegrationCandidate[]> {
     const params = new URLSearchParams();

@@ -42,6 +42,14 @@ const MEMBER_OWNED_AMOUNT_SOURCES: ReadonlySet<string> = new Set([
   'slip_ocr',
 ]);
 
+/** One row of the summary card's month dropdown. */
+export type SpendMonthTotals = {
+  /** `YYYY-MM`. */
+  month: string;
+  expense_minor: number;
+  income_minor: number;
+};
+
 export type SpendCategoryView = {
   name: string;
   type: 'expense' | 'income';
@@ -256,32 +264,84 @@ export class SpendService {
     const income = txs
       .filter((row) => row.type === 'income')
       .reduce((sum, row) => sum + row.amount_minor, 0);
+    /*
+     * Two breakdowns, not one. The card lets a member switch the ring from
+     * money out to money in, and the transaction list cannot answer the second
+     * question — `listTxs` is capped at 200 rows a month, so a busy month would
+     * quietly under-report where the money came from.
+     *
+     * A transfer moves money between the member's own wallets and belongs in
+     * neither, the same as it belongs in neither total above.
+     */
     const pieMap = new Map<string, number>();
+    const pieInMap = new Map<string, number>();
     for (const row of txs) {
-      if (row.type !== 'expense') continue;
-      pieMap.set(
-        String(row.category_id),
-        (pieMap.get(String(row.category_id)) ?? 0) + row.amount_minor,
-      );
+      const into =
+        row.type === 'expense'
+          ? pieMap
+          : row.type === 'income'
+            ? pieInMap
+            : null;
+      if (!into) continue;
+      const key = String(row.category_id);
+      into.set(key, (into.get(key) ?? 0) + row.amount_minor);
     }
-    const categoryIds = [...pieMap.keys()].map((id) => new Types.ObjectId(id));
+    const categoryIds = [...pieMap.keys(), ...pieInMap.keys()].map(
+      (id) => new Types.ObjectId(id),
+    );
     const categories = categoryIds.length
       ? await this.categoryModel.find({ _id: { $in: categoryIds } }).lean()
       : [];
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
     );
-    const pie = [...pieMap.entries()].map(([id, amount_minor]) => ({
-      category: nameById.get(id) ?? 'Other',
-      amount_minor,
-    }));
+    const slices = (totals: Map<string, number>) =>
+      [...totals.entries()].map(([id, amount_minor]) => ({
+        category: nameById.get(id) ?? 'Other',
+        amount_minor,
+      }));
     return {
       month: start.slice(0, 7),
       expense_minor: expense,
       income_minor: income,
-      pie,
+      pie: slices(pieMap),
+      pie_in: slices(pieInMap),
       tx_count: txs.length,
     };
+  }
+
+  /**
+   * Every month the member has a record in, newest first, each one totalled.
+   *
+   * The month dropdown on the summary card needs this and cannot work it out:
+   * the app can ask for any month it likes, but "which months have anything in
+   * them?" is a question about the whole collection, and walking backwards a
+   * month at a time until one comes back empty would stop at the first gap.
+   *
+   * Grouped here rather than by the database. One member's rows are a bounded
+   * set read once per page load, and the plain read stays honest about what it
+   * costs; an aggregation pipeline would be the answer if that stops being true.
+   */
+  async listMonths(userId: string): Promise<SpendMonthTotals[]> {
+    const txs = await this.txModel
+      .find({ user_id: new Types.ObjectId(userId) })
+      .lean();
+
+    const byMonth = new Map<string, SpendMonthTotals>();
+    for (const row of txs) {
+      const month = String(row.occurred_on).slice(0, 7);
+      let totals = byMonth.get(month);
+      if (!totals) {
+        totals = { month, expense_minor: 0, income_minor: 0 };
+        byMonth.set(month, totals);
+      }
+      // A transfer is the member's own money moving between their own wallets.
+      if (row.type === 'expense') totals.expense_minor += row.amount_minor;
+      else if (row.type === 'income') totals.income_minor += row.amount_minor;
+    }
+
+    // `YYYY-MM` sorts correctly as a plain string; newest month first.
+    return [...byMonth.values()].sort((a, b) => (a.month < b.month ? 1 : -1));
   }
 
   async listTxs(userId: string, month: string) {

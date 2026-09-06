@@ -49,3 +49,14 @@ describe('AffiliateProviderRegistry', () => {
     expect(registry.registeredProviders()).toEqual([involve, optimise]);
   });
 });
+
+describe('AffiliateProviderRegistry with impact skeleton', () => {
+  it("providerFor > given 'impact' > then resolves the impact provider", () => {
+    const impact = fakeProvider('impact', false);
+    const registry = new AffiliateProviderRegistry([
+      fakeProvider('involve', true),
+      impact,
+    ]);
+    expect(registry.providerFor('impact')).toBe(impact);
+  });
+});

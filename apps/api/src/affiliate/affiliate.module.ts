@@ -25,6 +25,9 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
  * InvolveModule), so there is no import cycle. As more networks land, their
  * adapters get registered in the AFFILIATE_PROVIDERS factory below.
  *
+ * Impact is registered as a gated skeleton: mint/postback stay closed until
+ * ≥1 Active Impact contract (see ImpactAffiliateProvider / knowledge note).
+ *
  * Only the registry is exported; consumers (offer sync cron, admin commission
  * refresh, tasks controller) depend on the registry, never on a concrete
  * network adapter.

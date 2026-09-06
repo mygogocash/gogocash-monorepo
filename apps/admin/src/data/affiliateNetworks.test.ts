@@ -76,6 +76,6 @@ describe("resolveAffiliateNetworkIdForOffer precedence (#516)", () => {
     // Mock fixtures have ids like o1/o2/o3 and no source; the old behaviour must
     // survive for them so mock-mode tooling keeps working.
     const id = resolveAffiliateNetworkIdForOffer({ _id: "o1" });
-    expect(["involve_asia", "optimise", "accesstrade"]).toContain(id);
+    expect(["involve_asia", "optimise", "accesstrade", "impact"]).toContain(id);
   });
 });

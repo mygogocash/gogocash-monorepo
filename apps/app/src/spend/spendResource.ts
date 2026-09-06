@@ -8,9 +8,25 @@ export type SpendSummary = {
   month: string;
   expense_minor: number;
   income_minor: number;
+  /** Money out, split by category. */
   pie: Array<{ category: string; amount_minor: number }>;
+  /**
+   * Money in, split the same way, for when the card is filtered to Money in.
+   *
+   * Optional because a server that has not shipped this yet returns a summary
+   * without it, and a card that draws an empty ring beats one that throws.
+   */
+  pie_in?: Array<{ category: string; amount_minor: number }>;
   tx_count: number;
   successful_import_count: number;
+};
+
+/** One row of the summary card's month dropdown. */
+export type SpendMonthRow = {
+  /** `YYYY-MM`. */
+  month: string;
+  expense_minor: number;
+  income_minor: number;
 };
 
 export type SpendTxRow = {
@@ -56,6 +72,18 @@ export async function fetchSpendSummary(month?: string): Promise<SpendSummary> {
       ? successfulImportCount
       : 0,
   };
+}
+
+/**
+ * Every month the member has a record in, newest first.
+ *
+ * The dropdown cannot be worked out from the summary alone: that answers one
+ * month at a time, and walking backwards until a month comes back empty would
+ * stop at the first month someone happened to skip.
+ */
+export async function fetchSpendMonths(): Promise<SpendMonthRow[]> {
+  const client = await requireSpendClient();
+  return client.get<SpendMonthRow[]>("/spend/months");
 }
 
 export async function fetchSpendTxs(month?: string): Promise<SpendTxRow[]> {

@@ -36,7 +36,6 @@
 | 2 | Sephora Thailand | 12389 | Thailand | 3%–8% | YES | APPLIED_2026-09-06 (Pending Review) |
 | 3 | Airalo | 15608 | Singapore | 0%–15% | STRONG_YES | APPLIED_2026-09-06 (Pending Review) |
 
-
 ## Kong-ranked backlog (Phase 0 cap 50, after dogfood)
 
 Apply in rank order unless already Active/Pending in portal CSV. Dogfood IDs appear again in the ranked list — skip if already applied above.

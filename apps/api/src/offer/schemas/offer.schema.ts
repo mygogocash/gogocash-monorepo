@@ -324,13 +324,14 @@ export class Offer {
    * Affiliate network of origin. `'involve'` default keeps every pre-existing
    * document valid without a backfill migration.
    */
-  // 'accesstrade' added ahead of the Accesstrade provider so its sync can write
-  // offers without a second schema migration once that adapter lands; existing
-  // documents keep the 'involve' default and stay valid.
+  // 'accesstrade' / 'impact' added ahead of (or with) their providers so sync
+  // can write offers without a second schema migration; existing documents
+  // keep the 'involve' default and stay valid. Impact mint/postback stay gated
+  // until ≥1 Active Impact contract — see knowledge/cashback/impact-source.md.
   @Prop({
     type: String,
     default: 'involve',
-    enum: ['involve', 'optimise', 'manual', 'accesstrade'],
+    enum: ['involve', 'optimise', 'manual', 'accesstrade', 'impact'],
   })
   source: OfferSource;
 

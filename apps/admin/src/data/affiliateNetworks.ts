@@ -26,6 +26,13 @@ export const AFFILIATE_NETWORKS: AffiliateNetwork[] = [
     connected: true,
     shortDescription: "Accesstrade affiliate catalogue and reporting.",
   },
+  {
+    id: "impact",
+    name: "Impact",
+    connected: false,
+    shortDescription:
+      "Impact.com catalogue (skeleton — mint/postback gated until ≥1 Active contract).",
+  },
 ];
 
 export function affiliateNetworkName(id: string): string {
@@ -35,7 +42,7 @@ export function affiliateNetworkName(id: string): string {
 /** Mock: assign each offer to a network in rotation (matches mock offer `_id` pattern `o1`, `o2`, …). */
 export function affiliateNetworkIdForOfferId(offerId: string): string {
   const n = parseInt(offerId.replace(/\D/g, ""), 10) || 0;
-  return ["involve_asia", "optimise", "accesstrade"][n % 3];
+  return ["involve_asia", "optimise", "accesstrade", "impact"][n % 4];
 }
 
 /**
@@ -53,6 +60,8 @@ export function networkIdFromSource(
       return "optimise";
     case "accesstrade":
       return "accesstrade";
+    case "impact":
+      return "impact";
     default:
       return null;
   }

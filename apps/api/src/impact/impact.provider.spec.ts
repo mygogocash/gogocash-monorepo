@@ -1,17 +1,31 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { ImpactAffiliateProvider } from './impact.provider';
+import {
+  ImpactAffiliateProvider,
+  isImpactActiveContractGateOpen,
+  isImpactCredentialsPresent,
+  isImpactEnabled,
+} from './impact.provider';
 
 describe('ImpactAffiliateProvider', () => {
   let provider: ImpactAffiliateProvider;
+  const OLD_ENV = { ...process.env };
   const mockOfferModel = {
     findOne: jest.fn(),
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    process.env = { ...OLD_ENV };
+    process.env.IMPACT_ACCOUNT_SID = 'IR123';
+    process.env.IMPACT_AUTH_TOKEN = 'secret';
+    process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ImpactAffiliateProvider,
@@ -25,12 +39,81 @@ describe('ImpactAffiliateProvider', () => {
     provider = module.get<ImpactAffiliateProvider>(ImpactAffiliateProvider);
   });
 
+  afterEach(() => {
+    process.env = { ...OLD_ENV };
+  });
+
   it('source is "impact"', () => {
     expect(provider.source).toBe('impact');
   });
 
-  it('isEnabled returns true when partner/account is active', () => {
-    expect(provider.isEnabled()).toBe(true);
+  describe('isImpactCredentialsPresent / gate / isEnabled', () => {
+    it('requires Account SID and auth token', () => {
+      delete process.env.IMPACT_ACCOUNT_SID;
+      delete process.env.IMPACT_AUTH_TOKEN;
+      expect(isImpactCredentialsPresent()).toBe(false);
+
+      process.env.IMPACT_ACCOUNT_SID = 'IR123';
+      process.env.IMPACT_AUTH_TOKEN = 'secret';
+      expect(isImpactCredentialsPresent()).toBe(true);
+
+      process.env.IMPACT_ACCOUNT_SID = '   ';
+      expect(isImpactCredentialsPresent()).toBe(false);
+    });
+
+    it('Active-contract gate opens only on exact IMPACT_ACTIVE_CONTRACT_GATE=1', () => {
+      delete process.env.IMPACT_ACTIVE_CONTRACT_GATE;
+      expect(isImpactActiveContractGateOpen()).toBe(false);
+
+      process.env.IMPACT_ACTIVE_CONTRACT_GATE = 'true';
+      expect(isImpactActiveContractGateOpen()).toBe(false);
+
+      process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+      expect(isImpactActiveContractGateOpen()).toBe(true);
+    });
+
+    it('isEnabled requires credentials AND Active-contract gate', () => {
+      process.env.IMPACT_ACCOUNT_SID = 'IR123';
+      process.env.IMPACT_AUTH_TOKEN = 'secret';
+      delete process.env.IMPACT_ACTIVE_CONTRACT_GATE;
+      expect(provider.isEnabled()).toBe(false);
+      expect(isImpactEnabled()).toBe(false);
+
+      process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+      expect(provider.isEnabled()).toBe(true);
+      expect(isImpactEnabled()).toBe(true);
+    });
+  });
+
+  describe('syncOffers', () => {
+    it('gated closed > throws clear not-configured / no Active contract', async () => {
+      delete process.env.IMPACT_ACCOUNT_SID;
+      delete process.env.IMPACT_AUTH_TOKEN;
+      delete process.env.IMPACT_ACTIVE_CONTRACT_GATE;
+
+      await expect(provider.syncOffers()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      await expect(provider.syncOffers()).rejects.toThrow(/not configured/i);
+    });
+
+    it('credentials without Active gate > throws Active-contract message', async () => {
+      process.env.IMPACT_ACCOUNT_SID = 'IR123';
+      process.env.IMPACT_AUTH_TOKEN = 'secret';
+      delete process.env.IMPACT_ACTIVE_CONTRACT_GATE;
+
+      await expect(provider.syncOffers()).rejects.toThrow(
+        /Active Impact contract/i,
+      );
+    });
+
+    it('gate open > returns upserted 0 without inventing rates', async () => {
+      process.env.IMPACT_ACCOUNT_SID = 'IR123';
+      process.env.IMPACT_AUTH_TOKEN = 'secret';
+      process.env.IMPACT_ACTIVE_CONTRACT_GATE = '1';
+
+      await expect(provider.syncOffers()).resolves.toEqual({ upserted: 0 });
+    });
   });
 
   describe('isTrustedTrackingLink', () => {
@@ -60,6 +143,18 @@ describe('ImpactAffiliateProvider', () => {
   });
 
   describe('mintTrackingLink', () => {
+    it('throws ServiceUnavailableException when gated closed', async () => {
+      delete process.env.IMPACT_ACTIVE_CONTRACT_GATE;
+
+      await expect(
+        provider.mintTrackingLink({
+          userId: 'u1',
+          offerId: 1,
+          merchantId: 1,
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
     it('throws BadRequestException if offer is missing from database', async () => {
       mockOfferModel.findOne.mockReturnValue({
         lean: () => ({

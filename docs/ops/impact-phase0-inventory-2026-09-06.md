@@ -38,7 +38,6 @@ Verified via direct portal export and sweeper logs on 2026-09-06.
 | Marketplace Bulk Apply | `docs/ops/impact-bulk-apply-progress-2026-09-06.md` (2026-09-06) | — | 2,155 | 5,096 slots applied across 2,315 unique brands; 100% catalog coverage |
 | Pending Contracts | Portal state | — | 2,155 | Awaiting merchant review / partner whitelisting |
 
-
 ## Joined / Active programs (MCP)
 
 MCP has no dedicated list_joined_programs / My Brands Export tool.

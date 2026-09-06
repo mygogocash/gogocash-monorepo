@@ -122,4 +122,24 @@ describe('affiliate-sync.util', () => {
     ]);
     expect(errorSpy).toHaveBeenCalled();
   });
+
+  it('keeps other networks syncing when impact is registered but disabled', async () => {
+    const involve = fakeProvider(
+      'involve',
+      true,
+      jest.fn().mockResolvedValue({ upserted: 2 }),
+    );
+    const impact = fakeProvider('impact', false);
+    const registry = new AffiliateProviderRegistry([involve, impact]);
+    const logger = new Logger('TasksService');
+
+    const report = await syncEnabledAffiliateProviders(registry, logger);
+
+    expect(involve.syncOffers).toHaveBeenCalledTimes(1);
+    expect(impact.syncOffers).not.toHaveBeenCalled();
+    expect(report.providers).toEqual([
+      { source: 'involve', status: 'upserted', upserted: 2 },
+      { source: 'impact', status: 'skipped', reason: 'disabled' },
+    ]);
+  });
 });

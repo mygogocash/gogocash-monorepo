@@ -57,6 +57,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback, then mint via existing Shop Now / GoLink. `knowledge/cashback/gogocompare.md`
 - **GoGoLink** — Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink. `knowledge/cashback/golink.md`
 - **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
+- **Impact source (skeleton)** — OfferSource impact dual-rail — admin Live gate; mint/postback locked until ≥1 Active Impact contract. `knowledge/cashback/impact-source.md`
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`

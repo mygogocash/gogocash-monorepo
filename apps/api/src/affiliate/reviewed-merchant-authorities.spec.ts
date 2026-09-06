@@ -98,7 +98,7 @@ describe('reviewedMerchantAuthorities', () => {
    * regenerates the class one newly synced offer at a time, so every source is
    * asserted here rather than the one that happened to be exempt before.
    */
-  it.each(['involve', 'optimise', 'accesstrade', 'manual'] as const)(
+  it.each(['involve', 'optimise', 'accesstrade', 'impact', 'manual'] as const)(
     'authorizes nothing for source %s when no reviewed domain exists',
     (source) => {
       const result = reviewedMerchantAuthorities(

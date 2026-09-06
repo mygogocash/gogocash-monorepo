@@ -890,7 +890,7 @@ export interface Offer {
    * deliberately empty rather than `preview_url`, so any message naming
    * preview_url is wrong for that source.
    */
-  source?: "involve" | "optimise" | "manual" | "accesstrade";
+  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
   partner_availability?: "unknown" | "available" | "unavailable";
   tracking_hop_class?:
     "merchant" | "paused_interstitial" | "identity_remap" | "unknown";

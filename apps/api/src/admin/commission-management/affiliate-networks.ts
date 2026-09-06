@@ -1,8 +1,10 @@
 import { isAccesstradeEnabled } from 'src/accesstrade/accesstrade.provider';
+import { isImpactEnabled } from 'src/impact/impact.provider';
 import { isOptimiseEnabled } from 'src/optimise/optimise.provider';
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 
-export type AffiliateNetworkId = 'involve_asia' | 'optimise' | 'accesstrade';
+export type AffiliateNetworkId =
+  'involve_asia' | 'optimise' | 'accesstrade' | 'impact';
 
 export type AffiliateNetworkDto = {
   id: AffiliateNetworkId;
@@ -27,6 +29,12 @@ const AFFILIATE_NETWORKS: Omit<AffiliateNetworkDto, 'connected'>[] = [
     name: 'Accesstrade',
     shortDescription: 'Accesstrade affiliate catalogue and reporting.',
   },
+  {
+    id: 'impact',
+    name: 'Impact',
+    shortDescription:
+      'Impact.com catalogue (skeleton — mint/postback gated until ≥1 Active contract).',
+  },
 ];
 
 export function sourceForAffiliateNetwork(
@@ -39,6 +47,8 @@ export function sourceForAffiliateNetwork(
       return 'optimise';
     case 'accesstrade':
       return 'accesstrade';
+    case 'impact':
+      return 'impact';
     default:
       return null;
   }
@@ -49,6 +59,7 @@ export function affiliateNetworkIdForSource(
 ): AffiliateNetworkId {
   if (source === 'optimise') return 'optimise';
   if (source === 'accesstrade') return 'accesstrade';
+  if (source === 'impact') return 'impact';
   if (source === 'involve') return 'involve_asia';
   return 'involve_asia';
 }
@@ -67,6 +78,8 @@ export function listAffiliateNetworks(): AffiliateNetworkDto[] {
           ? isOptimiseEnabled()
           : n.id === 'accesstrade'
             ? isAccesstradeEnabled()
-            : false,
+            : n.id === 'impact'
+              ? isImpactEnabled()
+              : false,
   }));
 }

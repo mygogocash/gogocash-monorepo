@@ -349,12 +349,16 @@ describe('API route inventory', () => {
     // like the /health liveness probe next to it — a monitor must be able to
     // reach it without credentials. It reports reachability only, never data.
     // +1 path / +1 total / +1 public
+    // +0 controllers / +1 paths / +1 total / +1 authenticated 2026-09-06:
+    // GoGoSpend gains GET /spend/months (historical recorded months with per-month
+    // totals for the summary card's month dropdown). Firebase-authenticated
+    // behind AuthGuard + SpendAllowlistGuard — no new controller, no new public surface.
     expect(inventory.counts).toEqual({
-      total: 499,
+      total: 500,
       controllers: 77,
-      paths: 430,
+      paths: 431,
       public: 81,
-      authenticated: 118,
+      authenticated: 119,
       role_gated: 293,
       partner_scoped: 1,
       internal: 6,

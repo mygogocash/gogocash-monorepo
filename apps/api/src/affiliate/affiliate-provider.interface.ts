@@ -1,8 +1,8 @@
 /**
  * Affiliate provider seam.
  *
- * GoGoCash integrates several affiliate networks (Involve Asia today; Optimise
- * Media and Accesstrade next). This port is the ONE narrow surface every
+ * GoGoCash integrates several affiliate networks (Involve Asia, Optimise,
+ * Accesstrade, and Impact skeleton). This port is the ONE narrow surface every
  * network module implements so callers (offer sync cron, admin commission
  * refresh, deeplink minting) never `import` a concrete network service.
  *

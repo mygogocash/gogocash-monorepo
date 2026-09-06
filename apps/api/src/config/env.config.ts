@@ -64,6 +64,15 @@ export default registerAs('env', () => {
     ACCESSTRADE_API_BASE:
       process.env.ACCESSTRADE_API_BASE || 'https://gurkha.accesstrade.in.th',
     ACCESSTRADE_TRACKING_HOSTS: process.env.ACCESSTRADE_TRACKING_HOSTS,
+    /**
+     * Impact.com affiliate network (skeleton).
+     * Mint/postback stay gated until ≥1 Active Impact contract — set
+     * IMPACT_ACTIVE_CONTRACT_GATE=1 only after portal proof. See
+     * knowledge/cashback/impact-source.md.
+     */
+    IMPACT_ACCOUNT_SID: process.env.IMPACT_ACCOUNT_SID,
+    IMPACT_AUTH_TOKEN: process.env.IMPACT_AUTH_TOKEN,
+    IMPACT_ACTIVE_CONTRACT_GATE: process.env.IMPACT_ACTIVE_CONTRACT_GATE,
     // Email (Resend)
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     MAIL_FROM: process.env.MAIL_FROM || 'GoGoCash <noreply@gogocash.co>',

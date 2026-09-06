@@ -58,12 +58,12 @@ ENV NODE_ENV=production
 # the exact-image scan scope (#2357), which is why that scope was reverted.
 #
 # Must run as root and therefore before the `USER node` drop below.
-# libuuid 2.42.3-r0 is on Alpine v3.24 aarch64 and edge/main, but NOT yet on
-# v3.24 x86_64 (Images bake is linux/amd64). Pin from edge/main only.
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 \
- && apk add --no-cache --upgrade \
-      --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main \
-      libuuid=2.42.3-r0
+# Alpine superseded libuuid 2.42.3-r0 with 2.42.3-r1 (Trivy still reports HIGH
+# CVE-2026-78408 against r0), and v3.24 main now carries r1 on both x86_64 and
+# aarch64, so the edge/main repository override is no longer needed. Keep the
+# exact version pin: it is also what busts a stale apk layer in the BuildKit
+# cache when the package moves.
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1
 
 # Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
 # is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),

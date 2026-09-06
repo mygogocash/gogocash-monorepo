@@ -41,7 +41,7 @@ describe('AffiliateCatalogAdminService', () => {
     service = moduleRef.get(AffiliateCatalogAdminService);
   });
 
-  it('coverage > given an empty store > then still returns involve/optimise/accesstrade/manual at zero', async () => {
+  it('coverage > given an empty store > then still returns involve/optimise/accesstrade/impact/manual at zero', async () => {
     registry.providerFor.mockImplementation((source: string) =>
       source === 'involve' ? { isEnabled: () => true } : null,
     );
@@ -68,6 +68,15 @@ describe('AffiliateCatalogAdminService', () => {
         },
         {
           source: 'accesstrade',
+          enabled: false,
+          total: 0,
+          approved: 0,
+          pending_review: 0,
+          rejected: 0,
+          last_synced_at: null,
+        },
+        {
+          source: 'impact',
           enabled: false,
           total: 0,
           approved: 0,
