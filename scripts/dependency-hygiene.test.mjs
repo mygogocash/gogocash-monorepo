@@ -649,6 +649,17 @@ test("lockfile > multer > every copy is >= 2.3.0 (CVE-2026-77078 / CVE-2026-8233
   );
 });
 
+test("lockfile > qs > every copy is >= 6.16.0 (Dependabot #94/#95)", () => {
+  const stale = lockEntriesFor("qs").filter(
+    ({ version }) => compareVersions(version, "6.16.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "qs below 6.16.0 — CVE-2026-82562 (array-limit bypass via bracket-key comma parsing) and CVE-2026-82417 (DoS via isBuffer uncaught exception). Bump the root override to 6.16.0 and regenerate package-lock.json",
+  );
+});
+
 // THE ROOT TYPESCRIPT ALIAS PAIR — load-bearing, and easy to mistake for a typo.
 //
 // The root manifest carries two aliases instead of a plain `typescript` entry:
