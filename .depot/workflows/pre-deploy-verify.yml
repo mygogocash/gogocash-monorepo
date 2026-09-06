@@ -295,10 +295,20 @@ jobs:
           trap 'shred -u "$status_file" 2>/dev/null || rm -f "$status_file"' EXIT
 
           for attempt in $(seq 1 60); do
-            railway status \
+            # The Railway API is a third party on the far side of the network.
+            # Under `set -e` a bare invocation turned one transient
+            # "error sending request for url (backboard.railway.com/graphql/v2):
+            # operation timed out" into an aborted wait at try 17/60, even
+            # though the lane went on to converge normally. Treat a failed
+            # query as an unsuccessful attempt, not as a verdict.
+            if ! railway status \
               --project "$RAILWAY_PROJECT_ID" \
               --environment "$ENVIRONMENT" \
-              --json > "$status_file"
+              --json > "$status_file" 2>/dev/null; then
+              echo "try ${attempt}/60: Railway status query failed; retrying"
+              if [ "$attempt" -le 6 ]; then sleep 5; else sleep 15; fi
+              continue
+            fi
             : > "$evidence"
             ready=true
 
