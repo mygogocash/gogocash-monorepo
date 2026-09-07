@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 
 import Input from "../form/input/InputField";
 import { fetcher } from "@/lib/axios/client";
+import { isActiveGoGoCashOffer } from "@/lib/isActiveGoGoCashOffer";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
 import {
   mergeAutocompleteTextFieldSlotProps,
@@ -29,7 +30,9 @@ import type { ResCategoryList } from "@/types/category";
  * Quest rounds keep the text box on purpose: rounds are short-lived and there is
  * no admin list endpoint to populate a dropdown from.
  */
-const PICKER_RESULTS_LIMIT = 30;
+// Matches the quest brand picker. Inactive rows are dropped after the fetch, so
+// a larger page keeps live brands from being crowded out of the results.
+const PICKER_RESULTS_LIMIT = 100;
 
 type Props = {
   destinationKey: string;
@@ -46,17 +49,27 @@ function BrandPicker({
 }: Omit<Props, "destinationKey">) {
   const [search, setSearch] = useState("");
 
+  /*
+   * No `status` filter on the request.
+   *
+   * This asked the API for `status: "approved"` on the reasoning that it is the
+   * schema default. It is not the same thing: the default only applies to
+   * documents Mongoose creates with the field unset, and legacy Involve rows
+   * arrive through bulk upsert without one. `filter.status = 'approved'` then
+   * matches nothing for them, so a live brand like HomePro was missing from the
+   * picker while the Brands table — which sends no status filter — listed it.
+   *
+   * Activity is decided client-side by `isActiveGoGoCashOffer`, the same helper
+   * the quest brand picker uses. It excludes by blocklist (hidden, pending or
+   * rejected) rather than requiring a specific value, so an offer with no
+   * `status` at all still counts as live — which is what the customer app does.
+   */
   const query = useMemo(
     () => ({
       search: search.trim(),
       page: 1,
       limit: PICKER_RESULTS_LIMIT,
-      // Only brands the customer app will actually open. `approved` is the
-      // schema default, so legacy Involve rows are included and only
-      // pending_review / rejected brands are held back.
-      status: "approved",
       country: "",
-      market: "",
     }),
     [search],
   );
@@ -83,7 +96,7 @@ function BrandPicker({
   });
 
   const options = useMemo(() => {
-    const rows = page?.data ?? [];
+    const rows = (page?.data ?? []).filter(isActiveGoGoCashOffer);
     if (
       selectedOffer &&
       !rows.some((offer) => offer._id === selectedOffer._id)

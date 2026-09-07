@@ -1,9 +1,16 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { fetchOffersList } from "@/lib/query/offersQueries";
 import type { BannerRequestForm } from "@/types/banner";
 import FormUpdate from "./FormUpdate";
 import { buildBannerSlotFormState } from "./bannerFormPayload";
@@ -21,11 +28,35 @@ vi.mock("@/lib/query/offersQueries", () => ({
         offer_name: "Traveloka",
         offer_name_display: "Traveloka",
         countries: "TH",
+        status: "approved",
+      },
+      // A legacy Involve row: bulk-upserted with no `status` at all. The
+      // customer app treats it as live, and so must the picker.
+      {
+        _id: "6512ab34cd56ef7890000001",
+        offer_name: "HomePro",
+        offer_name_display: "HomePro",
+        countries: "TH",
+      },
+      // Not live — must never be offered as a banner destination.
+      {
+        _id: "6512ab34cd56ef7890000002",
+        offer_name: "Pending Brand",
+        offer_name_display: "Pending Brand",
+        countries: "TH",
+        status: "pending_review",
+      },
+      {
+        _id: "6512ab34cd56ef7890000003",
+        offer_name: "Hidden Brand",
+        offer_name_display: "Hidden Brand",
+        countries: "TH",
+        disabled: true,
       },
     ],
     page: 1,
-    limit: 30,
-    total: 1,
+    limit: 100,
+    total: 4,
     totalPages: 1,
   })),
 }));
@@ -188,6 +219,58 @@ describe("Banner destination editor", () => {
       null,
     );
     expect(screen.getByPlaceholderText("Search a brand…")).toBeTruthy();
+  });
+
+  /*
+   * The picker asked the API for `status: "approved"`, which is not the same as
+   * "live": the schema default only applies to documents Mongoose creates with
+   * the field unset, so legacy Involve rows bulk-upserted without a `status`
+   * matched nothing and vanished from the list. HomePro was live in Brands
+   * Management and absent here.
+   */
+  it("given a brand list request > then it does not filter by status server-side", async () => {
+    render(<Harness initialForm={makeForm({ link_kind_5: "app" })} />);
+
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "shop" },
+    });
+
+    await waitFor(() => expect(fetchOffersList).toHaveBeenCalled());
+    for (const [sent] of vi.mocked(fetchOffersList).mock.calls) {
+      expect(sent).not.toHaveProperty("status");
+    }
+  });
+
+  it("given a live brand with no status field > then it is offered as a destination", async () => {
+    render(<Harness initialForm={makeForm({ link_kind_5: "app" })} />);
+
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "shop" },
+    });
+
+    // Typing is what opens the MUI popup reliably in a DOM test; the picker's
+    // filterOptions is a pass-through, so the server-side search decides the list.
+    fireEvent.change(screen.getByPlaceholderText("Search a brand…"), {
+      target: { value: "Home" },
+    });
+
+    expect(await screen.findByText("HomePro")).toBeTruthy();
+  });
+
+  it("given pending or hidden brands > then they are not offered as destinations", async () => {
+    render(<Harness initialForm={makeForm({ link_kind_5: "app" })} />);
+
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "shop" },
+    });
+
+    fireEvent.change(screen.getByPlaceholderText("Search a brand…"), {
+      target: { value: "Brand" },
+    });
+
+    await screen.findByText("HomePro");
+    expect(screen.queryByText("Pending Brand")).toBe(null);
+    expect(screen.queryByText("Hidden Brand")).toBe(null);
   });
 
   it("given Specific category is selected > then a category picker is shown", () => {
