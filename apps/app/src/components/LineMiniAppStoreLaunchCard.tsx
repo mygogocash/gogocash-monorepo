@@ -100,32 +100,38 @@ export function LineMiniAppStoreLaunchCard({
           </Link>
         </View>
       )}
-      <Pressable
-        accessibilityLabel={tc(lineMiniAppStoreLaunchAppStoreAction)}
-        accessibilityRole="link"
-        onPress={() => {
-          void Linking.openURL(APP_STORE_LISTING_URL);
-        }}
-        style={ready ? styles.primaryAction : styles.secondaryAction}
-      >
-        <Text
-          style={ready ? styles.primaryActionText : styles.secondaryActionText}
+      <View style={styles.storeRow}>
+        <Pressable
+          accessibilityLabel={tc(lineMiniAppStoreLaunchAppStoreAction)}
+          accessibilityRole="link"
+          onPress={() => {
+            void Linking.openURL(APP_STORE_LISTING_URL);
+          }}
+          style={
+            ready ? styles.storePrimaryAction : styles.storeSecondaryAction
+          }
         >
-          {tc(lineMiniAppStoreLaunchAppStoreAction)}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityLabel={tc(lineMiniAppStoreLaunchPlaySoon)}
-        accessibilityRole="link"
-        onPress={() => {
-          void Linking.openURL(PLAY_STORE_LISTING_URL);
-        }}
-        style={styles.secondaryAction}
-      >
-        <Text style={styles.secondaryActionText}>
-          {tc(lineMiniAppStoreLaunchPlaySoon)}
-        </Text>
-      </Pressable>
+          <Text
+            style={
+              ready ? styles.primaryActionText : styles.secondaryActionText
+            }
+          >
+            {tc(lineMiniAppStoreLaunchAppStoreAction)}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel={tc(lineMiniAppStoreLaunchPlaySoon)}
+          accessibilityRole="link"
+          onPress={() => {
+            void Linking.openURL(PLAY_STORE_LISTING_URL);
+          }}
+          style={styles.storeSecondaryAction}
+        >
+          <Text style={styles.secondaryActionText}>
+            {tc(lineMiniAppStoreLaunchPlaySoon)}
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -189,6 +195,35 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
+    },
+    storeRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+      width: "100%",
+    },
+    storePrimaryAction: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      flexBasis: "45%",
+      flexGrow: 1,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: 18,
+    },
+    storeSecondaryAction: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      borderColor: colors.primary,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexBasis: "45%",
+      flexGrow: 1,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: 18,
     },
   });
 }

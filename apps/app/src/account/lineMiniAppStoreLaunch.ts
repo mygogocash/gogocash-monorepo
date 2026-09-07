@@ -15,15 +15,15 @@ export const lineMiniAppStoreLaunchTitle =
   "GoGoCash is on the App Store and Google Play";
 export const lineMiniAppStoreLaunchBody =
   "Download the app now on the App Store or Google Play. Before you download, link a phone number or an email and password so you can sign in with the same account and cashback.";
-export const lineMiniAppStoreLaunchAppStoreAction = "Get it on the App Store";
-export const lineMiniAppStoreLaunchPlaySoon = "Get it on Google Play";
+export const lineMiniAppStoreLaunchAppStoreAction = "Apple Store";
+export const lineMiniAppStoreLaunchPlaySoon = "Play Store";
 export const lineMiniAppStoreLaunchPhoneAction = "Link Phone Number";
 export const lineMiniAppStoreLaunchEmailAction =
   "Link email and create a password";
 export const lineMiniAppStoreLaunchReadyTitle =
   "You're ready for the GoGoCash app";
 export const lineMiniAppStoreLaunchReadyBody =
-  "Sign in on the app with your linked phone number or email. Same account, same cashback.";
+  "Sign in with your linked phone or email. Same cashback.";
 
 function hasTrimmedValue(value: string | null | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
