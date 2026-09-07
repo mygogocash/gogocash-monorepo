@@ -1,10 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  currentPrivacyNoticeMarkdown,
-  privacyNotice32Markdown,
-} from '../../../app/src/legal/currentPrivacyNoticeMarkdown';
+import { currentPrivacyNoticeMarkdown } from '../../../app/src/legal/currentPrivacyNoticeMarkdown';
 import {
   DATA_PROCESSORS,
   processorNameTokens,
@@ -25,8 +22,8 @@ function isNamedInNotice(processor: DataProcessor): boolean {
 /**
  * #2231 — the processor table drifted behind the code and nothing turned red.
  *
- * These tests pin the bundled / live 3.1 notice. 3.2 publication bytes are
- * tested separately; waivers flip only after Legal Management publishes.
+ * These tests pin the bundled / live 3.2 notice. New processors still need
+ * either a notice name or an explicit waiver.
  */
 describe('data processor registry', () => {
   it('registers no processor twice', () => {
@@ -68,9 +65,8 @@ describe('data processor registry', () => {
   });
 
   /**
-   * The forward guard. When Privacy Notice 3.2 publishes and names one of
-   * these, this fails until the waiver is flipped to `disclosed` — so the
-   * registry is updated as part of the republish instead of rotting.
+   * Forward guard: if a processor is still waived but already named in the
+   * live notice, the waiver is stale and must flip to `disclosed`.
    */
   it('no undisclosed processor is already named in the notice', () => {
     const shouldFlip = DATA_PROCESSORS.filter(
@@ -80,36 +76,15 @@ describe('data processor registry', () => {
   });
 
   /**
-   * Documents the #2231 gap as an exact expected set. Adding a new outbound
-   * processor without disclosing it fails here, forcing the omission to be a
-   * decision rather than an oversight.
+   * After Privacy Notice 3.2 published, the #2231 set is disclosed. Adding a
+   * new outbound processor without a notice name or a waiver fails here.
    */
-  it('pins the known undisclosed set to #2231', () => {
+  it('pins the live undisclosed set to empty after 3.2', () => {
     const undisclosedNames = DATA_PROCESSORS.filter(
       (p) => p.disclosure.state === 'undisclosed',
     )
       .map((p) => p.name)
       .sort();
-    expect(undisclosedNames).toEqual([
-      'Accesstrade',
-      'Google AdMob',
-      'Google Analytics 4',
-      'Google Cloud Storage',
-      'Meta Messenger',
-      'RevenueCat',
-      'Salt Edge',
-    ]);
-  });
-
-  it('names every waived processor in the 3.2 publication candidate', () => {
-    const candidate = privacyNotice32Markdown.toLowerCase();
-    const unnamed = DATA_PROCESSORS.filter(
-      (p) =>
-        p.disclosure.state === 'undisclosed' &&
-        !processorNameTokens(p).some((token) =>
-          candidate.includes(token.toLowerCase()),
-        ),
-    ).map((p) => p.name);
-    expect(unnamed).toEqual([]);
+    expect(undisclosedNames).toEqual([]);
   });
 });

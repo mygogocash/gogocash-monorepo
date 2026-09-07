@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseLegalMarkdown } from "@mobile/legal/legalMarkdown";
 import { bundledLegalDocuments } from "@mobile/legal/bundledLegalDocuments";
-import {
-  currentPrivacyNoticeMarkdown,
-  privacyNotice32Markdown,
-} from "@mobile/legal/currentPrivacyNoticeMarkdown";
+import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
 import { currentTermsOfServiceMarkdown } from "@mobile/legal/currentTermsOfServiceMarkdown";
 
 describe("full landing-page terms markdown", () => {
@@ -49,7 +46,9 @@ describe("full landing-page terms markdown", () => {
       "**วันที่มีผลบังคับใช้:** 2 สิงหาคม 2569",
     );
     expect(currentTermsOfServiceMarkdown).toContain("**เวอร์ชัน:** 2.2");
-    expect(currentTermsOfServiceMarkdown).toContain("### 5.7 MyCashBack transition");
+    expect(currentTermsOfServiceMarkdown).toContain(
+      "### 5.7 MyCashBack transition",
+    );
     expect(currentTermsOfServiceMarkdown).toContain(
       "no longer accepts new MyCashBack user registrations or new MyCashBack account-linking requests",
     );
@@ -60,7 +59,9 @@ describe("full landing-page terms markdown", () => {
       "The minimum withdrawal threshold for GoGoCash Cashback is THB 50",
     );
     expect(currentTermsOfServiceMarkdown).not.toContain("THB 100");
-    expect(currentTermsOfServiceMarkdown).not.toContain("ยอดถอนขั้นต่ำคือ 100 บาท");
+    expect(currentTermsOfServiceMarkdown).not.toContain(
+      "ยอดถอนขั้นต่ำคือ 100 บาท",
+    );
     expect(currentTermsOfServiceMarkdown).toContain(
       "ยอดถอนขั้นต่ำสำหรับเงินคืน GoGoCash คือ 50 บาท",
     );
@@ -77,7 +78,7 @@ describe("full landing-page terms markdown", () => {
     const blocks = parseLegalMarkdown(currentPrivacyNoticeMarkdown);
     expect(blocks.length).toBeGreaterThan(100);
     expect(currentPrivacyNoticeMarkdown).toContain(
-      "**Effective Date:** 2 August 2026",
+      "**Effective Date:** 5 September 2026",
     );
     expect(currentPrivacyNoticeMarkdown).toContain(
       "[Terms of Service](https://gogocash.co/terms-of-service)",
@@ -87,13 +88,13 @@ describe("full landing-page terms markdown", () => {
     );
     expect(currentPrivacyNoticeMarkdown).not.toContain("Terms of Use");
     expect(currentPrivacyNoticeMarkdown).toContain(
-      "**Last Updated:** 2 August 2026",
+      "**Last Updated:** 5 September 2026",
     );
-    expect(currentPrivacyNoticeMarkdown).toContain("**Version:** 3.1");
+    expect(currentPrivacyNoticeMarkdown).toContain("**Version:** 3.2");
     expect(currentPrivacyNoticeMarkdown).toContain(
-      "**วันที่มีผลบังคับใช้:** 2 สิงหาคม 2569",
+      "**วันที่มีผลบังคับใช้:** 5 กันยายน 2569",
     );
-    expect(currentPrivacyNoticeMarkdown).toContain("**เวอร์ชัน:** 3.1");
+    expect(currentPrivacyNoticeMarkdown).toContain("**เวอร์ชัน:** 3.2");
     expect(currentPrivacyNoticeMarkdown).toContain(
       "MyCashBack contact or account-linking identifiers, where you linked a MyCashBack account before 2 August 2026",
     );
@@ -128,22 +129,28 @@ describe("full landing-page terms markdown", () => {
     expect(currentPrivacyNoticeMarkdown).not.toContain("**Version:** 3.0");
   });
 
-  it("keeps Privacy Notice 3.2 as a publication candidate until Legal Management publishes", () => {
-    expect(privacyNotice32Markdown).toContain("**Version:** 3.2");
-    expect(privacyNotice32Markdown).toContain("**เวอร์ชัน:** 3.2");
-    expect(privacyNotice32Markdown).toContain("**Effective Date:** 5 September 2026");
-    expect(privacyNotice32Markdown).not.toContain("GoGoSense");
-    expect(privacyNotice32Markdown).toContain("GoGoTrack");
-    expect(privacyNotice32Markdown).toContain("Google AdMob");
-    expect(privacyNotice32Markdown).toContain("RevenueCat");
-    expect(privacyNotice32Markdown).toContain("Accesstrade");
-    expect(privacyNotice32Markdown).toContain("Google Analytics 4");
-    expect(privacyNotice32Markdown).toContain("Salt Edge");
-    expect(privacyNotice32Markdown).toContain("Meta / Messenger");
-    expect(privacyNotice32Markdown).toContain("Google Cloud Storage");
-    expect(privacyNotice32Markdown).not.toContain("90 days from the observation");
-    expect(privacyNotice32Markdown).not.toContain("The ClickID is the only link");
-    expect(privacyNotice32Markdown).not.toContain(
+  it("floors the bundled Privacy Notice on live 3.2", () => {
+    expect(currentPrivacyNoticeMarkdown).toContain("**Version:** 3.2");
+    expect(currentPrivacyNoticeMarkdown).toContain("**เวอร์ชัน:** 3.2");
+    expect(currentPrivacyNoticeMarkdown).toContain(
+      "**Effective Date:** 5 September 2026",
+    );
+    expect(currentPrivacyNoticeMarkdown).not.toContain("GoGoSense");
+    expect(currentPrivacyNoticeMarkdown).toContain("GoGoTrack");
+    expect(currentPrivacyNoticeMarkdown).toContain("Google AdMob");
+    expect(currentPrivacyNoticeMarkdown).toContain("RevenueCat");
+    expect(currentPrivacyNoticeMarkdown).toContain("Accesstrade");
+    expect(currentPrivacyNoticeMarkdown).toContain("Google Analytics 4");
+    expect(currentPrivacyNoticeMarkdown).toContain("Salt Edge");
+    expect(currentPrivacyNoticeMarkdown).toContain("Meta / Messenger");
+    expect(currentPrivacyNoticeMarkdown).toContain("Google Cloud Storage");
+    expect(currentPrivacyNoticeMarkdown).not.toContain(
+      "90 days from the observation",
+    );
+    expect(currentPrivacyNoticeMarkdown).not.toContain(
+      "The ClickID is the only link",
+    );
+    expect(currentPrivacyNoticeMarkdown).not.toContain(
       "ClickID เป็นตัวเชื่อมโยงเพียงอย่างเดียว",
     );
   });

@@ -13,15 +13,9 @@
  * too, so `data-processor-registry.spec.ts` pins every claim here against the
  * live notice bytes and against the filesystem.
  *
- * This registry deliberately does NOT assert that the current notice is
- * correct — it cannot, because Privacy Notice 3.1 is byte-pinned in
- * `legal-baseline-hashes.ts` and republishing is counsel-gated. What it does
- * is make the gap explicit and make *new* drift impossible: adding a processor
- * without either disclosing it or filing a waiver fails the build.
- *
- * Privacy Notice 3.2 publication bytes live in `privacyNotice32Markdown`.
- * When Legal Management publishes those bytes, flip each waiver to
- * `disclosed` and floor the bundled notice on 3.2 in the same change.
+ * Adding a processor without either disclosing it in the live notice or
+ * filing a waiver fails the build. Privacy Notice 3.2 is live (Legal
+ * Management, 2026-09-07); waivers below are `disclosed`.
  */
 export type ProcessorDisclosure =
   | { readonly state: 'disclosed' }
@@ -40,11 +34,6 @@ export interface DataProcessor {
 }
 
 const disclosed: ProcessorDisclosure = { state: 'disclosed' };
-/** File a waiver with `undisclosed('#issue')` when a new processor is not named yet. */
-const undisclosed = (trackedBy: string): ProcessorDisclosure => ({
-  state: 'undisclosed',
-  trackedBy,
-});
 
 export const DATA_PROCESSORS: readonly DataProcessor[] = [
   // ---- Named in Privacy Notice 3.1 ----
@@ -81,19 +70,19 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
     disclosure: disclosed,
   },
 
-  // ---- Transmitting today, NOT named in Privacy Notice 3.1 (#2231) ----
+  // ---- Named in Privacy Notice 3.2 (Legal Management 2026-09-07) ----
   {
     name: 'Salt Edge',
     aliases: ['SaltEdge'],
     integration: 'apps/api/src/spend/salt-edge.client.ts',
     receives: 'Bank account connection and transaction retrieval',
-    disclosure: undisclosed('#2231, #2232'),
+    disclosure: disclosed,
   },
   {
     name: 'RevenueCat',
     integration: 'apps/api/src/customer-billing',
     receives: 'Store subscription entitlements and purchase webhooks',
-    disclosure: undisclosed('#2231'),
+    disclosure: disclosed,
   },
   {
     name: 'Google Analytics 4',
@@ -101,20 +90,20 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
     integration:
       'apps/api/src/analytics/destinations/ga4-measurement-protocol.ts',
     receives: 'Server-side measurement-protocol events',
-    disclosure: undisclosed('#2231'),
+    disclosure: disclosed,
   },
   {
     name: 'Accesstrade',
     integration: 'apps/api/src/accesstrade',
     receives: 'Outbound click attribution and conversion postbacks',
-    disclosure: undisclosed('#2231, #2220'),
+    disclosure: disclosed,
   },
   {
     name: 'Meta Messenger',
     aliases: ['Messenger'],
     integration: 'apps/api/src/support-inbox',
     receives: 'Support conversation content and sender identity',
-    disclosure: undisclosed('#2231'),
+    disclosure: disclosed,
   },
   {
     name: 'Google AdMob',
@@ -122,14 +111,14 @@ export const DATA_PROCESSORS: readonly DataProcessor[] = [
     integration: 'apps/app/src/ads/rewardedAdGoogleAdapter.ts',
     receives:
       'Advertising identifier and ad-request context for rewarded ads; also in-app usage events while AdMob user metrics is enabled',
-    disclosure: undisclosed('#2231, #2319'),
+    disclosure: disclosed,
   },
   {
     name: 'Google Cloud Storage',
     aliases: ['Google Cloud', 'Google Drive'],
     integration: 'apps/api/src/media/media-original-archive.service.ts',
     receives: 'Original uploaded media archived per object',
-    disclosure: undisclosed('#2231'),
+    disclosure: disclosed,
   },
 ] as const;
 

@@ -362,14 +362,12 @@ function applyPrivacyNotice32(document: string): string {
   return document;
 }
 
-/** Live / bundled Privacy Notice 3.1. Seed and readiness pin these bytes. */
-export const currentPrivacyNoticeMarkdown = buildCurrentPrivacyNoticeMarkdown();
-
 /**
- * Privacy Notice 3.2 publication candidate (#2231). Paste these bytes in
- * Legal Management. Do not floor the in-app bundle on 3.2 until Mongo
- * publishes the same SHA.
+ * Live / bundled Privacy Notice 3.2.
+ * Legal Management published these bytes on production 2026-09-07
+ * (SHA e49519a3…) and preview the same day. 3.1 remains pinned for
+ * historical Mongo rows in legal-availability-readiness.
  */
-export const privacyNotice32Markdown = applyPrivacyNotice32(
-  currentPrivacyNoticeMarkdown,
+export const currentPrivacyNoticeMarkdown = applyPrivacyNotice32(
+  buildCurrentPrivacyNoticeMarkdown(),
 );
