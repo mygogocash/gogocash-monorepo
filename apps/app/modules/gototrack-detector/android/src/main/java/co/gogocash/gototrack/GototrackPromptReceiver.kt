@@ -16,7 +16,12 @@ class GototrackPromptReceiver : BroadcastReceiver() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             setPackage(context.packageName)
           }
-        context.startActivity(launchIntent)
+        try {
+          context.startActivity(launchIntent)
+        } catch (_: Throwable) {
+          // Ignored if BAL-blocked on Android 12+; GototrackMonitorService now uses
+          // direct PendingIntent.getActivity for prompts (#2379).
+        }
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_PROMPT)
       }
       ACTION_DISMISS -> {

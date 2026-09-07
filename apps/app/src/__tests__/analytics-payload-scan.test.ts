@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { scannableAnalyticsPayload } from "../test-support/analyticsPayloadScan";
@@ -78,6 +81,22 @@ describe("scannableAnalyticsPayload (#1847)", () => {
   it("rejects a payload that was never captured", () => {
     expect(() => scannableAnalyticsPayload(undefined)).toThrow(
       /was not captured/,
+    );
+  });
+
+  /*
+   * #2205 — the render suite was switched to this helper in #1847; the unit
+   * file kept JSON.stringify-ing the whole payload, so a random journey_id
+   * containing "9988" still reddened the coverage run. Pin the leftover.
+   */
+  it("the brand_detail_opened unit guard uses the redacting scan (#2205)", () => {
+    const source = readFileSync(
+      resolve(__dirname, "./brand-detail-opened-analytics.test.ts"),
+      "utf8",
+    );
+    expect(source).toContain("scannableAnalyticsPayload");
+    expect(source).not.toMatch(
+      /JSON\.stringify\(\s*posthog\.mock\.calls\[0\]\[1\]\s*\)/,
     );
   });
 });

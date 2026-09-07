@@ -262,8 +262,8 @@ API; the spec installs no route mocks.
 export EXECUTE=1
 export PHASE=prepare-retire
 export ENVIRONMENT=dev
-export API_URL=https://api.dev.gogocash.co
-export ADMIN_URL=https://admin.dev.gogocash.co
+export API_URL=https://api-staging.gogocash.co
+export ADMIN_URL=https://admin-staging.gogocash.co
 export CANDIDATE_SHA='<40-char deployed SHA>'
 export QA_OWNER=alice
 export QA_MARKER=policy-qa-dev-20260717t120000z-alice
@@ -368,8 +368,8 @@ Use a superadmin token:
 export EXECUTE=1
 export PHASE=purge
 export ENVIRONMENT=dev # or staging, matching the evidence
-export API_URL=https://api.dev.gogocash.co
-export ADMIN_URL=https://admin.dev.gogocash.co
+export API_URL=https://api-staging.gogocash.co
+export ADMIN_URL=https://admin-staging.gogocash.co
 export CANDIDATE_SHA='<same accepted SHA>'
 export QA_OWNER=alice
 export QA_MARKER='<exact marker from prepare-retire>'

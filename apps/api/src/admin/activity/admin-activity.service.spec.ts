@@ -135,6 +135,7 @@ describe('AdminActivityService', () => {
     expect(activityModel.find).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'withdraw.status_changed',
+        access_kind: { $ne: 'read' },
         $or: expect.any(Array),
       }),
     );
@@ -186,7 +187,84 @@ describe('AdminActivityService', () => {
     );
 
     expect(activityModel.find).toHaveBeenCalledWith({
+      access_kind: { $ne: 'read' },
       'metadata.market': { $in: ['TH'] },
+    });
+  });
+
+  it('appendRead > given a registered read action > then stamps access_kind and expire_at', async () => {
+    await service.appendRead({
+      actor_id: 'admin-1',
+      actor_label: 'ops@gogocash.com',
+      action: 'user.list_viewed',
+      entity_type: 'user',
+      summary: 'Viewed customer list',
+      metadata: {
+        result_count: 2,
+        query_kind: 'email',
+        query_len: 17,
+        subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+        email: 'alice@example.com',
+      },
+    });
+
+    expect(activityModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_type: 'admin',
+        action: 'user.list_viewed',
+        access_kind: 'read',
+        expire_at: expect.any(Date),
+        metadata: {
+          result_count: 2,
+          query_kind: 'email',
+          query_len: 17,
+          subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+        },
+      }),
+    );
+    const written = activityModel.create.mock.calls[0][0] as {
+      metadata: Record<string, unknown>;
+    };
+    expect(JSON.stringify(written.metadata)).not.toContain('alice@example.com');
+  });
+
+  it('appendRead > given a mutation action > then refuses so a caller cannot TTL a write', async () => {
+    await expect(
+      service.appendRead({
+        actor_id: 'admin-1',
+        actor_label: 'ops@gogocash.com',
+        action: 'wallet.frozen' as never,
+        entity_type: 'wallet',
+        summary: 'nope',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(activityModel.create).not.toHaveBeenCalled();
+  });
+
+  it('list > excludes read events by default so Platform Activity stays a mutation log', async () => {
+    await service.list({ page: 1, limit: 20 });
+
+    expect(activityModel.find).toHaveBeenCalledWith({
+      access_kind: { $ne: 'read' },
+    });
+  });
+
+  it('list > includes reads when include_reads is set', async () => {
+    await service.list({ page: 1, limit: 20, include_reads: true });
+
+    expect(activityModel.find).toHaveBeenCalledWith({});
+  });
+
+  it('list > includes reads when filtering a read action or a subject id', async () => {
+    await service.list({ page: 1, limit: 20, action: 'user.list_viewed' });
+    expect(activityModel.find).toHaveBeenCalledWith({
+      action: 'user.list_viewed',
+    });
+
+    activityModel.find.mockClear();
+    await service.list({ page: 1, limit: 20, entity_id: 'u1' });
+    expect(activityModel.find).toHaveBeenCalledWith({
+      $or: [{ entity_id: 'u1' }, { 'metadata.subject_ids': 'u1' }],
     });
   });
 

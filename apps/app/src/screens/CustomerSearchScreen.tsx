@@ -7,12 +7,14 @@ import { resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { usePublicCatalogPullToRefresh } from "@mobile/account/usePublicCatalogPullToRefresh";
 import {
+  orderPopularSearchTerms,
   rankPopularLiveBrandTerms,
   resolveSearchSuggestionItem,
 } from "@mobile/account/searchSuggestionResource";
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
 import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { getResponsiveHomeLayoutMetrics, webHomePromoSections } from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import {
@@ -71,7 +73,16 @@ export function CustomerSearchScreen() {
   // featured endpoint is empty, so without this the trending chips and the
   // suggestions grid rendered fixture demo brands (issue #248).
   const liveFallbackTerms = useMemo(() => rankPopularLiveBrandTerms(liveCards), [liveCards]);
-  const suggestionTerms = useFeaturedSearchTerms(liveFallbackTerms);
+  const featuredTerms = useFeaturedSearchTerms(liveFallbackTerms);
+  const popularOrderVariant = useUiFlag<"control" | "test">(
+    "home-search-popular-order-v1",
+    "control",
+    ["control", "test"],
+  );
+  const suggestionTerms = useMemo(
+    () => orderPopularSearchTerms(featuredTerms, popularOrderVariant),
+    [featuredTerms, popularOrderVariant],
+  );
   const columnCount = homeLayout.contentWidth >= 768 ? 3 : 2;
   const trimmedQuery = normalizeSearchQuery(query);
   const hasQuery = trimmedQuery.length > 0;

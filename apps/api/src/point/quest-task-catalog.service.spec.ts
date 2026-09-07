@@ -7,6 +7,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { Quest } from './schemas/quest.schema';
 
@@ -179,6 +180,227 @@ describe('QuestTaskCatalogService', () => {
     expect(offerModel.find.mock.results[0].value.limit).toHaveBeenCalledWith(
       100,
     );
+  });
+
+  /**
+   * The operator can switch a BACKUP brand off. Those rows are computed from
+   * the Offer catalogue rather than stored on the Quest, so "remove" is a
+   * per-Quest suppression list rather than a delete.
+   *
+   * These three cases pin the boundary of what the list may do: it hides
+   * backup rows, it never touches a task the operator wrote, and it never
+   * reaches the system bonus rule.
+   */
+  it('given a hidden backup brand > then it is not rendered to customers', async () => {
+    const hiddenOfferId = new Types.ObjectId();
+    const shownOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+        hidden_backup_offer_ids: [hiddenOfferId.toHexString()],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: hiddenOfferId,
+          offer_name_display: 'Dropped',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+        {
+          _id: shownOfferId,
+          offer_name_display: 'Kept',
+          merchant_id: 20,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      `legacy:offer:${shownOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+    // The seam still has to renumber, or the app renders two rows at index 1.
+    expect(result.tasks.map((task) => task.sort_order)).toEqual([0, 1]);
+  });
+
+  it('given a hidden backup brand on a quest that also stores tasks > then only the backup row goes', async () => {
+    const storedOfferId = new Types.ObjectId();
+    const hiddenOfferId = new Types.ObjectId();
+    const shownOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: storedOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+          },
+        ],
+        hidden_backup_offer_ids: [hiddenOfferId.toHexString()],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: storedOfferId,
+          offer_name_display: 'Mine',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+        {
+          _id: hiddenOfferId,
+          offer_name_display: 'Dropped',
+          merchant_id: 20,
+          extra_point: 50,
+        },
+        {
+          _id: shownOfferId,
+          offer_name_display: 'Kept',
+          merchant_id: 30,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      `legacy:offer:${shownOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  it("given a hidden id that matches a stored task offer > then the operator's own task still renders", async () => {
+    // Hiding is a statement about the BACKUP set. A stale entry left behind
+    // after the operator adopted that brand must not delete their own work.
+    const storedOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: storedOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+          },
+        ],
+        hidden_backup_offer_ids: [storedOfferId.toHexString()],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: storedOfferId,
+          offer_name_display: 'Mine',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  /**
+   * Until sponsor quests existed, "the customer catalogue" had one right
+   * answer and the route needed no id. A sponsor quest can only be opened by
+   * id, so the catalogue has to answer for a NAMED quest too.
+   *
+   * The id is the security boundary: it must resolve only quests that are
+   * live right now. A draft, a future quest or a closed one is not the
+   * customer's business, and an id-addressable route is exactly how that would
+   * leak.
+   */
+  it('given a live sponsor quest id > then its catalogue is served', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        quest_type: 'sponsor',
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        config_revision: 2,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Sponsor brand',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalogForQuest(
+      questId.toHexString(),
+    );
+
+    expect(result.quest_id).toBe(questId.toHexString());
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      `legacy:offer:${offerId}`,
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  it('given a quest that is not live > then it is not served', async () => {
+    // The lookup itself carries the live filter, so a draft or a closed quest
+    // simply does not match.
+    questModel.findOne.mockReturnValue(query(null));
+
+    await expect(
+      service.getPublicCatalogForQuest(new Types.ObjectId().toHexString()),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('given an id that is not a quest id > then it is refused before any lookup', async () => {
+    await expect(
+      service.getPublicCatalogForQuest('not-an-id'),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(questModel.findOne).not.toHaveBeenCalled();
   });
 
   it('does not fall back to offers for an empty task-v2 quest', async () => {
@@ -1072,5 +1294,119 @@ describe('QuestTaskCatalogService', () => {
         countrySet: ['TH'],
       }),
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+  });
+});
+
+/**
+ * The fallback brand list used to be ordered by `extra_point` — how much a
+ * brand pays per order. That is willingness to pay, not what members actually
+ * shop, so a brand paying well but converting rarely could take a quest slot
+ * from one members use constantly. Ordering is now by approved conversions,
+ * all time.
+ *
+ * The eligible SET is deliberately unchanged: a paying brand must still
+ * appear, which is the whole reason this fallback exists.
+ */
+describe('QuestTaskCatalogService brand ordering', () => {
+  const questModel = { findOne: jest.fn(), findById: jest.fn() };
+  const offerModel = { find: jest.fn() };
+  const conversionModel = { aggregate: jest.fn() };
+  const revisionPreflight = {
+    evaluate: jest.fn().mockResolvedValue({ checked: true, blockers: [] }),
+  };
+
+  /** Offers come back from Mongo in the OLD (pay-ranked) order. */
+  const payRankedOffers = [
+    { _id: 'o-pays-most', merchant_id: 1, offer_name: 'PaysMost' },
+    { _id: 'o-middle', merchant_id: 2, offer_name: 'Middle' },
+    { _id: 'o-popular', merchant_id: 3, offer_name: 'Popular' },
+    { _id: 'o-unranked', merchant_id: 4, offer_name: 'NoHistory' },
+  ];
+
+  function buildService(aggregateImpl: jest.Mock) {
+    offerModel.find.mockReturnValue({
+      select: () => ({
+        sort: () => ({
+          limit: () => ({ lean: async () => payRankedOffers }),
+        }),
+      }),
+    });
+    conversionModel.aggregate = aggregateImpl;
+    return Test.createTestingModule({
+      providers: [
+        QuestTaskCatalogService,
+        QuestEconomicMutationPolicy,
+        { provide: QuestRevisionPreflightService, useValue: revisionPreflight },
+        { provide: getModelToken(Quest.name), useValue: questModel },
+        { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+      ],
+    }).compile();
+  }
+
+  /** `qualifyingLegacyOffers` is private; exercised through its own name. */
+  const orderedNames = async (service: QuestTaskCatalogService) =>
+    (
+      await (
+        service as unknown as {
+          qualifyingLegacyOffers: () => Promise<{ offer_name: string }[]>;
+        }
+      ).qualifyingLegacyOffers()
+    ).map((offer) => offer.offer_name);
+
+  it('given conversion history > then the most-shopped brand leads, not the best payer', async () => {
+    const module = await buildService(
+      jest.fn().mockReturnValue({
+        exec: async () => [
+          { _id: 3, conversions: 900 },
+          { _id: 2, conversions: 100 },
+        ],
+      }),
+    );
+    const service = module.get(QuestTaskCatalogService);
+
+    expect(await orderedNames(service)).toEqual([
+      'Popular',
+      'Middle',
+      // Unranked brands keep the order the database already applied rather
+      // than disappearing for lack of history.
+      'PaysMost',
+      'NoHistory',
+    ]);
+  });
+
+  it('given the ranking cannot be computed > then the catalogue still renders in the old order', async () => {
+    const module = await buildService(
+      jest.fn().mockReturnValue({
+        exec: async () => {
+          throw new Error('aggregation unavailable');
+        },
+      }),
+    );
+    const service = module.get(QuestTaskCatalogService);
+
+    // A customer-facing catalogue must not fail because a ranking could not be
+    // computed; the same brands in a less useful order beats an error.
+    expect(await orderedNames(service)).toEqual([
+      'PaysMost',
+      'Middle',
+      'Popular',
+      'NoHistory',
+    ]);
+  });
+
+  it('given a second call > then the ranking is served from cache, not recomputed', async () => {
+    const aggregate = jest.fn().mockReturnValue({
+      exec: async () => [{ _id: 3, conversions: 900 }],
+    });
+    const module = await buildService(aggregate);
+    const service = module.get(QuestTaskCatalogService);
+
+    await orderedNames(service);
+    await orderedNames(service);
+
+    // The public catalogue is a hot path and this ranking is all-time, so
+    // recomputing per request would be pure waste.
+    expect(aggregate).toHaveBeenCalledTimes(1);
   });
 });

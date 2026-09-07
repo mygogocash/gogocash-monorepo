@@ -154,6 +154,7 @@ const PROMOTE = '.depot/workflows/promote.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
+const GH_MACOS_IOS = '.github/workflows/native-ios-macos.yml';
 const PRE_PUSH = '.githooks/pre-push';
 const E2E_COMPOSE = 'docker-compose.e2e.yml';
 const NODE_ALPINE_DIGEST = 'sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36';
@@ -210,6 +211,132 @@ test('Node Docker builders pin the patched 26.5.1 images by multi-arch digest', 
   }
 });
 
+test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () => {
+  // gogocash-api enters the exact-image Trivy scan scope alongside app-web, so
+  // its runtime must clear the same finding. node:26.5.1-alpine ships
+  // libcrypto3/libssl3 3.5.7-r0; Alpine v3.24 published 3.5.8-r0 on 2026-08-25.
+  //
+  // This is the finding that reverted the api scan scope in #2357: the image
+  // had always carried it, but nothing scanned the api image so nothing said
+  // so. Restoring the scope without this upgrade just re-reverts.
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const upgrade = runtime.search(/apk add --no-cache --upgrade libcrypto3 libssl3/);
+  assert.notEqual(
+    upgrade,
+    -1,
+    'apps/api/Dockerfile runtime must upgrade libcrypto3/libssl3 to 3.5.8-r0 (CVE-2026-14456)',
+  );
+
+  // apk needs root. Dropping first makes the upgrade fail the build rather than
+  // silently skip, but assert it so the ordering is not rediscovered in CI.
+  const userNode = runtime.search(/^USER node\s*$/m);
+  if (userNode !== -1) {
+    assert.ok(upgrade < userNode, 'apps/api/Dockerfile must upgrade openssl before dropping to USER node');
+  }
+
+  assert.match(
+    runtime,
+    /libuuid=2\.42\.3-r1/,
+    'apps/api/Dockerfile runtime must pin libuuid=2.42.3-r1 (util-linux HIGH CVEs)',
+  );
+});
+
+test('api runtime image ships no TypeScript compiler (its Go binary carries stdlib CVEs)', () => {
+  /*
+   * TypeScript 7 is written in Go, so `tsc` is a native binary and Trivy scans
+   * it as a gobinary. It reported 10 HIGH against Go stdlib + golang.org/x/text
+   * on this image, all under app/node_modules/@typescript/typescript-linux-x64.
+   * They track the Go toolchain TypeScript was built with — unpatchable from
+   * here and unreachable by any lockfile bump.
+   *
+   * Safe to delete because the runtime never compiles TypeScript: the build
+   * stage uses `swc src -d dist`, and register-swc-runtime.cjs requires only
+   * @swc/core. Do NOT generalise this into a devDependency prune — the
+   * wholesale node_modules copy is what keeps @swc present for in-container
+   * migrations, which is the whole reason apps/api/scripts ships at all.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  const runtime = source.slice(runtimeStart);
+
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/@typescript/,
+    'apps/api runtime must delete node_modules/@typescript (Go binary, 10 HIGH)',
+  );
+  assert.match(
+    runtime,
+    /apps\/api\/node_modules\/@typescript/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+
+  // @swc must survive — it is what runs the .ts operational scripts in-container.
+  assert.doesNotMatch(
+    runtime,
+    /rm -rf[^\n]*@swc/,
+    'must not remove @swc: register-swc-runtime.cjs depends on it',
+  );
+});
+
+test('the iOS lane lets a new dispatch supersede a stuck one', () => {
+  /*
+   * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
+   * depot-macos-26 runner was assigned. With cancel-in-progress:false each new
+   * dispatch queued BEHIND them in the same concurrency group, and neither
+   * escape hatch worked — `gh run cancel` said "already completed" while the
+   * run still listed as queued, and `gh run delete` returned 403. The lane was
+   * unrecoverable without this.
+   *
+   * It is a manual workflow_dispatch build lane, so a human dispatching again
+   * is the intent to supersede.
+   */
+  const w = read('.github/workflows/native-ios-macos.yml');
+  assert.match(w, /cancel-in-progress:\s*true/, 'iOS lane must let a new dispatch cancel a stuck predecessor');
+  assert.match(w, /group:\s*native-ios-/, 'iOS lane must keep a per-ref/profile concurrency group');
+});
+
+test('api runtime image ships no npm (its vendored deps are unreachable by our lockfile)', () => {
+  /*
+   * The base image's npm carries its OWN bundled tar/brace-expansion/
+   * ip-address/undici. Trivy flagged 8 there on the api image, one CRITICAL
+   * (tar 7.5.16, CVE-2026-59873). package-lock.json pins tar 7.5.22 and cannot
+   * reach them, and upgrading npm does not clear it — 12.0.2 still declares
+   * tar ^7.5.19, short of the 7.5.21 fix. Removal is the only lever.
+   *
+   * If this fails because someone reinstated npm: the operational commands that
+   * motivated it run fine as
+   *   cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/<name>.ts
+   * See the Dockerfile comment before reverting.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const removal = runtime.search(/rm -rf \/usr\/local\/lib\/node_modules\/npm/);
+  assert.notEqual(removal, -1, 'apps/api runtime must remove the base image npm (CVE-2026-59873 et al)');
+  assert.match(runtime, /\/usr\/local\/bin\/npm/, 'must remove the npm shim too, not just the library');
+  assert.match(runtime, /\/usr\/local\/bin\/npx/, 'must remove the npx shim too');
+
+  // Needs root, same as the apk upgrade.
+  const userNode = runtime.search(/^USER node\s*$/m);
+  if (userNode !== -1) {
+    assert.ok(removal < userNode, 'npm removal must happen before dropping to USER node');
+  }
+
+  // The start command must not depend on what we just deleted.
+  const railway = read('apps/api/railway.json');
+  assert.doesNotMatch(
+    JSON.parse(railway).deploy?.startCommand ?? '',
+    /\bnpm\b|\bnpx\b/,
+    'apps/api/railway.json startCommand must not invoke npm',
+  );
+});
+
 test('app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456', () => {
   // Images.yml Trivy-scans only gogocash-app-web. nginx:alpine still ships
   // libcrypto3/libssl3 3.5.7-r0; Alpine v3.24 published 3.5.8-r0 on 2026-08-25.
@@ -237,11 +364,119 @@ test('app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456', () => 
   }
 });
 
+test('app-web nginx runtime upgrades Alpine expat past CVE-2026-66046/76641', () => {
+  // Trivy's database picked these up on 2026-09-01 and the app-web candidate
+  // scan started failing between 14:09 and 14:46 Bangkok — nothing in the repo
+  // changed. nginx:alpine ships libexpat 2.8.2-r0; Alpine v3.24 has 2.8.4-r0.
+  //
+  // A failed scan is not cosmetic: images.yml refuses to publish the digest, so
+  // the preview app stops moving entirely and every later commit looks stuck.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*\blibexpat\b/,
+      `${file} runtime must upgrade libexpat to 2.8.4-r0 (CVE-2026-66046, CVE-2026-76641)`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/apk add --no-cache --upgrade [^\n]*\blibexpat\b/) < userNginx,
+        `${file} must upgrade expat before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
+test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
+  // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
+  // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
+  // superseded 2.42.3-r0 with 2.42.3-r1 (Trivy still reports HIGH
+  // CVE-2026-78408 against r0) and published r1 to v3.24 main on both x86_64
+  // and aarch64, so the edge/main override is gone. The exact pin stays: it is
+  // what busts a stale apk layer in the BuildKit cache when the package moves.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /libuuid=2\.42\.3-r1/,
+      `${file} runtime must pin libuuid=2.42.3-r1 (util-linux HIGH CVEs)`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/libuuid=2\.42\.3-r1/) < userNginx,
+        `${file} must upgrade libuuid before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
 test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', () => {
   assert.match(
     read(E2E_COMPOSE),
     /image:\s*mongo:8\.0\.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd/,
   );
+});
+
+test('every delivery-suite script triggers the delivery job in CI and pre-push', () => {
+  // The enumerated filters drifted: 17 of the 27 targets in
+  // `test:delivery-scripts` had no matching path, so editing the Android
+  // signing fingerprint check, the Play production gate, or the OTA audience
+  // guard skipped its own tests while the gate still reported green. Assert the
+  // invariant instead of re-listing paths that will drift again.
+  const manifest = JSON.parse(read('package.json'));
+  const targets = manifest.scripts['test:delivery-scripts']
+    .split(/\s+/)
+    .filter((token) => token.startsWith('scripts/') && token.endsWith('.test.mjs'));
+  assert.ok(targets.length >= 20, 'expected the delivery suite to cover many scripts');
+
+  const ci = stripComments(read(CI));
+  const deliveryFilterStart = ci.indexOf('\n            delivery:');
+  const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
+  const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
+  const prePush = stripComments(read(PRE_PUSH));
+  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
+  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
+  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
+
+  // A prefix rule is what makes this hold for every current and future target.
+  assert.match(
+    deliveryFilter,
+    /^\s+- 'scripts\/\*\*'\s*$/m,
+    'the Depot delivery filter must cover every script the suite runs',
+  );
+  assert.match(
+    prePushDelivery,
+    /^touched '\^scripts\/' && DELIVERY_SCRIPTS=1\s*$/m,
+    'the pre-push delivery filter must cover every script the suite runs',
+  );
+
+  // And prove it actually covers each named target, not just that the rule exists.
+  const ciPatterns = [...deliveryFilter.matchAll(/- '([^']+)'/g)].map((m) => m[1]);
+  const prePushPatterns = [...prePushDelivery.matchAll(/touched '([^']+)'/g)].map((m) => m[1]);
+  for (const target of targets) {
+    const ciHit = ciPatterns.some(
+      (pattern) => pattern === target || (pattern.endsWith('**') && target.startsWith(pattern.slice(0, -2))),
+    );
+    assert.ok(ciHit, `${target} must trigger the Depot delivery job`);
+    const prePushHit = prePushPatterns.some((pattern) => new RegExp(pattern).test(target));
+    assert.ok(prePushHit, `${target} must trigger the pre-push delivery gate`);
+  }
 });
 
 test('delivery source-map contract stays registered in the delivery suite', () => {
@@ -386,14 +621,21 @@ test('ci.yml secret scan invokes gitleaks without npm', () => {
   );
 });
 
-test('GitHub Actions workflows are retired — no active pull_request/push/schedule', () => {
+test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
   const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => f.endsWith('.yml'));
-  assert.equal(
-    yml.length,
-    0,
-    `active .github/workflows/*.yml must be removed (found: ${yml.join(', ') || 'none'}); use .depot/workflows`,
+  assert.deepEqual(
+    yml,
+    ['native-ios-macos.yml'],
+    `only the Depot macOS iOS lane may live here (found: ${yml.join(', ') || 'none'}); everything else uses .depot/workflows`,
   );
+  const body = stripComments(read(GH_MACOS_IOS));
+  assert.match(body, /runs-on:\s*depot-macos-26\b/, 'iOS lane must run on Depot macOS, not a GitHub-hosted mac');
+  assert.doesNotMatch(body, /runs-on:\s*macos/i, 'a GitHub-hosted macOS runner bills at a 10x multiplier');
+  assert.match(body, /workflow_dispatch:/, 'release-only lane: manual dispatch');
+  assert.doesNotMatch(body, /^\s*(pull_request|schedule):/m, 'this lane must never gate PRs or run on a timer');
+  assert.match(body, /eas build --local/, 'compute must be ours; EAS supplies credentials only');
+  assert.doesNotMatch(body, /EXPO_PUBLIC_/, 'never expose a token through the client-inlined prefix');
 });
 
 test('ci.yml gates pull requests into main', () => {
@@ -594,6 +836,21 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
     /aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588/,
     'sccache archive must be verified against its official release checksum',
   );
+  assert.match(
+    body,
+    /EAS_LOCAL_BUILD_ARTIFACTS_DIR/,
+    'local build must write the AAB to a known directory',
+  );
+  assert.match(
+    body,
+    /uses:\s*actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/,
+    'the AAB must be uploaded or it dies with the sandbox',
+  );
+  assert.doesNotMatch(
+    body,
+    /secrets\.DEPOT_ORG_TOKEN/,
+    'DEPOT_ORG_TOKEN is environment-scoped and would resolve empty here',
+  );
 });
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
@@ -745,9 +1002,9 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
     /echo "api_url=https:\/\/api-beta\.gogocash\.co"/,
     'production lane must not treat api-beta as its own API host',
   );
-  assert.match(v, /echo "legacy_app_url=https:\/\/beta\.gogocash\.co"/);
-  assert.match(v, /echo "legacy_admin_url=https:\/\/admin-beta\.gogocash\.co"/);
-  assert.match(v, /echo "legacy_api_url=https:\/\/api-beta\.gogocash\.co"/);
+  assert.match(v, /echo "legacy_app_url="/);
+  assert.match(v, /echo "legacy_admin_url="/);
+  assert.match(v, /echo "legacy_api_url="/);
   assert.match(v, /LEGACY_APP_URL:.*legacy_app_url/);
   assert.match(v, /LEGACY_ADMIN_URL:.*legacy_admin_url/);
   assert.match(v, /LEGACY_API_URL:.*legacy_api_url/);
@@ -759,7 +1016,16 @@ test('pre-deploy acceptance binds GitHub services to exact Railway commit identi
   assert.match(v, /railway status/, 'must resolve live Railway deployment metadata');
   assert.match(v, /\.latestDeployment/, 'must inspect the latest deployment');
   assert.match(v, /\.meta\.commitHash/, 'must bind deployment evidence to the source SHA');
-  assert.match(identity, /deployment\.status\s*!==\s*["']SUCCESS["']/, 'must require terminal deployment success');
+  assert.match(
+    identity,
+    /CONVERGED_DEPLOYMENT_STATUSES\s*=\s*new Set\(\["SUCCESS", "SLEEPING"\]\)/,
+    'converged states are exactly SUCCESS and the scaled-to-zero SLEEPING that follows it',
+  );
+  assert.match(
+    identity,
+    /!CONVERGED_DEPLOYMENT_STATUSES\.has\(deployment\.status\)/,
+    'must fail closed on every status outside the converged set',
+  );
   assert.match(
     v,
     /RAILWAY_DEPLOYMENT_KIND="\$identity_kind"/,
@@ -1329,10 +1595,14 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     /COMMIT_SHA.*source_sha/s,
     'lane image publication must compare the exact commit to its source branch',
   );
-  assert.match(w, /images=\(gogocash-app-web\)/, 'issue #1112 exact-image evidence must include app-web');
+  assert.match(
+    w,
+    /images=\(gogocash-app-web gogocash-api\)/,
+    'exact-image evidence must include app-web and api',
+  );
   assert.doesNotMatch(
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
-    /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
+    /images=\([^)]*(?:gogocash-admin|gogocash-mongo-backup)/,
     'unaccepted service candidates must not enter exact-image release evidence',
   );
 });

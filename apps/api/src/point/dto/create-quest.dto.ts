@@ -26,6 +26,36 @@ export class CreateQuestDto {
   @IsString()
   _id?: string;
 
+  /**
+   * What KIND of campaign this is — see `quest-type.ts`.
+   *
+   * Read only when CREATING. The kind is fixed at creation, because
+   * relabelling a live GGQ as a sponsor quest would exempt it from the window
+   * rule and let two monthly campaigns run at once. An edit that sends this
+   * is ignored rather than refused: older admin builds do not send it at all,
+   * and a refusal would break them.
+   */
+  @ApiProperty({ enum: ['ggq', 'sponsor'], required: false })
+  @IsOptional()
+  @IsIn(['ggq', 'sponsor'])
+  quest_type?: 'ggq' | 'sponsor';
+
+  /**
+   * One line for the customer's quest card, per language. Absent leaves what
+   * is stored alone; an empty string is the operator clearing the box.
+   */
+  @ApiProperty({ required: false, maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  description_en?: string;
+
+  @ApiProperty({ required: false, maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  description_th?: string;
+
   @ApiProperty({ example: 'quest-media:8c296a30-53c0-4de6-87df-b99d984d791a' })
   @IsString()
   @Matches(/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/)
@@ -75,17 +105,34 @@ export class CreateQuestDto {
   @IsDate()
   end_date: Date;
 
-  @ApiProperty({ example: '' })
-  @IsString()
-  facebook_post: string;
+  /*
+    The three social links are OPTIONAL. The Quest schema stores all of them
+    as `required: false`, the admin form marks none of them with an asterisk,
+    and a quest saves perfectly well without any of them.
 
-  @ApiProperty({ example: '' })
-  @IsString()
-  facebook_page: string;
+    `@IsString()` alone did not say that: it demands the FIELD BE PRESENT and
+    only tolerates an empty string. That is why all three appeared in the wall
+    of "must be a string" errors on 31 August — the multipart body had arrived
+    unparsed, so they were absent rather than empty, and the operator was told
+    three optional fields were required.
 
-  @ApiProperty({ example: '' })
+    Absent and empty stay DIFFERENT downstream: an omitted field leaves the
+    stored link untouched, an empty string is the operator clearing it.
+  */
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
   @IsString()
-  line: string;
+  facebook_post?: string;
+
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
+  @IsString()
+  facebook_page?: string;
+
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
+  @IsString()
+  line?: string;
 }
 
 /**
@@ -101,6 +148,22 @@ export class UpdateQuestCampaignDto extends PickType(CreateQuestDto, [
   'expected_config_revision',
   'qa_marker',
   'qa_cleanup_nonce',
+  // The admin form sends `name` whenever the quest has one, and PointService
+  // reads it on this route. Omitting it here meant forbidNonWhitelisted
+  // rejected every edit of a NAMED quest with "property name should not
+  // exist", so a campaign could be created but never edited again.
+  'name',
+  // Same trap as `name`, twice over. The admin form sends `quest_type` for a
+  // sponsor quest and the card lines whenever those boxes have content, and
+  // the global pipe runs forbidNonWhitelisted — so omitting either here
+  // refuses every edit of a sponsor quest and every edit of the card copy.
+  //
+  // `quest_type` is accepted and then IGNORED on an edit: the kind is fixed at
+  // creation (see PointService). Tolerating the field beats refusing it — an
+  // admin build that sends what it was given must still be able to save.
+  'quest_type',
+  'description_en',
+  'description_th',
   'start_date',
   'end_date',
   'facebook_post',

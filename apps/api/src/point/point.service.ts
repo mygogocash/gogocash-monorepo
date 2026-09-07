@@ -70,6 +70,7 @@ import {
   QuestTaskStateInspection,
   QuestTaskStateInspector,
 } from './quest-task.contract';
+import { normalizeHiddenBackupOfferIds } from './quest-hidden-backup-brands';
 import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
 import {
@@ -94,6 +95,34 @@ import { legacySocialPayoutKey } from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
+import { questConfigWarnings } from './quest-config-warnings';
+import { savedRewardLockViolation } from './quest-reward-lock';
+
+/**
+ * Minimum enabled tasks a quest must reach BEFORE it starts.
+ *
+ * Kept in step with MIN_TASKS in the admin form
+ * (apps/admin/src/components/quest/questStepState.ts). The two disagreed until
+ * 1 Sep 2026 — the browser demanded five while the server accepted one — so a
+ * quest the server would happily store could not be built in the UI.
+ */
+const MIN_QUEST_TASKS_BEFORE_START = 5;
+
+/**
+ * Minimum for a quest that is already running.
+ *
+ * Deliberately lower. The five-task standard is an editorial rule about what a
+ * campaign should launch with; once people are competing, the only thing that
+ * must hold is that the quest is not emptied underneath them. Applying five
+ * here would strand every historical quest holding fewer — six of the eight
+ * that exist — with no way to fix even a typo.
+ */
+const MIN_QUEST_TASKS_WHILE_LIVE = 1;
+import {
+  overlappingQuestFilter,
+  questWindowOverlapConflict,
+} from './quest-window-overlap';
+import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 import { questCoveringRangeFilter } from './quest-range-containment';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
@@ -103,6 +132,7 @@ import { sanitizeAdminQuestRecord } from './quest-admin-record';
 import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
+import { orderLiveQuests } from './quest-live-list';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
@@ -258,11 +288,17 @@ export class PointService {
   private adminQuestRecord(
     quest: Record<string, any>,
     options: { canonicalize?: boolean } = {},
-  ) {
+  ): Record<string, any> {
     const sanitized = sanitizeAdminQuestRecord(quest);
-    return options.canonicalize
-      ? this.withCanonicalQuestTasks(sanitized)
-      : sanitized;
+    const record = (
+      options.canonicalize ? this.withCanonicalQuestTasks(sanitized) : sanitized
+    ) as Record<string, unknown>;
+    // Computed from the STORED quest rather than the canonicalised copy: the
+    // warning is about what the operator configured, and canonicalisation can
+    // materialise tasks a live quest does not actually have stored — which is
+    // precisely the confusion that let GGQ September 2026 look healthy while
+    // its task list was empty.
+    return { ...record, config_warnings: questConfigWarnings(quest) };
   }
 
   private withEffectiveQuestStatus(quest: Record<string, any>) {
@@ -836,17 +872,79 @@ export class PointService {
     if (!user) {
       return [];
     }
-    return this.pointModel
+    /*
+     * `select` is the privacy boundary, and it belongs here rather than in the
+     * client.
+     *
+     * These populates used to hand back WHOLE user documents, so a member
+     * received every field on each friend they invited — email and mobile among
+     * them — and `apps/app/src/api/referralMapper.ts` masked it afterwards. A
+     * mask on the client protects nobody: the data has already crossed the wire,
+     * sat in any proxy log, and is readable by anyone calling the API directly.
+     * It was also a PDPA exposure, handing a friend's contact details to another
+     * member with no consent step anywhere.
+     *
+     * Named fields only. A wildcard would silently start leaking whatever the
+     * User schema grows next, which is exactly how this got here.
+     */
+    const credited = await this.pointModel
       .find({ user_id: user._id, action: 'referral' })
       .populate({
         path: 'user_id',
         model: 'User',
+        select: '_id username',
       })
       .populate({
         path: 'referral_id',
         model: 'User',
+        select: '_id username',
       })
       .exec();
+
+    /*
+     * Friends who joined but cannot be paid yet.
+     *
+     * The base referral row is withheld until the referee proves a Firebase
+     * phone (#1060 Phase 5 sybil gate), so until then the friend did not merely
+     * show as unpaid — they did not appear AT ALL. From the referrer's side an
+     * invite that worked looked identical to one that was never used, which is
+     * the single most confusing thing this feature could do to them.
+     *
+     * These synthetic rows carry `type: 'pending'` and no points, so the app
+     * can name the waiting state honestly. Only `_id` and `username` are
+     * selected: the referrer has no business seeing a friend's contact details,
+     * and unlike the populated rows above this half is not a legacy leak the
+     * client has to mask after the fact.
+     */
+    const creditedRefereeIds = new Set(
+      credited
+        .map((row) => {
+          const referred = (row as { referral_id?: unknown }).referral_id;
+          const value =
+            referred && typeof referred === 'object' && '_id' in referred
+              ? (referred as { _id?: unknown })._id
+              : referred;
+          return value ? String(value) : '';
+        })
+        .filter(Boolean),
+    );
+
+    const invited = await this.userModel
+      .find({ referred_by: user._id.toHexString() }, '_id username createdAt')
+      .lean();
+
+    const pending = invited
+      .filter((row) => !creditedRefereeIds.has(String(row._id)))
+      .map((row) => ({
+        _id: `pending:${String(row._id)}`,
+        createdAt: (row as { createdAt?: Date }).createdAt,
+        point: 0,
+        referral_id: { _id: String(row._id), username: row.username },
+        type: 'pending',
+        action: 'referral',
+      }));
+
+    return [...credited, ...pending];
   }
 
   async getQuestRankList(
@@ -1335,6 +1433,105 @@ export class PointService {
   }
 
   /**
+   * The live quest with this id, or a 404. Same visibility rule as
+   * `quests-live`, so a closed or scheduled quest cannot be probed by id.
+   */
+  private async findLiveQuestById(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new HttpException('Invalid quest id', 400);
+    }
+    const quest = await this.questModel
+      .findOne({
+        ...activeQuestFilter(new Date()),
+        _id: new Types.ObjectId(id),
+      })
+      .lean();
+    if (!quest) {
+      throw new HttpException('Quest not found', 404);
+    }
+    return quest as Partial<Quest> & { _id?: unknown; reward_model?: string };
+  }
+
+  /**
+   * Rank rows for ONE named quest.
+   *
+   * The range-addressed reads resolve "the quest covering these dates" and are
+   * pinned to GGQ, because a sponsor quest covering the same dates is usually
+   * newer and would take the monthly campaign's board. Naming the quest removes
+   * the ambiguity, which is what the quest chooser needs.
+   *
+   * The legacy_v1 refusal below is not a missing feature, it is the data model:
+   * a legacy Point row carries a user, an amount and a time, and NO quest. Two
+   * quests running over the same dates therefore share one pool of points by
+   * construction, and there is no filter that can separate them. Serving the
+   * range board here would print the monthly campaign's numbers under a
+   * sponsor's name. task_v2 anchors every award to `quest:<id>:task:…`, which is
+   * what makes a per-quest board possible at all.
+   */
+  private async questRankRowsForQuest(
+    quest: Partial<Quest> & { _id?: unknown; reward_model?: string },
+    userId?: string,
+  ) {
+    if (this.questProvisionalScore?.shouldServeProjection(quest)) {
+      return this.questProvisionalScore.leaderboard(quest, userId);
+    }
+    if (effectiveQuestRewardModel(quest.reward_model) === 'task_v2') {
+      return this.getTaskV2QuestRankListOfPoint(String(quest._id), userId);
+    }
+    if (normalizeQuestType((quest as any).quest_type) === 'sponsor') {
+      throw new HttpException(
+        'This quest scores on legacy_v1, which counts points by date and cannot separate quests that overlap. Set reward_model=task_v2 to give it a leaderboard of its own.',
+        409,
+      );
+    }
+    return this.getQuestRankListOfPoint(
+      this.formatQuestDate((quest as any).start_date),
+      this.formatQuestDate((quest as any).end_date),
+      userId,
+    );
+  }
+
+  /** Public, PII-stripped leaderboard for one named quest. */
+  async getQuestLeaderboardForQuest(questId: string) {
+    const quest = await this.findLiveQuestById(questId);
+    const rows = await this.questRankRowsForQuest(quest);
+    return rows.map((row: Record<string, any>) =>
+      this.toPublicQuestLeaderboardRow(row),
+    );
+  }
+
+  /**
+   * The signed-in customer's own bundle for one named quest: the same
+   * PII-stripped board plus where they stand in it, off one snapshot.
+   */
+  async getQuestLiveRankBundleForQuest(userId: string, questId: string) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new UnauthorizedException('User not found');
+    }
+    const user = await this.userModel.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+    const quest = await this.findLiveQuestById(questId);
+    const rows = await this.questRankRowsForQuest(quest);
+    const leaderboard = rows.map((row: Record<string, any>) =>
+      this.toPublicQuestLeaderboardRow(row),
+    );
+    const rankIndex = leaderboard.findIndex(
+      (row) => row.user_id?.toString() === userId,
+    );
+    return {
+      leaderboard,
+      my_rank:
+        rankIndex >= 0
+          ? { ...leaderboard[rankIndex], rank: rankIndex + 1 }
+          : { rank: 0 },
+    };
+  }
+
+  /**
    * One authenticated customer read for the visible live Quest route. Keeping
    * leaderboard + My Rank on the same immutable projection snapshot lets the
    * app poll every 30 seconds and refresh on foreground without doubling its
@@ -1412,12 +1609,22 @@ export class PointService {
     };
   }
 
+  /**
+   * Pinned to GGQ. Both callers are money-path — the public leaderboard and
+   * the frozen payout manifest — and both take the newest quest covering the
+   * range. A sponsor quest covering the same dates would usually be newer, so
+   * an unpinned lookup would hand the monthly campaign's leaderboard and
+   * payout to a sponsor quest. Sponsor leaderboards are resolved by quest id,
+   * never by date range.
+   */
   private async findPublishedQuestCoveringRange(
     startDate: string,
     endDate: string,
   ) {
     return this.questModel
-      .findOne(questCoveringRangeFilter(startDate, endDate))
+      .findOne(
+        questCoveringRangeFilter(startDate, endDate, { questType: 'ggq' }),
+      )
       .sort({ start_date: -1, _id: -1 })
       .lean();
   }
@@ -1501,7 +1708,7 @@ export class PointService {
       throw new BadRequestException({
         code: 'QUEST_MEMBERSHIP_TIERS_UNAVAILABLE',
         message:
-          'One or more selected membership tiers no longer exist or are inactive. Reload the tier list and choose active tiers.',
+          'A member group you chose is no longer available. Reload the list.',
         tier_ids: unavailable,
       });
     }
@@ -1688,10 +1895,7 @@ export class PointService {
       }
       const offerId = String(task.offer);
       if (seenOffers.has(offerId)) {
-        throw new HttpException(
-          'Quest tasks cannot contain duplicate offers',
-          400,
-        );
+        throw new HttpException('This brand is already in the list.', 400);
       }
       seenOffers.add(offerId);
       const requestedKey = task.task_key ? String(task.task_key) : '';
@@ -1743,7 +1947,7 @@ export class PointService {
     );
     if (offersById.size !== brandOfferIds.length) {
       throw new HttpException(
-        'Quest tasks can only use existing approved active offers',
+        "This brand isn't live. Remove it, or ask for it to be switched on.",
         400,
       );
     }
@@ -1767,11 +1971,8 @@ export class PointService {
       }
 
       const points = Number(task.points ?? task.extra_point);
-      if (!Number.isSafeInteger(points) || points < 2 || points > 10000) {
-        throw new HttpException(
-          'Quest task points must be between 2 and 10000',
-          400,
-        );
+      if (!Number.isSafeInteger(points) || points < 1 || points > 10000) {
+        throw new HttpException('Points must be between 1 and 10,000.', 400);
       }
 
       const requestedKey = task.task_key ? String(task.task_key) : '';
@@ -1793,7 +1994,7 @@ export class PointService {
       const wordingTh = String(task.wording_th ?? '').trim();
       if (!wordingEn && !wordingTh) {
         throw new HttpException(
-          'Quest task requires customer-visible wording in English or Thai',
+          'Each task needs wording in English or Thai.',
           400,
         );
       }
@@ -1893,24 +2094,24 @@ export class PointService {
         const reward = Number(item.reward);
         const currency = (item.currency?.trim() || 'THB').toUpperCase();
 
-        if (!Number.isInteger(rank) || rank < 1 || rank > 1000) {
+        if (!Number.isInteger(rank) || rank < 1 || rank > 100) {
           throw new HttpException(
-            'Quest reward rank must be between 1 and 1000',
+            'Prize place must be between 1 and 100.',
             400,
           );
         }
         if (!Number.isFinite(reward) || reward < 0 || reward > 1000000) {
           throw new HttpException(
-            'Quest reward amount must be between 0 and 1000000',
+            'Prize amount must be between 0 and 1,000,000.',
             400,
           );
         }
         if (!currency || currency.length > 12) {
-          throw new HttpException('Quest reward currency is invalid', 400);
+          throw new HttpException("That currency isn't supported.", 400);
         }
         if (seenRanks.has(rank)) {
           throw new HttpException(
-            'Quest rewards cannot contain duplicate ranks',
+            'Two prizes have the same place. Change one.',
             400,
           );
         }
@@ -2119,8 +2320,18 @@ export class PointService {
       return questTasks;
     }
 
+    // Brands the operator switched off in the Quest editor. The customer
+    // catalogue drops the same ids, so what is paid and what is shown stay in
+    // step; pricing a hidden brand here would move money for a row nobody saw.
+    const hidden = normalizeHiddenBackupOfferIds(
+      (quest as any)?.hidden_backup_offer_ids,
+    );
     const offers = await this.offerModel
-      .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+      .find({
+        extra_point: { $gt: 1 },
+        ...ACTIVE_OFFER_FILTER,
+        ...(hidden.length > 0 ? { _id: { $nin: hidden } } : {}),
+      } as any)
       .select('merchant_id extra_point')
       .lean();
 
@@ -2146,7 +2357,10 @@ export class PointService {
     const questId = new Types.ObjectId(id);
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
-      throw new HttpException('Quest not found', 404);
+      throw new HttpException(
+        'This quest no longer exists. Go back to the quest list.',
+        404,
+      );
     }
 
     let rewardModel: 'legacy_v1' | 'task_v2';
@@ -2156,6 +2370,33 @@ export class PointService {
       );
     } catch (error) {
       throw new HttpException((error as Error).message, 400);
+    }
+    /*
+      A sponsor quest scores per quest, always (founder call 2026-09-02).
+
+      Creation stamps it task_v2, but the reward model is settled again on
+      every task-config save — the admin derives it from the task list and can
+      arrive at legacy_v1. Letting that through would take a live sponsor
+      quest's leaderboard away without anyone touching the leaderboard: legacy
+      points record a user, an amount and a time and no quest, so a sponsor
+      running alongside the monthly campaign becomes indistinguishable from it.
+
+      Checked before the task-shape rules so the operator reads the reason
+      that actually applies rather than "legacy_v1 supports only
+      brand_purchase tasks", which is a symptom of this.
+
+      GGQ is untouched: it never overlaps another GGQ, and every quest in the
+      catalogue today is legacy_v1.
+    */
+    if (
+      normalizeQuestType((quest as any).quest_type) === 'sponsor' &&
+      rewardModel !== 'task_v2'
+    ) {
+      throw new BadRequestException({
+        code: 'QUEST_SPONSOR_REQUIRES_TASK_V2',
+        message:
+          'A sponsor quest must score per quest. legacy_v1 counts points by date with no quest attached, so it cannot be told apart from a campaign running over the same days. Set reward_model=task_v2.',
+      });
     }
     const expectedRevision = Number(payload.expected_config_revision ?? 0);
     const currentRevision = Number((quest as any).config_revision ?? 0);
@@ -2210,6 +2451,12 @@ export class PointService {
         task_key: newQuestTaskKey(),
       })) as NormalizedQuestTask[];
     }
+    // The admin always sends the whole list, like the task list. An absent
+    // field therefore means "no backup brand is switched off", not "leave
+    // whatever was there" — a merge would make un-hiding impossible.
+    const hiddenBackupOfferIds = normalizeHiddenBackupOfferIds(
+      payload.hidden_backup_offer_ids,
+    );
     const nextConfig = {
       reward_model: rewardModel,
       timezone,
@@ -2218,6 +2465,7 @@ export class PointService {
       audience,
       reward_caps: rewardCaps,
       tasks: normalizedTasks as unknown as Array<Record<string, unknown>>,
+      hidden_backup_offer_ids: hiddenBackupOfferIds,
     };
     assertGoGoPassQuestCompatible({
       ...nextConfig,
@@ -2231,6 +2479,7 @@ export class PointService {
       audience: (quest as any).audience,
       reward_caps: (quest as any).reward_caps,
       tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+      hidden_backup_offer_ids: (quest as any).hidden_backup_offer_ids,
     };
     const economicChange = hasQuestTaskEconomicChange(
       currentEconomicConfig,
@@ -2245,7 +2494,15 @@ export class PointService {
      * would drift. A live campaign may edit tasks; those it may not.
      */
     const nonTaskEconomicChange = hasQuestTaskEconomicChange(
-      { ...currentEconomicConfig, tasks: nextConfig.tasks },
+      {
+        ...currentEconomicConfig,
+        tasks: nextConfig.tasks,
+        // Held constant alongside `tasks`: switching a backup brand off is a
+        // change to the TASK LIST, which a running campaign may make. Leaving
+        // it out here would classify it as a campaign-level edit and refuse it
+        // for exactly the quests the operator needs to fix.
+        hidden_backup_offer_ids: nextConfig.hidden_backup_offer_ids,
+      },
       nextConfig,
     );
     const configChange = hasQuestTaskConfigChange(
@@ -2257,6 +2514,7 @@ export class PointService {
         audience: (quest as any).audience,
         reward_caps: (quest as any).reward_caps,
         tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+        hidden_backup_offer_ids: (quest as any).hidden_backup_offer_ids,
       },
       nextConfig,
     );
@@ -2280,6 +2538,7 @@ export class PointService {
       audience,
       reward_caps: rewardCaps,
       tasks: normalizedTasks,
+      hidden_backup_offer_ids: hiddenBackupOfferIds,
     };
 
     const persist = async (
@@ -2304,6 +2563,49 @@ export class PointService {
 
       if (audience.kind === 'membership_tiers' && economicChange) {
         await this.assertActiveMembershipAudienceTiers(audience, session);
+      }
+
+      // The "at least 5 tasks" rule lived only in the admin form. The server
+      // accepted an empty list, so a quest could go live with nothing to do —
+      // GGQ September 2026 started earning with zero stored tasks while the
+      // catalogue fallback filled the screen and nothing looked wrong.
+      //
+      // Five, matching the admin form (operator decision, 1 Sep 2026, revising
+      // an earlier call of one). The form and the server previously disagreed:
+      // the browser demanded five while the server accepted one, so the form
+      // blocked quests the server would have taken. Disabled tasks do not
+      // count, since a quest whose every task is switched off is empty to a
+      // customer.
+      //
+      // MIN_TASKS in apps/admin/.../questStepState.ts is the same number and
+      // must move with it.
+      //
+      // Placed last on purpose. Every other check names a specific field the
+      // operator set and is the more useful error when both are wrong, so
+      // completeness is the final gate before the write rather than the first.
+      const enabledTaskCount = normalizedTasks.filter(
+        (task) => task.enabled !== false,
+      ).length;
+      // Three tiers, by where the quest is in its life:
+      //   not started -> the full editorial standard applies
+      //   running     -> only "do not empty it underneath the entrants"
+      //   finished    -> nothing; it is history, and its content is settled
+      const questStatus = deriveQuestStatus(
+        (quest as any).start_date,
+        (quest as any).end_date,
+      );
+      const minimumTasks =
+        questStatus === 'scheduled'
+          ? MIN_QUEST_TASKS_BEFORE_START
+          : questStatus === 'open'
+            ? MIN_QUEST_TASKS_WHILE_LIVE
+            : 0;
+      if (enabledTaskCount < minimumTasks) {
+        throw new BadRequestException(
+          minimumTasks === MIN_QUEST_TASKS_BEFORE_START
+            ? `A quest needs at least ${minimumTasks} tasks before it starts — you have ${enabledTaskCount}.`
+            : 'A running quest must keep at least one task.',
+        );
       }
 
       const revisionFilter =
@@ -2443,6 +2745,15 @@ export class PointService {
     }
 
     const normalizedRewards = this.normalizeQuestRewards(payload);
+    // A quest with no prizes still runs and still counts points, so members
+    // compete for nothing. The admin form already refuses to advance without a
+    // funded prize tier, but that rule lived only in the browser and the
+    // server accepted an empty list.
+    if (normalizedRewards.length === 0) {
+      throw new BadRequestException(
+        'A quest needs at least one prize. Add a prize before saving.',
+      );
+    }
     const questId = new Types.ObjectId(id);
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
@@ -2492,6 +2803,28 @@ export class PointService {
       throw new HttpException((error as Error).message, 400);
     }
     this.assertLegacyPayoutConfigEditable(quest as any, economicChange);
+    /*
+      Once the quest is running, a prize that is ALREADY SAVED is fixed.
+      Entrants are competing for the amounts on their screen, and a prize table
+      that can still move is a promise that can still be broken.
+
+      This replaced `acknowledge_live_reward_change`, which asked whether the
+      operator MEANT to break the promise rather than stopping them — and the
+      member whose prize changed never saw the dialog. Adding a rank stays
+      allowed: it takes nothing from anyone already competing.
+    */
+    if (
+      deriveQuestStatus((quest as any).start_date, (quest as any).end_date) !==
+      'scheduled'
+    ) {
+      const lockViolation = savedRewardLockViolation(
+        currentRewards,
+        normalizedRewards,
+      );
+      if (lockViolation) {
+        throw new BadRequestException(lockViolation);
+      }
+    }
     const persist = async (
       state?: QuestTaskStateInspection,
       session?: ClientSession,
@@ -2661,6 +2994,8 @@ export class PointService {
       access,
     );
 
+    const effectiveStatus = this.withEffectiveQuestStatus(quest as any).status;
+
     return {
       data_source: dataSource,
       empty_range_start_date:
@@ -2673,7 +3008,7 @@ export class PointService {
         _id: String((quest as any)._id),
         start_date: quest.start_date,
         end_date: quest.end_date,
-        status: quest.status,
+        status: effectiveStatus,
         reward_status: quest.reward_status,
         reward_distribution_mode:
           (quest as any).reward_distribution_mode ?? 'campaign_end',
@@ -2815,9 +3150,18 @@ export class PointService {
       );
     }
     const isCreateRequest = !createQuestDto._id;
-    if (isCreateRequest) {
-      assertGoGoPassQuestCompatible({});
-    }
+    // GGQ is the core monthly feature for every member; GoGoPass is a paid
+    // add-on for some. This used to call assertGoGoPassQuestCompatible({}) —
+    // an EMPTY record, so it inspected nothing and could never pass while
+    // entitlements were on. It was an unconditional block wearing the wording
+    // of a configuration error ("requires reward_model=task_v2"), naming a
+    // setting that exists nowhere in the admin, and it fired BEFORE the
+    // helpful QUEST_DIRECT_CREATE_DISABLED message that tells operators to
+    // create a revision instead. Direct creation of a quest was impossible.
+    //
+    // An add-on must not be able to veto the core feature. The three call
+    // sites that inspect a REAL quest record (task save, schedule change,
+    // revision publish) are unchanged; only the empty-record block is gone.
     const qaMarker = createQuestDto.qa_marker?.trim();
     const qaCleanupNonce = createQuestDto.qa_cleanup_nonce?.trim();
     if (Boolean(qaMarker) !== Boolean(qaCleanupNonce)) {
@@ -2851,6 +3195,54 @@ export class PointService {
     const questId = createQuestDto._id
       ? requireObjectId(String(createQuestDto._id), 'quest id')
       : deterministicQuestId(requestKey);
+
+    // One live campaign at a time. Overlap protection previously existed ONLY
+    // in the revision preflight, so two quests created from the admin form
+    // could both cover the same dates — and because every customer read takes
+    // the newest by start_date, the older one would vanish from the app with
+    // no error raised anywhere. Checked before media upload and persistence so
+    // a rejected window never leaves an orphaned banner in storage.
+    // Narrowed to the quest KIND. A sponsor quest buys its own competition
+    // and runs alongside the monthly campaign on purpose, so its scope is
+    // null and the check is skipped outright rather than run against a filter
+    // built to match nothing.
+    // The kind is fixed at creation. An EDIT reads the stored kind and
+    // ignores whatever the request claims: relabelling a live GGQ as a sponsor
+    // quest would exempt it from this very rule, and two GGQs live at once is
+    // the silent failure the rule exists to stop.
+    // `questId` is minted for a create too, so the create/edit split has to
+    // come from `isCreateRequest` — keying on the id would read a stored kind
+    // that does not exist yet and land every sponsor create back on GGQ.
+    const storedQuestType = isCreateRequest
+      ? null
+      : await this.questModel
+          .findOne({ _id: questId })
+          .select('quest_type')
+          .lean();
+    const questType = isCreateRequest
+      ? normalizeQuestType(
+          (createQuestDto as { quest_type?: unknown }).quest_type,
+        )
+      : normalizeQuestType(
+          (storedQuestType as { quest_type?: unknown } | null)?.quest_type,
+        );
+    const overlapScope = questWindowOverlapScope(questType);
+    const overlapping = overlapScope
+      ? ((await this.questModel
+          .findOne(
+            overlappingQuestFilter(
+              new Date(createQuestDto.start_date),
+              new Date(createQuestDto.end_date),
+              { excludeQuestId: questId, scope: overlapScope },
+            ),
+          )
+          .lean()) as { name?: unknown } | null)
+      : null;
+    if (overlapping) {
+      throw questWindowOverlapConflict(
+        typeof overlapping.name === 'string' ? overlapping.name : null,
+      );
+    }
 
     // Validate and decode the complete selected set before media preparation,
     // durable intent creation, object storage, or quest persistence. Banner
@@ -2965,12 +3357,29 @@ export class PointService {
       isCreateRequest || scheduleEconomicChange
         ? commandRewardDistribution
         : {};
+    /*
+      The three social links are optional, so ABSENT and EMPTY must not mean
+      the same thing. Writing them unconditionally put `undefined` into `$set`
+      whenever a client left one out, which is a silent way to blank a stored
+      link. An omitted field now leaves what is stored alone; an empty string
+      is still written, because that is the operator clearing the box.
+
+      Built as its own object so it can be spread into the SAME slot the three
+      fields always occupied. `questMediaPayloadHash` hashes
+      `JSON.stringify(questPatch)`, so key order is part of the retry identity:
+      moving these after `rewardDistribution` changes the hash of an otherwise
+      identical request and breaks idempotent replay.
+    */
+    const socialLinkPatch: Record<string, unknown> = {};
+    for (const field of ['facebook_post', 'facebook_page', 'line'] as const) {
+      if (createQuestDto[field] !== undefined) {
+        socialLinkPatch[field] = createQuestDto[field];
+      }
+    }
     const questPatch: Record<string, unknown> = {
       start_date: createQuestDto.start_date,
       end_date: createQuestDto.end_date,
-      facebook_post: createQuestDto.facebook_post,
-      facebook_page: createQuestDto.facebook_page,
-      line: createQuestDto.line,
+      ...socialLinkPatch,
       ...rewardDistribution,
     };
     /*
@@ -2983,11 +3392,44 @@ export class PointService {
     if (createQuestDto.name !== undefined) {
       questPatch.name = createQuestDto.name;
     }
+    /*
+      The customer-facing card line, per language. Appended AFTER the existing
+      keys rather than joined to `socialLinkPatch`: `questMediaPayloadHash`
+      hashes `JSON.stringify(questPatch)`, so slotting these in beside the
+      social links would move every existing payload's replay identity. An
+      admin build that does not send them adds no key and hashes exactly as
+      before.
+
+      Same `!== undefined` rule as the social links — absent leaves the stored
+      value alone, empty string is the operator clearing the box.
+    */
+    for (const field of ['description_en', 'description_th'] as const) {
+      if (createQuestDto[field] !== undefined) {
+        questPatch[field] = createQuestDto[field];
+      }
+    }
     if (isCreateRequest) {
       questPatch.status = deriveQuestStatus(
         createQuestDto.start_date,
         createQuestDto.end_date,
       );
+      // Only written for a sponsor quest. Absent already reads as GGQ, and
+      // `questMediaPayloadHash` hashes `JSON.stringify(questPatch)` — writing
+      // the default kind would change the replay identity of every ordinary
+      // create for no gain.
+      if (questType === 'sponsor') {
+        questPatch.quest_type = 'sponsor';
+        // A sponsor quest runs ALONGSIDE the monthly campaign, so it only has
+        // a leaderboard of its own if every point it awards is stamped with
+        // the quest that awarded it. legacy_v1 stores a user, an amount and a
+        // time and no quest, so two quests over the same dates share one pool
+        // by construction — the exact situation a sponsor quest creates.
+        // Founder call 2026-09-02: always the per-quest model.
+        //
+        // Same hash rule as the kind: only written for sponsor quests, so an
+        // ordinary GGQ create hashes exactly as it did before.
+        questPatch.reward_model = 'task_v2';
+      }
     }
     if (qaMarker) questPatch.qa_marker = qaMarker;
     if (taskV2TaskIdentityChange) {
@@ -3150,9 +3592,34 @@ export class PointService {
     );
   }
 
+  /**
+   * Every quest running right now, GGQ and sponsor quests together.
+   *
+   * `getQuestOpen` answers "THE quest", which only had one right answer while
+   * a single campaign could be live. This is the list the customer's quest
+   * index renders; tapping a card opens that quest by id.
+   *
+   * Deliberately unpinned — this is the one read that WANTS every kind. Tasks
+   * are dropped from each row: a list of cards does not need them, and
+   * carrying every task of every live quest makes the payload grow with the
+   * catalogue.
+   */
+  async getLiveQuests() {
+    const quests = await this.questModel
+      .find(activeQuestFilter())
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
+    return orderLiveQuests(quests as Record<string, any>[]).map((quest) => {
+      const { tasks: _tasks, ...withoutTasks } = this.publicQuestRecord(
+        quest as any,
+      ) as Record<string, unknown>;
+      return withoutTasks;
+    });
+  }
+
   async getQuestOpen() {
     const quest = await this.questModel
-      .findOne(activeQuestFilter())
+      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
       .lean();
@@ -3204,7 +3671,7 @@ export class PointService {
 
   async getQuestSocial(userId: string) {
     const quest = await this.questModel
-      .findOne(activeQuestFilter())
+      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean();
     if (!quest) {
@@ -3230,7 +3697,7 @@ export class PointService {
     const quest = await this.questModel
       .findOne({
         $and: [
-          activeQuestFilter(),
+          activeQuestFilter(new Date(), { questType: 'ggq' }),
           {
             $or: [
               { reward_model: { $exists: false } },

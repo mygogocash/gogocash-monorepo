@@ -60,6 +60,12 @@ describe("withdraw + missing-orders + invite-friends shortcut cards", () => {
     "$id > given a member taps it > then the group routes it to $route",
     ({ id, route }) => {
       const group = read("src/components/ShortcutCardGroup.tsx");
+      if (id === "missingOrders") {
+        expect(group).toMatch(
+          new RegExp(`${id}:\\s*ORDER_ID_CLAIM_ROUTE`),
+        );
+        return;
+      }
       expect(group).toMatch(new RegExp(`${id}:\\s*"${route}"`));
     },
   );

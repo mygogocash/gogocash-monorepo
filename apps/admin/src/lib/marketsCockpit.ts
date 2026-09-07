@@ -68,3 +68,92 @@ export function occupiedHomeBannerSlotCount(
 }
 
 export const HOME_BANNER_SLOT_TOTAL = BANNER_SLOT_IDS.length;
+
+export type MarketLaunchGateStatus = "ready" | "attention" | "blocked";
+
+export type MarketLaunchGate = {
+  id: "fee" | "legal" | "home-cms" | "top-brands" | "landing-rails";
+  label: string;
+  status: MarketLaunchGateStatus;
+  detail: string;
+};
+
+/**
+ * Compact 5-gate launch checklist for the market cockpit (PostHog Wave B3).
+ * Advisory only — unpause still enforces feeRule on the API.
+ */
+export function marketLaunchReadinessGates(input: {
+  feeRule: "ready" | "lane-default" | "missing" | "not-required" | undefined;
+  legalVariants: number | undefined;
+  homeBannerSlots: number;
+  topBrandsDesktop: number;
+  topBrandsMobile: number;
+  landingRails: number;
+}): MarketLaunchGate[] {
+  const feeStatus: MarketLaunchGateStatus =
+    input.feeRule === "missing"
+      ? "blocked"
+      : input.feeRule === undefined
+        ? "attention"
+        : "ready";
+  const feeDetail =
+    input.feeRule === "missing"
+      ? "Missing USD withdraw-regions fee row"
+      : input.feeRule === "lane-default"
+        ? "Using lane default fee"
+        : input.feeRule === "not-required"
+          ? "Home market uses global fee lane"
+          : input.feeRule === "ready"
+            ? "Fee rule ready"
+            : "Fee readiness unread";
+
+  const legalStatus: MarketLaunchGateStatus =
+    input.legalVariants === undefined ? "attention" : "ready";
+  const legalDetail =
+    input.legalVariants === undefined
+      ? "Legal readiness unread"
+      : input.legalVariants > 0
+        ? `${input.legalVariants} market legal variant${input.legalVariants === 1 ? "" : "s"}`
+        : "Using shared base legal documents";
+
+  const cmsStatus: MarketLaunchGateStatus =
+    input.homeBannerSlots > 0 ? "ready" : "attention";
+  const brandsTotal = input.topBrandsDesktop + input.topBrandsMobile;
+  const brandsStatus: MarketLaunchGateStatus =
+    brandsTotal > 0 ? "ready" : "attention";
+  const railsStatus: MarketLaunchGateStatus =
+    input.landingRails > 0 ? "ready" : "attention";
+
+  return [
+    {
+      id: "fee",
+      label: "Fee structure",
+      status: feeStatus,
+      detail: feeDetail,
+    },
+    {
+      id: "legal",
+      label: "Legal documents",
+      status: legalStatus,
+      detail: legalDetail,
+    },
+    {
+      id: "home-cms",
+      label: "Home banners",
+      status: cmsStatus,
+      detail: `${input.homeBannerSlots} of ${HOME_BANNER_SLOT_TOTAL} slots with artwork`,
+    },
+    {
+      id: "top-brands",
+      label: "Top brands",
+      status: brandsStatus,
+      detail: `${input.topBrandsDesktop} desktop · ${input.topBrandsMobile} mobile`,
+    },
+    {
+      id: "landing-rails",
+      label: "Landing rails",
+      status: railsStatus,
+      detail: `${input.landingRails} rail${input.landingRails === 1 ? "" : "s"}`,
+    },
+  ];
+}

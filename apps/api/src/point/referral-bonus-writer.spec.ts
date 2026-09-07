@@ -143,4 +143,35 @@ describe('awardReferralBonusForConversion', () => {
       ),
     ).rejects.toThrow();
   });
+
+  it('treats audit upsert E11000 as a successful replay (#2346)', async () => {
+    const { deps, pointCalls } = makeDeps({
+      referralPayoutModel: {
+        updateOne: jest.fn(async () => {
+          throw Object.assign(new Error('E11000 duplicate key'), {
+            code: 11000,
+          });
+        }),
+      },
+    });
+
+    const result = await awardReferralBonusForConversion(baseInput, deps);
+
+    expect(result).toMatchObject({ status: 'paid', fresh: false });
+    expect(pointCalls).toHaveLength(1);
+  });
+
+  it('re-throws non-duplicate audit failures', async () => {
+    const { deps } = makeDeps({
+      referralPayoutModel: {
+        updateOne: jest.fn(async () => {
+          throw new Error('mongo unavailable');
+        }),
+      },
+    });
+
+    await expect(
+      awardReferralBonusForConversion(baseInput, deps),
+    ).rejects.toThrow(/mongo unavailable/);
+  });
 });

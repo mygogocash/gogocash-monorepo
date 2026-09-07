@@ -1,5 +1,6 @@
 import {
   applyWinner,
+  buildCompetitorEstimates,
   estimateCashbackMinor,
   parseCustomerNetRatePercent,
   pickWinnerSlot,
@@ -24,6 +25,9 @@ function item(
     net_pay_minor: 93_000,
     max_cap_minor: null,
     is_winner: false,
+    rate_source: 'gogocash',
+    competitor_estimates: [],
+    canonical_merchant_url: null,
     ...overrides,
   };
 }
@@ -183,5 +187,116 @@ describe('pickWinnerSlot', () => {
       item({ slot: 1, net_pay_minor: 90_000 }),
     ]);
     expect(ranked.map((row) => row.is_winner)).toEqual([false, true]);
+  });
+
+  it('does not let a cheaper Shopback slot win over a mintable GoGoCash row', () => {
+    expect(
+      pickWinnerSlot([
+        item({
+          slot: 0,
+          rate_source: 'shopback',
+          mintable: false,
+          net_pay_minor: 80_000,
+          expected_cb_minor: 20_000,
+        }),
+        item({ slot: 1, net_pay_minor: 93_000 }),
+      ]),
+    ).toBe(1);
+  });
+});
+
+describe('buildCompetitorEstimates', () => {
+  it('runs Shopback % through the same fee + Max cap path as GoGoCash', () => {
+    expect(
+      buildCompetitorEstimates({
+        rates: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 7,
+            as_of: '2026-08-31',
+            caveat: 'in_app_only',
+          },
+        ],
+        stickerMinor: 100_000,
+        feeSystemPercent: 30,
+        maxCapMajor: null,
+        estimatesVisible: true,
+      }),
+    ).toEqual([
+      {
+        platform: 'shopback',
+        rate_percent: 7,
+        expected_cb_minor: 7_000,
+        net_pay_minor: 93_000,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('applies the live offer Max cap to competitor estimates too', () => {
+    expect(
+      buildCompetitorEstimates({
+        rates: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 7,
+            as_of: '2026-08-31',
+            caveat: 'none',
+          },
+        ],
+        stickerMinor: 100_000,
+        feeSystemPercent: 30,
+        maxCapMajor: 50,
+        estimatesVisible: true,
+      })[0].expected_cb_minor,
+    ).toBe(5_000);
+  });
+
+  it('omits a missing or zero competitor rate so the column stays absent', () => {
+    expect(
+      buildCompetitorEstimates({
+        rates: [],
+        stickerMinor: 100_000,
+        feeSystemPercent: 30,
+        maxCapMajor: null,
+        estimatesVisible: true,
+      }),
+    ).toEqual([]);
+    expect(
+      buildCompetitorEstimates({
+        rates: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 0,
+            as_of: '2026-08-31',
+            caveat: 'none',
+          },
+        ],
+        stickerMinor: 100_000,
+        feeSystemPercent: 30,
+        maxCapMajor: null,
+        estimatesVisible: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it('hides competitor estimates for guests so admin rates are not leaked', () => {
+    expect(
+      buildCompetitorEstimates({
+        rates: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 8,
+            as_of: '2026-08-31',
+            caveat: 'in_app_only',
+          },
+        ],
+        stickerMinor: 100_000,
+        feeSystemPercent: null,
+        maxCapMajor: null,
+        estimatesVisible: false,
+      }),
+    ).toEqual([]);
   });
 });

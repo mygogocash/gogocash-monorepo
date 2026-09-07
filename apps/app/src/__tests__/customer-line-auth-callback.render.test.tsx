@@ -127,6 +127,13 @@ import {
   peekPendingLineAuthError,
   resetPendingLineAuthErrorForTests,
 } from "@mobile/auth/pendingLineAuthError";
+import {
+  captureReferralId,
+  peekPendingReferralId,
+  resetPendingReferralForTests,
+  setReferralStoreForTests,
+  type ReferralStore,
+} from "@mobile/auth/pendingReferral";
 import { CustomerLineAuthCallbackScreen } from "@mobile/screens/CustomerLineAuthCallbackScreen";
 
 describe("CustomerLineAuthCallbackScreen", () => {
@@ -196,6 +203,75 @@ describe("CustomerLineAuthCallbackScreen", () => {
     expect(persistMobileSession.mock.invocationCallOrder[0]).toBeLessThan(
       routerState.replace.mock.invocationCallOrder[0],
     );
+  });
+
+  describe("referral attribution", () => {
+    /**
+     * Web LINE login leaves this document at `requestLineLogin()` and comes back
+     * here, so the auth screen's in-memory referral is gone by now — the code has
+     * to be re-read from storage on the way back. Until #2205 it was never sent
+     * at all, so every LINE signup credited nobody.
+     */
+    const ANN = "64b7f2c1a2d4e5f6a7b8c9d0";
+
+    function memoryStore(): ReferralStore & { map: Map<string, string> } {
+      const map = new Map<string, string>();
+      return {
+        map,
+        getItem: (key) => map.get(key) ?? null,
+        removeItem: (key) => map.delete(key),
+        setItem: (key, value) => map.set(key, value),
+      };
+    }
+
+    beforeEach(() => {
+      setReferralStoreForTests(memoryStore());
+    });
+
+    afterEach(async () => {
+      await resetPendingReferralForTests();
+    });
+
+    it("given a pending referral and a NEW account > forwards it and consumes it", async () => {
+      captureReferralId(ANN);
+      lineAuth.exchange.mockResolvedValue({
+        access_token: "backend-token",
+        is_new_user: true,
+        provider: "line",
+      });
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(lineAuth.exchange).toHaveBeenCalledWith(
+          expect.objectContaining({ referralId: ANN }),
+        );
+      });
+      // Burned: this device already spent the invite on a real signup.
+      await waitFor(async () => {
+        await expect(peekPendingReferralId()).resolves.toBeNull();
+      });
+    });
+
+    it("given a pending referral and an EXISTING member > forwards it but keeps it", async () => {
+      captureReferralId(ANN);
+      lineAuth.exchange.mockResolvedValue({
+        access_token: "backend-token",
+        is_new_user: false,
+        provider: "line",
+      });
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(lineAuth.exchange).toHaveBeenCalledWith(
+          expect.objectContaining({ referralId: ANN }),
+        );
+      });
+      // A returning member signing in must not burn a code that a genuine
+      // signup on the same phone should still get.
+      await expect(peekPendingReferralId()).resolves.toBe(ANN);
+    });
   });
 
   it("unsafe callback > falls back to the fixed post-login route", async () => {

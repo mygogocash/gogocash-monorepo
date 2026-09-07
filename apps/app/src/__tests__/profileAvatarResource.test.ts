@@ -38,7 +38,7 @@ describe("uploadProfileAvatar", () => {
 
     const blob = new Blob(["x"], { type: "image/jpeg" });
     const avatarUrl = await uploadProfileAvatar(
-      "https://api.dev.gogocash.co",
+      "https://api-staging.gogocash.co",
       blob,
       "avatar.jpg",
       { accessToken: "token", accountId: null },
@@ -59,7 +59,7 @@ describe("uploadProfileAvatar", () => {
 
     await expect(
       uploadProfileAvatar(
-        "https://api.dev.gogocash.co",
+        "https://api-staging.gogocash.co",
         new Blob(),
         "avatar.jpg",
         { accessToken: "token", accountId: null },
@@ -75,7 +75,7 @@ describe("uploadProfileAvatar", () => {
 
     await expect(
       uploadProfileAvatar(
-        "https://api.dev.gogocash.co",
+        "https://api-staging.gogocash.co",
         new Blob(),
         "avatar.jpg",
         { accessToken: "token", accountId: null },

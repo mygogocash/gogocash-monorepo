@@ -17,6 +17,12 @@ import {
   ADMIN_ACTIVITY_MAX_PAGE,
   ADMIN_ACTIVITY_MAX_SEARCH_LENGTH,
 } from './dto/list-admin-activity-query.dto';
+import {
+  isAdminReadAction,
+  readExpireAt,
+  sanitizeReadMetadata,
+  type AppendReadInput,
+} from './admin-activity-read';
 
 type ActivityDetails = {
   action: string;
@@ -51,6 +57,7 @@ export type ListActivityQuery = {
   entity_type?: string;
   entity_id?: string;
   search?: string;
+  include_reads?: boolean | string;
 };
 
 /** Payout evidence / media refs must not ship to the activity list UI. */
@@ -70,6 +77,30 @@ export class AdminActivityService {
    */
   async append(input: AppendActivityInput): Promise<void> {
     await this.activityModel.create(this.toDocument(input));
+  }
+
+  /**
+   * Access-log append for admin reads of personal data. Failures propagate so
+   * a privileged GET cannot succeed after silently losing its forensic record.
+   * Metadata is allowlisted — search terms and PII values never persist.
+   */
+  async appendRead(input: AppendReadInput): Promise<void> {
+    if (!isAdminReadAction(input.action)) {
+      throw new BadRequestException('action is not a registered read event');
+    }
+    await this.activityModel.create({
+      occurred_at: new Date(),
+      actor_type: 'admin',
+      actor_id: input.actor_id,
+      actor_label: input.actor_label,
+      action: input.action,
+      entity_type: input.entity_type,
+      entity_id: input.entity_id,
+      summary: input.summary,
+      metadata: sanitizeReadMetadata(input.metadata),
+      access_kind: 'read',
+      expire_at: readExpireAt(),
+    });
   }
 
   /**
@@ -133,8 +164,14 @@ export class AdminActivityService {
       ADMIN_ACTIVITY_MAX_FILTER_LENGTH,
       'entity_id',
     );
-    if (entityId) {
-      filter.entity_id = entityId;
+
+    const includeReads =
+      query.include_reads === true ||
+      query.include_reads === 'true' ||
+      Boolean(entityId) ||
+      (typeof action === 'string' && isAdminReadAction(action));
+    if (!includeReads) {
+      filter.access_kind = { $ne: 'read' };
     }
 
     const occurredRange: Record<string, Date> = {};
@@ -155,6 +192,12 @@ export class AdminActivityService {
       filter.occurred_at = occurredRange;
     }
 
+    const extra: Record<string, unknown>[] = [];
+    if (entityId) {
+      extra.push({
+        $or: [{ entity_id: entityId }, { 'metadata.subject_ids': entityId }],
+      });
+    }
     const search = this.boundedText(
       query.search,
       ADMIN_ACTIVITY_MAX_SEARCH_LENGTH,
@@ -162,11 +205,18 @@ export class AdminActivityService {
     );
     if (search) {
       const q = escapeRegexLiteral(search);
-      filter.$or = [
-        { summary: { $regex: q, $options: 'i' } },
-        { actor_label: { $regex: q, $options: 'i' } },
-        { action: { $regex: q, $options: 'i' } },
-      ];
+      extra.push({
+        $or: [
+          { summary: { $regex: q, $options: 'i' } },
+          { actor_label: { $regex: q, $options: 'i' } },
+          { action: { $regex: q, $options: 'i' } },
+        ],
+      });
+    }
+    if (extra.length === 1) {
+      Object.assign(filter, extra[0]);
+    } else if (extra.length > 1) {
+      filter.$and = extra;
     }
     if (!isHqCountrySet(access.countrySet)) {
       filter['metadata.market'] = { $in: [...access.countrySet] };

@@ -1,3 +1,6 @@
 {
+  "owner": "",
+  "review_cadence_days": 90,
+  "last_reviewed_at": "",
   "entries": []
 }

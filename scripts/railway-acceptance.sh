@@ -567,7 +567,7 @@ if [ -n "$LEGACY_APP_URL" ] || [ -n "$LEGACY_ADMIN_URL" ] || [ -n "$LEGACY_API_U
     fi
   fi
 else
-  printf '[%s] Legacy production-host probes skipped (not a production lane)\n' \
+  printf '[%s] Legacy production-host probes skipped (retired / not configured)\n' \
     "$(c_dim SKIP)"
 fi
 

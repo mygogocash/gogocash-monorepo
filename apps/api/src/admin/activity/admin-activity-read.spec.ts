@@ -1,0 +1,196 @@
+import { Types } from 'mongoose';
+import {
+  ADMIN_READ_EVENT_RETENTION_DAYS,
+  buildReadMetadata,
+  classifyAdminSearch,
+  isAdminReadAction,
+  readExpireAt,
+  sanitizeReadMetadata,
+  subjectIdsFrom,
+} from './admin-activity-read';
+
+describe('admin-activity-read', () => {
+  it('classifyAdminSearch > given nothing > then kind is empty and length is zero', () => {
+    expect(classifyAdminSearch(undefined)).toEqual({
+      query_kind: 'empty',
+      query_len: 0,
+    });
+    expect(classifyAdminSearch('   ')).toEqual({
+      query_kind: 'empty',
+      query_len: 0,
+    });
+  });
+
+  it('classifyAdminSearch > given a 24-hex id > then kind is objectid, never the id itself', () => {
+    const id = '0123456789abcdef01234567';
+    expect(classifyAdminSearch(`  ${id}  `)).toEqual({
+      query_kind: 'objectid',
+      query_len: 24,
+    });
+    expect(JSON.stringify(classifyAdminSearch(id))).not.toContain(id);
+  });
+
+  it('classifyAdminSearch > given an email > then kind is email and the address is not stored', () => {
+    const email = 'alice@example.com';
+    expect(classifyAdminSearch(email)).toEqual({
+      query_kind: 'email',
+      query_len: email.length,
+    });
+    expect(JSON.stringify(classifyAdminSearch(email))).not.toContain(email);
+  });
+
+  it('classifyAdminSearch > given a Thai mobile > then kind is phone and the number is not stored', () => {
+    const mobile = '0812345678';
+    expect(classifyAdminSearch(mobile)).toEqual({
+      query_kind: 'phone',
+      query_len: mobile.length,
+    });
+    expect(JSON.stringify(classifyAdminSearch(mobile))).not.toContain(mobile);
+  });
+
+  it('sanitizeReadMetadata > drops PII keys an implementer might stuff into metadata', () => {
+    expect(
+      sanitizeReadMetadata({
+        email: 'alice@example.com',
+        mobile: '0812345678',
+        id_card: '1234567890123',
+        search: 'alice@example.com',
+        result_count: 2,
+        query_kind: 'email',
+        query_len: 17,
+        subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+      }),
+    ).toEqual({
+      result_count: 2,
+      query_kind: 'email',
+      query_len: 17,
+      subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+    });
+  });
+
+  it('subjectIdsFrom > given a real BSON ObjectId > then returns the hex and does not recurse on _id', () => {
+    const id = new Types.ObjectId();
+    expect(id._id).toBe(id);
+    expect(subjectIdsFrom({ data: [{ _id: id }] })).toEqual([id.toHexString()]);
+  });
+
+  it('subjectIdsFrom > given a populated user_id whose nested _id is a BSON ObjectId > then keeps the hex', () => {
+    const id = new Types.ObjectId();
+    expect(
+      subjectIdsFrom(
+        {
+          data: [
+            {
+              user_id: {
+                _id: id,
+                email: 'alice@example.com',
+                username: 'alice',
+              },
+            },
+          ],
+        },
+        'user_id',
+      ),
+    ).toEqual([id.toHexString()]);
+  });
+
+  it('subjectIdsFrom > reads ObjectId-like _id values and caps uniqueness', () => {
+    const id = {
+      toString() {
+        return '0123456789abcdef01234567';
+      },
+    };
+    expect(
+      subjectIdsFrom({
+        data: [{ _id: id }, { _id: id }, { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }],
+      }),
+    ).toEqual(['0123456789abcdef01234567', 'aaaaaaaaaaaaaaaaaaaaaaaa']);
+  });
+
+  it('subjectIdsFrom > given withdraw rows > then uses user_id as the subject', () => {
+    expect(
+      subjectIdsFrom(
+        {
+          data: [
+            {
+              _id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+              user_id: 'bbbbbbbbbbbbbbbbbbbbbbbb',
+            },
+            {
+              _id: 'cccccccccccccccccccccccc',
+              user_id: 'dddddddddddddddddddddddd',
+            },
+          ],
+        },
+        'user_id',
+      ),
+    ).toEqual(['bbbbbbbbbbbbbbbbbbbbbbbb', 'dddddddddddddddddddddddd']);
+  });
+
+  it('subjectIdsFrom > given a populated user_id object > then keeps the nested _id, not [object Object] or the email', () => {
+    const email = 'alice@example.com';
+    const ids = subjectIdsFrom(
+      {
+        data: [
+          {
+            _id: 'wwwwwwwwwwwwwwwwwwwwwwww',
+            user_id: {
+              _id: '0123456789abcdef01234567',
+              username: 'alice',
+              email,
+              address: 'secret street',
+              toString() {
+                return '[object Object]';
+              },
+            },
+          },
+        ],
+      },
+      'user_id',
+    );
+    expect(ids).toEqual(['0123456789abcdef01234567']);
+    expect(ids.join()).not.toContain('[object Object]');
+    expect(ids.join()).not.toContain(email);
+  });
+
+  it('subjectIdsFrom > given an email string > then drops it so metadata cannot hold PII', () => {
+    expect(subjectIdsFrom({ data: [{ _id: 'alice@example.com' }] })).toEqual(
+      [],
+    );
+  });
+
+  it('buildReadMetadata > given a list envelope and an email search > then records counts, not the term', () => {
+    const metadata = buildReadMetadata({
+      search: 'alice@example.com',
+      result: {
+        data: [
+          { _id: 'aaaaaaaaaaaaaaaaaaaaaaaa' },
+          { _id: 'bbbbbbbbbbbbbbbbbbbbbbbb' },
+        ],
+        pagination: { page: 1, limit: 10, total: 2 },
+      },
+    });
+    expect(metadata).toEqual({
+      result_count: 2,
+      page: 1,
+      limit: 10,
+      query_kind: 'email',
+      query_len: 'alice@example.com'.length,
+      subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb'],
+    });
+    expect(JSON.stringify(metadata)).not.toContain('alice@example.com');
+  });
+
+  it('isAdminReadAction > accepts the closed list and rejects mutation actions', () => {
+    expect(isAdminReadAction('user.list_viewed')).toBe(true);
+    expect(isAdminReadAction('wallet.frozen')).toBe(false);
+  });
+
+  it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
+    const now = new Date('2026-08-31T00:00:00.000Z');
+    const expire = readExpireAt(now);
+    expect(expire.getTime() - now.getTime()).toBe(
+      ADMIN_READ_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+    );
+  });
+});

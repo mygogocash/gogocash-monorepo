@@ -146,3 +146,17 @@ export function rankPopularLiveBrandTerms(
     .sort((a, b) => parseCashbackRate(b.cashback) - parseCashbackRate(a.cashback))
     .map((card) => card.brand);
 }
+
+/**
+ * UI-only experiment arm for `home-search-popular-order-v1`.
+ * `test` reverses the visible popular list; membership is unchanged.
+ */
+export function orderPopularSearchTerms(
+  terms: readonly string[],
+  variant: "control" | "test",
+): string[] {
+  if (variant !== "test" || terms.length < 2) {
+    return [...terms];
+  }
+  return [...terms].reverse();
+}

@@ -6,6 +6,7 @@ import {
   clearPhoneOtpRecaptcha,
   FIREBASE_NATIVE_RECAPTCHA_REQUIRED_MESSAGE,
   sendPhoneOtp,
+  warmPhoneOtpRecaptcha,
 } from "@mobile/auth/firebasePhoneAuth";
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
 
@@ -24,12 +25,15 @@ vi.mock("react-native", () => ({
 }));
 
 const signInWithPhoneNumber = vi.fn();
+const initializeRecaptchaConfig = vi.fn();
 const recaptchaVerifierCtor = vi.fn();
 const recaptchaVerifierClear = vi.fn();
+const recaptchaVerifierRender = vi.fn();
 
 vi.mock("firebase/auth", () => ({
   RecaptchaVerifier: class RecaptchaVerifier {
     clear = recaptchaVerifierClear;
+    render = recaptchaVerifierRender;
     constructor(...args: unknown[]) {
       recaptchaVerifierCtor(...args);
       if (recaptchaMockState.mode === "throw") {
@@ -59,6 +63,8 @@ vi.mock("firebase/auth", () => ({
     }
   },
   signInWithPhoneNumber: (...args: unknown[]) => signInWithPhoneNumber(...args),
+  initializeRecaptchaConfig: (...args: unknown[]) =>
+    initializeRecaptchaConfig(...args),
 }));
 
 const getClientAuth = vi.fn(() => ({ kind: "auth" }));
@@ -99,10 +105,14 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
     recaptchaMockState.delayedInjections.length = 0;
     recaptchaMockState.mode = "sync";
     signInWithPhoneNumber.mockReset();
+    initializeRecaptchaConfig.mockReset();
     recaptchaVerifierCtor.mockReset();
     recaptchaVerifierClear.mockReset();
+    recaptchaVerifierRender.mockReset();
     isFirebaseConfigured.mockReturnValue(true);
     signInWithPhoneNumber.mockResolvedValue({ confirm: vi.fn() });
+    initializeRecaptchaConfig.mockResolvedValue(undefined);
+    recaptchaVerifierRender.mockResolvedValue(1);
     document.body.innerHTML = "";
   });
 
@@ -138,22 +148,61 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
     });
   });
 
-  it("given successful web sends > then removes each owned inline verifier before returning", async () => {
+  it("given successful web sends > then reuses one owned verifier until owner cleanup", async () => {
     await sendPhoneOtp("+66812345678");
     await sendPhoneOtp("+66812345678");
 
     expect(
       document.querySelector('[data-gogocash-recaptcha="phone-otp"]'),
-    ).toBeNull();
-    expect(document.querySelector(".grecaptcha-badge")).toBeNull();
-    expect(recaptchaVerifierCtor).toHaveBeenCalledTimes(2);
+    ).not.toBeNull();
+    expect(document.querySelector(".grecaptcha-badge")).not.toBeNull();
+    expect(recaptchaVerifierCtor).toHaveBeenCalledTimes(1);
     expect(recaptchaVerifierCtor).toHaveBeenCalledWith(
       getClientAuth(),
       expect.any(HTMLElement),
       { badge: "inline", size: "invisible" },
     );
-    expect(recaptchaVerifierClear).toHaveBeenCalledTimes(2);
+    expect(recaptchaVerifierClear).not.toHaveBeenCalled();
     expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
+
+    clearPhoneOtpRecaptcha();
+    expect(
+      document.querySelector('[data-gogocash-recaptcha="phone-otp"]'),
+    ).toBeNull();
+    expect(document.querySelector(".grecaptcha-badge")).toBeNull();
+    expect(recaptchaVerifierClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a warmed verifier > then send does not construct another", async () => {
+    warmPhoneOtpRecaptcha();
+    expect(recaptchaVerifierCtor).toHaveBeenCalledTimes(1);
+    expect(initializeRecaptchaConfig).toHaveBeenCalledTimes(1);
+    expect(initializeRecaptchaConfig).toHaveBeenCalledWith(getClientAuth());
+    expect(recaptchaVerifierRender).toHaveBeenCalledTimes(1);
+
+    await sendPhoneOtp("+66812345678");
+
+    expect(recaptchaVerifierCtor).toHaveBeenCalledTimes(1);
+    expect(initializeRecaptchaConfig).toHaveBeenCalledTimes(1);
+    expect(signInWithPhoneNumber).toHaveBeenCalledTimes(1);
+    expect(recaptchaVerifierClear).not.toHaveBeenCalled();
+  });
+
+  it("given native platform > then warm does not load web recaptcha", () => {
+    platformOS.current = "android";
+    warmPhoneOtpRecaptcha();
+    expect(recaptchaVerifierCtor).not.toHaveBeenCalled();
+    expect(initializeRecaptchaConfig).not.toHaveBeenCalled();
+    expect(recaptchaVerifierRender).not.toHaveBeenCalled();
+  });
+
+  it("given warm render rejects > then does not throw", async () => {
+    recaptchaVerifierRender.mockRejectedValueOnce(new Error("render failed"));
+    initializeRecaptchaConfig.mockRejectedValueOnce(new Error("config failed"));
+
+    expect(() => warmPhoneOtpRecaptcha()).not.toThrow();
+    await Promise.resolve();
+    expect(recaptchaVerifierCtor).toHaveBeenCalledTimes(1);
   });
 
   it("given a failed web send > then removes the inline badge and owned container", async () => {
@@ -214,6 +263,11 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
 
       resolveSecond({ confirm: vi.fn() });
       await secondSend;
+      expect(
+        document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
+      ).toHaveLength(1);
+      expect(recaptchaVerifierClear).toHaveBeenCalledTimes(1);
+      clearPhoneOtpRecaptcha(secondOwner);
       expect(
         document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
       ).toHaveLength(0);

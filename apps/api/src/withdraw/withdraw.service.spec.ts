@@ -159,6 +159,16 @@ async function buildService(): Promise<Mocks> {
   const conversionModel = makeModelMock();
   const rewardListModel = makeModelMock();
   const questModel = makeModelMock();
+  /*
+    The rank payout now reads every DUE quest rather than one, so it calls
+    `find`. Delegating to `findOne` keeps the existing payout tests — which are
+    about what happens to one quest's winners, not about selection — reading
+    exactly as they did. Selection itself is asserted directly against `find`.
+  */
+  questModel.find = jest.fn(async (...args: unknown[]) => {
+    const one = await questModel.findOne(...(args as []));
+    return one ? [one] : [];
+  }) as never;
   const legacyManifestCollection = {
     findOne: jest.fn().mockResolvedValue(null),
     updateOne: jest
@@ -4965,6 +4975,7 @@ describe('WithdrawService', () => {
     function reconciledRankQuest(
       questId: Types.ObjectId,
       rewards: Array<{ rank: number; reward: number; currency?: string }>,
+      overrides: Record<string, unknown> = {},
     ) {
       const quest = {
         _id: questId,
@@ -4980,6 +4991,7 @@ describe('WithdrawService', () => {
         facebook_post: '',
         line: '',
         legacy_payout_config_checksum: '',
+        ...overrides,
       };
       quest.legacy_payout_config_checksum =
         legacyQuestPayoutConfigChecksum(quest);
@@ -4996,6 +5008,7 @@ describe('WithdrawService', () => {
         excluded?: boolean;
         exclusion_reason?: string;
       }>,
+      questOverrides: Record<string, unknown> = {},
     ) {
       const entries = recipients.map((recipient) => ({
         ...recipient,
@@ -5017,6 +5030,7 @@ describe('WithdrawService', () => {
           reward: entry.amount,
           currency: entry.currency,
         })),
+        questOverrides,
       );
       mocks.legacyManifestCollection.findOne.mockResolvedValue({
         manifest_key: legacyRewardManifestKey(questId, 'rank'),
@@ -5039,6 +5053,40 @@ describe('WithdrawService', () => {
         ),
       });
     }
+
+    /**
+     * A sponsor quest is paid by exactly the same machinery as the monthly
+     * campaign, from its own prize table and its own frozen winner list.
+     *
+     * It scores on task_v2 — that is the only model that can give a quest a
+     * leaderboard of its own when two run over the same days — and it used to
+     * be refused here twice over: once for its kind, once for its scoring.
+     */
+    it('adminAddRewardConversionForQuest > given a sponsor quest on the per-quest scoring > then its prize is paid the same way', async () => {
+      const questId = new Types.ObjectId();
+      const winnerId = new Types.ObjectId().toHexString();
+      mocks.questModel.findOne.mockResolvedValue(
+        reconciledRankQuest(questId, [{ rank: 1, reward: 5000 }], {
+          quest_type: 'sponsor',
+          reward_model: 'task_v2',
+        }),
+      );
+      setRankManifest(questId, [{ user_id: winnerId, rank: 1, amount: 5000 }], {
+        quest_type: 'sponsor',
+        reward_model: 'task_v2',
+      });
+      mocks.conversionModel.updateOne.mockResolvedValue({ upsertedCount: 1 });
+
+      await mocks.service.adminAddRewardConversionForQuest();
+
+      // Paid under an identity that names the quest and the rank, so two
+      // quests running over the same month cannot collide or double-pay.
+      const payoutKeys = mocks.conversionModel.updateOne.mock.calls.map(
+        (call: unknown[]) =>
+          String((call[0] as Record<string, unknown>).quest_payout_key),
+      );
+      expect(payoutKeys).toContain(legacyRankPayoutKey(questId, winnerId, 1));
+    });
 
     it('adminAddRewardConversionForQuest > given quest-level rewards > then it uses them instead of the legacy global reward list', async () => {
       const questId = new Types.ObjectId();
@@ -5130,20 +5178,102 @@ describe('WithdrawService', () => {
       );
     });
 
-    it('requires ready reconciliation and a legacy reward model in its selection query', async () => {
+    /**
+     * Selection is about the STATE of a quest, never its kind or its scoring.
+     *
+     * This used to pin the query to GoGoQuest and to legacy_v1, which was the
+     * right fence while prize machinery existed only for the monthly campaign.
+     * The prize itself is a table of positions and amounts that every quest has
+     * in the same shape, so it is now paid for any quest, on that quest's own
+     * numbers (founder call 2026-09-02).
+     *
+     * What keeps it safe is unchanged and asserted here: the quest must be
+     * closed, reconciled at the current version, and not already paid. The
+     * caller then checks the config checksum and pays only from that quest's
+     * frozen, human-attested winner list, with idempotency keys carrying the
+     * quest id and rank.
+     */
+    /**
+     * The prize is due N days after the quest's OWN end (founder call
+     * 2026-09-02) -- the same N days the points need to finish arriving.
+     *
+     * Before this the delay could only withhold a payment past a fixed monthly
+     * run; it could never bring one to the day the operator chose. A quest
+     * whose day has not arrived must be left alone.
+     */
+    it('given a quest whose delay has not run out > then it is not paid yet', async () => {
+      const questId = new Types.ObjectId();
+      const notDueYet = reconciledRankQuest(
+        questId,
+        [{ rank: 1, reward: 100 }],
+        {
+          end_date: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          reward_distribution_mode: 'after_days',
+          reward_distribution_delay_days: 30,
+        },
+      );
+      mocks.questModel.find.mockResolvedValue([notDueYet]);
+
+      await mocks.service.adminAddRewardConversionForQuest();
+
+      expect(mocks.conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given the delay has run out > then it pays, counted from the quest end', async () => {
+      const questId = new Types.ObjectId();
+      const winnerId = new Types.ObjectId().toHexString();
+      const due = reconciledRankQuest(questId, [{ rank: 1, reward: 100 }], {
+        end_date: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+        reward_distribution_mode: 'after_days',
+        reward_distribution_delay_days: 7,
+      });
+      mocks.questModel.find.mockResolvedValue([due]);
+      setRankManifest(questId, [{ user_id: winnerId, rank: 1, amount: 100 }], {
+        end_date: due.end_date,
+        reward_distribution_mode: 'after_days',
+        reward_distribution_delay_days: 7,
+      });
+      mocks.conversionModel.updateOne.mockResolvedValue({ upsertedCount: 1 });
+
+      await mocks.service.adminAddRewardConversionForQuest();
+
+      const payoutKeys = mocks.conversionModel.updateOne.mock.calls.map(
+        (call: unknown[]) =>
+          String((call[0] as Record<string, unknown>).quest_payout_key),
+      );
+      expect(payoutKeys).toContain(legacyRankPayoutKey(questId, winnerId, 1));
+    });
+
+    it('given a quest paid by hand > then the schedule never picks it up', async () => {
+      const questId = new Types.ObjectId();
+      mocks.questModel.find.mockResolvedValue([
+        reconciledRankQuest(questId, [{ rank: 1, reward: 100 }], {
+          end_date: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000),
+          reward_distribution_mode: 'manual',
+        }),
+      ]);
+
+      await mocks.service.adminAddRewardConversionForQuest();
+
+      expect(mocks.conversionModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('selects on quest state alone, so any quest pays by the same rules', async () => {
       mocks.questModel.findOne.mockResolvedValue(null);
 
       await mocks.service.adminAddRewardConversionForQuest();
 
-      const query = mocks.questModel.findOne.mock.calls[0][0];
+      const query = mocks.questModel.find.mock.calls[0][0];
       expect(query).toMatchObject({
         status: 'close',
         legacy_payout_reconciliation_status: 'ready',
         legacy_payout_reconciliation_version: 1,
         legacy_rank_payout_completed_at: { $exists: false },
       });
-      expect(JSON.stringify(query)).toContain('legacy_v1');
-      expect(JSON.stringify(query)).not.toContain('task_v2');
+      // No kind and no scoring model in the selection — a sponsor quest and the
+      // monthly campaign reach the payout by exactly the same door.
+      expect(JSON.stringify(query)).not.toContain('quest_type');
+      expect(JSON.stringify(query)).not.toContain('reward_model');
     });
 
     it('completes an explicitly reviewed empty rank manifest without inventing an unpaid recipient', async () => {
@@ -5154,9 +5284,12 @@ describe('WithdrawService', () => {
       setRankManifest(questId, []);
       mocks.questModel.findOneAndUpdate.mockResolvedValue({});
 
+      // Truthy because this run DID handle a quest -- the daily schedule uses
+      // that to decide whether to look for another due one. Nothing was minted,
+      // which is the point of the assertion below.
       await expect(
         mocks.service.adminAddRewardConversionForQuest(),
-      ).resolves.toBeNull();
+      ).resolves.toBeTruthy();
 
       expect(mocks.conversionModel.updateOne).not.toHaveBeenCalled();
       expect(mocks.legacyManifestCollection.updateOne).toHaveBeenCalledTimes(1);

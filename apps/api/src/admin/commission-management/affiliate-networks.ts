@@ -1,6 +1,10 @@
+import { isAccesstradeEnabled } from 'src/accesstrade/accesstrade.provider';
+import { isImpactEnabled } from 'src/impact/impact.provider';
+import { isOptimiseEnabled } from 'src/optimise/optimise.provider';
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 
-export type AffiliateNetworkId = 'involve_asia' | 'optimise' | 'accesstrade';
+export type AffiliateNetworkId =
+  'involve_asia' | 'optimise' | 'accesstrade' | 'impact';
 
 export type AffiliateNetworkDto = {
   id: AffiliateNetworkId;
@@ -25,6 +29,12 @@ const AFFILIATE_NETWORKS: Omit<AffiliateNetworkDto, 'connected'>[] = [
     name: 'Accesstrade',
     shortDescription: 'Accesstrade affiliate catalogue and reporting.',
   },
+  {
+    id: 'impact',
+    name: 'Impact',
+    shortDescription:
+      'Impact.com catalogue (skeleton — mint/postback gated until ≥1 Active contract).',
+  },
 ];
 
 export function sourceForAffiliateNetwork(
@@ -37,6 +47,8 @@ export function sourceForAffiliateNetwork(
       return 'optimise';
     case 'accesstrade':
       return 'accesstrade';
+    case 'impact':
+      return 'impact';
     default:
       return null;
   }
@@ -47,6 +59,7 @@ export function affiliateNetworkIdForSource(
 ): AffiliateNetworkId {
   if (source === 'optimise') return 'optimise';
   if (source === 'accesstrade') return 'accesstrade';
+  if (source === 'impact') return 'impact';
   if (source === 'involve') return 'involve_asia';
   return 'involve_asia';
 }
@@ -62,15 +75,11 @@ export function listAffiliateNetworks(): AffiliateNetworkDto[] {
       n.id === 'involve_asia'
         ? Boolean(process.env.INVOLVE_SECRET?.trim())
         : n.id === 'optimise'
-          ? Boolean(process.env.OPTIMISE_API_KEY?.trim())
+          ? isOptimiseEnabled()
           : n.id === 'accesstrade'
-            ? // Matches AccesstradeAffiliateProvider.isEnabled — the provider
-              // authenticates via the username+password provisioning flow, so
-              // "connected" tracks those, not the legacy ACCESSTRADE_API_KEY.
-              Boolean(
-                process.env.ACCESSTRADE_USERNAME?.trim() &&
-                process.env.ACCESSTRADE_PASSWORD?.trim(),
-              )
-            : false,
+            ? isAccesstradeEnabled()
+            : n.id === 'impact'
+              ? isImpactEnabled()
+              : false,
   }));
 }

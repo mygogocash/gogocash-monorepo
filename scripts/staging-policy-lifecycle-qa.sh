@@ -40,7 +40,7 @@ CLEANUP_POLL_ATTEMPTS="${CLEANUP_POLL_ATTEMPTS:-72}"
 CLEANUP_POLL_INTERVAL="${CLEANUP_POLL_INTERVAL:-10}"
 
 case "$ENVIRONMENT" in
-  dev) EXPECTED_API_URL='https://api.dev.gogocash.co' ;;
+  dev) EXPECTED_API_URL='https://api-staging.gogocash.co' ;;
   staging) EXPECTED_API_URL='https://api-staging.gogocash.co' ;;
   *) refuse 'ENVIRONMENT must be dev or staging' ;;
 esac
@@ -48,6 +48,8 @@ esac
 [[ "$API_URL" == "$EXPECTED_API_URL" ]] ||
   refuse "API_URL must exactly equal $EXPECTED_API_URL"
 [[ "$API_URL" != *'api.gogocash.co'* ]] || refuse 'production API is forbidden'
+[[ "$API_URL" != *'-beta.gogocash.co'* ]] ||
+  refuse 'legacy production alias (*-beta) is forbidden'
 [[ "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]] ||
   refuse 'CANDIDATE_SHA must be an exact lowercase 40-character Git SHA'
 [[ "$FAILURE_MARKER" =~ ^policy-qa-${ENVIRONMENT}-[a-z0-9-]{3,96}$ ]] ||

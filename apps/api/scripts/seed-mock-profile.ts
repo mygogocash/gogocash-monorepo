@@ -32,7 +32,6 @@ export const MOCK_PROFILE_FIELDS = {
   mobile: '+66812345678',
   birthdate: '1994-03-18',
   gender: 'female',
-  id_card: '1103700123456',
   legal_address: '199/42 Sukhumvit Soi 24, Khlong Tan',
   address: '199/42 Sukhumvit Soi 24, Khlong Tan',
   city: 'Khlong Toei',

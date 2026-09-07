@@ -33,8 +33,8 @@ import { Quest, QuestSchema } from '../src/point/schemas/quest.schema';
 import {
   buildQuestProvisionalWindow,
   graceOutlastsPayout,
-  rankPayoutFiresAt,
 } from '../src/point/quest-provisional-window';
+import { questPayoutDueAt } from '../src/point/quest-payout-schedule';
 
 const TAG = '[configure-quest-provisional-scoring]';
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
@@ -104,12 +104,12 @@ async function main(): Promise<void> {
   );
   console.log(`   state                  ${window.state}`);
 
-  // A window that outlives the payout cron freezes the prize manifest against
-  // standings the board is still changing. Refuse rather than warn: the money is
-  // paid from that manifest.
-  if (graceOutlastsPayout(window, month)) {
+  // A window that outlives the quest's own payout freezes the prize manifest
+  // against standings the board is still changing. Refuse rather than warn: the
+  // money is paid from that manifest.
+  if (graceOutlastsPayout(window, quest)) {
     console.error(
-      `${TAG} REFUSED: grace ends ${window.arrival_grace_end_at.toISOString()} but the rank-payout cron fires ${rankPayoutFiresAt(month).toISOString()}. Prizes would be computed from a board still taking arrivals. Use fewer --grace-days.`,
+      `${TAG} REFUSED: grace ends ${window.arrival_grace_end_at.toISOString()} but this quest's prize is due ${questPayoutDueAt(quest)?.toISOString() ?? '(never)'}. Prizes would be computed from a board still taking arrivals. Use fewer --grace-days, or lengthen the prize delay.`,
     );
     await mongoose.disconnect();
     process.exit(1);

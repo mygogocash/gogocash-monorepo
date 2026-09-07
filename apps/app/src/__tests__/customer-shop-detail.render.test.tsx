@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppState, Linking } from "react-native";
@@ -129,6 +130,18 @@ const couponResourceState = vi.hoisted(() => ({
   source: "fixtures" as "fixtures" | "backend",
 }));
 
+// Market chrome is compiled hidden in this harness, so the GoGoCompare card is
+// invisible to every test above. The placement block below flips this on.
+const compareState = vi.hoisted(() => ({ live: false }));
+vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/navigation/appChrome")>();
+  return {
+    ...actual,
+    useMarketCompareEnabled: () => compareState.live,
+  };
+});
+
 vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -213,6 +226,7 @@ import {
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
+import { lightColors } from "@mobile/theme/colorPalettes";
 import {
   getWebMcpSession,
   resetWebMcpSessionForTests,
@@ -455,6 +469,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         max_cap_currency: "THB",
         one_time_use_enabled: false,
         usage_per_user: 3,
+        quantity: 40,
         remaining_quantity: 4,
         terms_and_conditions: "Valid for members only.",
         start_date: "2026-07-10",
@@ -469,13 +484,27 @@ describe("CustomerShopDetailScreen (render)", () => {
     renderScreen();
 
     expect(screen.getByText("Love U")).toBeTruthy();
-    expect(screen.getByText("THB 10 off")).toBeTruthy();
-    expect(screen.getByText("Minimum spend THB 100")).toBeTruthy();
-    expect(screen.getByText("Valid from 2026-07-10 09:30")).toBeTruthy();
-    expect(screen.getByText("Valid until 2026-07-22 22:15")).toBeTruthy();
-    expect(screen.queryByText("Copy code")).toBeNull();
+    // Owner pick, 2026-09-05: the saving is one band, the conditions one line,
+    // and the window always reads "Now to <end date>" — the old per-field
+    // "Minimum spend" / "Valid from" / "Valid until" stack is gone.
+    expect(screen.getByTestId("coupon-headline").textContent).toBe(
+      "THB 10 off, up to THB 500",
+    );
+    // This fixture allows three uses each, which now reads on the line.
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "members · 3 uses per person · Min spend THB 100",
+    );
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited for first 40 persons only!",
+    );
+    expect(screen.getByTestId("coupon-period").textContent).toBe(
+      "Now to 22 Jul 2026",
+    );
+    expect(screen.queryByText("Minimum spend THB 100")).toBeNull();
+    expect(screen.queryByText("Valid from 2026-07-10 09:30")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy code/ })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Use coupon Love U" }),
+      screen.getByRole("button", { name: "Get code now! Love U" }),
     ).toBeTruthy();
     const termsButton = screen.getByRole("button", {
       name: "Read terms & conditions for Love U",
@@ -484,10 +513,11 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.queryByText("Valid for members only.")).toBeNull();
     fireEvent.click(termsButton);
     expect(screen.getByText("Valid for members only.")).toBeTruthy();
-    expect(screen.getByText("Eligibility members")).toBeTruthy();
-    expect(screen.getByText("Maximum discount THB 500")).toBeTruthy();
-    expect(screen.getByText("3 uses per user")).toBeTruthy();
-    expect(screen.getByText("4 remaining")).toBeTruthy();
+    // The old per-field stack is folded into the band, the conditions line and
+    // the quantity line, all asserted above.
+    expect(screen.queryByText("Eligibility members")).toBeNull();
+    expect(screen.queryByText("Maximum discount THB 500")).toBeNull();
+    expect(screen.queryByText("4 remaining")).toBeNull();
     expect(screen.queryByText("No deals available right now")).toBeNull();
   });
 
@@ -516,7 +546,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
@@ -573,7 +603,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Catalog link deal" }),
+      screen.getByRole("button", { name: "Get code now! Catalog link deal" }),
     );
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
@@ -930,7 +960,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     const loggedOutRender = renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
 
     expect(couponRedirectMocks.routerPush).toHaveBeenCalledWith(
@@ -1001,7 +1031,7 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     renderScreen();
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+      screen.getByRole("button", { name: "Get code now! Link-only deal" }),
     );
     await screen.findByText("Cashback tracking unavailable");
     expect(openUrl).not.toHaveBeenCalled();
@@ -1032,10 +1062,199 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByText("Coupon link unavailable")).toBeTruthy();
     expect(
       screen.queryByRole("button", {
-        name: "Use coupon Unavailable link deal",
+        name: "Get code now! Unavailable link deal",
       }),
     ).toBeNull();
   });
+  // Owner pick, 2026-09-05 ("Design D"): the coupon card takes the shape of the
+  // brand's own social coupon — brand, code name, a solid brand-green band with
+  // the saving, one built conditions line, the optional sentence admin wrote,
+  // the quantity when it is limited, and "Now to <end date>" always.
+  const socialCoupon = {
+    code: "GOTRAVEL2026",
+    codeEnabled: true,
+    description: "Cannot be combined with other coupons.",
+    destinationUrl: "https://tracking.example/gotravel",
+    discount: 8,
+    discountCurrency: "THB",
+    discountType: "percent" as const,
+    endDate: "2026-09-30",
+    endTime: "23:59",
+    eligibility: "New Traveloka Users Only",
+    id: "coupon-social",
+    link: null,
+    maxCap: 100,
+    maxCapCurrency: "THB",
+    minimumSpend: null,
+    minimumSpendCurrency: null,
+    name: "GoTravel2026",
+    oneTimeUse: true,
+    remainingQuantity: 40,
+    startDate: "2026-08-01",
+    startTime: "00:01",
+    termsAndConditions: "Full terms apply.",
+    totalQuantity: 40,
+    usagePerUser: 1,
+  };
+
+  function renderSocialCoupon(overrides: Record<string, unknown> = {}) {
+    return render(
+      createElement(
+        ToastProvider,
+        {},
+        createElement(ShopCouponDeals, {
+          brandId: "shop-1",
+          brandName: "Traveloka",
+          coupons: [{ ...socialCoupon, ...overrides }],
+          emptySubtitle: "No coupons",
+          emptyTitle: "No coupons",
+          onRetry: vi.fn(),
+          onUseCoupon: vi.fn(),
+          status: "ready" as const,
+          title: "Deals",
+        }),
+      ),
+    );
+  }
+
+  it("lays the coupon out as the brand's social coupon, fed only by admin fields", () => {
+    renderSocialCoupon();
+
+    expect(screen.getByTestId("coupon-brand").textContent).toBe("Traveloka");
+    expect(screen.getByTestId("coupon-name").textContent).toBe("GoTravel2026");
+    // The saving is one band, built from discount + max cap.
+    expect(screen.getByTestId("coupon-headline").textContent).toBe(
+      "8% off, up to THB 100",
+    );
+    // One built conditions line from eligibility + minimum spend.
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · One use per person · No minimum spend",
+    );
+    // Admin's own sentence is not on the face of the coupon: it duplicated the
+    // structured fields and contradicted them. It lives behind the terms now.
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+    expect(screen.queryByText(/Cannot be combined/)).toBeNull();
+    // Uppercased on the card the way the brand's own posts set a code.
+    expect(
+      window.getComputedStyle(screen.getByTestId("coupon-name")).textTransform,
+    ).toBe("uppercase");
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited for first 40 persons only!",
+    );
+    expect(screen.getByTestId("coupon-period").textContent).toBe(
+      "Now to 30 Sep 2026",
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy code GOTRAVEL2026" }),
+    ).toBeTruthy();
+  });
+
+  it("social coupon > given codes already claimed > then counts the amount admin set, not what is left", () => {
+    // "first 40 persons" is a promise about the size of the offer, so it must
+    // stay 40 after three people take it — not tick down to 37.
+    renderSocialCoupon({ remainingQuantity: 37, totalQuantity: 40 });
+
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited for first 40 persons only!",
+    );
+  });
+
+  it("social coupon > given an older coupon with no stored amount > then falls back to what is left", () => {
+    renderSocialCoupon({ remainingQuantity: 12, totalQuantity: null });
+
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Limited for first 12 persons only!",
+    );
+  });
+
+  it("social coupon > given one use per person > then it sits with eligibility", () => {
+    // Owner, 2026-09-05: the per-user limit belongs on the eligibility line.
+    // Left off, a one-per-person coupon still announced "Unlimited for you
+    // all!" — the quantity line is about total stock, not per person.
+    renderSocialCoupon({ oneTimeUse: true, usagePerUser: 1 });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · One use per person · No minimum spend",
+    );
+  });
+
+  it("social coupon > given several uses each > then it counts them", () => {
+    renderSocialCoupon({ oneTimeUse: false, usagePerUser: 3 });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · 3 uses per person · No minimum spend",
+    );
+  });
+
+  it("social coupon > given no per-user limit stored > then the line stays as it was", () => {
+    renderSocialCoupon({ oneTimeUse: null, usagePerUser: null });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · No minimum spend",
+    );
+  });
+
+  it("social coupon > given a per-user limit and a minimum spend > then all three read in order", () => {
+    renderSocialCoupon({
+      minimumSpend: "500",
+      minimumSpendCurrency: "THB",
+      oneTimeUse: true,
+      usagePerUser: 1,
+    });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · One use per person · Min spend THB 500",
+    );
+  });
+
+  it("social coupon > given a description > then it waits behind the terms panel", () => {
+    renderSocialCoupon();
+
+    // Nothing of it on the face.
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Read terms & conditions/ }),
+    );
+
+    expect(screen.getByTestId("coupon-terms-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+    expect(screen.getByText("Full terms apply.")).toBeTruthy();
+  });
+
+  it("social coupon > given only a description and no terms > then the panel still opens", () => {
+    renderSocialCoupon({ termsAndConditions: null });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Read terms & conditions/ }),
+    );
+
+    expect(screen.getByTestId("coupon-terms-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+  });
+
+  it("social coupon > given neither description nor terms > then there is no panel", () => {
+    renderSocialCoupon({ description: null, termsAndConditions: null });
+
+    expect(
+      screen.queryByRole("button", { name: /Read terms & conditions/ }),
+    ).toBeNull();
+  });
+
+  it("says the coupon is unlimited when admin set no quantity, and keeps the period", () => {
+    renderSocialCoupon({ remainingQuantity: null, description: null });
+
+    expect(screen.getByTestId("coupon-quantity").textContent).toBe(
+      "Unlimited for you all!",
+    );
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+    expect(screen.getByTestId("coupon-period").textContent).toBe(
+      "Now to 30 Sep 2026",
+    );
+  });
+
   it("invokes the no-code coupon callback with the selected coupon", () => {
     const onUseCoupon = vi.fn();
     const coupon = {
@@ -1061,6 +1280,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       startDate: "2026-07-10",
       startTime: "09:30",
       termsAndConditions: null,
+      totalQuantity: null,
       usagePerUser: 1,
     };
 
@@ -1070,6 +1290,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         {},
         createElement(ShopCouponDeals, {
           brandId: "shop-1",
+          brandName: "Traveloka",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -1082,7 +1303,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Use coupon No-code deal" }),
+      screen.getByRole("button", { name: "Get code now! No-code deal" }),
     );
     expect(onUseCoupon).toHaveBeenCalledTimes(1);
     expect(onUseCoupon).toHaveBeenCalledWith(coupon);
@@ -1112,6 +1333,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       startDate: null,
       startTime: null,
       termsAndConditions: "Legacy terms.",
+      totalQuantity: null,
       usagePerUser: null,
     };
 
@@ -1121,6 +1343,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         {},
         createElement(ShopCouponDeals, {
           brandId: "shop-1",
+          brandName: "Traveloka",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -1134,9 +1357,11 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     expect(screen.getByText("Coupon code unavailable")).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Use coupon Malformed code deal" }),
+      screen.queryByRole("button", {
+        name: "Get code now! Malformed code deal",
+      }),
     ).toBeNull();
-    expect(screen.queryByText("Copy code")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy code/ })).toBeNull();
   });
   it("renders a code coupon with copy and terms actions but no use CTA", () => {
     couponResourceState.data = [
@@ -1156,14 +1381,16 @@ describe("CustomerShopDetailScreen (render)", () => {
     renderScreen();
 
     expect(screen.getByText("SAVE20")).toBeTruthy();
-    expect(screen.getByText("Copy code")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Copy code SAVE20" }),
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: "Read terms & conditions for Save 20",
       }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Use coupon Save 20" }),
+      screen.queryByRole("button", { name: "Get code now! Save 20" }),
     ).toBeNull();
   });
 
@@ -1249,6 +1476,191 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByText("after validation")).toBeTruthy();
     // The tracking window collapses into the combined step.
     expect(screen.queryByText("within 7 day")).toBeNull();
+  });
+
+  // Upsize highlight (owner, 2026-09-04, "A's rows, C's tag"): a live per-line
+  // upsize puts its lines at the TOP of the same rate list, each striking out
+  // the rate it replaced, under a chip in the shape of the Extra Cashback tag.
+  describe("upsize highlight", () => {
+    // Traveloka as served by the public offer API on 2026-09-04, with the
+    // window pushed out so the fixture stays live.
+    const travelokaUpsize = {
+      _id: "merchant-traveloka",
+      offer_name: "Traveloka",
+      offer_name_display: "Traveloka",
+      commission_store: 9.8,
+      tracking_link: "https://tracking.example/traveloka",
+      all_product_types: false,
+      product_type: [
+        { name: "Hotel", pay_in: "cashback", commission_info: 2.43 },
+        {
+          name: "International Flights",
+          pay_in: "cashback",
+          commission_info: 0.66,
+        },
+        { name: "Domestic Flights", pay_in: "cashback", commission_info: 0.5 },
+        {
+          name: "Airport Transfer",
+          pay_in: "cashback",
+          commission_info: 3.43,
+        },
+        { name: "Cruise", pay_in: "cashback", commission_info: 1.47 },
+        { name: "Car Rental", pay_in: "cashback", commission_info: 3.43 },
+        { name: "Food and Drink", pay_in: "cashback", commission_info: 2.45 },
+        { name: "Beauty and Spa", pay_in: "cashback", commission_info: 2.45 },
+        {
+          name: "Attractions and Tours",
+          pay_in: "cashback",
+          commission_info: 1.96,
+        },
+        {
+          name: "Disneyland and Universal Studios Tickets",
+          pay_in: "cashback",
+          commission_info: 0.49,
+        },
+        {
+          name: "Participating eSIM (GoHub and Billion Connect)",
+          pay_in: "cashback",
+          commission_info: 9.8,
+        },
+      ],
+      upsize_all_product_types: false,
+      upsize_start_date: "2020-01-01",
+      upsize_end_date: "2099-09-30",
+      upsize_product_types: [
+        {
+          name: "Attractions and Tours",
+          pay_in: "cashback",
+          commission_info: 3.92,
+        },
+        {
+          name: "International Flights",
+          pay_in: "cashback",
+          commission_info: 0.98,
+        },
+      ],
+    };
+
+    function renderUpsize(overrides: Record<string, unknown> = {}) {
+      merchantResourceState.data = { ...travelokaUpsize, ...overrides };
+      merchantResourceState.source = "backend";
+      return renderScreen();
+    }
+
+    it("puts the upsized lines at the top of the rate list, old rate struck", () => {
+      renderUpsize();
+
+      const list = screen.getByTestId("shop-detail-product-rate-list");
+      expect(within(list).getByText("Attractions and Tours")).toBeTruthy();
+      expect(within(list).getByText("3.92%")).toBeTruthy();
+      expect(within(list).getByText("International Flights")).toBeTruthy();
+      expect(within(list).getByText("0.98%")).toBeTruthy();
+
+      // The rate each upsized line replaced stays on the row, crossed out.
+      const struck = within(list).getAllByTestId("shop-detail-rate-was");
+      expect(struck.map((node) => node.textContent?.trim())).toEqual([
+        "1.96%",
+        "0.66%",
+      ]);
+      expect(
+        struck.every(
+          (node) =>
+            window
+              .getComputedStyle(node)
+              .getPropertyValue("text-decoration-line") === "line-through",
+        ),
+      ).toBe(true);
+
+      // Each upsized type appears once: it left its old place in the list.
+      expect(screen.getAllByText("Attractions and Tours")).toHaveLength(1);
+      // …and sits above the first normal line.
+      const boosted = within(list).getByText("Attractions and Tours");
+      const hotel = within(list).getByText("Hotel");
+      expect(
+        Boolean(
+          boosted.compareDocumentPosition(hotel) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ).toBe(true);
+    });
+
+    it("hero is the highest rate on the page and the summary spans both lists", () => {
+      renderUpsize();
+
+      // eSIM 9.8% outranks the 3.92% upsize, so the hero stays 9.8%.
+      expect(screen.getByText("9.8%")).toBeTruthy();
+      expect(screen.getByText("Cashback starting from 0.49%")).toBeTruthy();
+      expect(screen.getByText("up to 9.8%")).toBeTruthy();
+    });
+
+    it("carries the claim and the date in one chip, and no date when open-ended", () => {
+      const first = renderUpsize();
+      const tag = screen.getByTestId("shop-detail-upsize-tag");
+      expect(within(tag).getByText("🔥")).toBeTruthy();
+      expect(within(tag).getByText(/Upsized/)).toBeTruthy();
+      expect(within(tag).getByText("Now to 30 Sep 2099")).toBeTruthy();
+      first.unmount();
+
+      renderUpsize({ upsize_end_date: null });
+      expect(screen.getByTestId("shop-detail-upsize-tag")).toBeTruthy();
+      expect(screen.queryByText(/^Now to /)).toBeNull();
+    });
+
+    it("collapses only the normal lines: upsized lines always show", () => {
+      renderUpsize();
+
+      // Nine normal lines → the first five show, four hide.
+      expect(screen.getByText("View more (4)")).toBeTruthy();
+      expect(screen.getByText("Car Rental")).toBeTruthy();
+      expect(screen.queryByText("Food and Drink")).toBeNull();
+      expect(screen.getByText("3.92%")).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId("shop-detail-product-rate-toggle"));
+
+      expect(
+        screen.getByText("Participating eSIM (GoHub and Billion Connect)"),
+      ).toBeTruthy();
+      expect(screen.getByText("3.92%")).toBeTruthy();
+    });
+
+    // The list container is nothing but a 1px top border, so it must never
+    // render empty — but two upsized lines are enough to fill it on their own.
+    it("keeps the list for the upsized lines when every product type is upsized", () => {
+      renderUpsize({
+        product_type: [
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 1.96,
+          },
+        ],
+        upsize_product_types: [
+          {
+            name: "Attractions and Tours",
+            pay_in: "cashback",
+            commission_info: 3.92,
+          },
+        ],
+      });
+
+      const list = screen.getByTestId("shop-detail-product-rate-list");
+      expect(within(list).getByText("3.92%")).toBeTruthy();
+      expect(within(list).getByTestId("shop-detail-rate-was")).toBeTruthy();
+      expect(
+        screen.queryByTestId("shop-detail-product-rate-toggle"),
+      ).toBeNull();
+    });
+
+    it("renders no box and today's list when the window is not live", () => {
+      renderUpsize({ upsize_end_date: "2020-12-31" });
+
+      expect(screen.queryByTestId("shop-detail-upsize-tag")).toBeNull();
+      expect(screen.queryByText(/Upsized/)).toBeNull();
+      expect(screen.queryByTestId("shop-detail-rate-was")).toBeNull();
+      // International Flights is back in the normal list at its normal rate.
+      expect(screen.getByText("0.66%")).toBeTruthy();
+      expect(screen.getByText("View more (6)")).toBeTruthy();
+    });
   });
 
   // #564 — the product-type cashback list collapses to the first 5 rows with a
@@ -2239,6 +2651,46 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     expect(windowOpen).not.toHaveBeenCalled();
   });
 
+  it("GGC-281 > post-login resume keeps the mint intent until session identity exists", async () => {
+    // Native first frame (and any lag between auth-guard and snapshot) can be
+    // isAuthed without a session identity. Consuming the pending Shop Now
+    // intent there drops mint-on-session: the member is logged in, the shop
+    // is on screen, and nothing is minted.
+    couponRedirectMocks.session.current = null;
+    mountMerchant("Resume Merchant", "merchant-resume");
+    const navigate = webNavigationSpy();
+    setPendingShopNowIntent("merchant-resume");
+
+    const firstPaint = renderScreen();
+
+    expect(peekPendingShopNowIntent("merchant-resume")).toEqual({});
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    firstPaint.unmount();
+
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    renderScreen();
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
+  it("GGC-281 > authed Shop Now waits for session identity instead of guest shop", () => {
+    couponRedirectMocks.session.current = null;
+    mountMerchant("Wait Merchant", "merchant-wait");
+    const navigate = webNavigationSpy();
+
+    renderScreen();
+    clickShopNow("Wait Merchant");
+
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(couponRedirectMocks.routerPush).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(peekPendingShopNowIntent("merchant-wait")).toBeNull();
+  });
+
   it("#1405 > a bfcache restore clears the overlay so the next click-out still works", async () => {
     mountMerchant("Bfcache Merchant", "merchant-bfcache");
     const navigate = webNavigationSpy();
@@ -2688,5 +3140,282 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
       expect(session.getSnapshot().mintedShopId).toBeNull();
     });
+  });
+});
+
+// The shop page decides where the GoGoCash-vs-Shopback comparison lives from
+// the LISTED rates: a card in the hero (plus a "Best rate now" tag on the rail)
+// when we match or beat Shopback, one quiet line under the tracking steps when
+// Shopback lists more. Both flags must hold for either to render.
+describe("GoGoCompare placement on the shop page", () => {
+  const SHOP_ID = "6a49f3e6ce2e0da81d6dc375";
+  const RANK_HREF = `/compare?shop=${SHOP_ID}`;
+
+  function liveCompareOffer(input: {
+    ours?: string;
+    shopback?: {
+      platform?: "shopback" | "magpie";
+      rate: number;
+      caveat?: "none" | "in_app_only" | "web_excluded";
+    } | null;
+  }) {
+    merchantResourceState.source = "backend";
+    merchantResourceState.status = "ready";
+    merchantResourceState.data = {
+      _id: SHOP_ID,
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      ...(input.ours ? { commissions: [{ Commission: input.ours }] } : {}),
+      tracking_link: "https://tracking.example/shopee",
+      ...(input.shopback
+        ? {
+            competitor_rate_labels: [
+              {
+                platform: input.shopback.platform ?? "shopback",
+                net_rate_percent: input.shopback.rate,
+                as_of: "2026-09-01",
+                caveat: input.shopback.caveat ?? "in_app_only",
+              },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  /** True when `later` comes after `earlier` in document order. */
+  const precedes = (earlier: Element, later: Element) =>
+    (earlier.compareDocumentPosition(later) &
+      Node.DOCUMENT_POSITION_FOLLOWING) !==
+    0;
+
+  const expectNothingRendered = () => {
+    expect(screen.queryByText("Compare prices across apps")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+    expect(screen.queryByText("Rank this shop")).toBeNull();
+    expect(screen.queryByText("GoGoCompare")).toBeNull();
+  };
+
+  beforeEach(() => {
+    // This block runs after ~80 tests that leave platform, auth and resource
+    // state behind; reset the same things the main block's beforeEach does.
+    platformState.OS = "web";
+    vi.restoreAllMocks();
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.auth.ready = true;
+    merchantResourceState.data = null;
+    merchantResourceState.status = "ready";
+    merchantResourceState.source = "fixtures";
+    couponResourceState.data = null;
+    couponResourceState.status = "empty";
+    couponResourceState.source = "fixtures";
+    compareState.live = true;
+  });
+
+  afterEach(() => {
+    compareState.live = false;
+    vi.unstubAllEnvs();
+  });
+
+  it("lose > Shopback lists more > a named GoGoCompare section, card gone from the hero", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(screen.queryByText("Compare prices across apps")).toBeNull();
+    expect(screen.queryByText("Rank this shop")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("GoGoCompare");
+    // Both rates are the comparison, so both are visible from the start...
+    expect(section.textContent).toContain("GoGoCash");
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+    const rgb = (el: Element) =>
+      (getComputedStyle(el).color.match(/[\d.]+/g) ?? []).slice(0, 3).join(",");
+    const hexRgb = (hex: string) =>
+      [0, 2, 4]
+        .map((i) => parseInt(hex.replace("#", "").slice(i, i + 2), 16))
+        .join(",");
+    const ourRate = screen.getByTestId("shop-compare-our-rate");
+    const theirRate = screen.getByTestId("shop-compare-their-rate");
+    const asOf = screen.getByTestId("shop-compare-as-of");
+    expect(ourRate.textContent).toBe("0.29%");
+    expect(theirRate.textContent).toBe("10%");
+    // Brand CI on our rate; the competitor rate shares the as-of caption colour.
+    expect(rgb(ourRate)).toBe(hexRgb(lightColors.primary));
+    expect(rgb(theirRate)).toBe(rgb(asOf));
+    // ...but the competitor is unnamed until the member asks.
+    expect(section.textContent).toContain("Other");
+    expect(section.textContent).not.toContain("Shopback");
+    expect(section.textContent).toContain("as of date 1/9");
+    expect(section.textContent).toContain("in-app only");
+    // No call to action: the paste-and-rank form is a dead end from here.
+    expect(screen.queryByRole("link", { name: /GoGoCompare/ })).toBeNull();
+
+    // Its own section after the whole tracking strip, above the referral card.
+    expect(precedes(screen.getByText("Cashback Tracking Period"), section)).toBe(
+      true,
+    );
+    expect(precedes(screen.getByText("Confirm"), section)).toBe(true);
+    expect(precedes(section, screen.getByText("10% Cashback Bonus"))).toBe(true);
+  });
+
+  it("lose > tapping Other names the platform and keeps both rates", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("Other");
+
+    fireEvent.click(toggle);
+
+    const section = screen.getByTestId("shop-compare-section");
+    expect(screen.getByTestId("shop-compare-other-revealed").textContent).toBe(
+      "Shopback",
+    );
+    expect(section.textContent).not.toContain("Other");
+    // The reveal never touches the rates.
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+  });
+
+  it("lose > the eye toggles the platform back off again", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("shop-compare-other-revealed")).toBeTruthy();
+
+    fireEvent.click(toggle);
+
+    // Back to anonymous: the control survives, so this is not a one-way door.
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("shop-compare-other-revealed")).toBeNull();
+    expect(toggle.textContent).toContain("Other");
+
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+  });
+
+  // react-native-web drops accessibilityHint entirely, so the tap affordance
+  // has to reach a screen reader through the accessible NAME or not at all.
+  it("lose > the Other control announces what the tap does", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    expect(toggle.getAttribute("aria-label")).toBe(
+      "Other · Tap to see the platform",
+    );
+
+    // Revealed, the same control has to announce the opposite action.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-label")).toBe(
+      "Shopback · Tap to hide the platform",
+    );
+  });
+
+  it("win > our listed rate beats Shopback > card stays in the hero and the rail carries the Best rate tag", () => {
+    liveCompareOffer({ ours: "12%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const heading = screen.getByText("Compare prices across apps");
+    // The hero card names the platform outright; only the demoted section hides it.
+    expect(screen.getByText("Shopback")).toBeTruthy();
+    expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Rank this shop" }).getAttribute("href"),
+    ).toBe(RANK_HREF);
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+
+    const tag = screen.getByTestId("shop-detail-best-rate-tag");
+    expect(tag.textContent).toBe("Best rate now");
+    // Card in the hero, tag in the rail's tag row, both above the tracking section.
+    const tracking = screen.getByText("Cashback Tracking Period");
+    expect(precedes(heading, screen.getByText("Cashback up to"))).toBe(true);
+    expect(precedes(screen.getByText("Cashback up to"), tag)).toBe(true);
+    expect(precedes(tag, tracking)).toBe(true);
+  });
+
+  it("tie > an equal listed rate still counts as the best rate", () => {
+    liveCompareOffer({ ours: "10%", shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
+    expect(screen.getByTestId("shop-detail-best-rate-tag")).toBeTruthy();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+  });
+
+  it("no competitor > no Shopback rate saved > plain card, no Shopback line, no tag", () => {
+    liveCompareOffer({ ours: "12%", shopback: null });
+    renderScreen();
+
+    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
+    expect(screen.getByText("Rank this shop")).toBeTruthy();
+    expect(screen.queryByText("Shopback")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+  });
+
+  it("magpie-only labels are not a Shopback comparison", () => {
+    liveCompareOffer({ ours: "12%", shopback: { platform: "magpie", rate: 15 } });
+    renderScreen();
+
+    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
+    expect(screen.queryByText("Shopback")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+  });
+
+  it("unknown > our headline is unreadable > never shows a competitor rate in the hero", () => {
+    liveCompareOffer({ shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(screen.queryByText("Compare prices across apps")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("Other");
+    expect(section.textContent).toContain("10%");
+  });
+
+  it("caveat 'none' > the line ends after the as-of date", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10, caveat: "none" } });
+    renderScreen();
+
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("as of date 1/9");
+    expect(section.textContent).not.toContain("in-app only");
+    expect(section.textContent).not.toContain("·  ");
+  });
+
+  it("caveat 'web_excluded' > the line carries the website-orders wording", () => {
+    liveCompareOffer({
+      ours: "0.29%",
+      shopback: { rate: 10, caveat: "web_excluded" },
+    });
+    renderScreen();
+
+    expect(
+      screen.getByTestId("shop-compare-section").textContent,
+    ).toContain("website orders excluded");
+  });
+
+  it("market chrome off > nothing renders in either place", () => {
+    compareState.live = false;
+    liveCompareOffer({ ours: "12%", shopback: { rate: 10 } });
+    renderScreen();
+    expectNothingRendered();
+  });
+
+  it("client flag off > nothing renders even with market chrome live", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+    expectNothingRendered();
   });
 });

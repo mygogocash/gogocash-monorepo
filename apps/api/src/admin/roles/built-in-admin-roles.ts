@@ -31,13 +31,14 @@ const ADMIN_ROLE_RESOURCES = [
   'coupon',
   'quest',
   'partner',
+  'sponsor',
   'legal',
   'inbox',
   'notification',
 ] as const;
 
 const allViewPermissions = ADMIN_ROLE_RESOURCES.filter(
-  (resource) => resource !== 'legal',
+  (resource) => resource !== 'legal' && resource !== 'sponsor',
 ).map((resource) => `${resource}:view`);
 
 const allManagePermissions = ADMIN_ROLE_RESOURCES.map(
@@ -60,6 +61,7 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
     permissions: [
       ...allViewPermissions,
       ...allManagePermissions,
+      'sponsor:view',
       'withdraw:approve',
       'payments:refund',
       'partner:credentials',
@@ -77,6 +79,7 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
       ...allManagePermissions.filter(
         (permission) => permission !== 'adminUsers:manage',
       ),
+      'sponsor:view',
       'withdraw:approve',
       'payments:refund',
       'partner:credentials',
@@ -91,6 +94,7 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
     system: true,
     permissions: [
       ...allViewPermissions,
+      'sponsor:view',
       'brands:manage',
       'banner:manage',
       'coupon:manage',

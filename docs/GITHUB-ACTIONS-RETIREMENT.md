@@ -147,3 +147,17 @@ repo — and left `main` red on tsc, lint and knip until it was found by hand. I
 survived because `npm run build` uses swc, which transpiles **without**
 typechecking: the file compiled fine. Only `tsc` catches that class, which is why
 the hook runs typecheck even where the build passes.
+
+## Sole exception: Native iOS release builds on Depot macOS (2026-09-03)
+
+GitHub Actions remains retired as a CI/CD surface. The only active workflow permitted
+under `.github/workflows/` is `native-ios-macos.yml`. It exists solely because Depot CI
+is Linux-only and cannot provide macOS compute, whereas Depot's `depot-macos-26` runner
+is delivered as an external GitHub Actions runner (billed at $0 by GitHub).
+
+This exception is strictly bound:
+- It is `workflow_dispatch` only (manual releases, never PR or schedule triggers).
+- It runs exclusively on `depot-macos-26`.
+- It performs `eas build --local` so compute is entirely on Depot.
+- Contract enforced by `scripts/ci-workflows.test.mjs`.
+

@@ -490,13 +490,20 @@ export function buildLegacyRewardReconciliationPlan(
       });
       continue;
     }
-    if (quest.reward_model === 'task_v2') {
+    // A RANK manifest is now legitimate on a task_v2 quest — it is the frozen,
+    // attested winner list its prize is paid from. Every other reward type on
+    // this collection is still legacy economics and still refused.
+    if (
+      quest.reward_model === 'task_v2' &&
+      manifests[0]?.reward_type !== 'rank'
+    ) {
       addQuarantine({
         reason: 'task_v2_legacy_effect',
         quest_id: questId,
         collection: 'legacyrewardmanifests',
         record_ids: recordIds,
-        detail: 'A task_v2 quest must not have a legacy payout manifest',
+        detail:
+          'A task_v2 quest may only carry a rank payout manifest; every other reward type is legacy economics',
       });
       continue;
     }
@@ -1131,17 +1138,28 @@ export function buildLegacyRewardReconciliationPlan(
       }
       continue;
     }
-    if (quest.reward_model === 'task_v2') {
-      addQuarantine({
-        reason: 'task_v2_legacy_effect',
-        quest_id: questId,
-        collection: 'conversions',
-        record_ids: group.map((conversion) => stringId(conversion._id)),
-        detail: 'A task_v2 quest must not enter legacy rank payout',
-      });
+    /*
+      The RANK prize is paid for any quest, on its own numbers (founder call
+      2026-09-02). It used to be refused here for task_v2 quests, which was the
+      right fence while the only prize machinery belonged to the monthly
+      campaign — but the prize itself is a table of positions and amounts that
+      every quest has in the same shape, and what proves a payment correct is
+      the quest's OWN frozen manifest, not which scoring produced the board.
+
+      Task awards are a different thing and stay on their own path: this block
+      only judges rank conversions, and the social-reward block below still
+      refuses legacy effects on a task_v2 quest.
+
+      An unknown future model is still refused: the line below admits legacy_v1
+      and task_v2 by name, so a model nobody has taught this auditor about
+      cannot quietly pay anyone.
+    */
+    if (
+      !isLegacyRewardModel(quest.reward_model) &&
+      quest.reward_model !== 'task_v2'
+    ) {
       continue;
     }
-    if (!isLegacyRewardModel(quest.reward_model)) continue;
     const rankManifest = validManifests.get(
       legacyRewardManifestKey(questId, 'rank'),
     );
@@ -1411,7 +1429,23 @@ export function buildLegacyRewardReconciliationPlan(
     }
   }
 
-  for (const quest of legacyQuests) {
+  /*
+    Quests this reconciliation reaches a verdict about.
+
+    task_v2 quests are included because their RANK prize is paid through this
+    same machinery, from their own frozen winner list (founder call
+    2026-09-02) — and `ready` is what the payout requires, so without a verdict
+    they could never be paid at all.
+
+    Deliberately NOT used by the overlapping-window check above. That one
+    quarantines legacy quests sharing a range because legacy points carry no
+    quest and the attribution really is ambiguous. A task_v2 award names its
+    quest, so overlap is not ambiguous for it — and sponsor quests overlap the
+    monthly campaign on purpose.
+  */
+  const payableQuests = [...legacyQuests, ...taskV2Quests];
+
+  for (const quest of payableQuests) {
     const questId = stringId(quest._id);
     const hasRankRows = rankGroups.has(questId);
     const hasRankManifest = validManifests.has(
@@ -1429,7 +1463,7 @@ export function buildLegacyRewardReconciliationPlan(
     }
   }
 
-  for (const quest of legacyQuests) {
+  for (const quest of payableQuests) {
     const questId = stringId(quest._id);
     const nextStatus = quarantinedQuestIds.has(questId)
       ? 'quarantined'

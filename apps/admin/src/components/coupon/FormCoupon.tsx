@@ -3,13 +3,12 @@ import { CouponRequestForm } from "@/types/coupon";
 import { Modal } from "../ui/modal";
 import Input from "../form/input/InputField";
 import TextArea from "../form/input/TextArea";
-import TimeFieldHM from "../form/input/TimeFieldHM";
 import Switch from "../form/switch/Switch";
 import client, { fetcher } from "@/lib/axios/client";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import toast from "react-hot-toast";
 import Button from "../ui/button/Button";
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Offer, OffersQuery } from "@/types/api";
 import { useQuery } from "@tanstack/react-query";
 import Autocomplete from "@mui/material/Autocomplete";
@@ -22,6 +21,7 @@ import {
 } from "@/lib/offerDisplay";
 import { parseAmount, validateOptionalAmount } from "@/lib/formValidation";
 import { buildCouponSubmitPayload } from "@/lib/couponSubmitPayload";
+import CouponPreview from "./CouponPreview";
 import { isDirty } from "@/lib/isDirty";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { OFFER_THUMB_SIZES } from "@/components/offer/offerMedia";
@@ -36,6 +36,15 @@ import {
 } from "@/lib/adminDateTimeFormat";
 
 const COUPON_FIELD_INPUT_WIDTH = "w-[316px] shrink-0";
+const GGQ_CATEGORY_DISABLED_REASON = "GoGoQuest coupons are not ready yet.";
+
+/** Local calendar date as the API's Y-m-d, used to stamp a coupon live on save. */
+function todayDateValue(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
 const DISCOUNT_MODE_TOGGLE_ACTIVE =
   "inline-flex h-7 items-center justify-center rounded-lg border border-brand-500 bg-brand-500 px-3 text-xs font-medium text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-300";
 const DISCOUNT_MODE_TOGGLE_INACTIVE = `${SUPPORT_BUTTON_CLASS} transition disabled:cursor-not-allowed disabled:opacity-50`;
@@ -93,6 +102,7 @@ const FormCoupon = ({
   isLoading,
   setIsLoading,
 }: IProp) => {
+  const [couponCategory, setCouponCategory] = useState<"brand" | null>(null);
   const [brandSearch, setBrandSearch] = useState("");
   const [selectedBrand, setSelectedBrand] = useState<BrandSelectOption | null>(
     null,
@@ -102,6 +112,11 @@ const FormCoupon = ({
   );
 
   const couponModalOpen = Boolean(openModal);
+  // An existing coupon is already a brand coupon: editing one must not make the
+  // operator re-pick a category before its fields appear.
+  const isEditingCoupon = Boolean(form.id);
+  const selectedCouponCategory = isEditingCoupon ? "brand" : couponCategory;
+  const showBrandCouponFields = selectedCouponCategory === "brand";
 
   const brandListQuery = useMemo<OffersQuery>(
     () => ({
@@ -196,6 +211,9 @@ const FormCoupon = ({
   }
 
   function closeModal() {
+    // The next coupon starts at the category step again, not on whatever the
+    // last one happened to be.
+    setCouponCategory(null);
     setOpenModal(false);
   }
 
@@ -338,6 +356,7 @@ const FormCoupon = ({
     const payload = buildCouponSubmitPayload(form, {
       discount,
       quantity: resolvedQuantity,
+      today: todayDateValue(),
     });
 
     setIsLoading(true);
@@ -358,37 +377,143 @@ const FormCoupon = ({
       });
   };
 
-  const dataForm: {
-    filedName: string;
-    type: string;
-    label?: string;
-    placeholder?: string;
-    description?: string;
-  }[] = [
-    {
-      filedName: "name",
-      type: "text",
-      description: "Display name of the coupon shown to users in the app.",
-    },
-    {
-      filedName: "eligibility",
-      type: "text",
-      description:
-        "Who can use it (e.g. new users, all users, first order only).",
-    },
-    {
-      filedName: "description",
-      type: "textarea",
-      description: "Short summary shown directly on the customer coupon card.",
-    },
-    {
-      filedName: "terms_and_conditions",
-      label: "Terms & conditions",
-      type: "textarea",
-      description:
-        "Full coupon terms shown when a customer selects Read terms & conditions.",
-    },
-  ];
+  // Owner, 2026-09-05: these were a generic {label, type} loop that rendered name,
+  // eligibility, description and terms in that order, with every other control
+  // injected after "name". The owner set an explicit running order on
+  // 2026-09-05, so each field is now placed by hand.
+  // Owner, 2026-09-05: the owner asked for a category step in front of the form. GoGoQuest
+  // coupons carry different content and are not designed yet, so the choice is
+  // visible but cannot be taken.
+  const couponCategoryStep = (
+    <div className="w-full">
+      <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+        COUPON CATEGORY
+      </p>
+      <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+        Pick what kind of coupon this is.
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          disabled
+          title={GGQ_CATEGORY_DISABLED_REASON}
+          aria-disabled="true"
+          className="flex w-60 cursor-not-allowed flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-4 text-left opacity-60 dark:border-gray-800 dark:bg-white/[0.02]"
+        >
+          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+            GGQ coupon
+          </span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {GGQ_CATEGORY_DISABLED_REASON}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCouponCategory("brand")}
+          aria-pressed={selectedCouponCategory === "brand"}
+          className={`flex w-60 flex-col items-start gap-1 rounded-xl border p-4 text-left transition ${
+            selectedCouponCategory === "brand"
+              ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10"
+              : "hover:border-brand-300 border-gray-200 dark:border-gray-800"
+          }`}
+        >
+          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+            Brand coupon
+          </span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            A discount at one partner brand.
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+
+  const couponNameField = (
+    <div className="w-full">
+      <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+        NAME
+      </p>
+      <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+        Display name of the coupon shown to users in the app.
+      </p>
+      <Input
+        type="text"
+        name="name"
+        onChange={(event) => setForm({ ...form, name: event.target.value })}
+        value={form.name ?? ""}
+      />
+    </div>
+  );
+
+  const eligibilityField = (
+    <div className="w-full">
+      <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+        ELIGIBILITY
+      </p>
+      <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+        Who can use it (e.g. new users, all users, first order only). Shown on
+        the coupon card beside the per-user limit below.
+      </p>
+      <Input
+        type="text"
+        name="eligibility"
+        onChange={(event) =>
+          setForm({ ...form, eligibility: event.target.value })
+        }
+        value={form.eligibility ?? ""}
+      />
+    </div>
+  );
+
+  // Description used to print on the face of the coupon card, where it
+  // repeated the discount, cap, minimum spend and dates the structured fields
+  // already carry — and contradicted them when they changed. It now sits with
+  // the terms, behind "Read terms & conditions".
+  const couponTermsFields = (
+    <div className="w-full space-y-4 border-t border-gray-200 pt-6 dark:border-gray-800">
+      <div>
+        <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+          BEHIND &ldquo;READ TERMS &amp; CONDITIONS&rdquo;
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Neither of these prints on the face of the coupon. Customers see them
+          only after they open the terms panel.
+        </p>
+      </div>
+      <div>
+        <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+          DESCRIPTION
+        </p>
+        <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+          Extra detail that the fields above cannot express. Do not repeat the
+          discount, minimum spend, quantity or dates here.
+        </p>
+        <TextArea
+          id="description"
+          rows={6}
+          value={form.description ?? ""}
+          onChange={(value) => setForm({ ...form, description: value })}
+        />
+      </div>
+      <div>
+        <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+          TERMS &amp; CONDITIONS
+        </p>
+        <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+          Full coupon terms shown when a customer selects Read terms &amp;
+          conditions.
+        </p>
+        <TextArea
+          id="terms_and_conditions"
+          rows={6}
+          value={form.terms_and_conditions ?? ""}
+          onChange={(value) =>
+            setForm({ ...form, terms_and_conditions: value })
+          }
+        />
+      </div>
+    </div>
+  );
 
   const brandPickerFields = showOfferField ? (
     <div className="w-full space-y-4">
@@ -550,78 +675,38 @@ const FormCoupon = ({
     </div>
   ) : null;
 
-  const validPeriodFields = (
+  // Owner, 2026-09-05: the owner removed the start date and both times on 2026-09-05.
+  // A coupon is live the moment it is saved, so the customer card can say
+  // "Now to <end date>" and mean it. buildCouponSubmitPayload stamps the
+  // start date the API still requires.
+  const availablePeriodFields = (
     <div className="w-full">
       <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-        VALID PERIOD
+        AVAILABLE PERIOD
       </p>
       <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-        When the coupon becomes valid and when it expires.
+        The coupon goes live as soon as you save it. Customers see &ldquo;Now to
+        &lt;end date&gt;&rdquo; and it disappears once it expires.
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-1 items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <DatePicker
-              altFormat={ADMIN_DATE_ALT_FORMAT}
-              altInput
-              dateFormat={ADMIN_DATE_VALUE_FORMAT}
-              disabled={isLoading}
-              id="coupon-valid-start"
-              ariaLabel="Start Date"
-              name="start_date"
-              onValueChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  start_date: value,
-                }))
-              }
-              placeholder="DD/MM/YYYY"
-              value={form.start_date}
-            />
-          </div>
-          <TimeFieldHM
-            ariaLabel="Start time"
-            value={form.start_time ?? ""}
-            onChange={(next) =>
-              setForm({
-                ...form,
-                start_time: next || "",
-              })
-            }
+        <span className="text-sm text-gray-500 dark:text-gray-400">Now to</span>
+        <div className={COUPON_FIELD_INPUT_WIDTH}>
+          <DatePicker
+            altFormat={ADMIN_DATE_ALT_FORMAT}
+            altInput
+            dateFormat={ADMIN_DATE_VALUE_FORMAT}
             disabled={isLoading}
-          />
-        </div>
-        <span className="text-sm text-gray-500 dark:text-gray-400">to</span>
-        <div className="flex flex-1 items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <DatePicker
-              altFormat={ADMIN_DATE_ALT_FORMAT}
-              altInput
-              dateFormat={ADMIN_DATE_VALUE_FORMAT}
-              disabled={isLoading}
-              id="coupon-valid-end"
-              ariaLabel="End Date"
-              name="end_date"
-              onValueChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  end_date: value,
-                }))
-              }
-              placeholder="DD/MM/YYYY"
-              value={form.end_date}
-            />
-          </div>
-          <TimeFieldHM
-            ariaLabel="End time"
-            value={form.end_time ?? ""}
-            onChange={(next) =>
-              setForm({
-                ...form,
-                end_time: next || "",
-              })
+            id="coupon-valid-end"
+            ariaLabel="End Date"
+            name="end_date"
+            onValueChange={(value) =>
+              setForm((current) => ({
+                ...current,
+                end_date: value,
+              }))
             }
-            disabled={isLoading}
+            placeholder="DD/MM/YYYY"
+            value={form.end_date}
           />
         </div>
       </div>
@@ -1098,6 +1183,9 @@ const FormCoupon = ({
         isOpen={Boolean(openModal)}
         onClose={closeModal}
         isFullscreen
+        // Owner, 2026-09-05: the editor keeps the menu bar and the header on screen
+        // instead of painting over them.
+        fillsContentArea
         showCloseButton={false}
         className="p-0"
       >
@@ -1137,71 +1225,36 @@ const FormCoupon = ({
             </div>
           </div>
           <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pb-4">
-            {dataForm.map((formItem) => (
-              <Fragment key={formItem.filedName}>
-                <div className="w-full">
-                  <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {(
-                      formItem.label ?? formItem.filedName.replace(/_/g, " ")
-                    ).toUpperCase()}
-                  </p>
-                  {formItem.description && (
-                    <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                      {formItem.description}
-                    </p>
-                  )}
-                  {formItem.type === "textarea" ? (
-                    <TextArea
-                      id={formItem.filedName}
-                      rows={6}
-                      placeholder={formItem.placeholder || ""}
-                      value={
-                        (form?.[
-                          formItem.filedName as keyof CouponRequestForm
-                        ] as string) ?? ""
-                      }
-                      onChange={(value) => {
-                        setForm({
-                          ...form,
-                          [formItem.filedName]: value,
-                        });
-                      }}
-                    />
-                  ) : (
-                    <Input
-                      type={formItem.type}
-                      name={formItem.filedName}
-                      onChange={(event) => {
-                        setForm({
-                          ...form,
-                          [formItem.filedName]: event.target.value,
-                        });
-                      }}
-                      placeholder={formItem.placeholder || ""}
-                      value={
-                        (form?.[
-                          formItem.filedName as keyof CouponRequestForm
-                        ] as string | number | undefined) ?? ""
-                      }
-                    />
-                  )}
+            {/* Owner, 2026-09-05: row one is the category. Row two splits the
+                fields from the customer preview, 70/30. Below the two-column
+                breakpoint the preview moves above the fields so the operator
+                sees the result first and edits underneath it. */}
+            {couponCategoryStep}
+            {showBrandCouponFields ? (
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+                <div className="order-2 flex min-w-0 flex-col gap-6 lg:order-1 lg:w-[70%]">
+                  {brandPickerFields}
+                  {couponNameField}
+                  {discountFields}
+                  {maxCapFields}
+                  {minSpendFields}
+                  {eligibilityField}
+                  {oneTimeUseFields}
+                  {unlimitedAmountFields}
+                  {availablePeriodFields}
+                  {codeFields}
+                  {couponTermsFields}
                 </div>
-                {formItem.filedName === "name" ? (
-                  <>
-                    {brandPickerFields}
-                    {validPeriodFields}
-                    {discountFields}
-                    <div className="flex flex-col gap-4">
-                      {minSpendFields}
-                      {maxCapFields}
-                      {codeFields}
-                      {oneTimeUseFields}
-                      {unlimitedAmountFields}
-                    </div>
-                  </>
-                ) : null}
-              </Fragment>
-            ))}
+                {/* The 24px gutter comes out of the preview, so the fields keep
+                    a true 70% of the row rather than 68%. */}
+                <div className="order-1 min-w-0 lg:order-2 lg:w-[calc(30%-1.5rem)]">
+                  <CouponPreview
+                    brandName={selectedBrands[0]?.name ?? ""}
+                    form={form}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       </Modal>

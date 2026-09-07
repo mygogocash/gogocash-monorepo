@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { usePermissions } from "@/hooks/usePermissions";
+import AffiliateCatalogPanel from "@/components/commission/AffiliateCatalogPanel";
 
 export type CommissionBrandRow = {
   id: string;
@@ -249,6 +250,8 @@ export default function CommissionManagementClient({
           ]}
         />
       ) : null}
+
+      <AffiliateCatalogPanel />
 
       <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">

@@ -11,8 +11,9 @@ import type { MobileSessionIdentity } from "@mobile/auth/session";
  * Involve echoes aff_sub into conversion postbacks, which is how the API
  * credits the purchase to the user.
  *
- * Returns null on ANY problem. Shop Detail treats null as fail-closed and asks
- * before opening an unattributed URL; GoGoLink retains its existing explicit
+ * Returns null on ANY problem. Shop Detail treats null as fail-closed and
+ * stays on GoGoCash (Stay / retry / Review Terms) — it never opens an
+ * unattributed merchant URL. GoGoLink retains its existing explicit
  * product-link fallback behavior.
  */
 function credentialFreeHttpUrl(value: unknown): string | null {
@@ -94,9 +95,10 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
- * Why a mint fell back to the anonymous tracking link. Surfaced so lost
- * attribution is measurable: "provider down" and "user not signed in" are
- * both a null return, but only one of them is a bug worth paging about.
+ * Why a mint returned null instead of a user-owned tracking link. Surfaced
+ * so lost attribution is measurable: "provider down" and "user not signed
+ * in" are both a null return, but only one of them is a bug worth paging
+ * about. Callers stay fail-closed; they do not open the raw tracking_link.
  */
 export type MintFallbackReason =
   | "missing_auth"
@@ -117,6 +119,7 @@ export type MintFallbackReason =
    * signal existed at the boundary the whole time; only this mapping was missing.
    */
   | "offer_unavailable"
+  | "quota_rationed"
   | "http_error"
   | "timeout"
   | "network_error"
@@ -212,6 +215,18 @@ export function mintFallbackReasonForHttpError(
 ): MintFallbackReason {
   if (status === 422 && code === "AFFILIATE_DESTINATION_UNVERIFIED") {
     return "destination_mismatch";
+  }
+  if (status === 422 && code === "INVOLVE_MINT_QUOTA_RATIONED") {
+    return "quota_rationed";
+  }
+  if (
+    (status === 400 || status === 422) &&
+    (code === "OFFER_NOT_AVAILABLE" ||
+      code === "OFFER_NOT_ACTIVE" ||
+      code === "OFFER_MANUAL_NO_PROVIDER" ||
+      code === "MINT_IDENTITY_INVALID")
+  ) {
+    return "offer_unavailable";
   }
   return fallbackReasonForStatus(status);
 }
@@ -366,6 +381,10 @@ export function shouldReportMintFallbackException(
     case "terms_required":
     case "missing_auth":
     case "unauthorized":
+      return false;
+    case "quota_rationed":
+      // #2258 — expected once the rolling generate cap is rationing. Ops
+      // already get the 70% warning email; Error Tracking would just flood.
       return false;
     case "rate_limited":
       // Self = member hit our RateLimitGuard (expected UX). Provider = Involve
@@ -970,7 +989,12 @@ export async function mintUserTrackingLink({
       // The bucket + retry-after further pin WHICH of our buckets rejected, so a
       // per-member cap is distinguishable from a shared-budget defect (#1243).
       const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
-      onFallback?.(fallbackReasonForStatus(status), {
+      // #2254 — classify WITH the code, as `activateManualTrackingLink` has
+      // since #1410. This is the path that calls the endpoint raising
+      // AFFILIATE_DESTINATION_UNVERIFIED, so classifying on status alone filed
+      // an unverified product destination as a plain `offer_unavailable` and
+      // made it uncountable against the disabled offers already in that bucket.
+      onFallback?.(mintFallbackReasonForHttpError(status, code), {
         status,
         ...(code ? { code } : {}),
         ...(bucket ? { bucket } : {}),

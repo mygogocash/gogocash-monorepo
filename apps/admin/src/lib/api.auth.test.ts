@@ -111,6 +111,9 @@ describe("apiClient auth headers", () => {
     const assign = vi
       .spyOn(window.location, "assign")
       .mockImplementation(() => {});
+    // Pin the location so the expectation below can be a literal rather than
+    // the same computation the implementation performs.
+    window.history.pushState({}, "", "/brands?status=pending_review");
     const { apiClient } = await import("./api");
     axiosMock.isAxiosError.mockReturnValue(true);
     axiosMock.request.mockRejectedValue({
@@ -120,7 +123,11 @@ describe("apiClient auth headers", () => {
     await expect(apiClient.getOffers({ limit: 10, page: 1 })).rejects.toThrow(
       "Your session has expired. Please sign in again.",
     );
-    expect(assign).toHaveBeenCalledWith("/signin");
+    // #2263 — the bounce carries where they were, so an ops-alert deep link
+    // survives a session that expires while they are reading it.
+    expect(assign).toHaveBeenCalledWith(
+      "/signin?callbackUrl=%2Fbrands%3Fstatus%3Dpending_review",
+    );
   });
 
   it("given a 401 while already on the sign-in page > then no redirect (reload-loop guard)", async () => {

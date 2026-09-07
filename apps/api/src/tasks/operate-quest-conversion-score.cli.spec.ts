@@ -42,8 +42,15 @@ const TARGET = 'f'.repeat(16);
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
 const EMPTY_HASH = questScoreChecksum([]);
-const NOW = new Date('2026-08-31T16:00:00.000Z');
-const FREEZE_NOW = new Date('2026-09-07T17:05:00.000Z');
+const GRACE_END_MS = Date.parse(CURRENT_QUEST_SCORE_SCOPE.arrival_grace_end_at);
+function isoAtGrace(offsetMs: number): string {
+  return new Date(GRACE_END_MS + offsetMs).toISOString();
+}
+const NOW = new Date(
+  Date.parse(CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at) -
+    60 * 60 * 1000,
+);
+const FREEZE_NOW = new Date(GRACE_END_MS + 5 * 60_000);
 const BASE_ARGS = [
   '--action=activate',
   `--quest-id=${CURRENT_QUEST_SCORE_SCOPE.quest_id}`,
@@ -51,9 +58,9 @@ const BASE_ARGS = [
   `--window-end-exclusive=${CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at}`,
   '--operator-id=operator-1',
   '--reviewed-by=reviewer-2',
-  '--review-reference=QUEST-OPS-2026-08',
+  '--review-reference=QUEST-OPS-2026-09',
   '--run-id=quest-score-run-1',
-  '--backup-id=railway-backup-2026-08-31',
+  '--backup-id=railway-backup-2026-09-30',
 ];
 
 describe('Quest gap-scan freeze evidence', () => {
@@ -95,7 +102,7 @@ function scoring(
     window_start_at: CURRENT_QUEST_SCORE_SCOPE.window_start_at,
     window_end_exclusive_at: CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
     arrival_grace_end_at: CURRENT_QUEST_SCORE_SCOPE.arrival_grace_end_at,
-    frozen_at: state === 'frozen' ? '2026-09-07T17:05:00.000Z' : null,
+    frozen_at: state === 'frozen' ? FREEZE_NOW.toISOString() : null,
   };
 }
 
@@ -157,9 +164,9 @@ function freezeInspection(): QuestScoreInspection {
     tie_cohorts: [],
     tie_cohorts_hash: EMPTY_HASH,
     gap_scan_run_id: 'gap-scan-1',
-    gap_scan_completed_at: '2026-09-07T17:04:00.000Z',
+    gap_scan_completed_at: isoAtGrace(4 * 60_000),
     point_refresh_readiness: {
-      scan_completed_at: '2026-09-07T17:04:30.000Z',
+      scan_completed_at: isoAtGrace(4 * 60_000 + 30_000),
       scan_age_ms: 30_000,
       fresh: true,
       idle: true,
@@ -168,8 +175,8 @@ function freezeInspection(): QuestScoreInspection {
     },
     reconciliation_readiness: {
       complete_receipts: 2,
-      first_completed_at: '2026-09-07T16:49:00.000Z',
-      second_completed_at: '2026-09-07T16:59:00.000Z',
+      first_completed_at: isoAtGrace(-11 * 60_000),
+      second_completed_at: isoAtGrace(-1 * 60_000),
       hashes_match: true,
       ranked_leaderboard_hash: EMPTY_HASH,
       zero_lag: true,
@@ -425,7 +432,7 @@ describe('Quest conversion-score operator orchestration', () => {
             ...BASE_ARGS.map((arg) =>
               arg === '--action=activate' ? '--action=freeze' : arg,
             ),
-            '--freeze-at=2026-09-07T17:05:00.000Z',
+            `--freeze-at=${FREEZE_NOW.toISOString()}`,
             `--confirm-projection-hash=${EMPTY_HASH}`,
             `--confirm-manifest-hash=${EMPTY_HASH}`,
             '--confirm-gap-scan-run-id=gap-scan-1',

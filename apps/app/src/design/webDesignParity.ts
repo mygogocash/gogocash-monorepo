@@ -15,6 +15,7 @@ import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
   brandLocaleRegion,
   createBrandShell,
+  LEARN_CENTER_ARTICLE_ORIGIN,
   LEARN_CENTER_PUBLIC_HREF,
   resolveBrandShellOrigins,
   type BrandShellEnvironment as SharedBrandShellEnvironment,
@@ -693,6 +694,27 @@ export const webGoLinkFeature = {
   ctaLabel: "Paste and Go",
   emptyError: "Paste a product or shop link first.",
   invalidUrlError: "Please paste a valid product or shop link.",
+  /*
+   * A blocked clipboard is not an empty one. Reported 2026-09-03: a member
+   * copied a link, pressed Paste and Go, and read `emptyError` — the app
+   * blaming them for the step it had just failed. `readClipboardResult`
+   * distinguishes the two; this is the honest half.
+   *
+   * Deliberately does NOT say "paste into the field manually" (the wording of
+   * the never-wired `golinkBannerClipboardDenied` in packages/i18n): the field
+   * is read-only, so that instruction cannot be followed. Retrying is the real
+   * recovery — on iOS the "Allow Paste" alert is re-offered on the next press.
+   */
+  clipboardBlockedError:
+    "We could not read your clipboard. Copy the link again, then allow paste when asked.",
+  /*
+   * A brand NAME is not a broken link. Reported 2026-09-03: typing "agoda"
+   * produced "Please paste a valid product or shop link", which reads as "your
+   * link is malformed" to someone who never had a link. GoGoLink stays URL-only
+   * — this just names the right tool instead of dead-ending.
+   */
+  brandNameError:
+    "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home.",
   resultSuccess: "Link pasted successfully!",
   demoCashbackAmount: "5.80",
   demoCashbackPercent: "(2%)",
@@ -1588,13 +1610,13 @@ export const shortcutCardCatalog = {
  */
 export const learnCenterGuideLinks = {
   /** "How to get Cashback" card → the shopping walkthrough article. */
-  shopping: `${LEARN_CENTER_PUBLIC_HREF}/learn-center/how-to-shopping`,
+  shopping: `${LEARN_CENTER_ARTICLE_ORIGIN}/learn-center/how-to-shopping`,
   /**
    * The Learn Center hub. Carried the "Step by step User Guide" card until that
    * card became Terms & Conditions the same day; kept because the hub still needs
    * a home in the app and the owner asked for one to be proposed.
    */
-  guide: `${LEARN_CENTER_PUBLIC_HREF}/learn-center`,
+  guide: LEARN_CENTER_PUBLIC_HREF,
 } as const;
 
 export function resolveLearnCenterHref(_args?: {
@@ -1657,12 +1679,27 @@ export function getWebLearnCenterHref(_args: {
 // - Website → customer-home (relative `/` on-app; absolute app.gogocash.co off-app)
 // - Cookie Settings → /privacy-center (customer Privacy Center)
 // - Privacy/Terms/Agents → relative via currentOrigin on the customer host
-// - Learn Center → public GitBook docs (https://gogocash.gitbook.io/doc)
+// - Learn Center → public docs hub (https://docs.gogocash.co/)
 export const webDesktopFooter = {
   logoLabel: webBrandShell.footer.logoLabel,
   copyrightTemplate: webBrandShell.footer.copyrightTemplate,
   disclaimer: webBrandShell.footer.disclaimer,
   cloudflare: webBrandShell.footer.cloudflare,
+  /*
+   * Deliberately local rather than in `@gogocash/brand-shell`: the badge is a
+   * mobile-web-only marketing placement, and brand-shell is shared with admin
+   * and the legacy web surface, which have no use for it.
+   *
+   * The `talent-wizard` slug is not a typo — the Product Hunt listing was
+   * repurposed from an earlier product and its own nav and forum links still
+   * carry that slug, while the page itself is GoGoCash. Pinned by
+   * `producthunt-badge.test.ts` so a future slug correction fails loudly
+   * instead of silently 404ing.
+   */
+  productHunt: {
+    href: "https://www.producthunt.com/products/talent-wizard?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-gogocash",
+    label: "Find GoGoCash on Product Hunt",
+  },
   sections: webBrandShell.footer.sections.map((section) => ({
     title: section.title,
     items: section.items.map((item) => ({
@@ -4038,10 +4075,15 @@ export const webQuestHistory = {
     "Taller bars mean a stronger month—use it to spot when you shopped most.",
   emptyMonthly:
     "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
+  emptyMonthlyNudge:
+    "No points yet this round—open Quest, pick a task, and shop through GoGoCash so your next month shows up here.",
   pointsSuffix: "pts",
   rewardsSection: "Bonuses you earned",
   rewardsSectionHint:
     "Extra points or perks unlocked from quests—great to review before the next round.",
   emptyRewards:
     "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+  emptyRewardsNudge:
+    "Bonuses unlock when you finish quest tasks—head to Quest and start one now.",
+  emptyNudgeCta: "Open Quest",
 } as const;

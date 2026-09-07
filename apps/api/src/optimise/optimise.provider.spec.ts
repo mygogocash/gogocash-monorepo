@@ -8,10 +8,13 @@ const makeService = () => ({
 
 describe('OptimiseAffiliateProvider', () => {
   const OLD = process.env.OPTIMISE_API_KEY;
+  const OLD_CONTACT = process.env.OPTIMISE_CONTACT_ID;
   const OLD_TRACKING_HOSTS = process.env.OPTIMISE_TRACKING_HOSTS;
   afterEach(() => {
     if (OLD == null) delete process.env.OPTIMISE_API_KEY;
     else process.env.OPTIMISE_API_KEY = OLD;
+    if (OLD_CONTACT == null) delete process.env.OPTIMISE_CONTACT_ID;
+    else process.env.OPTIMISE_CONTACT_ID = OLD_CONTACT;
     if (OLD_TRACKING_HOSTS == null) delete process.env.OPTIMISE_TRACKING_HOSTS;
     else process.env.OPTIMISE_TRACKING_HOSTS = OLD_TRACKING_HOSTS;
     jest.clearAllMocks();
@@ -47,16 +50,18 @@ describe('OptimiseAffiliateProvider', () => {
   });
 
   describe('isEnabled', () => {
-    it('is enabled only when OPTIMISE_API_KEY is a non-blank string', () => {
+    it('is enabled only when API key AND contact id are both set', () => {
       const provider = new OptimiseAffiliateProvider(makeService() as never);
 
       process.env.OPTIMISE_API_KEY = 'live-key';
+      process.env.OPTIMISE_CONTACT_ID = 'pub-contact-1';
       expect(provider.isEnabled()).toBe(true);
 
-      process.env.OPTIMISE_API_KEY = '   ';
+      delete process.env.OPTIMISE_CONTACT_ID;
       expect(provider.isEnabled()).toBe(false);
 
-      delete process.env.OPTIMISE_API_KEY;
+      process.env.OPTIMISE_CONTACT_ID = 'pub-contact-1';
+      process.env.OPTIMISE_API_KEY = '   ';
       expect(provider.isEnabled()).toBe(false);
     });
   });

@@ -73,6 +73,7 @@ import {
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { parseOfferDisplayTagsField } from 'src/offer/offer-display-tags.util';
+import { parseCompetitorRatesField } from 'src/offer/competitor-rates';
 import {
   requireProductTypeRowsField,
   resolveProductTypeUpdate,
@@ -87,6 +88,8 @@ import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { RequirePermission } from './permissions.decorator';
 import { requireAdminActor } from './activity/admin-activity.actor';
+import { AdminActivityService } from './activity/admin-activity.service';
+import { recordAdminRead } from './activity/admin-activity-read';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
 import { AddConversionAdminDto } from './dto/add-conversion.dto';
 import { Public } from './public.decorator';
@@ -96,6 +99,12 @@ import {
   FileFieldsInterceptor,
   FileInterceptor,
 } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+
+const ADMIN_UPLOAD_LIMITS = {
+  limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
+};
 
 // Strip unknown fields + coerce types (no global ValidationPipe in this app).
 // Shared by unauthenticated admin-auth bodies and validated admin list bodies.
@@ -255,6 +264,7 @@ export class AdminController {
     private readonly adminSessions: AdminSessionService,
     private readonly adminScope: AdminScopeService,
     private readonly adminMyCashbackClaim: AdminMyCashbackClaimService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
@@ -646,7 +656,8 @@ export class AdminController {
     return this.adminService.create(createAdminDto);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
@@ -672,7 +683,7 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.getWithdrawAll(
+    const result = await this.adminService.getWithdrawAll(
       page,
       limit,
       search,
@@ -682,6 +693,16 @@ export class AdminController {
       excludeStatus,
       access,
     );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'withdraw.list_viewed',
+      entity_type: 'withdraw',
+      summary: 'Viewed withdrawal queue',
+      search,
+      result,
+      subjectField: 'user_id',
+      market,
+    });
+    return result;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -771,7 +792,7 @@ export class AdminController {
   // findOne(@Param('id') id: string) {
   //   return this.adminService.findOne(id);
   // }
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', ADMIN_UPLOAD_LIMITS))
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -841,13 +862,16 @@ export class AdminController {
   //   // FileInterceptor('logo_mobile'),
   // )
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'logo_desktop', maxCount: 1 },
-      { name: 'logo_mobile', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-      { name: 'logo_circle', maxCount: 1 },
-      { name: 'banner_mobile', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'logo_desktop', maxCount: 1 },
+        { name: 'logo_mobile', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+        { name: 'logo_circle', maxCount: 1 },
+        { name: 'banner_mobile', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
@@ -882,6 +906,9 @@ export class AdminController {
       ),
       disabled: coerceOptionalBoolean(updateAdminDto?.disabled),
       commission_store: coerceOptionalNumber(updateAdminDto.commission_store),
+      competitor_rates: parseCompetitorRatesField(
+        updateAdminDto.competitor_rates,
+      ),
       max_cap: coerceOptionalNumber(updateAdminDto.max_cap),
       extra_store: coerceOptionalBoolean(updateAdminDto.extra_store),
       is_platform: coerceOptionalBoolean(updateAdminDto.is_platform),
@@ -1059,10 +1086,13 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
@@ -1114,8 +1144,16 @@ export class AdminController {
   @ApiBody({ type: UpdateUserDto })
   @Roles('viewer')
   @Get('get-mycashback-user/:id')
-  viewMyCahsback(@Param('id') id: string) {
-    return this.adminService.getMyCashBackUser(id);
+  async viewMyCahsback(@Param('id') id: string, @Req() req?: Request) {
+    const result = await this.adminService.getMyCashBackUser(id);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'usermycashback.detail_viewed',
+      entity_type: 'usermycashback',
+      entity_id: id,
+      summary: 'Viewed MyCashback profile',
+      result,
+    });
+    return result;
   }
 
   // Admin MyCashBack users table (apps/admin MyCashbackUsersTable).
@@ -1126,6 +1164,8 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ListMyCashbackUsersDto })
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @AdminReadOperation()
   @Post('list-mycashback-users')
   async listMyCashbackUsers(
@@ -1135,12 +1175,25 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.listMyCashbackUsers(body ?? {}, access);
+    const result = await this.adminService.listMyCashbackUsers(
+      body ?? {},
+      access,
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'usermycashback.list_viewed',
+      entity_type: 'usermycashback',
+      summary: 'Viewed MyCashback user list',
+      search: body?.search,
+      result,
+    });
+    return result;
   }
 
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('viewer')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('list-mycashback-users')
   async listMyCashbackUsersGet(
     @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
@@ -1149,17 +1202,31 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.listMyCashbackUsers(query ?? {}, access);
+    const result = await this.adminService.listMyCashbackUsers(
+      query ?? {},
+      access,
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'usermycashback.list_viewed',
+      entity_type: 'usermycashback',
+      summary: 'Viewed MyCashback user list',
+      search: query?.search,
+      result,
+    });
+    return result;
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image_1', maxCount: 1 },
-      { name: 'image_2', maxCount: 1 },
-      { name: 'image_3', maxCount: 1 },
-      { name: 'image_4', maxCount: 1 },
-      { name: 'image_5', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image_1', maxCount: 1 },
+        { name: 'image_2', maxCount: 1 },
+        { name: 'image_3', maxCount: 1 },
+        { name: 'image_4', maxCount: 1 },
+        { name: 'image_5', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -1196,11 +1263,14 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image_1', maxCount: 1 },
-      { name: 'image_2', maxCount: 1 },
-      { name: 'image_3', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image_1', maxCount: 1 },
+        { name: 'image_2', maxCount: 1 },
+        { name: 'image_3', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
@@ -1241,13 +1311,16 @@ export class AdminController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'image_1', maxCount: 1 },
-      { name: 'image_2', maxCount: 1 },
-      { name: 'image_3', maxCount: 1 },
-      { name: 'image_4', maxCount: 1 },
-      { name: 'image_5', maxCount: 1 },
-    ]),
+    FileFieldsInterceptor(
+      [
+        { name: 'image_1', maxCount: 1 },
+        { name: 'image_2', maxCount: 1 },
+        { name: 'image_3', maxCount: 1 },
+        { name: 'image_4', maxCount: 1 },
+        { name: 'image_5', maxCount: 1 },
+      ],
+      ADMIN_UPLOAD_LIMITS,
+    ),
   )
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')

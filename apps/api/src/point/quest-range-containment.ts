@@ -1,3 +1,5 @@
+import { questTypeMatch, type QuestType } from './quest-type';
+
 /**
  * Which published quest covers a requested leaderboard date range.
  *
@@ -25,13 +27,23 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Returned as Record<string, any> to match `activeQuestFilter` and to stay
 // assignable to Mongoose's FilterQuery overloads — a precise structural type
 // here fails to resolve against findOne().
+/**
+ * @param options.questType Narrow to one kind of campaign. Both readers of
+ * this filter are money-path — the public leaderboard and the frozen payout
+ * manifest — and both take the NEWEST quest covering the range. A sponsor
+ * quest may cover the same dates on purpose and will usually be newer, so
+ * without narrowing the first sponsor quest created would silently take over
+ * the GGQ leaderboard and the GGQ payout.
+ */
 export function questCoveringRangeFilter(
   startDate: string,
   endDate: string,
+  options: { questType?: QuestType } = {},
 ): Record<string, any> {
   const startBounds = bangkokDayBounds(startDate);
   const endBounds = bangkokDayBounds(endDate);
   return {
+    ...(options.questType ? questTypeMatch(options.questType) : {}),
     publication_status: { $ne: 'draft' },
     // Widen to the Bangkok day boundary at each end so a quest stored as
     // Bangkok-local midnight and one stored as UTC midnight both match the same

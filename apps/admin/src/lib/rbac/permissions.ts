@@ -26,6 +26,9 @@ export const RESOURCES = [
   // shape actions/config; only a `partner:credentials` caller can mint or
   // revoke the shared secrets used at ingest-time.
   "partner",
+  // GoGoQuest Sponsor MVP-E (#2464). Ops console for accounts/campaigns/
+  // missions/links/events/invoices — not MiniPay partner_apps.
+  "sponsor",
   "legal",
   "inbox",
   // Push notification campaigns. `notification:manage` is the write half of the
@@ -43,7 +46,8 @@ export type Permission =
   | "partner:credentials"
   | "legal:publish";
 
-const allView = RESOURCES.filter((r) => r !== "legal").map(
+// sponsor:view is support+ (editor) — not viewer. Matches API @Roles('support').
+const allView = RESOURCES.filter((r) => r !== "legal" && r !== "sponsor").map(
   (r) => `${r}:view` as Permission,
 );
 const allManage = RESOURCES.map((r) => `${r}:manage` as Permission);
@@ -61,6 +65,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   super_admin: [
     ...allView,
     ...allManage,
+    "sponsor:view",
     "withdraw:approve",
     "payments:refund",
     "partner:credentials",
@@ -71,6 +76,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   admin: [
     ...allView,
     ...allManage.filter((p) => p !== "adminUsers:manage"),
+    "sponsor:view",
     "withdraw:approve",
     "payments:refund",
     "partner:credentials",
@@ -79,6 +85,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   // Content operations only; read everything else.
   editor: [
     ...allView,
+    "sponsor:view",
     "brands:manage",
     "banner:manage",
     "coupon:manage",
@@ -159,6 +166,7 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/dashboard", permission: "dashboard:view" },
   { prefix: "/activity", permission: "activity:view" },
   { prefix: "/partners", permission: "partner:view" },
+  { prefix: "/sponsors", permission: "sponsor:view" },
   { prefix: "/legal", permission: "legal:view" },
 ];
 

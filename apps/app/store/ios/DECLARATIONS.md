@@ -43,7 +43,11 @@ ASC → App Review Information → Sign-in required → provide credentials + no
 Never put the demo password in this file, git, chat, or EAS JSON. It lives
 only in App Store Connect.
 
-### This resubmit: 0.7.0 (20)
+### Historical: 0.7.0 (20)
+
+Kept for the review history. This binary predates Sign in with Apple; for the
+1.0.7 IPA use **Active: 1.0.7 (Sign in with Apple)** below instead.
+
 
 Submission `64251591-0394-46a3-a9d5-10d3111b83bd` was rejected again on
 2026-08-16 under **Guideline 2.1(a)** (could not sign in) and **Guideline
@@ -57,7 +61,8 @@ form with both legal boxes unchecked and Sign in disabled.
    login. Confirm Home, Wallet, Quest, and Profile load.
 3. Paste username + password into ASC App Review Information only.
 4. Replace Review Notes with the block below. Do **not** tell the reviewer to
-   tap Apple or Google on this IPA — third-party social is hidden (4.8 rail).
+   tap Apple or Google on *this* IPA — third-party social is hidden (4.8 rail).
+   For 1.0.7 and later see **Active: 1.0.7** below, where both are restored.
 
 ```text
 SIGN-IN (required — Guideline 2.1)
@@ -89,16 +94,99 @@ Third-party social login is not offered on this iOS build.
 ```
 
 The 13 Aug 2026 4.8 / 5.1.2(i) notes still matter historically. This IPA hid
-Google rather than adding Sign in with Apple. A later IPA that restores
-Google **must** ship Apple first; until then do not paste the Apple/Google
-paragraph into Review Notes for 0.7.0 (20).
+Google rather than adding Sign in with Apple. Never paste the Apple/Google
+paragraph into Review Notes for 0.7.0 (20) — that binary cannot honour it.
 
-### Next IPA only (Sign in with Apple)
+### Active: 1.0.8 (AdMob + ATT)
 
-Use this block **after** a binary that actually shows Apple above Google
-(Phase B). Not for the 0.7.0 (20) resubmit.
+Use this block for the 1.0.8 IPA and anything after it. Native AdMob + ATT
+ship in this runtime. The Daily Bonus card stays hidden while
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS=0`.
+
+**Paste the whole block. Do not reuse the 1.0.7 notes** — those said ATT does
+not apply.
 
 ```text
+SIGN-IN (required — Guideline 2.1)
+
+1. First launch may show an analytics consent sheet. Either choice continues.
+   This is Thailand PDPA analytics consent. The iOS app has no WebView and
+   sets no cookies. Google AdMob is in the binary for rewarded video; App
+   Tracking Transparency is requested only if you tap Watch on Daily Bonus
+   (that card is off on this store profile).
+2. You will land on Sign in. Tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked. That is expected.
+3. If the screen shows a phone field, tap "Use email instead".
+4. Use the Email and Password in App Review Information (not phone OTP).
+5. After sign-in, Home shows live cashback offers. Wallet, GoGoLink, Quest,
+   and Profile are in the tab bar.
+
+This is version 1.0.8, bundle co.gogocash.app, the official GoGoCash
+iOS app operated with https://gogocash.co. See the Resolution Center reply
+for company authorization (Guideline 4.1).
+
+Do not complete a real withdrawal. Payout methods are PromptPay / Thai bank.
+
+Account deletion: Profile → Account Settings → delete, or
+https://app.gogocash.co/account-deletion
+
+Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS
+one-time code, and email with password. Sign in with Apple is presented first,
+above Google. It requests only name and email, fully supports Hide My Email —
+an account created from a private relay address works normally.
+
+To verify Sign in with Apple: tick the two consent checkboxes, tap Apple, and
+complete the system sheet. To see the first-run path again afterwards, revoke via
+Settings > Apple ID > Sign-In & Security > Sign in with Apple > GoGoCash > Stop
+Using Apple ID.
+```
+
+### Historical: 1.0.7 (Sign in with Apple)
+
+Use this block only for the 1.0.7 IPA. `app.config.js` sets
+`appleSignInEntitlementEnabled = true`, so `resolveAuthSocialProviders` returns
+`["apple", "google"]` on iOS with Apple first — Apple and Google are coupled by
+Guideline 4.8 and come back in the same release.
+
+**Paste the whole block. Do not assemble it from the 0.7.0 one.** An earlier
+revision said to reuse the block above and swap its last two lines, which
+silently kept `This is version 0.7.0 (20)` on a 1.0.7 submission. Telling the
+reviewer the wrong binary is what Guideline 2.1 rejections are made of.
+
+**Update the version line every submission.** The text below says
+`1.0.7 (31)` — EAS auto-increments the build number, so vc32 needs an edit here.
+Confirm against `eas build:list --platform ios --limit 1`.
+
+Do not paste it against a binary built with the entitlement off — verify the
+IPA actually shows the Apple button above Google before submitting.
+
+```text
+SIGN-IN (required — Guideline 2.1)
+
+1. First launch may show an analytics consent sheet. Either choice continues.
+   This is Thailand PDPA analytics consent. The iOS app has no WebView and
+   sets no cookies. We do not track users. App Tracking Transparency does
+   not apply.
+2. You will land on Sign in. Tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked. That is expected.
+3. If the screen shows a phone field, tap "Use email instead".
+4. Use the Email and Password in App Review Information (not phone OTP).
+5. After sign-in, Home shows live cashback offers. Wallet, GoGoLink, Quest,
+   and Profile are in the tab bar.
+
+This is version 1.0.7 (31), bundle co.gogocash.app, the official GoGoCash
+iOS app operated with https://gogocash.co. See the Resolution Center reply
+for company authorization (Guideline 4.1).
+
+Do not complete a real withdrawal. Payout methods are PromptPay / Thai bank.
+
+Account deletion: Profile → Account Settings → delete, or
+https://app.gogocash.co/account-deletion
+
 Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS
 one-time code, and email with password. Sign in with Apple is presented first,
 above Google. It requests only name and email, fully supports Hide My Email —
@@ -110,6 +198,11 @@ complete the system sheet. To see the first-run path again afterwards, revoke vi
 Settings > Apple ID > Sign-In & Security > Sign in with Apple > GoGoCash > Stop
 Using Apple ID.
 ```
+
+The reviewer is still steered to the **email** path in step 4. That is
+deliberate: Apple's 2026-08-16 rejection was "could not sign in", and email with
+a known credential is the path that cannot fail on their device. Apple sign-in
+is described so they can verify 4.8 compliance, not so they have to use it.
 
 ### Guideline 4.1 — Resolution Center reply
 
@@ -209,7 +302,23 @@ this as "sign out everywhere", "revoke access", or "securely erase".
 
 ## Universal Links
 
-Committed `public/.well-known/apple-app-site-association` is fail-closed
-(`details: []`) until a real Apple Team ID is known. Do **not** invent a Team ID.
-After ASC / Apple Developer Team ID exists, fill `appID` as
-`<TeamID>.co.gogocash.app` and redeploy app-web.
+`public/.well-known/apple-app-site-association` now carries the real grant:
+`N66J8AA6TA.co.gogocash.app`, all paths, matching the `handle_all_urls`
+delegation already in `assetlinks.json`. It was fail-closed (`details: []`)
+only because no Apple Team ID existed; the organization migration completed
+2026-09-03 and Membership details shows Team ID `N66J8AA6TA`.
+
+**Deploying app-web is what switches this on, and it is immediate for everyone.**
+`ios.associatedDomains` has been compiled into the binary since **0.3.2**
+(`f6d4547d`, 2026-08-06), so the live 1.0.4 install base already claims
+`app.gogocash.co`, `app-staging.gogocash.co` and `gogocash.co`. The only thing
+that was refusing the claim was this file. The moment it ships, every one of
+those links tapped on an iPhone with GoGoCash installed opens the app instead of
+Safari — no app update, no store review.
+
+Rollback is the same lever: restore `details: []` and redeploy.
+
+A wrong Team ID fails **silently** — iOS fetches the file, finds no matching
+appID, and quietly does not open the app, which looks exactly like the
+fail-closed state. `store-launch-config-contract.test.ts` pins the exact value
+for that reason.

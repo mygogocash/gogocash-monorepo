@@ -95,10 +95,16 @@ export class PostHog {
   }
 
   readonly featureFlags: Record<string, string | boolean | undefined> = {};
+  surveysToReturn: unknown[] = [];
 
   getFeatureFlag(key: string): string | boolean | undefined {
     this.record("getFeatureFlag", [key]);
     return this.featureFlags[key];
+  }
+
+  async getSurveys(): Promise<unknown[]> {
+    this.record("getSurveys", []);
+    return this.surveysToReturn;
   }
 
   onFeatureFlags(callback: () => void): () => void {
@@ -123,4 +129,8 @@ export function PostHogProvider({ children }: { children?: ReactNode }) {
   return createElement(Fragment, null, children);
 }
 
-export default { PostHog, usePostHog, PostHogProvider };
+export function PostHogSurveyProvider({ children }: { children?: ReactNode }) {
+  return createElement(Fragment, null, children);
+}
+
+export default { PostHog, usePostHog, PostHogProvider, PostHogSurveyProvider };

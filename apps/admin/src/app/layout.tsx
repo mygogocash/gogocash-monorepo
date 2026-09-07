@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Outfit } from "next/font/google";
+import { DM_Sans, Outfit } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 import ClientProviders from "@/components/providers/ClientProviders";
@@ -8,6 +8,16 @@ import { isAdminApiConfigured } from "@/lib/adminApiMode";
 
 const outfit = Outfit({
   subsets: ["latin"],
+});
+
+/**
+ * The customer app's own typeface. Admin uses Outfit everywhere else; the
+ * coupon preview has to render in the face customers actually see, or its line
+ * breaks and weight are a different design (owner, 2026-09-05).
+ */
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  variable: "--font-customer-app",
 });
 
 export const metadata: Metadata = {
@@ -47,7 +57,7 @@ export default function RootLayout({
         ) : null}
       </head>
       <body
-        className={`${outfit.className} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
+        className={`${outfit.className} ${dmSans.variable} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
         style={{ "--app-top-inset": topInset } as React.CSSProperties}
         suppressHydrationWarning
       >

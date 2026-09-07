@@ -8,6 +8,7 @@ import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { AdminSessionService } from './session/admin-session.service';
 import { AdminScopeService } from './scope/admin-scope.service';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
+import { AdminActivityService } from './activity/admin-activity.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
@@ -37,6 +38,7 @@ describe('AdminController', () => {
   let adminSessions: Record<string, jest.Mock>;
   let adminScope: Record<string, jest.Mock>;
   let adminMyCashbackClaim: Record<string, jest.Mock>;
+  let adminActivity: { appendRead: jest.Mock };
 
   const RETURN = Symbol('service-return');
   const adminRequest = (user?: Record<string, unknown>) =>
@@ -126,6 +128,10 @@ describe('AdminController', () => {
       verifyClaim: stub(),
     };
 
+    adminActivity = {
+      appendRead: jest.fn().mockResolvedValue(undefined),
+    };
+
     controller = new AdminController(
       adminService as unknown as AdminService,
       userAdminService as unknown as UserAdminService,
@@ -134,6 +140,7 @@ describe('AdminController', () => {
       adminSessions as unknown as AdminSessionService,
       adminScope as unknown as AdminScopeService,
       adminMyCashbackClaim as unknown as AdminMyCashbackClaimService,
+      adminActivity as unknown as AdminActivityService,
     );
   });
 
@@ -552,7 +559,16 @@ describe('AdminController', () => {
     // (page, limit, search) — the controller swaps the first two. This pins
     // that order so a regression doesn't paginate by the wrong axis.
     it('withdrawAll > given (limit, page, search) > then getWithdrawAll receives (page, limit, search)', async () => {
-      await controller.withdrawAll(20 as never, 2 as never, 'term');
+      await controller.withdrawAll(
+        20 as never,
+        2 as never,
+        'term',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        adminRequest(),
+      );
 
       expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
         2,
@@ -576,6 +592,9 @@ describe('AdminController', () => {
         'term',
         'approved' as never,
         'bank_transfer' as never,
+        undefined,
+        undefined,
+        adminRequest(),
       );
 
       expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
@@ -602,6 +621,7 @@ describe('AdminController', () => {
         'bank_transfer' as never,
         'VN' as never,
         'pending' as never,
+        adminRequest(),
       );
 
       expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
@@ -625,6 +645,8 @@ describe('AdminController', () => {
         'approved' as never,
         'bank_transfer' as never,
         'VN' as never,
+        undefined,
+        adminRequest(),
       );
 
       expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
@@ -1023,6 +1045,52 @@ describe('AdminController', () => {
       expect(arg.lookup_value).toBe('shopee_th');
     });
 
+    it('updateOffer > given competitor_rates JSON > then it forwards parsed rows', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        {
+          competitor_rates: JSON.stringify([
+            {
+              platform: 'shopback',
+              net_rate_percent: 8,
+              as_of: '2026-08-31',
+              caveat: 'in_app_only',
+            },
+          ]),
+        } as never,
+        {},
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.competitor_rates).toEqual([
+        {
+          platform: 'shopback',
+          net_rate_percent: 8,
+          as_of: '2026-08-31',
+          caveat: 'in_app_only',
+        },
+      ]);
+    });
+
+    it('updateOffer > given an unknown competitor platform > then it 400s', async () => {
+      await expect(
+        controller.updateOffer(
+          'offer-1',
+          {
+            competitor_rates: JSON.stringify([
+              {
+                platform: 'rakuten',
+                net_rate_percent: 8,
+                as_of: '2026-08-31',
+                caveat: 'none',
+              },
+            ]),
+          } as never,
+          {},
+        ),
+      ).rejects.toThrow(/shopback or magpie/);
+    });
+
     it('updateOffer > given offer_display_tags JSON > then it forwards normalized tags', async () => {
       await controller.updateOffer(
         'offer-1',
@@ -1391,9 +1459,15 @@ describe('AdminController', () => {
       expect(adminService.getDeepLinkList).toHaveBeenCalledTimes(1);
     });
 
-    it('viewMyCahsback > given a user id > then it delegates to getMyCashBackUser', () => {
-      controller.viewMyCahsback('user-3');
+    it('viewMyCahsback > given a user id > then it delegates to getMyCashBackUser', async () => {
+      await controller.viewMyCahsback('user-3', adminRequest());
       expect(adminService.getMyCashBackUser).toHaveBeenCalledWith('user-3');
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'usermycashback.detail_viewed',
+          entity_id: 'user-3',
+        }),
+      );
     });
 
     it('listMyCashbackUsers > given a body > then it forwards the body to the service', async () => {
@@ -1404,10 +1478,15 @@ describe('AdminController', () => {
         sort: 'name',
         status: 'active',
       };
-      await controller.listMyCashbackUsers(body);
+      await controller.listMyCashbackUsers(body, adminRequest());
       expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(
         body,
         HQ_ACCESS,
+      );
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'usermycashback.list_viewed',
+        }),
       );
     });
 
@@ -1421,7 +1500,7 @@ describe('AdminController', () => {
     });
 
     it('listMyCashbackUsers > given no body > then it forwards an empty object', async () => {
-      await controller.listMyCashbackUsers(undefined as never);
+      await controller.listMyCashbackUsers(undefined as never, adminRequest());
       expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(
         {},
         HQ_ACCESS,
@@ -1436,7 +1515,7 @@ describe('AdminController', () => {
         sort: 'balance',
         status: '',
       };
-      await controller.listMyCashbackUsersGet(query);
+      await controller.listMyCashbackUsersGet(query, adminRequest());
       expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(
         query,
         HQ_ACCESS,

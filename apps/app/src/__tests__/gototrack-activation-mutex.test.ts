@@ -9,6 +9,7 @@ vi.mock("@mobile/gototrack/telemetry", () => ({
   trackGoGoTrackPromptShown: vi.fn(),
   trackGoGoTrackPromptAccepted: vi.fn(),
   trackGoGoTrackActivationStarted: vi.fn(),
+  trackGoGoTrackActivationCompleted: vi.fn(),
   trackGoGoTrackDeeplinkOpened: vi.fn(),
   trackGoGoTrackDisabled: vi.fn(),
 }));

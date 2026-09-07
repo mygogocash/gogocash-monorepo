@@ -1520,6 +1520,25 @@ describe("withdraw detail user", () => {
   });
 });
 
+describe("update-offer competitor_rates", () => {
+  it("persists Shopback JSON on cashback PATCH", async () => {
+    const rates = [
+      {
+        platform: "shopback",
+        net_rate_percent: 8,
+        as_of: "2026-08-31",
+        caveat: "in_app_only",
+      },
+    ];
+    await call("PATCH", ["admin", "update-offer", "o1"], {
+      body: { competitor_rates: JSON.stringify(rates) },
+    });
+    const res = await call("GET", ["offer", "o1"]);
+    const body = res.body as { competitor_rates?: unknown };
+    expect(body.competitor_rates).toEqual(rates);
+  });
+});
+
 describe("update-offer numeric guard", () => {
   it("ignores a non-numeric commission_store instead of storing NaN", async () => {
     await call("PATCH", ["admin", "update-offer", "o1"], {
@@ -1598,5 +1617,87 @@ describe("update-offer product types — pay-in", () => {
       product_types?: Array<Record<string, unknown>>;
     };
     expect(body.product_types?.[0]?.pay_in).toBe("cashback");
+  });
+});
+
+describe("offer/admin curation status filter (#2263)", () => {
+  const listStatuses = async (query?: Record<string, string>) => {
+    const res = await call("GET", ["offer", "admin"], { query });
+    const body = res.body as { data: Array<{ status?: string }> };
+    return body.data.map((offer) => offer.status ?? "approved");
+  };
+
+  it("returns every offer when no status is asked for", async () => {
+    const all = await listStatuses();
+    expect(all.length).toBeGreaterThan(0);
+  });
+
+  it("narrows to the awaiting-review offers the ops alert links to", async () => {
+    const pending = await listStatuses({
+      status: "pending_review",
+      limit: "500",
+    });
+    expect(pending.length).toBeGreaterThan(0);
+    expect(new Set(pending)).toEqual(new Set(["pending_review"]));
+  });
+
+  // The API assigns `filter.status` straight through
+  // (`offer.service.ts` — `filter.status = adminFilters.status`), so an
+  // unrecognised value matches nothing. The mock mirrors that rather than
+  // being lenient; the console strips an unknown `?status=` before it can be
+  // sent, so this is unreachable through the UI and only matters for a
+  // hand-typed request.
+  it("returns nothing for a status the API would not recognise, as the API does", async () => {
+    expect(await listStatuses({ status: "pending", limit: "500" })).toEqual([]);
+  });
+});
+
+/**
+ * #2263 — the bell's offers half has to point at rows the review screen can
+ * actually open.
+ *
+ * `mockOffers` used to be uniformly approved, so the bell took a positional
+ * slice off the front of the catalogue. Now that offers carry a real `status`
+ * and `GET /offer/admin?status=pending_review` honours it, a positional slice
+ * hands out approved rows: the notification says "pending review" and the
+ * screen behind it says the submission is no longer in the queue.
+ */
+describe("mock notification bell — offers awaiting review", () => {
+  const inbox = async () => {
+    const res = await call("GET", ["admin", "notifications"], {
+      query: { filter: "all", limit: "50" },
+    });
+    expect(res.status).toBe(200);
+    return (
+      res.body as {
+        items: { kind: string; entityId: string; href: string }[];
+      }
+    ).items;
+  };
+
+  it("surfaces offer notifications at all, instead of burying them behind withdrawals", async () => {
+    const items = await inbox();
+    // Exactly the configured count, not merely "some": a later change that
+    // pushes one of the two back outside the slice should turn this red.
+    expect(items.filter((i) => i.kind === "offer_pending_review")).toHaveLength(
+      2,
+    );
+  });
+
+  it("every offer it advertises is really awaiting review", async () => {
+    const items = await inbox();
+    const advertised = items
+      .filter((i) => i.kind === "offer_pending_review")
+      .map((i) => i.entityId);
+
+    const listed = await call("GET", ["offer", "admin"], {
+      query: { status: "pending_review", limit: "500" },
+    });
+    const ids = new Set(
+      (listed.body as { data: { _id: string }[] }).data.map((o) => o._id),
+    );
+
+    expect(advertised.length).toBeGreaterThan(0);
+    for (const id of advertised) expect(ids.has(id)).toBe(true);
   });
 });

@@ -249,7 +249,7 @@ describe("createMobileApiClient auth token selection", () => {
     const invalidateSession = vi.fn(async () => {});
 
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession,
       sessionStore,
@@ -279,7 +279,7 @@ describe("createMobileApiClient auth token selection", () => {
         }) as Response,
     );
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore: makeStore(),
     });
@@ -317,7 +317,7 @@ describe("createMobileApiClient auth token selection", () => {
     );
     const sessionStore = makeStore("backend-jwt", "refresh-token");
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -361,7 +361,7 @@ describe("createMobileApiClient auth token selection", () => {
     const invalidateSession = vi.fn(async () => {});
     const fetchImpl = vi.fn(async () => responseGate);
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession,
       sessionStore,
@@ -434,7 +434,7 @@ describe("createMobileApiClient auth token selection", () => {
       },
     );
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -499,7 +499,7 @@ describe("createMobileApiClient auth token selection", () => {
       await clearIfMatching(failedToken);
     });
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: vi.fn(async () =>
         Response.json({ message: "expired A" }, { status: 401 }),
       ),
@@ -526,7 +526,7 @@ describe("createMobileApiClient auth token selection", () => {
       .mockRejectedValueOnce(new Error("Keychain temporarily unavailable"))
       .mockResolvedValueOnce(undefined);
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: vi.fn(async () =>
         Response.json({ message: "expired" }, { status: 401 }),
       ),
@@ -568,7 +568,7 @@ describe("createMobileApiClient auth token selection", () => {
       throw new Error("teardown temporarily unavailable");
     });
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession,
       sessionStore: makeStore("backend-jwt", "refresh-token"),
@@ -632,7 +632,7 @@ describe("createMobileApiClient auth token selection", () => {
     const sessionStore = makeStore("backend-jwt", "refresh-token");
 
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -670,7 +670,7 @@ describe("createMobileApiClient auth token selection", () => {
     const sessionStore = makeStore("backend-jwt", "stale-refresh");
 
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -727,7 +727,7 @@ describe("createMobileApiClient auth token selection", () => {
     );
     const sessionStore = makeStore("backend-jwt", "refresh-token");
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -790,7 +790,7 @@ describe("createMobileApiClient auth token selection", () => {
     );
     const sessionStore = makeStore("backend-jwt", "refresh-token");
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -840,7 +840,7 @@ describe("createMobileApiClient auth token selection", () => {
     );
     const sessionStore = makeStore("backend-jwt", "refresh-token");
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       sessionStore,
     });
@@ -887,7 +887,7 @@ describe("createMobileApiClient auth token selection", () => {
     const sessionStore = makeStore("backend-jwt", "stale-refresh");
     const invalidateSession = vi.fn(async () => {});
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession,
       sessionStore,
@@ -946,7 +946,7 @@ describe("428 terms re-acceptance", () => {
         }) as Response,
     );
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession: vi.fn(async () => {}),
       sessionStore: makeStore("backend-jwt"),
@@ -974,7 +974,7 @@ describe("428 terms re-acceptance", () => {
         }) as Response,
     );
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession,
       sessionStore: makeStore("backend-jwt"),
@@ -1002,7 +1002,7 @@ describe("428 terms re-acceptance", () => {
     const store = makeStore("backend-jwt");
     await store.clearSession();
     const client = createMobileApiClient({
-      baseUrl: "https://api.dev.gogocash.co",
+      baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
       invalidateSession: vi.fn(async () => {}),
       sessionStore: store,

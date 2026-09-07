@@ -2176,6 +2176,41 @@ describe('AuthService', () => {
       });
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
+
+    it('signInTelegram > given a new identity and referral_id > then registerVerified receives it', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const created = makeUser({
+        id_telegram: '1',
+        provider: 'telegram',
+      });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          created: true,
+          user: created,
+        }),
+      };
+      const { service, userService } = makeService({
+        accountRegistration,
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        age_attested: true,
+        auth_date: Math.floor(Date.now() / 1000),
+        referral_id: 'K7M2QX',
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        auth_flow: 'register',
+        is_new_user: true,
+      });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          referral_id: 'K7M2QX',
+          source: 'telegram',
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
   });
 
   // --- signInTelegramMiniApp ------------------------------------------------
@@ -2332,6 +2367,51 @@ describe('AuthService', () => {
           id_telegram: String(TG_ID),
           age_attested_at: expect.any(Date),
           terms_version_accepted: '2.2',
+        }),
+      );
+    });
+
+    it('signInTelegramMiniApp > given a new id and referral_id > then registerVerified receives it', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const created = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          created: true,
+          user: created,
+        }),
+      };
+      const { service } = makeService({
+        accountRegistration,
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        () => ({
+          source: 'telegram',
+          enabled: true,
+          central_transaction_required: true,
+          reason: 'test-enabled',
+        }),
+      );
+
+      await expect(
+        service.signInTelegramMiniApp(
+          freshMiniAppInitData(),
+          true,
+          {},
+          undefined,
+          'K7M2QX',
+        ),
+      ).resolves.toMatchObject({
+        auth_flow: 'register',
+        is_new_user: true,
+      });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          referral_id: 'K7M2QX',
+          source: 'telegram',
         }),
       );
     });
@@ -2553,6 +2633,16 @@ describe('AuthService', () => {
       await expect(
         service.verifyTelegramAuth(transformedPayload),
       ).resolves.toBe(true);
+    });
+
+    it('verifyTelegramAuth > given a sibling referral_id > then HMAC still verifies', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-secret';
+      const { service } = makeService();
+      const payload = signedTelegramAuthDto('login-secret', {
+        referral_id: 'K7M2QX',
+      });
+
+      await expect(service.verifyTelegramAuth(payload)).resolves.toBe(true);
     });
 
     it('verifyTelegramAuth > given a tampered hash > then it returns false', async () => {
@@ -3900,8 +3990,15 @@ function signedTelegramAuthDto(
   botToken: string,
   overrides: Partial<Omit<TelegramAuthDto, 'hash'>> = {},
 ): TelegramAuthDto {
-  // age_attested is a GoGoCash sibling field — never part of Telegram's HMAC.
-  const { age_attested, ...telegramFields } = overrides;
+  // GoGoCash sibling fields are never part of Telegram's HMAC.
+  const {
+    age_attested,
+    market,
+    referral_id,
+    terms_content_sha256,
+    terms_version,
+    ...telegramFields
+  } = overrides;
   const unsignedPayload = {
     id: 1,
     first_name: 'A',
@@ -3912,6 +4009,10 @@ function signedTelegramAuthDto(
   return {
     ...unsignedPayload,
     ...(age_attested !== undefined ? { age_attested } : {}),
+    ...(market !== undefined ? { market } : {}),
+    ...(referral_id !== undefined ? { referral_id } : {}),
+    ...(terms_content_sha256 !== undefined ? { terms_content_sha256 } : {}),
+    ...(terms_version !== undefined ? { terms_version } : {}),
     hash: signTelegram(unsignedPayload, botToken),
   };
 }

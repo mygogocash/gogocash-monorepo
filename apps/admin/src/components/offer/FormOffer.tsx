@@ -36,6 +36,7 @@ import Switch from "../form/switch/Switch";
 import {
   Offer,
   OfferRequestForm,
+  type OfferCompetitorCaveat,
   type OfferDisplayTags,
   type OfferProductTypeEntry,
 } from "@/types/api";
@@ -84,6 +85,11 @@ import {
   productTypeEntryToDraft,
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
+import {
+  SHOPBACK_CAVEAT_LABELS,
+  shopbackRateFromList,
+  upsertShopbackRate,
+} from "@/lib/competitorRates";
 import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
 import {
   MAX_TRACKING_PERIOD_DAYS,
@@ -1496,6 +1502,10 @@ const FormOffer = ({
   // Bump to remount the locked fieldset so uncontrolled controls (the Switch's
   // defaultChecked, defaultValue inputs) re-read the form after a Cancel revert.
   const [cashbackEditKey, setCashbackEditKey] = useState(0);
+  const [shopbackPercentDraft, setShopbackPercentDraft] = useState("");
+  const [shopbackAsOfDraft, setShopbackAsOfDraft] = useState("");
+  const [shopbackCaveatDraft, setShopbackCaveatDraft] =
+    useState<OfferCompetitorCaveat>("in_app_only");
   const [cashbackSnapshot, setCashbackSnapshot] = useState<
     | (Pick<
         OfferRequestForm,
@@ -1504,17 +1514,25 @@ const FormOffer = ({
         | "max_cap"
         | "product_types"
         | "commission_entry_mode"
+        | "competitor_rates"
       > & { commissionRaw: string })
     | null
   >(null);
 
   const beginEditCashback = () => {
+    const existingShopback = shopbackRateFromList(form.competitor_rates);
+    setShopbackPercentDraft(
+      existingShopback != null ? String(existingShopback.net_rate_percent) : "",
+    );
+    setShopbackAsOfDraft(existingShopback?.as_of ?? "");
+    setShopbackCaveatDraft(existingShopback?.caveat ?? "in_app_only");
     setCashbackSnapshot({
       commission_store: form.commission_store,
       all_product_types: form.all_product_types,
       max_cap: form.max_cap,
       product_types: form.product_types,
       commission_entry_mode: form.commission_entry_mode,
+      competitor_rates: form.competitor_rates,
       commissionRaw,
     });
     setCashbackSaveError(null);
@@ -1537,6 +1555,7 @@ const FormOffer = ({
         max_cap: cashbackSnapshot.max_cap,
         product_types: cashbackSnapshot.product_types,
         commission_entry_mode: cashbackSnapshot.commission_entry_mode,
+        competitor_rates: cashbackSnapshot.competitor_rates,
       }));
       setCommissionRaw(cashbackSnapshot.commissionRaw);
     }
@@ -1547,6 +1566,30 @@ const FormOffer = ({
 
   const saveCashbackEdit = async () => {
     if (!form.id) return;
+    const percentRaw = shopbackPercentDraft.trim();
+    const parsedPercent = Number(percentRaw);
+    const hasShopbackRate = percentRaw !== "" && Number.isFinite(parsedPercent);
+    if (hasShopbackRate) {
+      if (parsedPercent < 0 || parsedPercent > 100) {
+        setCashbackSaveError("competitor_rates net_rate_percent must be 0–100");
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(shopbackAsOfDraft)) {
+        setCashbackSaveError("competitor_rates as_of must be YYYY-MM-DD");
+        return;
+      }
+    }
+    const competitorRates = upsertShopbackRate(
+      form.competitor_rates,
+      hasShopbackRate
+        ? {
+            platform: "shopback",
+            net_rate_percent: Number(parsedPercent.toFixed(2)),
+            as_of: shopbackAsOfDraft,
+            caveat: shopbackCaveatDraft,
+          }
+        : null,
+    );
     setSavingCashback(true);
     setCashbackSaveError(null);
     try {
@@ -1556,12 +1599,14 @@ const FormOffer = ({
         max_cap: form.max_cap,
         all_product_types: form.all_product_types,
         product_types: form.product_types,
+        competitor_rates: competitorRates,
       });
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
         },
       });
+      setForm((prev) => ({ ...prev, competitor_rates: competitorRates }));
       setFormBaseline((prev) => ({
         ...prev,
         snapshot: {
@@ -1571,6 +1616,7 @@ const FormOffer = ({
           max_cap: form.max_cap,
           product_types: form.product_types,
           commission_entry_mode: form.commission_entry_mode,
+          competitor_rates: competitorRates,
         },
       }));
       setOpenModal((prev) =>
@@ -1581,6 +1627,7 @@ const FormOffer = ({
               max_cap: form.max_cap,
               all_product_types: form.all_product_types,
               product_types: form.product_types,
+              competitor_rates: competitorRates,
             }
           : prev,
       );
@@ -1597,19 +1644,30 @@ const FormOffer = ({
     }
   };
 
+  const cashbackShopbackSnapshot = shopbackRateFromList(
+    cashbackSnapshot?.competitor_rates,
+  );
   const cashbackDirty =
     !!cashbackSnapshot &&
-    isDirty(
+    (isDirty(
       {
         commission_store: form.commission_store,
         all_product_types: form.all_product_types,
         max_cap: form.max_cap,
         product_types: form.product_types,
         commission_entry_mode: form.commission_entry_mode,
+        competitor_rates: form.competitor_rates,
         commissionRaw,
       },
       cashbackSnapshot,
-    );
+    ) ||
+      shopbackPercentDraft !==
+        (cashbackShopbackSnapshot != null
+          ? String(cashbackShopbackSnapshot.net_rate_percent)
+          : "") ||
+      shopbackAsOfDraft !== (cashbackShopbackSnapshot?.as_of ?? "") ||
+      shopbackCaveatDraft !==
+        (cashbackShopbackSnapshot?.caveat ?? "in_app_only"));
 
   // Upsize event edit toggle — mirrors Cashback (section Save persists via PATCH).
   const [editingUpsize, setEditingUpsize] = useState(false);
@@ -2943,6 +3001,99 @@ const FormOffer = ({
                         {form.max_cap != null ? form.max_cap : "—"}
                       </p>
                     )}
+                  </div>
+                  <div>
+                    <FieldLabel
+                      label="Competitor rates"
+                      description="Customer-facing net % on Shopback for GoGoCompare. Shop Now still mints GoGoCash only. Date is YYYY-MM-DD."
+                    />
+                    {(() => {
+                      const shopback = shopbackRateFromList(
+                        form.competitor_rates,
+                      );
+                      return (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div className="min-w-0">
+                            <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                              Shopback net %
+                            </p>
+                            {editingCashback ? (
+                              <Input
+                                type="text"
+                                inputMode="decimal"
+                                name="competitor_shopback_percent"
+                                ariaLabel="Shopback net percent"
+                                value={shopbackPercentDraft}
+                                onChange={(e) =>
+                                  setShopbackPercentDraft(e.target.value)
+                                }
+                                placeholder="e.g. 8"
+                              />
+                            ) : (
+                              <p className={CASHBACK_READONLY_VALUE}>
+                                {shopback != null
+                                  ? `${shopback.net_rate_percent}%`
+                                  : "—"}
+                              </p>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                              As of
+                            </p>
+                            {editingCashback ? (
+                              <Input
+                                type="date"
+                                name="competitor_shopback_as_of"
+                                ariaLabel="Shopback rate as-of date"
+                                value={shopbackAsOfDraft}
+                                onChange={(e) =>
+                                  setShopbackAsOfDraft(e.target.value)
+                                }
+                              />
+                            ) : (
+                              <p className={CASHBACK_READONLY_VALUE}>
+                                {shopback?.as_of || "—"}
+                              </p>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                              Caveat
+                            </p>
+                            {editingCashback ? (
+                              <select
+                                name="competitor_shopback_caveat"
+                                aria-label="Shopback rate caveat"
+                                className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                                value={shopbackCaveatDraft}
+                                onChange={(e) =>
+                                  setShopbackCaveatDraft(
+                                    e.target.value as OfferCompetitorCaveat,
+                                  )
+                                }
+                              >
+                                {(
+                                  Object.keys(
+                                    SHOPBACK_CAVEAT_LABELS,
+                                  ) as OfferCompetitorCaveat[]
+                                ).map((key) => (
+                                  <option key={key} value={key}>
+                                    {SHOPBACK_CAVEAT_LABELS[key]}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <p className={CASHBACK_READONLY_VALUE}>
+                                {shopback
+                                  ? SHOPBACK_CAVEAT_LABELS[shopback.caveat]
+                                  : "—"}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                   {form.commission_entry_mode === "auto" ? (
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

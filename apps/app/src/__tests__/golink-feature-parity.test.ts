@@ -18,6 +18,21 @@ describe("GoGoLink feature parity", () => {
       ctaLabel: "Paste and Go",
       emptyError: "Paste a product or shop link first.",
       invalidUrlError: "Please paste a valid product or shop link.",
+      /*
+       * 2026-09-03 — two error states the web modal has no equivalent for, so
+       * this contract now deliberately exceeds it rather than matching it.
+       *
+       * Both exist because the shared copy could not tell the member the truth.
+       * `emptyError` was shown for a BLOCKED clipboard, so someone who had just
+       * copied a link was told to copy one; `invalidUrlError` was shown for a
+       * brand NAME, which reads as "your link is broken" to someone who never
+       * had a link. Web can adopt both later; keeping them out of `packages/i18n`
+       * avoids changing web copy from a mobile fix.
+       */
+      clipboardBlockedError:
+        "We could not read your clipboard. Copy the link again, then allow paste when asked.",
+      brandNameError:
+        "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home.",
       resultSuccess: "Link pasted successfully!",
       demoCashbackAmount: "5.80",
       demoCashbackPercent: "(2%)",
@@ -107,19 +122,19 @@ describe("GoGoLink feature parity", () => {
     const homeFile = readHomeSources(mobileRoot);
 
     expect(homeFile).toMatch(
-      /desktopGoLinkStep:\s*\{[\s\S]*?backgroundColor: pickThemed\(colors, "rgba\(255, 255, 255, 0\.6\)", colors\.fieldMuted\)/,
+      /desktopGoLinkStep:\s*\{[\s\S]*?backgroundColor: "transparent"/,
     );
     expect(homeFile).toMatch(
-      /desktopGoLinkStep:\s*\{[\s\S]*?borderColor: pickThemed\(colors, "rgba\(255, 255, 255, 0\.75\)", colors\.borderStrong\)/,
+      /desktopGoLinkStepNum:\s*\{[\s\S]*?backgroundColor: "transparent"/,
     );
     expect(homeFile).toMatch(
-      /desktopGoLinkStepText:\s*\{[\s\S]*?color: pickThemed\(colors, "#0A5C4A", colors\.accent\)/,
+      /desktopGoLinkStepText:\s*\{[\s\S]*?color: pickThemed\(colors, "rgba\(10, 92, 74, 0\.62\)", colors\.muted\)/,
     );
     expect(homeFile).toMatch(
       /desktopGoLinkStepArrow:\s*\{[\s\S]*?color: pickThemed\(colors, "rgba\(10, 92, 74, 0\.45\)", colors\.accentSoft\)/,
     );
     expect(homeFile).toContain(
-      "pickThemed(colors, colors.primaryDark, colors.accent)",
+      'pickThemed(colors, "rgba(10, 92, 74, 0.55)", colors.muted)',
     );
     expect(homeFile).toMatch(
       /desktopGoLinkEyebrow:\s*\{[\s\S]*?backgroundColor: pickThemed\(colors/,

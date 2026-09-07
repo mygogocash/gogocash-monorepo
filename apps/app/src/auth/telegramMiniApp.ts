@@ -175,6 +175,7 @@ export async function exchangeTelegramMiniAppAuth({
   fetchImpl = fetch,
   getConsentId,
   initData,
+  referralId,
   termsEvidence,
 }: {
   /** Thai majority attestation — required by the API for new Mini App accounts. */
@@ -183,6 +184,7 @@ export async function exchangeTelegramMiniAppAuth({
   fetchImpl?: typeof fetch;
   getConsentId?: ConsentIdReader;
   initData: string;
+  referralId?: string;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const trimmed = initData.trim();
@@ -197,6 +199,7 @@ export async function exchangeTelegramMiniAppAuth({
       initData: trimmed,
       ...(ageAttested === true ? { age_attested: true } : {}),
       ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
+      ...(referralId?.trim() ? { referral_id: referralId.trim() } : {}),
     }),
     headers: {
       Accept: "application/json",
@@ -276,11 +279,18 @@ export function startTelegramMiniAppAutoLogin(options?: {
         return false;
       }
 
+      const { consumePendingReferralId, peekPendingReferralId } =
+        await import("@mobile/auth/pendingReferral");
+      const referralId = (await peekPendingReferralId()) ?? undefined;
       const session = await exchangeTelegramMiniAppAuth({
         apiUrl,
         fetchImpl: options?.fetchImpl,
         initData,
+        referralId,
       });
+      if (referralId && session.is_new_user === true) {
+        await consumePendingReferralId();
+      }
       return runMobileAuthTransition(async () => {
         if (!isMobileAuthIntentCurrent(intentGeneration)) {
           return false;

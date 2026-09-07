@@ -37,7 +37,10 @@ describe("withdraw review modal > presentation", () => {
       join(__dirname, "..", "ui", "modal", "index.tsx"),
       "utf8",
     );
-    expect(modal).toContain("{!isFullscreen && (");
+    // The guard picked up a second full-bleed variant in owner, 2026-09-05. What this
+    // protects is unchanged: a centred modal — neither variant — still gets a
+    // backdrop that closes it on click.
+    expect(modal).toMatch(/\{!isFullscreen &&[^(]*\(/);
     expect(modal).toContain("onClick={onClose}");
   });
 

@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { EmailService } from 'src/email/email.service';
 import {
   OPS_ALERT_EVENT_CATALOG,
@@ -31,6 +32,12 @@ export interface OpsAlertInput {
   readonly vars?: OpsAlertVars;
   /** Subject-record count, for batched alerts. Recorded on the ledger row. */
   readonly batchSize?: number;
+  /**
+   * One string per cell, per record, for an alert whose catalog entry declares
+   * a `tableHeader`. Separate from `vars` because it is a LIST — vars are the
+   * single facts of one occurrence.
+   */
+  readonly table?: readonly (readonly string[])[];
 }
 
 /** Cheap structural check. Real deliverability is Resend's job, not ours. */
@@ -76,6 +83,7 @@ export class OpsAlertService {
     private readonly deliveryModel: Model<OpsAlertDelivery>,
     private readonly emailService: EmailService,
     private readonly branded: BrandedEmailRenderer,
+    private readonly recipients: OpsAlertRecipientsService,
     config: ConfigService,
   ) {
     this.recipient = (config.get<string>('env.OPS_ALERT_EMAIL') ?? '').trim();
@@ -141,7 +149,11 @@ export class OpsAlertService {
       throw err;
     }
 
-    const rendered = renderOpsAlertEvent(input.event, input.vars ?? {});
+    const rendered = renderOpsAlertEvent(
+      input.event,
+      input.vars ?? {},
+      input.table,
+    );
     try {
       // Rendered after the ledger claim and inside this try, so a render failure
       // resolves to `failed` (claim retained) exactly like a transport failure.
@@ -149,9 +161,23 @@ export class OpsAlertService {
         subject: rendered.subject,
         lines: rendered.lines,
         tag: definition.tag,
+        rows: rendered.rows,
+        items: rendered.items,
+        tableHeader: rendered.tableHeader,
+        table: rendered.table,
+        footerRows: rendered.footerRows,
+        closingLines: rendered.closingLines,
+        cta: rendered.cta,
       });
+      // The shared mailbox plus whoever holds the roles this alert is addressed
+      // to. Resolved per send rather than cached: promoting or removing an
+      // admin changes who is paged, with no second place to edit.
+      const to = await this.recipients.recipientsFor(
+        input.event,
+        this.recipient,
+      );
       const { providerMessageId } = await this.emailService.sendEmail({
-        to: this.recipient,
+        to,
         subject: rendered.subject,
         html,
         text: rendered.text,

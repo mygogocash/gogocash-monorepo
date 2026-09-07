@@ -67,7 +67,40 @@ const REFERRAL_PARAM_PATTERN = /[?&]referral_id=([^&#]+)/i;
  */
 const REFERRAL_CODE_PARAM_PATTERN = /[?&]ref=([^&#]+)/i;
 
+/**
+ * LINE's launch wrapper. Opening `https://liff.line.me/<liffId>?ref=CODE` hands
+ * our Endpoint URL the original query percent-encoded inside `liff.state`, so
+ * the patterns above never fire on it. Invite links are shared in LINE chats,
+ * so this is the main route into the app, not an edge case.
+ */
+const LIFF_STATE_PARAM_PATTERN = /[?&]liff\.state=([^&#]+)/i;
+
+/** The referral value carried directly on a URL, in either accepted form. */
+function readReferralParam(url: string): string | null {
+  return (
+    REFERRAL_PARAM_PATTERN.exec(url)?.[1] ??
+    REFERRAL_CODE_PARAM_PATTERN.exec(url)?.[1] ??
+    null
+  );
+}
+
 type PendingReferral = { capturedAt: number; id: string };
+
+/** How the invite arrived. Never the code or the referrer id (#2248). */
+export type ReferralInviteLinkShape = "referral_id" | "ref" | "liff_state";
+
+type ReferralLandAnalytics = (input: {
+  linkShape: ReferralInviteLinkShape;
+}) => void;
+
+let landAnalytics: ReferralLandAnalytics | undefined;
+
+/** App shell wires this so capture stays free of the analytics module. */
+export function setReferralLandAnalytics(
+  fn: ReferralLandAnalytics | undefined,
+): void {
+  landAnalytics = fn;
+}
 
 /** The subset of Storage/AsyncStorage this module needs, sync or async. */
 export type ReferralStore = {
@@ -119,9 +152,15 @@ function parseEntry(raw: string | null): PendingReferral | null {
 
   try {
     const parsed = JSON.parse(raw) as Partial<PendingReferral>;
+    // Both accepted shapes, because `captureReferralId` writes both. Validating
+    // the id form alone silently discarded every stored `?ref=` code on the next
+    // cold start — the pretty link is the one members share, so that lost the
+    // majority of real referrals to a restart (found 2026-08-31). Stored values
+    // are already canonical, so shape checks are all that is needed here.
     if (
       typeof parsed?.id !== "string" ||
-      !REFERRAL_ID_PATTERN.test(parsed.id) ||
+      (!REFERRAL_ID_PATTERN.test(parsed.id) &&
+        !REFERRAL_CODE_PATTERN.test(parsed.id)) ||
       typeof parsed?.capturedAt !== "number" ||
       !Number.isFinite(parsed.capturedAt)
     ) {
@@ -205,19 +244,48 @@ export function captureReferralFromUrl(url: string | null | undefined): boolean 
     return false;
   }
 
-  const raw =
-    REFERRAL_PARAM_PATTERN.exec(url)?.[1] ??
-    REFERRAL_CODE_PARAM_PATTERN.exec(url)?.[1];
+  let raw = readReferralParam(url);
+  let linkShape: ReferralInviteLinkShape | null = raw
+    ? REFERRAL_PARAM_PATTERN.exec(url)
+      ? "referral_id"
+      : "ref"
+    : null;
+
+  // Nothing on the URL itself — look inside LINE's wrapper before giving up.
+  // One decode level is all LINE applies; a nested wrapper is not a shape it
+  // produces, so this deliberately does not loop.
   if (!raw) {
+    const state = LIFF_STATE_PARAM_PATTERN.exec(url)?.[1];
+    if (state) {
+      try {
+        raw = readReferralParam(decodeURIComponent(state));
+      } catch {
+        // Malformed percent-encoding — try the wrapper's raw text.
+        raw = readReferralParam(state);
+      }
+      if (raw) linkShape = "liff_state";
+    }
+  }
+
+  if (!raw || !linkShape) {
     return false;
   }
 
+  let accepted = false;
   try {
-    return captureReferralId(decodeURIComponent(raw));
+    accepted = captureReferralId(decodeURIComponent(raw));
   } catch {
     // Malformed percent-encoding — fall back to the raw value.
-    return captureReferralId(raw);
+    accepted = captureReferralId(raw);
   }
+  if (accepted) {
+    try {
+      landAnalytics?.({ linkShape });
+    } catch {
+      // Analytics must never block invite capture.
+    }
+  }
+  return accepted;
 }
 
 /**
@@ -299,6 +367,7 @@ export function setReferralStoreForTests(store: ReferralStore | null): void {
 export async function resetPendingReferralForTests(): Promise<void> {
   pending = null;
   captureStarted = false;
+  landAnalytics = undefined;
   await clearStored();
   storeOverride = null;
 }

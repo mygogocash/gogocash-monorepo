@@ -57,6 +57,8 @@ const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
   // promising acceptance there would just build a second dead end.
   consent:
     "Cashback tracking needs the updated Terms of Service accepted first. Review and accept now, then start this shopping trip again.",
+  quota:
+    "This month's cashback-link budget for new shops is used up. Shops you already activated still work. Use one of those, or come back next month.",
 };
 
 export function ShopRedirectOverlay({

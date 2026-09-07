@@ -63,6 +63,9 @@ import { AdminNotificationModule } from './notifications/admin-notification.modu
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
+import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
+import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
+import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-catalog-admin.service';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
@@ -335,11 +338,14 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CommissionManagementController,
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
+    InvolveQuotaAdminController,
+    AffiliateCatalogAdminController,
     TrackingLivenessController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
+    AffiliateCatalogAdminService,
     UserAdminService,
     AdminMyCashbackClaimService,
     AdminSessionService,

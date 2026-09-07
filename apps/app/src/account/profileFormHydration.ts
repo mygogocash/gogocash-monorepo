@@ -1,7 +1,6 @@
 import { normalizeStoredBirthdateToDmy } from "@mobile/account/ageVerification";
 import type {
   ProfileFormValues,
-  ProfileIdType,
 } from "@mobile/account/profileUpdatePayload";
 import {
   mobileSessionMatchesIdentity,
@@ -32,8 +31,6 @@ export function emptyProfileFormValues(username = ""): ProfileFormValues {
     birthdate: "",
     city: "",
     country: "",
-    idNumber: "",
-    idType: "national",
     state: "",
     username,
     zip: "",
@@ -64,9 +61,6 @@ export function mapUserProfileToProfileFormValues(
   fallbackUsername = "",
 ): ProfileFormValues {
   const record = profile as unknown as Record<string, unknown>;
-  const nationalId = readString(record, "id_card");
-  const passport = readString(record, "passport");
-  const idType: ProfileIdType = nationalId ? "national" : "passport";
   const storedBirthdate = readString(record, "birthdate");
 
   return {
@@ -76,8 +70,6 @@ export function mapUserProfileToProfileFormValues(
       : "",
     city: readString(record, "city"),
     country: resolveCountryLabel(readString(record, "country")),
-    idNumber: nationalId || passport,
-    idType: nationalId || passport ? idType : "national",
     state: readString(record, "state"),
     username: readString(record, "username") || fallbackUsername,
     zip: readString(record, "zip"),

@@ -4,6 +4,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
 import {
   APP_STORE_LISTING_URL,
+  PLAY_STORE_LISTING_URL,
   lineMiniAppHasStoreSignInIdentifier,
   lineMiniAppStoreLaunchAppStoreAction,
   lineMiniAppStoreLaunchBody,
@@ -113,7 +114,18 @@ export function LineMiniAppStoreLaunchCard({
           {tc(lineMiniAppStoreLaunchAppStoreAction)}
         </Text>
       </Pressable>
-      <Text style={styles.playSoon}>{tc(lineMiniAppStoreLaunchPlaySoon)}</Text>
+      <Pressable
+        accessibilityLabel={tc(lineMiniAppStoreLaunchPlaySoon)}
+        accessibilityRole="link"
+        onPress={() => {
+          void Linking.openURL(PLAY_STORE_LISTING_URL);
+        }}
+        style={styles.secondaryAction}
+      >
+        <Text style={styles.secondaryActionText}>
+          {tc(lineMiniAppStoreLaunchPlaySoon)}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -177,13 +189,6 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
-    },
-    playSoon: {
-      color: pickThemed(colors, "#5A6B66", "#A8B8B3"),
-      fontFamily: typography.family,
-      fontSize: 13,
-      fontWeight: "500",
-      lineHeight: 18,
     },
   });
 }

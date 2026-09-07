@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { liveHomeLayoutModuleIds } from "@gogocash/contracts";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useToast } from "@mobile/hooks/useToast";
 
@@ -39,6 +40,7 @@ import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { getMobileEnv } from "@mobile/config/env";
+import { HOME_GOLINK_COVERED_BY_DEFAULT } from "@mobile/features/homePrimaryCta";
 import {
   openGoLinkTracked,
   useGoLinkResolution,
@@ -85,6 +87,7 @@ import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
 import { useSessionHomeComposer } from "@mobile/screens/home/homeComposer";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
+import { DailyBonusSection } from "@mobile/ads/DailyBonusSection";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
@@ -97,6 +100,7 @@ import { PromoSection } from "./home/PromoSection";
 import { TopBrandSection } from "./home/TopBrandSection";
 import { BrandCategorySection } from "./home/BrandCategorySection";
 import { resolveBrandCategoryTiles } from "./home/brandCategoryTiles";
+import { withBrandRailDensity } from "./home/homeHelpers";
 import {
   isHomeTopBrandsSection,
   scrollHomeTopBrandsIntoView,
@@ -118,9 +122,13 @@ export function CustomerHomeScreen() {
   }
   const mobileTabletGreetingName =
     typeof session?.username === "string" ? session.username.trim() || undefined : undefined;
-  const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(false);
+  const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(
+    HOME_GOLINK_COVERED_BY_DEFAULT,
+  );
   const reducedMotion = useReducedMotion();
-  const goLinkToggleProgress = useRef(new Animated.Value(0)).current;
+  const goLinkToggleProgress = useRef(
+    new Animated.Value(HOME_GOLINK_COVERED_BY_DEFAULT ? 1 : 0),
+  ).current;
   const desktopScrollRef = useRef<ScrollView>(null);
   const mobileScrollRef = useRef<ScrollView>(null);
   const mobileScrollOffsetRef = useRef(0);
@@ -134,7 +142,15 @@ export function CustomerHomeScreen() {
     section?: string | string[];
   }>();
   const { width } = useWindowDimensions();
-  const homeLayout = getResponsiveHomeLayoutMetrics(width);
+  const brandRailDensity = useUiFlag<"control" | "test">(
+    "discover-brand-rail-density-v1",
+    "control",
+    ["control", "test"],
+  );
+  const homeLayout = withBrandRailDensity(
+    getResponsiveHomeLayoutMetrics(width),
+    brandRailDensity,
+  );
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [desktopGoLinkGuidelineOpen, setDesktopGoLinkGuidelineOpen] = useState(false);
   const [desktopGoLinkResultHref, setDesktopGoLinkResultHref] = useState("");
@@ -467,6 +483,9 @@ export function CustomerHomeScreen() {
             </Fragment>
           );
         }
+        if (moduleId === "quest_promo") {
+          return <DailyBonusSection key={moduleId} />;
+        }
         if (!catalogReady) return null;
         if (moduleId === "top_brands") {
           return <Fragment key={moduleId}>{topBrands}</Fragment>;
@@ -477,7 +496,6 @@ export function CustomerHomeScreen() {
         if (moduleId === "landing_rails") {
           return <Fragment key={moduleId}>{landingRails}</Fragment>;
         }
-        // quest_promo: no home widget in this binary.
         return null;
       })}
       {catalogReady ? null : (

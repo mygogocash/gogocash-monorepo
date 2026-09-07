@@ -3,6 +3,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 
 import { getGoGoTrackMode } from "@mobile/config/featureFlags";
 import {
+  dismissGoGoTrackNativePrompt,
   ensureGoGoTrackPromptCoordinator,
   merchantMatchToPromptPayload,
 } from "@mobile/gototrack/promptBridge";
@@ -31,6 +32,10 @@ export default function GoGoTrackActivateRoute() {
   const automaticDetectionEnabled = capability === "automatic";
 
   useEffect(() => {
+    // #2379 — the native prompt that deeplinked here stays posted (action
+    // taps don't auto-cancel), so dismiss it on arrival — even when the
+    // rollout guard below bounces a stale prompt elsewhere.
+    void dismissGoGoTrackNativePrompt();
     if (!automaticDetectionEnabled || !api?.activate || startedRef.current) {
       return;
     }

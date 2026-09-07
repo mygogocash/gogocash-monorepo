@@ -182,7 +182,10 @@ describe("quest task telemetry session dedupe", () => {
   });
 
   it("impressions > consent denied still returns first-party view batch", async () => {
-    await writeGranularConsent({ product_analytics: false });
+    await writeGranularConsent(
+      { product_analytics: false },
+      { skipRemote: true },
+    );
     const track = vi.fn();
     registerAnalyticsAdapter({ name: "PH", track });
 
@@ -241,7 +244,10 @@ describe("quest task telemetry session dedupe", () => {
   });
 
   it("product_analytics denied > adapter track never called, first-party click still posts", async () => {
-    await writeGranularConsent({ product_analytics: false });
+    await writeGranularConsent(
+      { product_analytics: false },
+      { skipRemote: true },
+    );
     const track = vi.fn();
     registerAnalyticsAdapter({ name: "PH", track });
     recordQuestTaskActivity.mockClear();

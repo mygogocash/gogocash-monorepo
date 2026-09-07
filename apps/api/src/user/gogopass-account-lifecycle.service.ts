@@ -4,6 +4,15 @@ import { Model, Types } from 'mongoose';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 
+/**
+ * Handles GoGoPass membership and permit anonymization during account erasure.
+ *
+ * Scope note (#2292): This service manages subscription entitlements and permits
+ * for RevenueCat. Cross-collection anonymization (including PDPA consent ACCOUNT_LINK
+ * detachment via `PdpaConsentService`, payout methods via `WithdrawMethodModel`, and
+ * export files via `PdpaExportRetentionService`) is orchestrated directly by
+ * `UserService.purgeDueAccountDeletions`.
+ */
 @Injectable()
 export class GoGoPassAccountLifecycleService {
   constructor(

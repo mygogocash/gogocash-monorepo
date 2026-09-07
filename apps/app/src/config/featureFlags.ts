@@ -292,6 +292,21 @@ export function isPushNotificationsEnabled(): boolean {
   );
 }
 
+/**
+ * Rewarded video ads (#2306 / #2311). Fail-open like GoGoPass: only the
+ * literal `"0"` hides the JS surface. Unlaunched — pin `"0"` on every EAS
+ * profile and `ARG …=0` in both web Dockerfiles until a dedicated dogfood
+ * profile turns it on. AdMob has no web SDK; a leaked enable on hosted web
+ * would mount a dead surface (the beta GoGoPass leak class).
+ */
+export function resolveRewardedAdsEnabled(value: string | undefined): boolean {
+  return resolveFeatureEnabled(value);
+}
+
+export function isRewardedAdsEnabled(): boolean {
+  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS);
+}
+
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.

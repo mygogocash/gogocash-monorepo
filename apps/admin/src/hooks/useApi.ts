@@ -292,19 +292,6 @@ export function useApi() {
     return apiCall(() => apiClient.getOffer(offerId));
   };
 
-  const createOffer = async (
-    offerData: Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">,
-  ): Promise<Offer> => {
-    return apiCall(() => apiClient.createOffer(offerData));
-  };
-
-  const updateOffer = async (
-    offerId: string,
-    offerData: Partial<Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">>,
-  ): Promise<Offer> => {
-    return apiCall(() => apiClient.updateOffer(offerId, offerData));
-  };
-
   const deleteOffer = async (offerId: string): Promise<{ message: string }> => {
     return apiCall(() => apiClient.deleteOffer(offerId));
   };
@@ -375,8 +362,6 @@ export function useApi() {
     // Offer methods
     getOffers,
     getOffer,
-    createOffer,
-    updateOffer,
     deleteOffer,
     clearError,
     updateListOffer,

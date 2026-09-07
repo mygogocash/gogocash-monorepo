@@ -8,6 +8,7 @@ import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -113,6 +114,10 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
         RolesGuard,
         { provide: WithdrawService, useValue: withdrawServiceStub },
         { provide: UserContactOtpService, useValue: {} },
+        {
+          provide: AdminActivityService,
+          useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: getConnectionToken(), useValue: connectionStub },
       ],
     })

@@ -110,25 +110,33 @@ export async function awardReferralBonusForConversion(
   );
 
   // 2) Append the immutable audit row (idempotent upsert on the same key).
+  // Mirror PointService.addPointsToUser: concurrent upserts against the unique
+  // idempotency_key raise E11000; treat that as a successful replay (#2346).
   const createdAt = deps.now ?? new Date();
   const clampedPercent = Math.min(100, Math.max(0, percent));
-  const auditWrite = await deps.referralPayoutModel.updateOne(
-    { idempotency_key: key },
-    {
-      $setOnInsert: {
-        referrer_id: new Types.ObjectId(referrerId),
-        referee_id: new Types.ObjectId(input.refereeUserId),
-        source_conversion_id: input.sourceConversionId,
-        source_payout_key: input.sourcePayoutKey,
-        source_amount: input.sourceCashbackAmount,
-        percent: clampedPercent,
-        bonus_amount: bonus,
-        idempotency_key: key,
-        createdAt,
+  let auditWrite: unknown;
+  try {
+    auditWrite = await deps.referralPayoutModel.updateOne(
+      { idempotency_key: key },
+      {
+        $setOnInsert: {
+          referrer_id: new Types.ObjectId(referrerId),
+          referee_id: new Types.ObjectId(input.refereeUserId),
+          source_conversion_id: input.sourceConversionId,
+          source_payout_key: input.sourcePayoutKey,
+          source_amount: input.sourceCashbackAmount,
+          percent: clampedPercent,
+          bonus_amount: bonus,
+          idempotency_key: key,
+          createdAt,
+        },
       },
-    },
-    { upsert: true },
-  );
+      { upsert: true },
+    );
+  } catch (error) {
+    if ((error as { code?: number })?.code !== 11000) throw error;
+    auditWrite = { upsertedCount: 0, matchedCount: 1, modifiedCount: 0 };
+  }
   const fresh =
     typeof auditWrite === 'object' &&
     auditWrite !== null &&

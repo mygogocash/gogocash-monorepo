@@ -233,6 +233,42 @@ function makeService(options?: {
   const spendTxModel = makeFindLean([
     { amount_minor: 29000, occurred_on: '2025-12-01', user_id: USER_ID },
   ]);
+  const commerceOrderModel = makeFindLean([
+    {
+      _id: new Types.ObjectId(),
+      order_number: 'GGC-1001',
+      user_id: USER_ID,
+      items: [
+        {
+          product_id: new Types.ObjectId(),
+          variant_sku: 'SKU-1',
+          quantity: 2,
+          unit_amount: 250,
+          currency: 'THB',
+          title: 'Example product',
+          image_url: 'https://cdn.example/p.png',
+        },
+      ],
+      currency: 'THB',
+      subtotal_amount: 500,
+      total_amount: 500,
+      status: 'fulfilled',
+      payment_status: 'paid',
+      payment_provider: 'stripe',
+      shipping_address: {
+        name: 'Order Recipient',
+        line1: '99 Delivery Road',
+        city: 'Bangkok',
+        postal_code: '10110',
+        country: 'TH',
+      },
+      paid_at: new Date('2026-08-01T00:00:00.000Z'),
+      createdAt: new Date('2026-08-01T00:00:00.000Z'),
+      // Must never reach the member:
+      checkout_session_id: 'cs_test_private',
+      admin_note: 'internal note about this customer',
+    },
+  ]);
 
   const service = new PdpaGatherService(
     userModel as never,
@@ -254,6 +290,7 @@ function makeService(options?: {
     spendWalletModel as never,
     spendCategoryModel as never,
     spendTxModel as never,
+    commerceOrderModel as never,
   );
 
   return {
@@ -277,6 +314,7 @@ function makeService(options?: {
     spendWalletModel,
     spendCategoryModel,
     spendTxModel,
+    commerceOrderModel,
   };
 }
 
@@ -609,5 +647,76 @@ describe('PdpaGatherService', () => {
       expect(row).not.toHaveProperty('buyerToken');
       expect(row).not.toHaveProperty('withdrawalPassword');
     }
+  });
+
+  /**
+   * `commerce_orders` was absent from the bundle entirely. The gather covers
+   * `MissionOrder` — a missing-conversion *claim* — which reads like order data
+   * and is not: a catalog purchase is a separate collection holding a delivery
+   * address the member typed in.
+   *
+   * So a member exercising access (PDPA s.30) or portability (s.31) received no
+   * record of anything they bought or where it was shipped.
+   */
+  describe('commerce orders', () => {
+    it('gatherForUser > given catalog orders > then the bundle includes them with the shipping address', async () => {
+      const { service } = makeService();
+
+      const bundle = await service.gatherForUser(USER_ID);
+
+      expect(bundle.commerceOrders).toHaveLength(1);
+      const order = bundle.commerceOrders[0];
+      expect(order).toMatchObject({
+        orderNumber: 'GGC-1001',
+        currency: 'THB',
+        totalAmount: 500,
+        status: 'fulfilled',
+        paymentStatus: 'paid',
+        shippingAddress: {
+          name: 'Order Recipient',
+          line1: '99 Delivery Road',
+          city: 'Bangkok',
+          postal_code: '10110',
+          country: 'TH',
+        },
+      });
+      expect(order.items).toEqual([
+        expect.objectContaining({
+          title: 'Example product',
+          variantSku: 'SKU-1',
+          quantity: 2,
+          unitAmount: 250,
+        }),
+      ]);
+    });
+
+    it('gatherForUser > given catalog orders > then internal fields never reach the member', async () => {
+      // `checkout_session_id` is a payment-provider handle and `admin_note` is
+      // staff commentary about the customer. Neither is the member's own data,
+      // and the gather is allowlist-based precisely so a new column cannot leak
+      // by default.
+      const { service } = makeService();
+
+      const bundle = await service.gatherForUser(USER_ID);
+      const order = bundle.commerceOrders[0];
+
+      expect(order).not.toHaveProperty('checkout_session_id');
+      expect(order).not.toHaveProperty('checkoutSessionId');
+      expect(order).not.toHaveProperty('admin_note');
+      expect(order).not.toHaveProperty('adminNote');
+    });
+
+    it('gatherForUser > given catalog orders > then the query scopes to this member only', async () => {
+      const { service, commerceOrderModel } = makeService();
+
+      await service.gatherForUser(USER_ID);
+
+      // `CommerceOrder.user_id` is a plain string, not an ObjectId, unlike most
+      // sibling collections — querying it with an ObjectId would silently match
+      // nothing and return an empty section that looks like "no orders".
+      expect(commerceOrderModel.find).toHaveBeenCalledWith({
+        user_id: USER_ID,
+      });
+    });
   });
 });

@@ -194,6 +194,8 @@ describe("customer web CSP", () => {
         "https://static.line-scdn.net",
         "https://telegram.org",
         "https://static.cloudflareinsights.com",
+        "https://pagead2.googlesyndication.com",
+        "https://partner.googleadservices.com",
       ]),
     );
     expect(directives.get("connect-src")).toEqual(
@@ -202,12 +204,13 @@ describe("customer web CSP", () => {
         "https://api.gogocash.co",
         "https://api-preview.gogocash.co",
         "https://api-staging.gogocash.co",
-        "https://api.dev.gogocash.co",
+        "https://api-staging.gogocash.co",
         "https://identitytoolkit.googleapis.com",
         "https://securetoken.googleapis.com",
         "https://apis.google.com",
         "https://oauth.telegram.org",
         "https://cloudflareinsights.com",
+        "https://pagead2.googlesyndication.com",
       ]),
     );
     expect(directives.get("img-src")).toEqual(
@@ -222,6 +225,7 @@ describe("customer web CSP", () => {
         "https://media-staging.gogocash.co",
         "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev",
         "https://img.involve.asia",
+        "https://pagead2.googlesyndication.com",
       ]),
     );
     expect(directives.get("style-src")).toEqual(

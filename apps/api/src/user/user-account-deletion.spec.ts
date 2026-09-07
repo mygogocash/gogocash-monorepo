@@ -5,12 +5,15 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { UserService } from './user.service';
-import { User } from './schemas/user.schema';
+import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
+import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -40,6 +43,9 @@ describe('UserService account deletion', () => {
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
   let spendImport: { purgeForUser: jest.Mock };
+  let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
+  let pdpaConsent: { detachUserOnAccountDeletion: jest.Mock };
+  let deleteManyWithdrawMethods: jest.Mock;
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -61,6 +67,15 @@ describe('UserService account deletion', () => {
     spendImport = {
       purgeForUser: jest.fn().mockResolvedValue(undefined),
     };
+    pdpaExportRetention = {
+      purgeExportsForUser: jest.fn().mockResolvedValue(0),
+    };
+    pdpaConsent = {
+      detachUserOnAccountDeletion: jest.fn().mockResolvedValue({ detached: 1 }),
+    };
+    deleteManyWithdrawMethods = jest.fn().mockResolvedValue({
+      deletedCount: 0,
+    });
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
@@ -78,6 +93,10 @@ describe('UserService account deletion', () => {
           useValue: { deleteMany: deleteManyQuestActivities },
         },
         {
+          provide: getModelToken(WithdrawMethod.name),
+          useValue: { deleteMany: deleteManyWithdrawMethods },
+        },
+        {
           provide: StoredMediaService,
           useValue: { replace: jest.fn(), getReadableStream: jest.fn() },
         },
@@ -93,6 +112,14 @@ describe('UserService account deletion', () => {
         {
           provide: SpendImportService,
           useValue: spendImport,
+        },
+        {
+          provide: PdpaExportRetentionService,
+          useValue: pdpaExportRetention,
+        },
+        {
+          provide: PdpaConsentService,
+          useValue: pdpaConsent,
         },
       ],
     }).compile();
@@ -195,6 +222,17 @@ describe('UserService account deletion', () => {
       new Date('2026-08-11T00:00:00Z'),
     );
     expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    // #2227 — erasure must delete the member's PDPA export dossiers from R2
+    // immediately, not leave them waiting out the signed-link TTL sweep.
+    expect(pdpaExportRetention.purgeExportsForUser).toHaveBeenCalledWith(
+      dueUser._id,
+    );
+    // #2228 — a saved payout destination is a convenience credential, not a
+    // financial record; the retained history lives in `withdraws`. Bank
+    // account numbers must not survive the person they belong to.
+    expect(deleteManyWithdrawMethods).toHaveBeenCalledWith({
+      user_id: dueUser._id,
+    });
     expect(updateOne).toHaveBeenCalledWith(
       { _id: dueUser._id },
       expect.objectContaining({
@@ -203,8 +241,6 @@ describe('UserService account deletion', () => {
           email: '',
           mobile: '',
           username: '',
-          id_card: '',
-          passport: '',
           avatar_url: '',
           id_firebase: `deleted:${dueUser._id.toHexString()}`,
           anonymized_at: expect.any(Date),
@@ -212,10 +248,93 @@ describe('UserService account deletion', () => {
         $unset: {
           membership_tier: '',
           revenuecat_app_user_id: '',
+          verified_phone_e164: '',
+          id_google: '',
+          id_facebook: '',
+          id_password: '',
+          // Withdrawn identity documents — no longer schema fields, so the
+          // purge removes the keys instead of blanking them.
+          id_card: '',
+          passport: '',
         },
       }),
+      // Mongoose strict would otherwise drop `$unset.id_card` / `passport`
+      // (see identity-document-mongoose-strict.spec.ts).
+      { strict: false },
     );
     expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the withdraw-method purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-wm',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    deleteManyWithdrawMethods.mockRejectedValue(new Error('mongo unreachable'));
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-r2',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    pdpaExportRetention.purgeExportsForUser.mockRejectedValue(
+      new Error('r2 unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    // The anonymizing $set must not run: a user row marked anonymized while
+    // the R2 dossier survives would never be retried.
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  it('purgeDueAccountDeletions > given an account with linked PDPA consent > then detaches the ACCOUNT_LINK mapping (#2292)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-pdpa-detach',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(pdpaConsent.detachUserOnAccountDeletion).toHaveBeenCalledWith(
+      dueUser._id,
+    );
+    expect(updateOne).toHaveBeenCalled();
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given PDPA consent detachment fails > then the account is retried next run, not half-anonymized (#2292)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-pdpa-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    pdpaConsent.detachUserOnAccountDeletion.mockRejectedValueOnce(
+      new Error('mongo connection dropped'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
   });
 
   it('purgeDueAccountDeletions > retries later when GoGoPass cleanup cannot fence entitlement', async () => {
@@ -357,19 +476,27 @@ describe('UserService account deletion', () => {
     await service.purgeDueAccountDeletions(new Date());
 
     // Releasing the grant must not touch what already moved. The purge issues
-    // exactly ONE write, to the user document, and it is additive (`$set` only —
-    // no `$unset`/`$pull` that could strip a stamped `mycashback_id`). Settled
+    // exactly ONE write, to the user document, and nothing it removes could
+    // strip a stamped `mycashback_id` — the `$unset` set is pinned exactly, so a
+    // future field added there has to be justified against this. Settled
     // withdrawals therefore stay auditable, still carrying the account set they
     // settled against — which is also why deduction stays correct afterwards:
     // `checkWithdrawMyCashback` scopes the deduction by account, not by user
     // (see `withdraw.mycashback.spec.ts`, "recorded under ANOTHER user_id").
     expect(updateOne).toHaveBeenCalledTimes(1);
-    const [filter, update] = updateOne.mock.calls[0];
+    const [filter, update, options] = updateOne.mock.calls[0];
     expect(filter).toEqual({ _id: dueUser._id });
     expect(Object.keys(update)).toEqual(['$set', '$unset']);
+    expect(options).toEqual({ strict: false });
     expect(update.$unset).toEqual({
       membership_tier: '',
       revenuecat_app_user_id: '',
+      verified_phone_e164: '',
+      id_google: '',
+      id_facebook: '',
+      id_password: '',
+      id_card: '',
+      passport: '',
     });
   });
 
@@ -419,5 +546,175 @@ describe('UserService account deletion', () => {
 
     expect(updateOne).toHaveBeenCalled();
     expect(purged).toBe(1);
+  });
+
+  /**
+   * Field-drift guard.
+   *
+   * The anonymize step is a hand-written `$set`, so a field added to the User
+   * schema later is silently NOT anonymized — it just never appears in the
+   * update. That is how `verified_phone_e164` came to survive an "anonymized"
+   * account while `mobile` beside it was blanked: the canonical E.164 phone was
+   * added after the purge was written, and nothing failed.
+   *
+   * So this does not assert a list of PII fields — a list like that rots the
+   * same way. It asserts every schema field is *classified*: either the purge
+   * clears it, or it is named below as a deliberate survivor with a reason. A
+   * new field belongs to neither set and fails here until somebody decides which
+   * it is. That decision is exactly the one that was skipped.
+   */
+  describe('purgeDueAccountDeletions > anonymize coverage', () => {
+    /**
+     * Fields that deliberately survive anonymization. Every entry needs a reason
+     * that would satisfy a PDPA retention question, not just "we need it".
+     */
+    const RETAINED: Record<string, string> = {
+      // The anonymization record itself.
+      anonymized_at: 'stamps that anonymization ran',
+      disabled: 'set by the purge; the account must stay disabled',
+      deletion_requested_at: 'deletion audit trail',
+      deletion_scheduled_for: 'deletion audit trail',
+
+      // Contract evidence. Pseudonymous, and the basis for defending a claim
+      // about what the person agreed to. Same rationale the code already
+      // documents for `mycashback_linked_at` / `_by`.
+      terms_accepted_at: 'contract evidence',
+      terms_version_accepted: 'contract evidence',
+      terms_content_sha256_accepted: 'contract evidence',
+      age_attested_at: 'registration age attestation evidence',
+      consent: 'PDPA accountability — record of consent given and withdrawn',
+      marketing_communications: 'nested under consent',
+      analytics: 'nested under consent',
+      b2b_aggregated_insights: 'nested under consent',
+      ai_credit_scoring: 'nested under consent',
+
+      // Financial and compliance state. Money moved; a settled withdrawal can
+      // still be disputed after the account is gone.
+      wallet_frozen: 'financial/compliance state',
+      wallet_frozen_at: 'financial/compliance state',
+      wallet_frozen_by: 'names an operation, not a person',
+      withdraw_lock_seq: 'concurrency counter',
+      quest_task_award_lock_seq: 'concurrency counter',
+      session_version: 'session invalidation counter',
+
+      // MyCashback provenance — reason documented inline in the purge itself.
+      mycashback_linked_at: 'provenance for a grant that moved real money',
+      mycashback_linked_by: 'names an operation, not a person',
+      mycashback_linked_ids: 'emptied by the purge',
+      mycashback_link_released_at: 'set by the purge when a link was released',
+
+      // Referral graph. `referral_code` is other accounts' `referred_by` value,
+      // so blanking it damages THEIR provenance rather than protecting this
+      // person. Pseudonymous on its own.
+      referral_code: "other accounts' referred_by points at this",
+      referred_by: 'pseudonymous code, not an identifier of this person',
+
+      // Non-identifying account state.
+      country: 'coarse geography, not identifying alone',
+      market: 'required for admin market scoping',
+      locale: 'language preference',
+      privilege: 'account tier',
+      provider: 'account origin',
+      email_verified: 'boolean state; the address itself is blanked',
+    };
+
+    it('given every field on the User schema > then the purge either clears it or it is a documented survivor', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-coverage',
+        mycashback_linked_ids: ['mcb-1'],
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const [, update] = updateOne.mock.calls[0];
+      const cleared = new Set([
+        ...Object.keys(update.$set ?? {}),
+        ...Object.keys(update.$unset ?? {}),
+      ]);
+
+      // Read the field list off the schema rather than hardcoding it, so a new
+      // @Prop shows up here automatically.
+      // Framework paths, not @Prop fields: `_id`/`__v` are Mongoose internals
+      // and `createdAt`/`updatedAt` come from `timestamps: true`.
+      const FRAMEWORK_PATHS = new Set(['_id', '__v', 'createdAt', 'updatedAt']);
+      const schemaFields = Object.keys(UserSchema.paths).filter(
+        (path) => !FRAMEWORK_PATHS.has(path) && !path.includes('.'),
+      );
+
+      const unclassified = schemaFields.filter(
+        (field) => !cleared.has(field) && RETAINED[field] === undefined,
+      );
+
+      expect(unclassified).toEqual([]);
+    });
+
+    it('given a direct identifier > then anonymization does not leave a usable phone number behind', async () => {
+      // `mobile` was blanked and `verified_phone_e164` was not, so an
+      // "anonymized" account still carried the phone number Firebase verified.
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-phone',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const [, update] = updateOne.mock.calls[0];
+      const cleared = {
+        ...(update.$set ?? {}),
+        ...(update.$unset ?? {}),
+      };
+
+      expect(cleared).toHaveProperty('verified_phone_e164');
+      expect(cleared.mobile).toBe('');
+    });
+
+    it('given the federated sign-in links > then every provider id is cleared, not just the three that were', async () => {
+      // id_line / id_telegram / id_twitter were blanked and id_google /
+      // id_facebook / id_password / id_crossmint were not, so the account
+      // remained reachable through the providers that were missed.
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-providers',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const [, update] = updateOne.mock.calls[0];
+      const cleared = {
+        ...(update.$set ?? {}),
+        ...(update.$unset ?? {}),
+      };
+
+      for (const provider of [
+        'id_google',
+        'id_facebook',
+        'id_password',
+        'id_crossmint',
+        'id_line',
+        'id_telegram',
+        'id_twitter',
+      ]) {
+        expect(cleared).toHaveProperty(provider);
+      }
+    });
+
+    it('given the derived credit profile > then it does not outlive the account', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-credit',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      const [, update] = updateOne.mock.calls[0];
+
+      expect(update.$set.credit_score).toBe(0);
+      expect(update.$set.credit_tier).toBe('none');
+    });
   });
 });

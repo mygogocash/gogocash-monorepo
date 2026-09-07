@@ -58,6 +58,9 @@ describe("Expo home design parity", () => {
       "LineMiniAppStoreLaunchSection",
     );
     expect(homeFile).not.toContain('webHomeSectionOrder.includes("goLinkBanner")');
+    expect(homeRouter).toContain("DailyBonusSection");
+    expect(homeRouter).toContain('moduleId === "quest_promo"');
+    expect(homeRouter).not.toContain("no home widget in this binary");
   });
 
   it("home desktop shell parity > given desktop Expo web > then renders the Next header, category nav, and cookie banner contract", () => {
@@ -297,10 +300,13 @@ describe("Expo home design parity", () => {
     expect(homeFile).toContain("isValidGoLinkUrl");
     expect(homeFile).toContain("desktopGoLinkSteps");
     expect(homeFile).toMatch(
-      /desktopGoLinkHeadlineRow: \{\s+alignItems: "flex-start",\s+flexDirection: "column",\s+gap: 12,\s+\}/,
+      /desktopGoLinkSteps: \{\s+alignItems: "center",\s+flexDirection: "row",\s+flexShrink: 1,\s+flexWrap: "wrap",\s+gap: 6,\s+maxWidth: "100%",\s+\}/,
     );
-    expect(homeFile).toMatch(
-      /desktopGoLinkSteps: \{\s+alignItems: "center",\s+flexDirection: "row",\s+flexShrink: 1,\s+flexWrap: "wrap",\s+gap: 8,\s+maxWidth: "100%",\s+\}/,
+    const bannerFile = readMobileFile("src/screens/home/DesktopGoLinkBanner.tsx");
+    expect(bannerFile).toContain('tc("Paste link to earn Cashback")');
+    expect(bannerFile).not.toContain('tc("Easy to earn cashback by just")');
+    expect(bannerFile.indexOf("styles.desktopGoLinkControls")).toBeLessThan(
+      bannerFile.indexOf("styles.desktopGoLinkSteps"),
     );
   });
 
@@ -453,6 +459,8 @@ describe("Expo home design parity", () => {
 
     expect(homeFile).toContain("useWindowDimensions");
     expect(homeFile).toContain("getResponsiveHomeLayoutMetrics");
+    expect(homeFile).toContain("withBrandRailDensity");
+    expect(homeFile).toContain("discover-brand-rail-density-v1");
     expect(homeFile).toContain("styles.brandGrid");
     // Top Brands stays one continuous two-row group, but its visual reading order
     // must match the saved admin sequence.
@@ -973,7 +981,7 @@ describe("Expo home design parity", () => {
       /const headerActionIconSize\s*=\s*isTabletFrame\s*\?\s*24\s*:\s*20/,
     );
     expect(homeScreenSource).toMatch(
-      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(false\)/,
+      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(\s*HOME_GOLINK_COVERED_BY_DEFAULT,\s*\)/,
     );
     expect(homeScreenSource).toContain("isGoLinkCovered={mobileTabletGoLinkCovered}");
     expect(homeScreenSource).toContain("setMobileTabletGoLinkCovered((covered) => !covered)");

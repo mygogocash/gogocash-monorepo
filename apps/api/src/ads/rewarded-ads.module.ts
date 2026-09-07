@@ -1,0 +1,35 @@
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { MongooseModule } from '@nestjs/mongoose';
+
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { PointModule } from 'src/point/point.module';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
+
+import { RewardedAdsController } from './rewarded-ads.controller';
+import { RewardedAdsService } from './rewarded-ads.service';
+import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
+import {
+  RewardedAdPermit,
+  RewardedAdPermitSchema,
+} from './schemas/rewarded-ad-permit.schema';
+
+@Module({
+  imports: [
+    PointModule,
+    JwtModule.register({ secret: process.env.JWT_SECRET }),
+    MongooseModule.forFeature([
+      { name: RewardedAdPermit.name, schema: RewardedAdPermitSchema },
+      { name: User.name, schema: UserSchema },
+    ]),
+  ],
+  controllers: [RewardedAdsController],
+  providers: [
+    RewardedAdsService,
+    RewardedAdsSsvVerifier,
+    RateLimitGuard,
+    FirebaseAuthGuard,
+  ],
+})
+export class RewardedAdsModule {}

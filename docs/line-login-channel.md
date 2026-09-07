@@ -67,6 +67,25 @@ Store builds set `EXPO_PUBLIC_LINE_CHANNEL_ID=2009098578`. The API keeps
 
 iOS native LINE stays off until Sign in with Apple is enabled (Guideline 4.8).
 
+## Staging Web LINE Login (`invalid url` 400 — issue #2244)
+
+On staging web (`https://preview.gogocash.co/`), tapping LINE login fails with:
+
+> `invalid url. channelId=2008237916, redirectUriString=https://preview.gogocash.co/auth/line-callback...`
+
+### Resolution in LINE Developers Console:
+
+1. Open [LINE Developers Console](https://developers.line.biz/console/) → Channel `2008237916`.
+2. Under **LINE Login** tab → **Callback URL**:
+   Add:
+   - `https://preview.gogocash.co/auth/line-callback`
+   - `https://app-staging.gogocash.co/auth/line-callback`
+3. Under **LIFF** tab:
+   - Add a dedicated Staging LIFF app with Endpoint URL: `https://preview.gogocash.co/` (Scope: `profile`, `openid`).
+   - Copy the new LIFF ID (e.g. `2008237916-xxxxxx`).
+4. In Railway:
+   - Update `EXPO_PUBLIC_LIFF_ID=<new-staging-liff-id>` on service `@gogocash/mobile` for environment `staging`.
+
 ## Not a GoGoCash code bug
 
-Callback handoff, LIFF Endpoint URL, and `LINE_CHANNEL_ID` matching are separate concerns (covered by prior LINE callback PRs). This specific 400 is channel publication / role gating on LINE’s side.
+Callback handoff, LIFF Endpoint URL, and `LINE_CHANNEL_ID` matching are separate concerns (covered by prior LINE callback PRs). This specific 400 is channel publication / role gating / callback URL allow-listing on LINE’s side.

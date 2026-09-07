@@ -16,7 +16,7 @@ describe('admin session origin policy', () => {
   it.each([
     ['https://admin.gogocash.co'],
     ['https://admin-staging.gogocash.co'],
-    ['https://admin.dev.gogocash.co'],
+    ['https://admin-preview.gogocash.co'],
     ['https://admin-ai-test.gogocash.co'],
   ])('allows the admin surface: %s', (origin) => {
     expect(isAdminSessionOrigin(origin)).toBe(true);

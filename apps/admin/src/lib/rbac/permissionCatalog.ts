@@ -642,6 +642,33 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     routes: ["/partners"],
     implies: [viewOf("partner")],
   }),
+
+  "sponsor:view": entry({
+    id: "sponsor:view",
+    label: "View sponsors",
+    description:
+      "Browse GoGoQuest Sponsor accounts, campaigns, missions, links, attribution events, and invoices (#2464). Event explorer strips internal user ids.",
+    risk: "low",
+    category: "engagement",
+    resource: "sponsor",
+    routes: ["/sponsors"],
+  }),
+  "sponsor:manage": entry({
+    id: "sponsor:manage",
+    label: "Manage sponsors",
+    description:
+      "Create/update sponsor objects, approve campaigns, mark slot paid, issue links, and take missions live. Unpaid-slot live exception remains superadmin-only on the API.",
+    includes: [
+      "Create accounts/campaigns/missions/links/invoices",
+      "Approve campaign → pending_payment",
+      "Mark slot paid / mission live / pause",
+    ],
+    risk: "high",
+    category: "engagement",
+    resource: "sponsor",
+    routes: ["/sponsors"],
+    implies: [viewOf("sponsor")],
+  }),
 };
 
 export function getPermissionMeta(id: Permission): PermissionMeta {

@@ -513,6 +513,56 @@ describe("lineLogin", () => {
     );
   });
 
+  it("exchangeLineAuth > given a referral id > then forwards it as referral_id", async () => {
+    // The API has always accepted `referral_id` on /auth/line-login and passes
+    // it straight into registerVerified, but nothing on the app side ever put
+    // it in the body — so every LINE-path signup credited nobody, exactly the
+    // fault fixed for the Firebase paths on 2026-08-11 (#2205).
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        token: "line-jwt",
+        user: { _id: "u1", username: "LINE User", provider: "line" },
+      }),
+    });
+
+    await exchangeLineAuth({
+      accessToken: "line-access",
+      apiUrl: "https://api.example",
+      country: "TH",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      profile: { userId: "U123", displayName: "LINE User" },
+      referralId: "K7M2QX",
+    });
+
+    const body = JSON.parse(
+      (fetchImpl.mock.calls[0][1] as { body: string }).body,
+    ) as Record<string, unknown>;
+    expect(body.referral_id).toBe("K7M2QX");
+  });
+
+  it("exchangeLineAuth > given no referral id > then omits referral_id entirely", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        token: "line-jwt",
+        user: { _id: "u1", provider: "line" },
+      }),
+    });
+
+    await exchangeLineAuth({
+      accessToken: "line-access",
+      apiUrl: "https://api.example",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      profile: { userId: "U123" },
+    });
+
+    const body = JSON.parse(
+      (fetchImpl.mock.calls[0][1] as { body: string }).body,
+    ) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("referral_id");
+  });
+
   it("exchangeLineAuth > given an expired LINE token > returns a typed safe error without leaking API copy", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: false,

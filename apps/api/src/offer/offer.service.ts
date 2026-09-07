@@ -19,6 +19,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
@@ -37,7 +38,10 @@ import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
 import { CountriesService } from 'src/countries/countries.service';
-import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import {
+  SEEDED_COUNTRY_CODES,
+  shouldAppendPublicCmsCountryQuery,
+} from '@gogocash/contracts';
 import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
@@ -340,11 +344,14 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
   'flow_type',
   'tracking_subtitle',
   'confirm_subtitle',
+  // Fetched only to project competitor_rate_labels on detail. pickPublicOfferDetail
+  // still strips the raw array.
+  'competitor_rates',
 ] as const;
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
 const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide';
+  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -1216,6 +1223,11 @@ export class OfferService implements OnApplicationBootstrap {
         // Involve inventory, or a cached/deeplinked id keeps sending
         // members into a 100% failing activate.
         source: { $ne: 'manual' },
+        // Wave A — refuse cards whose mint triple cannot resolve. A row can
+        // pass every other gate and still burn /deeplink/generate when
+        // offer_id / merchant_id are missing or non-positive.
+        offer_id: { $type: 'number', $gt: 0 },
+        merchant_id: { $type: 'number', $gt: 0 },
       } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
@@ -1228,9 +1240,14 @@ export class OfferService implements OnApplicationBootstrap {
     }
     // Derived tracking windows are the only tracking-period data customers
     // see; the raw mode/day/validation fields stay admin-only.
+    // competitor_rate_labels is a detail-only projection; list GET /offer
+    // still omits competitor_rates entirely.
     return {
       ...picked,
       tracking_period: resolveTrackingPeriod(offer as Record<string, any>),
+      competitor_rate_labels: publicCompetitorRateLabels(
+        (offer as Record<string, any> | null)?.competitor_rates,
+      ),
     };
   }
 
@@ -2015,19 +2032,9 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getBannerHome(country?: string) {
-    const registered = await this.registeredCmsCodes();
-    const parsed = parsePublicCountryQuery(country, registered);
-    if (parsed.kind === 'empty') {
-      return null;
-    }
-    if (parsed.kind === 'market') {
-      return this.bannerModel.findOne({ market: parsed.code }).exec();
-    }
-    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
-    if (namedTh) {
-      return namedTh;
-    }
-    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
+    return this.readPublicCmsSingleton(country, (filter) =>
+      this.bannerModel.findOne(filter).exec(),
+    );
   }
 
   async getAllBrandBanner() {
@@ -2036,40 +2043,58 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getSpecificPageBanner(targetValue: string, country?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
+    const found = await this.readPublicCmsSingleton(country, async (filter) => {
+      return (
+        (await this.specificPageBannerModel
+          ?.findOne({ target, ...filter })
+          .exec()) ?? null
+      );
+    });
+    if (found || target !== 'all-brands') {
+      return found;
+    }
+    return this.allBrandBannerModel.findOne().exec();
+  }
+
+  /**
+   * Public CMS singleton (home / specific-page banners). Distinct from
+   * `findMarketContentDocument`, which always ladders VN → TH for catalog
+   * rails. Campaign art must not leak into a CMS tenant; ISO-seed picker
+   * chrome (US/FR/SG) keeps the Thai public read so a detected OS region
+   * cannot blank the home hero.
+   */
+  private async readPublicCmsSingleton<T>(
+    country: string | undefined,
+    find: (
+      filter: { market: string } | { market: { $exists: false } },
+    ) => Promise<T | null>,
+  ): Promise<T | null> {
     const registered = await this.registeredCmsCodes();
     const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') {
       return null;
     }
     if (parsed.kind === 'market') {
-      return (
-        (await this.specificPageBannerModel
-          ?.findOne({ target, market: parsed.code })
-          .exec()) ?? null
-      );
+      const named = await find({ market: parsed.code });
+      if (named) {
+        return named;
+      }
+      if (shouldAppendPublicCmsCountryQuery(parsed.code)) {
+        return null;
+      }
     }
-    const namedTh =
-      (await this.specificPageBannerModel
-        ?.findOne({ target, market: 'TH' })
-        .exec()) ?? null;
+    const namedTh = await find({ market: 'TH' });
     if (namedTh) {
       return namedTh;
     }
-    const untagged =
-      (await this.specificPageBannerModel
-        ?.findOne({ target, market: { $exists: false } })
-        .exec()) ?? null;
-    if (untagged || target !== 'all-brands') {
-      return untagged;
-    }
-    return this.allBrandBannerModel.findOne().exec();
+    return find({ market: { $exists: false } });
   }
 
   /**
-   * Market ladder for singleton content documents (M0.5, SEA expansion):
-   * exact market → 'TH' → legacy pre-market document (no market field). A
-   * market with no authored content intentionally inherits the TH curation
-   * rather than serving an empty home.
+   * Market ladder for singleton content documents (M0.5 / Wave B):
+   * exact market → legacy pre-market document (no market field).
+   * Non-TH markets no longer inherit Thailand curation — an empty home beats
+   * serving shops that cannot pay cashback in that market (#2193 / PostHog inbox).
    */
   private async findMarketContentDocument<T>(
     model: Model<T>,
@@ -2078,7 +2103,7 @@ export class OfferService implements OnApplicationBootstrap {
     const ladder: Record<string, unknown>[] =
       market === 'TH'
         ? [{ market: 'TH' }, { market: { $exists: false } }]
-        : [{ market }, { market: 'TH' }, { market: { $exists: false } }];
+        : [{ market }, { market: { $exists: false } }];
     for (const filter of ladder) {
       const document = await model.findOne(filter as any).exec();
       if (document) return document;
@@ -2093,9 +2118,10 @@ export class OfferService implements OnApplicationBootstrap {
    * are dropped; no config → empty list (the client falls back to fixtures).
    */
   async getDisplayTopBrands(country?: string) {
+    const market = toMarket(country);
     const config = await this.findMarketContentDocument(
       this.topBrandConfigModel,
-      toMarket(country),
+      market,
     );
     const desktopEntries = resolveDeviceBrandEntries(config, 'desktop');
     const mobileEntries = resolveDeviceBrandEntries(config, 'mobile');
@@ -2129,9 +2155,13 @@ export class OfferService implements OnApplicationBootstrap {
     // curation is short, fill the remaining slots with the highest-conversion
     // brands not already shown, preserving admin order. Only aggregate when a
     // fill is actually needed (skips the query on a fully-curated rail).
+    // Wave B — skip conversion fill for uncured non-TH markets so global/TH
+    // ranking cannot reintroduce Thai shops after the ladder stop.
+    const allowConversionFill = config != null || market === 'TH';
     if (
-      dataDesktop.length < MIN_TOP_BRANDS ||
-      dataMobile.length < MIN_TOP_BRANDS
+      allowConversionFill &&
+      (dataDesktop.length < MIN_TOP_BRANDS ||
+        dataMobile.length < MIN_TOP_BRANDS)
     ) {
       const excluded = new Set(unionIds.map((id) => String(id)));
       const fillCards = await this.resolveTopBrandConversionFill(excluded);
@@ -2303,17 +2333,11 @@ export class OfferService implements OnApplicationBootstrap {
    */
   async getDisplayLandingRails(country?: string) {
     const market = toMarket(country);
-    // Market ladder (M0.5): rails authored for the market win outright; a
-    // market with none falls back to the TH set, then to legacy pre-market
-    // rails. Sets never mix — a half-VN, half-TH home is worse than either.
+    // Wave B — market-authored rails win; legacy untagged rails are last resort.
+    // Do not fall back to TH for uncured markets (Thai shops that cannot pay).
     let railDocs = await this.landingRailConfigModel
       .find({ enabled: { $ne: false }, market })
       .exec();
-    if (railDocs.length === 0 && market !== 'TH') {
-      railDocs = await this.landingRailConfigModel
-        .find({ enabled: { $ne: false }, market: 'TH' })
-        .exec();
-    }
     if (railDocs.length === 0) {
       railDocs = await this.landingRailConfigModel
         .find({ enabled: { $ne: false }, market: { $exists: false } })
@@ -2610,7 +2634,7 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getOfferExtraPoint() {
     const quest = await this.questModel
-      .findOne(activeQuestFilter())
+      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean();
     const tasks = ((quest as any)?.tasks ?? [])
@@ -2636,6 +2660,7 @@ export class OfferService implements OnApplicationBootstrap {
           _id: { $in: orderedOfferIds },
           ...ACTIVE_OFFER_FILTER,
         } as any)
+        .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
         .lean();
       const presentedOffers = await this.projectLinkedBrandPresentation(offers);
       const offerById = new Map(
@@ -2662,8 +2687,12 @@ export class OfferService implements OnApplicationBootstrap {
             typeof task.wording_th === 'string' && task.wording_th.trim()
               ? task.wording_th.trim()
               : `สั่งซื้อที่ ${brand}`;
+          const publicOffer = {
+            ...(offer as unknown as Record<string, unknown>),
+          };
+          delete publicOffer.competitor_rates;
           return {
-            ...offer,
+            ...publicOffer,
             extra_point: Number(task.points ?? task.extra_point),
             quest_task_sort_order: Number(task.sort_order ?? 0),
             quest_task_wording: wordingEn,
@@ -2680,9 +2709,15 @@ export class OfferService implements OnApplicationBootstrap {
 
     const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
-    return this.projectLinkedBrandPresentation(offers);
+    const presented = await this.projectLinkedBrandPresentation(offers);
+    return presented.map((offer) => {
+      const publicOffer = { ...(offer as unknown as Record<string, unknown>) };
+      delete publicOffer.competitor_rates;
+      return publicOffer;
+    });
   }
 
   async saveMissingOrder(

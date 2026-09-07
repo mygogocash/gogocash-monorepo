@@ -238,6 +238,38 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
     // rate — the exact mis-sell the production handset run reproduced.
     expect(result.current.match.offer).toBeNull();
     expect(result.current.match.status).toBe("product_not_covered");
+    expect(result.current.productPreview.resolvedUrl).toBe(EXPANDED_PRODUCT);
+  });
+
+  /*
+   * GGC-331 — 2026-09-04 handset paste of `https://s.shopee.co.th/8KpFUUfV1s`.
+   *
+   * The modal footer said "Link from s.shopee.co.th", which reads as "we judged
+   * the short host". Production `POST /golink/preview` actually expands this
+   * token to `/opaanlp/12700335/43081183143` (shop 12700335). That shop has no
+   * Involve Xtra row, so the coverage gate is the real refusal — the same
+   * verdict a canonical product URL for that shop would get. Throwing the walk
+   * away on the fail-closed path is what made the footer cite the short host
+   * and sent operators hunting an expand bug that is not there.
+   */
+  it("given the 2026-09-04 short link expands to an uncovered shop > then keeps the expanded destination on the coverage verdict", async () => {
+    const ggc331Short = "https://s.shopee.co.th/8KpFUUfV1s";
+    const ggc331Expanded =
+      "https://shopee.co.th/opaanlp/12700335/43081183143?__mobile__=1";
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(ggc331Expanded));
+    const { calls } = stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() => useGoLinkResolution(true, ggc331Short));
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("product_not_covered");
+    expect(
+      calls.some(
+        (c) => c.includes("/explore/shops") && c.includes("shopId=12700335"),
+      ),
+    ).toBe(true);
+    expect(result.current.productPreview.resolvedUrl).toBe(ggc331Expanded);
   });
 
   it("given the walk expands it to a shop page > then still matches the parent offer", async () => {

@@ -9,7 +9,10 @@ import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieCo
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
-import { _resetConsentCacheForTesting } from "@mobile/pdpa/cookieConsentStorage";
+import {
+  CONSENT_POLICY_VERSION,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 
 const cookieBannerSource = fs.readFileSync(
   path.join(__dirname, "../components/CustomerCookieConsentBanner.tsx"),
@@ -110,7 +113,9 @@ describe("CustomerCookieConsentBanner", () => {
     );
     expect(cookieBannerSource).toContain("CookieSettingsArrow");
     // Ordering: settings link is rendered before the decision row.
-    const settingsAt = cookieBannerSource.indexOf("styles.cookieSettingsLinkMobile");
+    const settingsAt = cookieBannerSource.indexOf(
+      "styles.cookieSettingsLinkMobile",
+    );
     const decisionsAt = cookieBannerSource.indexOf("styles.cookieDecisionRow");
     expect(settingsAt).toBeGreaterThan(-1);
     expect(decisionsAt).toBeGreaterThan(-1);
@@ -130,9 +135,15 @@ describe("CustomerCookieConsentBanner", () => {
     );
     // The copy scrolls; the CTA stack is a SIBLING of the ScrollView, never a
     // child, so it cannot be pushed below the fold.
-    expect(cookieBannerSource).toMatch(/<ScrollView[\s\S]*?\{textCluster\}[\s\S]*?<\/ScrollView>/);
-    expect(cookieBannerCode).toMatch(/cookieActionsMobile:\s*\{[^}]*flexShrink:\s*0/s);
-    expect(cookieBannerCode).toMatch(/cookieCopyScroll:\s*\{[^}]*flexShrink:\s*1/s);
+    expect(cookieBannerSource).toMatch(
+      /<ScrollView[\s\S]*?\{textCluster\}[\s\S]*?<\/ScrollView>/,
+    );
+    expect(cookieBannerCode).toMatch(
+      /cookieActionsMobile:\s*\{[^}]*flexShrink:\s*0/s,
+    );
+    expect(cookieBannerCode).toMatch(
+      /cookieCopyScroll:\s*\{[^}]*flexShrink:\s*1/s,
+    );
   });
 
   it("native sheet > bottom padding > tracks the real safe-area inset, not a flat 24pt", () => {
@@ -155,7 +166,9 @@ describe("CustomerCookieConsentBanner", () => {
   });
 
   it("web accept > given the consent write fails > then surfaces the failure instead of a dead button", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 500 }));
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(null, { status: 500 }),
+    );
     renderCookieBanner();
 
     fireEvent.click(screen.getByRole("button", { name: "Accept all cookies" }));
@@ -175,10 +188,14 @@ describe("CustomerCookieConsentBanner", () => {
   });
 
   it("web reject > given the consent write fails > then surfaces the failure too", async () => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 500 }));
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(null, { status: 500 }),
+    );
     renderCookieBanner();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reject non-essential" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reject non-essential" }),
+    );
 
     await waitFor(() => {
       expect(
@@ -228,9 +245,14 @@ describe("CustomerCookieConsentBanner", () => {
     });
     const calls = consentFetchCalls();
     expect(calls).toHaveLength(1);
-    const body = JSON.parse(String((calls[0]?.[1] as RequestInit | undefined)?.body));
+    const body = JSON.parse(
+      String((calls[0]?.[1] as RequestInit | undefined)?.body),
+    );
     expect(body.method).toBe("IN_APP_ONBOARDING");
     expect(body.consentId).toEqual(expect.any(String));
+    // #2230 — the server row must know WHICH notice version was agreed to,
+    // not only its wording.
+    expect(body.policyVersion).toBe(CONSENT_POLICY_VERSION);
     expect(body.purposes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -308,7 +330,9 @@ describe("CustomerCookieConsentBanner", () => {
     const push = vi.spyOn(router, "push");
     renderCookieBanner();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reject non-essential" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reject non-essential" }),
+    );
 
     await waitFor(() => {
       expect(consentFetchCalls()).toHaveLength(1);
@@ -343,7 +367,9 @@ describe("CustomerCookieConsentBanner", () => {
     );
     renderCookieBanner();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reject non-essential" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reject non-essential" }),
+    );
 
     await waitFor(() => {
       expect(consentFetchCalls()).toHaveLength(1);

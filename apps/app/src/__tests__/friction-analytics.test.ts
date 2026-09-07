@@ -166,7 +166,7 @@ describe("D9 friction analytics helpers", () => {
     );
   });
 
-  it("api telemetry budget > dedupes identical failures for 60s and carries suppressed_count", () => {
+  it("api telemetry budget > suppresses expected auth 401/403 and still emits server failures", () => {
     const { capture } = makeAdapter();
     resetApiTelemetryBudgetForTests();
 
@@ -175,12 +175,40 @@ describe("D9 friction analytics helpers", () => {
       statusCode: 401,
     });
     trackApiRequestFailed({
+      endpointGroup: "user/profile",
+      statusCode: 403,
+    });
+    trackApiRequestFailed({
+      endpointGroup: "withdraw/check",
+      statusCode: 502,
+    });
+
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledWith(
+      "api_request_failed",
+      expect.objectContaining({
+        endpoint_group: "withdraw/check",
+        status_code: 502,
+        error_class: "server",
+      }),
+    );
+  });
+
+  it("api telemetry budget > dedupes identical failures for 60s and carries suppressed_count", () => {
+    const { capture } = makeAdapter();
+    resetApiTelemetryBudgetForTests();
+
+    trackApiRequestFailed({
       endpointGroup: "gototrack/settings",
-      statusCode: 401,
+      statusCode: 502,
     });
     trackApiRequestFailed({
       endpointGroup: "gototrack/settings",
-      statusCode: 401,
+      statusCode: 502,
+    });
+    trackApiRequestFailed({
+      endpointGroup: "gototrack/settings",
+      statusCode: 502,
     });
 
     expect(capture).toHaveBeenCalledTimes(1);
@@ -188,8 +216,8 @@ describe("D9 friction analytics helpers", () => {
       "api_request_failed",
       expect.objectContaining({
         endpoint_group: "gototrack/settings",
-        status_code: 401,
-        error_class: "auth",
+        status_code: 502,
+        error_class: "server",
       }),
     );
 
@@ -198,7 +226,7 @@ describe("D9 friction analytics helpers", () => {
     vi.spyOn(Date, "now").mockReturnValue(afterWindow);
     trackApiRequestFailed({
       endpointGroup: "gototrack/settings",
-      statusCode: 401,
+      statusCode: 502,
     });
 
     expect(capture).toHaveBeenCalledTimes(2);
@@ -206,8 +234,8 @@ describe("D9 friction analytics helpers", () => {
       "api_request_failed",
       expect.objectContaining({
         endpoint_group: "gototrack/settings",
-        status_code: 401,
-        error_class: "auth",
+        status_code: 502,
+        error_class: "server",
         suppressed_count: 2,
       }),
     );

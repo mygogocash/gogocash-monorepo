@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Data rights
-description: Export requests must hit the real endpoint. The consent audit trail is still pending.
+description: Export requests must hit the real endpoint. Admin reads of personal data are access-logged.
 tags: [audience:internal, compliance]
 timestamp: 2026-07-26T00:00:00Z
 ---
@@ -32,6 +32,26 @@ This meets the immutable-audit-trail bar in
 > **Correction, 2026-07-26.** This concept originally said the audit trail was
 > "still pending" — copied from `AGENTS.md`, which had not been updated after
 > commit `efe65ed8` (2026-07-24) shipped it.
+
+## Admin read audit (#2222)
+
+`admin_activity_events` now records privileged **reads** of personal data, not
+only mutations. The row says who looked at whose record. It does not restate
+the record: search terms are classified (`email` / `phone` / `objectid` /
+`text`) and never stored.
+
+Surfaces: customer list (`GET /user`), MyCashback list/detail, withdrawal
+queue, and the admin MyCashback/withdraw summary checks.
+
+Read rows carry `access_kind: read` and `expire_at` (365 days, sparse TTL
+`ttl_admin_activity_read_event`). Mutation rows omit both, so they stay
+immortal. Platform Activity hides reads unless the query asks for a read
+action, a subject id, or `include_reads=true`. A subject lookup matches both
+`entity_id` and `metadata.subject_ids`, so a name in a list page still
+counts as an access.
+
+A failed audit write fails the GET — a privileged read cannot succeed without
+its forensic record.
 
 ## Quest task activity purge (account deletion)
 

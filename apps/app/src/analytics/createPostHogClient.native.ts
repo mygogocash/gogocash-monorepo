@@ -1,5 +1,6 @@
 import { PostHog } from "posthog-react-native";
 
+import { prepareGoGoTrackPostActivationSurveys } from "./gototrackPostActivationSurvey";
 import {
   registerAnalyticsAdapter,
   unregisterAnalyticsAdapter,
@@ -79,6 +80,25 @@ function rebindFeatureFlagSubscriptions(): void {
 const PERSISTED_QUEUE = "queue";
 const PERSISTED_AI_QUEUE = "ai_queue";
 const PERSISTED_LOGS_QUEUE = "logs_queue";
+
+type NativeSurveyClient = PostHog & {
+  getSurveys: () => Promise<unknown>;
+};
+
+function patchGoGoTrackPostActivationSurveys(client: PostHog): void {
+  const surveyClient = client as NativeSurveyClient;
+  if (typeof surveyClient.getSurveys !== "function") {
+    return;
+  }
+  const originalGetSurveys = surveyClient.getSurveys.bind(surveyClient);
+  surveyClient.getSurveys = async () => {
+    const surveys = await originalGetSurveys();
+    if (!Array.isArray(surveys)) {
+      return surveys;
+    }
+    return prepareGoGoTrackPostActivationSurveys(surveys);
+  };
+}
 
 type TeardownSurface = {
   reset?: () => void;
@@ -184,6 +204,7 @@ export function createPostHogClient(
       flushAt: 20,
       flushInterval: 30_000,
     });
+    patchGoGoTrackPostActivationSurveys(client);
     liveClient = client;
     const ph = client as unknown as PostHogClientSurface & {
       captureException?: PostHogClientSurface["captureException"];
@@ -295,4 +316,13 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
 /** Test / debug helper — current route last passed to setRoute. */
 export function _getPostHogRouteForTesting(): string | null {
   return currentRoute;
+}
+
+/**
+ * The live vendor instance, when product_analytics consent constructed one.
+ * PostHogSurveyProvider needs the real PostHog class (getSurveys, on('capture')),
+ * not the bus surface returned from createPostHogClient.
+ */
+export function getNativePostHogVendor(): PostHog | null {
+  return liveClient;
 }

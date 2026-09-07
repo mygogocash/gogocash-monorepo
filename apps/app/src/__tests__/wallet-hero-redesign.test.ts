@@ -52,11 +52,12 @@ describe("wallet hero redesign (owner approved 2026-08-12)", () => {
     expect(maskedRow).toContain("showReveal");
   });
 
-  it("withdraw is a centered 40pt pill with the circular-arrows glyph", () => {
+  it("withdraw is a centered 40pt pill with the banknote glyph", () => {
     const button = shell.match(/walletWithdrawButton:\s*\{([\s\S]*?)\n\s*\},/);
     expect(button?.[1] ?? "").toContain("minHeight: 40");
     expect(button?.[1] ?? "").toContain('alignSelf: "center"');
     expect(button?.[1] ?? "").not.toContain('width: "100%"');
-    expect(shell).toContain("ArrowsClockwiseIcon");
+    expect(shell).toContain("<BanknoteIcon");
+    expect(shell).not.toContain("ArrowsClockwiseIcon");
   });
 });

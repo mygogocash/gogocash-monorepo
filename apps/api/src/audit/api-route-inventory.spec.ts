@@ -304,17 +304,68 @@ describe('API route inventory', () => {
     // stored and never handed back). All five are Firebase-authenticated
     // member routes behind the same product-access allowlist as the rest of
     // spend — no new controller, no new public surface.
+    // +0 controllers / +1 path / +1 total / +1 PUBLIC 2026-08-31: GET
+    // /user/referrer/:code, the card an invited friend sees before they have an
+    // account — which is why it cannot be authenticated. It is the only pre-auth
+    // read of another member's row in the API, so it returns username and avatar
+    // and nothing else, refuses disabled accounts, rejects junk before it reaches
+    // Mongo, and is rate-limited at 20/min because six characters is short enough
+    // to try at random. Founder-approved 2026-08-31; the projection is pinned by
+    // referrer-card.spec.ts so widening it fails there too.
+    // -0 controllers / -2 paths / -2 total / -2 public 2026-08-31: #2216
+    // deleted POST /auth/send-otp and POST /auth/verify-otp (UserOtp door).
+    // Live email codes remain POST /auth/email/request-otp +
+    // POST /auth/email/verify-otp. Named fence below so a reintroduction
+    // fails by route, not as `75 !== 77`.
+    // +1 controller / +1 path / +1 total / +1 role_gated 2026-09-01: #2258
+    // GET /admin/affiliate/involve-quota (viewer). Rolling Involve mint
+    // consumption must be visible before rationing exists.
+    // +1 controller / +2 paths / +2 total / +2 role_gated 2026-09-01: #2257
+    // GET /admin/affiliate/catalog-coverage (viewer) and POST
+    // /admin/affiliate/sync-offers (superadmin). Catalogue sync runs on the
+    // API process so publisher credentials on gogocash-api actually fire.
+    // +2 paths / +2 total / +2 public 2026-09-02: sponsor quests.
+    // GET /point/quests-live and GET /point/quest-task-catalog/:questId.
+    // Both are rate-limited and read-only. Until now the customer surface
+    // asked for THE active quest and the server picked the only one; a
+    // sponsor quest runs alongside the monthly campaign and can only be
+    // opened by id. The by-id catalogue resolves LIVE quests only, so a
+    // draft or a closed quest cannot be read through it.
+    // +2 paths / +2 total / +1 public / +1 authenticated 2026-09-02: sponsor
+    // quest leaderboards. GET /point/quest-leaderboard/:questId (public,
+    // PII-stripped) and GET /point/quest-rank/:questId (authenticated). Their
+    // dated siblings answer "the quest covering these dates" and are pinned to
+    // GGQ, which stopped being a single answer once a sponsor quest could run
+    // alongside the monthly campaign. Both resolve LIVE quests only.
+    // +1 controller / +3 paths / +4 total / +2 authenticated / +2 public
+    // 2026-09-02: rewarded-ad SSV (#2312). POST /ads/rewarded/permit and
+    // GET /ads/rewarded/status are Firebase + terms + rate-limit.
+    // GET+POST /ads/rewarded/ssv are public (RateLimit only); ECDSA SSV
+    // verification is the authority, not a client JWT. Kill switch
+    // 2026-09-03: Involve conversion reconciliation backstop (#2092).
+    // GET /tasks/reconcile-conversions/:id is role-gated (superadmin) / internal key.
+    // +1 path / +1 total / +1 role_gated
+    // 2026-09-05: Mongo readiness probe (#2453). GET /health/ready is public,
+    // like the /health liveness probe next to it — a monitor must be able to
+    // reach it without credentials. It reports reachability only, never data.
+    // +1 path / +1 total / +1 public
     // +0 controllers / +1 paths / +1 total / +1 authenticated 2026-09-06:
     // GoGoSpend gains GET /spend/months (historical recorded months with per-month
     // totals for the summary card's month dropdown). Firebase-authenticated
     // behind AuthGuard + SpendAllowlistGuard — no new controller, no new public surface.
+    // +2 controllers / +15 paths / +19 total / +1 public / +18 role_gated 2026-09-07:
+    // GoGoQuest Sponsor MVP-E (#2464). SponsorAdminController
+    // (/admin/sponsors/* — support+/approver+ role-gated) and SponsorGoController
+    // (GET /go/{code} — OptionalFirebaseAuth + rate-limit → public). Partner
+    // Connect POST /v1/partner/events is deliberately NOT registered (MVP-S
+    // #2467); named fence below.
     expect(inventory.counts).toEqual({
-      total: 488,
-      controllers: 74,
-      paths: 420,
-      public: 76,
-      authenticated: 116,
-      role_gated: 289,
+      total: 519,
+      controllers: 79,
+      paths: 446,
+      public: 82,
+      authenticated: 119,
+      role_gated: 311,
       partner_scoped: 1,
       internal: 6,
     });
@@ -334,6 +385,24 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #2464: Sponsor MVP-E ships admin CRUD + GET /go/:code only. Partner Connect
+  // event ingest is MVP-S (#2467) — naming the absent route so a premature
+  // scaffold fails by path, not as `520 !== 519`.
+  it('never advertises Partner Connect event ingest before MVP-S (#2464/#2467)', () => {
+    const partnerEvents = inventory.routes.filter(
+      (route) =>
+        route.path === '/v1/partner/events' || route.path === '/partner/events',
+    );
+    expect(partnerEvents).toEqual([]);
+
+    expect(findRoute(inventory, 'GET', '/go/{code}')).toMatchObject({
+      classification: 'public',
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/sponsors/accounts'),
+    ).toMatchObject({ classification: 'role-gated' });
   });
 
   // #1248: the generic withdrawal mutations returned a fixed success envelope
@@ -365,6 +434,28 @@ describe('API route inventory', () => {
     ).toBeDefined();
     expect(
       findRoute(inventory, 'DELETE', '/withdraw/methods/{id}'),
+    ).toBeDefined();
+  });
+
+  // #2216: POST /auth/send-otp emailed a login code to any address and
+  // POST /auth/verify-otp minted a session from UserOtp. They had no in-repo
+  // caller. #2212 locked them behind LEGACY_EMAIL_OTP_ENABLED; #2216 deleted
+  // the routes, the collection, and the switch. The `counts` equality above
+  // already fails if either comes back, but it fails as `75 !== 77`. Name
+  // them, so a reintroduction says what was reintroduced.
+  it('never re-advertises the retired UserOtp send/verify routes (#2216)', () => {
+    const retired = inventory.routes.filter(
+      (route) =>
+        route.path === '/auth/send-otp' || route.path === '/auth/verify-otp',
+    );
+
+    expect(retired).toEqual([]);
+
+    expect(
+      findRoute(inventory, 'POST', '/auth/email/request-otp'),
+    ).toBeDefined();
+    expect(
+      findRoute(inventory, 'POST', '/auth/email/verify-otp'),
     ).toBeDefined();
   });
 
@@ -577,6 +668,26 @@ describe('API route inventory', () => {
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
+    expect(findRoute(inventory, 'POST', '/ads/rewarded/permit')).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/ads/rewarded/status')).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/ads/rewarded/ssv')).toMatchObject({
+      classification: 'public',
+      guards: ['RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'POST', '/ads/rewarded/ssv')).toMatchObject({
+      classification: 'public',
+      guards: ['RateLimitGuard'],
+      roles: [],
+    });
     expect(
       findRoute(inventory, 'POST', '/withdraw/coupons/lookup'),
     ).toMatchObject({
@@ -633,6 +744,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/affiliate/catalog-coverage'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/affiliate/sync-offers'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
     });
   });
 

@@ -31,11 +31,20 @@ describe('affiliate-networks', () => {
     const accesstrade = () =>
       listAffiliateNetworks().find((n) => n.id === 'accesstrade');
 
-    it('given username AND password set > then accesstrade is connected', () => {
+    it('given username AND password AND site id set > then accesstrade is connected', () => {
       process.env.ACCESSTRADE_USERNAME = 'pub@gogocash.co';
       process.env.ACCESSTRADE_PASSWORD = 'secret';
+      process.env.ACCESSTRADE_SITE_ID = '123456';
 
       expect(accesstrade()?.connected).toBe(true);
+    });
+
+    it('given username and password but no site id > then accesstrade is not connected', () => {
+      process.env.ACCESSTRADE_USERNAME = 'pub@gogocash.co';
+      process.env.ACCESSTRADE_PASSWORD = 'secret';
+      delete process.env.ACCESSTRADE_SITE_ID;
+
+      expect(accesstrade()?.connected).toBe(false);
     });
 
     it('given only one of username/password > then accesstrade is not connected', () => {
@@ -50,6 +59,25 @@ describe('affiliate-networks', () => {
       delete process.env.ACCESSTRADE_PASSWORD;
 
       expect(accesstrade()?.connected).toBe(false);
+    });
+  });
+
+  describe('listAffiliateNetworks > optimise connected flag', () => {
+    const optimise = () =>
+      listAffiliateNetworks().find((n) => n.id === 'optimise');
+
+    it('given API key without contact id > then optimise is not connected', () => {
+      process.env.OPTIMISE_API_KEY = 'live-key';
+      delete process.env.OPTIMISE_CONTACT_ID;
+
+      expect(optimise()?.connected).toBe(false);
+    });
+
+    it('given API key AND contact id > then optimise is connected', () => {
+      process.env.OPTIMISE_API_KEY = 'live-key';
+      process.env.OPTIMISE_CONTACT_ID = 'pub-contact-1';
+
+      expect(optimise()?.connected).toBe(true);
     });
   });
 });

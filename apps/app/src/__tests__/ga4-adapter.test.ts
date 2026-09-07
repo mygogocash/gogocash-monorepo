@@ -28,19 +28,23 @@ describe("createGA4Adapter", () => {
     });
   });
 
-  it("identify > given measurement id > then configs user_id", () => {
+  it("identify > given measurement id > then configs user_id with privacy flags", () => {
     const adapter = createGA4Adapter("G-TESTPROP");
     adapter.identify?.("user_abc");
     expect(gtag).toHaveBeenCalledWith("config", "G-TESTPROP", {
+      allow_ad_personalization_signals: false,
+      allow_google_signals: false,
       send_page_view: false,
       user_id: "user_abc",
     });
   });
 
-  it("reset > given measurement id > then clears user_id", () => {
+  it("reset > given measurement id > then clears user_id with privacy flags", () => {
     const adapter = createGA4Adapter("G-TESTPROP");
     adapter.reset?.();
     expect(gtag).toHaveBeenCalledWith("config", "G-TESTPROP", {
+      allow_ad_personalization_signals: false,
+      allow_google_signals: false,
       send_page_view: false,
       user_id: null,
     });

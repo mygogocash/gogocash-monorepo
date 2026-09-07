@@ -7,6 +7,99 @@ function makeRenderer(
 }
 
 describe('BrandedEmailRenderer', () => {
+  describe('renderOpsAlert', () => {
+    it('renders detail rows and an action button so the reader is not left hunting', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: 'New withdrawal request — 1,500.00 THB',
+        tag: 'Withdrawals',
+        lines: ['A member submitted a withdrawal request — 1,500.00 THB.'],
+        rows: [
+          { label: 'Withdrawal request', value: '1,500.00 THB' },
+          { label: 'Requested at', value: '01-09-2026 (14:22)' },
+        ],
+        cta: {
+          label: 'Review now',
+          href: 'https://admin.test/withdraw/68f2a41c',
+        },
+      });
+
+      expect(html).toContain('Withdrawal request');
+      expect(html).toContain('01-09-2026 (14:22)');
+      expect(html).toContain('Review now');
+      expect(html).toContain('https://admin.test/withdraw/68f2a41c');
+    });
+
+    /**
+     * The blank line the operator asked for. In HTML it is a spacer row inside
+     * the detail box, so the money facts and the identifiers read as two
+     * groups rather than one flat list of equally weighted facts.
+     */
+    it('breaks the detail box where the row group changes', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: 'New withdrawal request — 1,500.00 THB',
+        tag: 'Withdrawals',
+        lines: ['A member submitted a withdrawal request — 1,500.00 THB.'],
+        rows: [
+          { label: 'Withdrawal request', value: '1,500.00 THB', group: 1 },
+          { label: 'Method', value: 'bank_transfer', group: 1 },
+          { label: 'Withdrawal id', value: '68f2a41c', group: 2 },
+        ],
+      });
+
+      expect(html).toContain('data-ops-row-break');
+      expect(html.match(/data-ops-row-break/g)).toHaveLength(1);
+    });
+
+    it('renders bulleted items for a batch alert', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: '3 offer(s) awaiting review',
+        tag: 'Catalog',
+        lines: ['A catalogue sync found 3 offer(s) waiting for your review.'],
+        items: ['Shein SEA', 'Trip.com', 'Agoda'],
+      });
+
+      expect(html).toContain('Shein SEA');
+      expect(html).toContain('Agoda');
+    });
+
+    /**
+     * A digest lists many records with the same shape, so label:value rows
+     * would repeat every label once per record. A real table names each column
+     * once. The number column is the component's own — the caller supplies
+     * data, not presentation, so the numbering cannot drift from row order.
+     */
+    it('renders a numbered table for a digest', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: '2 conversion(s) was "On hold" and frozen.',
+        tag: 'Conversions',
+        lines: ['The shop told us about it and will pay us.'],
+        tableHeader: ['Partner', 'Shop', 'Conversion ID'],
+        table: [
+          ['Involve Asia', 'Shopee TH', 'cv_8842119'],
+          ['Involve Asia', 'Lazada TH', 'cv_8842120'],
+        ],
+      });
+
+      expect(html).toContain('Partner');
+      expect(html).toContain('Conversion ID');
+      expect(html).toContain('cv_8842119');
+      expect(html).toContain('cv_8842120');
+      expect(html).toContain('>1<');
+      expect(html).toContain('>2<');
+    });
+
+    it('renders an alert with no rows, items or CTA exactly as a plain body', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: 'Scheduled-job owner is down',
+        tag: 'Scheduler',
+        lines: ['The legacy-cron owner has stopped writing its heartbeat.'],
+      });
+
+      expect(html).toContain('stopped writing its heartbeat');
+      expect(html).not.toContain('Review now');
+    });
+  });
+
   describe('renderPdpaExport', () => {
     it('renders the signed download URL and CTA for the link variant (en)', async () => {
       const html = await makeRenderer().renderPdpaExport({

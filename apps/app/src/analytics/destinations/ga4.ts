@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 
 import type { AnalyticsDestinationAdapter } from "../adapters";
+import { GTAG_PRIVACY_CONFIG } from "./gtagLoader";
 
 declare global {
   interface Window {
@@ -35,14 +36,14 @@ export function createGA4Adapter(
     identify: (distinctId: string) => {
       if (!canUseGtag() || !measurementId) return;
       window.gtag!("config", measurementId, {
-        send_page_view: false,
+        ...GTAG_PRIVACY_CONFIG,
         user_id: distinctId,
       });
     },
     reset: () => {
       if (!canUseGtag() || !measurementId) return;
       window.gtag!("config", measurementId, {
-        send_page_view: false,
+        ...GTAG_PRIVACY_CONFIG,
         user_id: null,
       });
     },

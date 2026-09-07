@@ -54,8 +54,8 @@ import {
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 import {
-  SIGN_IN_PATH,
   shouldRedirectToSignInOn401,
+  signInHrefFor,
 } from "@/lib/axios/sessionRedirect";
 import {
   resolveAdminApiBaseURL,
@@ -211,7 +211,7 @@ export type CanonicalBrand = {
 
 export type AffiliateIntegrationCandidate = {
   _id: string;
-  source: "involve" | "optimise" | "accesstrade";
+  source: "involve" | "optimise" | "accesstrade" | "impact";
   offer_id: number;
   merchant_id: number;
   provider_external_id?: string;
@@ -223,7 +223,7 @@ export type AffiliateIntegrationCandidate = {
 
 export type AffiliateIntegrationSyncResult = {
   integration_id: string;
-  source: "involve" | "optimise" | "accesstrade";
+  source: "involve" | "optimise" | "accesstrade" | "impact";
   partner_availability: "unknown" | "available" | "unavailable";
   partner_last_synced_at: string;
   partner_last_sync_state: "succeeded" | "failed";
@@ -232,7 +232,7 @@ export type AffiliateIntegrationSyncResult = {
 };
 
 export type AttachAffiliateIntegrationInput = {
-  source: "involve" | "optimise" | "accesstrade" | "manual";
+  source: "involve" | "optimise" | "accesstrade" | "impact" | "manual";
   sync_mode: "manual" | "managed";
   integration_id?: string;
   tracking_link?: string;
@@ -963,7 +963,11 @@ class ApiClient {
             data: error.response.data,
           })
         ) {
-          window.location.assign(SIGN_IN_PATH);
+          // #2263 — keep the deep link across an expired-session bounce, the
+          // same way lib/axios/client.ts does.
+          window.location.assign(
+            signInHrefFor(window.location.pathname, window.location.search),
+          );
         }
         // Prefer the backend's own message (RolesGuard etc.); otherwise use
         // plain, status-aware copy — never a raw "HTTP Error 403".
@@ -2124,22 +2128,6 @@ class ApiClient {
     });
   }
 
-  async createOffer(
-    offerData: Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">,
-    token?: string,
-  ): Promise<Offer> {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    return this.request<Offer>("/offer", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(offerData),
-    });
-  }
-
   /**
    * Registers a new brand/offer from affiliate tracking data, optional app link, and optional image assets.
    * Use `FormData`: text fields (brand_name, affiliate_network_id, …) plus optional files
@@ -2265,7 +2253,7 @@ class ApiClient {
   }
 
   async getAffiliateIntegrationCandidates(
-    source?: "involve" | "optimise" | "accesstrade",
+    source?: "involve" | "optimise" | "accesstrade" | "impact",
     search?: string,
   ): Promise<AffiliateIntegrationCandidate[]> {
     const params = new URLSearchParams();
@@ -2298,22 +2286,10 @@ class ApiClient {
     );
   }
 
-  async updateOffer(
-    offerId: string,
-    offerData: Partial<Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">>,
-    token?: string,
-  ): Promise<Offer> {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    return this.request<Offer>(`/offer/${offerId}`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify(offerData),
-    });
-  }
+  // No generic updateOffer here on purpose. The old one sent PUT /offer/:id,
+  // a route the API has never served (offer edits are PATCH
+  // /admin/update-offer/:id, superadmin, multipart) — it 404ed for years and
+  // nothing noticed because nothing called it. See OFFERS_API.md "Update Offer".
 
   async deleteOffer(
     offerId: string,

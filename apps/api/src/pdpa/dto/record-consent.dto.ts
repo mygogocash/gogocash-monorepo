@@ -9,9 +9,12 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -56,4 +59,15 @@ export class RecordConsentDto {
   @IsOptional()
   @IsIn(['en', 'th'])
   locale?: 'en' | 'th';
+
+  /**
+   * #2230 — the consent-notice version the client showed
+   * (`CONSENT_POLICY_VERSION`). Optional: builds predating the field simply
+   * do not send it, and their rows stay version-unknown rather than defaulted.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  policyVersion?: number;
 }

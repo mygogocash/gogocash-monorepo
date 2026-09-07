@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Readable } from 'stream';
@@ -366,6 +367,60 @@ export class R2ObjectStorageService {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  /**
+   * Exact, fail-closed listing for durable cleanup (#2227). Same contract as
+   * the other Strict methods: the bucket must be the configured one, provider
+   * failures escape, and each page carries its own timeout. The prefix must be
+   * non-trivial — an empty or root prefix would turn a cleanup into a bucket
+   * walk, so it is refused rather than defaulted.
+   */
+  async listObjectKeysStrict(
+    bucket: string,
+    prefix: string,
+    options: R2ExactHeadOptions = {},
+  ): Promise<string[]> {
+    const configuredBucket = this.getBucketName();
+    const normalizedPrefix = prefix.trim().replace(/^\/+/, '');
+    if (
+      !bucket ||
+      bucket !== configuredBucket ||
+      !normalizedPrefix ||
+      normalizedPrefix === '/' ||
+      normalizedPrefix.includes('..')
+    ) {
+      throw new HttpException(
+        'Invalid command-owned media reference',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const timeoutMs = Math.max(1, Math.floor(options.timeoutMs ?? 15_000));
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const abortController = new AbortController();
+      const timeout = setTimeout(() => abortController.abort(), timeoutMs);
+      try {
+        const page = await this.getClient().send(
+          new ListObjectsV2Command({
+            Bucket: bucket,
+            Prefix: normalizedPrefix,
+            ContinuationToken: continuationToken,
+          }),
+          { abortSignal: abortController.signal },
+        );
+        for (const object of page.Contents ?? []) {
+          if (object.Key) keys.push(object.Key);
+        }
+        continuationToken = page.IsTruncated
+          ? page.NextContinuationToken
+          : undefined;
+      } finally {
+        clearTimeout(timeout);
+      }
+    } while (continuationToken);
+    return keys;
   }
 
   /** Exact, fail-closed existence probe for durable command cleanup. */

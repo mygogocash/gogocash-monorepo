@@ -10,8 +10,11 @@ const {
 const { pinFacebookAndroidSdkVersion } = require("./withFacebookAndroidLogin");
 
 const TOOLS_NS = "http://schemas.android.com/tools";
+// AD_ID is no longer Facebook-owned once AdMob is a dependency (#2309).
+// tools:node="remove" is app-wide; stripping it here would silently break
+// play-services-ads fill. Facebook collection stays off via metadata below.
+const FACEBOOK_AD_ID_PERMISSION = "com.google.android.gms.permission.AD_ID";
 const FACEBOOK_AD_PERMISSIONS = [
-  "com.google.android.gms.permission.AD_ID",
   "android.permission.ACCESS_ADSERVICES_AD_ID",
   "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
   "android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE",
@@ -117,6 +120,7 @@ function withFacebookStorePrivacy(config) {
 module.exports = withFacebookStorePrivacy;
 module.exports.applyFacebookStorePrivacyManifest =
   applyFacebookStorePrivacyManifest;
+module.exports.FACEBOOK_AD_ID_PERMISSION = FACEBOOK_AD_ID_PERMISSION;
 module.exports.FACEBOOK_AD_PERMISSIONS = FACEBOOK_AD_PERMISSIONS;
 module.exports.FACEBOOK_DISABLED_METADATA = FACEBOOK_DISABLED_METADATA;
 module.exports.FACEBOOK_INIT_PROVIDER = FACEBOOK_INIT_PROVIDER;

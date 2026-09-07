@@ -15,7 +15,11 @@ describe('Offer TasksService', () => {
   const provider = (
     source: string,
     syncOffers: jest.Mock,
-  ): { source: string; syncOffers: jest.Mock } => ({ source, syncOffers });
+  ): { source: string; syncOffers: jest.Mock; isEnabled: () => boolean } => ({
+    source,
+    syncOffers,
+    isEnabled: () => true,
+  });
 
   beforeEach(() => {
     offerService = {};

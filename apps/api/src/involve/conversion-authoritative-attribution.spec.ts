@@ -60,7 +60,6 @@ describe('ConversionIngestService authoritative pull attribution', () => {
         undefined,
         activationEventModel as never,
         undefined,
-        opsAlerts as never,
       ),
     };
   }
@@ -126,21 +125,10 @@ describe('ConversionIngestService authoritative pull attribution', () => {
       flagged: true,
       flag_reason: 'unmatched_attribution',
     });
-    // #1874 — an ATTRIBUTED conversion entering quarantine alerts ops, keyed
-    // by the trusted network so a daily re-pull can never re-alert.
-    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
-    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: 'ops.conversion.attributed_quarantine',
-        occurrenceId: 'attributed-quarantine:accesstrade:502',
-        vars: expect.objectContaining({
-          reference: '502',
-          userRef: `...${userId.slice(-6)}`,
-          items: 'Unreceipted Shop',
-          method: 'accesstrade',
-        }),
-      }),
-    );
+    // #1874 — the alert moved OUT of ingest to a daily digest
+    // (`OnHoldConversionDigestService`). An authoritative pull quarantines the
+    // row and says nothing; the morning list is what reaches a person.
+    expect(opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
   it.each(['gototrack', 'shop_detail_manual'])(

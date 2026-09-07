@@ -1,5 +1,6 @@
 import { activationDetailProperties } from "@gogocash/analytics-schema";
 
+import { presentGoGoTrackPostActivationSurvey } from "@mobile/analytics/presentGoGoTrackPostActivationSurvey";
 import { trackClientEvent } from "@mobile/analytics/bus";
 
 /**
@@ -79,6 +80,35 @@ export function trackGoGoTrackActivationStarted(input: {
       inventoryKind: "gototrack",
     }),
   });
+}
+
+/**
+ * Client capture of the survey trigger. The API also emits this event
+ * (source: both) as the mint receipt; PostHog Surveys only arms on the
+ * in-process SDK capture, so the client hop is load-bearing.
+ */
+export function trackGoGoTrackActivationCompleted(input: {
+  merchantId: string;
+  activationEventId: string;
+  offerId?: string | number;
+  networkMerchantId?: string | number;
+  source?: string;
+  merchantName?: string;
+}): void {
+  trackClientEvent("gototrack_activation_completed", {
+    merchant_id: input.merchantId,
+    activation_event_id: input.activationEventId,
+    ...(input.offerId !== undefined ? { offer_id: input.offerId } : {}),
+    ...(input.networkMerchantId !== undefined
+      ? { network_merchant_id: input.networkMerchantId }
+      : {}),
+    ...(input.source !== undefined ? { source: input.source } : {}),
+    ...activationDetailProperties({
+      brandName: input.merchantName,
+      inventoryKind: "gototrack",
+    }),
+  });
+  presentGoGoTrackPostActivationSurvey();
 }
 
 /**

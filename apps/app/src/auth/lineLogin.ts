@@ -671,6 +671,7 @@ export async function exchangeLineAuth({
   getConsentId,
   market,
   profile,
+  referralId,
   termsEvidence,
 }: {
   accessToken: string;
@@ -687,6 +688,16 @@ export async function exchangeLineAuth({
    */
   market?: string;
   profile: LineProfilePayload;
+  /**
+   * Pending invite code, when this device arrived from a referral link.
+   * `/auth/line-login` creates when new, and passes this straight into
+   * `registerVerified` — so omitting it credited nobody on every LINE signup,
+   * the same fault the Firebase paths had until 2026-08-11. Read it out with
+   * `peekPendingReferralId()` and only consume it once the response confirms
+   * `is_new_user`, so an existing member logging in cannot burn a code that a
+   * genuine signup on the same device should still get.
+   */
+  referralId?: string;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
@@ -701,6 +712,7 @@ export async function exchangeLineAuth({
         ...(profile.pictureUrl ? { picture_url: profile.pictureUrl } : {}),
         ...(country ? { country } : {}),
         ...(registrationMarket ? { market: registrationMarket } : {}),
+        ...(referralId?.trim() ? { referral_id: referralId.trim() } : {}),
         ...(ageAttested === true ? { age_attested: true } : {}),
         ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
       }),

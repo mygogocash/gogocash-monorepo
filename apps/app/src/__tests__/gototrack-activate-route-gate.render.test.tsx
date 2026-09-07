@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The gototrack/activate deeplink route is the ONLY gototrack route that does
@@ -35,6 +35,11 @@ vi.mock("@mobile/gototrack/promptBridge", async () => {
 
 const routerReplace = vi.hoisted(() => vi.fn());
 const redirectSpy = vi.hoisted(() => vi.fn());
+// #2379 — the route clears the served native prompt on arrival.
+const dismissPromptNotification = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@mobile/gototrack/detectorInstance", () => ({
+  gototrackDetector: { dismissPromptNotification },
+}));
 vi.mock("expo-router", () => ({
   router: { replace: routerReplace },
   Redirect: (props: { href: string }) => {
@@ -58,7 +63,7 @@ afterEach(() => {
 });
 
 describe("gototrack/activate deeplink route > rollout gate", () => {
-  it("given the surface is hidden > then it redirects out and never activates", () => {
+  it("given the surface is hidden > then it redirects out and never activates", async () => {
     goGoTrackModeValue = "hidden";
 
     render(createElement(GoGoTrackActivateRoute));
@@ -69,6 +74,8 @@ describe("gototrack/activate deeplink route > rollout gate", () => {
     expect(showNativePrompt).not.toHaveBeenCalled();
     expect(activateFromNative).not.toHaveBeenCalled();
     expect(activate).not.toHaveBeenCalled();
+    // …but the stale prompt that deeplinked here is still cleared.
+    await waitFor(() => expect(dismissPromptNotification).toHaveBeenCalled());
   });
 
   it("given catalog-only mode > redirects to the catalog and never activates", () => {
@@ -81,12 +88,13 @@ describe("gototrack/activate deeplink route > rollout gate", () => {
     expect(activateFromNative).not.toHaveBeenCalled();
   });
 
-  it("given automatic mode > then the activation path still runs", () => {
+  it("given automatic mode > then the activation path still runs", async () => {
     goGoTrackModeValue = "automatic";
 
     render(createElement(GoGoTrackActivateRoute));
 
     expect(redirectSpy).not.toHaveBeenCalled();
     expect(ensureGoGoTrackPromptCoordinator).toHaveBeenCalledOnce();
+    await waitFor(() => expect(dismissPromptNotification).toHaveBeenCalled());
   });
 });

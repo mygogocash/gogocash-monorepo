@@ -49,9 +49,65 @@ export function questScheduleAdvisory(input: {
     return {
       tone: "warning",
       title: "This quest is already running.",
-      body: "The campaign window is locked. Changing a prize now asks you to confirm first, because entrants are already competing for it.",
+      body: "The campaign window is locked — the start and end times cannot move now that entrants have joined under them.",
     };
   }
 
   return null;
+}
+
+/**
+ * The prize rule, stated where prizes are actually edited — as ONE notice.
+ *
+ * This lived at the end of the schedule box, which put a prize rule beside the
+ * date fields: the operator read it, then had to work out which step prizes
+ * were in. It belongs to the Rewards step.
+ *
+ * There used to be two boxes in that step, showing together and disagreeing: a
+ * hardcoded green "change these any time before the quest starts" footer, and
+ * this amber lock. The green one also still described the confirmation prompt
+ * that the lock replaced, so on a live quest the operator was promised a dialog
+ * that no longer exists and met a flat refusal instead. Green now means
+ * "nothing is locked" and amber means "something is", which makes them
+ * mutually exclusive rather than merely differently worded.
+ *
+ * It never returns null: every state has a rule the server enforces, and a
+ * silent step is how an operator discovers one at save time.
+ *
+ * `savedRewardCount` rather than status alone, because the lock is about
+ * prizes that EXIST. `savedRewardLockViolation` on the server returns null for
+ * an empty saved list, so a live quest that has never saved a prize is not
+ * locked, and saying otherwise would refuse an edit the operator can make.
+ */
+export function questRewardLockNotice(input: {
+  status: QuestStatus;
+  savedRewardCount: number;
+}): QuestScheduleAdvisory {
+  if (input.status === "close") {
+    return {
+      tone: "warning",
+      title: "This quest has ended.",
+      body: "The prizes are settled and the leaderboard is final, so nothing here can change.",
+    };
+  }
+
+  if (input.status === "open") {
+    return input.savedRewardCount > 0
+      ? {
+          tone: "warning",
+          title: "Prizes are locked while the quest runs.",
+          body: "A prize that is already saved cannot be changed or removed — entrants are competing for it. You can still add a new prize.",
+        }
+      : {
+          tone: "warning",
+          title: "This quest is already running.",
+          body: "Nothing is locked yet because no prize has been saved. Whatever you save now locks straight away — entrants are already competing.",
+        };
+  }
+
+  return {
+    tone: "success",
+    title: "Change these any time before the quest starts.",
+    body: "Once it starts, every prize you have saved locks — entrants will be competing for those amounts. You can still add a new prize after that.",
+  };
 }

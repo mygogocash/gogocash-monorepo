@@ -8,7 +8,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { InvolveModule } from './involve.module';
+import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 
 /**
@@ -65,15 +67,27 @@ describe('InvolveModule wiring', () => {
   it.each([
     // cashback.tracked postback email
     ['NotificationModule', NotificationModule],
-    // #1874 — the attributed-quarantine monitoring signal. Silent-missing here
-    // means stuck member money nobody hears about, the exact months-long blind
-    // spot the alert exists to end.
+    // The tracking-hop hidden-shop alert (`involve.service.ts`,
+    // `involve-tracking-liveness.service.ts`). #1874's attributed-quarantine
+    // alert used to depend on this too; it now lives in the daily on-hold
+    // digest inside OpsAlertModule itself, but the import stays load-bearing
+    // for the hop alert.
     ['OpsAlertModule', OpsAlertModule],
+    // #2464 — confirmed-CPA observer. Leaf module only (not SponsorModule) so
+    // Involve→Sponsor→Affiliate→Optimise cannot TDZ at module load.
+    ['SponsorAttributionModule', SponsorAttributionModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);
   });
 
   it('imports AdminActivityModule for tracking liveness mutation audit', () => {
     expect(importedModules()).toContain(AdminActivityModule);
+  });
+
+  it('registers InvolveMintQuotaService so a dropped provider cannot silently skip #2258', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(InvolveMintQuotaService);
   });
 });

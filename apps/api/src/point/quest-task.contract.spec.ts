@@ -127,6 +127,61 @@ describe('quest task contract', () => {
     }
   });
 
+  /**
+   * Switching a BACKUP brand off changes what the campaign pays, so it has to
+   * read as an economic change — otherwise the save skips the mutation policy
+   * and its database fence entirely, and a brand can be un-priced after the
+   * earning window has closed and payouts are settled.
+   */
+  it('given a backup brand switched off > then it is an economic change', () => {
+    const before = {
+      reward_model: 'legacy_v1',
+      timezone: 'Asia/Bangkok',
+      start_date: '2026-07-01T00:00:00.000Z',
+      end_date: '2026-07-31T23:59:59.999Z',
+      audience: { kind: 'all' },
+      reward_caps: {},
+      tasks: [],
+      hidden_backup_offer_ids: [],
+    };
+
+    expect(
+      hasQuestTaskEconomicChange(before, {
+        ...before,
+        hidden_backup_offer_ids: ['68e360b9d1a55e0e7f455bb9'],
+      }),
+    ).toBe(true);
+  });
+
+  it('given the same hidden brands in a different order > then nothing changed', () => {
+    // The admin sends the list in screen order, which reorders whenever a row
+    // moves. A false economic change there would refuse an otherwise legal
+    // save on a settled quest.
+    const before = {
+      reward_model: 'legacy_v1',
+      timezone: 'Asia/Bangkok',
+      start_date: '2026-07-01T00:00:00.000Z',
+      end_date: '2026-07-31T23:59:59.999Z',
+      audience: { kind: 'all' },
+      reward_caps: {},
+      tasks: [],
+      hidden_backup_offer_ids: [
+        '68e360b9d1a55e0e7f455bb9',
+        '68e360b9d1a55e0e7f455bba',
+      ],
+    };
+
+    expect(
+      hasQuestTaskEconomicChange(before, {
+        ...before,
+        hidden_backup_offer_ids: [
+          '68e360b9d1a55e0e7f455bba',
+          '68e360b9d1a55e0e7f455bb9',
+        ],
+      }),
+    ).toBe(false);
+  });
+
   it('rotates task identity for qualification changes but not copy or ordering', () => {
     const before = {
       task_key: 'task_existing',

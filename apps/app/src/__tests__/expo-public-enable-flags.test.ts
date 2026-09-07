@@ -62,6 +62,7 @@ describe("EXPO_PUBLIC_ENABLE_* Docker ARG contract (#2071)", () => {
   it("finds the fail-open flags so a broken scan cannot pass vacuously", () => {
     expect(flags).toContain("EXPO_PUBLIC_ENABLE_GOGOPASS");
     expect(flags).toContain("EXPO_PUBLIC_ENABLE_CREDIT_SCORE");
+    expect(flags).toContain("EXPO_PUBLIC_ENABLE_REWARDED_ADS");
     expect(flags.length).toBeGreaterThan(3);
   });
 

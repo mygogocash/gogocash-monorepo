@@ -27,6 +27,7 @@ import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-
 import { SpendWallet } from 'src/spend/schemas/spend-wallet.schema';
 import { SpendCategory } from 'src/spend/schemas/spend-category.schema';
 import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
+import { CommerceOrder } from 'src/catalog/schemas/order.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
@@ -38,6 +39,12 @@ const PROFILE_EXPORT_FIELDS = [
   'birthdate',
   'gender',
   'country',
+  // Retained in the export on purpose although collection was withdrawn and the
+  // fields are gone from `UserSchema`. The gather reads the raw document through
+  // `.lean()`, so any value stored before the withdrawal still surfaces here —
+  // and a member's right of access (PDPA s.30) covers data we hold, including
+  // data we have stopped using. Remove these two once
+  // `purge-identity-document-fields.ts` is confirmed run in every environment.
   'id_card',
   'passport',
   'legal_address',
@@ -117,6 +124,7 @@ export type PdpaDataBundle = {
   spendTxs: Record<string, unknown>[];
   supportThreads: Record<string, unknown>[];
   supportMessages: Record<string, unknown>[];
+  commerceOrders: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -156,6 +164,8 @@ export class PdpaGatherService {
     private readonly spendCategoryModel: Model<SpendCategory>,
     @InjectModel(SpendTx.name)
     private readonly spendTxModel: Model<SpendTx>,
+    @InjectModel(CommerceOrder.name)
+    private readonly commerceOrderModel: Model<CommerceOrder>,
     @Optional() private readonly supportInbox?: SupportInboxService,
   ) {}
 
@@ -198,6 +208,7 @@ export class PdpaGatherService {
       spendWallets,
       spendCategories,
       spendTxs,
+      commerceOrders,
       supportBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
@@ -223,6 +234,10 @@ export class PdpaGatherService {
       this.spendWalletModel.find({ user_id: oid }).lean(),
       this.spendCategoryModel.find({ user_id: oid }).lean(),
       this.spendTxModel.find({ user_id: oid }).lean(),
+      // `CommerceOrder.user_id` is a plain string, not an ObjectId — querying it
+      // with `oid` matches nothing and yields an empty section that reads as
+      // "this member has no orders".
+      this.commerceOrderModel.find({ user_id: userId }).lean(),
       this.supportInbox?.gatherForUser(userId) ??
         Promise.resolve({ supportThreads: [], supportMessages: [] }),
     ]);
@@ -272,7 +287,58 @@ export class PdpaGatherService {
       ),
       supportThreads: supportBundle.supportThreads,
       supportMessages: supportBundle.supportMessages,
+      commerceOrders: commerceOrders.map((row) =>
+        this.pickCommerceOrder(row as unknown as Record<string, unknown>),
+      ),
     };
+  }
+
+  /**
+   * Catalog purchase. Allowlisted like every other section, so a column added to
+   * `commerce_orders` later cannot leak into a member's export by default.
+   *
+   * Excluded on purpose: `checkout_session_id` is a payment-provider handle that
+   * identifies our integration rather than the member, and `admin_note` is staff
+   * commentary *about* the customer — disclosable on request through a rights
+   * process where it can be reviewed, not shipped automatically in a self-serve
+   * bundle.
+   *
+   * `shipping_address` is included and deliberately passed through as-is: the
+   * schema types it as a free-form `Record<string, unknown>`, so there are no
+   * known keys to allowlist, and it is the member's own delivery address.
+   */
+  private pickCommerceOrder(
+    order: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const items = Array.isArray(order.items) ? order.items : [];
+    return definedRecord({
+      orderNumber: order.order_number,
+      status: order.status,
+      paymentStatus: order.payment_status,
+      paymentProvider: order.payment_provider,
+      currency: order.currency,
+      subtotalAmount: order.subtotal_amount,
+      totalAmount: order.total_amount,
+      shippingAddress: order.shipping_address,
+      paidAt: order.paid_at,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      items: items
+        .filter(
+          (item): item is Record<string, unknown> =>
+            item !== null && typeof item === 'object' && !Array.isArray(item),
+        )
+        .map((item) =>
+          definedRecord({
+            title: item.title,
+            variantSku: item.variant_sku,
+            quantity: item.quantity,
+            unitAmount: item.unit_amount,
+            currency: item.currency,
+            imageUrl: item.image_url,
+          }),
+        ),
+    });
   }
 
   private pickGoGoPassEnrollment(

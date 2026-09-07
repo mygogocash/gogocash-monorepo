@@ -6,7 +6,7 @@
 
 <div align="center">
 
-[![release](https://img.shields.io/badge/release-v0.7.0-00B14F?style=for-the-badge)](docs/releases/v0.7.0.md)
+[![release](https://img.shields.io/badge/release-v1.0.7-00B14F?style=for-the-badge)](docs/releases/v1.0.7.md)
 ![node](https://img.shields.io/badge/node-%E2%89%A524-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![typescript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![tests](https://img.shields.io/badge/tests-1%2C213_files-success?style=for-the-badge)
@@ -33,7 +33,7 @@
 Node ≥24 · npm 12.0.1 workspaces · Turborepo · TypeScript · 1,213 test files
 ```
 
-Current release: [v0.7.0 deep release record](docs/releases/v0.7.0.md) · [GitHub Release](https://github.com/mygogocash/gogocash-monorepo/releases/tag/v0.7.0)
+Current release: [v1.0.7 deep release record](docs/releases/v1.0.7.md) · [GitHub Release](https://github.com/mygogocash/gogocash-monorepo/releases/tag/v1.0.7)
 
 ---
 
@@ -107,9 +107,9 @@ Servers whose env var is absent simply fail to start — the rest keep working.
 > about a shape, that's a bug, not a preference.
 
 The marketing/landing site lives in its **own repo**
-(`mygogocash/gogocash-landing-page`). Learn/docs content is on GitBook at
-[gogocash.gitbook.io/doc](https://gogocash.gitbook.io/doc) — the former Payload
-Learn CMS was retired.
+(`mygogocash/gogocash-landing-page`). Learn/docs content is on
+[docs.gogocash.co](https://docs.gogocash.co/) — the former Payload Learn CMS was
+retired.
 
 ---
 

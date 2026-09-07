@@ -65,3 +65,35 @@ describe("mapReferralPointsToInviteRows", () => {
     expect(mapReferralPointsToInviteRows([])).toEqual([]);
   });
 });
+
+describe("mapReferralPointsToInviteRows > a friend waiting on phone verification", () => {
+  /**
+   * The base referral is withheld until the referee proves a phone (#1060
+   * Phase 5), so before pending rows existed such a friend did not appear at
+   * all — a working invite looked exactly like one nobody used.
+   */
+  it("names the wait instead of claiming success", () => {
+    const [row] = mapReferralPointsToInviteRows([
+      {
+        _id: "pending:64b7f2c1a2d4e5f6a7b8c9d0",
+        createdAt: "2026-08-31T10:00:00.000Z",
+        point: 0,
+        referral_id: { _id: "64b7f2c1a2d4e5f6a7b8c9d0", username: "Ploy" },
+        type: "pending",
+      },
+    ]);
+
+    expect(row.status).toBe("Waiting for phone");
+    expect(row.point).toBe("0 points");
+    expect(row.user).toBe("Ploy");
+  });
+
+  it("never reports points for a friend who has not been paid", () => {
+    const [row] = mapReferralPointsToInviteRows([
+      { point: 50, referral_id: "64b7f2c1a2d4e5f6a7b8c9d0", type: "pending" },
+    ]);
+    // Even if a stray value arrives on a pending record, showing it would
+    // promise points the ledger has not credited.
+    expect(row.point).toBe("0 points");
+  });
+});

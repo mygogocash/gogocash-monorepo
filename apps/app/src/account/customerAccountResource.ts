@@ -41,6 +41,7 @@ import {
   normalizeCheckMyCashbackResponse,
   normalizeCheckWithdrawResponse,
 } from "@mobile/api/walletTypes";
+import { isReferralPointList } from "@mobile/api/referralTypes";
 import { isUserProfileResponse } from "@mobile/api/profileTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import {
@@ -380,6 +381,40 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     }
   }
 
+  // GET /point/referral-list. Same anti-fixture-as-money rule as `wallet` /
+  // `walletMyCashback` (#2348): the API answers a bare Point array. A 200
+  // envelope like `{ message }` or `{ data: [...] }` must NOT fall through to
+  // generic "ready" — CustomerReferralScreen treats non-list ready data as
+  // `liveRows = null` and substitutes four hardcoded Success demo invites.
+  // Empty payload = no invites yet → fall through to "empty".
+  if (resourceId === "referral") {
+    if (isReferralPointList(query.data)) {
+      return {
+        data: query.data as TFixture | TBackend,
+        endpoint,
+        error: null,
+        requestIdentity: requestIdentity ?? undefined,
+        retry,
+        source: "backend",
+        status: "ready",
+      };
+    }
+    if (!isCustomerAccountResourcePayloadEmpty(query.data)) {
+      return {
+        data: null,
+        endpoint,
+        error: new ApiError(
+          "Unexpected referral list response shape.",
+          0,
+          "REFERRAL_LIST_RESPONSE_MALFORMED",
+        ),
+        retry,
+        source: "backend",
+        status: "error",
+      };
+    }
+  }
+
   if (isCustomerAccountResourcePayloadEmpty(query.data)) {
     return {
       data: null,
@@ -409,6 +444,15 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
 export function isMalformedWalletPayload(payload: unknown): boolean {
   return (
     normalizeCheckWithdrawResponse(payload) === null &&
+    !isCustomerAccountResourcePayloadEmpty(payload)
+  );
+}
+
+// #2348 — true when a referral-list response came back non-empty but is NOT a
+// bare Point array. Same anti-demo-as-money rule as `isMalformedWalletPayload`.
+export function isMalformedReferralPayload(payload: unknown): boolean {
+  return (
+    !isReferralPointList(payload) &&
     !isCustomerAccountResourcePayloadEmpty(payload)
   );
 }

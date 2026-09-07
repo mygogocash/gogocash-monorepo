@@ -11,7 +11,7 @@ import {
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -41,6 +41,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 import { getMobileEnv } from "@mobile/config/env";
@@ -61,7 +62,6 @@ import {
 } from "@mobile/quest/questHistoryPeriods";
 import {
   questMediaHeight,
-  questMediaUri,
   resolveQuestMediaSources,
 } from "@mobile/quest/questMedia";
 import {
@@ -86,6 +86,8 @@ import type {
   QuestTaskRow,
 } from "@mobile/quest/questTaskResource";
 import { questMediaAspectRatio } from "@gogocash/contracts";
+
+import { useMeasuredImageRatio } from "@mobile/quest/useMeasuredImageRatio";
 import {
   mergeQuestTaskCatalogProgress,
   useQuestTaskCatalog,
@@ -182,14 +184,30 @@ function sameQuestWindow(
 
 export function CustomerQuestScreen({
   history = false,
+  questId,
 }: {
   history?: boolean;
+  /**
+   * Which quest this page is showing.
+   *
+   * Absent keeps the page asking for "the quest that is open", which the server
+   * pins to GoGoQuest — the behaviour every existing entry point wants. The
+   * quest chooser opens a NAMED quest, and without this the page would render
+   * the monthly campaign's window, tasks and board under whichever card was
+   * tapped, convincingly and wrongly.
+   */
+  questId?: string;
 }) {
   const liveRefreshActive = useQuestRouteRefreshActive();
   if (history) {
     return <CustomerQuestHistoryScreen />;
   }
-  return <CustomerQuestMainScreen liveRefreshActive={liveRefreshActive} />;
+  return (
+    <CustomerQuestMainScreen
+      liveRefreshActive={liveRefreshActive}
+      questId={questId}
+    />
+  );
 }
 
 function CustomerQuestHistoryScreen() {
@@ -237,8 +255,10 @@ function CustomerQuestHistoryScreen() {
 
 function CustomerQuestMainScreen({
   liveRefreshActive,
+  questId,
 }: {
   liveRefreshActive: boolean;
+  questId?: string;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
@@ -270,11 +290,11 @@ function CustomerQuestMainScreen({
     ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
       (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
     : contentWidth;
-  const howToEarnHeight = columnWidth / questMediaAspectRatio("howToEarn");
   // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
   // fallbacks when the window is missing or a role has no upload yet.
   const { window: questWindow } = useQuestWindow({
     active: liveRefreshActive,
+    questId,
   });
   const apiUrl = useMemo(() => getMobileEnv().apiUrl, []);
   const questMedia = useMemo(
@@ -290,6 +310,22 @@ function CustomerQuestMainScreen({
         apiUrl,
       ),
     [apiUrl, locale, questWindow],
+  );
+
+  /**
+   * The how-to-earn card sizes to its own artwork, not to the 1216×930 slot
+   * spec. It was the last surface still cropping to the registry box with
+   * `resizeMode="cover"`, which silently trimmed any upload drawn taller —
+   * the exact fault the promo card was already fixed for.
+   *
+   * The registry ratio stays as the pre-measurement fallback so the card holds
+   * its designed shape instead of collapsing to zero and jumping.
+   */
+  const howToEarnRatio = useMeasuredImageRatio(questMedia.howToEarn);
+  const howToEarnHeight = questMediaHeight(
+    columnWidth,
+    howToEarnRatio,
+    questMediaAspectRatio("howToEarn"),
   );
 
   return (
@@ -371,17 +407,22 @@ function CustomerQuestMainScreen({
           <View style={[styles.questColumn, styles.questColumnPrimary]}>
             <Image
               alt={tc("GoGoQuest how to earn illustration")}
-              resizeMode="cover"
+              // Once the height follows the artwork these are equivalent;
+              // before the measurement lands, `contain` shows the whole
+              // picture where `cover` would trim it to a shape it does
+              // not have.
+              resizeMode="contain"
               source={questMedia.howToEarn}
               style={[styles.howToEarnImage, { height: howToEarnHeight }]}
             />
-            <QuestTaskPanel />
+            <QuestTaskPanel questId={questId} />
           </View>
           <View style={[styles.questColumn, styles.questColumnRail]}>
             <QuestLeaderboardPanel
               liveRefreshActive={liveRefreshActive}
               mediaColumnWidth={columnWidth}
               promoSource={questMedia.promo}
+              questId={questId}
               scrollable
             />
           </View>
@@ -394,7 +435,11 @@ function CustomerQuestMainScreen({
             <View style={styles.questColumn}>
               <Image
                 alt={tc("GoGoQuest how to earn illustration")}
-                resizeMode="cover"
+                // Once the height follows the artwork these are equivalent;
+                // before the measurement lands, `contain` shows the whole
+                // picture where `cover` would trim it to a shape it does
+                // not have.
+                resizeMode="contain"
                 source={questMedia.howToEarn}
                 style={[styles.howToEarnImage, { height: howToEarnHeight }]}
               />
@@ -402,7 +447,7 @@ function CustomerQuestMainScreen({
           ) : null}
           {activeTab === "tasks" ? (
             <View style={styles.questColumn}>
-              <QuestTaskPanel />
+              <QuestTaskPanel questId={questId} />
             </View>
           ) : null}
           {activeTab === "leaderboard" ? (
@@ -410,6 +455,7 @@ function CustomerQuestMainScreen({
               liveRefreshActive={liveRefreshActive}
               mediaColumnWidth={contentWidth}
               promoSource={questMedia.promo}
+              questId={questId}
               scrollable
             />
           ) : null}
@@ -423,11 +469,11 @@ function CustomerQuestMainScreen({
 // The public catalog owns task identity and presentation. Authenticated progress is merged onto
 // those definitions by quest_id + task_key, so a signed-in shopper sees the same rows with live
 // progress instead of a second, potentially duplicated task list.
-function QuestTaskPanel() {
+function QuestTaskPanel({ questId }: { questId?: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
-  const catalog = useQuestTaskCatalog();
+  const catalog = useQuestTaskCatalog(questId);
   const progress = useQuestTaskRows();
   const rows = mergeQuestTaskCatalogProgress(catalog.rows, progress.rows);
   const catalogReady = catalog.status === "ready";
@@ -1072,12 +1118,14 @@ function QuestLeaderboardPanel({
   mediaColumnWidth,
   // Admin Sub banner (or fixture fallback) resolved by the parent screen.
   promoSource = questPromoImage,
+  questId,
   // Keep the header sticky and scroll the rank list (~20 participants, ~10 visible).
   scrollable = false,
 }: {
   liveRefreshActive: boolean;
   mediaColumnWidth: number;
   promoSource?: ImageSourcePropType;
+  questId?: string;
   scrollable?: boolean;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
@@ -1085,14 +1133,16 @@ function QuestLeaderboardPanel({
   // Real quest data from the shared /point/* API. In non-backend (design/preview) builds
   // these fall back to the designed fixtures; on a backend error the leaderboard shows an
   // honest empty state and My Rank shows zeros rather than fabricated numbers.
-  const { window: questWindow } = useQuestWindow();
+  const { window: questWindow } = useQuestWindow({ questId });
   const myRank = useMyQuestRank(questWindow, {
     active: liveRefreshActive,
+    questId,
     scoring: questWindow?.scoring,
   });
   const scoring = questWindow?.scoring ?? myRank.scoring;
   const leaderboard = useQuestLeaderboard(questWindow, {
     active: liveRefreshActive,
+    questId,
     scoring,
   });
   const leaderboardPeriod =
@@ -1118,45 +1168,7 @@ function QuestLeaderboardPanel({
    * so until it answers (and if it never does) the registry ratio holds the
    * card at its designed shape rather than collapsing to nothing.
    */
-  const [promoRatio, setPromoRatio] = useState<number | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    setPromoRatio(null);
-    // Native only: bundled assets carry their dimensions and answer instantly.
-    // react-native-web has no `resolveAssetSource` at all, so this is a probe,
-    // not a call we can assume lands.
-    const resolveAssetSource = (
-      Image as unknown as {
-        resolveAssetSource?: (source: ImageSourcePropType) => {
-          uri?: string;
-          width?: number;
-          height?: number;
-        } | null;
-      }
-    ).resolveAssetSource;
-    const resolved =
-      typeof resolveAssetSource === "function"
-        ? resolveAssetSource(promoSource)
-        : null;
-    if (resolved?.width && resolved?.height) {
-      setPromoRatio(resolved.width / resolved.height);
-      return;
-    }
-    const uri = resolved?.uri ?? questMediaUri(promoSource);
-    if (!uri) return;
-    Image.getSize(
-      uri,
-      (width, height) => {
-        if (!cancelled && height > 0) setPromoRatio(width / height);
-      },
-      // A failed measure is not an error state: the card keeps the slot ratio
-      // and the image still renders.
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [promoSource]);
+  const promoRatio = useMeasuredImageRatio(promoSource);
   const promoHeight = questMediaHeight(
     mediaColumnWidth,
     promoRatio,
@@ -1622,6 +1634,11 @@ function QuestPlayerSummaryDialog({
 function QuestHistoryView() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  const emptyNudge = useUiFlag(
+    "quest-history-empty-state-v1",
+    false,
+    [false, true],
+  );
   /*
    * #1417 — the round window, my-rank and their derived period/score/days-left
    * strings all belonged to the deleted "This quest round" section. Every one of
@@ -1639,6 +1656,12 @@ function QuestHistoryView() {
   // #1864 — the multiplexed one-liner became per-status shared route states
   // below: loading announces itself, an error is an error, signed-out asks for
   // a sign-in, and only a settled empty gets the honest empty copy.
+  const emptyQuestAction = emptyNudge
+    ? {
+        href: "/quest",
+        label: tc(webQuestHistory.emptyNudgeCta),
+      }
+    : undefined;
 
   return (
     /*
@@ -1723,7 +1746,12 @@ function QuestHistoryView() {
           />
         ) : (
           <CustomerRouteState
-            body={tc(webQuestHistory.emptyMonthly)}
+            action={emptyQuestAction}
+            body={tc(
+              emptyNudge
+                ? webQuestHistory.emptyMonthlyNudge
+                : webQuestHistory.emptyMonthly,
+            )}
             embedded
             reason="zero"
             testID="quest-monthly-empty"
@@ -1741,7 +1769,12 @@ function QuestHistoryView() {
           {tc(webQuestHistory.rewardsSectionHint)}
         </Text>
         <CustomerRouteState
-          body={tc(webQuestHistory.emptyRewards)}
+          action={emptyQuestAction}
+          body={tc(
+            emptyNudge
+              ? webQuestHistory.emptyRewardsNudge
+              : webQuestHistory.emptyRewards,
+          )}
           embedded
           reason="zero"
           testID="quest-rewards-empty"

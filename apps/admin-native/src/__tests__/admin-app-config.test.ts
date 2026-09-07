@@ -23,9 +23,10 @@ describe("web admin fallback config", () => {
 
     process.env.BABEL_ENV = "production";
     process.env.NODE_ENV = "production";
-    process.env.EXPO_PUBLIC_APP_ENV = "dev";
-    process.env.EXPO_PUBLIC_API_URL = "https://api.dev.gogocash.co";
-    process.env.EXPO_PUBLIC_ADMIN_WEB_URL = "https://admin.dev.gogocash.co";
+    process.env.EXPO_PUBLIC_APP_ENV = "staging";
+    process.env.EXPO_PUBLIC_API_URL = "https://api-staging.gogocash.co";
+    process.env.EXPO_PUBLIC_ADMIN_WEB_URL =
+      "https://admin-staging.gogocash.co";
     try {
       const transformed = transformSync(source, {
         babelrc: false,
@@ -38,12 +39,12 @@ describe("web admin fallback config", () => {
       expect(transformed).toBeTruthy();
       expect(transformed).not.toContain("process.env.EXPO_PUBLIC");
       expect(transformed).not.toContain("expo/virtual/env");
-      expect(transformed).toMatch(/EXPO_PUBLIC_APP_ENV:\s*["']dev["']/);
+      expect(transformed).toMatch(/EXPO_PUBLIC_APP_ENV:\s*["']staging["']/);
       expect(transformed).toMatch(
-        /EXPO_PUBLIC_API_URL:\s*["']https:\/\/api\.dev\.gogocash\.co["']/,
+        /EXPO_PUBLIC_API_URL:\s*["']https:\/\/api-staging\.gogocash\.co["']/,
       );
       expect(transformed).toMatch(
-        /EXPO_PUBLIC_ADMIN_WEB_URL:\s*["']https:\/\/admin\.dev\.gogocash\.co["']/,
+        /EXPO_PUBLIC_ADMIN_WEB_URL:\s*["']https:\/\/admin-staging\.gogocash\.co["']/,
       );
     } finally {
       restoreEnv("BABEL_ENV", previous.babelEnv);
@@ -60,19 +61,19 @@ describe("web admin fallback config", () => {
     );
     expect(
       resolveAdminWebBaseUrl({
-        EXPO_PUBLIC_APP_ENV: "dev",
-        EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin.dev.gogocash.co///",
+        EXPO_PUBLIC_APP_ENV: "preview",
+        EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin-preview.gogocash.co///",
       }),
-    ).toBe("https://admin.dev.gogocash.co");
+    ).toBe("https://admin-preview.gogocash.co");
   });
 
   it("requires the API and web admin to match the declared environment", () => {
     expect(
       resolveApiBaseUrl({
-        EXPO_PUBLIC_APP_ENV: "dev",
-        EXPO_PUBLIC_API_URL: "https://api.dev.gogocash.co",
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
       }),
-    ).toBe("https://api.dev.gogocash.co");
+    ).toBe("https://api-staging.gogocash.co");
 
     expect(() =>
       resolveAdminWebBaseUrl({
@@ -118,6 +119,30 @@ describe("web admin fallback config", () => {
     ).toThrow(/must match EXPO_PUBLIC_APP_ENV=preview/);
   });
 
+  it("refuses the retired dev lane instead of resolving it", () => {
+    // `dev` used to map api -> api-beta.gogocash.co, which packages/contracts
+    // lists in LEGACY_PRODUCTION_ORIGINS. A build that declared itself non-prod
+    // therefore talked to production. The lane is gone; assert it cannot come
+    // back silently through a stale EXPO_PUBLIC_APP_ENV on an old build config.
+    expect(() =>
+      resolveApiBaseUrl({ EXPO_PUBLIC_APP_ENV: "dev" }),
+    ).toThrow(/Unsupported EXPO_PUBLIC_APP_ENV/);
+    expect(() =>
+      resolveAdminWebBaseUrl({ EXPO_PUBLIC_APP_ENV: "dev" }),
+    ).toThrow(/Unsupported EXPO_PUBLIC_APP_ENV/);
+
+    // And the production alias itself is not an admissible origin for any lane.
+    expect(() =>
+      resolveApiBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_API_URL: "https://api-beta.gogocash.co",
+      }),
+    ).toThrow(/must match EXPO_PUBLIC_APP_ENV=staging/);
+    expect(() =>
+      resolveAdminWebRouteUrl("/withdraw/1", "https://admin-beta.gogocash.co"),
+    ).toThrow(/not an approved GoGoCash origin/);
+  });
+
   it("rejects unsupported environments and non-origin configuration", () => {
     // `qa` is the stand-in for "not a lane we deploy". This used to be
     // `preview`, which was a poor example even then and is now a real
@@ -146,9 +171,9 @@ describe("web admin fallback config", () => {
     expect(
       resolveAdminWebRouteUrl(
         "/withdraw/withdrawal-123",
-        "https://admin.dev.gogocash.co",
+        "https://admin-preview.gogocash.co",
       ),
-    ).toBe("https://admin.dev.gogocash.co/withdraw/withdrawal-123");
+    ).toBe("https://admin-preview.gogocash.co/withdraw/withdrawal-123");
   });
 
   it("cannot turn an internal path into a protocol-relative external URL", () => {

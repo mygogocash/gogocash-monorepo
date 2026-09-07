@@ -151,7 +151,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
   beforeEach(() => {
     platformState.OS = "web";
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
-    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://app-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_FACEBOOK_APP_ID", "facebook-app-id");
     vi.stubEnv("EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN", "facebook-client-token");
@@ -370,7 +370,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
         ageAttested: true,
         termsEvidence: TERMS_EVIDENCE,
-        apiUrl: "https://api.dev.gogocash.co",
+        apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         idToken: "google-id-token",
         intent: "register",
@@ -403,7 +403,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
         ageAttested: true,
         termsEvidence: TERMS_EVIDENCE,
-        apiUrl: "https://api.dev.gogocash.co",
+        apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         idToken: "facebook-id-token",
         intent: "register",
@@ -428,7 +428,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
         ageAttested: true,
         termsEvidence: TERMS_EVIDENCE,
-        apiUrl: "https://api.dev.gogocash.co",
+        apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         idToken: "redirect-id-token",
         intent: "register",
@@ -580,7 +580,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
         expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
           ageAttested: true,
           termsEvidence: TERMS_EVIDENCE,
-          apiUrl: "https://api.dev.gogocash.co",
+          apiUrl: "https://api-staging.gogocash.co",
           country: "TH",
           idToken: "native-google-id-token",
           intent: "register",

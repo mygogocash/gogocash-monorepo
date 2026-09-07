@@ -159,7 +159,7 @@ describe("production must not serve mock data", () => {
       isProductionMobileEnv({
         ...prod,
         appEnv: "dev",
-        apiUrl: "https://api.dev.gogocash.co",
+        apiUrl: "https://api-staging.gogocash.co",
         frontendUrl: "https://app-dev.gogocash.co",
       }),
     ).toBe(false);
@@ -200,6 +200,21 @@ describe("production must not serve mock data", () => {
         accountDataSource: "fixtures" as const,
         apiUrl: "https://api-beta.gogocash.co",
         frontendUrl: "https://beta.gogocash.co",
+      }),
+    ).toBe(true);
+  });
+
+  // An explicit port is part of `URL.host` but not of `URL.hostname`. Matching
+  // on `host` meant a URL that named a production host with a port slipped past
+  // the list and disabled every guard — the exact failure mode the URL fallback
+  // exists to prevent. The port does not change which service is being talked to.
+  it("treats a production host as production even when the URL carries an explicit port", () => {
+    expect(
+      isProductionMobileEnv({
+        ...prod,
+        appEnv: "staging",
+        apiUrl: "https://api.gogocash.co:8443",
+        frontendUrl: "https://app.gogocash.co:8443",
       }),
     ).toBe(true);
   });

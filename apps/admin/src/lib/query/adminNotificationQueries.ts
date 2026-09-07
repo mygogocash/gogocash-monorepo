@@ -1,6 +1,8 @@
+import { ADMIN_NOTIFICATION_KINDS } from "@gogocash/contracts";
 import type {
   AdminNotificationInboxResponse,
   AdminNotificationItem,
+  AdminNotificationKind,
 } from "@gogocash/contracts";
 
 import { apiClient } from "@/lib/api";
@@ -46,15 +48,28 @@ export function formatUnreadBadge(
   return hasMore ? `${unreadCount}+` : String(unreadCount);
 }
 
-/** Split the merged feed into the two sections the dropdown renders. */
-export function partitionByKind(items: readonly AdminNotificationItem[]): {
-  withdrawals: AdminNotificationItem[];
-  offers: AdminNotificationItem[];
-} {
-  return {
-    withdrawals: items.filter((i) => i.kind === "withdrawal_pending"),
-    offers: items.filter((i) => i.kind === "offer_pending_review"),
-  };
+/**
+ * Split the merged feed into one bucket per kind.
+ *
+ * Keyed BY KIND rather than by hand-named buckets: the sections are derived
+ * from the shared vocabulary, so a kind added to the contract cannot be
+ * silently dropped from the bell. It used to name `withdrawals` and `offers`
+ * explicitly, which is fine for two and a growing liability at five.
+ */
+export function partitionByKind(
+  items: readonly AdminNotificationItem[],
+): Record<AdminNotificationKind, AdminNotificationItem[]> {
+  const buckets = Object.fromEntries(
+    ADMIN_NOTIFICATION_KINDS.map((kind) => [
+      kind,
+      [] as AdminNotificationItem[],
+    ]),
+  ) as Record<AdminNotificationKind, AdminNotificationItem[]>;
+
+  for (const item of items) {
+    buckets[item.kind]?.push(item);
+  }
+  return buckets;
 }
 
 /** Optimistic local mark-read, so the badge reacts before the round trip. */

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { EVENT_METADATA } from "../index";
 import { projectEventPayload } from "../project";
 
 describe("projectEventPayload", () => {
@@ -73,6 +74,24 @@ describe("projectEventPayload", () => {
         amount_band: "100-500",
         withdraw_method: "promptpay",
       });
+    });
+
+    it("then gototrack_activation_completed (survey trigger) is projected on the client", () => {
+      const result = projectEventPayload(
+        "gototrack_activation_completed" as never,
+        { merchant_id: "shopee", source: "gototrack" },
+        { side: "client" },
+      );
+      expect(result).toMatchObject({
+        merchant_id: "shopee",
+        source: "gototrack",
+      });
+    });
+  });
+
+  describe("gototrack_activation_completed survey trigger contract", () => {
+    it("is catalogued as source=both so the in-process SDK capture can arm PostHog Surveys", () => {
+      expect(EVENT_METADATA.gototrack_activation_completed.source).toBe("both");
     });
   });
 

@@ -30,10 +30,10 @@ describe("@gogocash/brand-shell", () => {
     expect(
       resolveBrandShellOrigins({
         environment: "local",
-        customerOrigin: "https://app.dev.gogocash.co/",
+        customerOrigin: "https://app-staging.gogocash.co/",
       }),
     ).toEqual({
-      customer: "https://app.dev.gogocash.co",
+      customer: "https://app-staging.gogocash.co",
     });
 
     expect(() =>
@@ -47,6 +47,7 @@ describe("@gogocash/brand-shell", () => {
   it("resolves destination IDs without hardcoded production customer hosts for Learn", () => {
     const previewConfig = { environment: "preview" } as const;
 
+    expect(LEARN_CENTER_PUBLIC_HREF).toBe("https://docs.gogocash.co/");
     expect(resolveBrandDestination("customer-fashion", previewConfig)).toBe(
       "https://preview.gogocash.co/category/Fashion",
     );
@@ -90,6 +91,14 @@ describe("@gogocash/brand-shell", () => {
     ).toMatchObject({
       destinationId: "learn-center",
       href: LEARN_CENTER_PUBLIC_HREF,
+    });
+    expect(
+      shell.footer.sections
+        .flatMap((section) => section.items)
+        .find((item) => item.label === "Help Center"),
+    ).toMatchObject({
+      destinationId: "line-official",
+      href: "https://lin.ee/7om5sAr",
     });
     expect(
       shell.footer.sections
@@ -140,13 +149,14 @@ describe("@gogocash/brand-shell", () => {
     ).toBe("/search?q=cashback");
   });
 
-  it("brandLocaleRegion > given the shared chooser > then includes Vietnamese and Laos in mobile order", () => {
+  it("brandLocaleRegion > given the shared chooser > then mirrors shipped locale packs only", () => {
     expect(brandLocaleRegion.languages.map((language) => language.code)).toEqual(
       ["en", "th", "vi"],
     );
     expect(brandLocaleRegion.languages.map((language) => language.label)).toEqual(
       ["English", "ไทย", "Tiếng Việt"],
     );
+    // Unshipped identity packs (fil/lo/id/ms) stay out of the picker.
     expect(brandLocaleRegion.regions.map((region) => region.code)).toEqual([
       "TH",
       "TW",

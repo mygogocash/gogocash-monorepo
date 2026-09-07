@@ -30,6 +30,8 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
+  'ops.affiliate.involve_mint_quota_warn',
+  'ops.scheduler.heartbeat_healthy',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -47,15 +49,83 @@ export interface OpsAlertVars {
   /** MASKED member reference, e.g. the last 6 hex of the ObjectId. Never PII. */
   readonly userRef?: string;
   readonly count?: string;
+  /**
+   * How many distinct BRANDS a batch touches, when that is a different number
+   * from `count`. The stuck-shopping alert counts people in `count` and brands
+   * here: one person blocked on two brands is one person and two brands, and
+   * printing the same figure for both would misreport the outage either way.
+   */
+  readonly brands?: string;
   /** Pre-truncated, comma-joined names for a batch alert. */
+  /** How many records a capped digest could not list. Only when truly trimmed. */
+  readonly overflowCount?: string;
+  /** Which service reported, e.g. the scheduler owner's name. Never a member. */
+  readonly machine?: string;
+  /**
+   * One pre-composed sentence per broken flow, comma-joined — already in plain
+   * words, because the reason reaches a non-technical reader unedited.
+   */
+  readonly failures?: string;
+  /** When the failure was recorded, as opposed to the machine's check-in. */
+  readonly occurredAtFailure?: string;
+  /** What the reader should actually do about the failure. */
+  readonly machineAction?: string;
   readonly items?: string;
   readonly occurredAt?: string;
+}
+
+/** One labelled fact, rendered as a row in the email's detail box. */
+export interface OpsAlertRow {
+  readonly label: string;
+  readonly value: string;
+  /**
+   * Which block of the detail box this row belongs to. Rows sharing a number
+   * are rendered together; a change of number is the blank line the reader
+   * skims by. Undefined means "no grouping" — the whole block reads as one.
+   *
+   * A NUMBER, not a `startsGroup` flag on the boundary row: optional rows are
+   * dropped when their value is empty, so a flag pinned to one row would
+   * vanish with it and the break would land mid-block.
+   */
+  readonly group?: number;
+}
+
+/** The single action the reader should take, rendered as a button. */
+export interface OpsAlertCta {
+  readonly label: string;
+  readonly href: string;
 }
 
 export interface RenderedOpsAlert {
   readonly subject: string;
   readonly text: string;
   readonly lines: readonly string[];
+  /** Labelled detail rows. Absent for alerts not yet restructured. */
+  readonly rows?: readonly OpsAlertRow[];
+  /** Bulleted names, e.g. the offers in a batch. */
+  readonly items?: readonly string[];
+  /**
+   * Prose that closes the alert, rendered AFTER the detail rows.
+   *
+   * `lines` states the situation; this states what to do about it, and it has
+   * to come last because it refers to the facts above it. An instruction
+   * printed before its own evidence reads as a preface nobody follows.
+   */
+  readonly closingLines?: readonly string[];
+  /** Column names for a digest table. Present only with `table`. */
+  readonly tableHeader?: readonly string[];
+  /** One string per cell, per record. The renderer numbers the rows. */
+  readonly table?: readonly (readonly string[])[];
+  /**
+   * Detail rows rendered BELOW the bullet list, as a closing footer.
+   *
+   * `rows` is the alert's subject matter; this is its provenance — who
+   * reported it, and when. The scheduler notes put the affected flows first
+   * because the flows ARE the message, and the machine vouching for them last.
+   */
+  readonly footerRows?: readonly OpsAlertRow[];
+  /** Absent when the alert has no single destination, or no id to link to. */
+  readonly cta?: OpsAlertCta;
 }
 
 export interface OpsAlertEventDefinition {
@@ -65,6 +135,29 @@ export interface OpsAlertEventDefinition {
   readonly tag: string;
   readonly subject: (vars: OpsAlertVars) => string;
   readonly lines: (vars: OpsAlertVars) => readonly string[];
+  /**
+   * Optional structured detail. An alert that supplies these renders a detail
+   * box and an action button; one that does not renders exactly as before, so
+   * restructuring one alert cannot disturb the others.
+   */
+  readonly rows?: (vars: OpsAlertVars) => readonly OpsAlertRow[];
+  readonly items?: (vars: OpsAlertVars) => readonly string[];
+  /**
+   * Heading above the bullet list in the plain-text part. Defaults to
+   * "Offers:" so the alert that shipped with that wording keeps it; the
+   * stuck-shopping alert lists brands the reader recognises and says so.
+   */
+  readonly itemsLabel?: string;
+  /**
+   * Column names for an alert that lists records rather than facts. The leading
+   * number column is added by the renderer, so it is not declared here.
+   */
+  readonly tableHeader?: readonly string[];
+  /** Prose rendered after the detail rows — what to do, once the facts are in. */
+  readonly closingLines?: (vars: OpsAlertVars) => readonly string[];
+  /** Closing provenance rows, rendered after the bullet list. */
+  readonly footerRows?: (vars: OpsAlertVars) => readonly OpsAlertRow[];
+  readonly cta?: (vars: OpsAlertVars) => OpsAlertCta | undefined;
 }
 
 /** "1,500.00 THB", or a neutral placeholder when the caller passed nothing. */
@@ -73,6 +166,66 @@ function money(vars: OpsAlertVars): string {
   const currency = vars.currency?.trim();
   if (!amount) return 'an unspecified amount';
   return currency ? `${amount} ${currency}` : amount;
+}
+
+/**
+ * `01-09-2026 (14:22)` on the Bangkok clock.
+ *
+ * Callers pass an ISO-8601 UTC timestamp. The team reads these alerts in
+ * Bangkok and the admin panel shows Bangkok, so a UTC time in the email would
+ * be seven hours out of step with the screen the reader opens next — on money.
+ * Returns the input untouched if it is not a parseable timestamp, so a caller
+ * passing something else degrades to prose rather than to "Invalid Date".
+ */
+function bangkokDateTime(value?: string): string {
+  const raw = value?.trim();
+  if (!raw) return '';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(parsed);
+  const at = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${at('day')}-${at('month')}-${at('year')} (${at('hour')}:${at('minute')})`;
+}
+
+/**
+ * Admin deep link. Read from the environment rather than injected so this
+ * catalog stays dependency-free and unit-testable without Nest, matching the
+ * default in `config/env.config.ts`.
+ */
+function adminUrl(path: string): string {
+  const base = (
+    process.env.ADMIN_APP_URL?.trim() || 'https://admin.gogocash.co'
+  ).replace(/\/+$/, '');
+  return `${base}${path}`;
+}
+
+function optionalRow(
+  label: string,
+  value?: string,
+  group?: number,
+): readonly OpsAlertRow[] {
+  const trimmed = value?.trim();
+  if (!trimmed) return [];
+  return [{ label, value: trimmed, ...(group === undefined ? {} : { group }) }];
+}
+
+/** Splits the pre-joined, pre-truncated batch summary back into bullets. */
+function bulletItems(value?: string): readonly string[] {
+  const trimmed = value?.trim();
+  if (!trimmed) return [];
+  return trimmed
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
 }
 
 function optionalLine(label: string, value?: string): readonly string[] {
@@ -96,13 +249,27 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     tag: 'Withdrawals',
     subject: (vars) => `New withdrawal request — ${money(vars)}`,
     lines: (vars) => [
-      `A member submitted a withdrawal request for ${money(vars)}.`,
-      ...optionalLine('Method', vars.method),
-      ...optionalLine('Withdrawal id', vars.reference),
-      ...optionalLine('Member ref', vars.userRef),
-      ...optionalLine('Requested at', vars.occurredAt),
-      'Review it in Withdraw Management.',
+      `A member submitted a withdrawal request — ${money(vars)}.`,
     ],
+    // Two blocks: what was asked for (and when, and how), then the references
+    // the reader only needs when something looks wrong. Five flat rows read as
+    // five equally important facts; the break is what makes it skimmable.
+    rows: (vars) => [
+      { label: 'Withdrawal request', value: money(vars), group: 1 },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    // Lands on this withdrawal's own record, not the queue. Without an id there
+    // is nothing specific to open, so no button is shown rather than one that
+    // dumps the reader on a list to search by hand.
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Review now', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
   },
   'ops.offers.pending_review_batch': {
     key: 'ops.offers.pending_review_batch',
@@ -114,110 +281,263 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         ? `${count} offer(s) awaiting review`
         : 'Offers awaiting review';
     },
+    // "pending_review" is the database status, not language an operator who
+    // joined last week can act on. The row labels carry the same meaning.
     lines: (vars) => [
-      `A catalogue sync added ${vars.count?.trim() || 'new'} offer(s) with status pending_review.`,
-      ...optionalLine('Offers', vars.items),
-      ...optionalLine('Batch ref', vars.reference),
-      'Approve or reject them in Brands Management.',
+      `A catalogue sync found ${vars.count?.trim() || 'new'} offer(s) waiting for your review.`,
     ],
+    rows: (vars) => [
+      {
+        label: 'Awaiting review',
+        value: `${vars.count?.trim() || 'new'} offer(s)`,
+      },
+      ...optionalRow('Batch ref', vars.reference),
+    ],
+    items: (vars) => bulletItems(vars.items),
+    // #2263 — lands on the awaiting-review list itself, not the whole
+    // catalogue. `status` is the console's URL contract for the curation
+    // filter (`apps/admin/src/lib/offerStatusFilter.ts`, `brandsListHref`) and
+    // the same value `GET /offer/admin?status=` already takes, so the link and
+    // the query behind it use one vocabulary. An unknown status is stripped by
+    // the console rather than silently ignored, so a stale link degrades to
+    // the full list instead of lying about a filter.
+    cta: () => ({
+      label: 'Review now',
+      href: adminUrl('/brands?status=pending_review'),
+    }),
   },
   'ops.affiliate.stuck_mint_reservations': {
     key: 'ops.affiliate.stuck_mint_reservations',
-    label: 'Members blocked by an uncertain mint (ops)',
+    label: 'Brand shopping flow blocked (ops)',
     tag: 'Affiliate',
+    // Counts BRANDS, not records: a blocked brand is the thing losing sales,
+    // and it is the unit the reader can act on. The people are counted in the
+    // detail row below, because that is a different number.
     subject: (vars) => {
-      const count = vars.count?.trim();
-      return count
-        ? `${count} member(s) blocked by an uncertain mint`
-        : 'Members blocked by an uncertain mint';
+      const brands = vars.brands?.trim();
+      return brands
+        ? `${brands} brand(s) shopping flow was blocked`
+        : 'Brand shopping flow was blocked';
     },
-    lines: (vars) => [
-      `${vars.count?.trim() || 'Some'} affiliate mint reservation(s) are stuck after the provider call was started but never confirmed.`,
-      'Affected members cannot earn cashback on those brands until the reservation is cleared.',
-      ...optionalLine('Offers', vars.items),
-      ...optionalLine('Batch ref', vars.reference),
-      // IMPORTANT 3 (final whole-branch review): the admin panel this used to
-      // point at (StuckReservationsPanel.tsx) is not mounted anywhere in
-      // apps/admin — no page, route, or API client imports it — so sending an
-      // operator to "Admin → Stuck reservations" sent them to a screen that
-      // does not exist. Name the actual superadmin API instead.
-      'Inspect with GET /admin/affiliate/stuck-reservations, clear with POST /admin/affiliate/stuck-reservations/clear.',
+    // No "mint", no "reservation is uncertain", no "provider call". The reader
+    // is an operator who needs to know what broke, what it costs, and that the
+    // fix is safe — not how the affiliate mint state machine works.
+    lines: () => [
+      'User(s) cannot earn cashback on brand(s), because the tracking link we created never came back from our partner.',
+      'User(s) can shop again, after admin clear stuck reservation(s).',
     ],
+    rows: (vars) => [
+      ...optionalRow('User waiting', vars.count),
+      ...optionalRow('Batch ref', vars.reference),
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    // The screen the operator actually clears these on. A previous review
+    // concluded it was unmounted and replaced it with two curl-shaped
+    // endpoints; the page exists at /stuck-reservations and is in the sidebar.
+    cta: () => ({ label: 'Clear now', href: adminUrl('/stuck-reservations') }),
   },
   'ops.affiliate.tracking_hop_hidden_batch': {
     key: 'ops.affiliate.tracking_hop_hidden_batch',
-    label: 'Involve shops hidden after a paused tracking hop (ops)',
-    tag: 'Affiliate',
+    label: 'Brands hidden after their shopping link stopped working (ops)',
+    tag: 'Catalog',
+    // NOT a fault report. The system caught a dead shopping link and hid the
+    // brand BEFORE customers could tap it and earn nothing — the old copy
+    // ("a catalog hop probe hid 4 Involve shop(s) because the tracking hop is
+    // a pause interstitial") read like a failure and named one supplier, which
+    // implies the others are not checked. They are.
     subject: (vars) => {
       const count = vars.count?.trim();
       return count
-        ? `${count} Involve shop(s) hidden after a paused tracking hop`
-        : 'Involve shops hidden after a paused tracking hop';
+        ? `Fail tracking link respond — ${count} shop(s) was paused currently.`
+        : 'Fail tracking link respond — shop(s) was paused currently.';
     },
-    lines: (vars) => [
-      `A catalog hop probe hid ${vars.count?.trim() || 'one or more'} Involve shop(s) because the tracking hop is a pause interstitial.`,
-      ...optionalLine('Shops', vars.items),
-      ...optionalLine('Batch ref', vars.reference),
-      'Review them in Admin → Brands Management → Tracking liveness. Do not unhide unless the hop is a live merchant and the campaign is still in the Involve feed.',
+    lines: () => [
+      'For these, the link no longer reaches the shop, so the shop(s) are hidden, so nobody taps a brand that would pay them nothing.',
     ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    footerRows: (vars) => [...optionalRow('Batch ref', vars.reference)],
+    // The warning closes the note because it is the most important sentence in
+    // it: unhiding a link that is still dead puts customers straight back to
+    // earning nothing, and only a human can tell the difference.
+    closingLines: () => [
+      'Do not put a brand back until you have opened its link yourself and reached the real shop.',
+    ],
+    cta: () => ({
+      label: 'Review now',
+      href: adminUrl('/brands/tracking-liveness'),
+    }),
   },
   'ops.conversion.attributed_quarantine': {
     key: 'ops.conversion.attributed_quarantine',
-    label: 'Attributed conversion quarantined (ops)',
+    label: 'Conversions on hold (ops)',
     tag: 'Conversions',
-    // #1874: a quarantined ATTRIBUTED conversion is a real member's money
-    // stuck in a state the wallet shows as Pending forever. The unattributed
-    // buckets (hand-pasted links, guest clicks) are expected volume and never
-    // reach this alert — burying this signal under them is how the last
-    // backlog sat unnoticed for months.
-    subject: (vars) => {
-      const offer = vars.items?.trim();
-      return offer
-        ? `Attributed conversion quarantined — ${offer}`
-        : 'Attributed conversion quarantined';
-    },
+    // #1874: an on-hold conversion is a real member's money frozen. The shop
+    // recorded the sale and still pays US; only the member's share is stopped,
+    // and nothing releases it but a person. Sent as ONE daily digest rather
+    // than one email per record, so a growing backlog is visible as a list
+    // instead of arriving as noise and being filtered.
+    subject: (vars) =>
+      `${vars.count?.trim() || 'Some'} conversion(s) was "On hold" and frozen.`,
     lines: (vars) => [
-      'A conversion attributed to a real member was quarantined at ingest ' +
-        '(no matching click-mint record).',
-      ...optionalLine('Offer', vars.items),
-      ...optionalLine('Conversion id', vars.reference),
-      ...optionalLine('Member ref', vars.userRef),
-      ...optionalLine('Source', vars.method),
-      ...optionalLine('Quarantined at', vars.occurredAt),
-      'While quarantined it can never pay out. Review it with the release ' +
-        'flow in Conversion Management (#1874).',
+      'The shop told us about it and will pay us, but we have no record of sending the user there, so we put their share on hold.',
+      '"On hold" needs one click from an admin.',
+      '1. Open Conversion Management',
+      '2. Find this conversion',
+      '3. Re-check this conversion status on Partner system',
+      '4. If the conversion was fine — come back to our system and press "Release"',
+      // A trimmed table has to say so. Fifty rows under a subject claiming
+      // three hundred reads as a broken email, not a capped one.
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the newest 50. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+    ],
+    // Records, not facts: one column heading rather than the same five labels
+    // repeated on every row.
+    tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
+    cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * The dead man's switch for the scheduler.
+   *
+   * `heartbeat_stale` below is the alarm, and it has an unavoidable hole: most
+   * of the alerting runs on the very machine it reports on. This note inverts
+   * the signal — it arrives every morning while things are FINE, so its absence
+   * is the warning, and absence cannot be swallowed by a dead worker.
+   *
+   * When a flow has failed it says so in the same note rather than sending a
+   * second one: the reader already opens this every morning.
+   */
+  'ops.scheduler.heartbeat_healthy': {
+    key: 'ops.scheduler.heartbeat_healthy',
+    label: 'Scheduled work healthy (ops)',
+    tag: 'Scheduler',
+    // Counts working-out-of-total. All fine is the quiet case; anything less
+    // says so in the subject, because that is all a phone preview shows.
+    subject: (vars) => {
+      const ok = vars.count?.trim();
+      const total = vars.brands?.trim();
+      return ok && total && ok !== total
+        ? `Operation update — ${ok}/${total} is running fine, please come checking on the fail flow.`
+        : 'Operation update — everything is running fine.';
+    },
+    // The subject IS the headline; repeating it as a body line would print it
+    // twice in the HTML. A broken flow earns a body line, because its reason
+    // cannot fit in a subject.
+    lines: (vars) => bulletItems(vars.failures),
+    // Only the flows still WORKING. A broken one is named above with its
+    // reason; leaving it in the list too would say both things at once.
+    items: (vars) =>
+      vars.items?.trim()
+        ? bulletItems(vars.items)
+        : [
+            'Monthly ranking payouts',
+            'Daily points',
+            'Pulling new purchases in from the shops',
+            'These alert emails',
+          ],
+    itemsLabel: '',
+    // Present only when something failed: an "action" row on a healthy note
+    // would be a request to do nothing.
+    rows: (vars) => [
+      ...optionalRow('Tracked at', bangkokDateTime(vars.occurredAtFailure)),
+      ...optionalRow('Requested action', vars.machineAction),
+    ],
+    // Provenance, not subject matter: the flows are the message, the machine
+    // vouching for them closes the note.
+    footerRows: (vars) => [
+      ...optionalRow('Last check-in', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Machine', vars.machine),
     ],
   },
   'ops.scheduler.heartbeat_stale': {
     key: 'ops.scheduler.heartbeat_stale',
-    label: 'Scheduled-job owner heartbeat stale (ops)',
+    label: 'Scheduled work has stopped (ops)',
     tag: 'Scheduler',
-    subject: () => 'Scheduled-job owner is down — money crons are not running',
-    lines: (vars) => [
-      'The legacy-cron owner has stopped writing its liveness heartbeat (the last writer is named below — normally gogocash-worker).',
-      'Monthly rank payout, daily point awards, conversion sync, and media recovery are NOT running while it is down.',
-      ...optionalLine('Last beat at', vars.occurredAt),
-      ...optionalLine('Last writer', vars.items),
-      ...optionalLine('Owner token', vars.reference),
-      'Check the gogocash-worker service in Railway (deployment status, crash loop past its restart budget, App Sleeping).',
-      'Verify recovery with: railway logs --service gogocash-worker | grep scheduler-ownership',
+    // The twin of heartbeat_conflict: that one is TWO machines doing the
+    // scheduled work, this is none. Named in the same words as the healthy
+    // note so the pair can be read against each other at a glance.
+    subject: () =>
+      'Operation update — the machine stopped, nothing on a timer is running.',
+    lines: () => [
+      // The reader's first question, and the answer is mostly reassuring —
+      // most of these jobs ask "what still needs doing?" on their next run, so
+      // a customer is paid late rather than never.
+      'Most of this catches up by itself once the machine is back.',
+      // The exception is the expensive one and it earns its own sentence:
+      // `addConversionReward` fires once, at 01:00 on the 7th, and a missed
+      // firing is not retried by the scheduler.
+      'The one exception is the monthly ranking payout — it runs once, on the 7th, and does not try again. If the machine is down that morning, someone has to run it by hand.',
+    ],
+    items: () => [
+      'Monthly ranking payouts',
+      'Daily points',
+      'Pulling new purchases in from the shops',
+      'These alert emails',
+    ],
+    itemsLabel: 'Stopped until it is back:',
+    footerRows: (vars) => [
+      ...optionalRow('Last check-in', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Machine', vars.items),
+    ],
+    // `owner_token` is deliberately NOT shown, and neither are the two Railway
+    // commands this used to end with: they were written for a developer and
+    // sent to whoever reads the ops mailbox.
+    closingLines: () => [
+      'Send this email to a developer — the scheduled work runs outside the admin panel, and it does not restart itself.',
     ],
   },
   'ops.scheduler.heartbeat_conflict': {
     key: 'ops.scheduler.heartbeat_conflict',
-    label: 'Multiple scheduled-job owners detected (ops)',
+    label: 'Two machines running the scheduled work (ops)',
     tag: 'Scheduler',
+    // The twin of heartbeat_stale: that one is NOBODY doing the scheduled
+    // work, this is two machines doing it at once.
+    subject: () =>
+      'Two machines is running — both think they own the scheduled work.',
+    lines: () => [
+      // Second, because it is the reader's first question. The claim is
+      // load-bearing and true: `adminAddRewardConversionForQuest` refuses to
+      // run at all unless the unique reward-idempotency index is attested
+      // live, so a double run cannot double-pay.
+      'Customer money is safe. — The system physically refuses to pay the same reward twice, and refuses to pay at all if that protection is not switched on.',
+      // Third, because it is what is actually being spent while nobody looks.
+      // Doubling every provider call eats the monthly mint quota that
+      // `ops.affiliate.involve_mint_quota_warn` exists to ration.
+      'The cost is with our partners. — Every purchase pull and every link request is being made twice, which burns through the monthly limits they give us.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Machines', vars.items),
+      ...optionalRow('Found at', bangkokDateTime(vars.occurredAt)),
+    ],
+    // `owner_token` is deliberately NOT shown. It is the credential a service
+    // presents to claim cron ownership — it identifies nothing the reader can
+    // act on, and the old copy printed both of them side by side.
+    closingLines: () => [
+      'This is a settings problem, not a code problem. Send this email to a developer — only one machine should be doing this work.',
+    ],
+  },
+  'ops.affiliate.involve_mint_quota_warn': {
+    key: 'ops.affiliate.involve_mint_quota_warn',
+    label: 'Involve mint quota warning (ops)',
+    tag: 'Affiliate',
     subject: (vars) => {
-      const count = vars.count?.trim();
-      return `${count || 'Multiple'} scheduled-job owners detected — legacy crons multi-firing`;
+      const used = vars.count?.trim();
+      const cap = vars.reference?.trim();
+      return used && cap
+        ? `Involve mint quota ${used}/${cap} in the rolling window`
+        : 'Involve mint quota warning';
     },
     lines: (vars) => [
-      `${vars.count?.trim() || 'Multiple'} services wrote a FRESH legacy-cron heartbeat: CRON_ENABLED is on for more than one service.`,
-      'Every legacy cron is multi-firing (duplicate provider calls and scans). Money writes are DB-fenced, but this violates the audited single-owner invariant.',
-      ...optionalLine('Services', vars.items),
-      ...optionalLine('Owner tokens', vars.reference),
-      ...optionalLine('Detected at', vars.occurredAt),
-      'Set CRON_ENABLED=false on every service except gogocash-worker — see docs/railway-env-matrix.md, Legacy cron gate.',
+      'Rolling 30-day Involve /deeplink/generate use has crossed the warning line (#2258).',
+      'Cache hits are free. New unique member×brand×destination mints spend the cap.',
+      ...optionalLine('Used', vars.count),
+      ...optionalLine('Cap', vars.reference),
+      ...optionalLine('Observed at', vars.occurredAt),
+      'Inspect with GET /admin/affiliate/involve-quota. Floors are env (INVOLVE_MINT_QUOTA_*). Plan B is a second network (#2257).',
     ],
   },
 };
@@ -229,12 +549,73 @@ export const OPS_ALERT_EVENT_CATALOG: Readonly<
 export function renderOpsAlertEvent(
   key: OpsAlertEventKey,
   vars: OpsAlertVars,
+  table?: readonly (readonly string[])[],
 ): RenderedOpsAlert {
   const definition = OPS_ALERT_EVENT_CATALOG[key];
   const lines = definition.lines(vars).filter((line) => line.trim().length > 0);
+  const rows = definition.rows?.(vars).filter((row) => row.value.trim() !== '');
+  const items = definition.items?.(vars);
+  const cta = definition.cta?.(vars);
+  const closingLines = definition
+    .closingLines?.(vars)
+    .filter((line) => line.trim().length > 0);
+  const tableHeader = definition.tableHeader;
+  const tableRows = tableHeader && table?.length ? table : undefined;
+  const footerRows = definition
+    .footerRows?.(vars)
+    .filter((row) => row.value.trim() !== '');
+
+  // The plain-text part mirrors the HTML so a text-only client loses nothing:
+  // headline, the same rows, the same bullets, then the button as a bare URL.
+  const textBlocks: string[] = [...lines];
+  const pushRowBlock = (block?: readonly OpsAlertRow[]) => {
+    if (!block?.length) return;
+    textBlocks.push('');
+    block.forEach((row, i) => {
+      // Same break as the HTML spacer, so a text-only client reads the same
+      // two blocks rather than one undifferentiated list.
+      if (i > 0 && row.group !== block[i - 1].group) textBlocks.push('');
+      textBlocks.push(`${row.label} : ${row.value}`);
+    });
+  };
+  pushRowBlock(rows);
+  if (items?.length) {
+    // Its own block, like the identifier rows above: the brand list is what the
+    // reader scans, and running it straight on from the last detail row turned
+    // the two into one paragraph.
+    textBlocks.push(
+      '',
+      ...(definition.itemsLabel === ''
+        ? []
+        : [definition.itemsLabel ?? 'Offers:']),
+      ...items.map((name) => `• ${name}`),
+    );
+  }
+  if (tableRows) {
+    // The operator's own one-line record shape, numbered to match the leading
+    // column of the HTML table so the two parts read against each other.
+    textBlocks.push(
+      '',
+      ...tableRows.map((row, i) => `${i + 1}. ${row.join(' — ')}`),
+    );
+  }
+  pushRowBlock(footerRows);
+  if (closingLines?.length) {
+    textBlocks.push('', ...closingLines);
+  }
+  if (cta) {
+    textBlocks.push('', `${cta.label}: ${cta.href}`);
+  }
+
   return {
     subject: definition.subject(vars),
     lines,
-    text: [...lines, ...SIGN_OFF].join('\n'),
+    ...(rows?.length ? { rows } : {}),
+    ...(items?.length ? { items } : {}),
+    ...(tableRows ? { tableHeader, table: tableRows } : {}),
+    ...(footerRows?.length ? { footerRows } : {}),
+    ...(closingLines?.length ? { closingLines } : {}),
+    ...(cta ? { cta } : {}),
+    text: [...textBlocks, ...SIGN_OFF].join('\n'),
   };
 }

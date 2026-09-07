@@ -21,8 +21,8 @@ type GototrackMerchantSeed = {
 
 const platforms = ['android', 'ios', 'web', 'line'];
 
-const SHOPEE_TH_OFFER_ID = 5030;
-const SHOPEE_TH_NETWORK_MERCHANT_ID = 103876;
+const SHOPEE_TH_OFFER_ID = 5031;
+const SHOPEE_TH_NETWORK_MERCHANT_ID = 103877;
 
 const candidate = (
   slug: string,
@@ -91,14 +91,22 @@ const candidate = (
 export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // The only fully mapped row: ids proven against Involve and live on preview.
   //
-  // NOTE FOR THE FOUNDER, deliberately not actioned here: offer 5031
-  // ("Shopee TH - CPS") is the general storefront programme, while 5030 is a
-  // KOL-specific commission variant over the same store and the same app. If
-  // GoGoCash is not enrolled as a KOL, 5031 is probably the correct owner of Shopee
-  // traffic. That is a commercial-programme choice with a payout consequence, so it
-  // is not being switched on a whim — 5030 stays because it is the one identity with
-  // a proven mint. Both offers resolve to `com.shopee.th`, so detection cannot tell
-  // them apart; exactly one may own the brand.
+  // Switched from 5030 to 5031 on founder decision, 2026-09-01.
+  //
+  // 5031 ("Shopee TH - CPS") is the general storefront programme; 5030 is a
+  // KOL-specific variant over the same store and the same app. GoGoCash is not
+  // enrolled as a KOL, so 5030's rate was never actually earnable — it was an
+  // attractive number we could not collect on. Both offers resolve to
+  // `com.shopee.th`, so detection cannot tell them apart and exactly one may
+  // own the brand.
+  //
+  // The payout consequence is large and was accepted knowingly: production
+  // `commission_store` is 18.13 on 5030 against 0.29 on 5031, and neither offer
+  // carries a parseable `commissions[]` percentage (both are "-" placeholders),
+  // so `deriveCashbackRate` falls through to `commission_store`. Customer
+  // cashback therefore drops from roughly 12.7% to roughly 0.2% at the 30%
+  // platform fee. If 0.29 turns out to be a provider data defect rather than a
+  // real CPS rate, this row is where to correct it.
   {
     ...candidate(
       'shopee',
@@ -370,7 +378,9 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
  *  - ALL Accor+ (5001): membership checkout on accorplus.com; the hotel app
  *    already belongs to Accor 4485.
  *  - SHEIN USD global (4949): shares `com.zzkko` with SEA 5043.
- *  - Shopee TH CPS (5031): shares `com.shopee.th` with KOL 5030.
+ *  - Shopee TH KOL (5030): shares `com.shopee.th` with CPS 5031, which owns the
+ *    brand as of 2026-09-01. GoGoCash is not a KOL, so 5030's higher headline
+ *    rate is not earnable.
  *  - Go City (2121): the Play app is a purchased-pass wallet, not checkout.
  *  - FOREO (925): device-companion app with a shop tab — same trap as
  *    adidas Running vs the adidas store.

@@ -12,6 +12,7 @@ import { getResponsiveHomeLayoutMetrics } from "@mobile/design/webDesignParity";
 import {
   getPromoSectionCards,
   getPromoSectionRowsPerPage,
+  withBrandRailDensity,
 } from "@mobile/screens/home/homeHelpers";
 import { type CompactBrandLogoOfferCardProps } from "@mobile/screens/home/homeTypes";
 
@@ -71,5 +72,28 @@ describe("getPromoSectionCards > other sections stay untouched", () => {
 
   it("given any other section id > then every card is returned uncapped", () => {
     expect(getPromoSectionCards("something-else", cards(20), desktop)).toHaveLength(20);
+  });
+});
+
+describe("withBrandRailDensity > discover-brand-rail-density-v1", () => {
+  it("given control > then leaves the two-row layout unchanged", () => {
+    const denser = withBrandRailDensity(desktop, "control");
+    expect(denser).toBe(desktop);
+    expect(denser.topBrandRowsPerPage).toBe(2);
+  });
+
+  it("given test > then adds one row and recomputes height + page size", () => {
+    const denser = withBrandRailDensity(desktop, "test");
+    expect(denser.topBrandRowsPerPage).toBe(3);
+    expect(denser.topBrandCardsPerPage).toBe(
+      desktop.topBrandColumns * 3,
+    );
+    expect(denser.topBrandGridHeight).toBe(
+      3 * desktop.topBrandCardHeight + 2 * desktop.topBrandGap,
+    );
+    expect(getPromoSectionCards("trending", cards(20), denser)).toHaveLength(
+      denser.topBrandDesignColumns * 3,
+    );
+    expect(getPromoSectionRowsPerPage("travel", denser)).toBe(1);
   });
 });

@@ -27,6 +27,8 @@ const REQUIRED_ONLY = {
   subBannerTh: file("sub-banner-th"),
   subBannerRightEn: null,
   subBannerRightTh: null,
+  cardBannerEn: null,
+  cardBannerTh: null,
 };
 
 describe("right sub banner slot", () => {
@@ -45,6 +47,8 @@ describe("right sub banner slot", () => {
       ...REQUIRED_ONLY,
       subBannerRightEn: file("sub-banner-right-en"),
       subBannerRightTh: file("sub-banner-right-th"),
+      cardBannerEn: null,
+      cardBannerTh: null,
       requestKey: "quest-media:right-banner",
       campaignRevision: 1,
       configRevision: 1,
@@ -79,6 +83,60 @@ describe("right sub banner slot", () => {
   });
 });
 
+/**
+ * GGQ is the monthly campaign and runs one at a time. A sponsor quest is a
+ * different product — its own leaderboard, its own prizes — so it runs
+ * alongside GGQ and alongside other sponsor quests on purpose, and the API's
+ * window rule narrows by this field.
+ *
+ * Absent already means GGQ on the server, for every quest that predates the
+ * field. So the field is sent ONLY for a sponsor quest: sending "ggq"
+ * explicitly would change the replay identity of every ordinary create for no
+ * gain.
+ */
+describe("quest kind", () => {
+  const base = {
+    requestKey: "quest-media:kind",
+    campaignRevision: 0,
+    configRevision: 0,
+    startDate: "2026-07-01T02:30:00.000Z",
+    endDate: "2026-07-31T15:15:00.000Z",
+    facebookPage: "",
+    facebookPost: "",
+    line: "",
+    ...REQUIRED_ONLY,
+  };
+
+  it("given a sponsor quest > then the kind is sent", () => {
+    const form = buildQuestCampaignFormData({ ...base, questType: "sponsor" });
+
+    expect(form.get("quest_type")).toBe("sponsor");
+  });
+
+  it("given an ordinary GGQ > then no kind is sent", () => {
+    expect(buildQuestCampaignFormData(base).has("quest_type")).toBe(false);
+    expect(
+      buildQuestCampaignFormData({ ...base, questType: "ggq" }).has(
+        "quest_type",
+      ),
+    ).toBe(false);
+  });
+
+  it("given a GGQ > then the replay fingerprint is unchanged by the new field", () => {
+    // A changed fingerprint on every existing quest would make the first save
+    // after deploy look like a different command.
+    expect(questCampaignFingerprint({ ...base, questType: "ggq" })).toBe(
+      questCampaignFingerprint(base),
+    );
+  });
+
+  it("given a sponsor quest > then it is a different command from the same GGQ", () => {
+    expect(
+      questCampaignFingerprint({ ...base, questType: "sponsor" }),
+    ).not.toBe(questCampaignFingerprint(base));
+  });
+});
+
 describe("questCampaignFormData", () => {
   it("sends command identity and only multipart File values for all four banners", () => {
     const banners = {
@@ -88,6 +146,8 @@ describe("questCampaignFormData", () => {
       subBannerTh: file("sub-banner-th"),
       subBannerRightEn: null,
       subBannerRightTh: null,
+      cardBannerEn: null,
+      cardBannerTh: null,
     };
 
     const form = buildQuestCampaignFormData({
@@ -139,6 +199,8 @@ describe("questCampaignFormData", () => {
       subBannerTh: null,
       subBannerRightEn: null,
       subBannerRightTh: null,
+      cardBannerEn: null,
+      cardBannerTh: null,
     });
 
     expect(form.get("facebook_page")).toBe("");
@@ -162,6 +224,8 @@ describe("questCampaignFormData", () => {
       subBannerTh: null,
       subBannerRightEn: null,
       subBannerRightTh: null,
+      cardBannerEn: null,
+      cardBannerTh: null,
     });
 
     expect(form.get("facebook_page")).toBe("GoGoCashTH");
@@ -195,6 +259,8 @@ describe("questCampaignFormData", () => {
         subBannerTh: null,
         subBannerRightEn: null,
         subBannerRightTh: null,
+        cardBannerEn: null,
+        cardBannerTh: null,
       }),
     ).toThrow("Banner EN must be a newly selected image file.");
   });
@@ -272,6 +338,8 @@ describe("bannerOnlyCampaignInput", () => {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 
   const editedDraft = {
@@ -286,6 +354,8 @@ describe("bannerOnlyCampaignInput", () => {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 
   // The whole point of the separate submit. `questPatch` unconditionally
@@ -338,6 +408,8 @@ describe("hasPendingQuestBanner", () => {
         subBannerTh: null,
         subBannerRightEn: null,
         subBannerRightTh: null,
+        cardBannerEn: null,
+        cardBannerTh: null,
       }),
     ).toBe(false);
   });
@@ -358,6 +430,8 @@ describe("hasPendingQuestBanner", () => {
         subBannerTh: null,
         subBannerRightEn: null,
         subBannerRightTh: null,
+        cardBannerEn: null,
+        cardBannerTh: null,
         [slot]: file(slot),
       }),
     ).toBe(true);
@@ -540,6 +614,8 @@ describe("questRequiredBannerPresence", () => {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 
   const ALL_SAVED = {

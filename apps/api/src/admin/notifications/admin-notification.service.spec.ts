@@ -5,10 +5,23 @@ import { Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { AdminNotificationService } from './admin-notification.service';
 import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
 
 const ADMIN_ID = 'admin-1';
+
+/**
+ * Existing suites describe the FULL inbox, so they read as a super admin.
+ *
+ * The service fails closed on an unknown role, which is correct behaviour and
+ * would otherwise silently empty the withdrawal assertions below. Stating the
+ * role makes each suite say whose view it is describing.
+ */
+const AS_SUPERADMIN = { role: 'superadmin' } as const;
 
 function chain(rows: unknown[]) {
   return {
@@ -25,6 +38,9 @@ interface Harness {
   offerModel: { find: jest.Mock };
   userModel: { find: jest.Mock };
   readModel: { find: jest.Mock; bulkWrite: jest.Mock };
+  reservationCollection: { find: jest.Mock };
+  conversionModel: { find: jest.Mock };
+  missingOrderModel: { find: jest.Mock };
   withdrawChain: ReturnType<typeof chain>;
   offerChain: ReturnType<typeof chain>;
 }
@@ -34,9 +50,32 @@ async function buildHarness(opts?: {
   offers?: unknown[];
   users?: unknown[];
   readKeys?: string[];
+  reservations?: unknown[];
+  conversions?: unknown[];
+  missingOrders?: unknown[];
 }): Promise<Harness> {
   const withdrawChain = chain(opts?.withdrawals ?? []);
   const offerChain = chain(opts?.offers ?? []);
+  // Reservations have no registered Mongoose model — the sweep reaches the
+  // native collection, so this half is `.find().project().sort().limit()
+  // .toArray()`, not `.select().lean()`.
+  const reservationCollection = {
+    find: jest.fn().mockReturnValue({
+      project: jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          limit: jest.fn().mockReturnValue({
+            toArray: jest.fn().mockResolvedValue(opts?.reservations ?? []),
+          }),
+        }),
+      }),
+    }),
+  };
+  const conversionModel = {
+    find: jest.fn().mockReturnValue(chain(opts?.conversions ?? [])),
+  };
+  const missingOrderModel = {
+    find: jest.fn().mockReturnValue(chain(opts?.missingOrders ?? [])),
+  };
   const withdrawModel = { find: jest.fn().mockReturnValue(withdrawChain) };
   const offerModel = { find: jest.fn().mockReturnValue(offerChain) };
   const userModel = {
@@ -67,6 +106,15 @@ async function buildHarness(opts?: {
         provide: getModelToken(AdminNotificationRead.name),
         useValue: readModel,
       },
+      {
+        provide: getModelToken(Deeplink.name),
+        useValue: { db: { collection: () => reservationCollection } },
+      },
+      { provide: getModelToken(Conversion.name), useValue: conversionModel },
+      {
+        provide: getModelToken(MissionOrder.name),
+        useValue: missingOrderModel,
+      },
     ],
   }).compile();
 
@@ -76,6 +124,9 @@ async function buildHarness(opts?: {
     offerModel,
     userModel,
     readModel,
+    reservationCollection,
+    conversionModel,
+    missingOrderModel,
     withdrawChain,
     offerChain,
   };
@@ -110,7 +161,7 @@ describe('AdminNotificationService', () => {
     it('reads pending withdrawals and pending-review offers only', async () => {
       const { service, withdrawModel, offerModel } = await buildHarness();
 
-      await service.list({}, ADMIN_ID);
+      await service.list({}, ADMIN_ID, HQ_ACCESS, AS_SUPERADMIN);
 
       expect(withdrawModel.find).toHaveBeenCalledWith({ status: 'pending' });
       expect(offerModel.find).toHaveBeenCalledWith({
@@ -128,7 +179,12 @@ describe('AdminNotificationService', () => {
         offers: [newer],
       });
 
-      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
+      const { items } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(items.map((i) => i.kind)).toEqual([
         'offer_pending_review',
@@ -143,7 +199,12 @@ describe('AdminNotificationService', () => {
         users: [{ _id: userId, username: 'alice' }],
       });
 
-      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
+      const { items } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(items[0]).toEqual({
         key: `w:${String(row._id)}`,
@@ -162,7 +223,12 @@ describe('AdminNotificationService', () => {
       const row = offer({ offer_name_display: 'Banana IT TH' });
       const { service } = await buildHarness({ offers: [row] });
 
-      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
+      const { items } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(items[0]).toMatchObject({
         key: `o:${String(row._id)}`,
@@ -186,7 +252,7 @@ describe('AdminNotificationService', () => {
         users: [{ _id: shared, username: 'alice' }],
       });
 
-      await service.list({ filter: 'all' }, ADMIN_ID);
+      await service.list({ filter: 'all' }, ADMIN_ID, HQ_ACCESS, AS_SUPERADMIN);
 
       expect(userModel.find).toHaveBeenCalledTimes(1);
       // Deduplicated: the repeated member id is looked up once.
@@ -197,7 +263,7 @@ describe('AdminNotificationService', () => {
     it('skips the user query entirely when there are no withdrawals', async () => {
       const { service, userModel } = await buildHarness({ offers: [offer()] });
 
-      await service.list({ filter: 'all' }, ADMIN_ID);
+      await service.list({ filter: 'all' }, ADMIN_ID, HQ_ACCESS, AS_SUPERADMIN);
 
       expect(userModel.find).not.toHaveBeenCalled();
     });
@@ -211,7 +277,12 @@ describe('AdminNotificationService', () => {
         users: 'username' in user ? [{ _id: userId, ...user }] : [],
       });
 
-      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
+      const { items } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(items[0].primary).toBe(expected);
     });
@@ -221,7 +292,12 @@ describe('AdminNotificationService', () => {
         withdrawals: [withdrawal({ amount_net: undefined })],
       });
 
-      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
+      const { items } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(items[0].secondary).toBe('Amount unavailable');
     });
@@ -231,7 +307,12 @@ describe('AdminNotificationService', () => {
         withdrawals: [withdrawal({ createdAt: undefined })],
       });
 
-      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
+      const { items } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       // Epoch, not '' — sorting must stay total.
       expect(items[0].occurredAt).toBe('1970-01-01T00:00:00.000Z');
@@ -249,6 +330,8 @@ describe('AdminNotificationService', () => {
       const { items, unreadCount } = await service.list(
         { filter: 'all' },
         ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
       );
 
       expect(items[0].read).toBe(true);
@@ -264,10 +347,20 @@ describe('AdminNotificationService', () => {
         readKeys: [`w:${String(readRow._id)}`],
       });
 
-      const unread = await harness.service.list({ filter: 'unread' }, ADMIN_ID);
+      const unread = await harness.service.list(
+        { filter: 'unread' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
       expect(unread.items.map((i) => i.kind)).toEqual(['offer_pending_review']);
 
-      const all = await harness.service.list({ filter: 'all' }, ADMIN_ID);
+      const all = await harness.service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
       expect(all.items).toHaveLength(2);
       // The count is of unread items regardless of which filter is applied.
       expect(all.unreadCount).toBe(1);
@@ -335,7 +428,11 @@ describe('AdminNotificationService', () => {
       });
       readModel.bulkWrite.mockResolvedValue({ upsertedCount: 2 });
 
-      const result = await service.markAllRead(ADMIN_ID);
+      const result = await service.markAllRead(
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(result).toEqual({ marked: 2 });
       const marked = readModel.bulkWrite.mock.calls[0][0].map(
@@ -358,7 +455,12 @@ describe('AdminNotificationService', () => {
       const w = withdrawal();
       const { service, readModel } = await buildHarness({ withdrawals: [w] });
 
-      await service.list({ filter: 'unread', limit: 50 }, ADMIN_ID);
+      await service.list(
+        { filter: 'unread', limit: 50 },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(readModel.find).toHaveBeenCalledWith(
         expect.objectContaining({ read_by_admin_id: ADMIN_ID }),
@@ -382,7 +484,9 @@ describe('AdminNotificationService', () => {
         readKeys: [`w:${String(w._id)}`],
       });
 
-      await expect(service.markAllRead(ADMIN_ID)).resolves.toEqual({
+      await expect(
+        service.markAllRead(ADMIN_ID, HQ_ACCESS, AS_SUPERADMIN),
+      ).resolves.toEqual({
         marked: 0,
       });
       expect(readModel.bulkWrite).not.toHaveBeenCalled();
@@ -393,7 +497,7 @@ describe('AdminNotificationService', () => {
     it('caps each bucket at 50 so the bell cannot scan the whole collection', async () => {
       const { service, withdrawChain, offerChain } = await buildHarness();
 
-      await service.list({}, ADMIN_ID);
+      await service.list({}, ADMIN_ID, HQ_ACCESS, AS_SUPERADMIN);
 
       expect(withdrawChain.limit).toHaveBeenCalledWith(50);
       expect(offerChain.limit).toHaveBeenCalledWith(50);
@@ -407,6 +511,8 @@ describe('AdminNotificationService', () => {
       const result = await service.list(
         { filter: 'all', limit: 100 },
         ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
       );
 
       expect(result.hasMore).toBe(true);
@@ -418,7 +524,12 @@ describe('AdminNotificationService', () => {
         withdrawals: [withdrawal(), withdrawal()],
       });
 
-      const result = await service.list({ filter: 'all', limit: 1 }, ADMIN_ID);
+      const result = await service.list(
+        { filter: 'all', limit: 1 },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
 
       expect(result.items).toHaveLength(1);
       expect(result.hasMore).toBe(true);
@@ -442,10 +553,284 @@ describe('AdminNotificationService', () => {
         offers: [offer()],
       });
 
-      await expect(service.unreadCount(ADMIN_ID)).resolves.toEqual({
+      await expect(
+        service.unreadCount(ADMIN_ID, HQ_ACCESS, AS_SUPERADMIN),
+      ).resolves.toEqual({
         unreadCount: 2,
         hasMore: false,
       });
     });
+  });
+});
+
+/**
+ * #2336 — three more queues where a PERSON is blocked and nothing surfaced it.
+ *
+ * The bell's bar is "someone is waiting on you". A brand the system already hid
+ * for a dead tracking link is deliberately absent: nobody waits on it, and
+ * optional items are how a bell stops being read.
+ */
+describe('AdminNotificationService blocked-work buckets', () => {
+  const SHA = 'a'.repeat(64);
+
+  it('surfaces a stuck reservation as a member locked out of a brand', async () => {
+    const { service } = await buildHarness({
+      reservations: [
+        {
+          _id: SHA,
+          offer_id: 5043,
+          lease_expires_at: new Date('2026-09-01T10:00:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list(
+      { filter: 'all' },
+      'admin-1',
+      HQ_ACCESS,
+      AS_SUPERADMIN,
+    );
+    const item = res.items.find(
+      (i) => i.kind === 'affiliate_reservation_stuck',
+    );
+
+    expect(item).toBeDefined();
+    expect(item!.key).toBe(`s:${SHA}`);
+    expect(item!.href).toBe('/stuck-reservations');
+    expect(item!.title).toBe('Member blocked from a brand');
+  });
+
+  it('surfaces an on-hold conversion as frozen money', async () => {
+    const id = new Types.ObjectId();
+    const { service } = await buildHarness({
+      conversions: [
+        {
+          _id: id,
+          conversion_id: 8842119,
+          offer_name: 'Shopee TH',
+          datetime_conversion: new Date('2026-09-02T07:22:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list(
+      { filter: 'all' },
+      'admin-1',
+      HQ_ACCESS,
+      AS_SUPERADMIN,
+    );
+    const item = res.items.find((i) => i.kind === 'conversion_on_hold');
+
+    expect(item).toBeDefined();
+    expect(item!.key).toBe(`c:${id.toHexString()}`);
+    expect(item!.href).toBe('/conversion');
+    expect(item!.primary).toBe('Shopee TH');
+  });
+
+  it('surfaces a missing-order claim as a customer waiting for a reply', async () => {
+    const id = new Types.ObjectId();
+    const { service } = await buildHarness({
+      missingOrders: [
+        {
+          _id: id,
+          offer_name: 'Lazada TH',
+          status: 'pending',
+          createdAt: new Date('2026-09-02T09:00:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list(
+      { filter: 'all' },
+      'admin-1',
+      HQ_ACCESS,
+      AS_SUPERADMIN,
+    );
+    const item = res.items.find((i) => i.kind === 'missing_order_claim');
+
+    expect(item).toBeDefined();
+    expect(item!.key).toBe(`m:${id.toHexString()}`);
+    expect(item!.href).toBe('/missing-orders');
+  });
+
+  /**
+   * Only the states that still need a person. A claim already approved or
+   * rejected is finished work, and showing it is the staleness this inbox is
+   * designed to make impossible.
+   */
+  it('reads only the claim states still waiting on someone', async () => {
+    const { service, missingOrderModel } = await buildHarness();
+    await service.list({ filter: 'all' }, 'admin-1', HQ_ACCESS, AS_SUPERADMIN);
+
+    expect(missingOrderModel.find).toHaveBeenCalledWith({
+      status: { $in: ['pending', 'under_review'] },
+    });
+  });
+
+  /** The same freeze reason the daily digest reports, and no other. */
+  it('reads only conversions frozen for the missing-record reason', async () => {
+    const { service, conversionModel } = await buildHarness();
+    await service.list({ filter: 'all' }, 'admin-1', HQ_ACCESS, AS_SUPERADMIN);
+
+    expect(conversionModel.find).toHaveBeenCalledWith({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+  });
+
+  /**
+   * One list sorted by who has waited longest, ACROSS types — not grouped by
+   * kind. A member frozen for three days outranks a brand added this morning.
+   */
+  it('sorts every kind together, oldest wait first', async () => {
+    const { service } = await buildHarness({
+      offers: [offer({ createdAt: new Date('2026-09-03T09:00:00.000Z') })],
+      reservations: [
+        {
+          _id: SHA,
+          offer_id: 1,
+          lease_expires_at: new Date('2026-08-31T09:00:00.000Z'),
+        },
+      ],
+    });
+
+    const res = await service.list(
+      { filter: 'all' },
+      'admin-1',
+      HQ_ACCESS,
+      AS_SUPERADMIN,
+    );
+    const kinds = res.items.map((i) => i.kind);
+
+    // Newest first is the existing contract; the point is that the two kinds
+    // interleave by time rather than sitting in separate blocks.
+    expect(kinds).toEqual([
+      'offer_pending_review',
+      'affiliate_reservation_stuck',
+    ]);
+  });
+});
+
+/**
+ * Who sees which section.
+ *
+ * Operator's setup, 2026-09-03: super admins and the Admin (approver) tier see
+ * every section. Editors (`support`) and viewers see everything except
+ * withdrawals.
+ *
+ * Withdrawals were super-admin-only for the first routing pass and were opened
+ * to the Admin tier the same day: `approver` is the tier the API gates
+ * withdrawal approval on, so hiding the queue from it left the people who press
+ * Approve unable to see what was waiting.
+ *
+ * Filtering happens server-side, not in the dropdown: a section hidden only in
+ * the UI is still delivered over the wire, and the unread COUNT would still
+ * include it — so the badge would promise work the reader cannot see.
+ */
+describe('AdminNotificationService role visibility', () => {
+  it('shows a super admin every kind', async () => {
+    const { service } = await buildHarness({
+      withdrawals: [withdrawal()],
+      offers: [offer()],
+    });
+
+    const res = await service.list({ filter: 'all' }, 'admin-1', HQ_ACCESS, {
+      role: 'superadmin',
+    });
+
+    expect(res.items.map((i) => i.kind)).toContain('withdrawal_pending');
+    expect(res.items.map((i) => i.kind)).toContain('offer_pending_review');
+  });
+
+  it('shows the approver tier every kind, withdrawals included', async () => {
+    const { service } = await buildHarness({
+      withdrawals: [withdrawal()],
+      offers: [offer()],
+    });
+
+    const res = await service.list({ filter: 'all' }, 'admin-2', HQ_ACCESS, {
+      role: 'approver',
+    });
+
+    expect(res.items.map((i) => i.kind)).toContain('withdrawal_pending');
+    expect(res.items.map((i) => i.kind)).toContain('offer_pending_review');
+  });
+
+  /** The console spells the same tier "admin"; both must resolve. */
+  it('accepts either spelling of a tier that sees withdrawals', async () => {
+    for (const role of ['superadmin', 'super_admin', 'approver', 'admin']) {
+      const { service } = await buildHarness({ withdrawals: [withdrawal()] });
+
+      const res = await service.list({ filter: 'all' }, 'admin-2', HQ_ACCESS, {
+        role: role as never,
+      });
+
+      expect(res.items.map((i) => i.kind)).toContain('withdrawal_pending');
+    }
+  });
+
+  /**
+   * The boundary that now carries the weight. Opening withdrawals to the Admin
+   * tier moved the line down one step, not off the map: editors and viewers
+   * cannot approve a payout, so the queue stays out of their bell.
+   */
+  it('still hides withdrawals from editors and viewers', async () => {
+    for (const role of ['support', 'viewer']) {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal()],
+        offers: [offer()],
+      });
+
+      const res = await service.list({ filter: 'all' }, 'admin-4', HQ_ACCESS, {
+        role: role as never,
+      });
+
+      expect(res.items.map((i) => i.kind)).not.toContain('withdrawal_pending');
+      expect(res.items.map((i) => i.kind)).toContain('offer_pending_review');
+    }
+  });
+
+  /**
+   * The badge must match the list. A count that includes hidden items promises
+   * work the reader cannot find, which is worse than no badge at all.
+   */
+  it('counts only what the reader can see', async () => {
+    const { service } = await buildHarness({
+      withdrawals: [withdrawal(), withdrawal()],
+      offers: [offer()],
+    });
+
+    const asEditor = await service.unreadCount('admin-4', HQ_ACCESS, {
+      role: 'support',
+    });
+    const asAdmin = await service.unreadCount('admin-2', HQ_ACCESS, {
+      role: 'approver',
+    });
+    const asSuper = await service.unreadCount('admin-1', HQ_ACCESS, {
+      role: 'superadmin',
+    });
+
+    expect(asEditor.unreadCount).toBe(1);
+    expect(asAdmin.unreadCount).toBe(3);
+    expect(asSuper.unreadCount).toBe(3);
+  });
+
+  /**
+   * An unknown or absent role sees the restricted view, never the wider one.
+   * Failing open here would leak the withdrawal queue to whoever arrived with a
+   * claim we could not read.
+   */
+  it('fails closed when the role is missing or unrecognised', async () => {
+    const { service } = await buildHarness({ withdrawals: [withdrawal()] });
+
+    for (const actor of [undefined, { role: 'nonsense' as never }, {}]) {
+      const res = await service.list(
+        { filter: 'all' },
+        'admin-3',
+        HQ_ACCESS,
+        actor,
+      );
+      expect(res.items.map((i) => i.kind)).not.toContain('withdrawal_pending');
+    }
   });
 });

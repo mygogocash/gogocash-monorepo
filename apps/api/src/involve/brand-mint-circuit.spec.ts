@@ -4,9 +4,11 @@ import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
   assertBrandMintCircuitAllowsAttempt,
+  brandMintCircuitShouldHideCatalog,
   brandMintCircuitState,
   brandMintFailureCircuitInc,
   brandMintSuccessCircuitSet,
+  mintOfferLookupAvailabilityFilter,
 } from './brand-mint-circuit';
 
 const NOW = new Date('2026-08-29T12:00:00.000Z');
@@ -100,5 +102,30 @@ describe('brandMintCircuitState (#2162)', () => {
       mint_circuit_last_failure_at: NOW,
       mint_circuit_updated_at: NOW,
     });
+  });
+
+  it('hides the catalog only once consecutive failures reach the open threshold', () => {
+    expect(
+      brandMintCircuitShouldHideCatalog(
+        BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD - 1,
+      ),
+    ).toBe(false);
+    expect(
+      brandMintCircuitShouldHideCatalog(BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD),
+    ).toBe(true);
+  });
+
+  it('mint lookup filter still matches circuit-hidden rows for half-open recovery', () => {
+    const filter = mintOfferLookupAvailabilityFilter();
+    expect(filter.$or).toEqual(
+      expect.arrayContaining([
+        { partner_availability: { $ne: 'unavailable' } },
+        {
+          consecutive_mint_failures: {
+            $gte: BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+          },
+        },
+      ]),
+    );
   });
 });

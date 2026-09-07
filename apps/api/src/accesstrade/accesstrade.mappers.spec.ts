@@ -57,6 +57,29 @@ describe('mapAccesstradeCampaignToOffer', () => {
     });
   });
 
+  // Live gurkha affiliated/unaffiliated items carry highestRewardSummaries,
+  // not defaultRewards. Without this arm, Plan B rows land with no rates.
+  it('maps highestRewardSummaries when defaultRewards is absent', () => {
+    expect(
+      mapAccesstradeCampaignToOffer({
+        id: 1115,
+        name: 'DMM Point Shop',
+        url: 'https://atth.me/x',
+        currency: 'THB',
+        highestRewardSummaries: [
+          { type: 'CPA_SALES', reward: '5%' },
+          { type: 'CPC', reward: 100 },
+        ],
+      }),
+    ).toMatchObject({
+      offer_id: 1115,
+      tracking_link: 'https://atth.me/x',
+      commissions: [{ CPA_SALES: '5%' }, { CPC: '100' }],
+      commission_tracking: 'CPA_SALES',
+      currency: 'THB',
+    });
+  });
+
   it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {
     const result = mapAccesstradeCampaignToOffer({
       ...item,

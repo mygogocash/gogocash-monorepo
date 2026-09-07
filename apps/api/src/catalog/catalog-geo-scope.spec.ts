@@ -56,7 +56,12 @@ describe('CatalogService geo scope', () => {
     expect(offerModel.distinct).toHaveBeenCalledWith(
       'brand_id',
       expect.objectContaining({
-        countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] },
+        // #2186 — the geo scope reads the `is_global` flag alongside the legacy
+        // wildcard tokens, so a promoted shop stays in a country team's list.
+        $or: [
+          { is_global: true },
+          { countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] } },
+        ],
       }),
     );
     expect(brandModel.find).toHaveBeenCalledWith(

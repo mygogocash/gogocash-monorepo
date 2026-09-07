@@ -114,6 +114,28 @@ irreversible. Take one before APPLY. R1, and treat it as R0 on production.
 Both operations are idempotent: the filters exclude rows already in the target
 state, so a re-run reports zero.
 
+## Screenshot recovery jobs
+
+`gogosense_screenshot_jobs` is a **second** GoGoTrack collection, and the three
+limits above do not describe it. A job holds `extracted_text` — OCR of a purchase
+screenshot the customer uploaded — plus `upload_url`, `merchant_id` and
+`confidence_score`. It is written only when the customer's settings row has both
+`enabled` and `screenshot_recovery_enabled`.
+
+Retention is **24 hours**, from `GOTOTRACK_SCREENSHOT_JOB_RETENTION_HOURS` in
+`apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.ts`. The service
+derives its write-time deadline from that same constant, so the stamped
+`expires_at` and the TTL index that deletes the row cannot describe different
+windows.
+
+> ⚠️ **Before #2215 these rows were never deleted.** `expires_at` was stamped and
+> `getScreenshotJob` filtered on it, so an expired job was invisible to the API —
+> but the index on that field was a plain query index carrying no
+> `expireAfterSeconds`. Nothing swept the collection and it grew without bound.
+> Invisible is not deleted: any environment that ran pre-#2215 code still holds
+> every job ever created there until the TTL builds and sweeps. Check before
+> answering a retention question or filing a form.
+
 ## Analytics
 
 Detection data is **not** forwarded to GA4 or PostHog. The only analytics event on
@@ -138,6 +160,7 @@ invisible. The claims are now pinned behaviourally:
 | empty catalogue ⇒ nothing uploaded | `apps/app/src/__tests__/gototrack-nudge.render.test.tsx` |
 | unmatched ⇒ no observation fields | `apps/api/src/gototrack/gototrack.service.spec.ts` |
 | 90-day TTL exists and is bounded | `apps/api/src/gototrack/schemas/gototrack-detection-event.schema.spec.ts` |
+| screenshot jobs are swept, not merely hidden | `apps/api/src/gototrack/schemas/gototrack-screenshot-job.schema.spec.ts` |
 | filter cannot be made optional | `apps/app/src/__tests__/gototrack-store-privacy-contract.test.ts` |
 
 The lesson generalises: a compliance claim asserted against documentation is not

@@ -1,7 +1,7 @@
 ---
 type: Directive
 title: Working with the founder
-description: How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant.
+description: How feedback arrives, how wide a diff should be, which browser and env to prefer, and maximize Depot + PostHog grant.
 tags: [audience:internal, practice]
 timestamp: 2026-07-28T00:00:00Z
 ---
@@ -28,10 +28,18 @@ asked to do.
 Pairs with the commit rule in [loop-reconciliation](./loop-reconciliation.md):
 commit and push only when explicitly asked.
 
+## Drive browser work through Aside
+
+When a task needs a real browser — production admin, Play Console, App Store
+Connect, provider dashboards — use the **Aside browser**, not a Chrome session
+launched inside Chrome and not the IDE preview tab. The founder has corrected
+this more than once and restates it as a standing lock in session handovers,
+because Aside is where the signed-in operator profiles live.
+
 ## Prefer dev over staging for mobile
 
 For mobile, Android, and GoGoTrack work, prefer **Railway dev**
-(`api.dev.gogocash.co`) over staging. Preflight already defaults there — see
+(`api-staging.gogocash.co`) over staging. Preflight already defaults there — see
 [device-acceptance](../gototrack/device-acceptance.md).
 
 ## Maximize paid platform credits

@@ -32,7 +32,7 @@ Copy from `.env.example` and adjust for each environment.
 ## Release QA checklist (manual)
 
 1. Sign in and open **Dashboard**.
-2. **Brands** (offers list) — list loads (compact filter bar: search, country filter, flat/grouped view); inline editor opens under the app layout with image previews; row actions.
+2. **Brands** (offers list) — list loads (compact filter bar, left to right: search, country filter, **Market**, **Review status**, flat/grouped view); **Market** and **Review status** are URL-driven (`?market=`, `?status=`) so an ops-alert deep link such as `/brands?status=pending_review` lands pre-filtered and survives a refresh, while search and the country filter are page-local; inline editor opens under the app layout with image previews; row actions.
 3. **Brand detail** (offer detail) — coupon grid loads.
 4. **Withdraw** — list and **withdraw detail** (tabs: User Info, Benefits & Scoring, Conversions, Finance, Login Tracking, Delete user data).
    - **Conversions tab** — Cashback Wallet summary; **Adjust Wallet** panel (freeze/unfreeze + add extra cashback files a pending request, no immediate credit); **Cashback approval needed** notice — inline Approve / Reject (approve credits the wallet, reject takes an optional reason and credits nothing); **All Conversions** grid with **GGC Earning** / **User Earning** columns and per-page size dropdown.

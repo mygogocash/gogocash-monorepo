@@ -1,6 +1,7 @@
 "use client";
 import React, { useRef, useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { ADMIN_CONTENT_OVERLAY_CLASS } from "@/lib/adminResponsive";
 
 const subscribeNoop = () => () => {};
 const clientSnapshot = () => true;
@@ -13,6 +14,12 @@ interface ModalProps {
   children: React.ReactNode;
   showCloseButton?: boolean; // New prop to control close button visibility
   isFullscreen?: boolean; // Default to false for backwards compatibility
+  /**
+   * Fill the admin content area instead of the viewport: under the header,
+   * beside the menu bar, above the phone dock. A long editor opened as a
+   * full-screen sheet hides every other route while it is open (owner, 2026-09-05).
+   */
+  fillsContentArea?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -22,6 +29,7 @@ export const Modal: React.FC<ModalProps> = ({
   className,
   showCloseButton = true, // Default to true for backwards compatibility
   isFullscreen = false,
+  fillsContentArea = false,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const mounted = useSyncExternalStore(
@@ -47,7 +55,9 @@ export const Modal: React.FC<ModalProps> = ({
   }, [isOpen, onClose]);
 
   useEffect(() => {
-    if (isOpen) {
+    // A content-area panel leaves the menu bar and header on screen, so the
+    // page behind it must stay usable rather than frozen.
+    if (isOpen && !fillsContentArea) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "unset";
@@ -56,21 +66,27 @@ export const Modal: React.FC<ModalProps> = ({
     return () => {
       document.body.style.overflow = "unset";
     };
-  }, [isOpen]);
+  }, [isOpen, fillsContentArea]);
 
   if (!isOpen) return null;
 
-  const contentClasses = isFullscreen
-    ? "fixed inset-0 z-[100001] flex h-screen min-h-screen w-full flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
-    : "relative z-[1000] m-auto my-4 mx-4 w-full max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white dark:bg-gray-900 sm:mx-6 sm:my-6 sm:max-w-2xl";
+  const fillsViewport = isFullscreen && !fillsContentArea;
 
-  const wrapperClasses = isFullscreen
-    ? "modal fixed inset-0 z-[100000] flex min-h-screen w-full items-stretch justify-center overflow-clip p-0"
-    : "modal fixed inset-0 z-[999] flex min-h-full items-center justify-center overflow-y-auto p-4 sm:p-6";
+  const contentClasses = fillsContentArea
+    ? "relative z-[1] flex min-h-0 w-full flex-1 flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
+    : fillsViewport
+      ? "fixed inset-0 z-[100001] flex h-screen min-h-screen w-full flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
+      : "relative z-[1000] m-auto my-4 mx-4 w-full max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white dark:bg-gray-900 sm:mx-6 sm:my-6 sm:max-w-2xl";
+
+  const wrapperClasses = fillsContentArea
+    ? `modal ${ADMIN_CONTENT_OVERLAY_CLASS} z-40 flex min-h-0 items-stretch justify-center overflow-clip p-0`
+    : fillsViewport
+      ? "modal fixed inset-0 z-[100000] flex min-h-screen w-full items-stretch justify-center overflow-clip p-0"
+      : "modal fixed inset-0 z-[999] flex min-h-full items-center justify-center overflow-y-auto p-4 sm:p-6";
 
   const modalTree = (
     <div className={wrapperClasses}>
-      {!isFullscreen && (
+      {!isFullscreen && !fillsContentArea && (
         <div
           className="fixed inset-0 z-[999] h-full w-full bg-black/30 backdrop-blur-sm"
           onClick={onClose}
@@ -107,7 +123,7 @@ export const Modal: React.FC<ModalProps> = ({
         )}
         <div
           className={
-            isFullscreen
+            isFullscreen || fillsContentArea
               ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-clip"
               : "min-w-0"
           }

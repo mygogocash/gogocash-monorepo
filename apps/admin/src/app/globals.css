@@ -34,6 +34,25 @@
   --text-theme-xs: 12px;
   --text-theme-xs--line-height: 18px;
 
+  /* The admin design set — see src/lib/adminDesignSet.ts. Eight named roles
+     replace the fifteen ad-hoc sizes the census found. */
+  --text-hero: 36px;
+  --text-hero--line-height: 44px;
+  --text-page-desc: 16px;
+  --text-page-desc--line-height: 24px;
+  --text-head-lg: 24px;
+  --text-head-lg--line-height: 32px;
+  --text-head-lg-desc: 16px;
+  --text-head-lg-desc--line-height: 24px;
+  --text-head-md: 18px;
+  --text-head-md--line-height: 26px;
+  --text-head-md-desc: 14px;
+  --text-head-md-desc--line-height: 20px;
+  --text-head-sm: 14px;
+  --text-head-sm--line-height: 20px;
+  --text-head-sm-desc: 11px;
+  --text-head-sm-desc--line-height: 16px;
+
   --color-current: currentColor;
   --color-transparent: transparent;
   --color-white: #ffffff;

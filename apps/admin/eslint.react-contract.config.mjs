@@ -28,7 +28,6 @@ const config = [
     ignores: [
       "**/.next/**",
       "**/node_modules/**",
-      "**/.open-next/**",
       "**/dist/**",
       "**/coverage/**",
       "**/.turbo/**",

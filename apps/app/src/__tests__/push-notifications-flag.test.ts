@@ -69,6 +69,41 @@ describe("push flag wiring (source-pinned, fail-closed)", () => {
     }
   });
 
+  it('eas.json production-push-internal is the only store-api profile that pins the flag to "1"', () => {
+    const eas = JSON.parse(readMobileFile("eas.json")) as {
+      build: Record<
+        string,
+        {
+          extends?: string;
+          channel?: string;
+          distribution?: string;
+          android?: { distribution?: string };
+          ios?: { distribution?: string };
+          env?: Record<string, string>;
+        }
+      >;
+      submit?: Record<
+        string,
+        { ios?: { ascAppId?: string }; android?: unknown }
+      >;
+    };
+    const profile = eas.build["production-push-internal"];
+    expect(profile?.extends).toBe("production");
+    expect(profile?.channel).toBe("production-push-internal");
+    expect(profile?.channel).not.toBe("production");
+    expect(profile?.distribution).toBeUndefined();
+    expect(profile?.android?.distribution).toBe("internal");
+    expect(profile?.ios?.distribution).toBe("store");
+    expect(profile?.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe("1");
+    expect(
+      eas.build.production.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS,
+    ).toBe("0");
+    expect(eas.submit?.["production-push-internal"]).toEqual({
+      ios: { ascAppId: "6795988412" },
+    });
+    expect(eas.submit?.["production-push-internal"]?.android).toBeUndefined();
+  });
+
   it("env example documents the flag as fail-closed", () => {
     const example = readMobileFile(".env.example");
     expect(example).toContain("EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS");

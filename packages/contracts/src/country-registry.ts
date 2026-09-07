@@ -147,10 +147,8 @@ export const SEEDED_COUNTRY_CODES: readonly string[] = SEEDED_COUNTRIES.map(
 );
 
 /**
- * Public home banners / popups send `?country=` for these codes.
- * Kept as the historical launch allowlist; prefer
- * `shouldAppendPublicCmsCountryQuery` which is omit-driven so Create-country
- * markets append without a contracts bump.
+ * Markets that own public CMS docs. Empty stays empty — never leak Thai art.
+ * ISO-3166 seed countries (US/FR/…) are browse regions, not CMS tenants.
  */
 export const PUBLIC_CMS_COUNTRY_QUERY_CODES: readonly string[] = [
   ...COMPILED_COUNTRY_CODES,
@@ -171,16 +169,22 @@ export const PUBLIC_CMS_COUNTRY_QUERY_OMIT_CODES: readonly string[] = [
 ];
 
 /**
- * Append `?country=` for any ISO-2 except the omit set. SEA and non-ISO region
- * codes never reach here (`resolveApiCountryParam` returns undefined). Empty
- * CMS markets stay empty on the server — never leak Thai art.
+ * Append `?country=` only for markets that own CMS docs (compiled + ID/MY/MM).
+ * ISO-seed picker chrome (US/FR/…) and the omit set (SG/TW/CN/JP) keep today's
+ * Thai public read — otherwise a Mac on en-US blanks home banners against an
+ * empty `banner-home?country=US`. SEA and non-ISO region codes never reach
+ * here (`resolveApiCountryParam` returns undefined).
+ *
+ * Allowlist is the only gate. Omit is documentation of picker chrome that must
+ * not be added to the allowlist — checking omit first would leak Thai art into
+ * VN if someone later put VN on that list.
  */
 export function shouldAppendPublicCmsCountryQuery(
   country: string | null | undefined,
 ): boolean {
   const code = parseIso2(country);
   if (!code) return false;
-  return !PUBLIC_CMS_COUNTRY_QUERY_OMIT_CODES.includes(code);
+  return PUBLIC_CMS_COUNTRY_QUERY_CODES.includes(code);
 }
 
 export function countryByIso2(

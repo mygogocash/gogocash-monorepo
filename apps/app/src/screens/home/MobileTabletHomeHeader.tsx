@@ -15,7 +15,6 @@ import { motion } from "@mobile/theme/motion";
 import { DetectedRegionBanner } from "./DetectedRegionBanner";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { GoGoSpendHomeStrip } from "./GoGoSpendHomeStrip";
-import { MyCashbackSetupNudgeBanner } from "./MyCashbackSetupNudgeBanner";
 import { homeIconStrokeWidth, mobileTabletHeaderGradientStops } from "./homeAssets";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { resolveMobileTabletHomeHeaderPaddingTop } from "./homeHeaderSafeArea";
@@ -132,7 +131,6 @@ export function MobileTabletHomeHeader({
 
       <DetectedRegionBanner onChangePress={() => setRegionSheetOpen(true)} />
       <LineMiniAppStoreLaunchSection />
-      <MyCashbackSetupNudgeBanner />
       <GoGoSpendHomeStrip />
 
       {goLinkMode !== "hidden" ? (

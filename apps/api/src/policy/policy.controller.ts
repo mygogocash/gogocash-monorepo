@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -111,7 +112,7 @@ export class PolicyController {
   @RequirePermission('brands:manage')
   @UseInterceptors(
     FileInterceptor('default_banner', {
-      limits: { fileSize: 10 * 1024 * 1024 },
+      limits: multerLimits({ fileSize: 10 * 1024 * 1024 }),
     }),
   )
   @ApiSecurity('access-token')

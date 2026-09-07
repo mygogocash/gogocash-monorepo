@@ -117,6 +117,7 @@ function form(id = "offer-1", commissionStore = 7): OfferRequestForm {
     disabled: false,
     max_cap: null,
     commission_store: commissionStore,
+    competitor_rates: [],
     commission_entry_mode: "auto",
     id,
     banner_mobile: null,

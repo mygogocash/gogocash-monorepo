@@ -10,15 +10,11 @@ import { dmyToIso } from "@mobile/lib/birthdate";
  * The backend allowlists exactly these keys in `SELF_EDITABLE_PROFILE_FIELDS`
  * (apps/api/src/user/user.service.ts); anything else is dropped server-side.
  */
-export type ProfileIdType = "national" | "passport";
-
 export type ProfileFormValues = {
   readonly address: string;
   readonly birthdate: string;
   readonly city: string;
   readonly country: string;
-  readonly idNumber: string;
-  readonly idType: ProfileIdType;
   readonly state: string;
   readonly username: string;
   readonly zip: string;
@@ -28,9 +24,7 @@ export type ProfileUpdatePayload = {
   birthdate?: string;
   city?: string;
   country?: string;
-  id_card?: string;
   legal_address?: string;
-  passport?: string;
   state?: string;
   username?: string;
   zip?: string;
@@ -69,23 +63,10 @@ export function buildProfileUpdatePayload(
     clean(baseline.birthdate) ? dmyToIso(baseline.birthdate) : "",
   );
 
-  // One number, two possible homes. A type-only switch with a visible/hydrated
-  // number is a real move and must clear the old field. An empty type-only
-  // switch remains inert so a partial profile read cannot clear an unseen ID.
-  const normalizeIdNumber = (value: string, idType: ProfileIdType): string =>
-    idType === "national" ? digitsOnly(value) : clean(value);
-  const currentIdNumber = normalizeIdNumber(current.idNumber, current.idType);
-  const baselineIdNumber = normalizeIdNumber(
-    baseline.idNumber,
-    baseline.idType,
-  );
-  if (
-    currentIdNumber !== baselineIdNumber ||
-    (current.idType !== baseline.idType && Boolean(currentIdNumber))
-  ) {
-    payload.id_card = current.idType === "national" ? currentIdNumber : "";
-    payload.passport = current.idType === "passport" ? currentIdNumber : "";
-  }
+  // `id_card` / `passport` used to be written here. Collection of both was
+  // withdrawn — nothing read them and holding a national ID with no purpose is a
+  // data-minimisation problem. See the note in
+  // `apps/api/src/user/schemas/user.schema.ts`.
 
   return payload;
 }

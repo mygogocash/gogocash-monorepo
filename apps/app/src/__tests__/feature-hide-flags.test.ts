@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { STORE_GOTOTRACK_FLAG } from "../test-support/gototrackStorePosture";
+
 import {
   filterHiddenBottomNavItems,
   filterHiddenProfileMenuItems,
@@ -291,7 +293,9 @@ describe("hide wiring across surfaces (source-pinned)", () => {
       build: Record<string, { env?: Record<string, string> }>;
     };
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
-    expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG).toBe("1");
     // Removing ENABLE_GOLINK alone would leave beta in comingSoon — launch
     // requires the explicit COMING_SOON=0 opt-out on each live profile.

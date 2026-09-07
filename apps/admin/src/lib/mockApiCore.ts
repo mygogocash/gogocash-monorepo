@@ -458,6 +458,65 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
 }
 
 const ok = (body: unknown): MockApiResult => ({ status: 200, body });
+
+function mockAffiliateCatalogCoverage() {
+  const approved = mockOffers.filter(
+    (o) => o.status !== "pending_review" && o.status !== "rejected",
+  ).length;
+  const pending = mockOffers.filter(
+    (o) => o.status === "pending_review",
+  ).length;
+  const rejected = mockOffers.filter((o) => o.status === "rejected").length;
+  return {
+    sources: [
+      {
+        source: "involve",
+        enabled: true,
+        total: mockOffers.length,
+        approved,
+        pending_review: pending,
+        rejected,
+        last_synced_at: null,
+      },
+      {
+        source: "optimise",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+      {
+        source: "accesstrade",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+      {
+        source: "impact",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+      {
+        source: "manual",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+    ],
+  };
+}
 const jsonErr = (status: number, body: unknown): MockApiResult => ({
   status,
   body,
@@ -666,6 +725,8 @@ type MockQuest = {
   banner_th: string;
   sub_banner_en: string;
   sub_banner_th: string;
+  card_banner_en?: string;
+  card_banner_th?: string;
   sub_banner_right_en?: string;
   sub_banner_right_th?: string;
   tasks: MockQuestTask[];
@@ -720,6 +781,24 @@ function mockQuestRevisionWorkflow(quest: MockQuest) {
   }
   if ((quest.blocked_decisions ?? []).length > 0) {
     blockers.push("QUEST_REVISION_DECISION_REQUIRED");
+  }
+  // Mirrors `questRevisionContentBlockers` (#2246). Kept in step so the mock
+  // never shows a publishable Quest the API would refuse.
+  const referralCap = quest.reward_caps?.max_referrals_per_user;
+  if (
+    quest.tasks.some(
+      (task) =>
+        task.enabled !== false &&
+        task.task_type === "friend_referral" &&
+        task.completion_rule === "account_created",
+    ) &&
+    !(
+      typeof referralCap === "number" &&
+      Number.isSafeInteger(referralCap) &&
+      referralCap >= 1
+    )
+  ) {
+    blockers.push("QUEST_REVISION_REFERRAL_CAP_REQUIRED");
   }
   return {
     workflow_enabled: workflowEnabled,
@@ -895,12 +974,17 @@ const createdCategories: MockPolicyCategory[] = [];
 const mockReadNotificationKeys = new Set<string>();
 
 /**
- * Offers the mock catalogue presents as awaiting review. `mockOffers` generates
- * everything as approved, so without this the offers half of the bell would always
- * be empty in mock mode. Fabricating rows is the documented purpose of `/api/mock`
- * — it is only reachable when `NEXT_PUBLIC_API_URL` is unset, and the admin carries
- * an "ALL DATA IS MOCK" banner in that mode. NOT the same as the fixtures deleted
- * from the bell itself, which rendered in production.
+ * How many awaiting-review offers the mock bell surfaces. Fabricating rows is the
+ * documented purpose of `/api/mock` — it is only reachable when
+ * `NEXT_PUBLIC_API_URL` is unset, and the admin carries an "ALL DATA IS MOCK"
+ * banner in that mode. NOT the same as the fixtures deleted from the bell itself,
+ * which rendered in production.
+ *
+ * #2263 — these are now selected by `status`, not by position. `mockOffers` used
+ * to be uniformly approved so a slice off the front was as good as any pick; now
+ * that offers carry a real status and `GET /offer/admin?status=pending_review`
+ * honours it, a positional slice advertises approved rows and the review screen
+ * behind the link answers "no longer in the queue".
  */
 const MOCK_PENDING_REVIEW_OFFER_COUNT = 2;
 
@@ -920,7 +1004,9 @@ function buildMockAdminNotificationInbox(
   const pendingWithdrawals = mockWithdraws
     .filter((w) => w.status === "pending")
     .slice(0, BUCKET);
-  const pendingOffers = mockOffers.slice(0, MOCK_PENDING_REVIEW_OFFER_COUNT);
+  const pendingOffers = mockOffers
+    .filter((o) => String(o.status ?? "approved") === "pending_review")
+    .slice(0, MOCK_PENDING_REVIEW_OFFER_COUNT);
 
   const iso = (value: unknown): string => {
     const date = value instanceof Date ? value : new Date(String(value ?? ""));
@@ -967,7 +1053,14 @@ function buildMockAdminNotificationInbox(
         secondary:
           String((o as { source?: string }).source ?? "").trim() ||
           "unknown source",
-        occurredAt: iso((o as { createdAt?: unknown }).createdAt),
+        // `mockOffers` has no `createdAt`; `datetime_created` is its real one.
+        // Falling through to epoch sorted every offer behind all 50 pending
+        // withdrawals, which pushed them past the slice — the offers half of
+        // the bell rendered nothing at all.
+        occurredAt: iso(
+          (o as { createdAt?: unknown }).createdAt ??
+            (o as { datetime_created?: unknown }).datetime_created,
+        ),
         href: `/brands/pending/${entityId}`,
         read: mockReadNotificationKeys.has(`o:${entityId}`),
       };
@@ -1607,6 +1700,16 @@ function handleMockGET(
         return codes.some((code) => offerCodes.includes(code));
       });
     }
+    // #2263 — curation status, the scope the offers ops-alert CTA links to.
+    // Matched exactly, the way the API does (`filter.status = adminFilters.status`),
+    // so an unknown value returns nothing here too instead of quietly showing
+    // the full catalogue under a URL that claims a filter.
+    const status = searchParams.get("status") || "";
+    if (status) {
+      filtered = filtered.filter(
+        (o) => String(o.status ?? "approved") === status,
+      );
+    }
     return ok(paginateFlat(filtered, page, limit));
   }
 
@@ -2181,6 +2284,10 @@ function handleMockGET(
 
   if (joined === "involve") {
     return ok(mockOffers);
+  }
+
+  if (joined === "admin/affiliate/catalog-coverage") {
+    return ok(mockAffiliateCatalogCoverage());
   }
 
   if (joined === "admin/commission-management/networks") {
@@ -3732,6 +3839,24 @@ async function handleMockPOST(
     return ok({ _id: "u_new", ...(body as object) });
   }
 
+  if (joined === "admin/affiliate/sync-offers") {
+    const coverage = mockAffiliateCatalogCoverage();
+    return ok({
+      providers: [
+        {
+          source: "involve",
+          status: "upserted",
+          upserted: coverage.sources[0]?.total ?? 0,
+        },
+        { source: "optimise", status: "skipped", reason: "disabled" },
+        { source: "accesstrade", status: "skipped", reason: "disabled" },
+        { source: "impact", status: "skipped", reason: "disabled" },
+      ],
+      pendingReviewAlerted: 0,
+      coverage: coverage.sources,
+    });
+  }
+
   if (joined === "admin/commission-management/fetch-best") {
     const b = body as { offerId?: string; affiliateNetworkId?: string };
     const id = (b.offerId ?? "").trim();
@@ -5079,6 +5204,16 @@ async function handleMockPATCH(
       const n = Number(b.commission_store);
       if (Number.isFinite(n)) offer.commission_store = n;
     }
+    if (b.competitor_rates != null && b.competitor_rates !== "") {
+      try {
+        const parsed: unknown = JSON.parse(String(b.competitor_rates));
+        if (Array.isArray(parsed)) {
+          offer.competitor_rates = parsed as Offer["competitor_rates"];
+        }
+      } catch {
+        // Ignore invalid JSON so a mock save cannot store garbage.
+      }
+    }
     if (b.max_cap != null && b.max_cap !== "") {
       const n = Number(b.max_cap);
       if (Number.isFinite(n)) offer.max_cap = n;
@@ -5642,6 +5777,11 @@ function requiredWritePermission(
     return "partner:manage";
   }
 
+  // GoGoQuest Sponsor MVP-E (#2464).
+  if (p0 === "admin" && p1 === "sponsors") {
+    return "sponsor:manage";
+  }
+
   if (p0 === "admin" && p1 === "legal-documents") {
     if (
       path.includes("publish") ||
@@ -5656,6 +5796,23 @@ function requiredWritePermission(
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
+}
+
+/**
+ * Handle `/admin/sponsors*` in mock mode (#2464). Empty in-memory lists so
+ * the ops console mounts without NEXT_PUBLIC_API_URL.
+ */
+function tryMockSponsorsRequest(input: MockApiInput): MockApiResult | null {
+  const { method, path } = input;
+  if (path[0] !== "admin" || path[1] !== "sponsors") return null;
+  const m = method.toUpperCase();
+  if (m === "GET") {
+    return ok([]);
+  }
+  return jsonErr(501, {
+    message:
+      "Sponsor writes require a live API (NEXT_PUBLIC_API_URL). Mock mode is read-empty only.",
+  });
 }
 
 export async function handleMockApiRequest(
@@ -5697,6 +5854,9 @@ export async function handleMockApiRequest(
 
   const partnersHit = tryMockPartnersRequest(input);
   if (partnersHit) return partnersHit;
+
+  const sponsorsHit = tryMockSponsorsRequest(input);
+  if (sponsorsHit) return sponsorsHit;
 
   switch (m) {
     case "GET":

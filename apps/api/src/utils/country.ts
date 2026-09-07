@@ -217,6 +217,35 @@ export function countryIsoInTokens(
 }
 
 /**
+ * The shape every country-scoped `offers` read resolves through: a document is
+ * eligible when it is flagged `is_global`, OR when its `countries_iso` tokens
+ * include the requested market (or a legacy `INTERNATIONAL` / `GLOBAL`
+ * wildcard token).
+ *
+ * EXPAND PHASE, #2186. `is_global` is the intended floor for worldwide offers,
+ * but public browse never read it — it read the wildcard tokens alone. Setting
+ * the flag and dropping the tokens in one step would have emptied every market
+ * exactly like the 2026-08-16 incident. Both arms are read for the whole
+ * migration window; a later contract PR drops the wildcard tokens only after a
+ * live parity receipt.
+ *
+ * Both arms are indexed (`is_global_flag`, `countries_iso_multikey`), which is
+ * the shape #1891 established as acceptable — that COLLSCAN came from the
+ * unindexable `countries` REGEX arm, not from an `$or` as such.
+ *
+ * Callers must compose this with `$and` (or spread it into a filter that has no
+ * `$or` of its own). Spreading it beside another `$or` silently drops one of
+ * the two.
+ */
+export function globalOrCountryIsoClause(tokens: readonly string[]): {
+  $or: [{ is_global: true }, { countries_iso: { $in: readonly string[] } }];
+} {
+  return {
+    $or: [{ is_global: true }, { countries_iso: { $in: tokens } }],
+  };
+}
+
+/**
  * Country eligibility clause for `offers`, spanning BOTH the derived
  * `countries_iso` tokens and the legacy `countries` list.
  *
@@ -246,17 +275,23 @@ export function countryIsoInTokens(
  * eligibility `distinct` and the variants themselves), so one backfill covered
  * all of them.
  *
+ * EXPAND PHASE, #2186. The clause is no longer the bare `$in`: it is the
+ * `is_global` / `countries_iso` `$or` built by `globalOrCountryIsoClause`, so
+ * an offer promoted to the flag stays reachable once the wildcard tokens are
+ * eventually dropped. Both arms are indexed; the arm removed in #1891 was the
+ * unindexable legacy `countries` regex, which stays gone.
+ *
  * Returns `null` for blank input (no country filter at all), matching the blank
  * gating of `countryIsoInTokens`.
  */
 export function countryEligibilityClause(
   value: string | null | undefined,
-): { countries_iso: { $in: readonly string[] } } | null {
+): ReturnType<typeof globalOrCountryIsoClause> | null {
   const tokens = countryIsoInTokens(value);
   if (!tokens) {
     return null;
   }
-  return { countries_iso: { $in: tokens } };
+  return globalOrCountryIsoClause(tokens);
 }
 
 /**

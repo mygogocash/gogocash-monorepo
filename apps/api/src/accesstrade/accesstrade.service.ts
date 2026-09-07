@@ -20,6 +20,8 @@ import {
 
 const ACCESSTRADE_TIMEOUT_MS = 10_000;
 const ACCESSTRADE_PAGE_LIMIT = 20;
+/** Hard stop so a full-page partner feed cannot loop forever. 25 × 20 = 500. */
+const ACCESSTRADE_MAX_PAGES = 25;
 const GENERAL_DESTINATION_SENTINEL = ' accesstrade-general-destination';
 
 type AccesstradeItem = Record<string, unknown>;
@@ -119,21 +121,61 @@ export class AccesstradeService {
     }
   }
 
-  /** Page GET /v1/publishers/me/sites/{siteId}/campaigns/unaffiliated. */
-  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+  /**
+   * Live gurkha returns a raw JSON array. The published docs also show a
+   * `{ content: [] }` envelope. Reading only `.content` drops every row.
+   */
+  private unwrapCampaignPage(data: unknown): AccesstradeItem[] {
+    if (Array.isArray(data)) return data as AccesstradeItem[];
+    if (data && typeof data === 'object') {
+      const content = (data as { content?: unknown }).content;
+      if (Array.isArray(content)) return content as AccesstradeItem[];
+    }
+    return [];
+  }
+
+  private async fetchCampaignList(
+    kind: 'affiliated' | 'unaffiliated',
+  ): Promise<AccesstradeItem[]> {
     const all: AccesstradeItem[] = [];
     let page = 1;
     for (;;) {
-      const data = await this.httpGet<{ content?: AccesstradeItem[] }>(
-        `/v1/publishers/me/sites/${this.siteId()}/campaigns/unaffiliated`,
+      const data = await this.httpGet<unknown>(
+        `/v1/publishers/me/sites/${this.siteId()}/campaigns/${kind}`,
         { limit: ACCESSTRADE_PAGE_LIMIT, page },
       );
-      const content = Array.isArray(data?.content) ? data.content : [];
+      const content = this.unwrapCampaignPage(data);
+      const firstId = Number(content[0]?.id);
+      if (
+        Number.isFinite(firstId) &&
+        all.some((row) => Number(row.id) === firstId)
+      ) {
+        break;
+      }
       all.push(...content);
       if (content.length < ACCESSTRADE_PAGE_LIMIT) break;
+      if (page >= ACCESSTRADE_MAX_PAGES) break;
       page += 1;
     }
     return all;
+  }
+
+  /**
+   * Affiliated first (mintable), then unaffiliated (discovery). Same id keeps
+   * the affiliated row because that is the one that carries a tracking URL.
+   */
+  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+    const affiliated = await this.fetchCampaignList('affiliated');
+    const unaffiliated = await this.fetchCampaignList('unaffiliated');
+    const seen = new Set<number>();
+    const out: AccesstradeItem[] = [];
+    for (const item of [...affiliated, ...unaffiliated]) {
+      const id = Number(item?.id);
+      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      out.push(item);
+    }
+    return out;
   }
 
   /**
@@ -149,13 +191,11 @@ export class AccesstradeService {
    * newly-seen campaigns seed to pending_review and a re-sync never reverts an
    * approve/reject. `type`/`disabled` still track upstream state each pass.
    *
-   * DELIBERATELY NO STALE-SWEEP. This reads `/campaigns/unaffiliated`, a partial
-   * view of the catalogue: a campaign leaves that list precisely when we
-   * affiliate it, which is the goal state (Accesstrade requires affiliation
-   * before a campaign can earn). Sweeping "everything absent from the pull"
-   * would disable an offer the moment it became earnable. A correct sweep needs
-   * an authoritative full-catalogue enumeration; that endpoint is unconfirmed
-   * against a live account, so this sync only ever adds and refreshes.
+   * DELIBERATELY NO STALE-SWEEP. Affiliated + unaffiliated is still a partial
+   * catalogue: applied/rejected live on other lists. Sweeping "everything
+   * absent from this union" would disable a campaign the moment it left
+   * affiliated for a reason we do not model. A correct sweep needs a full
+   * enumeration; until then this sync only ever adds and refreshes.
    */
   async syncOffers(): Promise<{ upserted: number }> {
     const campaigns = await this.fetchAllCampaigns();
@@ -204,10 +244,10 @@ export class AccesstradeService {
   }
 
   /**
-   * Mint (or reuse) a user-scoped tracking link. Accesstrade attributes the
-   * GoGoCash userId via a custom creative's `subIds` (label `uid`), which yields
-   * an `affiliateLink` (rk-keyed redirect). Reuse-first on the Deeplink identity
-   * to avoid re-creating creatives.
+   * Mint (or reuse) a user-scoped tracking link. Product destinations POST a
+   * custom creative (`subIds` label `uid`). General mint (no destination) uses
+   * GET quicklink — empty landingUrl is HTTP 400 on live gurkha. Reuse-first
+   * on the Deeplink identity to avoid re-creating creatives.
    */
   async createTrackingLink(req: {
     userId: string;
@@ -228,7 +268,9 @@ export class AccesstradeService {
       return { deeplink: existing.deeplink };
     }
 
-    const affiliateLink = await this.createCustomCreative(req);
+    const affiliateLink = req.targetUrl
+      ? await this.createCustomCreative(req)
+      : await this.fetchQuicklink(req.offerId);
     if (!affiliateLink) {
       throw new BadGatewayException({ code: 'ACCESSTRADE_EMPTY_DEEPLINK' });
     }
@@ -239,6 +281,29 @@ export class AccesstradeService {
       destination_url: req.targetUrl || undefined,
     });
     return { deeplink: created.deeplink };
+  }
+
+  /**
+   * GET /creatives/quicklink — general (no-destination) mint. Live gurkha
+   * rejects POST /creatives/custom with an empty landingUrl (HTTP 400).
+   */
+  private async fetchQuicklink(offerId: number): Promise<string> {
+    try {
+      const res = await axios.get<{ affiliateLink?: string }>(
+        `${this.base()}/v1/publishers/me/sites/${this.siteId()}/campaigns/${offerId}/creatives/quicklink`,
+        { headers: await this.authHeaders(), timeout: ACCESSTRADE_TIMEOUT_MS },
+      );
+      return typeof res.data?.affiliateLink === 'string'
+        ? res.data.affiliateLink
+        : '';
+    } catch (error) {
+      const status =
+        (error as { response?: { status?: number } })?.response?.status ?? 0;
+      throw new BadGatewayException({
+        code: 'ACCESSTRADE_CREATIVE_FAILED',
+        upstreamStatusCode: status,
+      });
+    }
   }
 
   /** POST a custom creative carrying the userId in subIds; returns affiliateLink. */

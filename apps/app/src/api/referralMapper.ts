@@ -17,8 +17,12 @@ function maskReferredId(id: string | undefined): string {
   return `***${id.slice(-4).padStart(4, "*")}`;
 }
 
-// Identity rule (privacy boundary): username when set, else the masked id —
-// never email, mobile, or any other populated PII field.
+// Identity rule: username when set, else the masked id.
+//
+// Defence in depth since #2211 moved the real boundary into the API, which now
+// projects the populate to `_id username`. Kept because a second consumer, or a
+// future widening of that projection, should not be one line away from putting
+// a contact detail on screen.
 function resolveIdentity(referredUser: ReferralPointRecord["referral_id"]): string {
   if (typeof referredUser === "string") {
     return maskReferredId(referredUser);
@@ -69,8 +73,22 @@ export function mapReferralPointsToInviteRows(
      * tell a member they earned points from an invite that paid nothing — the number would
      * contradict the Reversed tag beside it. Report what they actually netted.
      */
-    point: record.type === "remove" ? "0 points" : `${record.point ?? 0} points`,
-    status: record.type === "remove" ? "Reversed" : "Success",
+    point:
+      record.type === "remove" || record.type === "pending"
+        ? "0 points"
+        : `${record.point ?? 0} points`,
+    /*
+     * "pending" is a friend who joined but has not verified a phone, so the
+     * reward is genuinely withheld rather than lost. Naming the wait is the
+     * honest read — and it tells the member the one thing that unblocks it,
+     * which "Success" beside 0 points would not.
+     */
+    status:
+      record.type === "remove"
+        ? "Reversed"
+        : record.type === "pending"
+          ? "Waiting for phone"
+          : "Success",
     user: resolveIdentity(record.referral_id),
   }));
 }

@@ -43,7 +43,6 @@ import { haptics } from "@mobile/lib/haptics";
 import {
   CustomerProfileDetailScreen,
   isValidBirthdate,
-  isValidPassportId,
 } from "@mobile/screens/CustomerProfileDetailScreen";
 
 // Wave 3: the info screen now mounts the shared ProfileInfoPanel -> ProfileHeroCard,
@@ -53,28 +52,11 @@ function renderInfoScreen(element: ReactElement) {
   return render(createElement(ToastProvider, {}, element));
 }
 
-// Bug-hunt fixes for CustomerProfileDetailScreen identity validation:
-//  #6 — passport was length-only (accepted "#@!ABC1") despite the "alphanumeric" message.
-//  #7 — birthdate was format-only (accepted "2026-13-45" and future dates).
-
-describe("isValidPassportId", () => {
-  it("accepts 7–15 alphanumeric characters", () => {
-    expect(isValidPassportId("AB1234567")).toBe(true);
-    expect(isValidPassportId("A234567")).toBe(true); // 7
-    expect(isValidPassportId("A23456789012345")).toBe(true); // 15
-  });
-
-  it("rejects non-alphanumeric characters", () => {
-    expect(isValidPassportId("#@!ABC1")).toBe(false);
-    expect(isValidPassportId("ABC 1234")).toBe(false);
-  });
-
-  it("rejects too-short / too-long", () => {
-    expect(isValidPassportId("ABC123")).toBe(false); // 6
-    expect(isValidPassportId("A234567890123456")).toBe(false); // 16
-    expect(isValidPassportId("   ")).toBe(false);
-  });
-});
+// Bug-hunt fix #7 for CustomerProfileDetailScreen: birthdate was format-only
+// (accepted "2026-13-45" and future dates).
+//
+// The sibling passport-validator suite (#6) went with the field itself —
+// collection of `id_card` / `passport` was withdrawn because nothing read them.
 
 describe("isValidBirthdate", () => {
   const now = new Date("2026-06-02T00:00:00Z");
@@ -121,13 +103,11 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   });
 
   // Helper for a full-form save. #958 allows single-field saves; this path still
-  // exercises filling ID + address + zip + birthdate together. Username defaults
-  // to the session value ("Mock User", already >= 3 chars).
+  // exercises filling address + zip + birthdate together. Username defaults to
+  // the session value ("Mock User", already >= 3 chars). The identity-document
+  // input is gone — collection of `id_card` / `passport` was withdrawn.
   function enterEditAndFillValid() {
     fireEvent.click(screen.getByText("Edit"));
-    fireEvent.change(screen.getByPlaceholderText("Citizen or Passport ID"), {
-      target: { value: "1234567890123" },
-    });
     fireEvent.change(screen.getByPlaceholderText("Legal Address"), {
       target: { value: "123 Example Road, Bangkok" },
     });
@@ -166,10 +146,13 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
       fireEvent.click(screen.getByText("Edit"));
 
       expect(screen.queryByTestId("personal-information-view")).toBeNull();
-      expect(
-        screen.getByPlaceholderText("Citizen or Passport ID"),
-      ).toBeTruthy();
       expect(screen.getByPlaceholderText("Legal Address")).toBeTruthy();
+      // The identity-document input must not come back — collection of
+      // `id_card` / `passport` was withdrawn, so a reintroduced field would be
+      // collecting a national ID again.
+      expect(
+        screen.queryByPlaceholderText("Citizen or Passport ID"),
+      ).toBeNull();
     });
 
     it("returns to view mode after a successful Save, showing the new value", async () => {

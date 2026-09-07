@@ -20,6 +20,7 @@ import {
 import type { SpendMapperId } from '@gogocash/contracts';
 import { SpendCategory } from './schemas/spend-category.schema';
 import { SpendImportJob } from './schemas/spend-import-job.schema';
+import { SaltEdgeClient } from './salt-edge.client';
 import { SpendBankConnection } from './schemas/spend-bank-connection.schema';
 import { SpendTx } from './schemas/spend-tx.schema';
 import { SpendWallet } from './schemas/spend-wallet.schema';
@@ -32,6 +33,7 @@ export const SPEND_IMPORT_STALE_RUNNING_MS = 60_000;
 export class SpendImportService implements OnModuleInit {
   private readonly logger = new Logger(SpendImportService.name);
   private draining = false;
+  private readonly saltEdge: SaltEdgeClient;
   private indexesReady = false;
 
   constructor(
@@ -47,7 +49,10 @@ export class SpendImportService implements OnModuleInit {
     @Optional()
     @InjectModel(SpendBankConnection.name)
     private readonly bankConnectionModel?: Model<SpendBankConnection>,
-  ) {}
+    @Optional() saltEdge?: SaltEdgeClient,
+  ) {
+    this.saltEdge = saltEdge ?? new SaltEdgeClient();
+  }
 
   async onModuleInit(): Promise<void> {
     await this.ensureIndexReady();
@@ -238,7 +243,52 @@ export class SpendImportService implements OnModuleInit {
     }
   }
 
+  /**
+   * Erase every Salt Edge customer this member holds before the local rows go.
+   *
+   * Order matters and is the whole point: `saltedge_customer_id` lives ONLY on
+   * the `spend_bank_connections` row, so deleting locally first would strand
+   * the aggregator's copy with no id left to erase it by — an unreachable
+   * PDPA s.33 orphan.
+   *
+   * A remote failure does not abort the purge. The member's right to erasure
+   * of our own copy is not contingent on Salt Edge being reachable, and this
+   * runs inside the account-deletion sweep, where throwing would block every
+   * other member queued behind them. The orphan is logged at `error` with its
+   * customer id so it can be retried by hand; `deleteCustomer` is idempotent,
+   * so a retry after a partial run is safe.
+   */
+  private async revokeSaltEdgeCustomers(userId: Types.ObjectId): Promise<void> {
+    if (!this.bankConnectionModel || !this.saltEdge.isConfigured()) return;
+    const rows = await this.bankConnectionModel
+      .find({ user_id: userId }, { saltedge_customer_id: 1 })
+      .lean()
+      .exec();
+    const customerIds = [
+      ...new Set(
+        rows
+          .map(
+            (row) =>
+              (row as { saltedge_customer_id?: string }).saltedge_customer_id,
+          )
+          .filter((id): id is string => Boolean(id?.trim())),
+      ),
+    ];
+    for (const customerId of customerIds) {
+      try {
+        await this.saltEdge.deleteCustomer(customerId);
+      } catch (error) {
+        this.logger.error(
+          `Salt Edge erasure failed for customer ${customerId} (user ${userId.toHexString()}); local rows still purged, retry by hand: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+  }
+
   async purgeForUser(userId: Types.ObjectId): Promise<void> {
+    await this.revokeSaltEdgeCustomers(userId);
     await this.jobModel.updateMany(
       { user_id: userId, status: { $in: ['queued', 'running'] } },
       {

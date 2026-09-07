@@ -15,7 +15,7 @@ Android compute on Depot uses `eas build --local` — see
 
 | Profile             | Targets                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| `development`       | `api.dev.gogocash.co` (4 ABIs, internal)                                                        |
+| `development`       | `api-staging.gogocash.co` (4 ABIs, internal)                                                        |
 | `preview`           | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs)                   |
 | `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
 | `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
@@ -23,6 +23,7 @@ Android compute on Depot uses `eas build --local` — see
 | `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
 | `staging-gogopass`  | extends `closedtest`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` for post–quest sandbox / pilot devices    |
 | `production-gogopass` | extends `production`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after launch §6 sign-off            |
+| `production-push-internal` | extends `production`; `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=1`; isolated OTA channel. Android: EAS internal APK (dogfood). iOS store-signed TestFlight is **parked** until Identifiers can enable Push Notifications (company verification; same lock as SIWA). Store profiles stay `"0"`. Do not OTA this flag onto the production channel. |
 
 Submit-only (no matching build profile):
 

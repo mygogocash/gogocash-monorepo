@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { SIGN_IN_PATH, shouldRedirectToSignInOn401 } from "./client";
+import {
+  SIGN_IN_PATH,
+  shouldRedirectToSignInOn401,
+  signInHrefFor,
+} from "./client";
 
 describe("shouldRedirectToSignInOn401", () => {
   const base = {
@@ -47,5 +51,39 @@ describe("shouldRedirectToSignInOn401", () => {
         data: { message: "User not found" },
       }),
     ).toBe(false);
+  });
+});
+
+/**
+ * #2263 — a session that expires mid-visit must come back to the same place.
+ *
+ * The edge gate and AuthGuard both preserve the deep link now, but this is the
+ * third way an operator reaches /signin: an in-flight request 401s. Without a
+ * callback the ops-alert link survives login only if the session was already
+ * gone when they clicked it, and is lost if it expires while they read.
+ */
+describe("signInHrefFor", () => {
+  it("carries the current path and query back as callbackUrl", () => {
+    const href = signInHrefFor("/brands", "?status=pending_review");
+    const url = new URL(href, "https://admin.gogocash.co");
+    expect(url.pathname).toBe("/signin");
+    expect(url.searchParams.get("callbackUrl")).toBe(
+      "/brands?status=pending_review",
+    );
+  });
+
+  it("omits the callback for a bare sign-in bounce with nothing to return to", () => {
+    expect(signInHrefFor("", "")).toBe(SIGN_IN_PATH);
+  });
+
+  it("refuses a callback the redirect guard would reject", () => {
+    // A path a browser would strip back into a protocol-relative URL.
+    expect(signInHrefFor("/\t/evil.com", "")).toBe(SIGN_IN_PATH);
+  });
+
+  it("does not point back at the sign-in page itself", () => {
+    expect(signInHrefFor(SIGN_IN_PATH, "?callbackUrl=%2Fbrands")).toBe(
+      SIGN_IN_PATH,
+    );
   });
 });

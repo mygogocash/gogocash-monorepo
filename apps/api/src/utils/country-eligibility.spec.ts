@@ -26,14 +26,22 @@ describe('countryEligibilityClause', () => {
   /** Minimal stand-in for Mongo's evaluation of the returned filter. */
   function matchesOffer(
     country: string,
-    offer: { countries?: string; countries_iso?: string[] },
+    offer: {
+      countries?: string;
+      countries_iso?: string[];
+      is_global?: boolean;
+    },
   ): boolean {
     const clause = countryEligibilityClause(country);
     if (clause === null) {
       throw new Error(`expected a clause for ${JSON.stringify(country)}`);
     }
-    return (offer.countries_iso ?? []).some((token) =>
-      clause.countries_iso.$in.includes(token),
+    const [globalArm, tokenArm] = clause.$or;
+    return (
+      offer.is_global === globalArm.is_global ||
+      (offer.countries_iso ?? []).some((token) =>
+        tokenArm.countries_iso.$in.includes(token),
+      )
     );
   }
 
@@ -94,14 +102,41 @@ describe('countryEligibilityClause', () => {
     expect(countryEligibilityClause(undefined)).toBeNull();
   });
 
-  it('is a single indexed predicate, so the query can use countries_iso_multikey', () => {
-    // With the OR present, Mongo's SUBPLAN fell back to a COLLSCAN and the
-    // index was never reached (`keysExamined: 0`, measured on production).
+  // #2186 expand phase. `is_global` is the intended worldwide floor, but browse
+  // never read it, so promoting the flag while the tokens still carry the
+  // catalogue has to be a dual read. Both directions are asserted: a flagged row
+  // with NO wildcard token is reachable (what the switch buys), and a
+  // token-only row with the flag still false is reachable (what stops the
+  // backfill window from emptying a market).
+  it('given a flagged offer with no INTERNATIONAL token > then it matches every market', () => {
+    const flagged = { is_global: true, countries_iso: ['TH'] };
+    expect(matchesOffer('TH', flagged)).toBe(true);
+    expect(matchesOffer('VN', flagged)).toBe(true);
+    expect(matchesOffer('BR', flagged)).toBe(true);
+  });
+
+  it('given a token-only International offer with is_global false > then it still matches', () => {
+    const tokenOnly = { is_global: false, countries_iso: ['INTERNATIONAL'] };
+    expect(matchesOffer('BR', tokenOnly)).toBe(true);
+    expect(matchesOffer('TH', tokenOnly)).toBe(true);
+  });
+
+  it('given a TH-only offer > then the flag arm does not widen it to VN', () => {
+    expect(
+      matchesOffer('VN', { is_global: false, countries_iso: ['TH'] }),
+    ).toBe(false);
+  });
+
+  it('is two indexed predicates: the is_global flag and countries_iso_multikey', () => {
+    // #1891's COLLSCAN came from the unindexable legacy `countries` REGEX arm,
+    // which stays gone. An `$or` of two indexed equality predicates is the
+    // intended shape — `is_global_flag` covers the arm added here.
     const clause = countryEligibilityClause('TH');
     expect(clause).not.toBeNull();
-    expect(Object.keys(clause!)).toEqual(['countries_iso']);
-    expect(clause!.countries_iso.$in).toContain('TH');
-    expect(clause!.countries_iso.$in).toContain('INTERNATIONAL');
-    expect(clause!.countries_iso.$in).toContain('GLOBAL');
+    expect(Object.keys(clause!)).toEqual(['$or']);
+    expect(clause!.$or[0]).toEqual({ is_global: true });
+    expect(clause!.$or[1].countries_iso.$in).toContain('TH');
+    expect(clause!.$or[1].countries_iso.$in).toContain('INTERNATIONAL');
+    expect(clause!.$or[1].countries_iso.$in).toContain('GLOBAL');
   });
 });

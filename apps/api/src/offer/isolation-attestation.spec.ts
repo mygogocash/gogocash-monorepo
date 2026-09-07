@@ -157,7 +157,7 @@ describe('resolveIsolationAttestation — secret scrub (no free-text values)', (
       R2_BUCKET: 'gogocash-catalog-staging',
       R2_PUBLIC_BASE_URL: 'https://media-staging.gogocash.co',
       FIREBASE_PROJECT_ID: 'gogocash-staging',
-      STRIPE_SECRET_KEY: 'sk_test_verysecret',
+      STRIPE_SECRET_KEY: 'sk_test_dummy',
       INVOLVE_SECRET: 'involve-secret-value',
       RESEND_API_KEY: 're_abc_secret',
       POSTHOG_KEY: 'phc_mysecretkey',
@@ -308,7 +308,7 @@ describe('resolveIsolationAttestation — isolation gate breach', () => {
   it('breaches on live stripe key', () => {
     const result = resolveIsolationAttestation({
       ...PREVIEW_ISOLATED_ENV,
-      STRIPE_SECRET_KEY: 'sk_live_supersecretproductionkey',
+      STRIPE_SECRET_KEY: 'sk_live_dummy',
     });
     expect(result.isolation_gate.status).toBe('breached');
     expect(result.isolation_gate.blocking_fields).toContain('providers.stripe');

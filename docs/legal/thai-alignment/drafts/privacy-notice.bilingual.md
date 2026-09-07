@@ -29,17 +29,11 @@ We act as the **data controller** (ผู้ควบคุมข้อมูล
 | **General enquiries** | support@gogocash.co |
 | **Website** | https://gogocash.co |
 
-### 2.1 Data Protection Officer
+### 2.1 Privacy contact
 
-‹‹CONFIRM — select one and delete the other:››
-
-**Option A — DPO appointed:**
-We have appointed a Data Protection Officer under PDPA section 41. You may contact the DPO directly at **dpo@gogocash.co** or at the registered address above, marked for the attention of the Data Protection Officer.
-
-**Option B — DPO not required:**
 We have assessed our processing against PDPA section 41 and concluded that we are not currently required to appoint a Data Protection Officer. We nonetheless maintain a dedicated privacy contact at **dpo@gogocash.co**, and we review this assessment whenever our processing activities materially change.
 
-> **Drafting note — remove before publication.** Section 41 requires a DPO where the core activity of the controller involves *regular and systematic monitoring of personal data on a large scale*. Cashback attribution across partner merchants is likely to meet this test. Option B should only be selected on the advice of Thai counsel, and the written assessment should be retained as an accountability record.
+> **Drafting note — remove before publication.** Option B (not required) is selected on the facts recorded in [`../pdpa-section-41-dpo-assessment.md`](../pdpa-section-41-dpo-assessment.md): 760 registered data subjects against the 100,000 large-scale threshold. Option A (appointed) was removed from this draft on 2 September 2026. The heading now matches live Notice 3.1. ‹‹COUNSEL CONFIRM — the assessment, and whether the 1,410,613 legacy MyCashBack rows count toward the threshold.››
 
 ## 3. Definitions
 
@@ -412,17 +406,11 @@ This Notice is published in English and Thai. In the event of any inconsistency,
 | **สอบถามทั่วไป** | support@gogocash.co |
 | **เว็บไซต์** | https://gogocash.co |
 
-### 2.1 เจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล (DPO)
+### 2.1 ช่องทางติดต่อด้านความเป็นส่วนตัว
 
-‹‹ยืนยัน — เลือกหนึ่งตัวเลือกและลบอีกตัวเลือกออก:››
-
-**ตัวเลือก ก — แต่งตั้ง DPO แล้ว:**
-เราได้แต่งตั้งเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคลตามมาตรา 41 แห่ง พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล ท่านสามารถติดต่อ DPO ได้โดยตรงที่ **dpo@gogocash.co** หรือตามที่อยู่จดทะเบียนข้างต้น โดยระบุถึงเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล
-
-**ตัวเลือก ข — ยังไม่มีหน้าที่ต้องแต่งตั้ง DPO:**
 เราได้ประเมินกิจกรรมการประมวลผลของเราตามมาตรา 41 แล้ว และเห็นว่าปัจจุบันเรายังไม่มีหน้าที่ต้องแต่งตั้งเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล อย่างไรก็ดี เราจัดให้มีช่องทางติดต่อเฉพาะด้านความเป็นส่วนตัวที่ **dpo@gogocash.co** และเราจะทบทวนการประเมินนี้ทุกครั้งที่กิจกรรมการประมวลผลของเราเปลี่ยนแปลงอย่างมีนัยสำคัญ
 
-> **หมายเหตุสำหรับผู้ร่าง — ลบก่อนเผยแพร่** มาตรา 41 กำหนดให้ต้องมี DPO ในกรณีที่กิจกรรมหลักของผู้ควบคุมข้อมูลส่วนบุคคลมีการติดตามหรือตรวจสอบข้อมูลส่วนบุคคลอย่างเป็นระบบและเป็นประจำ โดยมีข้อมูลส่วนบุคคลเป็นจำนวนมาก การระบุแหล่งที่มาของเงินคืนข้ามร้านพันธมิตรมีแนวโน้มเข้าเงื่อนไขดังกล่าว ควรเลือกตัวเลือก ข เฉพาะเมื่อได้รับคำแนะนำจากที่ปรึกษากฎหมายไทย และควรเก็บผลการประเมินเป็นลายลักษณ์อักษรไว้เป็นหลักฐานความรับผิดชอบ
+> **หมายเหตุสำหรับผู้ร่าง — ลบก่อนเผยแพร่** เลือกตัวเลือก ข (ยังไม่มีหน้าที่ต้องแต่งตั้ง) ตามข้อเท็จจริงที่บันทึกไว้ใน [`../pdpa-section-41-dpo-assessment.md`](../pdpa-section-41-dpo-assessment.md) ได้แก่ ผู้ใช้ที่ลงทะเบียน 760 ราย เทียบกับเกณฑ์ 100,000 ราย ตัวเลือก ก (แต่งตั้งแล้ว) ถูกลบออกจากร่างนี้เมื่อ 2 กันยายน 2569 หัวข้อปรับให้ตรงกับประกาศฉบับ 3.1 ที่ใช้อยู่ ‹‹ที่ปรึกษากฎหมายยืนยัน — ผลการประเมิน และว่าข้อมูลบัญชี MyCashBack เดิม 1,410,613 รายการนับรวมในเกณฑ์ดังกล่าวหรือไม่››
 
 ## 3. คำนิยาม
 

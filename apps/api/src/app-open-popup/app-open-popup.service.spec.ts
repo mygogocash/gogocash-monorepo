@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { COMPILED_COUNTRIES } from '@gogocash/contracts';
+import { COMPILED_COUNTRIES, IDENTITY_COUNTRIES } from '@gogocash/contracts';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
@@ -339,7 +339,10 @@ describe('AppOpenPopupService', () => {
       ).resolves.toEqual({ popups: [] });
     });
 
-    it('getActive > given country SG > then returns empty not TH', async () => {
+    it('getActive > given country SG in the live registry and no SG doc > then keeps the Thai public read', async () => {
+      listCountries.mockResolvedValue({
+        countries: [...COMPILED_COUNTRIES, ...IDENTITY_COUNTRIES],
+      });
       findOne.mockImplementation((filter: { market?: string }) => ({
         lean: () => ({
           exec: async () =>
@@ -349,9 +352,25 @@ describe('AppOpenPopupService', () => {
         }),
       }));
       const service = await buildService();
-      await expect(
-        service.getActive(BKK_2026_07_26_2300, 'SG'),
-      ).resolves.toEqual({ popups: [] });
+      const result = await service.getActive(BKK_2026_07_26_2300, 'SG');
+      expect(result.popups.map((p) => p.id)).toEqual(['th-only']);
+    });
+
+    it('getActive > given country US in the live registry and no US doc > then keeps the Thai public read', async () => {
+      listCountries.mockResolvedValue({
+        countries: [...COMPILED_COUNTRIES, { iso2: 'US' }],
+      });
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'US'
+              ? null
+              : { popups: [storedItem({ popup_id: 'th-only' })] },
+        }),
+      }));
+      const service = await buildService();
+      const result = await service.getActive(BKK_2026_07_26_2300, 'US');
+      expect(result.popups.map((p) => p.id)).toEqual(['th-only']);
     });
 
     it('getActive > given country MM > then returns empty not TH', async () => {

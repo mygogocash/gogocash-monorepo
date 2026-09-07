@@ -261,11 +261,21 @@ export class User {
   @Prop({ default: false })
   email_verified: boolean;
 
-  @Prop({ default: '' })
-  id_card: string;
-
-  @Prop({ default: '' })
-  passport: string;
+  // `id_card` (Thai 13-digit national ID) and `passport` were removed here.
+  //
+  // Both were client-writable through the profile form, validated for format
+  // only, never verified, and read by nothing: the withdrawal review summary
+  // withholds them, GA4 blocks the key names, and no KYC, AML or
+  // identity-verification code exists in this repo. Holding a national ID with
+  // no purpose is a data-minimisation problem, so collection was withdrawn
+  // rather than protected.
+  //
+  // Removing the `@Prop` stops Mongoose reading or writing them under default
+  // strict, and does not delete stored values. Anonymize and
+  // `apps/api/scripts/purge-identity-document-fields.ts` therefore `$unset`
+  // with `{ strict: false }`. Until the purge has run, the PDPA export still
+  // surfaces legacy values from the raw document on purpose — a member's
+  // right of access covers data we hold, including data we have stopped using.
 
   @Prop({ default: '' })
   legal_address: string;

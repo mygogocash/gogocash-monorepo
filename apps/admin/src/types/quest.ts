@@ -95,6 +95,8 @@ export interface QuestTaskConfigSavePayload {
   audience: QuestAudience;
   reward_caps: QuestRewardCaps;
   tasks: QuestTaskPayload[];
+  /** Backup brands switched off. Always sent whole, like `tasks`. */
+  hidden_backup_offer_ids: string[];
 }
 
 export interface QuestTaskDeeplinkSummary {
@@ -330,6 +332,23 @@ export interface QuestLeaderboardResponse {
   data: QuestLeaderboardRow[];
 }
 
+/**
+ * A problem the API found on a quest that is ALREADY running, one entry per
+ * problem. Advisory: the API blocks nothing here, because a live quest cannot
+ * be un-launched — the point is that the operator finds out from the page
+ * instead of from a customer.
+ *
+ * Absent on a server that predates the field, so a reader must treat "missing"
+ * as "no warnings" rather than assuming the list is always present.
+ */
+export interface QuestConfigWarning {
+  code:
+    | "QUEST_LIVE_WITHOUT_TASKS"
+    | "QUEST_LIVE_WITHOUT_REWARDS"
+    | "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING";
+  message: string;
+}
+
 export interface ResponseQuestDate {
   _id: string;
   /**
@@ -347,6 +366,14 @@ export interface ResponseQuestDate {
   campaign_revision?: number;
   config_revision?: number;
   reward_model?: QuestRewardModel;
+  /**
+   * GoGoQuest or a sponsor quest. Absent means GoGoQuest — every quest that
+   * predates the field is one.
+   */
+  quest_type?: "ggq" | "sponsor";
+  /** One line for the customer's quest card, per language. */
+  description_en?: string;
+  description_th?: string;
   timezone?: "Asia/Bangkok";
   audience?: QuestAudience;
   reward_caps?: QuestRewardCaps;
@@ -372,9 +399,19 @@ export interface ResponseQuestDate {
   sub_banner_th: string;
   sub_banner_right_en?: string;
   sub_banner_right_th?: string;
+  /** The quest card on the list screen. Absent falls back to the hero banner. */
+  card_banner_en?: string;
+  card_banner_th?: string;
   banner_asset_provenance?: QuestBannerAssetProvenance;
   tasks?: QuestTask[];
+  /**
+   * Backup brands this quest switches off. See `questBackupTasks.ts`: a backup
+   * row is computed from the shop catalogue rather than stored in `tasks`, so
+   * removing one is a suppression list rather than a delete.
+   */
+  hidden_backup_offer_ids?: string[];
   rewards?: QuestReward[];
+  config_warnings?: QuestConfigWarning[];
 }
 
 /**

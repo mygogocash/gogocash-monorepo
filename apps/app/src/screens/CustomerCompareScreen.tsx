@@ -1,6 +1,16 @@
 import { Link, Redirect, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   trackCompareKitOpen,
@@ -9,9 +19,12 @@ import {
 } from "@mobile/analytics/events";
 import {
   buildCompareRankItems,
-  firstMintableCompareItem,
+  compareMintUrl,
+  compareShopNowItem,
   formatMinorBaht,
+  gogocashNetBeatsShopback,
   postCompareRank,
+  shopbackEstimate,
   type CompareItemStatus,
   type CompareRankedItem,
   type CompareSlotInput,
@@ -28,20 +41,30 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
+import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { getMobileEnv } from "@mobile/config/env";
 import { isCompareEnabled } from "@mobile/config/featureFlags";
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { normalizeGoLinkUrl } from "@mobile/features/golink";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
+import {
+  getDesktopShellOffset,
+  getResponsiveHomeLayoutMetrics,
+  mobileShellLayout,
+} from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { compareCopy } from "@mobile/screens/compareCopy";
+import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
 import { listCompareKits } from "@mobile/screens/compare/kitCatalog";
 import { recordCompareWinnerClick } from "@mobile/screens/compare/kitShare";
 
@@ -66,16 +89,36 @@ function statusCopy(status: CompareItemStatus, tc: (value: string) => string) {
   }
 }
 
-export function CustomerCompareScreen() {
+export function CustomerCompareScreen({
+  shopId,
+}: {
+  shopId?: string;
+} = {}) {
   const styles = useThemedStyles(createCompareStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const homeLayout = getResponsiveHomeLayoutMetrics(width);
+  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const showBottomNav = !isDesktop;
+  const webBottomNavInScroll = Platform.OS === "web";
+  const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const compareLive = useMarketCompareEnabled();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const region = useCatalogCountry();
-  const [slots, setSlots] = useState(EMPTY_SLOTS);
+  const [slots, setSlots] = useState<CompareSlotInput[]>(() =>
+    shopId
+      ? [
+          { url: "", priceBaht: "", shopId },
+          { url: "", priceBaht: "" },
+          { url: "", priceBaht: "" },
+        ]
+      : EMPTY_SLOTS,
+  );
+  const [kitsOpen, setKitsOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ranked, setRanked] = useState<CompareRankedItem[] | null>(null);
@@ -92,11 +135,7 @@ export function CustomerCompareScreen() {
     trackCompareKitOpen({ kitId: "paste" });
   }, [compareLive]);
 
-  const winner = useMemo(
-    () => ranked?.find((item) => item.is_winner) ?? null,
-    [ranked],
-  );
-  const shopNowItem = winner ?? firstMintableCompareItem(ranked);
+  const shopNowItem = useMemo(() => compareShopNowItem(ranked), [ranked]);
   const prevAuthedRef = useRef(isAuthed);
 
   const updateSlot = (index: number, patch: Partial<CompareSlotInput>) => {
@@ -114,8 +153,10 @@ export function CustomerCompareScreen() {
     force?: boolean;
   }) => {
     if (pending && !opts?.force) return;
-    const hasUrl = slots.some((slot) => normalizeGoLinkUrl(slot.url));
-    if (!hasUrl) {
+    const hasInput = slots.some(
+      (slot) => normalizeGoLinkUrl(slot.url) || Boolean(slot.shopId),
+    );
+    if (!hasInput) {
       if (!opts?.silentEmpty) setError(tc(compareCopy.needUrl));
       return;
     }
@@ -135,12 +176,32 @@ export function CustomerCompareScreen() {
       setRankedPayload(payload);
       setRanked(result.items);
       setEstimatesVisible(result.estimates_visible);
+      const origin = result.items.find(
+        (item) => item.canonical_merchant_url,
+      )?.canonical_merchant_url;
+      if (origin) {
+        setSlots((current) =>
+          current.map((slot, index) =>
+            index === 0 && !normalizeGoLinkUrl(slot.url)
+              ? { ...slot, url: origin }
+              : slot,
+          ),
+        );
+      }
       trackCompareRankView({
         kitId: result.kit_id,
         itemCount: result.items.length,
         matchedCount: result.items.filter((item) => item.status === "matched")
           .length,
         hasWinner: result.items.some((item) => item.is_winner),
+        hasCompetitorRate: result.items.some(
+          (item) =>
+            item.competitor_estimates.length > 0 ||
+            item.rate_source === "shopback",
+        ),
+        gogocashNetBeatsCompetitor: result.items.some(
+          (item) => gogocashNetBeatsShopback(item) === true,
+        ),
       });
     } catch {
       if (generation !== rankGeneration.current) return;
@@ -162,19 +223,25 @@ export function CustomerCompareScreen() {
     const becameGuest = !isAuthed && prevAuthedRef.current;
     prevAuthedRef.current = isAuthed;
     if (becameGuest) {
-      rankGeneration.current += 1;
-      setRanked(null);
-      setRankedPayload([]);
-      setEstimatesVisible(false);
-      setPending(false);
       return;
     }
     if (!becameAuthed) return;
     void handleRankRef.current({ silentEmpty: true, force: true });
   }, [authReady, isAuthed, compareLive]);
 
+  useEffect(() => {
+    if (!isCompareEnabled() || !compareLive || !authReady) return;
+    if (!shopId) return;
+    void handleRankRef.current({ silentEmpty: true, force: true });
+  }, [shopId, compareLive, authReady]);
+
   const handleWinner = async () => {
-    if (!shopNowItem?.mintable || !shopNowItem.shop_id) return;
+    if (!shopNowItem?.shop_id) return;
+    const canMintGoGoCash =
+      shopNowItem.mintable ||
+      (shopNowItem.rate_source === "shopback" &&
+        Boolean(shopNowItem.canonical_merchant_url));
+    if (!canMintGoGoCash) return;
     if (!authReady) return;
     if (!isAuthed) {
       router.push(buildLoginRedirectWithCallback("/compare") as never);
@@ -185,8 +252,7 @@ export function CustomerCompareScreen() {
       router.push(buildLoginRedirectWithCallback("/compare") as never);
       return;
     }
-    const pinned = rankedPayload.find((item) => item.slot === shopNowItem.slot);
-    const localUrl = pinned?.url;
+    const localUrl = compareMintUrl(shopNowItem, rankedPayload);
     if (
       !localUrl ||
       shopNowItem.brand_token == null ||
@@ -199,6 +265,11 @@ export function CustomerCompareScreen() {
     trackCompareWinnerClick({
       kitId: "paste",
       brandToken: shopNowItem.brand_token,
+      hasCompetitorRate:
+        shopNowItem.competitor_estimates.length > 0 ||
+        shopNowItem.rate_source === "shopback",
+      gogocashNetBeatsCompetitor:
+        gogocashNetBeatsShopback(shopNowItem) === true,
     });
     recordCompareWinnerClick();
     const offer: GoLinkOfferLike = {
@@ -260,24 +331,10 @@ export function CustomerCompareScreen() {
     return <Redirect href="/" />;
   }
 
-  return (
-    <ProfileSubPageFrame
-      keyboardAware
-      onBackPress={() => router.back()}
-      title={tc(compareCopy.title)}
-    >
+  const compareBody = (
+    <>
+      <Text style={styles.title}>{tc(compareCopy.title)}</Text>
       <Text style={styles.intro}>{tc(compareCopy.intro)}</Text>
-      <Text style={styles.brand}>{tc(compareCopy.kitsHeading)}</Text>
-      <Text style={styles.intro}>{tc(compareCopy.kitsIntro)}</Text>
-      {listCompareKits().map((kit) => (
-        <Link key={kit.slug} asChild href={`/compare/${kit.slug}` as never}>
-          <Pressable accessibilityRole="link" style={styles.card}>
-            <Text style={styles.brand}>{tc(kit.title)}</Text>
-            <Text style={styles.status}>{tc(kit.subtitle)}</Text>
-            <Text style={styles.signIn}>{tc(compareCopy.openKit)}</Text>
-          </Pressable>
-        </Link>
-      ))}
       {slots.map((slot, index) => (
         <View key={index} style={styles.slot}>
           <TextInput
@@ -316,55 +373,65 @@ export function CustomerCompareScreen() {
           {pending ? tc(compareCopy.ranking) : tc(compareCopy.rankAction)}
         </Text>
       </Pressable>
-      {authReady && !isAuthed ? (
-        <Pressable
-          accessibilityRole="link"
-          onPress={() =>
-            router.push(buildLoginRedirectWithCallback("/compare") as never)
-          }
-        >
-          <Text style={styles.guestPrompt}>{tc(compareCopy.guestPrompt)}</Text>
-          <Text style={styles.signIn}>{tc(compareCopy.signIn)}</Text>
-        </Pressable>
-      ) : null}
-      {ranked?.map((item) => (
-        <View
-          key={item.slot}
-          style={[styles.card, item.is_winner ? styles.winnerCard : null]}
-        >
-          {item.is_winner ? (
-            <Text style={styles.winnerLabel}>{tc(compareCopy.winner)}</Text>
-          ) : null}
-          <Text style={styles.brand}>
-            {item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched)}
-          </Text>
-          {statusCopy(item.status, tc) ? (
-            <Text style={styles.status}>{statusCopy(item.status, tc)}</Text>
-          ) : null}
-          {estimatesVisible && item.expected_cb_minor != null ? (
-            <>
-              <Text style={styles.metric}>
-                {tc(compareCopy.estCashback)}{" "}
-                {formatMinorBaht(item.expected_cb_minor)}
-                {" · "}
-                {tc(compareCopy.estimateNote)}
-              </Text>
-              {item.net_pay_minor != null ? (
-                <Text style={styles.metric}>
-                  {tc(compareCopy.youPay)} {formatMinorBaht(item.net_pay_minor)}
-                </Text>
-              ) : null}
-            </>
-          ) : null}
-          {estimatesVisible && item.max_cap_minor != null ? (
-            <Text style={styles.metric}>
-              {tc(compareCopy.maxCashback)}{" "}
-              {formatMinorBaht(item.max_cap_minor)}
+      {ranked?.map((item) => {
+        const shopback = shopbackEstimate(item);
+        return (
+          <View
+            key={item.slot}
+            style={[styles.card, item.is_winner ? styles.winnerCard : null]}
+          >
+            {item.is_winner ? (
+              <Text style={styles.winnerLabel}>{tc(compareCopy.winner)}</Text>
+            ) : null}
+            <Text style={styles.brand}>
+              {item.rate_source === "shopback"
+                ? `${tc(compareCopy.shopbackLabel)} · ${item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched)}`
+                : (item.brand_name ??
+                  item.brand_token ??
+                  tc(compareCopy.unmatched))}
             </Text>
-          ) : null}
-        </View>
-      ))}
-      {shopNowItem?.mintable ? (
+            {statusCopy(item.status, tc) ? (
+              <Text style={styles.status}>{statusCopy(item.status, tc)}</Text>
+            ) : null}
+            <CompareVsCard
+              beatsShopback={gogocashNetBeatsShopback(item)}
+              estimatesVisible={estimatesVisible}
+              expectedCbMinor={item.expected_cb_minor}
+              gogoCashRate={
+                item.sticker_minor != null && item.expected_cb_minor != null
+                  ? (formatPercentValue(
+                      (item.expected_cb_minor / item.sticker_minor) * 100,
+                    ) ?? "—")
+                  : "—"
+              }
+              shopback={
+                shopback
+                  ? {
+                      rate:
+                        formatPercentValue(shopback.rate_percent) ??
+                        `${shopback.rate_percent}%`,
+                      asOf: shopback.as_of,
+                      caveat: shopback.caveat,
+                    }
+                  : null
+              }
+              shopbackExpectedCbMinor={shopback?.expected_cb_minor}
+              showHeading={false}
+              youPayMinor={item.net_pay_minor}
+            />
+            {estimatesVisible && item.max_cap_minor != null ? (
+              <Text style={styles.metric}>
+                {tc(compareCopy.maxCashback)}{" "}
+                {formatMinorBaht(item.max_cap_minor)}
+              </Text>
+            ) : null}
+          </View>
+        );
+      })}
+      {shopNowItem?.shop_id &&
+      (shopNowItem.mintable ||
+        (shopNowItem.rate_source === "shopback" &&
+          Boolean(shopNowItem.canonical_merchant_url))) ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => {
@@ -375,6 +442,42 @@ export function CustomerCompareScreen() {
           <Text style={styles.primaryButtonText}>{tc("Shop Now")}</Text>
         </Pressable>
       ) : null}
+      {authReady &&
+      !isAuthed &&
+      shopNowItem?.shop_id &&
+      (shopNowItem.mintable ||
+        (shopNowItem.rate_source === "shopback" &&
+          Boolean(shopNowItem.canonical_merchant_url))) ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() =>
+            router.push(buildLoginRedirectWithCallback("/compare") as never)
+          }
+        >
+          <Text style={styles.signIn}>{tc(compareCopy.signIn)}</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setKitsOpen((open) => !open)}
+        style={styles.kitsToggle}
+      >
+        <Text style={styles.brand}>
+          {tc(kitsOpen ? compareCopy.hideTripKits : compareCopy.showTripKits)}
+        </Text>
+        <Text style={styles.intro}>{tc(compareCopy.kitsIntro)}</Text>
+      </Pressable>
+      {kitsOpen
+        ? listCompareKits().map((kit) => (
+            <Link key={kit.slug} asChild href={`/compare/${kit.slug}` as never}>
+              <Pressable accessibilityRole="link" style={styles.card}>
+                <Text style={styles.brand}>{tc(kit.title)}</Text>
+                <Text style={styles.status}>{tc(kit.subtitle)}</Text>
+                <Text style={styles.signIn}>{tc(compareCopy.openKit)}</Text>
+              </Pressable>
+            </Link>
+          ))
+        : null}
       {consentWallOffer ? (
         <ShopRedirectOverlay
           brand={goLinkConsentWallBrand(consentWallOffer)}
@@ -384,12 +487,125 @@ export function CustomerCompareScreen() {
           onReviewTerms={reviewTermsForConsentWall}
         />
       ) : null}
-    </ProfileSubPageFrame>
+    </>
+  );
+
+  if (isDesktop) {
+    return (
+      <View style={styles.viewport}>
+        <ScrollView
+          contentContainerStyle={styles.pageDesktop}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View
+            style={[
+              styles.desktopContentCap,
+              {
+                maxWidth: homeLayout.contentMaxWidth,
+                paddingHorizontal: homeLayout.contentHorizontalPadding,
+              },
+            ]}
+          >
+            {compareBody}
+          </View>
+          <View
+            style={[
+              styles.desktopFooterCap,
+              { maxWidth: homeLayout.contentMaxWidth },
+            ]}
+          >
+            <CustomerDesktopFooter
+              horizontalPadding={desktopFooterHorizontalOffset}
+              viewportWidth={width}
+            />
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.viewport}>
+      <View
+        style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}
+      >
+        <ScrollView
+          {...bottomNavScrollProps}
+          contentContainerStyle={[
+            styles.page,
+            {
+              paddingBottom: showBottomNav
+                ? mobileShellLayout.bottomNavClearance + 24
+                : mobileShellLayout.desktopBottomClearance,
+              paddingHorizontal: homeLayout.contentHorizontalPadding,
+              paddingTop: Math.max(8, insets.top + 8),
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {compareBody}
+          <CustomerDesktopFooterSlot
+            horizontalPadding={homeLayout.contentHorizontalPadding}
+            style={styles.desktopFooter}
+          />
+          {webBottomNavInScroll ? (
+            <CustomerMobileBottomNav
+              bottomInset={insets.bottom}
+              webScrollContainerChild
+            />
+          ) : null}
+        </ScrollView>
+        {showBottomNav && !webBottomNavInScroll ? (
+          <CustomerMobileBottomNav bottomInset={insets.bottom} />
+        ) : null}
+      </View>
+    </View>
   );
 }
 
 function createCompareStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    viewport: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      flex: 1,
+    },
+    phoneFrame: {
+      backgroundColor: colors.background,
+      flex: 1,
+      position: "relative",
+      width: "100%",
+    },
+    page: {
+      gap: spacing.lg,
+    },
+    pageDesktop: {
+      gap: spacing.lg,
+      paddingTop: mobileShellLayout.desktopPageTopGap,
+    },
+    desktopContentCap: {
+      alignSelf: "center",
+      gap: spacing.lg,
+      width: "100%",
+    },
+    desktopFooterCap: {
+      alignSelf: "center",
+      width: "100%",
+    },
+    desktopFooter: {
+      marginTop: 0,
+    },
+    title: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 28,
+      fontWeight: "700",
+    },
+    kitsToggle: {
+      gap: spacing.xs,
+    },
     intro: {
       color: colors.muted,
       fontFamily: typography.family,
@@ -428,12 +644,6 @@ function createCompareStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 15,
       fontWeight: "600",
-    },
-    guestPrompt: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 14,
-      lineHeight: 20,
     },
     signIn: {
       color: colors.link,

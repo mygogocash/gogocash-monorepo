@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MintFallbackReason } from "@mobile/api/affiliateDeeplink";
+import { translateCopy } from "@mobile/i18n/messages";
 import {
   isRetryableMintFailure,
   isRetryableMintFailureKind,
@@ -13,7 +14,10 @@ const ALL_REASONS: readonly MintFallbackReason[] = [
   "unauthorized",
   "terms_required",
   "rate_limited",
+  "destination_mismatch",
   "server_error",
+  "offer_unavailable",
+  "quota_rationed",
   "http_error",
   "timeout",
   "network_error",
@@ -101,6 +105,7 @@ describe("mintFailureKind", () => {
     expect(isRetryableMintFailureKind("provider")).toBe(true);
     expect(isRetryableMintFailureKind("consent")).toBe(false);
     expect(isRetryableMintFailureKind("unrecoverable")).toBe(false);
+    expect(isRetryableMintFailureKind("quota")).toBe(false);
     // The screen holds `MintFailureKind | null` before any failure classifies.
     expect(isRetryableMintFailureKind(null)).toBe(false);
   });
@@ -109,9 +114,13 @@ describe("mintFailureKind", () => {
   // whatever the last branch returns.
   it("returns a known kind for every reason in the union", () => {
     for (const reason of ALL_REASONS) {
-      expect(["transient", "provider", "unrecoverable", "consent"]).toContain(
-        mintFailureKind(reason),
-      );
+      expect([
+        "transient",
+        "provider",
+        "unrecoverable",
+        "consent",
+        "quota",
+      ]).toContain(mintFailureKind(reason));
     }
   });
 
@@ -153,5 +162,45 @@ describe("mintFailureKind", () => {
     expect(isRetryableMintFailure("timeout")).toBe(true);
     expect(isRetryableMintFailure("network_error")).toBe(true);
     expect(isRetryableMintFailure("http_error")).toBe(false);
+  });
+});
+
+/**
+ * #2254 — the server-side backstop for an unverified product destination.
+ *
+ * `UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS` refuses a Shopee product deeplink
+ * with a 422 the client turns into `destination_mismatch`. That reason had no
+ * case in the ladder, so it fell through to `provider` — the one bucket that
+ * offers a retry. Retrying a refusal keyed on (campaign, destination) cannot
+ * ever succeed: it is a property of the campaign, exactly like
+ * `offer_unavailable` (#1817).
+ */
+describe("destination_mismatch (#2254)", () => {
+  it("is unrecoverable, not a provider blip", () => {
+    expect(mintFailureKind("destination_mismatch")).toBe("unrecoverable");
+  });
+
+  it("never offers a retry", () => {
+    expect(isRetryableMintFailure("destination_mismatch")).toBe(false);
+  });
+
+  it("stays unrecoverable whatever status accompanied it", () => {
+    expect(mintFailureKind("destination_mismatch", 422)).toBe("unrecoverable");
+    expect(mintFailureKind("destination_mismatch", 503)).toBe("unrecoverable");
+  });
+});
+
+describe("quota_rationed (#2258)", () => {
+  it("is its own kind, never retryable, and not 'try again later'", () => {
+    expect(mintFailureKind("quota_rationed")).toBe("quota");
+    expect(isRetryableMintFailure("quota_rationed")).toBe(false);
+    expect(mintFailureKind("quota_rationed", 422)).toBe("quota");
+  });
+
+  it("keeps Thai and Vietnamese for the quota disclosure", () => {
+    const english =
+      "This month's cashback-link budget for new shops is used up. Shops you already activated still work. Use one of those, or come back next month.";
+    expect(translateCopy(english, "th")).not.toBe(english);
+    expect(translateCopy(english, "vi")).not.toBe(english);
   });
 });

@@ -64,6 +64,9 @@ describe("#1410 — redirect-only targets require product resolution", () => {
   it("recognises the reported Shopee short host and shp.ee variants", () => {
     expect(goLinkTargetRequiresResolution(REPORTED_SHORT_LINK)).toBe(true);
     expect(goLinkTargetRequiresResolution("https://th.shp.ee/z8iq8y9i")).toBe(true);
+    expect(
+      goLinkTargetRequiresResolution("https://s.shopee.co.th/8KpFUUfV1s"),
+    ).toBe(true);
   });
 
   it("does not block a resolved Shopee product URL", () => {

@@ -15,9 +15,19 @@ import { AccesstradeService } from './accesstrade.service';
 
 /**
  * Adapts {@link AccesstradeService} to the {@link AffiliateNetworkProvider}
- * port. Gated by isEnabled(): with the Accesstrade credentials unset (current
- * prod state) the registry never dispatches here.
+ * port. Gated by isEnabled(): username, password, AND site id must all be set.
  */
+/** Publisher identity required to mint AND to sync. Site id empty → `/sites//campaigns`. */
+export function isAccesstradeEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(
+    env.ACCESSTRADE_USERNAME?.trim() &&
+    env.ACCESSTRADE_PASSWORD?.trim() &&
+    env.ACCESSTRADE_SITE_ID?.trim(),
+  );
+}
+
 @Injectable()
 export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'accesstrade';
@@ -25,13 +35,7 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
   constructor(private readonly accesstradeService: AccesstradeService) {}
 
   isEnabled(): boolean {
-    // Accesstrade auth needs the publisher username+password (the provisioning
-    // flow derives the JWT secret from them) — not a single API key. The admin
-    // panel's "connected" flag is reconciled to the same check.
-    return Boolean(
-      process.env.ACCESSTRADE_USERNAME?.trim() &&
-      process.env.ACCESSTRADE_PASSWORD?.trim(),
-    );
+    return isAccesstradeEnabled();
   }
 
   async syncOffers(): Promise<{ upserted: number }> {

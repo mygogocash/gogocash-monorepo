@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { STORE_GOTOTRACK_FLAG } from "../test-support/gototrackStorePosture";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const repoRoot = path.resolve(mobileRoot, "../..");
@@ -35,7 +37,7 @@ describe("Play Store launch readiness", () => {
     // menu row shows, but the app can never appear in the OS Usage Access list,
     // so detection silently never works. closedtest and beta already pin "0";
     // production was the only store profile left incoherent.
-    expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     expect(prod.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     // A floor, not a pin: the store-readiness invariant is that production ships a
     // coherent runtime, not one specific number. 0.4.0 adds expo-glass-effect and
@@ -103,7 +105,7 @@ describe("Play Store launch readiness", () => {
     // foreground-service) gated OFF. Otherwise the closed-test review hits
     // the usage-access rejection risk and testers exercise a flow production
     // won't have. GoGoTrack dogfooding → a separate internal-testing build.
-    expect(ct.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(ct.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     expect(ct.env.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(easJson.submit.closedtest.ios).toEqual({});
   });
@@ -244,19 +246,20 @@ describe("Play Store launch readiness", () => {
     // exercise the new stack at beta.gogocash.co before the canonical
     // app/api.gogocash.co cutover. Same store-safe surface as closedtest
     // (GoGoTrack OFF, no Sentry upload); its own OTA channel so beta JS
-    // updates never reach staging-channel testers. APP_ENV stays "staging"
-    // while the beta stack runs staging-grade creds — flips to "production"
-    // together with the real-credential swap.
+    // updates never reach staging-channel testers. APP_ENV is "production":
+    // the *-beta hosts are the Railway production services, so the declared
+    // env now matches where the build actually points instead of relying on
+    // the URL-based fallback in config/env.ts to trip the production guards.
     const beta = easJson.build.beta;
     expect(beta.channel).toBe("beta");
     expect(beta.distribution).toBeUndefined(); // AAB, store-uploadable
     expect(beta.autoIncrement).toBe(true);
     expect(beta.env.EXPO_PUBLIC_API_URL).toBe("https://api-beta.gogocash.co");
     expect(beta.env.EXPO_PUBLIC_FRONTEND_URL).toBe("https://beta.gogocash.co");
-    expect(beta.env.EXPO_PUBLIC_APP_ENV).toBe("staging");
+    expect(beta.env.EXPO_PUBLIC_APP_ENV).toBe("production");
     expect(beta.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
     expect(beta.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
-    expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     // GoGoPass (membership/subscription) is hidden for the beta rollout. The
     // flag is default-ON and ONLY the literal "0" hides (see
     // src/config/featureFlags.ts).
@@ -307,15 +310,21 @@ describe("Play Store launch readiness", () => {
     expect(gt.distribution).toBe("internal");
     expect(gt.channel).toBe("gototrack");
     expect(gt.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("1");
-    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api.dev.gogocash.co");
+    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api-staging.gogocash.co");
     expect(gt.env.EXPO_PUBLIC_EAS_PROJECT_ID).toBe(
       "0039c25f-f88e-491d-8da9-85b8d6e66558",
     );
     expect(easJson.submit.gototrack).toBeUndefined();
     // Store profiles must stay pinned OFF — never reuse this for Alpha/beta.
-    expect(easJson.build.production.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
-    expect(easJson.build.closedtest.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
-    expect(easJson.build.beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(easJson.build.production.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
+    expect(easJson.build.closedtest.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
+    expect(easJson.build.beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
   });
 
   it("gototrack usage-access > given a store build > then the plugin actively strips the module-manifest permissions", () => {

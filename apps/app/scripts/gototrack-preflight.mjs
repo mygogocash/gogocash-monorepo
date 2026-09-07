@@ -11,7 +11,7 @@ import {
   resolveGoGoTrackAuthToken,
 } from "./gototrackEnv.mjs";
 
-const defaultApiUrl = "https://api.dev.gogocash.co";
+const defaultApiUrl = "https://api-staging.gogocash.co";
 const defaultAppPackage = "co.gogocash.app";
 const defaultMetroPort = 8081;
 const defaultDevClientLoadWaitMs = 20000;

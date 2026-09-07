@@ -30,4 +30,13 @@ export class AffiliateProviderRegistry {
   enabledProviders(): AffiliateNetworkProvider[] {
     return this.providers.filter((p) => p.isEnabled());
   }
+
+  /**
+   * Every adapter, including ones whose credentials are missing on this
+   * process. Catalogue sync iterates this list so a disabled network logs
+   * `skipped (disabled)` instead of disappearing from the run.
+   */
+  registeredProviders(): AffiliateNetworkProvider[] {
+    return this.providers;
+  }
 }

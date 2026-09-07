@@ -13,6 +13,43 @@ export const questLeaderboardEndpoint = "/point/check-points";
 export const questMyRankEndpoint = "/point/my-quest-list";
 export const questMyPointSumEndpoint = "/point/get-my-point-sum-all-month";
 
+/**
+ * The same two reads, addressed by quest instead of by date.
+ *
+ * The dated routes above answer "the quest covering these dates", and the
+ * server pins that to GoGoQuest deliberately: a sponsor quest covering the same
+ * dates is usually newer and would otherwise take the monthly campaign's board.
+ * Once more than one quest can be live, a screen showing a NAMED quest has to
+ * ask for it by name or it gets someone else's numbers.
+ */
+export const questLeaderboardByQuestEndpoint = "/point/quest-leaderboard";
+export const questRankByQuestEndpoint = "/point/quest-rank";
+
+/**
+ * Expo static files under `app/quest/` (`history`, `leaderboard`) share a
+ * folder with `[questId]`. Those path segments are not Mongo ids and must
+ * never become `/point/quest-leaderboard/:questId`.
+ */
+const RESERVED_CUSTOMER_QUEST_ROUTE_IDS = new Set(["history", "leaderboard"]);
+
+export function namedCustomerQuestId(
+  value: string | undefined | null,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const id = value.trim();
+  if (!id) return undefined;
+  if (RESERVED_CUSTOMER_QUEST_ROUTE_IDS.has(id.toLowerCase())) return undefined;
+  return id;
+}
+
+export function questLeaderboardByQuestPath(questId: string): string {
+  return `${questLeaderboardByQuestEndpoint}/${encodeURIComponent(questId)}`;
+}
+
+export function questRankByQuestPath(questId: string): string {
+  return `${questRankByQuestEndpoint}/${encodeURIComponent(questId)}`;
+}
+
 // The compact desktop side-rail renders a small top-N glance; the leaderboard TAB shows
 // every participant (mapper returns all rows unless an explicit topN is passed).
 export const QUEST_LEADERBOARD_TOP_N = 5;
@@ -35,12 +72,26 @@ export type QuestLeaderboardRow = {
 export type QuestWindow = {
   startPath: string;
   endPath: string;
+  /**
+   * Live quest Mongo id when the payload carried one.
+   *
+   * The board is addressed by this id (`/point/quest-leaderboard/:questId`).
+   * Date-only reads remain for history windows that are not a live quest.
+   */
+  questId?: string;
   bannerEn?: string;
   bannerTh?: string;
   subBannerEn?: string;
   subBannerTh?: string;
   subBannerRightEn?: string;
   subBannerRightTh?: string;
+  /**
+   * The quest card on the list screen. Absent on every quest that predates the
+   * slot — the card falls back to the hero banner, which is 16:9 and crops
+   * into the card's cover frame.
+   */
+  cardBannerEn?: string;
+  cardBannerTh?: string;
   scoring?: QuestScoring | null;
 };
 
@@ -203,14 +254,42 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
   return {
     startPath,
     endPath,
+    ...optional("questId", namedCustomerQuestId(firstText(row._id))),
     ...optional("bannerEn", firstText(row.banner_en)),
     ...optional("bannerTh", firstText(row.banner_th)),
     ...optional("subBannerEn", firstText(row.sub_banner_en)),
     ...optional("subBannerTh", firstText(row.sub_banner_th)),
     ...optional("subBannerRightEn", firstText(row.sub_banner_right_en)),
     ...optional("subBannerRightTh", firstText(row.sub_banner_right_th)),
+    ...optional("cardBannerEn", firstText(row.card_banner_en)),
+    ...optional("cardBannerTh", firstText(row.card_banner_th)),
     scoring,
   };
+}
+
+/**
+ * The window for ONE named quest, taken from the live quest list.
+ *
+ * `get-quest-open` answers "THE quest" and the server picks it — pinned to
+ * GoGoQuest, so a sponsor page asking that question is handed the monthly
+ * campaign's dates and banner. `quests-live` carries every running quest, so
+ * the page that knows which quest it is showing selects its own row.
+ *
+ * Null rather than a fallback when the id is missing from the list: a page
+ * built from another quest's window would show the wrong dates, the wrong
+ * banner and the wrong board, and look entirely convincing doing it.
+ */
+export function questWindowForQuestId(
+  payload: unknown,
+  questId: string | undefined,
+): QuestWindow | null {
+  if (!questId || !Array.isArray(payload)) return null;
+  const row = payload.find(
+    (entry) =>
+      isRecord(entry) &&
+      String((entry as Record<string, unknown>)._id) === questId,
+  );
+  return row ? mapQuestWindow(row) : null;
 }
 
 export function mapQuestScoring(payload: unknown): QuestScoring | null {

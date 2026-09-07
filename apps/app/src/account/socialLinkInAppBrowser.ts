@@ -105,6 +105,21 @@ export async function openSocialLinkInExternalBrowser(
   } catch {
     return false;
   }
+
+  return openUrlInExternalBrowser(url, deps);
+}
+
+/**
+ * Open one exact URL outside the embedded browser, LIFF first and `window.open`
+ * second. Split out of `openSocialLinkInExternalBrowser` so the sign-up screen
+ * can reuse the same escape hatch without inheriting the Profile destination it
+ * resolves — the two flows need different landing pages but identical breakout
+ * mechanics (#2205).
+ */
+export async function openUrlInExternalBrowser(
+  url: string,
+  deps: Omit<OpenSocialLinkInExternalBrowserDeps, "href"> = {},
+): Promise<boolean> {
   if (!isSafeHttpUrl(url)) {
     return false;
   }

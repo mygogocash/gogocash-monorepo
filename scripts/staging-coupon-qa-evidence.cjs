@@ -6,7 +6,7 @@ const { chmodSync, readFileSync, writeFileSync } = require("node:fs");
 
 const EVIDENCE_SCHEMA = "gogocash.issue339.dev-evidence.v2";
 const REVISION_SCHEMA = "gogocash.deployment-revision.v1";
-const DEV_API_URL = "https://api.dev.gogocash.co";
+const DEV_API_URL = "https://api-staging.gogocash.co";
 const MAX_EVIDENCE_AGE_MS = 6 * 60 * 60 * 1000;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;

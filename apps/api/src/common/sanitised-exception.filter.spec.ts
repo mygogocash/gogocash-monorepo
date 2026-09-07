@@ -1,6 +1,7 @@
 import {
   ArgumentsHost,
   ConflictException,
+  ForbiddenException,
   HttpException,
   InternalServerErrorException,
   Logger,
@@ -134,6 +135,19 @@ describe('SanitisedExceptionFilter', () => {
     expect((body as Record<string, unknown>).account_no).toBeUndefined();
     expect(body.reference_counts).toBeUndefined();
     expect(body.retry_after_seconds).toBeUndefined();
+  });
+
+  it('given a rewarded-ad daily cap > then preserves the stable client code', () => {
+    const { status, body } = invoke(
+      new ForbiddenException({
+        code: 'REWARDED_ADS_DAILY_CAP',
+        message: 'Daily rewarded-ad cap reached.',
+        remainingToday: 0,
+      }),
+    );
+    expect(status).toBe(403);
+    expect(body.code).toBe('REWARDED_ADS_DAILY_CAP');
+    expect((body as Record<string, unknown>).remainingToday).toBeUndefined();
   });
 
   it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(

@@ -1,5 +1,6 @@
 import type { PurchaseNotifyHook } from 'src/tasks/legacy-purchase-writer';
 import type { ReferralBonusNotifyHook } from 'src/point/referral-bonus-hook';
+import type { ReferralFriendJoinedNotifyHook } from 'src/quest-task-engine/account-registration.service';
 import type {
   NotificationDispatchInput,
   NotificationDispatchResult,
@@ -48,5 +49,24 @@ export function buildReferralBonusNotifyHook(
       event: 'referral.bonus_credited',
       occurrenceId: input.idempotencyKey,
       vars: { points: String(input.points) },
+    });
+}
+
+/**
+ * The referrer's FIRST signal, at signup — distinct from the bonus message,
+ * which only fires once the friend spends. Without this, inviting someone was
+ * silent for days and read as broken.
+ */
+export function buildReferralFriendJoinedNotifyHook(
+  notifications: NotificationDispatcher,
+): ReferralFriendJoinedNotifyHook {
+  return (input) =>
+    notifications.dispatch({
+      userId: input.userId,
+      event: 'referral.friend_joined',
+      // Same grain as the base referral ledger key, so a retried registration
+      // cannot mail the same member twice.
+      occurrenceId: input.idempotencyKey,
+      vars: {},
     });
 }

@@ -18,6 +18,7 @@ import { SocialReward } from './schemas/social-reward.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import * as helper from 'src/utils/helper';
+import { questBannerImageBytes } from './quest-banner-image.fixture';
 import { QuestMediaWriteService } from './quest-media-write.service';
 import {
   QUEST_CONFIG_REVISION_CONFLICT,
@@ -163,7 +164,7 @@ describe('PointService', () => {
     pointModelFn.find = jest.fn();
     pointModel = pointModelFn;
 
-    userModel = { findOne: jest.fn() };
+    userModel = { findOne: jest.fn(), find: jest.fn() };
     conversionModel = { aggregate: jest.fn(), find: jest.fn() };
     offerModel = {
       find: jest.fn(),
@@ -818,20 +819,140 @@ describe('PointService', () => {
     it('getListReferral > given a known user > then it queries referral points for that user', async () => {
       const userObjId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userObjId });
-      const referrals = [{ _id: 'r1' }];
+      const referrals = [{ _id: 'r1', referral_id: { _id: 'referee-1' } }];
       pointModel.find.mockReturnValue(makeQuery(referrals));
+      userModel.find.mockReturnValue({ lean: async () => [] });
 
-      await expect(service.getListReferral(id)).resolves.toBe(referrals);
+      await expect(service.getListReferral(id)).resolves.toEqual(referrals);
       expect(pointModel.find).toHaveBeenCalledWith({
         user_id: userObjId,
         action: 'referral',
       });
+    });
+
+    /*
+     * The base referral row is withheld until the referee proves a phone
+     * (#1060 Phase 5 sybil gate). Before pending rows existed, such a friend
+     * did not merely show as unpaid — they did not appear at all, so a working
+     * invite looked identical to one nobody had ever used.
+     */
+    it('getListReferral > given a friend with no phone yet > then reports them as pending', async () => {
+      const userObjId = new Types.ObjectId();
+      const refereeId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      pointModel.find.mockReturnValue(makeQuery([]));
+      userModel.find.mockReturnValue({
+        lean: async () => [{ _id: refereeId, username: 'Ploy' }],
+      });
+
+      const rows = (await service.getListReferral(id)) as Array<
+        Record<string, unknown>
+      >;
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ type: 'pending', point: 0 });
+      expect(rows[0].referral_id).toEqual({
+        _id: refereeId.toString(),
+        username: 'Ploy',
+      });
+      // Only id and username — a referrer has no business seeing a friend's
+      // contact details.
+      expect(userModel.find).toHaveBeenCalledWith(
+        { referred_by: userObjId.toHexString() },
+        '_id username createdAt',
+      );
+    });
+
+    /*
+     * The privacy boundary belongs on this side of the network.
+     *
+     * This endpoint used to populate `referral_id` as a WHOLE user document, so
+     * a member received every field on each friend they invited — email and
+     * mobile among them — and the mobile mapper masked it afterwards. A
+     * client-side mask protects nobody: the data has already crossed the wire,
+     * through any proxy log, and is visible to anyone reading the API directly.
+     * It is also a PDPA exposure, since a friend's contact details reach another
+     * member with no consent step anywhere.
+     */
+    it('getListReferral > populates only the fields the caller may see', async () => {
+      const userObjId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      const query = makeQuery([]);
+      pointModel.find.mockReturnValue(query);
+      userModel.find.mockReturnValue({ lean: async () => [] });
+
+      await service.getListReferral(id);
+
+      const populated = query.populate.mock.calls.map(
+        (call) => call[0] as { path: string; select?: string },
+      );
+      expect(populated.length).toBeGreaterThan(0);
+      for (const spec of populated) {
+        // Anything not named here rides along invisibly the moment the User
+        // schema grows a field.
+        expect(spec.select).toBe('_id username');
+      }
+    });
+
+    it('getListReferral > never hands back a contact detail', async () => {
+      const userObjId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      const query = makeQuery([]);
+      pointModel.find.mockReturnValue(query);
+      userModel.find.mockReturnValue({ lean: async () => [] });
+
+      await service.getListReferral(id);
+
+      const selects = query.populate.mock.calls
+        .map((call) => (call[0] as { select?: string }).select ?? '')
+        .join(' ');
+      for (const field of ['email', 'mobile', 'phone', 'verified_phone_e164']) {
+        expect(selects).not.toContain(field);
+      }
+    });
+
+    it('getListReferral > given a friend already credited > then does not also list them as pending', async () => {
+      const userObjId = new Types.ObjectId();
+      const refereeId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      pointModel.find.mockReturnValue(
+        makeQuery([{ _id: 'r1', referral_id: { _id: refereeId } }]),
+      );
+      userModel.find.mockReturnValue({
+        lean: async () => [{ _id: refereeId, username: 'Ploy' }],
+      });
+
+      const rows = (await service.getListReferral(id)) as unknown[];
+
+      // One friend is one row, whichever state they are in.
+      expect(rows).toHaveLength(1);
     });
   });
 
   describe('updateQuestTasks', () => {
     const questId = new Types.ObjectId().toHexString();
     const offerObjectId = new Types.ObjectId();
+
+    /**
+     * Pre-start quests must carry MIN_QUEST_TASKS_BEFORE_START enabled tasks.
+     * Most tests here assert something about ONE task, so the helper tops the
+     * list up with referral fillers — they need no Offer lookup, unlike brand
+     * tasks — and appends them so the task under test keeps index 0.
+     */
+    const fillerTasks = (count: number) =>
+      Array.from({ length: Math.max(0, count) }, (_unused, index) => ({
+        task_type: 'friend_referral',
+        completion_rule: 'account_created',
+        points: 50,
+        enabled: true,
+        wording_en: `Filler ${index + 1}`,
+        wording_th: `ฟิลเลอร์ ${index + 1}`,
+        notes: '',
+      }));
+
+    /** config() topped up to the pre-start minimum, task under test first. */
+    const configMin = (tasks: Array<Record<string, unknown>>, revision = 0) =>
+      config([...tasks, ...fillerTasks(5 - tasks.length)], revision);
 
     const config = (tasks: Array<Record<string, unknown>>, revision = 0) =>
       ({
@@ -871,6 +992,231 @@ describe('PointService', () => {
       wording_th: 'ชวนเพื่อน',
       notes: '',
       ...overrides,
+    });
+
+    /**
+     * The "at least 5 tasks" rule lived only in the browser. The server
+     * accepted an empty list, so a quest could go live with nothing to do —
+     * exactly what happened to GGQ September 2026, which started earning with
+     * zero stored tasks while the app filled the screen from the fallback and
+     * nothing looked wrong to anyone.
+     *
+     * One is the floor, not five: a single-brand promotion is a legitimate
+     * quest. Zero never is.
+     */
+    it('updateQuestTasks > given a not-yet-started quest with no tasks > then it refuses', async () => {
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          // Caps differ from the stored quest so this is a real change that
+          // reaches the write path — the refusal is about emptying the task
+          // list, not about a save that changes nothing.
+          ...config([]),
+          reward_caps: {
+            max_awards_per_user: 2,
+            max_referrals_per_user: null,
+          },
+        } as never),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          message:
+            'A quest needs at least 5 tasks before it starts — you have 0.',
+        }),
+      });
+    });
+
+    /**
+     * The other half of the sponsor scoring rule (founder call 2026-09-02).
+     *
+     * Creating a sponsor quest stamps it task_v2, but the reward model is
+     * settled again on every task-config save — the admin computes it from the
+     * task list and can arrive at legacy_v1. Letting that through would quietly
+     * take a live sponsor quest's leaderboard away, because legacy points carry
+     * no quest and cannot be told apart from the monthly campaign's.
+     */
+    it('updateQuestTasks > given a sponsor quest saved as legacy_v1 > then it is refused', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({ quest_type: 'sponsor', reward_model: 'task_v2' }),
+        ),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...configMin([referralTask()]),
+          reward_model: 'legacy_v1',
+        } as never),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_SPONSOR_REQUIRES_TASK_V2',
+        }),
+      });
+    });
+
+    it('updateQuestTasks > given a GGQ saved as legacy_v1 > then it is still allowed', async () => {
+      // The rule is about quests that can overlap. GGQ never overlaps another
+      // GGQ, and every historical quest is legacy_v1 — forcing them would
+      // strand the whole existing catalogue.
+      questModel.findById.mockReturnValue(
+        makeQuery(futureQuest({ reward_model: 'legacy_v1' })),
+      );
+
+      const rejection = await service
+        .updateQuestTasks(questId, {
+          ...configMin([referralTask()]),
+          reward_model: 'legacy_v1',
+        } as never)
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      expect(
+        (rejection as { response?: { code?: string } } | null)?.response?.code,
+      ).not.toBe('QUEST_SPONSOR_REQUIRES_TASK_V2');
+    });
+
+    /**
+     * A running quest keeps only the "do not empty it underneath the entrants"
+     * floor. Five is an editorial standard for what a campaign launches with,
+     * not a rule people already competing should be held to — and applying it
+     * here would strand every historical quest holding fewer, six of the eight
+     * that exist, with no way to fix even a typo.
+     */
+    it('updateQuestTasks > given a running quest > then one task is enough', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+          }),
+        ),
+      );
+
+      const rejection = await service
+        .updateQuestTasks(questId, config([referralTask()]))
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      const message = (rejection as { response?: { message?: string } } | null)
+        ?.response?.message;
+      expect(String(message ?? '')).not.toContain('tasks before it starts');
+    });
+
+    it('updateQuestTasks > given a running quest > then it cannot be emptied', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+            // Caps and audience match the payload so this is a TASK-ONLY
+            // edit. Changing them as well would trip the economics freeze
+            // first and never reach the rule under test.
+            tasks: [
+              {
+                task_key: 'task_existing_referral',
+                task_type: 'friend_referral',
+                completion_rule: 'account_created',
+                points: 50,
+                enabled: true,
+                sort_order: 0,
+                wording_en: 'Invite a friend',
+                wording_th: 'ชวนเพื่อน',
+              },
+            ],
+          }),
+        ),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, config([])),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: 'A running quest must keep at least one task.',
+        }),
+      });
+    });
+
+    /**
+     * Switching a BACKUP brand off is the operator saying "this brand is not
+     * part of my quest". It has to survive the save, because the catalogue and
+     * the scorer both read it back — a list dropped here leaves the brand
+     * showing on the customer's screen and paying into their score after the
+     * operator removed it.
+     */
+    it('updateQuestTasks > given a backup brand switched off > then the list is saved', async () => {
+      const hidden = '68e360b9d1a55e0e7f455bb9';
+      const storedBrandTask = {
+        task_key: 'task_existing_brand',
+        task_type: 'brand_purchase',
+        offer: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        points: 50,
+        extra_point: 50,
+        enabled: true,
+        sort_order: 0,
+        wording_en: 'Buy something',
+        wording_th: 'ซื้อของ',
+      };
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            reward_model: 'legacy_v1',
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+            reward_caps: {
+              max_awards_per_user: null,
+              max_referrals_per_user: null,
+            },
+            tasks: [storedBrandTask],
+          }),
+        ),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: offerObjectId,
+            offer_id: 101,
+            merchant_id: 1001,
+            extra_point: 50,
+            status: 'approved',
+            disabled: false,
+          },
+        ]),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(questId), tasks: [] }),
+      );
+
+      await service.updateQuestTasks(questId, {
+        ...config([
+          {
+            task_key: 'task_existing_brand',
+            task_type: 'brand_purchase',
+            offer: offerObjectId.toHexString(),
+            points: 50,
+            enabled: true,
+            sort_order: 0,
+            wording_en: 'Buy something',
+            wording_th: 'ซื้อของ',
+            notes: '',
+          },
+        ]),
+        reward_model: 'legacy_v1',
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+        hidden_backup_offer_ids: [hidden],
+      } as never);
+
+      const writes = questModel.findOneAndUpdate.mock.calls;
+      const write = writes[writes.length - 1];
+      expect(write?.[1]?.$set).toEqual(
+        expect.objectContaining({ hidden_backup_offer_ids: [hidden] }),
+      );
     });
 
     it('rejects an enabled positive-point brand task while GoGoPass is enabled', async () => {
@@ -1240,7 +1586,7 @@ describe('PointService', () => {
 
       const result = await service.updateQuestTasks(
         questId,
-        config([
+        configMin([
           {
             task_type: 'brand_purchase',
             offer: offerObjectId.toHexString(),
@@ -1300,7 +1646,7 @@ describe('PointService', () => {
 
       await service.updateQuestTasks(
         questId,
-        config([
+        configMin([
           referralTask({ task_key: taskKey, wording_en: 'Invite one friend' }),
         ]),
       );
@@ -1321,7 +1667,7 @@ describe('PointService', () => {
 
       await service.updateQuestTasks(
         questId,
-        config([referralTask({ wording: 'Invite a friend' })]),
+        configMin([referralTask({ wording: 'Invite a friend' })]),
       );
 
       expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -1523,7 +1869,7 @@ describe('PointService', () => {
 
       await service.updateQuestTasks(
         questId,
-        config([referralTask({ task_key: taskKey, points: 75 })]),
+        configMin([referralTask({ task_key: taskKey, points: 75 })]),
       );
 
       const [, update] = questModel.findOneAndUpdate.mock.calls[0];
@@ -1547,7 +1893,7 @@ describe('PointService', () => {
         makeQuery([{ _id: tierId, is_active: true }]),
       );
 
-      const payload = config([
+      const payload = configMin([
         referralTask({ task_key: taskKey }),
       ]) as unknown as Record<string, unknown>;
       await service.updateQuestTasks(questId, {
@@ -1585,7 +1931,9 @@ describe('PointService', () => {
       );
 
       await service.updateQuestTasks(questId, {
-        ...config([]),
+        // A task is present because a quest may no longer be saved empty; this
+        // test is about tier normalisation, not about the task list.
+        ...configMin([referralTask()]),
         audience: {
           kind: 'membership_tiers',
           tier_ids: [
@@ -2140,7 +2488,11 @@ describe('PointService', () => {
       // (UTC+7), so 1 Jul closes at 16:59:59.999Z and 31 Jul opens at
       // 2026-07-30T17:00:00.000Z. Parsing these as UTC missed a quest stored at
       // Bangkok-local midnight by seven hours.
+      // Pinned to GGQ: this lookup feeds the public leaderboard and the frozen
+      // payout manifest, and both take the newest quest covering the range. A
+      // sponsor quest may cover the same dates and would usually be newer.
       expect(questModel.findOne).toHaveBeenCalledWith({
+        quest_type: { $in: ['ggq', null] },
         publication_status: { $ne: 'draft' },
         start_date: { $lte: new Date('2026-07-01T16:59:59.999Z') },
         end_date: { $gte: new Date('2026-07-30T17:00:00.000Z') },
@@ -2160,6 +2512,47 @@ describe('PointService', () => {
           ) => Promise<unknown[]>;
         }
       ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31');
+
+    /**
+     * The same suppression list the customer catalogue reads. This list feeds
+     * frozen payout manifests, so a brand hidden on screen but still priced
+     * here would pay real money for a row nobody was shown.
+     */
+    it('given a hidden backup brand > then it is not priced', async () => {
+      const hidden = '68e360b9d1a55e0e7f455bb9';
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          tasks: [],
+          hidden_backup_offer_ids: [hidden],
+        }),
+      );
+      offerModel.find.mockImplementation((filter: Record<string, any>) => {
+        const excluded = new Set(
+          (filter?._id?.$nin ?? []).map((id: unknown) => String(id)),
+        );
+        return makeQuery(
+          [
+            { _id: hidden, merchant_id: 1, extra_point: 50 },
+            {
+              _id: '68e360b9d1a55e0e7f455bba',
+              merchant_id: 2,
+              extra_point: 50,
+            },
+          ]
+            .filter((row) => !excluded.has(String(row._id)))
+            .map(({ merchant_id, extra_point }) => ({
+              merchant_id,
+              extra_point,
+            })),
+        );
+      });
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
 
     it('given a legacy quest storing no tasks > then the live offer catalogue passes through unchanged', async () => {
       questModel.findOne.mockReturnValue(
@@ -2258,7 +2651,162 @@ describe('PointService', () => {
   });
 
   describe('updateQuestRewards', () => {
+    /**
+     * A prize that is already saved is fixed once the quest runs (2 Sep 2026).
+     * The previous rule let it move behind a confirmation, which asks whether
+     * the operator meant to break the promise rather than stopping them — and
+     * the member whose prize changed never saw the dialog.
+     */
+    it('given a running quest > then an existing prize cannot be repriced', async () => {
+      const questId = new Types.ObjectId();
+      const running = {
+        _id: questId,
+        config_revision: 0,
+        reward_model: 'legacy_v1',
+        start_date: new Date(Date.now() - 86_400_000),
+        end_date: new Date(Date.now() + 86_400_000),
+        rewards: [
+          { rank: 1, reward: 3000, currency: 'THB' },
+          { rank: 2, reward: 2000, currency: 'THB' },
+        ],
+      };
+      questModel.findById.mockReturnValue(makeQuery(running));
+
+      await expect(
+        service.updateQuestRewards(String(questId), {
+          expected_config_revision: 0,
+          rewards: [
+            { rank: 1, reward: 3000, currency: 'THB' },
+            { rank: 2, reward: 500, currency: 'THB' },
+          ],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          acknowledge_live_reward_change: true,
+        } as never),
+      ).rejects.toThrow(/rank 2 cannot be changed/i);
+    });
+
+    it('given a running quest > then adding a prize is still allowed', async () => {
+      // Sponsor money arriving mid-quest is a real reason to extend the table,
+      // and a new rank takes nothing from anyone already competing.
+      const questId = new Types.ObjectId();
+      const running = {
+        _id: questId,
+        config_revision: 0,
+        reward_model: 'legacy_v1',
+        start_date: new Date(Date.now() - 86_400_000),
+        end_date: new Date(Date.now() + 86_400_000),
+        rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
+      };
+      questModel.findById.mockReturnValue(makeQuery(running));
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          ...running,
+          rewards: [
+            { rank: 1, reward: 3000, currency: 'THB' },
+            { rank: 2, reward: 1000, currency: 'THB' },
+          ],
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(String(questId), {
+          expected_config_revision: 0,
+          rewards: [
+            { rank: 1, reward: 3000, currency: 'THB' },
+            { rank: 2, reward: 1000, currency: 'THB' },
+          ],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          acknowledge_live_reward_change: true,
+        } as never),
+      ).resolves.toBeDefined();
+    });
+
+    it('given a quest that has not started > then prizes stay fully editable', async () => {
+      // The lock exists because entrants are competing. Before launch nobody is.
+      const questId = new Types.ObjectId();
+      const scheduled = {
+        _id: questId,
+        config_revision: 0,
+        reward_model: 'legacy_v1',
+        start_date: new Date(Date.now() + 86_400_000),
+        end_date: new Date(Date.now() + 172_800_000),
+        rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
+      };
+      questModel.findById.mockReturnValue(makeQuery(scheduled));
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          ...scheduled,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(String(questId), {
+          expected_config_revision: 0,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+        } as never),
+      ).resolves.toBeDefined();
+    });
+
     const questId = new Types.ObjectId().toHexString();
+
+    /**
+     * A quest with no prizes still runs and still counts points, so members
+     * compete for nothing. The admin form already shows "needs at least 1
+     * funded prize tier", but that rule lived only in the browser — the server
+     * accepted an empty list, which is how a live quest can end up with a
+     * leaderboard and nothing to win.
+     */
+    it('updateQuestRewards > given no prizes > then it refuses before writing', async () => {
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
+          rewards: [],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          message:
+            'A quest needs at least one prize. Add a prize before saving.',
+        }),
+      });
+
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Places lowered from 1000 to 100 (operator decision, 1 Sep 2026). A
+     * thousand prize places was never reachable in a real campaign and made
+     * a mistyped place look plausible.
+     */
+    it('updateQuestRewards > given a prize place above 100 > then it refuses', async () => {
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
+          rewards: [{ rank: 101, reward: 1000, currency: 'THB' }],
+        }),
+      ).rejects.toMatchObject({
+        response: 'Prize place must be between 1 and 100.',
+      });
+
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateQuestRewards > given place 100 > then the place itself is accepted', async () => {
+      // The boundary is inclusive; only 101 is out.
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
+          rewards: [{ rank: 100, reward: 1000, currency: 'THB' }],
+        }),
+      ).rejects.not.toMatchObject({
+        response: 'Prize place must be between 1 and 100.',
+      });
+    });
 
     it('updateQuestRewards > given duplicate ranks > then it rejects before writing', async () => {
       await expect(
@@ -2555,24 +3103,24 @@ describe('PointService', () => {
         }),
       );
 
-      // Still refused, but as a PROMPT rather than a wall: the campaign is
-      // running, so the caller has to acknowledge what the change means.
+      // Refused outright since 2 Sep 2026. This used to be a confirmation
+      // prompt, which asked whether the operator MEANT to reprice a prize
+      // people were already competing for rather than stopping them.
       await expect(
         service.updateQuestRewards(questId, {
           expected_config_revision: 4,
           rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
         }),
       ).rejects.toMatchObject({
-        status: 409,
+        status: 400,
         response: expect.objectContaining({
-          code: 'QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED',
-          freeze_reason: 'QUEST_ALREADY_STARTED',
+          message: expect.stringMatching(/rank 1 cannot be changed/i),
         }),
       });
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('given an acknowledged reward change on a running legacy quest > then the write is attempted', async () => {
+    it('given an acknowledged ADDED prize on a running legacy quest > then the write is attempted', async () => {
       const endDate = new Date('2099-06-30T00:00:00.000Z');
       questModel.findById.mockReturnValue(
         makeQuery({
@@ -2588,10 +3136,16 @@ describe('PointService', () => {
         }),
       );
 
+      // Rank 1 is left exactly as saved; rank 2 is new. Adding takes nothing
+      // from anyone already competing, so it is the one live change allowed —
+      // and it still carries the acknowledgement.
       await service
         .updateQuestRewards(questId, {
           expected_config_revision: 4,
-          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          rewards: [
+            { rank: 1, reward: 1200, currency: 'THB' },
+            { rank: 2, reward: 500, currency: 'THB' },
+          ],
           acknowledge_live_reward_change: true,
         })
         .catch(() => undefined);
@@ -2613,10 +3167,16 @@ describe('PointService', () => {
         }),
       );
 
+      // An ADD, so the prize lock is satisfied and the settlement fence is
+      // what has to refuse it. Changing rank 1 would be caught earlier and
+      // would no longer prove anything about the closed window.
       await expect(
         service.updateQuestRewards(questId, {
           expected_config_revision: 4,
-          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          rewards: [
+            { rank: 1, reward: 1200, currency: 'THB' },
+            { rank: 2, reward: 500, currency: 'THB' },
+          ],
           acknowledge_live_reward_change: true,
         }),
       ).rejects.toMatchObject({
@@ -2735,6 +3295,27 @@ describe('PointService', () => {
           currency: 'THB',
         }),
       ]);
+    });
+
+    it('getQuestAdminLeaderboard > given stored status scheduled on a live window > then payload status is open', async () => {
+      jest.useFakeTimers({ now: new Date('2026-09-04T12:00:00.000Z') });
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          status: 'scheduled',
+          start_date: new Date('2026-08-31T18:09:00.000Z'),
+          end_date: new Date('2026-09-30T16:59:00.000Z'),
+          rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
+        }),
+      );
+      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([]);
+
+      try {
+        const result = await service.getQuestAdminLeaderboard(questId);
+        expect(result.quest.status).toBe('open');
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('getQuestAdminLeaderboard > given empty selected range in local mode > then it returns the latest available leaderboard with source dates', async () => {
@@ -3180,6 +3761,138 @@ describe('PointService', () => {
   // route, so its rows must never carry PII (email) or per-user merchant
   // purchase history (unique_merchants / conversion), while still exposing the
   // leaderboard/rank fields the customer mappers read.
+  /**
+   * Leaderboards addressed by quest id rather than by date range.
+   *
+   * The range-addressed reads are pinned to GGQ on purpose - a sponsor quest
+   * covering the same dates is usually newer, so an unpinned lookup would hand
+   * the monthly campaign's board to a sponsor. Once more than one quest can be
+   * live at a time the customer has to be able to ask for a NAMED quest, which
+   * is what these do.
+   */
+  describe('quest leaderboards addressed by quest id', () => {
+    const questId = new Types.ObjectId().toHexString();
+
+    it('given a task_v2 quest id > then it ranks that quest own ledger and strips PII', async () => {
+      const leaderId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        {
+          _id: leaderId,
+          user_id: leaderId,
+          username: 'sponsor-leader',
+          email: 'secret@example.com',
+          point: 42,
+        },
+      ]);
+
+      const rows = (await service.getQuestLeaderboardForQuest(
+        questId,
+      )) as Array<Record<string, unknown>>;
+
+      expect(rows).toEqual([
+        expect.objectContaining({ username: 'sponsor-leader', point: 42 }),
+      ]);
+      expect(rows[0]).not.toHaveProperty('email');
+      // The ledger prefix carries the quest id, which is what makes this board
+      // that quest's own rather than everyone's points over the same dates.
+      const calls = pointModel.aggregate.mock.calls as any[][];
+      const pipeline = calls[calls.length - 1]?.[0] as Array<
+        Record<string, any>
+      >;
+      expect(JSON.stringify(pipeline)).toContain('quest:' + questId + ':task:');
+    });
+
+    it('given an id that is not a live quest > then it is not found', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.getQuestLeaderboardForQuest(questId),
+      ).rejects.toThrow(/not found/i);
+    });
+
+    it('given an id that is not an object id > then it is rejected before any query', async () => {
+      await expect(
+        service.getQuestLeaderboardForQuest('not-an-id'),
+      ).rejects.toThrow(/invalid quest id/i);
+    });
+
+    it('given the reserved path segment leaderboard > then it is rejected as an invalid quest id', async () => {
+      questModel.findOne.mockClear();
+      await expect(
+        service.getQuestLeaderboardForQuest('leaderboard'),
+      ).rejects.toThrow(/invalid quest id/i);
+      expect(questModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given a signed-in customer > then the bundle carries that quest board and their place in it', async () => {
+      const meId = new Types.ObjectId();
+      const leaderId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: meId });
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        { _id: leaderId, user_id: leaderId, username: 'leader', point: 90 },
+        { _id: meId, user_id: meId, username: 'me', point: 40 },
+      ]);
+
+      const bundle = (await service.getQuestLiveRankBundleForQuest(
+        meId.toHexString(),
+        questId,
+      )) as { leaderboard: unknown[]; my_rank: { rank: number } };
+
+      expect(bundle.leaderboard).toHaveLength(2);
+      expect(bundle.my_rank.rank).toBe(2);
+    });
+
+    it('given a legacy_v1 sponsor quest > then it refuses rather than serving the monthly board under a sponsor name', async () => {
+      // legacy_v1 Point rows carry a user, an amount and a time, and no quest.
+      // Two quests over the same dates share one pool of points by
+      // construction, so there is no honest per-quest answer to give here.
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          quest_type: 'sponsor',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+
+      await expect(
+        service.getQuestLeaderboardForQuest(questId),
+      ).rejects.toThrow(/task_v2/);
+    });
+
+    it('given a customer who has not scored > then their rank is zero rather than absent', async () => {
+      const meId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: meId });
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'task_v2' }),
+      );
+      pointModel.aggregate.mockResolvedValue([]);
+
+      const bundle = (await service.getQuestLiveRankBundleForQuest(
+        meId.toHexString(),
+        questId,
+      )) as { my_rank: { rank: number } };
+
+      expect(bundle.my_rank.rank).toBe(0);
+    });
+  });
+
   describe('getPublicQuestLeaderboard PII stripping', () => {
     it('given a row with email/unique_merchants/conversion > then only non-PII leaderboard fields are returned', async () => {
       const userObjectId = new Types.ObjectId();
@@ -3704,11 +4417,14 @@ describe('PointService', () => {
   });
 
   describe('createQuest', () => {
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
-      'base64',
-    );
-    const image = (fieldname: string, buffer = png) =>
+    // Banners are validated for shape and minimum size, so a fixture has to be
+    // the size its slot expects. These tests are about the write saga, the
+    // replay hash and the quest record — not pixels — so they ask the shared
+    // fixture for a passing image rather than carrying one.
+    const image = (
+      fieldname: string,
+      buffer = questBannerImageBytes(fieldname),
+    ) =>
       ({
         fieldname,
         originalname: `${fieldname}.png`,
@@ -3735,22 +4451,259 @@ describe('PointService', () => {
         ...overrides,
       }) as never;
 
-    it('blocks direct creation when GoGoPass is enabled even if the revision workflow is disabled', async () => {
+    /**
+     * Phase 1 — GGQ is the core monthly feature and runs one at a time
+     * (1st 00:01 to last day 23:59, never overlapping). Nothing enforced that:
+     * overlap protection existed ONLY in the revision preflight, so two quests
+     * created directly could both go live. The customer read returns a single
+     * quest sorted by newest start, so the older one would simply vanish from
+     * the app with no error anywhere.
+     *
+     * Written as a per-window check now so that when sponsor quests arrive
+     * (which MAY overlap each other) the rule narrows by quest type rather
+     * than needing to be rewritten.
+     */
+    /**
+     * updateQuestCampaign delegates into createQuest with `_id` set, so the
+     * same overlap check guards editing. Without excluding the quest being
+     * edited it would collide with ITSELF and no campaign could ever be saved
+     * twice — the check must skip its own row.
+     */
+    it('given an edit of an existing quest > then the overlap check excludes that quest', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+      const questIdHex = '6942b79d7b9f8214ada6eed5';
+
+      await service
+        .updateQuestCampaign(questIdHex, dto() as never, allFiles())
+        .catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find((filter) => filter && '_id' in filter && 'end_date' in filter);
+      expect(overlapCall).toBeDefined();
+      expect(String((overlapCall!._id as { $ne: unknown }).$ne)).toBe(
+        questIdHex,
+      );
+    });
+
+    it('given another quest already covers these dates > then creation is refused instead of running two at once', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: 'existing-quest', name: 'GGQ September 2026' }),
+      );
+
+      await expect(
+        service.createQuest(dto(), allFiles()),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'QUEST_WINDOW_OVERLAP' }),
+      });
+
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Sponsor quests are a different product from the monthly campaign: a
+     * sponsor buys their OWN competition, with its own leaderboard and its own
+     * prizes, so it runs alongside GGQ and alongside other sponsor quests on
+     * purpose. The window rule therefore narrows to the quest KIND rather than
+     * spanning every quest.
+     */
+    it('given a sponsor quest over the same dates as a GGQ > then it is allowed', async () => {
+      // A blocker exists in the collection; the point is that the sponsor
+      // quest never asks about it.
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: 'live-ggq', name: 'GGQ September 2026' }),
+      );
+
+      await service
+        .createQuest(dto({ quest_type: 'sponsor' }), allFiles())
+        .catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find(
+          (filter) => filter && 'end_date' in filter && 'start_date' in filter,
+        );
+      expect(overlapCall).toBeUndefined();
+    });
+
+    it('given a GGQ > then the window check only looks at other GGQs', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find(
+          (filter) => filter && 'end_date' in filter && 'start_date' in filter,
+        );
+      // `$in: [..., null]` and not the bare string: every quest in the
+      // database today has no quest_type field and every one is a GGQ, so a
+      // literal match would see none of them and let a second GGQ go live.
+      expect(overlapCall?.quest_type).toEqual({ $in: ['ggq', null] });
+    });
+
+    /**
+     * The quest card in the app has to explain what each quest IS — with two
+     * running at once, "GoGoQuest" and "Sponsor quest" is not enough to choose
+     * between them. Thai and English, because the card renders in whichever
+     * language the customer reads.
+     */
+    it('given a description > then both languages are saved', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service
+        .createQuest(
+          dto({
+            description_en: 'Shop at Lotus and win',
+            description_th: 'ช้อปที่โลตัสแล้วลุ้นรางวัล',
+          }),
+          allFiles(),
+        )
+        .catch(() => undefined);
+
+      const written = JSON.stringify(questMediaWrite.execute.mock.calls);
+      expect(written).toContain('Shop at Lotus and win');
+      expect(written).toContain('ช้อปที่โลตัสแล้วลุ้นรางวัล');
+    });
+
+    it('given no description > then no key is written, so replay identity is untouched', async () => {
+      // `questMediaPayloadHash` hashes the whole patch. An older admin build
+      // that does not send the field must produce the same hash it always did,
+      // and must not blank a stored description either.
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      expect(JSON.stringify(questMediaWrite.execute.mock.calls)).not.toContain(
+        'description_en',
+      );
+    });
+
+    it('given an empty description > then it is written, because that is the operator clearing the box', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service
+        .createQuest(dto({ description_en: '' }), allFiles())
+        .catch(() => undefined);
+
+      expect(JSON.stringify(questMediaWrite.execute.mock.calls)).toContain(
+        'description_en',
+      );
+    });
+
+    /**
+     * The kind is fixed at creation. Letting an edit change it would let a
+     * live GGQ be relabelled "sponsor", which exempts it from the window rule
+     * — and two GGQs live at once is the silent failure the rule exists to
+     * stop. So an edit reads the STORED kind and ignores what the request
+     * claims.
+     */
+    it('given an edit claiming to be a sponsor quest > then the stored GGQ kind is used instead', async () => {
+      const questIdHex = '6942b79d7b9f8214ada6eed5';
+      // First read is the stored-kind lookup, then the overlap probe.
+      questModel.findOne
+        .mockReturnValueOnce(makeQuery({ _id: questIdHex, quest_type: 'ggq' }))
+        .mockReturnValue(makeQuery(null));
+
+      await service
+        .updateQuestCampaign(
+          questIdHex,
+          dto({ quest_type: 'sponsor' }) as never,
+          allFiles(),
+        )
+        .catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find(
+          (filter) => filter && 'end_date' in filter && 'start_date' in filter,
+        );
+      expect(overlapCall?.quest_type).toEqual({ $in: ['ggq', null] });
+    });
+
+    /**
+     * A sponsor quest only has a leaderboard of its own if it scores on the
+     * per-quest model. legacy_v1 counts points by date with no quest attached,
+     * so two quests over the same dates share one pool by construction — which
+     * is exactly the situation a sponsor quest creates. Founder call 2026-09-02.
+     */
+    it('given a new sponsor quest > then it is created on the per-quest scoring model', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service
+        .createQuest(dto({ quest_type: 'sponsor' }), allFiles())
+        .catch(() => undefined);
+
+      const written = questMediaWrite.execute.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, any> | undefined)
+        .filter(Boolean) as Record<string, any>[];
+      const patches = written
+        .map((call) => call.questPatch ?? call)
+        .filter((patch) => patch && typeof patch === 'object');
+      expect(patches.some((patch) => patch.reward_model === 'task_v2')).toBe(
+        true,
+      );
+    });
+
+    it('given a new GGQ > then no reward_model is forced, so existing replay hashes are untouched', async () => {
+      // Same rule as quest_type: absent already reads as legacy_v1, and
+      // `questMediaPayloadHash` hashes the patch, so writing a default would
+      // change the replay identity of every ordinary create.
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      const written = questMediaWrite.execute.mock.calls
+        .map(
+          (call: unknown[]) => call[0] as Record<string, unknown> | undefined,
+        )
+        .filter(Boolean);
+      for (const call of written) {
+        expect(JSON.stringify(call)).not.toContain('reward_model');
+      }
+    });
+
+    it('given a new GGQ > then no quest_type is written, so existing replay hashes are untouched', async () => {
+      // Absent already reads as GGQ. Writing the field for the default kind
+      // would change `questMediaPayloadHash` for every ordinary create.
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      const written = questMediaWrite.execute.mock.calls
+        .map(
+          (call: unknown[]) => call[0] as Record<string, unknown> | undefined,
+        )
+        .filter(Boolean);
+      for (const call of written) {
+        expect(JSON.stringify(call)).not.toContain('quest_type');
+      }
+    });
+
+    /**
+     * GGQ is the core monthly feature; GoGoPass is a paid add-on for some
+     * members. The create path used to call assertGoGoPassQuestCompatible({})
+     * — an EMPTY record, so it inspected nothing and could never pass while
+     * entitlements were on. It was a hard block wearing a config error's
+     * wording, and it stopped operators creating any quest at all (it also
+     * fired before the helpful "create a future revision" message, hiding it).
+     *
+     * An add-on must not be able to veto the core feature. The three call
+     * sites that inspect a REAL quest record stay; only the empty-record block
+     * is gone.
+     */
+    it('given GoGoPass is enabled > then it no longer blocks creating a quest', async () => {
       const previousGoGoPass = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
       const previousWorkflow = process.env.QUEST_REVISION_WORKFLOW_ENABLED;
       process.env.REVENUECAT_ENTITLEMENTS_ENABLED = ' 1 ';
       process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'false';
 
+      let caught: unknown = null;
       try {
-        await expect(
-          service.createQuest(dto(), allFiles()),
-        ).rejects.toMatchObject({
-          status: 400,
-          response: expect.objectContaining({
-            code: 'GOGOPASS_QUEST_INCOMPATIBLE',
-            reason: 'reward_model',
-          }),
-        });
+        await service.createQuest(dto(), allFiles());
+      } catch (error) {
+        caught = error;
       } finally {
         if (previousGoGoPass === undefined) {
           delete process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
@@ -3763,8 +4716,13 @@ describe('PointService', () => {
           process.env.QUEST_REVISION_WORKFLOW_ENABLED = previousWorkflow;
         }
       }
-      expect(questModel.findById).not.toHaveBeenCalled();
-      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+
+      const response = (caught as { response?: { code?: string } } | null)
+        ?.response;
+      expect(response?.code).not.toBe('GOGOPASS_QUEST_INCOMPATIBLE');
+      // Proof it got past the gate into real creation work rather than
+      // short-circuiting the way the old block did.
+      expect(questMediaWrite.execute).toHaveBeenCalled();
     });
 
     it('blocks direct creation when the revision workflow rollout is enabled', async () => {
@@ -3866,7 +4824,7 @@ describe('PointService', () => {
 
       await expect(service.createQuest(dto(), files)).rejects.toMatchObject({
         message:
-          'Banner TH must be a genuine PNG, JPEG, or WebP image. Please choose the image again.',
+          "Banner TH isn't a picture we can use. Save it as PNG, JPG or WebP.",
       });
       expect(questModel.findById).not.toHaveBeenCalled();
       expect(questMediaWrite.execute).not.toHaveBeenCalled();
@@ -4174,6 +5132,96 @@ describe('PointService', () => {
         }),
       );
       expect(second.payloadHash).not.toBe(first.payloadHash);
+    });
+
+    /**
+     * The Facebook page, Facebook post and LINE link are OPTIONAL — the Quest
+     * schema stores all three as `required: false` and the admin form marks
+     * none of them required. The request contract disagreed: `@IsString()`
+     * with no `@IsOptional()` demanded the FIELD BE PRESENT, which is why the
+     * operator saw all three named as required in the 31 August wall of
+     * errors (the multipart body had arrived empty, so they were absent).
+     *
+     * Loosening the contract alone would be a data-loss bug: the patch writes
+     * all three unconditionally, so a client that legitimately omits one would
+     * blank whatever is stored. They are therefore written only when the
+     * request actually carries them — the same guard `name` already has.
+     */
+    it('given an edit that omits the social links > then the stored ones survive', async () => {
+      const questId = new Types.ObjectId();
+      const existingQuestRecord = {
+        _id: questId,
+        campaign_revision: 1,
+        config_revision: 0,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        facebook_post: 'https://facebook.example/gogocash/posts/1',
+        facebook_page: 'https://facebook.example/gogocash',
+        line: 'https://line.example/gogocash',
+        reward_model: 'legacy_v1',
+      };
+      questModel.findById.mockResolvedValue({
+        ...existingQuestRecord,
+        toObject: () => existingQuestRecord,
+        $isDefault: () => false,
+      });
+      questModel.findOneAndUpdate.mockResolvedValue(existingQuestRecord);
+
+      const body = dto({
+        _id: String(questId),
+        campaign_revision: 1,
+      }) as Record<string, unknown>;
+      delete body.facebook_post;
+      delete body.facebook_page;
+      delete body.line;
+
+      await service.createQuest(body as never, {});
+
+      // No banner uploads, so the save goes straight through the quest model
+      // rather than the media write command.
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0] as [
+        unknown,
+        { $set: Record<string, unknown> },
+      ];
+      expect(update.$set).not.toHaveProperty('facebook_post');
+      expect(update.$set).not.toHaveProperty('facebook_page');
+      expect(update.$set).not.toHaveProperty('line');
+    });
+
+    it('given an edit that clears a social link to empty > then the clear is written', async () => {
+      // Absent and empty must stay different: "I did not send this" leaves the
+      // stored value alone, "I sent an empty box" is the operator deleting it.
+      const questId = new Types.ObjectId();
+      const existingQuestRecord = {
+        _id: questId,
+        campaign_revision: 1,
+        config_revision: 0,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        facebook_post: 'https://facebook.example/gogocash/posts/1',
+        facebook_page: 'https://facebook.example/gogocash',
+        line: 'https://line.example/gogocash',
+        reward_model: 'legacy_v1',
+      };
+      questModel.findById.mockResolvedValue({
+        ...existingQuestRecord,
+        toObject: () => existingQuestRecord,
+        $isDefault: () => false,
+      });
+      questModel.findOneAndUpdate.mockResolvedValue(existingQuestRecord);
+
+      await service.createQuest(
+        dto({ _id: String(questId), campaign_revision: 1 }),
+        {},
+      );
+
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0] as [
+        unknown,
+        { $set: Record<string, unknown> },
+      ];
+      expect(update.$set.facebook_post).toBe('');
+      expect(update.$set.facebook_page).toBe('');
+      expect(update.$set.line).toBe('');
     });
 
     it('carries the same guarded QA ownership through a four-banner replacement', async () => {

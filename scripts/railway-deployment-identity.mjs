@@ -12,6 +12,22 @@ import { pathToFileURL } from "node:url";
 
 import { APP_WEB_IMAGE_REF_PATTERN } from "./railway-lane-check.mjs";
 
+/**
+ * Deployment states that mean "this deployment is live as authorized".
+ *
+ * SUCCESS is the freshly converged state. SLEEPING is the same deployment
+ * after Railway scaled an idle service to zero — it is assigned only to a
+ * deployment that already succeeded, so it is a post-success state, never a
+ * pre-success one. Omitting it made `Pre-deploy verify` fail closed against a
+ * healthy environment whenever a preview service idled out before the job ran.
+ *
+ * Everything else — BUILDING, DEPLOYING, QUEUED, FAILED, CRASHED, REMOVED and
+ * friends — stays outside this set so the wait keeps failing closed. Membership
+ * here only concedes that a converged service may be idle; it grants no
+ * exemption from the commit-SHA and image-digest checks below.
+ */
+const CONVERGED_DEPLOYMENT_STATUSES = new Set(["SUCCESS", "SLEEPING"]);
+
 function requireText(value, label) {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`missing ${label}`);
@@ -25,8 +41,10 @@ export function validateDeploymentIdentity(deployment, { kind, expected }) {
   }
 
   const deploymentId = requireText(deployment.deploymentId, "deployment id");
-  if (deployment.status !== "SUCCESS") {
-    throw new Error("deployment is not successful");
+  if (!CONVERGED_DEPLOYMENT_STATUSES.has(deployment.status)) {
+    throw new Error(
+      `deployment has not converged (status ${deployment.status})`,
+    );
   }
 
   if (kind === "github") {

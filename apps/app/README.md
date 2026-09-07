@@ -15,7 +15,7 @@ npm --prefix apps/app run gototrack:dev-client  # dev client + adb reverse for G
 | --- | --- |
 | UI / API parity (default) | `npm run web` |
 | Native modules (GoGoTrack) | `start:dev-client` + EAS **development** APK |
-| **Dev API** (Railway, recommended for Android QA) | `EXPO_PUBLIC_API_URL=https://api.dev.gogocash.co` in `.env` |
+| **Dev API** (Railway, recommended for Android QA) | `EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co` in `.env` |
 | Staging data (when staging is up) | `EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co` in `.env` |
 | Full cross-app E2E | `npm run e2e` at repo root — see [docs/E2E_QA_PLAN.md](../../docs/E2E_QA_PLAN.md) |
 
@@ -61,7 +61,7 @@ The app runs on web-parity fixtures by default. A built-in seam (`src/account/cu
 ```bash
 # apps/app/.env — dev API (Android dev-client + GoGoTrack device QA)
 EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend
-EXPO_PUBLIC_API_URL=https://api.dev.gogocash.co
+EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co
 EXPO_PUBLIC_APP_ENV=dev
 EXPO_PUBLIC_FRONTEND_URL=http://localhost:8081
 ```

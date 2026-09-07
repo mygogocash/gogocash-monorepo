@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 
 export const CURRENT_QUEST_SCORE_SCOPE = Object.freeze({
-  quest_id: 'b1769d13c7fbdb922e67e4c9',
-  window_start_at: '2026-07-31T17:00:00.000Z',
-  window_end_exclusive_at: '2026-08-31T17:00:00.000Z',
-  arrival_grace_end_at: '2026-09-07T17:00:00.000Z',
+  quest_id: '6007b9532f1833859a76be24',
+  window_start_at: '2026-08-31T17:00:00.000Z',
+  window_end_exclusive_at: '2026-09-30T17:00:00.000Z',
+  arrival_grace_end_at: '2026-10-06T17:00:00.000Z',
 });
 
 export const CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE = Object.freeze({
-  start_at: '2026-07-31T17:01:00.000Z',
-  end_exclusive_at: '2026-08-31T16:59:00.000Z',
+  start_at: '2026-08-31T17:01:00.000Z',
+  end_exclusive_at: '2026-09-30T16:59:00.000Z',
 });
 
 export const QUEST_SCORE_POLICY = 'tracked_pending_v1' as const;

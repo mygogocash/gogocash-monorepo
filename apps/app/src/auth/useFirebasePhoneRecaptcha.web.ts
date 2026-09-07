@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   clearPhoneOtpRecaptcha,
   sendPhoneOtp,
+  warmPhoneOtpRecaptcha,
   type PhoneOtpConfirmation,
   type PhoneOtpRecaptchaOwner,
 } from "@mobile/auth/firebasePhoneAuth";
@@ -16,12 +17,12 @@ export function useFirebasePhoneRecaptcha() {
     [recaptchaOwner],
   );
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    warmPhoneOtpRecaptcha(recaptchaOwner);
+    return () => {
       clearPhoneOtpRecaptcha(recaptchaOwner);
-    },
-    [recaptchaOwner],
-  );
+    };
+  }, [recaptchaOwner]);
 
   return { sendPhoneOtpWithRecaptcha, recaptchaModal: null };
 }

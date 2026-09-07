@@ -95,18 +95,6 @@ export function sanitizeCallbackPath(
   return normalizePathname(value ?? fallback);
 }
 
-export function shouldBlockProductionFixtureData(
-  pathname: string,
-  appEnv: string,
-  accountDataSource: AccountDataSource,
-): boolean {
-  if (appEnv !== "production") {
-    return false;
-  }
-
-  return isProtectedNativePath(pathname) && accountDataSource !== "backend";
-}
-
 function routePathMatches(routePath: string, pathname: string): boolean {
   const routeSegments = routePath.split("/").filter(Boolean);
   const pathSegments = pathname.split("/").filter(Boolean);

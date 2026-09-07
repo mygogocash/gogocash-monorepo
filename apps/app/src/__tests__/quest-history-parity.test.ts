@@ -47,12 +47,17 @@ describe("Quest History parity", () => {
         "Taller bars mean a stronger month—use it to spot when you shopped most.",
       emptyMonthly:
         "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
+      emptyMonthlyNudge:
+        "No points yet this round—open Quest, pick a task, and shop through GoGoCash so your next month shows up here.",
       pointsSuffix: "pts",
       rewardsSection: "Bonuses you earned",
       rewardsSectionHint:
         "Extra points or perks unlocked from quests—great to review before the next round.",
       emptyRewards:
         "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+      emptyRewardsNudge:
+        "Bonuses unlock when you finish quest tasks—head to Quest and start one now.",
+      emptyNudgeCta: "Open Quest",
     });
   });
 
@@ -158,6 +163,9 @@ describe("Quest History parity", () => {
     expect(questScreen).toContain("historyMonthlyBarFill");
     // No closed-quest rewards API yet — honest empty, never fabricated THB/points rows.
     expect(questScreen).toContain("webQuestHistory.emptyRewards");
+    expect(questScreen).toContain("quest-history-empty-state-v1");
+    expect(questScreen).toContain("emptyMonthlyNudge");
+    expect(questScreen).toContain('href: "/quest"');
     expect(questScreen).not.toContain("QUEST_HISTORY_LEADERBOARD");
     expect(questScreen).not.toContain("QUEST_HISTORY_MY_RANK");
     expect(questScreen).not.toContain("Demo Shopper");

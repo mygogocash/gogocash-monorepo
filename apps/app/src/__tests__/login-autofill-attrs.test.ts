@@ -44,3 +44,15 @@ describe("login credential autofill (checklist.design mobile Login)", () => {
     expect(source).toContain('textContentType="telephoneNumber"');
   });
 });
+
+describe("link-email code box autofill (#2217)", () => {
+  const source = fs.readFileSync(
+    path.join(mobileRoot, "src/screens/CustomerProfileLinkEmailScreen.tsx"),
+    "utf8",
+  );
+
+  it("the verification-code field offers the SMS/email one-time-code bar", () => {
+    expect(source).toContain('autoComplete="one-time-code"');
+    expect(source).toContain('textContentType="oneTimeCode"');
+  });
+});

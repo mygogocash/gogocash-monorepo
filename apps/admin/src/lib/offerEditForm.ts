@@ -41,6 +41,7 @@ export function emptyOfferRequestForm(): OfferRequestForm {
     disabled: false,
     max_cap: null,
     commission_store: null,
+    competitor_rates: [],
     commission_entry_mode: "auto",
     id: "",
     banner_mobile: null,
@@ -86,6 +87,9 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
     disabled: offer.disabled,
     max_cap: offer.max_cap,
     commission_store: offer.commission_store,
+    competitor_rates: Array.isArray(offer.competitor_rates)
+      ? offer.competitor_rates
+      : [],
     commission_entry_mode: "auto",
     banner_mobile: null,
     extra_store: offer.extra_store || false,

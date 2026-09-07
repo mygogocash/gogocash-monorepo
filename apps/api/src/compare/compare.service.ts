@@ -7,12 +7,21 @@ import {
   goLinkBrandTokenFromHost,
   parseGoLinkPreviewUrl,
 } from 'src/golink/golink-preview.util';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
+  compareBrandTokenFromCatalog,
+  compareCanonicalMerchantOrigin,
+  parseCompareCompetitorHost,
+  type CompareCompetitorHost,
+} from './compare-competitor-host';
+import {
   applyWinner,
+  buildCompetitorEstimates,
   COMPARE_KIT_PASTE,
   estimateCashbackMinor,
   parseCustomerNetRatePercent,
@@ -20,6 +29,7 @@ import {
   STICKER_MINOR_PER_MAJOR,
   type CompareItemStatus,
   type CompareRankedItem,
+  type CompareRateSource,
 } from './compare-rank';
 import type { CompareRankItemDto } from './dto/compare-rank.dto';
 
@@ -29,6 +39,17 @@ const COMPARE_OFFER_SOURCES = new Set([
   'manual',
   'accesstrade',
 ]);
+
+const COMPARE_OFFER_SELECT =
+  '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store commissions max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time competitor_rates';
+
+const CATALOG_OFFER_ID = /^[a-fA-F0-9]{24}$/;
+
+function catalogOfferObjectId(value: unknown): string | null {
+  return typeof value === 'string' && CATALOG_OFFER_ID.test(value)
+    ? value
+    : null;
+}
 
 function compareOfferSource(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -54,6 +75,7 @@ type OfferMatch = {
   upsize_end_time?: unknown;
   disabled?: boolean;
   status?: string;
+  competitor_rates?: CompetitorRate[];
 };
 
 @Injectable()
@@ -74,9 +96,7 @@ export class CompareService {
   }> {
     this.assertUniqueSlots(args.items);
     const country = (args.country ?? 'TH').trim() || 'TH';
-    const fee = args.authenticated
-      ? await this.feeRateModel.findOne().lean()
-      : null;
+    const fee = await this.feeRateModel.findOne().lean();
     const feeSystemPercent =
       fee && Number.isFinite(Number(fee.system)) ? Number(fee.system) : null;
     const feeMaxCap =
@@ -90,7 +110,6 @@ export class CompareService {
           slot,
           item,
           country,
-          authenticated: args.authenticated,
           feeSystemPercent,
           feeMaxCap,
         }),
@@ -99,7 +118,7 @@ export class CompareService {
 
     return {
       kit_id: COMPARE_KIT_PASTE,
-      estimates_visible: args.authenticated && feeSystemPercent != null,
+      estimates_visible: feeSystemPercent != null,
       items: applyWinner(ranked),
     };
   }
@@ -125,7 +144,6 @@ export class CompareService {
     slot: number;
     item: CompareRankItemDto;
     country: string;
-    authenticated: boolean;
     feeSystemPercent: number | null;
     feeMaxCap: number | null;
   }): Promise<CompareRankedItem> {
@@ -134,6 +152,7 @@ export class CompareService {
         ? args.item.sticker_minor
         : null;
     const url = typeof args.item.url === 'string' ? args.item.url.trim() : '';
+    const shopId = catalogOfferObjectId(args.item.shop_id);
     const slot =
       typeof args.item.slot === 'number' &&
       Number.isInteger(args.item.slot) &&
@@ -142,7 +161,10 @@ export class CompareService {
         ? args.item.slot
         : args.slot;
 
-    const blank = (status: CompareItemStatus): CompareRankedItem => ({
+    const blank = (
+      status: CompareItemStatus,
+      extras: Partial<CompareRankedItem> = {},
+    ): CompareRankedItem => ({
       slot,
       status,
       brand_token: null,
@@ -157,28 +179,53 @@ export class CompareService {
       net_pay_minor: null,
       max_cap_minor: null,
       is_winner: false,
+      rate_source: 'gogocash',
+      competitor_estimates: [],
+      canonical_merchant_url: null,
+      ...extras,
     });
 
-    if (!url) {
-      return blank(stickerMinor ? 'unmatched' : 'needs_price');
-    }
+    const parsed = url ? parseGoLinkPreviewUrl(url) : null;
+    const competitor: CompareCompetitorHost | null =
+      parsed || !url ? null : parseCompareCompetitorHost(url);
+    const rateSource: CompareRateSource = competitor ? 'shopback' : 'gogocash';
 
-    const parsed = parseGoLinkPreviewUrl(url);
-    if (!parsed) {
-      return blank('invalid_url');
-    }
+    let offer: OfferMatch | null = shopId
+      ? await this.matchOfferById(shopId)
+      : null;
+    let brandToken: string | null = null;
 
-    const brandToken = goLinkBrandTokenFromHost(parsed.hostname);
-    if (!brandToken) {
-      return blank('invalid_url');
-    }
-
-    const offer = await this.matchOffer(brandToken, args.country);
     if (!offer) {
-      return { ...blank('unmatched'), brand_token: brandToken };
+      if (!url) {
+        return blank(stickerMinor ? 'unmatched' : 'needs_price');
+      }
+      if (!parsed && !competitor) {
+        return blank('invalid_url');
+      }
+      brandToken = parsed
+        ? goLinkBrandTokenFromHost(parsed.hostname)
+        : (competitor?.brandToken ?? null);
+      if (!brandToken) {
+        return blank('invalid_url');
+      }
+      offer = await this.matchOffer(brandToken, args.country);
+      if (!offer) {
+        return blank('unmatched', {
+          brand_token: brandToken,
+          rate_source: rateSource,
+          canonical_merchant_url: competitor?.canonicalMerchantUrl ?? null,
+        });
+      }
     }
 
-    const netRate = parseCustomerNetRatePercent(offer);
+    brandToken =
+      compareBrandTokenFromCatalog(offer) ??
+      (parsed ? goLinkBrandTokenFromHost(parsed.hostname) : null) ??
+      competitor?.brandToken;
+    const canonicalMerchantUrl =
+      competitor?.canonicalMerchantUrl ??
+      (brandToken ? compareCanonicalMerchantOrigin(brandToken) : null);
+
     const catalogOfferId =
       typeof offer.offer_id === 'number' && Number.isFinite(offer.offer_id)
         ? offer.offer_id
@@ -189,49 +236,58 @@ export class CompareService {
         ? offer.merchant_id
         : null;
     const source = compareOfferSource(offer.source);
-    const mintable =
+    const gogocashMintable =
       catalogOfferId != null && merchantId != null && source != null;
+    const mintable = rateSource === 'gogocash' && gogocashMintable;
     const brandName =
       String(offer.offer_name_display ?? offer.offer_name ?? '').trim() ||
       brandToken;
-    const estimatesVisible =
-      args.authenticated && args.feeSystemPercent != null;
+    const estimatesVisible = args.feeSystemPercent != null;
     const offerCap = resolveOfferMaxCapMajor(offer);
     const maxCapMinor =
       estimatesVisible && offerCap != null
         ? Math.round(offerCap * STICKER_MINOR_PER_MAJOR)
         : null;
+    const conversionCap = offerCap ?? args.feeMaxCap;
+    const competitorRates = Array.isArray(offer.competitor_rates)
+      ? offer.competitor_rates
+      : [];
+    const identity = {
+      brand_token: brandToken,
+      shop_id: offer._id.toString(),
+      catalog_offer_id: catalogOfferId,
+      merchant_id: merchantId,
+      source,
+      brand_name: brandName,
+      mintable,
+      max_cap_minor: maxCapMinor,
+      rate_source: rateSource,
+      canonical_merchant_url: canonicalMerchantUrl,
+    };
+
+    const netRate = parseCustomerNetRatePercent(offer);
+    const competitorEstimates = buildCompetitorEstimates({
+      rates: competitorRates,
+      stickerMinor,
+      feeSystemPercent: args.feeSystemPercent,
+      maxCapMajor: conversionCap,
+      estimatesVisible,
+    });
 
     if (netRate == null) {
-      return {
-        ...blank('zero_commission'),
-        brand_token: brandToken,
-        shop_id: offer._id.toString(),
-        catalog_offer_id: catalogOfferId,
-        merchant_id: merchantId,
-        source,
-        brand_name: brandName,
-        mintable,
-        max_cap_minor: maxCapMinor,
-      };
+      return blank('zero_commission', {
+        ...identity,
+        competitor_estimates: competitorEstimates,
+      });
     }
 
     if (stickerMinor == null) {
-      return {
-        ...blank('needs_price'),
-        status: 'needs_price',
-        brand_token: brandToken,
-        shop_id: offer._id.toString(),
-        catalog_offer_id: catalogOfferId,
-        merchant_id: merchantId,
-        source,
-        brand_name: brandName,
-        mintable,
-        max_cap_minor: maxCapMinor,
-      };
+      return blank('needs_price', {
+        ...identity,
+        competitor_estimates: competitorEstimates,
+      });
     }
 
-    const conversionCap = offerCap ?? args.feeMaxCap;
     const expectedCbMinor =
       estimatesVisible && args.feeSystemPercent != null
         ? estimateCashbackMinor({
@@ -246,22 +302,12 @@ export class CompareService {
         ? Math.max(0, stickerMinor - expectedCbMinor)
         : null;
 
-    return {
-      slot,
-      status: 'matched',
-      brand_token: brandToken,
-      shop_id: offer._id.toString(),
-      catalog_offer_id: catalogOfferId,
-      merchant_id: merchantId,
-      source,
-      brand_name: brandName,
-      mintable,
+    return blank('matched', {
+      ...identity,
       expected_cb_minor: expectedCbMinor,
-      sticker_minor: stickerMinor,
       net_pay_minor: netPayMinor,
-      max_cap_minor: maxCapMinor,
-      is_winner: false,
-    };
+      competitor_estimates: competitorEstimates,
+    });
   }
 
   private async matchOffer(
@@ -275,16 +321,22 @@ export class CompareService {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
-        ...(countryClause ?? {}),
-        $or: [
-          { offer_name: { $regex: safe, $options: 'i' } },
-          { offer_name_display: { $regex: safe, $options: 'i' } },
-          { lookup_value: { $regex: safe, $options: 'i' } },
+        // Both the eligibility clause and the brand-token match are `$or`s
+        // (#2186), so they have to live in an `$and`. Spreading the country
+        // clause beside a sibling `$or` key drops one of them outright — here
+        // that would have widened every paste to the worldwide catalogue.
+        $and: [
+          ...(countryClause ? [countryClause] : []),
+          {
+            $or: [
+              { offer_name: { $regex: safe, $options: 'i' } },
+              { offer_name_display: { $regex: safe, $options: 'i' } },
+              { lookup_value: { $regex: safe, $options: 'i' } },
+            ],
+          },
         ],
       })
-      .select(
-        '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store commissions max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time',
-      )
+      .select(COMPARE_OFFER_SELECT)
       .limit(20)
       .lean();
 
@@ -308,5 +360,16 @@ export class CompareService {
         (a.offer_name_display ?? a.offer_name ?? '').length -
         (b.offer_name_display ?? b.offer_name ?? '').length,
     )[0];
+  }
+
+  private async matchOfferById(shopId: string): Promise<OfferMatch | null> {
+    const row = await this.offerModel
+      .findOne({
+        _id: shopId,
+        ...ACTIVE_OFFER_FILTER,
+      } as never)
+      .select(COMPARE_OFFER_SELECT)
+      .lean();
+    return (row as OfferMatch | null) ?? null;
   }
 }

@@ -39,6 +39,16 @@ import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.se
 import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
+import { PdpaModule } from 'src/pdpa/pdpa.module';
+import {
+  WithdrawMethod,
+  WithdrawMethodSchema,
+} from 'src/withdraw/schemas/withdrawMethod.schema';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import {
+  QuestOutbox,
+  QuestOutboxSchema,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
 @Module({
   imports: [
@@ -53,6 +63,11 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
       },
+      { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
+      // #2345 — claimVerifiedPhone enqueues a recovery QuestOutbox without
+      // importing QuestTaskEngineModule (avoids a user↔quest cycle). Same
+      // shallow pattern PartnerModule uses for identity reattribution.
+      { name: QuestOutbox.name, schema: QuestOutboxSchema },
     ]),
     MediaModule,
     EmailModule,
@@ -60,7 +75,9 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
     AdminScopeModule,
     SpendModule,
     SupportInboxModule,
+    PdpaModule,
     ProductAccessModule,
+    AdminActivityModule,
   ],
   controllers: [UserController],
   providers: [

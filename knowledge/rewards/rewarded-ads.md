@@ -1,0 +1,116 @@
+---
+type: Policy
+title: Rewarded ads SSV mint
+description: AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC.
+tags: [audience:internal, rewards, money-path]
+timestamp: 2026-09-04T00:00:00Z
+---
+
+# Rewarded ads SSV mint
+
+Parent epic #2306. API contract #2312. Client `{ outcome: "rewarded" }` is a
+refresh hint only.
+
+## Authority
+
+Google SSV (`GET|POST /ads/rewarded/ssv`) is the mint. Verify ECDSA P-256
+SHA256 DER over the raw query string before `&signature=`, using keys from
+https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h).
+`custom_data` is the permit id; `user_id` must match the permit; ledger
+`idempotency_key` is `ssv:{transaction_id}`.
+
+A session JWT mints nothing. Invalid signatures are 400. Quota / already
+consumed / kill-switch-off return **200 with no mint** so Google does not
+retry-storm (five retries at one-second intervals).
+
+## Permit
+
+`POST /ads/rewarded/permit` body `{ placementId: "daily_bonus" }` — session JWT,
+auth before rate limit, terms-classified `essential`. One outstanding issued
+permit per user. Daily cap default 5, Asia/Bangkok. `GET /ads/rewarded/status`
+reports remaining slots.
+
+## Ledger
+
+Point row `{ type: "add", action: "ad_reward", idempotency_key: "ssv:…" }`.
+`checkWithdraw` sums approved conversions and wallet adjustments — it does not
+read Point rows — so ad coins cannot become withdrawable GGC.
+
+## Client fork (#2310)
+
+Android / iOS / web are separate files, same as RevenueCat. Web
+`supportsRewardedAd: false` and never imports an ad SDK. Android and iOS
+load `react-native-google-mobile-ads` dynamically. iOS requests ATT on
+`configure` (Watch), not first launch; denied ATT still loads
+non-personalised ads. `load({ permitId })` puts the permit on SSV
+`customData`. Requests are non-personalised. `{ outcome: "rewarded" }` is a
+refresh hint; `playRewardedAd` only reports minted when
+`GET /ads/rewarded/status` shows a new grant.
+
+## Daily Bonus card (#2310)
+
+Surface B. Home composer module `quest_promo` mounts `DailyBonusSection`.
+`RewardedAdsSurface` unmounts the card when the JS flag is off or the
+platform `supportsRewardedAd` is false (web). Android and iOS Watch ask
+for a permit, show the ad, then refresh status — the client
+`rewarded` outcome is a toast hint, not a mint. Ad coins stay
+non-withdrawable `ad_reward` points. Hide the composer slot per market
+to drop the card without a flag change.
+
+`withFacebookStorePrivacy` still strips Privacy Sandbox `ACCESS_ADSERVICES_*`
+permissions and the Facebook process-start initializer. It must not strip
+`com.google.android.gms.permission.AD_ID` (#2309). `withRewardedAdsAndroid`
+declares that permission and sets `DELAY_APP_MEASUREMENT_INIT=true` so
+AdMob does not measure at process start. `withRewardedAdsIos` writes
+`GADApplicationIdentifier`, delayed measurement, ATT usage, and
+`SKAdNetworkItems`. The vendor Expo plugin is not registered.
+
+## iOS binary (reversed 2026-09-04, #2363)
+
+Founder asked to wire AdMob into the iOS app. Console app already existed
+(`ca-app-pub-5764948750549562~5246807373`). The IPA now autolinks
+`react-native-google-mobile-ads`, ships ATT via `expo-tracking-transparency`,
+declares `NSPrivacyTracking: true`, and App Privacy tracking is **Yes**.
+
+ATT fires when the member taps Watch, not on first launch. Store JS flag
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` stays `"0"` until ads are turned on; the
+native SDK is in the 1.0.8+ binary either way. Do not OTA this JS onto 1.0.7
+iOS binaries.
+
+Privacy Notice 3.2 publication bytes name Google AdMob
+(`privacyNotice32Markdown`, `PRIVACY_3_2_CONTENT_SHA256`). Live Mongo and
+the in-app bundle stay on 3.1 until Legal Management publishes those
+bytes. Disclose on the live notice before submitting the 1.0.8 IPA. Store
+JS flag stays `"0"`.
+
+## Store identifiers
+
+Public. They compile into the APK / IPA. Sample Google IDs stay on internal
+non-store profiles only.
+
+| Variable | Value |
+| --- | --- |
+| `EXPO_PUBLIC_ADMOB_ANDROID_APP_ID` | `ca-app-pub-5764948750549562~7310824395` |
+| `EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID` | `ca-app-pub-5764948750549562/6198877100` |
+| `EXPO_PUBLIC_ADMOB_IOS_APP_ID` | `ca-app-pub-5764948750549562~5246807373` |
+| `EXPO_PUBLIC_ADMOB_IOS_REWARDED_UNIT_ID` | `ca-app-pub-5764948750549562/9016380623` |
+
+Pinned in `apps/app/eas.json` on `closedtest`, `beta`, and `production`
+(inherited by `production-closed`, `production-gogopass`,
+`production-push-internal`; `staging-gogopass` inherits `closedtest`). Also
+set as plaintext EAS env on `production` and `preview`. eas.json wins when
+both are present.
+
+`app-ads.txt` is `google.com, pub-5764948750549562, DIRECT, f08c47fec0942fa0`
+at `https://gogocash.co/app-ads.txt`. Android app verification already reads
+Verified. iOS may sit on "Requires review" for up to 7 days after the store
+link. Do not add a second publisher line.
+
+SSV callback `https://api.gogocash.co/ads/rewarded/ssv` stays unset until
+production is past the ads API. Mint stays fail-closed until then.
+
+## Kill switch
+
+`REWARDED_ADS_ENABLED` is fail-closed exact `"1"`, same idiom as
+`COMPARE_ENABLED`. Leave unset until Play "Contains ads: Yes" (#2308). Customer
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is a separate fail-open pin (#2311).

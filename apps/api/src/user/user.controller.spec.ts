@@ -8,6 +8,7 @@ import { UserService } from './user.service';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
@@ -20,6 +21,14 @@ describe('UserController', () => {
     uploadProfileAvatar: jest.fn(),
     streamProfileAvatar: jest.fn(),
     updateLocale: jest.fn().mockResolvedValue({ locale: 'th' }),
+    findAll: jest.fn().mockResolvedValue({
+      data: [{ _id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }],
+      pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+    }),
+    getBalanceMyCashback: jest.fn().mockResolvedValue({ available: 0 }),
+  };
+  const adminActivity = {
+    appendRead: jest.fn().mockResolvedValue(undefined),
   };
   // #810 claim routes live on this controller; the service kill switch is
   // covered by mycashback-claim.service.spec.ts, so this only satisfies DI.
@@ -39,6 +48,10 @@ describe('UserController', () => {
           provide: MyCashbackClaimService,
           useValue: myCashbackClaimService,
         },
+        {
+          provide: AdminActivityService,
+          useValue: adminActivity,
+        },
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
@@ -54,6 +67,62 @@ describe('UserController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('GET /user (admin list)', () => {
+    it('findAll > writes a user.list_viewed audit row without the search term', async () => {
+      const req = {
+        user: { sub: 'admin-1', email: 'ops@gogocash.com' },
+      } as unknown as Request;
+
+      await controller.findAll(10, 1, 'alice@example.com', undefined, req);
+
+      expect(userService.findAll).toHaveBeenCalled();
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_id: 'admin-1',
+          action: 'user.list_viewed',
+          entity_type: 'user',
+          metadata: expect.objectContaining({
+            query_kind: 'email',
+            subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+          }),
+        }),
+      );
+      expect(JSON.stringify(adminActivity.appendRead.mock.calls)).not.toContain(
+        'alice@example.com',
+      );
+    });
+
+    it('findAll > given an audit write failure > then the list does not succeed', async () => {
+      adminActivity.appendRead.mockRejectedValueOnce(new Error('mongo down'));
+      const req = {
+        user: { sub: 'admin-1', email: 'ops@gogocash.com' },
+      } as unknown as Request;
+
+      await expect(
+        controller.findAll(10, 1, undefined, undefined, req),
+      ).rejects.toThrow('mongo down');
+    });
+  });
+
+  describe('GET /user/balance/me/mycashback/admin/:id', () => {
+    it('balanceMyCashbackAdmin > writes a user.balance_viewed audit row for the subject', async () => {
+      const req = {
+        user: { sub: 'admin-1', email: 'ops@gogocash.com' },
+      } as unknown as Request;
+
+      await controller.balanceMyCashbackAdmin('user-9', req);
+
+      expect(userService.getBalanceMyCashback).toHaveBeenCalled();
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'user.balance_viewed',
+          entity_type: 'user',
+          entity_id: 'user-9',
+        }),
+      );
+    });
   });
 
   // ---------------------------------------------------------------------------

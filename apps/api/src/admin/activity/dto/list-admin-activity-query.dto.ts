@@ -1,6 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsInt,
   IsOptional,
@@ -71,4 +73,13 @@ export class ListAdminActivityQueryDto {
   @IsString()
   @MaxLength(ADMIN_ACTIVITY_MAX_SEARCH_LENGTH)
   search?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Include admin read events. Default list is mutations only so Platform Activity is not flooded.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  include_reads?: boolean;
 }

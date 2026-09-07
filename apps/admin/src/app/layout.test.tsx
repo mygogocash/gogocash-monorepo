@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // `next/font/google` ships an empty module outside a Next build, so importing
 // the layout without this throws "Outfit is not a function".
 vi.mock("next/font/google", () => ({
+  // DM Sans is the customer app's face, loaded as a variable for the coupon
+  // preview to render in (owner, 2026-09-05).
+  DM_Sans: () => ({ variable: "font-customer-app" }),
   Outfit: () => ({ className: "font-outfit" }),
 }));
 vi.mock("next/script", () => ({

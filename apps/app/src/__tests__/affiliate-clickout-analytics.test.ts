@@ -179,6 +179,7 @@ describe("D9 affiliate click-out helpers", () => {
     });
     trackAffiliateLinkFailed(null, {
       brandId: "shop-1",
+      brandName: "Shopee",
       failureStage: "mint",
       failureReason: "timeout",
     });
@@ -191,6 +192,7 @@ describe("D9 affiliate click-out helpers", () => {
     expect(capture.mock.calls[1][0]).toBe("affiliate_link_failed");
     expect(capture.mock.calls[1][1]).toMatchObject({
       brand_id: "shop-1",
+      brand_name: "Shopee",
       failure_stage: "mint",
       failure_reason: "timeout",
     });

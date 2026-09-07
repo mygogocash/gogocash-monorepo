@@ -86,10 +86,10 @@ interface BrandLean extends Brand {
   createdAt?: Date;
   updatedAt?: Date;
 }
-interface VariantLean extends Offer {
+export interface VariantLean extends Offer {
   _id: Types.ObjectId;
 }
-interface BrandRouteLean extends BrandRoute {
+export interface BrandRouteLean extends BrandRoute {
   _id: Types.ObjectId;
 }
 export type BrandMediaFiles = {
@@ -1666,7 +1666,12 @@ export class BrandService {
 
   /** Private review queue for provider campaigns that have not been linked. */
   async listIntegrationCandidates(source?: string, search?: string) {
-    const managedSources = ['involve', 'optimise', 'accesstrade'] as const;
+    const managedSources = [
+      'involve',
+      'optimise',
+      'accesstrade',
+      'impact',
+    ] as const;
     if (
       source &&
       !managedSources.includes(source as (typeof managedSources)[number])

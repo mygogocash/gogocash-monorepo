@@ -20,11 +20,26 @@ const sha256FingerprintPattern = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/i;
  * meant to hit production data paths; only its Play track differs.
  * `production-gogopass` is the separately named, key-validated launch lane;
  * the ordinary production profiles remain dark.
+ * `production-push-internal` is founder dogfood with the push client flag on.
+ * It hits production data so transactional sends can land on allowlisted
+ * devices; its OTA channel is isolated so we never publish the flag onto the
+ * store production channel. Store profiles stay `"0"`.
+ * `production-gototrack` is the same shape for a different flag: founder
+ * dogfood with `EXPO_PUBLIC_ENABLE_GOTOTRACK=1`, so the build carries the
+ * usage-stats detector that `withGototrackUsageAccess` strips from every store
+ * profile. It must hit production data because detection is only meaningful
+ * against the real merchant catalog, and it is `distribution: internal` — it
+ * never reaches Play, which is the point, since `PACKAGE_USAGE_STATS` is a
+ * RESTRICTED permission that tripped the FGS-declaration trigger once already
+ * (#1131, vc42). Its OTA channel is isolated so the detector flag can never
+ * publish onto the store production channel. Store profiles stay `"0"`.
  */
 const PRODUCTION_LANE_PROFILES = new Set([
   "production",
   "production-closed",
   "production-gogopass",
+  "production-push-internal",
+  "production-gototrack",
 ]);
 
 /**
@@ -52,9 +67,12 @@ const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
 
 type EasProfile = {
   channel?: string;
+  distribution?: string;
   environment?: string;
   env?: Record<string, string>;
   extends?: string;
+  android?: { distribution?: string };
+  ios?: { distribution?: string };
 };
 
 type EasConfig = {
@@ -344,15 +362,66 @@ describe("store launch configuration contract", () => {
     expect(validateAssetLinks([])).toEqual([]);
   });
 
-  it("accepts empty AASA details as an explicit fail-closed state", () => {
+  /*
+   * Was "accepts empty AASA details as an explicit fail-closed state". The file
+   * stayed fail-closed only because no Apple Team ID existed to put in it —
+   * DECLARATIONS.md said so and warned against inventing one. The individual →
+   * organization migration completed on 2026-09-03 and Membership details now
+   * shows Team ID N66J8AA6TA, so the file carries the real grant.
+   *
+   * This is deliberately strict about the Team ID: a wrong or invented one
+   * fails silently. iOS fetches the file, finds no matching appID, and simply
+   * does not open the app — indistinguishable from the fail-closed state this
+   * replaces.
+   */
+  it("AASA grants universal links to the real Team ID, matching Android's grant", () => {
     const aasa = JSON.parse(
       fs.readFileSync(
         path.join(mobileRoot, "public/.well-known/apple-app-site-association"),
         "utf8",
       ),
-    ) as { applinks?: { apps?: unknown[]; details?: unknown[] } };
+    ) as {
+      applinks?: {
+        apps?: unknown[];
+        details?: {
+          appID?: string;
+          appIDs?: string[];
+          paths?: string[];
+          components?: { "/"?: string }[];
+        }[];
+      };
+    };
+
+    // `apps: []` is a required legacy key, not a fail-closed signal.
     expect(aasa.applinks?.apps).toEqual([]);
-    expect(aasa.applinks?.details).toEqual([]);
+
+    const details = aasa.applinks?.details ?? [];
+    expect(details).toHaveLength(1);
+
+    const expectedAppId = "N66J8AA6TA.co.gogocash.app";
+    // Both spellings on purpose: iOS 13+ reads appIDs/components, older reads
+    // appID/paths. Apple supports carrying both in one entry.
+    expect(details[0]?.appIDs).toEqual([expectedAppId]);
+    expect(details[0]?.appID).toBe(expectedAppId);
+
+    // Android delegates handle_all_urls; claiming fewer paths on iOS would make
+    // the same link open the app on one platform and not the other, which
+    // app.config.js calls out as worse than claiming neither.
+    expect(details[0]?.paths).toEqual(["*"]);
+    expect(details[0]?.components?.[0]?.["/"]).toBe("*");
+  });
+
+  it("AASA appID team matches the one associatedDomains is compiled against", () => {
+    const aasa = JSON.parse(
+      fs.readFileSync(
+        path.join(mobileRoot, "public/.well-known/apple-app-site-association"),
+        "utf8",
+      ),
+    ) as { applinks?: { details?: { appID?: string }[] } };
+    const bundleId = (aasa.applinks?.details?.[0]?.appID ?? "").split(".").slice(1).join(".");
+
+    // The grant is worthless if it names a different bundle than the binary.
+    expect(bundleId).toBe("co.gogocash.app");
   });
 
   it("nginx serves well-known association files as JSON without SPA fallback", () => {
@@ -437,6 +506,43 @@ describe("store launch configuration contract", () => {
     });
   });
 
+  it("push dogfood > production-push-internal hits production API with isolated OTA, Android internal, iOS TestFlight", () => {
+    expect(eas.build["production-push-internal"]).toEqual({
+      extends: "production",
+      channel: "production-push-internal",
+      // #2254 — override inherited `large` so EAS free/paid-plan builds can run
+      resourceClass: "medium",
+      environment: "production",
+      android: { distribution: "internal" },
+      ios: { distribution: "store" },
+      env: {
+        EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS: "1",
+      },
+    });
+    const profile = eas.build["production-push-internal"];
+    const parent = eas.build[profile.extends ?? ""];
+    const resolved = {
+      ...parent,
+      ...profile,
+      env: { ...parent?.env, ...profile.env },
+      android: { ...parent?.android, ...profile.android },
+      ios: { ...parent?.ios, ...profile.ios },
+    };
+    expect(resolved.env?.EXPO_PUBLIC_API_URL).toBe("https://api.gogocash.co");
+    expect(resolved.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe("1");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe(
+      "0",
+    );
+    expect(resolved.channel).toBe("production-push-internal");
+    expect(resolved.channel).not.toBe(eas.build.production.channel);
+    expect(resolved.android?.distribution).toBe("internal");
+    expect(resolved.ios?.distribution).toBe("store");
+    expect(eas.submit["production-push-internal"]).toEqual({
+      ios: { ascAppId: "6795988412" },
+    });
+    expect(eas.submit["production-push-internal"]?.android).toBeUndefined();
+  });
+
   it("GoGoPass sandbox > staging-gogopass is Play internal on the staging API", () => {
     expect(eas.build["staging-gogopass"]).toEqual({
       extends: "closedtest",
@@ -501,15 +607,17 @@ describe("store launch configuration contract", () => {
     );
   });
 
-  // The allowlist must not be widened by accident: the two dark defaults and
-  // the explicit GoGoPass launch profile are the only entries permitted to
-  // reach production.
+  // The allowlist must not be widened by accident: the two dark defaults,
+  // the explicit GoGoPass launch profile, and the internal-only push dogfood
+  // profile are the only entries permitted to reach production.
   it("accepts the production lane targeting production", () => {
     expect(validateEasConfig(eas)).toEqual([]);
     expect([...PRODUCTION_LANE_PROFILES].sort()).toEqual([
       "production",
       "production-closed",
       "production-gogopass",
+      "production-gototrack",
+      "production-push-internal",
     ]);
   });
 

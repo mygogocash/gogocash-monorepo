@@ -1,7 +1,13 @@
 import type { AdminNotificationKind } from '@gogocash/contracts';
 
 /**
- * Inbox item keys: `w:<24-hex>` for a withdrawal, `o:<24-hex>` for an offer.
+ * Inbox item keys: `<prefix>:<hex id>` — `w` withdrawal, `o` offer, `s` stuck
+ * affiliate reservation, `c` on-hold conversion, `m` missing-order claim.
+ *
+ * Two id shapes, both hex: 24 for a Mongo ObjectId, 64 for a stuck reservation,
+ * whose id is a sha256 of its identity rather than a document id. The rule stays
+ * TIGHT — this key is accepted from the client on mark-read and written into the
+ * shared read-state collection, so a permissive pattern is an injection surface.
  *
  * The regex is duplicated from `@gogocash/contracts` on purpose. Per
  * `packages/contracts/package.json` the API consumes that package for TYPES only
@@ -11,16 +17,23 @@ import type { AdminNotificationKind } from '@gogocash/contracts';
  * `withdraw/guest-aff-sub.contract-parity.spec.ts` and
  * `offer/offer-display-tags.contract-parity.spec.ts`.
  */
-export const ADMIN_NOTIFICATION_KEY_PATTERN = /^[wo]:[0-9a-f]{24}$/;
+export const ADMIN_NOTIFICATION_KEY_PATTERN =
+  /^[wocms]:(?:[0-9a-f]{24}|[0-9a-f]{64})$/;
 
 const PREFIX_BY_KIND: Record<AdminNotificationKind, string> = {
   withdrawal_pending: 'w',
   offer_pending_review: 'o',
+  affiliate_reservation_stuck: 's',
+  conversion_on_hold: 'c',
+  missing_order_claim: 'm',
 };
 
 const KIND_BY_PREFIX: Record<string, AdminNotificationKind> = {
   w: 'withdrawal_pending',
   o: 'offer_pending_review',
+  s: 'affiliate_reservation_stuck',
+  c: 'conversion_on_hold',
+  m: 'missing_order_claim',
 };
 
 export function formatAdminNotificationKey(

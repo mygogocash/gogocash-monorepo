@@ -16,6 +16,7 @@ import { type MarketFilter } from "@/lib/marketFilter";
 import {
   HOME_BANNER_SLOT_TOTAL,
   marketCmsHrefs,
+  marketLaunchReadinessGates,
   occupiedHomeBannerSlotCount,
 } from "@/lib/marketsCockpit";
 import type { BannerData } from "@/types/banner";
@@ -102,9 +103,46 @@ export default function MarketCmsOccupancy({
   const desktopBrands = topBrandsQuery.data?.brandsDesktop?.length ?? 0;
   const mobileBrands = topBrandsQuery.data?.brandsMobile?.length ?? 0;
   const railCount = railsQuery.data?.rails?.length ?? 0;
+  const launchGates = marketLaunchReadinessGates({
+    feeRule: readiness?.feeRule,
+    legalVariants: readiness?.legalVariants,
+    homeBannerSlots: bannerCount,
+    topBrandsDesktop: desktopBrands,
+    topBrandsMobile: mobileBrands,
+    landingRails: railCount,
+  });
 
   return (
     <div className="space-y-6">
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+          Launch readiness
+        </h2>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Five gates on one surface. Fee still blocks unpause on the API. Empty
+          market-tagged CMS does not inherit Thailand; untagged legacy docs may
+          still serve until operators tag them.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {launchGates.map((gate) => (
+            <div
+              key={gate.id}
+              className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+            >
+              <p className="text-sm font-medium text-gray-900 dark:text-white">
+                {gate.label}
+              </p>
+              <p className="mt-1 text-xs tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                {gate.status}
+              </p>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                {gate.detail}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
           Home CMS
@@ -154,7 +192,7 @@ export default function MarketCmsOccupancy({
             note={
               market === HOME_MARKET
                 ? undefined
-                : "Empty currently inherits Thailand (leaky ladder). Banners and popups do not."
+                : "Empty stays empty — this market no longer inherits Thailand Top Brands or landing rails."
             }
           />
           <OccupancyRow

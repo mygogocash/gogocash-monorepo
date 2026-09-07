@@ -13,12 +13,17 @@ timestamp: 2026-07-27T00:00:00Z
 Home banners live in the Mongo **`banners`** collection, including the `link_*`
 fields. They survive a restore from a database dump.
 
-Home hero banners are **strictly market-keyed**. Public `GET /offer/banner-home?country=`
-and admin `GET/POST /admin/banner-home?market=` use `WITHDRAW_MARKETS` only.
-Untagged legacy rows are Thailand. Empty Vietnam is empty — it does **not**
-inherit Thai artwork (unlike top-brands). The customer app appends `country`
-only for TH/VN/PH/LA; TW/SG/SEA omit the query and keep today's Thai public
-read. Specific-page banners stay global.
+Home hero banners are market-keyed for **CMS tenants** (TH / VN / PH / LA /
+ID / MY / MM). Empty Vietnam (and the other tenants except TH) is empty — it
+does **not** inherit Thai artwork. ISO-seed picker chrome (US / FR / …) and
+SG / TW / CN / JP / SEA keep today's Thai public read so a Mac on `en-US`
+cannot blank the home hero.
+
+Public `GET /offer/banner-home?country=` and admin `GET/POST
+/admin/banner-home?market=` use registered CMS markets. Untagged legacy rows
+are Thailand. The customer app appends `country` only for CMS tenants. The
+API does the same Thai fallback when an old client still sends `?country=US`.
+Specific-page banners follow the same country query helper.
 
 ## Modal popups — server-backed replace-set
 
@@ -28,7 +33,8 @@ Mongo collection **`app_open_popup_sets`**. The Thai singleton stays
 `setDefaultsOnInsert` on those upserts). The public feed is
 `GET /app-open-popups?country=` and returns only **customer-visible** rows:
 enabled, in the Asia/Bangkok schedule window, and with at least one artwork URL.
-Same strict match as home banners: empty VN is `{ popups: [] }`.
+Same country policy as home banners: empty VN is `{ popups: [] }`; US/FR/SG
+keep the Thai public set.
 
 There is **no revision history** — each Save replaces the whole set (max 3).
 Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`

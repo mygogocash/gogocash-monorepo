@@ -29,6 +29,8 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
     "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
   referral_signup_attributed:
     "apps/api/src/analytics/referral-analytics.hooks.ts",
+  referral_signup_attached:
+    "apps/api/src/analytics/referral-analytics.hooks.ts",
   conversion_recorded: "apps/api/src/involve/conversion-ingest.service.ts",
   conversion_status_changed:
     "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",

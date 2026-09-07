@@ -4,11 +4,18 @@ import { PRODUCTION_ORIGINS } from "@gogocash/contracts";
  * Runtime config. Staging is the default on purpose: this app is dark, and a
  * build that silently pointed at production would be the worst kind of default.
  */
+/*
+ * THERE IS NO `dev` LANE, AND THAT IS DELIBERATE.
+ *
+ * Railway hosts exactly two deployments: preview and production. `dev` was a
+ * naming fiction on top of them. It pointed `api` at api-beta.gogocash.co,
+ * which packages/contracts lists in LEGACY_PRODUCTION_ORIGINS and which
+ * fingerprints identically to api.gogocash.co on /offer/deployment-proof — so
+ * the lane whose whole purpose was "not production" resolved to production.
+ * Its `admin` host, admin.dev.gogocash.co, was a dangling CNAME serving
+ * nothing. Deleting the lane is the fix; re-adding it re-adds the collision.
+ */
 const ENVIRONMENT_ORIGINS = {
-  dev: {
-    api: "https://api.dev.gogocash.co",
-    admin: "https://admin.dev.gogocash.co",
-  },
   staging: {
     api: "https://api-staging.gogocash.co",
     admin: "https://admin-staging.gogocash.co",

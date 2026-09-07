@@ -47,6 +47,8 @@ import {
 } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaController } from './pdpa.controller';
+import { PdpaExportRetentionCron } from './pdpa-export-retention.cron';
+import { PdpaExportRetentionService } from './pdpa-export-retention.service';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
 import { PdpaConsentService } from './pdpa-consent.service';
@@ -76,6 +78,10 @@ import {
   SpendCategorySchema,
 } from 'src/spend/schemas/spend-category.schema';
 import { SpendTx, SpendTxSchema } from 'src/spend/schemas/spend-tx.schema';
+import {
+  CommerceOrder,
+  CommerceOrderSchema,
+} from 'src/catalog/schemas/order.schema';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 
 @Module({
@@ -115,17 +121,20 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
       { name: SpendWallet.name, schema: SpendWalletSchema },
       { name: SpendCategory.name, schema: SpendCategorySchema },
       { name: SpendTx.name, schema: SpendTxSchema },
+      { name: CommerceOrder.name, schema: CommerceOrderSchema },
     ]),
   ],
   controllers: [PdpaController],
   providers: [
     PdpaGatherService,
     PdpaExportService,
+    PdpaExportRetentionService,
+    PdpaExportRetentionCron,
     ConsentDecisionCacheService,
     PdpaConsentService,
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,
   ],
-  exports: [PdpaConsentService],
+  exports: [PdpaConsentService, PdpaExportRetentionService],
 })
 export class PdpaModule {}

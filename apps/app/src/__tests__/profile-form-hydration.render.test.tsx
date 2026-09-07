@@ -27,7 +27,6 @@ const profileA = (overrides: Partial<UserProfileResponse> = {}) => ({
   birthdate: "1994-03-14",
   city: "Mueang Phuket",
   country: "TH",
-  id_card: "1234567890123",
   legal_address: "12 Account A Road",
   provider: "phone",
   state: "Phuket",
@@ -64,7 +63,6 @@ describe("Personal Information profile hydration", () => {
 
     for (const value of [
       "Profile A",
-      "1234567890123",
       "12 Account A Road",
       "Thailand",
       "Phuket",
@@ -74,6 +72,13 @@ describe("Personal Information profile hydration", () => {
     ]) {
       expect(await screen.findByText(value)).toBeTruthy();
     }
+
+    // Identity documents are no longer collected or rendered. Asserted here
+    // because this test is the inventory of what the panel shows, so a
+    // reintroduced field would otherwise pass silently.
+    expect(screen.queryByText("National ID")).toBeNull();
+    expect(screen.queryByText("Passport ID")).toBeNull();
+    expect(screen.queryByText("Citizen or Passport ID")).toBeNull();
   });
 
   it("shows the saved server profile after the page remounts", async () => {

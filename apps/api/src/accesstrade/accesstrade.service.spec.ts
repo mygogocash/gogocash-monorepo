@@ -38,6 +38,7 @@ describe('AccesstradeService', () => {
   });
   afterEach(() => {
     process.env = { ...OLD };
+    mockedAxios.get.mockReset();
     jest.clearAllMocks();
   });
 
@@ -109,12 +110,9 @@ describe('AccesstradeService', () => {
       expect(update.$set).not.toHaveProperty('categories');
     });
 
-    // The sync reads /campaigns/UNAFFILIATED — a partial view, not the full
-    // catalogue. A campaign leaves that list precisely when we affiliate it,
-    // which is the goal state. Sweeping "everything absent from the pull" would
-    // therefore disable an offer the moment it becomes earnable. A stale-sweep
-    // needs an authoritative full-catalogue enumeration; until one is confirmed
-    // against a live account, Accesstrade must not sweep at all.
+    // Affiliated + unaffiliated is still a partial catalogue (applied/rejected
+    // live elsewhere). Sweeping "everything absent from this union" would
+    // disable a campaign the moment it left affiliated. No stale-sweep.
     it('never sweeps: absence from the unaffiliated list means affiliated, not stale', async () => {
       const { service, offerModel } = makeService();
       spyPrivate(service, 'fetchAllCampaigns').mockResolvedValue([
@@ -196,17 +194,45 @@ describe('AccesstradeService', () => {
         }),
       );
     });
+
+    // Live gurkha POST /creatives/custom with an empty landingUrl is HTTP 400.
+    // Shop Now / general mint must use GET /creatives/quicklink instead.
+    it('given no targetUrl > then it mints via GET quicklink, not POST custom', async () => {
+      const { service, deeplinkModel } = makeService();
+      mockedAxios.post = jest.fn();
+      mockedAxios.get
+        .mockResolvedValueOnce({
+          data: { userUid: 'uid-1', secretKey: 'sk-1' },
+        })
+        .mockResolvedValueOnce({
+          data: { affiliateLink: 'https://atth.me/go/abc' },
+        });
+      deeplinkModel.create.mockResolvedValue({
+        deeplink: 'https://atth.me/go/abc',
+      });
+
+      await expect(
+        service.createTrackingLink({ ...req, targetUrl: '' }),
+      ).resolves.toEqual({ deeplink: 'https://atth.me/go/abc' });
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(String(mockedAxios.get.mock.calls[1][0])).toContain(
+        '/creatives/quicklink',
+      );
+    });
   });
 
   describe('provisioning + JWT auth', () => {
     it('provisions with the SHA256(user:md5(pw)) header, then sends a Bearer JWT + user-type header', async () => {
       const { service } = makeService();
-      // Provisioning call (GET /publishers/auth/{email}) then the campaigns call.
+      // Provisioning call (GET /publishers/auth/{email}) then affiliated +
+      // unaffiliated campaign lists (live gurkha returns a raw array).
       mockedAxios.get
         .mockResolvedValueOnce({
           data: { userUid: 'uid-1', secretKey: 'sk-1' },
         })
-        .mockResolvedValueOnce({ data: { content: [] } });
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [] });
 
       await service.fetchAllCampaigns();
 
@@ -241,6 +267,138 @@ describe('AccesstradeService', () => {
           upstreamStatusCode: 401,
         },
       });
+    });
+  });
+
+  describe('fetchAllCampaigns live catalogue', () => {
+    const provision = { data: { userUid: 'uid-1', secretKey: 'sk-1' } };
+
+    it('reads a raw array body (live gurkha), not only {content}', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [
+            { id: 1115, name: 'DMM Point Shop', url: 'https://atth.me/a' },
+          ],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 1119, name: "Lotus's Money Plus" }],
+        });
+
+      const rows = await service.fetchAllCampaigns();
+
+      expect(rows.map((r) => r.id)).toEqual([1115, 1119]);
+      expect(String(mockedAxios.get.mock.calls[1][0])).toContain(
+        '/campaigns/affiliated',
+      );
+      expect(String(mockedAxios.get.mock.calls[2][0])).toContain(
+        '/campaigns/unaffiliated',
+      );
+    });
+
+    it('still accepts the documented {content} envelope', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: {
+            content: [{ id: 42, name: 'Affiliated', url: 'https://at/42' }],
+          },
+        })
+        .mockResolvedValueOnce({
+          data: { content: [{ id: 43, name: 'Unaffiliated' }] },
+        });
+
+      await expect(service.fetchAllCampaigns()).resolves.toEqual([
+        { id: 42, name: 'Affiliated', url: 'https://at/42' },
+        { id: 43, name: 'Unaffiliated' },
+      ]);
+    });
+
+    it('keeps the affiliated row when the same id also appears unaffiliated', async () => {
+      const { service } = makeService();
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({
+          data: [{ id: 42, name: 'Aff', url: 'https://atth.me/a' }],
+        })
+        .mockResolvedValueOnce({
+          data: [{ id: 42, name: 'Unaff' }],
+        });
+
+      const rows = await service.fetchAllCampaigns();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual({
+        id: 42,
+        name: 'Aff',
+        url: 'https://atth.me/a',
+      });
+    });
+
+    it('pages affiliated until a short page', async () => {
+      const { service } = makeService();
+      const page1 = Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }));
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({ data: page1 })
+        .mockResolvedValueOnce({ data: [{ id: 21 }] })
+        .mockResolvedValueOnce({ data: [] });
+
+      const rows = await service.fetchAllCampaigns();
+      expect(rows).toHaveLength(21);
+      expect(String(mockedAxios.get.mock.calls[1][0])).toContain(
+        '/campaigns/affiliated',
+      );
+      expect(String(mockedAxios.get.mock.calls[2][0])).toContain(
+        '/campaigns/affiliated',
+      );
+      expect(String(mockedAxios.get.mock.calls[3][0])).toContain(
+        '/campaigns/unaffiliated',
+      );
+    });
+
+    it('stops paging when a full page repeats the first id', async () => {
+      const { service } = makeService();
+      const page = Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }));
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({ data: page })
+        .mockResolvedValueOnce({ data: page })
+        .mockResolvedValueOnce({ data: [] });
+
+      const rows = await service.fetchAllCampaigns();
+      expect(rows).toHaveLength(20);
+      const affCalls = mockedAxios.get.mock.calls.filter((c) =>
+        String(c[0]).includes('/campaigns/affiliated'),
+      );
+      expect(affCalls).toHaveLength(2);
+    });
+
+    it('stops affiliated paging after the page cap even if every page is full', async () => {
+      const { service } = makeService();
+      mockedAxios.get.mockImplementation(async (url: string) => {
+        if (String(url).includes('/publishers/auth/')) {
+          return { data: { userUid: 'uid-1', secretKey: 'sk-1' } };
+        }
+        if (String(url).includes('unaffiliated')) {
+          return { data: [] };
+        }
+        const affCallsSoFar = mockedAxios.get.mock.calls.filter((c) =>
+          String(c[0]).includes('/campaigns/affiliated'),
+        ).length;
+        const start = (affCallsSoFar - 1) * 20 + 1;
+        return {
+          data: Array.from({ length: 20 }, (_, i) => ({ id: start + i })),
+        };
+      });
+
+      const rows = await service.fetchAllCampaigns();
+      const affCalls = mockedAxios.get.mock.calls.filter((c) =>
+        String(c[0]).includes('/campaigns/affiliated'),
+      );
+      expect(affCalls).toHaveLength(25);
+      expect(rows).toHaveLength(500);
     });
   });
 });

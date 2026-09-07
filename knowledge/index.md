@@ -34,7 +34,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 
 ## Domains
 
-- [cashback](./cashback/index.md) — offers, rates, commission parsing, offer Max cap
+- [cashback](./cashback/index.md) — offers, rates, first-shop path, homepage CTA, order-ID claim backstop, commission parsing, offer Max cap
 - [gototrack](./gototrack/index.md) — merchants, detection, activation
 - [ledger](./ledger/index.md) — postback to wallet, conversion net (fee + Max cap)
 - [delivery](./delivery/index.md) — environments and deploy lanes
@@ -42,7 +42,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [identity](./identity/index.md) — auth and tokens
 - [admin](./admin/index.md) — admin conventions, Fee Structure, mock-mode trap
 - [content](./content/index.md) — media, banners, curated rails (Learn CMS retired)
-- [rewards](./rewards/index.md) — quests, task engine, membership tiers
+- [rewards](./rewards/index.md) — quests, task engine, membership tiers, rewarded-ad SSV mint
 - [compliance](./compliance/index.md) — PDPA consent and data rights
 - [testing](./testing/index.md) — E2E harness, local stack, CodeQL
 - [platform](./platform/index.md) — Mongo ops, workspaces, toolchain, PostHog + GA4 telemetry

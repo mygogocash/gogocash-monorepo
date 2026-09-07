@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import { Request } from 'express';
 import { BrandService, type BrandMutationActor } from './brand.service';
 import { CreateBrandDto } from './dto/create-brand.dto';
@@ -56,7 +57,7 @@ const BRAND_MEDIA_INTERCEPTOR = FileFieldsInterceptor(
     { name: 'logo_circle', maxCount: 1 },
     { name: 'banner', maxCount: 1 },
   ],
-  { limits: { fileSize: resolveMaxUploadBytes() } },
+  { limits: multerLimits({ fileSize: resolveMaxUploadBytes() }) },
 );
 
 @ApiTags('Brand')

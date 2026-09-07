@@ -16,6 +16,7 @@ import {
   trackCouponViewed,
   trackFavoriteAdded,
   trackFavoriteRemoved,
+  trackReferralInviteLanded,
   trackReferralLinkShared,
 } from "@mobile/analytics/events";
 import {
@@ -64,6 +65,7 @@ describe("D9 favorites / referral / coupon analytics helpers", () => {
     expect(ANALYTICS_EVENTS.favoriteAdded).toBe("favorite_added");
     expect(ANALYTICS_EVENTS.favoriteRemoved).toBe("favorite_removed");
     expect(ANALYTICS_EVENTS.referralLinkShared).toBe("referral_link_shared");
+    expect(ANALYTICS_EVENTS.referralInviteLanded).toBe("referral_invite_landed");
     expect(ANALYTICS_EVENTS.couponViewed).toBe("coupon_viewed");
     expect(ANALYTICS_EVENTS.couponCopied).toBe("coupon_copied");
   });
@@ -107,6 +109,16 @@ describe("D9 favorites / referral / coupon analytics helpers", () => {
         source_section: "referral",
       }),
     );
+  });
+
+  it("trackReferralInviteLanded > emits link_shape only (#2248)", () => {
+    const { capture } = makeAdapter();
+    trackReferralInviteLanded(null, { linkShape: "ref" });
+    expect(capture).toHaveBeenCalledWith(
+      "referral_invite_landed",
+      expect.objectContaining({ link_shape: "ref" }),
+    );
+    expect(JSON.stringify(capture.mock.calls)).not.toMatch(/referral_id|K7M2QX/);
   });
 
   it("trackCouponViewed / Copied > emit coupon/brand/discount props", () => {

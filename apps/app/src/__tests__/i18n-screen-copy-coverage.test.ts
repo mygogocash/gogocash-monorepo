@@ -41,11 +41,20 @@ describe("i18n screen copy coverage — GoGoCompare", () => {
       "Est. cashback",
       "You pay",
       "Max cashback on this deal",
-      "Sign in to see your cashback estimate",
+      "Sign in to Shop Now",
+      "Rank this shop",
+      "Show trip kits",
       "This store isn't in GoGoCash yet",
       "Trip kits",
       "Open kit",
       "Share this kit",
+      "Shopback est.",
+      "Better than Shopback on this price",
+      "Shopback lists a higher rate; it often pays only in their app. Shop Now still tracks GoGoCash.",
+      "Sign in to see cashback vs Shopback",
+      "Best rate now",
+      "Other",
+      "Tap to see the platform",
     ]);
   });
 });
@@ -53,10 +62,10 @@ describe("i18n screen copy coverage — GoGoCompare", () => {
 describe("i18n screen copy coverage — LINE mini-app store launch", () => {
   it("translates store-launch and email-link prose to Thai", () => {
     expectAllTranslatedToThai([
-      "GoGoCash is on the App Store",
-      "Download the iPhone app now. Google Play is coming soon. Before you download, link a phone number or an email and password so you can sign in with the same account and cashback.",
+      "GoGoCash is on the App Store and Google Play",
+      "Download the app now on the App Store or Google Play. Before you download, link a phone number or an email and password so you can sign in with the same account and cashback.",
       "Get it on the App Store",
-      "Coming soon to Google Play",
+      "Get it on Google Play",
       "Link email and create a password",
       "You're ready for the GoGoCash app",
       "Sign in on the app with your linked phone number or email. Same account, same cashback.",
@@ -66,6 +75,8 @@ describe("i18n screen copy coverage — LINE mini-app store launch", () => {
       "This email is already linked to another account. Sign in with that account or use a different email.",
       "The verified email could not be linked.",
       "Verify this email with a new code before creating the password.",
+      "That code is wrong. Check the digits and try again.",
+      "That code has expired. Send a new one.",
       "Your sign-in session is required to link this email.",
       "We'll email a link to change the password for this account.",
       "Send a password reset email",
@@ -548,6 +559,17 @@ describe("i18n screen copy coverage — mobile/tablet home header greeting", () 
   });
 });
 
+describe("i18n screen copy coverage — home GoGoLink paste lead", () => {
+  it("translates Paste link to earn Cashback into Thai and Vietnamese", () => {
+    expect(translateCopy("Paste link to earn Cashback", "th")).toBe(
+      "วางลิงก์เพื่อรับเงินคืน",
+    );
+    expect(translateCopy("Paste link to earn Cashback", "vi")).toBe(
+      "Dán link để nhận hoàn tiền",
+    );
+  });
+});
+
 describe("i18n screen copy coverage — CustomerLinkCashbackScreen", () => {
   it("translates all link-cashback prose copy to Thai", () => {
     // goGoCashImageLabel ("GoGoCash") + myCashbackImageAlt ("MyCashBack") are brand names — excluded.
@@ -706,5 +728,56 @@ describe("i18n screen copy coverage — CustomerPrivacyNoticeScreen", () => {
   it("translates the privacy-policy article label to Thai", () => {
     // Body is rendered from a bulk markdown document (data) parsed at runtime — out of tc() scope.
     expectAllTranslatedToThai(["Privacy Notice"]);
+  });
+});
+
+/**
+ * #2245 — the referral and email sign-up-code copy from #2208 and #2212. None
+ * of these screens had a case here, which is exactly why the full suite stayed
+ * green while five strings shipped English-only to a Thai-first market.
+ *
+ * Vietnamese is asserted alongside Thai for this block. The rest of this file
+ * checks Thai only, so a vi gap elsewhere is still invisible — worth widening,
+ * but widening it wholesale would fail on the vi catalog's existing 77-key
+ * shortfall rather than on anything this change introduced.
+ */
+function expectAllTranslatedToThaiAndVietnamese(
+  strings: readonly string[],
+): void {
+  expect(strings.filter((s) => translateCopy(s, "th") === s)).toEqual([]);
+  expect(strings.filter((s) => translateCopy(s, "vi") === s)).toEqual([]);
+}
+
+describe("i18n screen copy coverage — Daily Bonus card", () => {
+  it("translates Daily Bonus prose to Thai and Vietnamese", () => {
+    expectAllTranslatedToThaiAndVietnamese([
+      "Daily Bonus",
+      "Watch a short video for bonus coins. Up to {count} a day.",
+      "Watch now",
+      "{remaining} left today",
+      "Come back tomorrow",
+      "Loading ad…",
+      "Sign in to watch",
+      "No ad right now. Try again in a moment.",
+      "Watch the whole video to get coins.",
+      "We're confirming your coins. They'll show up shortly.",
+      "You earned bonus coins.",
+      "Could not play the ad. Please try again.",
+      "Bonus ads are not available on this build.",
+    ]);
+  });
+});
+
+describe("i18n screen copy coverage — referral invite and email sign-up codes", () => {
+  it("translates the invite card, resend controls and breakout toast", () => {
+    expectAllTranslatedToThaiAndVietnamese([
+      "{name} invited you",
+      "{name}'s profile picture",
+      "Send again in {seconds}s",
+      "Send the code again",
+      "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
+      "Waiting for phone",
+      "Opening Safari to finish with {provider}",
+    ]);
   });
 });

@@ -20,6 +20,7 @@ import {
   queryLengthBand,
   type ActivationDetailInput,
   type BrandDetailSourceSection,
+  type CashbackActivationLastStage,
   type EventName,
 } from "@gogocash/analytics-schema";
 
@@ -82,6 +83,7 @@ export const ANALYTICS_EVENTS = {
   favoriteAdded: "favorite_added",
   favoriteRemoved: "favorite_removed",
   referralLinkShared: "referral_link_shared",
+  referralInviteLanded: "referral_invite_landed",
   couponViewed: "coupon_viewed",
   couponCopied: "coupon_copied",
   compareKitOpen: "compare_kit_open",
@@ -231,7 +233,7 @@ export function trackCashbackActivationAbandoned(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
     brandId: string;
-    lastStage: string;
+    lastStage: CashbackActivationLastStage;
     elapsedMs?: number;
   },
 ): void {
@@ -296,15 +298,20 @@ export function trackAffiliateLinkFailed(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
     brandId: string;
+    brandName?: string;
     failureStage: string;
     failureReason: string;
   },
 ): void {
-  trackClientEvent(ANALYTICS_EVENTS.affiliateLinkFailed, {
-    brand_id: args.brandId,
-    failure_stage: args.failureStage,
-    failure_reason: args.failureReason,
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.affiliateLinkFailed,
+    compact({
+      brand_id: args.brandId,
+      brand_name: args.brandName,
+      failure_stage: args.failureStage,
+      failure_reason: args.failureReason,
+    }),
+  );
 }
 
 export function trackPromotionSelect(
@@ -822,6 +829,18 @@ export function trackReferralLinkShared(
   );
 }
 
+export function trackReferralInviteLanded(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { linkShape: "referral_id" | "ref" | "liff_state" },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.referralInviteLanded,
+    compact({
+      link_shape: args.linkShape,
+    }),
+  );
+}
+
 export function trackCouponViewed(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
@@ -881,18 +900,24 @@ export function trackCompareRankView(args: {
   itemCount: number;
   matchedCount: number;
   hasWinner: boolean;
+  hasCompetitorRate?: boolean;
+  gogocashNetBeatsCompetitor?: boolean;
 }): void {
   trackClientEvent(ANALYTICS_EVENTS.compareRankView, {
     kit_id: sanitizeCompareKitId(args.kitId),
     item_count: args.itemCount,
     matched_count: args.matchedCount,
     has_winner: args.hasWinner,
+    has_competitor_rate: Boolean(args.hasCompetitorRate),
+    gogocash_net_beats_competitor: Boolean(args.gogocashNetBeatsCompetitor),
   });
 }
 
 export function trackCompareWinnerClick(args: {
   kitId: string;
   brandToken?: string | null;
+  hasCompetitorRate?: boolean;
+  gogocashNetBeatsCompetitor?: boolean;
 }): void {
   const token = args.brandToken?.trim().toLowerCase() ?? "";
   trackClientEvent(
@@ -900,6 +925,8 @@ export function trackCompareWinnerClick(args: {
     compact({
       kit_id: sanitizeCompareKitId(args.kitId),
       brand_token: COMPARE_BRAND_TOKEN_PATTERN.test(token) ? token : undefined,
+      has_competitor_rate: Boolean(args.hasCompetitorRate),
+      gogocash_net_beats_competitor: Boolean(args.gogocashNetBeatsCompetitor),
     }),
   );
 }

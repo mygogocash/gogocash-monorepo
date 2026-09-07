@@ -83,7 +83,6 @@ import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 export {
   collectProfileSaveErrors,
   isValidBirthdate,
-  isValidPassportId,
   type ProfileEditableFields,
 } from "@mobile/lib/profileSaveValidation";
 
@@ -123,8 +122,6 @@ export function ProfileInfoPanel({
   // showed a fixture (and then, once the fixture was removed, nothing at all).
   const resolvedUsername = resolveProfileDisplayName(session);
   const [username, setUsername] = useState(resolvedUsername);
-  const [idType, setIdType] = useState<"national" | "passport">("national");
-  const [idNumber, setIdNumber] = useState("");
   const [address, setAddress] = useState("");
   // These three had no setters at all before the Country & region rework —
   // permanently empty, unpickable and absent from the save payload, even though
@@ -142,8 +139,6 @@ export function ProfileInfoPanel({
     birthdate: "",
     city: "",
     country: "",
-    idNumber: "",
-    idType: "national",
     state: "",
     username: "",
     zip: "",
@@ -200,8 +195,6 @@ export function ProfileInfoPanel({
     }
     const values = ownedProfile.values;
     setUsername(values.username);
-    setIdType(values.idType);
-    setIdNumber(values.idNumber);
     setAddress(values.address);
     setCountry(values.country);
     setState(values.state);
@@ -243,8 +236,6 @@ export function ProfileInfoPanel({
     // continuation must not mutate a newer account's form.
     saveGenerationRef.current += 1;
     setUsername(resolvedUsername);
-    setIdType("national");
-    setIdNumber("");
     setAddress("");
     setCountry("");
     setState("");
@@ -265,8 +256,6 @@ export function ProfileInfoPanel({
     birthdate,
     city,
     country,
-    idNumber,
-    idType,
     state,
     username,
     zip,
@@ -282,8 +271,6 @@ export function ProfileInfoPanel({
     // Restore the values captured when edit opened, so abandoned typing does
     // not linger into the next edit session.
     setUsername(editBaseline.username);
-    setIdType(editBaseline.idType);
-    setIdNumber(editBaseline.idNumber);
     setAddress(editBaseline.address);
     setCountry(editBaseline.country);
     setState(editBaseline.state);
@@ -380,8 +367,6 @@ export function ProfileInfoPanel({
         current.username,
       );
       setUsername(updatedValues.username);
-      setIdType(updatedValues.idType);
-      setIdNumber(updatedValues.idNumber);
       setAddress(updatedValues.address);
       setCountry(updatedValues.country);
       setState(updatedValues.state);
@@ -434,8 +419,6 @@ export function ProfileInfoPanel({
         email={email}
         errors={canRenderOwnedForm ? errors : []}
         gender={gender}
-        idNumber={visibleForm.idNumber}
-        idType={visibleForm.idType}
         isEditing={canRenderOwnedForm && isEditing}
         onEditOrSave={() => {
           if (canRenderOwnedForm && isEditing) {
@@ -462,8 +445,6 @@ export function ProfileInfoPanel({
               birthdate,
               city,
               country,
-              idNumber,
-              idType,
               state,
               username,
               zip,
@@ -483,8 +464,6 @@ export function ProfileInfoPanel({
         setBirthdate={setBirthdate}
         setCity={setCity}
         setCountry={setCountry}
-        setIdNumber={setIdNumber}
-        setIdType={setIdType}
         setState={setState}
         setUsername={setUsername}
         setZip={setZip}
@@ -841,8 +820,6 @@ function ProfilePersonalInformationPanel({
   email,
   errors,
   gender,
-  idNumber,
-  idType,
   isEditing,
   onEditOrSave,
   hasUnsavedChanges,
@@ -853,8 +830,6 @@ function ProfilePersonalInformationPanel({
   setBirthdate,
   setCity,
   setCountry,
-  setIdNumber,
-  setIdType,
   setState,
   setUsername,
   setZip,
@@ -870,15 +845,11 @@ function ProfilePersonalInformationPanel({
   email: string;
   errors: readonly string[];
   gender: string;
-  idNumber: string;
-  idType: "national" | "passport";
   isEditing: boolean;
   onEditOrSave: () => void;
   phone: string;
   setAddress: (value: string) => void;
   setBirthdate: (value: string) => void;
-  setIdNumber: (value: string) => void;
-  setIdType: (value: "national" | "passport") => void;
   setUsername: (value: string) => void;
   hasUnsavedChanges: boolean;
   onCancelEdit: () => void;
@@ -1015,50 +986,6 @@ function ProfilePersonalInformationPanel({
             placeholderTextColor={colors.placeholder}
             style={styles.textInput}
             value={username}
-          />
-        </View>
-
-        {/* National ID / Passport ID radio row */}
-        <View style={styles.idTypeRow}>
-          <Pressable
-            accessibilityLabel={tc("National ID")}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: idType === "national", disabled: !isEditing || saving }}
-            disabled={!isEditing || saving}
-            onPress={() => setIdType("national")}
-            style={styles.idTypeBtn}
-          >
-            <View style={[styles.radioOuter, idType === "national" && styles.radioOuterActive]}>
-              {idType === "national" ? <View style={styles.radioInner} /> : null}
-            </View>
-            <Text style={styles.idTypeBtnText}>{tc("National ID")}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel={tc("Passport ID")}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: idType === "passport", disabled: !isEditing || saving }}
-            disabled={!isEditing || saving}
-            onPress={() => setIdType("passport")}
-            style={styles.idTypeBtn}
-          >
-            <View style={[styles.radioOuter, idType === "passport" && styles.radioOuterActive]}>
-              {idType === "passport" ? <View style={styles.radioInner} /> : null}
-            </View>
-            <Text style={styles.idTypeBtnText}>{tc("Passport ID")}</Text>
-          </Pressable>
-        </View>
-
-        {/* Citizen or Passport ID — placeholder-only input */}
-        <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "id" ? styles.inputBoxFocused : null]}>
-          <TextInput
-            editable={isEditing && !saving}
-            onBlur={() => setFocusedField(null)}
-            onChangeText={setIdNumber}
-            onFocus={() => setFocusedField("id")}
-            placeholder={tc("Citizen or Passport ID")}
-            placeholderTextColor={colors.placeholder}
-            style={styles.textInput}
-            value={idNumber}
           />
         </View>
 
@@ -1233,13 +1160,6 @@ function ProfilePersonalInformationPanel({
         ) : (
           <View style={styles.readOnlyList} testID="personal-information-view">
             <ProfileReadOnlyRow label={tc("Name")} value={username} />
-            {/* `idType` defaults to "national" even when nothing was entered, so
-                labelling an empty row "National ID" would assert a choice the
-                member never made. Only name the type once an ID exists. */}
-            <ProfileReadOnlyRow
-              label={idNumber ? (idType === "passport" ? tc("Passport ID") : tc("National ID")) : tc("Citizen or Passport ID")}
-              value={idNumber}
-            />
             <ProfileReadOnlyRow label={tc("Legal Address")} value={address} />
             <ProfileReadOnlyRow label={tc("Country")} value={country} />
             <ProfileReadOnlyRow label={tc("State")} value={state} />
@@ -1957,39 +1877,6 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     minHeight: 40,
     outlineColor: "transparent",
     outlineWidth: 0,
-  },
-  idTypeRow: {
-    flexDirection: "row",
-    gap: 40,
-  },
-  idTypeBtn: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 28,
-  },
-  radioOuter: {
-    alignItems: "center",
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    height: 20,
-    justifyContent: "center",
-    width: 20,
-  },
-  radioOuterActive: {
-    borderColor: colors.primaryDark,
-  },
-  radioInner: {
-    backgroundColor: colors.primaryDark,
-    borderRadius: radii.chip,
-    height: 12,
-    width: 12,
-  },
-  idTypeBtnText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
   },
   regionSection: {
     gap: 12,

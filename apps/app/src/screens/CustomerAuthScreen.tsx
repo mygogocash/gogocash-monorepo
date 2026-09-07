@@ -120,6 +120,11 @@ import {
 } from "@mobile/auth/telegramLogin";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import {
+  fetchReferrerCard,
+  type ReferrerCard,
+} from "@mobile/auth/referrerCard";
+import { ReferrerInviteCard } from "@mobile/components/ReferrerInviteCard";
+import {
   beginMobileAuthIntent,
   buildDemoMobileSession,
   captureMobileAuthIntent,
@@ -1581,6 +1586,26 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     [reducedMotion],
   );
 
+  // Who invited you. Decoration only: the lookup never blocks the form, and any
+  // failure leaves `referrerCard` null so the card simply does not render.
+  const [referrerCard, setReferrerCard] = useState<ReferrerCard | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const referralId = await peekPendingReferralId();
+      if (!referralId) {
+        return;
+      }
+      const card = await fetchReferrerCard({ apiUrl: env.apiUrl, referralId });
+      if (!cancelled) {
+        setReferrerCard(card);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [env.apiUrl]);
+
   const handleSocialSignIn = (provider: SocialProvider) => {
     if (socialBusyProviderId || isAuthOperationInFlight()) {
       return;
@@ -1658,6 +1683,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           const lineAgeAttested =
             ageAttested || peekPendingAgeAttestation();
+          // Read before the provider round-trip: on web `requestLineLogin()`
+          // redirects away, so anything after it never runs in this document.
+          const lineReferralId = (await peekPendingReferralId()) ?? undefined;
           const { accessToken, profile } =
             Platform.OS === "web"
               ? await requestLineLogin()
@@ -1673,9 +1701,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             country: selectedCountry.code,
             market: marketRegion,
             profile,
+            referralId: lineReferralId,
           });
           if (lineAgeAttested) {
             consumePendingAgeAttestation();
+          }
+          if (lineReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
           }
           await completeSocialSession(session, intentGeneration);
         } catch (error) {
@@ -1752,6 +1784,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           const telegramAgeAttested =
             ageAttested || peekPendingAgeAttestation();
+          const telegramReferralId =
+            (await peekPendingReferralId()) ?? undefined;
           const payload = await requestTelegramLogin(getTelegramBotId());
           const session = await exchangeTelegramAuth({
             ...(telegramAgeAttested
@@ -1759,9 +1793,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               : {}),
             apiUrl: env.apiUrl,
             payload,
+            referralId: telegramReferralId,
           });
           if (telegramAgeAttested) {
             consumePendingAgeAttestation();
+          }
+          if (telegramReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
           }
           await completeSocialSession(session, intentGeneration);
         } catch (error) {
@@ -1800,12 +1838,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           if (await blockCreateAccountIfPlayAgeRequires()) {
             return;
           }
+          const walletReferralId = (await peekPendingReferralId()) ?? undefined;
           const session = await signInWithMiniPaySiwe({
             ...(isCreateAccountSurface && ageAttested
               ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
               : {}),
             apiUrl: env.apiUrl,
+            referralId: walletReferralId,
           });
+          if (walletReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
+          }
           await completeSocialSession(session, intentGeneration);
         } catch (error) {
           const kind = toSendErrorKind(error);
@@ -1842,6 +1885,63 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (await blockCreateAccountIfPlayAgeRequires()) {
           return;
         }
+
+        // Stay or jump (founder decision 2026-08-31). Invite links land on the
+        // web app, and in Thailand they are opened from LINE chats — so this
+        // screen runs inside LINE's webview a lot. Phone, email and LINE all
+        // finish there; Google, Apple and Facebook cannot, because Firebase
+        // popup/redirect is refused by embedded browsers. Bounce only those
+        // three, and carry the invite on the URL: Safari has its own storage,
+        // so a code left behind in LINE's localStorage would be lost.
+        if (platform === "web") {
+          const [
+            {
+              buildSignInBreakoutUrl,
+              shouldFinishSignInInExternalBrowser,
+              SIGN_IN_BREAKOUT_BLOCKED_MESSAGE,
+            },
+            { openUrlInExternalBrowser },
+          ] = await Promise.all([
+            import("@mobile/auth/authExternalBrowser"),
+            import("@mobile/account/socialLinkInAppBrowser"),
+          ]);
+          const userAgent =
+            typeof navigator === "undefined" ? "" : navigator.userAgent;
+          if (
+            shouldFinishSignInInExternalBrowser({
+              provider: provider.id,
+              userAgent,
+            })
+          ) {
+            const breakoutUrl = buildSignInBreakoutUrl({
+              href: typeof window === "undefined" ? "" : window.location.href,
+              referralId: (await peekPendingReferralId()) ?? undefined,
+            });
+            // Say it before the screen changes under them: an unexplained jump
+            // into another browser reads as the app breaking.
+            toastCtx?.show(
+              tc("Opening Safari to finish with {provider}", {
+                provider: socialProviderLabel(provider.id),
+              }),
+              { durationMs: AUTH_SOCIAL_TOAST_DURATION_MS },
+            );
+            if (
+              breakoutUrl &&
+              (await openUrlInExternalBrowser(breakoutUrl, { userAgent }))
+            ) {
+              return;
+            }
+            // Breakout refused (popup blocked, no LIFF). Tell them what to do
+            // rather than dropping them into a popup that cannot work.
+            setProviderError({
+              body: SIGN_IN_BREAKOUT_BLOCKED_MESSAGE,
+              kind: "error",
+              title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
+            });
+            return;
+          }
+        }
+
         // Persist after Play Age Signals so a refused minor cannot leave a
         // leftover 20+ flag. Still before Firebase redirect (#1009).
         if (isCreateAccountSurface && ageAttested) {
@@ -2449,6 +2549,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   <Text style={styles.formTitle}>{title}</Text>
                   <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
                 </View>
+
+                <ReferrerInviteCard
+                  avatarUrl={referrerCard?.avatarUrl ?? null}
+                  username={referrerCard?.username}
+                />
 
                 {shouldShowLineAppLoginNotice(mode) ? (
                   <View

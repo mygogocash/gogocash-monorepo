@@ -291,8 +291,22 @@ export function buildLegacyManifestResolutionPlan(
   if (!quest || String(quest._id) !== questId) {
     throw new Error('Quest does not match the requested resolution target');
   }
-  if (!isLegacyRewardModel(quest.reward_model)) {
-    throw new Error('Only a legacy quest can receive legacy payout manifests');
+  /*
+    The RANK prize is paid for every quest through this same machinery, from
+    that quest's own frozen and attested winner list (founder call 2026-09-02),
+    so a task_v2 quest can receive one. The special-point round is still legacy
+    economics belonging to the monthly campaign, and a task_v2 quest has none —
+    it supplies rank evidence alone, which `requiredManifestTypes` reflects.
+
+    An unknown model is still refused by name. A winner list is what authorises
+    real money, and nothing here has been taught what a model it has never seen
+    is supposed to pay.
+  */
+  const questIsTaskV2 = quest.reward_model === 'task_v2';
+  if (!isLegacyRewardModel(quest.reward_model) && !questIsTaskV2) {
+    throw new Error(
+      `Unknown quest reward model ${String(quest.reward_model)}: a payout manifest cannot be built for it`,
+    );
   }
 
   const evidenceTypes = new Map<
@@ -310,7 +324,10 @@ export function buildLegacyManifestResolutionPlan(
     }
     evidenceTypes.set(manifest.reward_type, manifest);
   }
-  for (const requiredType of ['rank', 'special-next-round'] as const) {
+  const requiredManifestTypes = questIsTaskV2
+    ? (['rank'] as const)
+    : (['rank', 'special-next-round'] as const);
+  for (const requiredType of requiredManifestTypes) {
     if (!evidenceTypes.has(requiredType)) {
       throw new Error(`Missing complete ${requiredType} evidence`);
     }
@@ -322,7 +339,7 @@ export function buildLegacyManifestResolutionPlan(
     reviewed_by: reviewedBy,
     review_reference: reviewReference,
     completeness_attestation: LEGACY_MANIFEST_COMPLETENESS_ATTESTATION,
-    manifests: (['rank', 'special-next-round'] as const).map((rewardType) => {
+    manifests: requiredManifestTypes.map((rewardType) => {
       const source = evidenceTypes.get(rewardType)!;
       if (!Array.isArray(source.recipients)) {
         throw new Error(`${rewardType} recipients must be an array`);

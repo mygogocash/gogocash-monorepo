@@ -7,15 +7,14 @@ import {
   CheckCircle as CheckCircleIcon,
   Heart as HeartIcon,
   Info as InfoIcon,
-  Shirt as ShirtIcon,
   ShoppingBag as ShoppingBagIcon,
   Share2 as ShareIcon,
+  Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import {
   AppState,
   Image,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -24,14 +23,17 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useIntl } from "react-intl";
 
 import sideWatchImage from "../../assets/home-side-watch.png";
 import questBannerImage from "../../assets/quest-banner-en.png";
+import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
   getFixtureShopDirectoryResults,
+  resolveCategoryIconKeys,
   resolveLiveDirectoryStores,
 } from "@mobile/account/directoryCatalogResource";
 import {
@@ -65,12 +67,23 @@ import {
   inactiveShopShouldReturnHome,
   merchantHttpStatus,
 } from "@mobile/features/frozenShopUx";
+import {
+  canResumeMintOnSession,
+  decideShopNowPath,
+} from "@mobile/features/firstShopPath";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
+import { listedRateOutcome } from "@mobile/api/compareRank";
 import {
   mapMerchantOfferToShopDetail,
+  type ShopCompetitorRateLabel,
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
+import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
+import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
+import { CompareShopSection } from "@mobile/screens/compare/CompareShopSection";
+import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
+import { compareCopy } from "@mobile/screens/compareCopy";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   isCompareEnabled,
@@ -80,6 +93,7 @@ import {
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
+import type { CashbackActivationLastStage } from "@gogocash/analytics-schema";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
@@ -184,6 +198,15 @@ type ShopDetail = Omit<
   expireInDays?: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
   trackingUrl?: string;
+  competitorRateLabels?: ShopCompetitorRateLabel[];
+  /** Upsize highlight — upsized lines (new rate only) boxed above the normal list while live. */
+  upsizeRates?: readonly {
+    name: string;
+    previousRate?: string | null;
+    rate: string;
+  }[];
+  /** Admin end date (YYYY-MM-DD) behind "Now to {date}"; null/absent when open-ended. */
+  upsizeEndsOn?: string | null;
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
@@ -234,6 +257,10 @@ export function CustomerShopDetailScreen({
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  // Owner, 2026-09-05: a tablet gets the desktop hero card, not the phone one.
+  // Only the card moves down to the tablet breakpoint; the page layout below
+  // still switches at desktop.
+  const wideSummaryCard = width >= mobileShellLayout.tabletBreakpoint;
   const showBottomNav = !isDesktop;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
@@ -318,11 +345,12 @@ export function CustomerShopDetailScreen({
 
   // Mint the per-user tracked link while the redirect overlay plays:
   // the raw tracking_link carries no aff_sub, so conversions through it cannot
-  // credit the buyer. Mint failures stay closed until the member explicitly
-  // chooses whether to continue without cashback.
+  // credit the buyer. Mint failures stay on GoGoCash (Stay / retry / Review
+  // Terms). Shop Now never opens an unattributed merchant URL.
   const session = useMobileSessionSnapshot();
   const webmcp = useWebMcpSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
+  const hasSessionIdentity = Boolean(snapshotIdentity);
   const screenOwnerRef = useRef(snapshotIdentity);
   if (!screenOwnerRef.current && snapshotIdentity) {
     screenOwnerRef.current = snapshotIdentity;
@@ -389,6 +417,7 @@ export function CustomerShopDetailScreen({
       clickoutInFlightRef.current = false;
       trackAffiliateLinkFailed(null, {
         brandId: shop.id,
+        brandName: shop.brand,
         failureStage: "open",
         failureReason: "session_identity_changed",
       });
@@ -452,6 +481,7 @@ export function CustomerShopDetailScreen({
     redirectOpenedRef.current = false;
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
+      brandName: shop.brand,
       failureStage: "open",
       failureReason: outcome.reason,
     });
@@ -497,6 +527,7 @@ export function CustomerShopDetailScreen({
     }
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
+      brandName: shop.brand,
       failureStage: "mint",
       failureReason: reason,
     });
@@ -590,6 +621,7 @@ export function CustomerShopDetailScreen({
         if (!attributed) {
           trackAffiliateLinkFailed(null, {
             brandId: shop.id,
+            brandName: shop.brand,
             failureStage: "register",
             failureReason: "xtra_click_registration_failed",
           });
@@ -666,7 +698,16 @@ export function CustomerShopDetailScreen({
   };
 
   const handleShopNow = () => {
-    if (!authReady || clickoutInFlightRef.current) {
+    if (clickoutInFlightRef.current) {
+      return;
+    }
+
+    const shopNowPath = decideShopNowPath({
+      authReady,
+      isAuthed,
+      hasSessionIdentity,
+    });
+    if (shopNowPath === "wait") {
       return;
     }
 
@@ -684,27 +725,34 @@ export function CustomerShopDetailScreen({
       ...shopActivationDetail(shop, liveXtra, xtraShopId),
     });
 
-    if (!isAuthed) {
-      trackCashbackActivationAbandoned(null, {
-        brandId: shop.id,
-        lastStage: "login_required",
-        elapsedMs:
-          activationStartedAtRef.current == null
-            ? undefined
-            : Date.now() - activationStartedAtRef.current,
-      });
-      setPendingShopNowIntent(shop.id);
-      // Preserve the Xtra marker so the post-login redirect still takes the
-      // pre-minted trackingLink + aff_sub path rather than minting (#711).
-      const callback =
-        liveXtra && xtraShopId
-          ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
-          : `/shop/${shop.id}`;
-      router.push(buildLoginRedirectWithCallback(callback) as never);
-      return;
+    switch (shopNowPath) {
+      case "login_then_mint": {
+        trackCashbackActivationAbandoned(null, {
+          brandId: shop.id,
+          lastStage: "login_required",
+          elapsedMs:
+            activationStartedAtRef.current == null
+              ? undefined
+              : Date.now() - activationStartedAtRef.current,
+        });
+        setPendingShopNowIntent(shop.id);
+        // Preserve the Xtra marker so the post-login redirect still takes the
+        // pre-minted trackingLink + aff_sub path rather than minting (#711).
+        const callback =
+          liveXtra && xtraShopId
+            ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
+            : `/shop/${shop.id}`;
+        router.push(buildLoginRedirectWithCallback(callback) as never);
+        return;
+      }
+      case "mint_on_session":
+        beginShopNowRedirect();
+        return;
+      default: {
+        const _exhaustive: never = shopNowPath;
+        return _exhaustive;
+      }
     }
-
-    beginShopNowRedirect();
   };
 
   const handleShopNowRef = useRef(handleShopNow);
@@ -739,7 +787,17 @@ export function CustomerShopDetailScreen({
 
   const handleUseCoupon = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
-    if (!authReady || clickoutInFlightRef.current) return;
+    if (clickoutInFlightRef.current) return;
+
+    const shopNowPath = decideShopNowPath({
+      authReady,
+      isAuthed,
+      hasSessionIdentity,
+    });
+    if (shopNowPath === "wait") {
+      return;
+    }
+
     activationStartedAtRef.current = Date.now();
     activationDestinationUrlRef.current = coupon.destinationUrl;
     trackCashbackActivationStarted(null, {
@@ -754,20 +812,31 @@ export function CustomerShopDetailScreen({
         coupon.destinationUrl,
       ),
     });
-    if (!isAuthed) {
-      trackCashbackActivationAbandoned(null, {
-        brandId: shop.id,
-        lastStage: "login_required",
-        elapsedMs:
-          activationStartedAtRef.current == null
-            ? undefined
-            : Date.now() - activationStartedAtRef.current,
-      });
-      setPendingShopNowIntent(shop.id, { couponId: coupon.id });
-      router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
-      return;
+
+    switch (shopNowPath) {
+      case "login_then_mint": {
+        trackCashbackActivationAbandoned(null, {
+          brandId: shop.id,
+          lastStage: "login_required",
+          elapsedMs:
+            activationStartedAtRef.current == null
+              ? undefined
+              : Date.now() - activationStartedAtRef.current,
+        });
+        setPendingShopNowIntent(shop.id, { couponId: coupon.id });
+        router.push(
+          buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never,
+        );
+        return;
+      }
+      case "mint_on_session":
+        beginCouponRedirect(coupon);
+        return;
+      default: {
+        const _exhaustive: never = shopNowPath;
+        return _exhaustive;
+      }
     }
-    beginCouponRedirect(coupon);
   };
 
   /**
@@ -799,7 +868,7 @@ export function CustomerShopDetailScreen({
    * (this attempt really is over either way — the member must re-tap Shop Now
    * after accepting), distinguishing property.
    */
-  const finishFailedRedirect = (lastStage: string) => {
+  const finishFailedRedirect = (lastStage: CashbackActivationLastStage) => {
     setRedirecting(false);
     setRedirectFailed(false);
     setFailureKind(null);
@@ -909,7 +978,14 @@ export function CustomerShopDetailScreen({
   );
 
   useEffect(() => {
-    if (!authReady || !isAuthed || merchantResource.status !== "ready") {
+    if (
+      !canResumeMintOnSession({
+        authReady,
+        isAuthed,
+        hasSessionIdentity,
+        merchantReady: merchantResource.status === "ready",
+      })
+    ) {
       return;
     }
 
@@ -939,6 +1015,7 @@ export function CustomerShopDetailScreen({
     authReady,
     couponResource.source,
     couponResource.status,
+    hasSessionIdentity,
     isAuthed,
     merchantResource.status,
     shop.id,
@@ -955,13 +1032,33 @@ export function CustomerShopDetailScreen({
     }
     toast.show(tc(FROZEN_SHOP_COPY));
     router.replace(FROZEN_SHOP_HOME_HREF as never);
-  }, [
-    merchantResource.error,
-    merchantResource.status,
-    router,
-    tc,
-    toast,
-  ]);
+  }, [merchantResource.error, merchantResource.status, router, tc, toast]);
+
+  // GoGoCompare placement. Both gates must hold; then the LISTED-rate outcome
+  // decides where the comparison lives: a card in the hero when we match or
+  // beat Shopback (plus a "Best rate now" tag on the rail), a quiet line under
+  // the tracking steps when Shopback lists more or our headline is unreadable.
+  const compareLive = useMarketCompareEnabled();
+  const compareVisible = isCompareEnabled() && compareLive;
+  const shopbackLabel = shop.competitorRateLabels?.find(
+    (row) => row.platform === "shopback",
+  );
+  const shopbackView: ShopbackRateView | null = shopbackLabel
+    ? {
+        rate:
+          formatPercentValue(shopbackLabel.net_rate_percent) ??
+          `${shopbackLabel.net_rate_percent}%`,
+        asOf: shopbackLabel.as_of,
+        caveat: shopbackLabel.caveat,
+      }
+    : null;
+  const compareOutcome = listedRateOutcome({
+    cashback: shop.cashback,
+    shopback: shopbackLabel ?? null,
+  });
+  const compareDemoted =
+    compareOutcome === "lose" || compareOutcome === "unknown";
+  const compareRankHref = `/compare?shop=${shop.id}`;
 
   if (merchantResource.status !== "ready") {
     return (
@@ -979,7 +1076,17 @@ export function CustomerShopDetailScreen({
 
   const shopPageContent = (
     <>
-      <ShopHero isDesktop={isDesktop} onShopNow={handleShopNow} shop={shop} />
+      <ShopHero
+        compare={
+          compareVisible && !compareDemoted
+            ? { rankHref: compareRankHref, shopback: shopbackView }
+            : null
+        }
+        isDesktop={isDesktop}
+        onShopNow={handleShopNow}
+        shop={shop}
+        wideSummaryCard={wideSummaryCard}
+      />
       <View
         style={[styles.detailGrid, isDesktop ? styles.detailGridDesktop : null]}
       >
@@ -989,8 +1096,17 @@ export function CustomerShopDetailScreen({
             isDesktop ? styles.leftColumnDesktop : null,
           ]}
         >
-          <ShopCashbackRail shop={shop} />
+          <ShopCashbackRail
+            bestRate={compareVisible && compareOutcome === "win"}
+            shop={shop}
+          />
           <ShopTrackingPeriod shop={shop} />
+          {compareVisible && compareDemoted && shopbackView ? (
+            <CompareShopSection
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          ) : null}
           <ShopReferralCard
             onShare={handleShareReferral}
             referralCopy={referralCopy}
@@ -1006,6 +1122,7 @@ export function CustomerShopDetailScreen({
           <ShopQuestBanner shop={shop} />
           <ShopCouponDeals
             brandId={shop.id}
+            brandName={shop.brand}
             coupons={coupons}
             emptySubtitle={shop.deals.emptySubtitle}
             emptyTitle={shop.deals.emptyTitle}
@@ -1152,18 +1269,33 @@ export function CustomerShopDetailScreen({
   );
 }
 
+type ShopbackRateView = {
+  rate: string;
+  asOf: string;
+  caveat: ShopCompetitorRateLabel["caveat"];
+};
+
+type HeroCompare = {
+  rankHref: string;
+  shopback: ShopbackRateView | null;
+};
+
 function ShopHero({
+  compare,
   isDesktop,
   onShopNow,
   shop,
+  wideSummaryCard,
 }: {
+  /** null hides the card — the comparison is demoted or the feature is off. */
+  compare: HeroCompare | null;
   isDesktop: boolean;
   onShopNow: () => void;
   shop: ShopDetail;
+  /** Tablet and up: the card takes its desktop sizing. */
+  wideSummaryCard: boolean;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
-  const tc = useCopy();
-  const compareLive = useMarketCompareEnabled();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
     setBannerFailed(false);
@@ -1174,7 +1306,7 @@ function ShopHero({
       : shopBannerAssets[shop.bannerAsset];
 
   return (
-    <View style={styles.heroWrap}>
+    <View style={[styles.heroWrap, isDesktop ? null : styles.heroWrapMobile]}>
       <View style={styles.heroBanner}>
         {shop.bannerUri && !bannerFailed ? (
           <ExpoImage
@@ -1202,34 +1334,30 @@ function ShopHero({
             the reference. */}
       </View>
       <ShopHeroSummaryCard
-        isDesktop={isDesktop}
         onShopNow={onShopNow}
         shop={shop}
+        wideSummaryCard={wideSummaryCard}
       />
-      {isCompareEnabled() && compareLive ? (
-        <Link asChild href="/compare">
-          <Pressable
-            accessibilityRole="link"
-            style={styles.compareChip}
-          >
-            <Text style={styles.compareChipText}>
-              {tc("Compare prices across apps")}
-            </Text>
-          </Pressable>
-        </Link>
+      {compare ? (
+        <CompareVsCard
+          gogoCashRate={shop.cashback}
+          rankHref={compare.rankHref}
+          shopback={compare.shopback}
+        />
       ) : null}
     </View>
   );
 }
 
 function ShopHeroSummaryCard({
-  isDesktop,
   onShopNow,
   shop,
+  wideSummaryCard,
 }: {
-  isDesktop: boolean;
   onShopNow: () => void;
   shop: ShopDetail;
+  /** Tablet and up: desktop sizing for the card, its name and its button. */
+  wideSummaryCard: boolean;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
@@ -1248,12 +1376,17 @@ function ShopHeroSummaryCard({
   // #427 — banner already represents the brand on this page; do not show the
   // 1:1 logo chip before the name (cards still use the square logo).
   const brandIdentity = (
-    <View style={styles.summaryTitleWrap}>
+    <View
+      style={[
+        styles.summaryTitleWrap,
+        wideSummaryCard ? styles.summaryTitleWrapDesktop : null,
+      ]}
+    >
       <Text
-        numberOfLines={isDesktop ? 1 : 2}
+        numberOfLines={wideSummaryCard ? 1 : 2}
         style={[
           styles.summaryTitle,
-          isDesktop ? null : styles.summaryTitleMobile,
+          wideSummaryCard ? null : styles.summaryTitleMobile,
         ]}
         testID="shop-detail-brand-name"
       >
@@ -1274,7 +1407,7 @@ function ShopHeroSummaryCard({
       pressScale={0.96}
       style={StyleSheet.flatten([
         styles.favoriteButton,
-        isDesktop ? null : styles.favoriteButtonCompact,
+        wideSummaryCard ? null : styles.favoriteButtonCompact,
       ])}
     >
       <HeartIcon
@@ -1293,10 +1426,19 @@ function ShopHeroSummaryCard({
       pressScale={0.98}
       style={StyleSheet.flatten([
         styles.shopNowButton,
-        isDesktop ? null : styles.shopNowButtonCompact,
+        wideSummaryCard
+          ? styles.shopNowButtonDesktop
+          : styles.shopNowButtonCompact,
       ])}
     >
-      <Text style={styles.shopNowText}>{tc(shop.shopNowLabel)}</Text>
+      <Text
+        style={[
+          styles.shopNowText,
+          wideSummaryCard ? null : styles.shopNowTextCompact,
+        ]}
+      >
+        {tc(shop.shopNowLabel)}
+      </Text>
     </MotionPressable>
   );
 
@@ -1305,9 +1447,12 @@ function ShopHeroSummaryCard({
   // dead zone bottom-left for short brand names (design feedback 2026-07-10).
   return (
     <View
-      style={[styles.summaryCard, isDesktop ? styles.summaryCardDesktop : null]}
+      style={[
+        styles.summaryCard,
+        wideSummaryCard ? styles.summaryCardDesktop : styles.summaryCardMobile,
+      ]}
     >
-      {isDesktop ? (
+      {wideSummaryCard ? (
         <>
           {brandIdentity}
           {showFavorite ? favoriteButton : null}
@@ -1329,12 +1474,39 @@ function ShopHeroSummaryCard({
 // Brands with <=5 rates show every row and no control.
 const PRODUCT_RATE_COLLAPSED_LIMIT = 5;
 
-function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
+function ShopCashbackRail({
+  bestRate,
+  shop,
+}: {
+  /** Our listed ceiling matches or beats Shopback's saved rate. */
+  bestRate: boolean;
+  shop: ShopDetail;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const { locale } = useIntl();
+  // Owner, 2026-09-05: the category chip wears the icon admin set for that
+  // category, exactly like the directory and category screens do.
+  const categoryIconResource = useCustomerAccountResource({
+    fixtureData: undefined,
+    resourceId: "categoryList",
+  });
+  const categoryIconKeys = resolveCategoryIconKeys(
+    categoryIconResource.source,
+    categoryIconResource.data,
+  );
   const [showAllRates, setShowAllRates] = useState(false);
   const productRates = shop.productRates;
+  // Upsize highlight (owner, 2026-09-04): the upsized lines head the SAME rate
+  // list and never collapse; only the normal lines below them do.
+  const upsizeRates = shop.upsizeRates ?? [];
+  // The chip shows even on an "All product types" brand: the per-type list stays
+  // suppressed there, but the promo the admin configured must still be visible.
+  const showUpsize = upsizeRates.length > 0;
+  const upsizeEndsOn = showUpsize
+    ? formatUpsizeEndDate(shop.upsizeEndsOn, locale)
+    : null;
   const canCollapseRates = productRates.length > PRODUCT_RATE_COLLAPSED_LIMIT;
   const visibleRates =
     canCollapseRates && !showAllRates
@@ -1348,6 +1520,43 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
         {tc("Max cap")} {shop.maxCap} {shop.maxCapCurrency ?? "THB"}
       </Text>
     ) : null;
+  // The claim and the window ride one chip, in the shape of the Extra Cashback
+  // tag a few rows above, so nothing new has to be learned to read it.
+  const upsizeTag = showUpsize ? (
+    <View
+      style={[styles.extraTag, styles.upsizeTag]}
+      testID="shop-detail-upsize-tag"
+    >
+      <Text style={styles.fireIcon}>🔥</Text>
+      <Text style={styles.tagText}>
+        {tc("Upsized")}{" "}
+        {upsizeEndsOn ? (
+          <Text style={styles.tagStrong}>
+            {tc("Now to {date}", { date: upsizeEndsOn })}
+          </Text>
+        ) : null}
+      </Text>
+    </View>
+  ) : null;
+  // A boosted line keeps the row it always had; only its rate changes, and the
+  // rate it replaced stays beside it, struck through.
+  const upsizeRows = upsizeRates.map((rate) => (
+    <View key={`upsize-${rate.name}`} style={styles.productRateRow}>
+      <Text style={[styles.productRateName, styles.productRateNameUp]}>
+        {rate.name}
+      </Text>
+      <View style={styles.productRateValueGroup}>
+        {rate.previousRate ? (
+          <Text style={styles.productRateWas} testID="shop-detail-rate-was">
+            {rate.previousRate}
+          </Text>
+        ) : null}
+        <Text style={[styles.productRateValue, styles.productRateValueUp]}>
+          {rate.rate}
+        </Text>
+      </View>
+    </View>
+  ));
   return (
     <View style={styles.cashbackRail}>
       <View style={styles.cashbackHeader}>
@@ -1360,14 +1569,27 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
           href={`/category/${encodeURIComponent(shop.category)}` as never}
         >
           <MotionPressable pressScale={0.98} style={styles.categoryTag}>
-            <ShirtIcon
+            <CategoryGlyph
+              category={shop.category}
               color={colors.ink}
+              iconKey={categoryIconKeys[shop.category]}
               size={18}
-              strokeWidth={typography.iconStrokeWidth}
             />
             <Text style={styles.tagText}>{shop.category}</Text>
           </MotionPressable>
         </Link>
+        {bestRate ? (
+          <View style={styles.extraTag} testID="shop-detail-best-rate-tag">
+            <TrophyIcon
+              color={colors.primaryDark}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+            <Text style={[styles.tagText, styles.tagStrong]}>
+              {tc(compareCopy.bestRateNow)}
+            </Text>
+          </View>
+        ) : null}
         {shop.showExtraCashbackTag === true ? (
           <View style={styles.extraTag} testID="shop-detail-extra-cashback-tag">
             <Text style={styles.fireIcon}>🔥</Text>
@@ -1394,7 +1616,18 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
           <Text style={styles.disclaimer}>{tc(shop.maxPerTransaction)}</Text>
         ) : null}
         {shop.allProductTypes ? (
-          maxCapRow
+          <>
+            {maxCapRow}
+            {upsizeTag}
+            {upsizeRows.length === 0 ? null : (
+              <View
+                style={styles.productRateList}
+                testID="shop-detail-product-rate-list"
+              >
+                {upsizeRows}
+              </View>
+            )}
+          </>
         ) : (
           <>
             <View style={styles.rateSummaryRow}>
@@ -1406,29 +1639,36 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
               </Text>
             </View>
             {maxCapRow}
-            <View style={styles.productRateList}>
-              {visibleRates.map((rate) => (
-                <View key={rate.name} style={styles.productRateRow}>
-                  <Text style={styles.productRateName}>{rate.name}</Text>
-                  <Text style={styles.productRateValue}>{rate.rate}</Text>
-                </View>
-              ))}
-              {canCollapseRates ? (
-                <MotionPressable
-                  accessibilityRole="button"
-                  onPress={() => setShowAllRates((prev) => !prev)}
-                  pressScale={0.98}
-                  style={styles.productRateToggle}
-                  testID="shop-detail-product-rate-toggle"
-                >
-                  <Text style={styles.productRateToggleText}>
-                    {showAllRates
-                      ? tc("View less")
-                      : `${tc("View more")} (${hiddenRateCount})`}
-                  </Text>
-                </MotionPressable>
-              ) : null}
-            </View>
+            {upsizeTag}
+            {upsizeRows.length + visibleRates.length === 0 ? null : (
+              <View
+                style={styles.productRateList}
+                testID="shop-detail-product-rate-list"
+              >
+                {upsizeRows}
+                {visibleRates.map((rate) => (
+                  <View key={rate.name} style={styles.productRateRow}>
+                    <Text style={styles.productRateName}>{rate.name}</Text>
+                    <Text style={styles.productRateValue}>{rate.rate}</Text>
+                  </View>
+                ))}
+                {canCollapseRates ? (
+                  <MotionPressable
+                    accessibilityRole="button"
+                    onPress={() => setShowAllRates((prev) => !prev)}
+                    pressScale={0.98}
+                    style={styles.productRateToggle}
+                    testID="shop-detail-product-rate-toggle"
+                  >
+                    <Text style={styles.productRateToggleText}>
+                      {showAllRates
+                        ? tc("View less")
+                        : `${tc("View more")} (${hiddenRateCount})`}
+                    </Text>
+                  </MotionPressable>
+                ) : null}
+              </View>
+            )}
           </>
         )}
         <View style={styles.noteBox}>
@@ -1861,6 +2101,10 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       alignItems: "center",
       paddingBottom: 32,
     },
+    // Owner, 2026-09-04: mobile closes the gap under the hero.
+    heroWrapMobile: {
+      paddingBottom: 0,
+    },
     heroBanner: {
       // Follows the 1200x410 banner design ratio at every width — deliberately
       // no minimum-height override: one used to square the frame on phones,
@@ -1868,10 +2112,10 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       // hard on both sides. Pinned by shop-hero-banner-parity.test.ts.
       aspectRatio: 1200 / 410,
       backgroundColor: "#D9D9D9",
-      // #1332 — reference composition is a compact 8px card, not a heavily
-      // rounded hero. radii.sm IS 8; using the token keeps it moving with the
-      // scale instead of drifting as a literal.
-      borderRadius: radii.sm,
+      // #1332 held this at 8 to match the card below. Owner, 2026-09-04, looking
+      // at the live page: the cover rounds at 20 and the card at 12, no longer
+      // matching. A literal because 20 is not on the frozen radii scale.
+      borderRadius: 20,
       overflow: "hidden",
       position: "relative",
       width: "100%",
@@ -1883,13 +2127,12 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     summaryCard: {
       alignItems: "stretch",
       backgroundColor: colors.card,
-      // #1332 — matches the banner's 8px so the two read as one composition
-      // rather than a pill floating under a rounded hero.
-      borderRadius: radii.sm,
+      // Owner, 2026-09-04: a full pill at both sizes. Pinned by
+      // shop-hero-banner-parity.test.ts.
+      borderRadius: radii.chip,
       boxShadow: "0 4px 20px rgba(0,0,0,0.12)",
       flexDirection: "column",
       gap: 12,
-      minHeight: 68,
       // #1090 — straddle the banner's bottom edge by a CONSTANT share of the
       // banner height, not a constant pixel count. heroBanner is aspectRatio
       // 1200/410 with no fixed height, so a flat `-39` was 9.5% of the art on
@@ -1905,22 +2148,41 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       width: "90%",
       zIndex: 2,
     },
+    // Owner, 2026-09-04: mobile insides only — 20 on the left, 8 everywhere else.
+    summaryCardMobile: {
+      // 10px further over the banner than the shared -3.25%, kept as a share of
+      // the width so it does not become a fixed pull on a narrow phone.
+      marginTop: "-6.16%",
+      paddingBottom: 8,
+      paddingLeft: 20,
+      paddingRight: 8,
+      paddingTop: 8,
+    },
     summaryCardDesktop: {
       alignItems: "center",
       alignSelf: "center",
       flexDirection: "row",
       gap: 10,
       maxWidth: 720,
+      // Owner, 2026-09-04: mobile fits its content; desktop keeps the 68pt card.
+      minHeight: 68,
+      // Owner, 2026-09-04: 22 on the left, 18 everywhere else.
+      paddingBottom: 18,
+      paddingLeft: 22,
+      paddingRight: 18,
+      paddingTop: 18,
       width: "100%",
     },
     summaryTitleWrap: {
       flex: 1,
       justifyContent: "center",
-      minHeight: 48,
       minWidth: 0,
     },
+    summaryTitleWrapDesktop: {
+      minHeight: 48,
+    },
     summaryTitleMobile: {
-      fontSize: 17,
+      fontSize: 18,
       lineHeight: 22,
       width: "100%",
     },
@@ -1937,17 +2199,21 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       height: 44,
       width: 44,
     },
+    // Owner, 2026-09-04: mobile only — same insides as the category tag, and no
+    // fixed height, so the padding sets the height. Deliberately under the 44pt
+    // tap floor; raised with them and they chose the tighter button.
     shopNowButtonCompact: {
-      height: 44,
       minWidth: 0,
-      paddingHorizontal: 16,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
     },
+    // Owner, 2026-09-04: desktop size. Mobile overrides it below at 18.
     summaryTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 17,
+      fontSize: 28,
       fontWeight: "600",
-      lineHeight: 22,
+      lineHeight: 34,
     },
     // #1090 — the reference stages a bare heart on the card, no chip behind it.
     // The 48pt box stays (touch target); only the fill and border go.
@@ -1965,27 +2231,23 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       backgroundColor: pickThemed(colors, colors.ink, colors.primary),
       borderRadius: radii.chip,
       flexShrink: 0,
-      height: 48,
       justifyContent: "center",
       minWidth: 126,
       paddingHorizontal: 18,
     },
-    compareChip: {
-      alignSelf: "flex-start",
-      marginTop: spacing.sm,
-      paddingVertical: spacing.xs,
-    },
-    compareChipText: {
-      color: colors.link,
-      fontFamily: typography.family,
-      fontSize: 14,
-      fontWeight: "600",
+    // Desktop keeps its fixed height; mobile lets the padding set it.
+    shopNowButtonDesktop: {
+      height: 48,
     },
     shopNowText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 18,
       fontWeight: "600",
+    },
+    // Owner, 2026-09-04: mobile only. Desktop is theirs to do later.
+    shopNowTextCompact: {
+      fontSize: 14,
     },
     detailGrid: {
       gap: 32,
@@ -2044,6 +2306,8 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       flexWrap: "wrap",
       gap: 10,
     },
+    // Owner, 2026-09-04: the category chip is deliberately shorter than the
+    // 44pt tap floor. Raised with them, and they chose the tighter box.
     categoryTag: {
       alignItems: "center",
       backgroundColor: colors.background,
@@ -2053,9 +2317,8 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
       flexDirection: "row",
       gap: 8,
-      minHeight: 44,
       paddingHorizontal: 14,
-      paddingVertical: 8,
+      paddingVertical: 6,
     },
     extraTag: {
       alignItems: "center",
@@ -2155,6 +2418,35 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
+    },
+    // The chip sits in a column, not the tag row, so it has to stop itself from
+    // stretching the full width the way the other tags never have to.
+    upsizeTag: {
+      alignSelf: "flex-start",
+    },
+    // Upsize highlight (owner pick, 2026-09-04, "A's rows, C's tag"). A boosted
+    // line keeps the row geometry every other line has; only its name darkens,
+    // its rate turns green, and the rate it replaced sits beside it struck out.
+    productRateNameUp: {
+      color: colors.ink,
+    },
+    productRateValueGroup: {
+      alignItems: "baseline",
+      columnGap: 6,
+      flexDirection: "row",
+    },
+    productRateValueUp: {
+      color: colors.primaryDark,
+      fontVariant: ["tabular-nums"],
+      fontWeight: "700",
+    },
+    productRateWas: {
+      color: colors.muted,
+      fontSize: 12,
+      fontVariant: ["tabular-nums"],
+      fontWeight: typography.bodyWeight,
+      opacity: 0.75,
+      textDecorationLine: "line-through",
     },
     noteBox: {
       backgroundColor: pickThemed(colors, "#F7FDFB", colors.card),

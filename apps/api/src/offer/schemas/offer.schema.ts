@@ -1,15 +1,42 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
+import type {
+  CompetitorPlatform,
+  CompetitorRateCaveat,
+} from '../competitor-rates';
 import {
   CategoryMediaAsset,
   CategoryMediaAssetSchema,
 } from './category.schema';
 
+@Schema({ _id: false })
+export class OfferCompetitorRate {
+  @Prop({ required: true, type: String, enum: ['shopback', 'magpie'] })
+  platform: CompetitorPlatform;
+
+  @Prop({ required: true, type: Number })
+  net_rate_percent: number;
+
+  @Prop({ required: true, type: String })
+  as_of: string;
+
+  @Prop({
+    required: true,
+    type: String,
+    enum: ['none', 'in_app_only', 'web_excluded'],
+  })
+  caveat: CompetitorRateCaveat;
+}
+
+export const OfferCompetitorRateSchema =
+  SchemaFactory.createForClass(OfferCompetitorRate);
+
 export type OfferDocument = HydratedDocument<Offer>;
 
 /** Affiliate network the offer was ingested from (or `'manual'` for admin-created brands). */
-export type OfferSource = 'involve' | 'optimise' | 'manual' | 'accesstrade';
+export type OfferSource =
+  'involve' | 'optimise' | 'manual' | 'accesstrade' | 'impact';
 
 /** Sync behavior is metadata for the existing money-path Offer integration. */
 export type OfferSyncMode = 'manual' | 'managed';
@@ -48,6 +75,10 @@ export class Offer {
    */
   @Prop({ type: [String], required: false })
   merchant_domains?: string[];
+
+  /** Whether upstream affiliate network supports product-level deep linking. */
+  @Prop({ type: Boolean, required: false })
+  allows_deep_linking?: boolean;
 
   @Prop({ default: 0 })
   is_require_approval: number;
@@ -221,6 +252,13 @@ export class Offer {
   @Prop()
   commission_store: number;
 
+  /**
+   * Admin-entered customer-facing competitor nets for GoGoCompare.
+   * Compare-only — never projected on public GET /offer list or detail.
+   */
+  @Prop({ type: [OfferCompetitorRateSchema], required: false, default: [] })
+  competitor_rates?: OfferCompetitorRate[];
+
   @Prop()
   max_cap: number;
 
@@ -286,13 +324,14 @@ export class Offer {
    * Affiliate network of origin. `'involve'` default keeps every pre-existing
    * document valid without a backfill migration.
    */
-  // 'accesstrade' added ahead of the Accesstrade provider so its sync can write
-  // offers without a second schema migration once that adapter lands; existing
-  // documents keep the 'involve' default and stay valid.
+  // 'accesstrade' / 'impact' added ahead of (or with) their providers so sync
+  // can write offers without a second schema migration; existing documents
+  // keep the 'involve' default and stay valid. Impact mint/postback stay gated
+  // until ≥1 Active Impact contract — see knowledge/cashback/impact-source.md.
   @Prop({
     type: String,
     default: 'involve',
-    enum: ['involve', 'optimise', 'manual', 'accesstrade'],
+    enum: ['involve', 'optimise', 'manual', 'accesstrade', 'impact'],
   })
   source: OfferSource;
 
@@ -580,6 +619,13 @@ OfferSchema.index(
 );
 /** M2 — multikey ISO-2 country tokens; serves the post-backfill $in filter. */
 OfferSchema.index({ countries_iso: 1 }, { name: 'countries_iso_multikey' });
+/**
+ * #2186 — the second arm of the country eligibility `$or`
+ * (`globalOrCountryIsoClause`). Without it the worldwide arm is a COLLSCAN on
+ * every country-filtered browse, which is what would make the expand phase a
+ * latency regression instead of a no-op.
+ */
+OfferSchema.index({ is_global: 1 }, { name: 'is_global_flag' });
 OfferSchema.index(
   { tracking_hop_class: 1, tracking_hop_probed_at: -1 },
   { name: 'tracking_hop_class_probed' },

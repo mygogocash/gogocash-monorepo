@@ -11,14 +11,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 //   3. Behavior tests can mock this module instead of the bus.
 
 const trackClientEvent = vi.hoisted(() => vi.fn());
+const presentGoGoTrackPostActivationSurvey = vi.hoisted(() => vi.fn());
 
 vi.mock("@mobile/analytics/bus", () => ({
   trackClientEvent,
 }));
 
+vi.mock("@mobile/analytics/presentGoGoTrackPostActivationSurvey", () => ({
+  presentGoGoTrackPostActivationSurvey,
+}));
+
 describe("gototrack/telemetry", () => {
   beforeEach(() => {
     trackClientEvent.mockClear();
+    presentGoGoTrackPostActivationSurvey.mockClear();
   });
 
   it("trackGoGoTrackPermissionRequested > emits gototrack_permission_requested with permission_type", async () => {
@@ -116,6 +122,35 @@ describe("gototrack/telemetry", () => {
         inventory_kind: "gototrack",
       }),
     );
+  });
+
+  it("trackGoGoTrackActivationCompleted > emits gototrack_activation_completed and presents the PostHog survey", async () => {
+    const { trackGoGoTrackActivationCompleted } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    trackGoGoTrackActivationCompleted({
+      merchantId: "shopee",
+      activationEventId: "act-42",
+      offerId: 101,
+      networkMerchantId: 201,
+      source: "gototrack",
+      merchantName: "Shopee TH",
+    });
+
+    expect(trackClientEvent).toHaveBeenCalledWith(
+      "gototrack_activation_completed",
+      expect.objectContaining({
+        merchant_id: "shopee",
+        activation_event_id: "act-42",
+        offer_id: 101,
+        network_merchant_id: 201,
+        source: "gototrack",
+        brand_name: "Shopee TH",
+        inventory_kind: "gototrack",
+      }),
+    );
+    expect(presentGoGoTrackPostActivationSurvey).toHaveBeenCalledOnce();
   });
 
   it("trackGoGoTrackDeeplinkOpened > emits affiliate_link_opened with brand_id + activation_event_id (deeplink open)", async () => {

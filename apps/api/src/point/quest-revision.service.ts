@@ -30,6 +30,7 @@ import {
   QUEST_REVISION_MEDIA_REQUIRED,
   QUEST_REVISION_OFFERS_UNAVAILABLE,
   QUEST_REVISION_PUBLISH_NOT_READY,
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED,
   QUEST_REVISION_REWARDS_INVALID,
   QUEST_REVISION_REWARDS_REQUIRED,
   QUEST_REVISION_SOURCE_STALE,
@@ -45,6 +46,11 @@ import {
 } from './quest-revision-readiness';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { Quest } from './schemas/quest.schema';
+import {
+  normalizeQuestType,
+  questWindowOverlapScope,
+  type QuestType,
+} from './quest-type';
 
 const LEGACY_POINTS_THRESHOLD_DECISION = 'legacy_points_threshold_semantics';
 export const SOURCE_OFFER_REMEDIATION_WARNING =
@@ -153,6 +159,7 @@ export class QuestRevisionService {
       input.start_date,
       input.end_date,
       draftId,
+      normalizeQuestType((source as { quest_type?: unknown }).quest_type),
     );
 
     const tasks = await this.cloneTasks(normalizedSourceId, source);
@@ -214,6 +221,8 @@ export class QuestRevisionService {
       banner_th: source.banner_th,
       sub_banner_en: source.sub_banner_en,
       sub_banner_th: source.sub_banner_th,
+      card_banner_en: source.card_banner_en,
+      card_banner_th: source.card_banner_th,
       sub_banner_right_en: source.sub_banner_right_en,
       sub_banner_right_th: source.sub_banner_right_th,
       banner_assets: source.banner_assets ?? {},
@@ -443,12 +452,22 @@ export class QuestRevisionService {
     }
   }
 
+  /**
+   * A revision inherits the kind of the quest it revises. Sponsor quests
+   * overlap the monthly campaign and each other on purpose, so their scope is
+   * null and the check is skipped rather than run against a filter built to
+   * match nothing.
+   */
   private async assertNoPublishedOverlap(
     start: Date,
     end: Date,
     excludedId: Types.ObjectId,
+    questType: QuestType = 'ggq',
   ) {
+    const scope = questWindowOverlapScope(questType);
+    if (!scope) return;
     const overlap = await this.questModel.exists({
+      ...scope,
       _id: { $ne: excludedId },
       publication_status: { $ne: 'draft' },
       start_date: { $lte: end },
@@ -663,6 +682,11 @@ export class QuestRevisionService {
           'Quest revision has unresolved product decisions and cannot publish.',
         blocked_decisions: draft.blocked_decisions,
       });
+    }
+    if (blockers.includes(QUEST_REVISION_REFERRAL_CAP_REQUIRED)) {
+      throw new BadRequestException(
+        'Quest revision awards a referral on account creation without a max_referrals_per_user ceiling.',
+      );
     }
   }
 

@@ -212,6 +212,52 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     expect(screen.queryByText("Coming soon")).toBeNull();
   });
 
+  it("web > given a pending invite > sends referral_id and burns it only on a new account", async () => {
+    // The LINE button never forwarded the referral, so every LINE-path signup
+    // credited nobody — the fault the Firebase paths had until 2026-08-11
+    // (#2205). Read before `requestLineLogin()`, because on web that call
+    // navigates the document away.
+    const {
+      captureReferralId,
+      peekPendingReferralId,
+      resetPendingReferralForTests,
+      setReferralStoreForTests,
+    } = await import("@mobile/auth/pendingReferral");
+    const map = new Map<string, string>();
+    setReferralStoreForTests({
+      getItem: (key) => map.get(key) ?? null,
+      removeItem: (key) => map.delete(key),
+      setItem: (key, value) => map.set(key, value),
+    });
+    captureReferralId("K7M2QX");
+
+    vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
+    requestLineLogin.mockResolvedValue({
+      accessToken: "line-access-token",
+      profile: { userId: "line-user" },
+    });
+    exchangeLineAuth.mockResolvedValue({
+      access_token: "line-session",
+      is_new_user: true,
+      provider: "line",
+    });
+
+    renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "LINE" }));
+
+    await waitFor(() => {
+      expect(exchangeLineAuth).toHaveBeenCalledWith(
+        expect.objectContaining({ referralId: "K7M2QX" }),
+      );
+    });
+    await waitFor(async () => {
+      await expect(peekPendingReferralId()).resolves.toBeNull();
+    });
+
+    await resetPendingReferralForTests();
+  });
+
   it.each([
     ["account-disabled", lineAuthUserMessages["account-disabled"]],
     ["provider-unavailable", lineAuthUserMessages["provider-unavailable"]],

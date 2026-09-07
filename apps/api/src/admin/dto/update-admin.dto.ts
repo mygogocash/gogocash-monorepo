@@ -353,6 +353,18 @@ export class UpdateOfferAdminDto {
   @IsOptional()
   commission_store: number;
 
+  /**
+   * Admin GoGoCompare competitor nets (JSON string via multipart FormData).
+   * Compare-only; never returned on public GET /offer.
+   */
+  @ApiProperty({
+    required: false,
+    description: 'JSON array of { platform, net_rate_percent, as_of, caveat }.',
+  })
+  @IsString()
+  @IsOptional()
+  competitor_rates?: string;
+
   @ApiProperty()
   @IsOptional()
   max_cap: number;

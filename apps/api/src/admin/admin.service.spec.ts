@@ -3179,6 +3179,46 @@ describe('AdminService', () => {
       expect(persisted.commission_store).toBe(5.6);
     });
 
+    it('updateOffer > given competitor_rates > then they persist on a cashback PATCH', async () => {
+      offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      const rates = [
+        {
+          platform: 'shopback' as const,
+          net_rate_percent: 8,
+          as_of: '2026-08-31',
+          caveat: 'in_app_only' as const,
+        },
+      ];
+      await service.updateOffer(offerId, { competitor_rates: rates });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.competitor_rates).toEqual(rates);
+    });
+
+    it('updateOffer > given no competitor_rates key > then stored rates are left unchanged', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          competitor_rates: [
+            {
+              platform: 'shopback',
+              net_rate_percent: 8,
+              as_of: '2026-08-31',
+              caveat: 'in_app_only',
+            },
+          ],
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, { commission_store: 5.6 });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted).not.toHaveProperty('competitor_rates');
+    });
+
     it('#565 > given a described product type > then the description survives the update result and a primary reload', async () => {
       let persistedOffer: Record<string, unknown> = {
         _id: offerId,

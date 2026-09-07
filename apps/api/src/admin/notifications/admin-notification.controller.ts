@@ -71,10 +71,12 @@ export class AdminNotificationController {
     query: ListAdminNotificationsQueryDto,
     @Req() req: Request,
   ) {
+    const actor = requireAdminActor(req);
     return this.service.list(
       query,
-      requireAdminActor(req).id,
+      actor.id,
       await this.resolveAccess(req),
+      actor,
     );
   }
 
@@ -82,9 +84,11 @@ export class AdminNotificationController {
   @Get('unread-count')
   @Roles('viewer')
   async unreadCount(@Req() req: Request) {
+    const actor = requireAdminActor(req);
     return this.service.unreadCount(
-      requireAdminActor(req).id,
+      actor.id,
       await this.resolveAccess(req),
+      actor,
     );
   }
 
@@ -97,9 +101,11 @@ export class AdminNotificationController {
   @Post('read-all')
   @Roles('viewer')
   async markAllRead(@Req() req: Request) {
+    const actor = requireAdminActor(req);
     return this.service.markAllRead(
-      requireAdminActor(req).id,
+      actor.id,
       await this.resolveAccess(req),
+      actor,
     );
   }
 }

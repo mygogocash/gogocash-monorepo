@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Learn CMS (retired)
-description: Payload Learn hub retired — public docs live on GitBook.
+description: Payload Learn hub retired — public docs live on docs.gogocash.co.
 tags: [audience:internal, content]
 timestamp: 2026-07-27T00:00:00Z
 ---
@@ -13,11 +13,12 @@ timestamp: 2026-07-27T00:00:00Z
 
 ## Where Learn lives now
 
-Public docs: `https://gogocash.gitbook.io/doc`.
+Public docs: `https://docs.gogocash.co/`.
 
 The customer app footer **Learn Center** link is a hardcoded external constant
 (`LEARN_CENTER_PUBLIC_HREF` in `@gogocash/brand-shell`) — no
-`EXPO_PUBLIC_LEARN_URL` override.
+`EXPO_PUBLIC_LEARN_URL` override. In-app walkthrough articles still open from
+GitBook (`LEARN_CENTER_ARTICLE_ORIGIN`) until those pages exist on the docs hub.
 
 Cookie Settings stay on-app at `/privacy-center`.
 

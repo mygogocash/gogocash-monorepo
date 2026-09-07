@@ -377,9 +377,15 @@ describe('OfferService', () => {
       );
     }
 
-    /** The tokens the indexed filter matches on. */
+    /**
+     * The tokens the indexed filter matches on. Since the #2186 expand phase
+     * the clause is an `$or` of the `is_global` flag and the token `$in`, so
+     * the token arm is picked out rather than read off the top level.
+     */
     function countryIsoTokens(callIndex = 0): string[] {
-      return countryClause(callIndex).countries_iso.$in;
+      const clause = countryClause(callIndex);
+      return (clause.$or ?? []).find((arm: any) => arm.countries_iso)
+        .countries_iso.$in;
     }
 
     // The customer app must never surface disabled, unavailable, or unreviewed
@@ -532,7 +538,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide',
+        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
       );
     });
 
@@ -1291,6 +1297,8 @@ describe('OfferService', () => {
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
         source: { $ne: 'manual' },
+        offer_id: { $type: 'number', $gt: 0 },
+        merchant_id: { $type: 'number', $gt: 0 },
       });
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('tracking_link'),
@@ -1371,6 +1379,39 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('flow_type');
       expect(result).not.toHaveProperty('tracking_subtitle');
       expect(result).not.toHaveProperty('confirm_subtitle');
+      expect(result).not.toHaveProperty('competitor_rates');
+    });
+
+    it('findOne > given competitor_rates on the document > then public detail omits them and exposes competitor_rate_labels', async () => {
+      const offerId = new Types.ObjectId().toHexString();
+      const query = makeQuery({
+        _id: offerId,
+        offer_name: 'Shopee',
+        competitor_rates: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 8,
+            as_of: '2026-08-31',
+            caveat: 'in_app_only',
+          },
+        ],
+      });
+      offerModel.findOne.mockReturnValue(query);
+
+      const result = await service.findOne(offerId);
+
+      expect(result).toMatchObject({ offer_name: 'Shopee' });
+      expect(result).not.toHaveProperty('competitor_rates');
+      expect(result).toMatchObject({
+        competitor_rate_labels: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 8,
+            as_of: '2026-08-31',
+            caveat: 'in_app_only',
+          },
+        ],
+      });
     });
 
     it('findOne > given a stored two_step flow with custom subtitles > then the derived tracking_period carries them', async () => {
@@ -2321,6 +2362,52 @@ describe('OfferService', () => {
           quest_task_sort_order: 1,
         }),
       ]);
+      expect(result[0]).not.toHaveProperty('competitor_rates');
+    });
+
+    it('getOfferExtraPoint > given competitor_rates on the document > then the public payload omits them', async () => {
+      const offerA = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          status: 'open',
+          tasks: [
+            {
+              offer: offerA,
+              offer_id: 101,
+              merchant_id: 1001,
+              extra_point: 50,
+              sort_order: 0,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      const query = makeQuery([
+        {
+          _id: offerA,
+          offer_id: 101,
+          merchant_id: 1001,
+          offer_name: 'A',
+          competitor_rates: [
+            {
+              platform: 'shopback',
+              net_rate_percent: 8,
+              as_of: '2026-08-31',
+              caveat: 'in_app_only',
+            },
+          ],
+        },
+      ]);
+      offerModel.find.mockReturnValue(query);
+
+      const result = await service.getOfferExtraPoint();
+
+      expect(query.select).toHaveBeenCalledWith(
+        expect.stringContaining('-competitor_rates'),
+      );
+      expect(result[0]).not.toHaveProperty('competitor_rates');
+      expect(result[0]).not.toHaveProperty('competitor_rate_labels');
     });
 
     it('getOfferExtraPoint > given no quest tasks > then it falls back to the legacy extra_point query with active-offer filters', async () => {
@@ -2895,6 +2982,31 @@ describe('OfferService', () => {
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 
+    it('getDisplayTopBrands > given VN with only TH curation > then returns empty and never loads TH', async () => {
+      topBrandConfigModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) => ({
+          exec: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.market === 'TH'
+                ? { brands: [{ offerId: 'th-only', cashback: '10%' }] }
+                : null,
+            ),
+        }),
+      );
+
+      await expect(service.getDisplayTopBrands('VN')).resolves.toEqual({
+        data: [],
+        dataDesktop: [],
+        dataMobile: [],
+      });
+      expect(topBrandConfigModel.findOne).not.toHaveBeenCalledWith({
+        market: 'TH',
+      });
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+    });
+
     it('getDisplayTopBrands > given saved entries > then resolves saved order with live offer cashback', async () => {
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({
@@ -3369,6 +3481,32 @@ describe('OfferService', () => {
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 
+    it('getDisplayLandingRails > given VN with only TH rails > then returns empty and never loads TH', async () => {
+      landingRailConfigModel.find.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(
+            filter?.market === 'TH'
+              ? [
+                  {
+                    railId: 'th-rail',
+                    title: 'Thai only',
+                    enabled: true,
+                    brands: [{ offerId: 'th1', cashback: '5%' }],
+                  },
+                ]
+              : [],
+          ),
+      );
+
+      await expect(service.getDisplayLandingRails('VN')).resolves.toEqual({
+        data: [],
+      });
+      expect(landingRailConfigModel.find).not.toHaveBeenCalledWith(
+        expect.objectContaining({ market: 'TH' }),
+      );
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
     it('getDisplayLandingRails > given enabled rails > then returns rails ordered by position with live cashback', async () => {
       landingRailConfigModel.find.mockReturnValue(
         makeQuery([
@@ -3540,15 +3678,44 @@ describe('OfferService', () => {
       });
     });
 
-    it('getBannerHome > given country SG and no SG doc > then returns null not the TH banner', async () => {
+    it('getBannerHome > given country SG and no SG doc > then keeps the Thai public read', async () => {
       bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
-        makeQuery(filter?.market === 'SG' ? null : thBanner),
+        makeQuery(
+          filter?.market === 'SG'
+            ? null
+            : filter?.market === 'TH'
+              ? thBanner
+              : null,
+        ),
       );
-      await expect(service.getBannerHome('SG')).resolves.toBeNull();
+      await expect(service.getBannerHome('SG')).resolves.toEqual(
+        expect.objectContaining({ image_1: 'banner-1' }),
+      );
       expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'SG' });
-      expect(bannerModel.findOne).not.toHaveBeenCalledWith({
-        market: { $exists: false },
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'TH' });
+    });
+
+    it('getBannerHome > given country US in the live registry and no US doc > then keeps the Thai public read', async () => {
+      Object.assign(service, {
+        countries: {
+          listIso2Codes: async () => ['TH', 'US', 'VN'],
+        },
       });
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(
+          filter?.market === 'US'
+            ? null
+            : filter?.market === 'TH'
+              ? thBanner
+              : null,
+        ),
+      );
+
+      await expect(service.getBannerHome('US')).resolves.toEqual(
+        expect.objectContaining({ image_1: 'banner-1' }),
+      );
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'US' });
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'TH' });
     });
 
     it('getBannerHome > given country MM and no MM doc > then returns null not the TH banner', async () => {
@@ -3560,6 +3727,15 @@ describe('OfferService', () => {
       expect(bannerModel.findOne).not.toHaveBeenCalledWith({
         market: { $exists: false },
       });
+    });
+
+    it('getBannerHome > given country ID and no ID doc > then returns null not the TH banner', async () => {
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(filter?.market === 'ID' ? null : thBanner),
+      );
+      await expect(service.getBannerHome('ID')).resolves.toBeNull();
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'ID' });
+      expect(bannerModel.findOne).not.toHaveBeenCalledWith({ market: 'TH' });
     });
   });
 
@@ -3605,17 +3781,56 @@ describe('OfferService', () => {
       });
     });
 
-    it('getSpecificPageBanner > given country SG and no SG doc > then returns null not the TH banner', async () => {
+    it('getSpecificPageBanner > given country US in the live registry and no US doc > then keeps the Thai public read', async () => {
+      Object.assign(service, {
+        countries: {
+          listIso2Codes: async () => ['TH', 'US', 'VN'],
+        },
+      });
       specificPageBannerModel.findOne.mockImplementation(
         (filter: { market?: unknown }) =>
-          makeQuery(filter?.market === 'SG' ? null : { image_1: 'th.png' }),
+          makeQuery(
+            filter?.market === 'US'
+              ? null
+              : filter?.market === 'TH'
+                ? { image_1: 'th.png' }
+                : null,
+          ),
+      );
+      await expect(
+        service.getSpecificPageBanner('all-shops', 'US'),
+      ).resolves.toEqual({ image_1: 'th.png' });
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'US',
+      });
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'TH',
+      });
+    });
+
+    it('getSpecificPageBanner > given country SG and no SG doc > then keeps the Thai public read', async () => {
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(
+            filter?.market === 'SG'
+              ? null
+              : filter?.market === 'TH'
+                ? { image_1: 'th.png' }
+                : null,
+          ),
       );
       await expect(
         service.getSpecificPageBanner('all-shops', 'SG'),
-      ).resolves.toBeNull();
+      ).resolves.toEqual({ image_1: 'th.png' });
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
         target: 'all-shops',
         market: 'SG',
+      });
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'TH',
       });
     });
 

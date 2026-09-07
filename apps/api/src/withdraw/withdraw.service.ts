@@ -157,10 +157,11 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import {
-  legacyQuestRewardFilter,
   legacyRankPayoutKey,
   legacySyntheticConversionId,
+  questRankPayoutFilter,
 } from 'src/tasks/legacy-reward-identity';
+import { questPayoutDueAt } from 'src/point/quest-payout-schedule';
 import {
   assertLegacyRewardManifest,
   legacyQuestPayoutConfigChecksum,
@@ -5725,32 +5726,39 @@ export class WithdrawService {
   async adminAddRewardConversionForQuest(access: AdminGeoAccess = HQ_ACCESS) {
     assertMintingIsHq(access);
     const now = new Date();
-    const questDate = await this.questModel.findOne({
+    /*
+      Due is computed from the quest's OWN end date, not matched in the query.
+
+      `questPayoutDueAt` is end + delay, and `reward_distribution_scheduled_at`
+      is not a reliable stand-in for it: it is null on every quest saved before
+      the field existed, so matching on it in Mongo would silently skip the
+      whole existing catalogue. Reading the candidates and deciding in code is
+      exact and needs no backfill; the candidate set is small by construction
+      (closed, reconciled, unpaid).
+    */
+    const candidates = await this.questModel.find({
       status: 'close',
       legacy_payout_reconciliation_status: 'ready',
       legacy_payout_reconciliation_version: 1,
       legacy_rank_payout_completed_at: { $exists: false },
-      $and: [
-        legacyQuestRewardFilter(),
-        {
-          $or: [
-            { reward_distribution_mode: { $exists: false } },
-            { reward_distribution_mode: 'campaign_end' },
-            {
-              reward_distribution_mode: 'after_days',
-              reward_distribution_scheduled_at: { $lte: now },
-            },
-          ],
-        },
-      ],
+      // Any quest, on its own numbers. Everything that makes this safe is
+      // already per quest: the closed status above, the reconciliation
+      // version, the config checksum checked below, the frozen winner list
+      // keyed by this quest id, and payout keys that carry quest id + rank.
+      ...questRankPayoutFilter(),
+    });
+    const questDate = candidates.find((candidate) => {
+      const dueAt = questPayoutDueAt(candidate as never);
+      return dueAt !== null && dueAt.getTime() <= now.getTime();
     });
 
     if (!questDate) {
-      // throw new HttpException({ message: 'Quest date not found' }, 400);
-      this.logger.warn(
-        'Quest date not found for adminAddRewardConversionForQuest',
+      // Paying nothing is the normal outcome of a daily run, not a fault.
+      this.logger.debug(
+        'No quest prize is due for adminAddRewardConversionForQuest',
       );
-      return;
+      // `false` lets the caller stop looping; every other exit paid a quest.
+      return false;
     }
     const manifestCollection =
       this.questModel.db.collection<LegacyRewardManifest>(
@@ -5921,7 +5929,8 @@ export class WithdrawService {
       },
       { returnDocument: 'after' },
     );
-    return rewardList;
+    // Truthy: this run paid a quest, so the caller may look for another due one.
+    return rewardList ?? true;
   }
 
   async createRewardList(

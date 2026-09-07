@@ -225,7 +225,7 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
     // Reward callout + referral code chip + copy "Copied!" micro-interaction.
     expect(referralSource).toContain("rewardPill");
     expect(referralSource).toContain("referralCode");
-    expect(referralSource).toContain("setCopied");
+    expect(referralSource).toContain("copiedTarget");
   });
 
   it("invitation tabs are interactive (state-driven) + filter the table, with the focus ring suppressed", () => {
@@ -233,6 +233,7 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
     expect(referralSource).toContain("onValueChange");
     expect(referralSource).toContain("setActiveTab");
     expect(referralSource).toContain("REFERRAL_INVITE_ROWS");
+    expect(referralSource).toContain('accountDataSource === "fixtures"');
     expect(referralSource).toContain("REFERRAL_TAB_CATEGORIES");
     // The orange browser focus ring is suppressed on the tab buttons (web parity:
     // outline-none). It moved into the shared control with the strip itself.

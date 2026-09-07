@@ -40,6 +40,7 @@ import {
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
@@ -179,6 +180,51 @@ export class PointController {
     );
   }
 
+  /**
+   * The signed-in customer's board and place for ONE named quest.
+   *
+   * The dated sibling above answers "the quest covering these dates", pinned to
+   * GGQ. That question stopped having one answer when a sponsor quest could run
+   * alongside the monthly campaign, so the quest chooser names the quest it
+   * wants instead.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 30,
+    key: 'quest-live-rank-authenticated',
+    authenticatedPrincipal: { maxPerClient: 600 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @Get('quest-rank/:questId')
+  getQuestRankForQuest(
+    @Req() req: AuthenticatedCustomerRequest,
+    @Param('questId') questId: string,
+  ) {
+    return this.pointService.getQuestLiveRankBundleForQuest(
+      req.user.sub,
+      questId,
+    );
+  }
+
+  /**
+   * Public leaderboard for ONE named quest. Same PII-stripped projection and
+   * the same conservative rate budget as the dated public route below.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 120,
+    key: 'quest-leaderboard-public',
+  })
+  @Get('quest-leaderboard/:questId')
+  getQuestLeaderboardForQuest(@Param('questId') questId: string) {
+    return this.pointService.getQuestLeaderboardForQuest(questId);
+  }
+
   // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
   // PII-stripped projection so this unauthenticated route cannot leak user
   // email or per-user merchant purchase history.
@@ -213,7 +259,7 @@ export class PointController {
     // prod-readiness F11: cap multipart body size at the multer layer (Multer
     // buffers each field into memory before validation runs).
     FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   /**
@@ -256,6 +302,21 @@ export class PointController {
     );
   }
 
+  @UseInterceptors(
+    // The admin campaign form posts every field plus its banner files as one
+    // multipart body (`buildQuestCampaignFormData`), and multipart is not
+    // touched by the JSON body parser — without Multer here `@Body()` arrives
+    // empty and EVERY required field on CreateQuestDto fails at once, so
+    // creating a quest was impossible while editing one still worked. The
+    // sibling routes (admin-create-point, PATCH admin-quest/:id/campaign)
+    // already declare this; `@UploadedFiles()` below is inert without it.
+    //
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
+    }),
+  )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -335,7 +396,7 @@ export class PointController {
     // prod-readiness F11: cap multipart body size at the multer layer (Multer
     // buffers each field into memory before validation runs).
     FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -483,11 +544,36 @@ export class PointController {
     return this.pointService.getQuestOpen();
   }
 
+  /**
+   * Every quest running right now. `get-quest-open` answers "THE quest", which
+   * only had one right answer while a single campaign could be live; this is
+   * what the customer's quest list reads.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('quests-live')
+  getLiveQuests() {
+    return this.pointService.getLiveQuests();
+  }
+
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('quest-task-catalog')
   getQuestTaskCatalog() {
     return this.questTaskCatalog.getPublicCatalog();
+  }
+
+  /**
+   * The catalogue for one named quest. Declared AFTER the bare route so
+   * `quest-task-catalog` is never captured as a quest id. The service resolves
+   * only quests that are live right now — a draft or a closed quest is not the
+   * customer's business.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('quest-task-catalog/:questId')
+  getQuestTaskCatalogForQuest(@Param('questId') questId: string) {
+    return this.questTaskCatalog.getPublicCatalogForQuest(questId);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

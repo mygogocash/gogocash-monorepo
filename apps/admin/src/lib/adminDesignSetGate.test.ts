@@ -1,0 +1,82 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  COLOR_MEANINGS,
+  ROLE_CLASSES,
+  STATUS_TAG_COLORS,
+} from "../../scripts/design-set.mjs";
+import {
+  ADMIN_STATUS_TAG_COLORS,
+  ADMIN_TEXT_COLORS,
+  ADMIN_TEXT_ROLES,
+} from "./adminDesignSet";
+
+const adminRoot = resolve(__dirname, "../..");
+const scriptPath = resolve(adminRoot, "scripts/check-design-set.mjs");
+
+function runGate(...args: string[]) {
+  return spawnSync(process.execPath, [scriptPath, ...args], {
+    cwd: adminRoot,
+    encoding: "utf8",
+  });
+}
+
+function fixture(name: string) {
+  return resolve(adminRoot, "lint-fixtures/design-set", name);
+}
+
+describe("check-design-set", () => {
+  it("given text already on the set > then the gate stays silent", () => {
+    const run = runGate(fixture("on-set.tsx"));
+    expect(run.stderr, run.stderr).not.toContain("outside the design set");
+    expect(run.status).toBe(0);
+  });
+
+  it("given an off-set size > then it is named and a role is offered", () => {
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    expect(out).toContain("SIZE[text-sm]");
+    expect(out).toContain("text-head-sm");
+    expect(out).toContain("SIZE[text-[13px]]");
+  });
+
+  it("given an off-set colour > then it is named and the nearest is offered", () => {
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    expect(out).toContain("COLOR[text-gray-500]");
+    expect(out).toContain("text-gray-600");
+    expect(out).toContain("COLOR[text-error-600]");
+  });
+
+  it("given a `design-ok:` comment > then that line is let through", () => {
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    expect(out).not.toContain("text-9xl");
+  });
+
+  it("given a class name only mentioned in prose > then it is not a finding", () => {
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    expect(out).not.toContain("text-7xl");
+  });
+
+  it("given the whole tree > then it passes on the recorded baseline", () => {
+    const run = runGate();
+    expect(run.stderr, run.stderr).toBe("");
+    expect(run.status).toBe(0);
+  });
+});
+
+describe("design set, one source of truth", () => {
+  it("given the linter's copy > then it matches the file developers read", () => {
+    expect(Object.keys(ROLE_CLASSES).sort()).toEqual(
+      Object.values(ADMIN_TEXT_ROLES)
+        .map((r) => r.className)
+        .sort(),
+    );
+    const linterRoles = ROLE_CLASSES as Record<string, number>;
+    for (const role of Object.values(ADMIN_TEXT_ROLES)) {
+      expect(linterRoles[role.className], role.className).toBe(role.px);
+    }
+    expect(COLOR_MEANINGS).toEqual(ADMIN_TEXT_COLORS);
+    expect([...STATUS_TAG_COLORS]).toEqual([...ADMIN_STATUS_TAG_COLORS]);
+  });
+});

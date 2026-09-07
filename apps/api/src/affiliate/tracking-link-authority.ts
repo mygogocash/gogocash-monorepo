@@ -75,3 +75,26 @@ export function isTrustedInvolveTrackingLink(
     ...configuredTrackingAuthorities(process.env.INVOLVE_TRACKING_HOSTS),
   ]);
 }
+
+/**
+ * Impact-owned redirect authorities used by tracking links and deeplinks.
+ */
+export const IMPACT_TRUSTED_TRACKING_HOSTS = [
+  'sjv.io',
+  'pxf.io',
+  '7eer.net',
+  'evyy.net',
+  'impact.com',
+] as const;
+
+/** Impact-owned redirect authorities check. */
+export function isTrustedImpactTrackingLink(
+  deeplink: string,
+  offerTrackingLink?: unknown,
+): boolean {
+  return belongsToTrustedTrackingAuthority(deeplink, [
+    offerTrackingLink,
+    ...IMPACT_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(process.env.IMPACT_TRACKING_HOSTS),
+  ]);
+}

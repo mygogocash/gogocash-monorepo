@@ -8,6 +8,7 @@ export type MobileRouteId =
   | "shopDetail"
   | "quest"
   | "golink"
+  | "sponsorGo"
   | "compare"
   | "compareKit"
   | "legalIndex"
@@ -62,6 +63,7 @@ export type MobileFeatureGroup =
   | "cashback"
   | "discovery"
   | "golink"
+  | "sponsor"
   | "compare"
   | "gototrack"
   | "legal"
@@ -150,6 +152,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     nativePath: "/golink",
     title: "GoLink",
     featureGroup: "golink",
+    requiresAuth: false,
+  },
+  {
+    id: "sponsorGo",
+    webPath: "/go/[code]",
+    nativePath: "/go/[code]",
+    title: "Sponsored link",
+    featureGroup: "sponsor",
     requiresAuth: false,
   },
   {

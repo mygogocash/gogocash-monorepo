@@ -15,6 +15,14 @@ function offerDoc(overrides: Record<string, unknown> = {}) {
     commissions: [],
     max_cap: 200,
     countries_iso: ['TH'],
+    competitor_rates: [
+      {
+        platform: 'shopback',
+        net_rate_percent: 10,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ],
     ...overrides,
   };
 }
@@ -45,7 +53,40 @@ describe('CompareService.rank', () => {
     feeFindOne.mockResolvedValue({ system: 30, max_cap: 500 });
   });
 
-  it('hides baht estimates for guests and still matches a catalog offer', async () => {
+  it('computes baht estimates for guests when FeeRate.system exists', async () => {
+    const result = await service.rank({
+      authenticated: false,
+      items: [
+        {
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.estimates_visible).toBe(true);
+    expect(result.items[0]).toMatchObject({
+      status: 'matched',
+      brand_token: 'shopee',
+      mintable: true,
+      expected_cb_minor: 7_000,
+      net_pay_minor: 93_000,
+      max_cap_minor: 20_000,
+      is_winner: true,
+    });
+    expect(result.items[0].competitor_estimates).toEqual([
+      {
+        platform: 'shopback',
+        rate_percent: 10,
+        expected_cb_minor: 10_000,
+        net_pay_minor: 90_000,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('hides baht estimates when FeeRate.system is missing, including for guests', async () => {
+    feeFindOne.mockResolvedValue(null);
     const result = await service.rank({
       authenticated: false,
       items: [
@@ -58,12 +99,9 @@ describe('CompareService.rank', () => {
     expect(result.estimates_visible).toBe(false);
     expect(result.items[0]).toMatchObject({
       status: 'matched',
-      brand_token: 'shopee',
-      mintable: true,
       expected_cb_minor: null,
       net_pay_minor: null,
-      max_cap_minor: null,
-      is_winner: false,
+      competitor_estimates: [],
     });
   });
 
@@ -104,9 +142,16 @@ describe('CompareService.rank', () => {
     });
     const serviceWithBoth = new CompareService(
       {
-        find: (filter: { countries_iso?: { $in: string[] } }) => {
+        find: (filter: { $and?: { $or?: Record<string, any>[] }[] }) => {
           offerFind(filter);
-          const allowed = filter.countries_iso?.$in ?? [];
+          // #2186 — eligibility is an `$or` of the `is_global` flag and the
+          // token `$in`, and it shares the filter with the brand-token `$or`
+          // under `$and`. Both are `$or`s, which is exactly why they cannot be
+          // spread as sibling keys.
+          const allowed =
+            (filter.$and ?? [])
+              .flatMap((clause) => clause.$or ?? [])
+              .find((arm) => arm.countries_iso)?.countries_iso.$in ?? [];
           const rows = [th, vn].filter((row) =>
             row.countries_iso.some((iso) => allowed.includes(iso)),
           );
@@ -135,7 +180,16 @@ describe('CompareService.rank', () => {
 
     expect(offerFind).toHaveBeenCalledWith(
       expect.objectContaining({
-        countries_iso: { $in: expect.arrayContaining(['TH']) },
+        $and: expect.arrayContaining([
+          {
+            $or: [
+              { is_global: true },
+              {
+                countries_iso: { $in: expect.arrayContaining(['TH']) },
+              },
+            ],
+          },
+        ]),
       }),
     );
     expect(result.items[0]).toMatchObject({
@@ -188,5 +242,170 @@ describe('CompareService.rank', () => {
     });
     expect(result.items[0].status).toBe('invalid_url');
     expect(offerFind).not.toHaveBeenCalled();
+  });
+
+  it('adds Shopback competitor estimates on a GoGoCash slot without changing จ่ายสุทธิ', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.items[0]).toMatchObject({
+      rate_source: 'gogocash',
+      mintable: true,
+      expected_cb_minor: 7_000,
+      net_pay_minor: 93_000,
+      is_winner: true,
+    });
+    expect(result.items[0].competitor_estimates).toEqual([
+      {
+        platform: 'shopback',
+        rate_percent: 10,
+        expected_cb_minor: 10_000,
+        net_pay_minor: 90_000,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('ranks a Shopback paste as non-mintable even when Shopback net is cheaper', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          url: 'https://shopback.co.th/shopee',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.items[0]).toMatchObject({
+      status: 'matched',
+      rate_source: 'shopback',
+      brand_token: 'shopee',
+      mintable: false,
+      is_winner: false,
+      expected_cb_minor: 7_000,
+      net_pay_minor: 93_000,
+      canonical_merchant_url: 'https://shopee.co.th',
+    });
+    expect(result.items[0].competitor_estimates).toEqual([
+      {
+        platform: 'shopback',
+        rate_percent: 10,
+        expected_cb_minor: 10_000,
+        net_pay_minor: 90_000,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('keeps the GoGoCash winner when a Shopback paste looks cheaper', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          slot: 0,
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+        {
+          slot: 1,
+          url: 'https://shopback.co.th/shopee',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.items.map((row) => row.is_winner)).toEqual([true, false]);
+    expect(result.items[0].rate_source).toBe('gogocash');
+    expect(result.items[1].rate_source).toBe('shopback');
+    expect(result.items[1].mintable).toBe(false);
+  });
+
+  it('rejects an unknown Shopback path without querying the catalog', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        { url: 'https://shopback.co.th/unknown', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].status).toBe('invalid_url');
+    expect(offerFind).not.toHaveBeenCalled();
+  });
+
+  it('omits competitor_estimates when the offer has no Shopback rate', async () => {
+    const bare = new CompareService(
+      {
+        find: () => ({
+          select: () => ({
+            limit: () => ({
+              lean: async () => [offerDoc({ competitor_rates: [] })],
+            }),
+          }),
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+    const result = await bare.rank({
+      authenticated: true,
+      items: [
+        { url: 'https://shopee.co.th/product/1', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].competitor_estimates).toEqual([]);
+  });
+
+  it('matches a catalog shop_id even when the pasted URL is not a merchant origin', async () => {
+    const shopId = '6a49f3e6ce2e0da81d6dc375';
+    const byId = new CompareService(
+      {
+        find: (...args: unknown[]) => {
+          offerFind(...args);
+          return {
+            select: () => ({
+              limit: () => ({
+                lean: async () => [],
+              }),
+            }),
+          };
+        },
+        findOne: (filter: { _id?: string }) => ({
+          select: () => ({
+            lean: async () =>
+              filter._id === shopId
+                ? offerDoc({
+                    _id: { toString: () => shopId },
+                    lookup_value: 'shopee',
+                  })
+                : null,
+          }),
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+    const result = await byId.rank({
+      authenticated: false,
+      items: [
+        {
+          shop_id: shopId,
+          url: 'https://preview.gogocash.co/shop/' + shopId,
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(offerFind).not.toHaveBeenCalled();
+    expect(result.items[0]).toMatchObject({
+      status: 'matched',
+      shop_id: shopId,
+      brand_token: 'shopee',
+      mintable: true,
+      expected_cb_minor: 7_000,
+      canonical_merchant_url: 'https://shopee.co.th',
+    });
   });
 });

@@ -10,10 +10,8 @@ export type UserProfileResponse = {
   country?: string;
   city?: string;
   credit_tier?: string;
-  id_card?: string;
   legal_address?: string;
   membership_tier?: string;
-  passport?: string;
   state?: string;
   username?: string;
   zip?: string;
@@ -27,6 +25,16 @@ export type UserProfileResponse = {
   avatar_url?: string;
   /** Wallet balance as the backend stores it (string or number). */
   wallet?: string | number;
+  /**
+   * Set while an account deletion is pending. The backend schedules an
+   * anonymizing purge 30 days out and both fields are cleared by
+   * `POST /user/account-deletion/cancel`, so their presence is what tells the
+   * app to offer cancellation during the grace window.
+   *
+   * Mongo omits unset fields, so absent means "no deletion pending".
+   */
+  deletion_requested_at?: string | null;
+  deletion_scheduled_for?: string | null;
 };
 
 export type ProfileResourceStatus =

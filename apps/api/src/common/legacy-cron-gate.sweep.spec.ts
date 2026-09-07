@@ -41,6 +41,11 @@ const PER_REPLICA_CACHE_SCHEDULE_FILES = new Set([
 // is exempt. Alert dedup is the ops-alert delivery ledger.
 const LIVENESS_WATCHDOG_SCHEDULE_FILES = new Set([
   'ops-alert/scheduler-heartbeat-watchdog.cron.ts',
+  // The dead man's switch: a daily "still fine" note whose ABSENCE is the
+  // signal. Gating it would wire it to the machine it reports on, so a dead
+  // worker would stop the note AND the alarm — the blind spot it exists to
+  // close.
+  'ops-alert/scheduler-healthy-digest.cron.ts',
 ]);
 const ACTIVE_SCHEDULE_DECORATOR = /^\s*@(Cron|Interval|Timeout)\(/;
 

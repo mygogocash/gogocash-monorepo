@@ -51,6 +51,7 @@ function contrastRatio(foreground: string, background: string): number {
 
 /** Every label that sits on a `colors.primary` button, verified against its button's style. */
 const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ["ads/DailyBonusCard.tsx", "primaryActionText"],
   ["components/CustomerCookieConsentBanner.tsx", "cookieAcceptText"],
   ["components/CustomerMobileBottomNav.tsx", "bottomNavLabelEmphasized"],
   ["components/CustomerProfileMenu.tsx", "heroWithdrawText"],
@@ -84,9 +85,8 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerWithdrawMethodScreen.tsx", "addButtonText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "primaryActionText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "shopXtraBadgeText"],
-  ["screens/home/customerHomeStyles.ts", "desktopGoLinkActionText"],
+  ["screens/home/customerHomeStyles.ts", "mobileTabletGoLinkActionText"],
   ["screens/home/customerHomeStyles.ts", "desktopGoLinkGoBadgeText"],
-  ["screens/home/customerHomeStyles.ts", "desktopGoLinkStepNumText"],
   ["screens/home/customerHomeStyles.ts", "searchResultActionText"],
 ];
 
@@ -97,7 +97,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
  * list at the top of the file first, and the 220 characters after that are other imports.
  */
 const ON_PRIMARY_ICONS: ReadonlyArray<readonly [string, string]> = [
-  ["components/AccountPageShell.tsx", "<ArrowsClockwiseIcon"],
+  ["components/AccountPageShell.tsx", "<BanknoteIcon"],
   ["components/CustomerMobileBottomNav.tsx", "const color = emphasized"],
   ["screens/CustomerWithdrawMethodScreen.tsx", "<AddIcon"],
   ["screens/CustomerGoGoTrackScreen.tsx", "<ShieldIcon"],

@@ -62,15 +62,7 @@ metadata, and deep links must emit only canonical hosts. Live DB is Railway
 Mongo `rs0`. Cloud Run is parked for rollback — see
 [production-cutover-status](./production-cutover-status.md).
 
-| Canonical (Railway) | Legacy inbound compatibility                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `api.gogocash.co`   | `api-beta.gogocash.co` remains a direct alias only for installed old clients until host-level traffic reaches zero |
-| `admin.gogocash.co` | `admin-beta.gogocash.co` permanently redirects with path/query preserved                                           |
-| `app.gogocash.co`   | `beta.gogocash.co` permanently redirects with path/query preserved                                                 |
-
-The legacy hosts are never valid production output. Do not put them in
-`EXPO_PUBLIC_*`, `NEXT_PUBLIC_*`, `NEXTAUTH_URL`, email templates, OAuth
-callbacks, sitemaps, or newly issued deep links.
+Legacy `*-beta` aliases (`beta.gogocash.co`, `api-beta.gogocash.co`, `admin-beta.gogocash.co`) are fully retired. All production builds, EAS profiles, and services use exclusively the canonical hostnames below.
 
 ## Canonical hostnames
 
@@ -111,12 +103,23 @@ lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pai
 
 ## Dev
 
-`https://api.dev.gogocash.co`, `https://admin.dev.gogocash.co`.
-Dev Expo web sits at **0 replicas** intentionally.
+There is no dev lane. Railway hosts exactly two deployments, preview and
+production; `dev` was a naming fiction layered on top of them, and its hosts
+have been retired:
 
-Dev admin login needs both `NEXTAUTH_SECRET` and
-`NEXTAUTH_URL=https://admin.dev.gogocash.co`. A missing or mismatched
-`NEXTAUTH_URL` fails as a redirect loop, not as a clear error.
+| Retired dev host          | Reality                                                        |
+| ------------------------- | -------------------------------------------------------------- |
+| `api.dev.gogocash.co`     | Use `api-staging.gogocash.co` (the Staging row above)           |
+| `admin.dev.gogocash.co`   | Dangling CNAME to `*.up.railway.app` — resolves, serves nothing |
+| `app.dev.gogocash.co`     | Dangling CNAME to `*.up.railway.app` — resolves, serves nothing |
+
+The two dangling CNAMEs still exist in DNS and are a subdomain-takeover
+surface until they are deleted. Do not point `NEXTAUTH_URL` or any client
+config at them; use the `*-staging` hosts.
+
+`apps/admin-native/src/config/adminAppConfig.ts` carries the same warning at
+the code level, including why re-adding the lane re-adds a production
+collision.
 
 ## Local ports
 

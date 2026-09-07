@@ -103,6 +103,9 @@ export class PdpaConsentService {
       method: dto.method,
       purposes: dto.purposes,
       locale: dto.locale,
+      // #2230 — absent stays absent: a defaulted version would fabricate
+      // evidence for rows written by clients that never sent one.
+      policyVersion: dto.policyVersion,
     });
     this.decisionCache.invalidate({
       consentId: dto.consentId,
@@ -405,5 +408,35 @@ export class PdpaConsentService {
       .sort({ createdAt: -1, _id: -1 })
       .lean()
       .exec() as Promise<Pick<PdpaConsent, 'purposes'> | null>;
+  }
+
+  /**
+   * #2292 — on account erasure (PDPA B.E. 2562 s.33), detaches the ACCOUNT_LINK
+   * identity bridge rows connecting this userId to client install IDs (consentId).
+   *
+   * This severs persistent user-to-device tracking after an account is erased,
+   * while preserving the underlying consent evidence (what policy version was agreed
+   * to, what purposes were granted/denied, and the verbatim consent wording) for
+   * the 5-year statutory accountability retention period (PDPA s.24(6), s.39;
+   * Privacy Notice row 12).
+   */
+  async detachUserOnAccountDeletion(
+    userId: Types.ObjectId | string,
+  ): Promise<{ detached: number }> {
+    const raw =
+      typeof userId === 'string' ? userId.trim() : userId?.toHexString();
+    if (!raw || !Types.ObjectId.isValid(raw)) {
+      return { detached: 0 };
+    }
+    const objectUserId = new Types.ObjectId(raw);
+    const result = await this.consentModel.deleteMany(
+      {
+        userId: objectUserId,
+        method: ACCOUNT_LINK_METHOD,
+      },
+      { allowAccountLinkPurge: true } as never,
+    );
+    this.decisionCache.invalidate({ userId: raw });
+    return { detached: result?.deletedCount ?? 0 };
   }
 }

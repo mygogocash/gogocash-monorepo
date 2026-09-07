@@ -58,6 +58,16 @@ export type MerchantOfferResponse = {
   offer_name_display?: string;
   policy_category_id?: string;
   tracking_link?: string;
+  /**
+   * Detail-only Shopback/Magpie labels from GET /offer/:id.
+   * List GET /offer omits competitor_rates and does not send this field.
+   */
+  competitor_rate_labels?: Array<{
+    platform: "shopback" | "magpie";
+    net_rate_percent: number;
+    as_of: string;
+    caveat: "none" | "in_app_only" | "web_excluded";
+  }>;
   /** API-derived tracking windows (GET /offer/:id attaches this; raw config stays admin-only). */
   tracking_period?: {
     tracking_days?: number;

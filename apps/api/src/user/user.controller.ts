@@ -16,6 +16,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { UserService } from './user.service';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import {
   ClaimMyCashbackByPhoneDto,
@@ -29,12 +31,15 @@ import { Types } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
-import { ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiResponse, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -44,8 +49,29 @@ export class UserController {
   constructor(
     private readonly userService: UserService,
     private readonly myCashbackClaimService: MyCashbackClaimService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
+
+  /**
+   * Public by design: the friend reading it has no account yet — that is the
+   * whole point of an invite. Returns the inviter's picture and username and
+   * nothing else (founder decision 2026-08-31).
+   *
+   * Rate-limited hard because a six-character code is short enough to try at
+   * random, and this is the one pre-auth route that reads another member's row.
+   * A miss and a hit are the same shape, so the limiter is the real defence.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @Get('referrer/:code')
+  @ApiResponse({
+    status: 200,
+    description: "The inviter's public card, or null",
+  })
+  async getReferrerCard(@Param('code') code: string) {
+    return { referrer: await this.userService.getReferrerCard(code) };
+  }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @TermsAccess('current_required')
@@ -125,7 +151,7 @@ export class UserController {
   // mimetype check runs). Mirrors the post-upload resolveMaxUploadBytes() cap.
   @UseInterceptors(
     FileInterceptor('avatar', {
-      limits: { fileSize: resolveMaxUploadBytes() },
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
     }),
   )
   async uploadProfileAvatar(
@@ -166,7 +192,8 @@ export class UserController {
     stream.pipe(res);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
@@ -186,7 +213,22 @@ export class UserController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.userService.findAll(page, limit, search, market, access);
+    const result = await this.userService.findAll(
+      page,
+      limit,
+      search,
+      market,
+      access,
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'user.list_viewed',
+      entity_type: 'user',
+      summary: 'Viewed customer list',
+      search,
+      result,
+      market,
+    });
+    return result;
   }
 
   // DECLARED BEFORE `@Patch(':id')` ON PURPOSE. Nest matches routes in
@@ -247,7 +289,15 @@ export class UserController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req)
       : HQ_ACCESS;
-    return this.userService.getBalanceMyCashback(id, access);
+    const result = await this.userService.getBalanceMyCashback(id, access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'user.balance_viewed',
+      entity_type: 'user',
+      entity_id: id,
+      summary: 'Viewed customer MyCashback balance',
+      result,
+    });
+    return result;
   }
 
   // #810 — claim a MyCashback account by PROVING possession of the contact

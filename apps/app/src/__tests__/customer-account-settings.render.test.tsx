@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Linking } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -169,6 +169,18 @@ const renderScreen = () =>
       ),
     ),
   );
+
+// #2219 — mount, then let the server-preference read settle INSIDE act(). The
+// push button is a react-native-web Pressable, which commits its `disabled` and
+// `onPress` into the press responder from a passive effect. A findByRole(...)
+// resolves the moment the DOM commits and RTL then waits only one setTimeout(0);
+// under a busy event loop (CI, coverage) that timer fires before React's deferred
+// effect flush, so a click landing there is dropped as still-disabled. Settling
+// inside act() flushes render + effects first, so the click always reaches onPress.
+const renderScreenSettled = async () => {
+  renderScreen();
+  await act(async () => {});
+};
 
 beforeEach(() => {
   sessionState.current = activeSession;
@@ -420,25 +432,35 @@ describe("CustomerAccountSettingsScreen (render)", () => {
           resolveRegistration = resolve;
         }),
     );
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
+    // A dropped click used to surface only as a truncated DOM dump; assert the
+    // handler ran so the next failure, if any, names the real cause.
+    expect(requestPushRegistration).toHaveBeenCalledTimes(1);
 
     const pending = await screen.findByRole("button", {
       name: "Turning on notifications…",
     });
     expect(pending.hasAttribute("disabled")).toBe(true);
+    // #2219 — resolving without awaiting left this render alive into the next
+    // test, so the denial copy (or a missing retry) appeared at random.
     resolveRegistration?.("denied");
+    expect(
+      await screen.findByText(
+        "Notifications are blocked in your device or browser settings.",
+      ),
+    ).toBeTruthy();
   });
 
   it("push opt-in > permission denial remains opted out and offers retry", async () => {
     requestPushRegistration.mockResolvedValue("denied");
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -459,10 +481,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > registration failure remains opted out with a useful retry state", async () => {
     requestPushRegistration.mockResolvedValue("failed");
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -477,10 +499,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > unsupported browsers get an explicit unsupported state", async () => {
     requestPushRegistration.mockResolvedValue("unsupported");
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -495,10 +517,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       ...emailOffState,
       push: { enabled: true, available: true, comingSoon: false },
     });
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     await waitFor(() => {
@@ -521,10 +543,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > preference failure remains opted out after registration", async () => {
     clientPatch.mockRejectedValue(new Error("backend down"));
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -555,10 +577,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       push: { enabled: true, available: true, comingSoon: false },
     });
     clientPatch.mockResolvedValue(emailOffState);
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn off notifications" }),
+      screen.getByRole("button", { name: "Turn off notifications" }),
     );
 
     await waitFor(() =>
@@ -1046,6 +1068,97 @@ describe("account deletion (Play policy)", () => {
       ),
     ).toBeTruthy();
     expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  /**
+   * `POST /user/account-deletion/cancel` existed server-side, guarded on
+   * `anonymized_at: null` so it cannot resurrect a purged account — and nothing
+   * in the app ever called it. The 30-day grace window was real but unreachable,
+   * so a member who changed their mind had to open a support ticket.
+   *
+   * That also inverted the symmetry the Privacy Center already applies to
+   * consent, where the in-file comment notes that easy-to-grant and
+   * hard-to-withdraw is the asymmetry PDPA prohibits. Deletion was one tap plus
+   * a typed word; undoing it was an email.
+   */
+  describe("cancel a scheduled deletion", () => {
+    const profileWithPendingDeletion = {
+      _id: "user-a",
+      provider: "password",
+      deletion_requested_at: "2026-08-01T00:00:00.000Z",
+      deletion_scheduled_for: "2026-08-31T00:00:00.000Z",
+    };
+
+    const routeGet = (profile: unknown) => {
+      clientGet.mockImplementation(async (path: string) => {
+        if (path === "/user/profile") return profile;
+        return emailOffState;
+      });
+    };
+
+    it("given a pending deletion > then the scheduled date and a cancel action are shown", async () => {
+      routeGet(profileWithPendingDeletion);
+      renderScreen();
+
+      expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
+      expect(screen.getByText("Keep my account")).toBeTruthy();
+    });
+
+    it("given no pending deletion > then no cancel action is offered", async () => {
+      routeGet({ _id: "user-a", provider: "password" });
+      renderScreen();
+
+      // Wait for the profile read to settle before asserting an absence.
+      await waitFor(() => {
+        expect(clientGet).toHaveBeenCalledWith("/user/profile");
+      });
+      expect(screen.queryByText("Keep my account")).toBeNull();
+    });
+
+    it("given the cancel action > then it POSTs the cancel route and clears the notice", async () => {
+      routeGet(profileWithPendingDeletion);
+      clientPost.mockClear();
+      clientPost.mockResolvedValue({ cancelled: true });
+      renderScreen();
+
+      fireEvent.click(await screen.findByText("Keep my account"));
+
+      await waitFor(() => {
+        expect(clientPost).toHaveBeenCalledWith(
+          "/user/account-deletion/cancel",
+          undefined,
+          undefined,
+          {
+            expectedSessionIdentity: {
+              accessToken: "backend-user-a",
+              accountId: "user-a",
+            },
+          },
+        );
+      });
+      // The notice must clear without a reload, or the member cannot tell it worked.
+      await waitFor(() => {
+        expect(screen.queryByText("Keep my account")).toBeNull();
+      });
+      // Cancelling must never sign the member out — that is the delete path.
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it("given the cancel request fails > then the notice stays so the member can retry", async () => {
+      routeGet(profileWithPendingDeletion);
+      clientPost.mockClear();
+      clientPost.mockRejectedValue(new Error("network"));
+      renderScreen();
+
+      fireEvent.click(await screen.findByText("Keep my account"));
+
+      expect(
+        await screen.findByText(
+          "Could not complete your request. Please try again.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText("Keep my account")).toBeTruthy();
+    });
   });
 
   it("public deletion URL > given Play's Data safety form > then the /account-deletion route exists", () => {

@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { STORE_GOTOTRACK_FLAG } from "../test-support/gototrackStorePosture";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
@@ -34,8 +36,11 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
   );
 
   it("store kit > given production store profiles > then App Privacy denies GoGoTrack and Sentry", () => {
-    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("0");
     expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
 
     expect(appPrivacy).toMatch(/GoGoTrack.*(?:off|disabled|not)/i);
@@ -56,33 +61,29 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(declarations).not.toMatch(/REPLACE_WITH|CHANGE_ME|TODO_FILL/i);
   });
 
-  it("store kit > given no tracking > then the binary declares no ATT and no cookie prompt", () => {
-    // App Review 5.1.2(i), submission 64251591-0394-46a3-a9d5-10d3111b83bd
-    // (2026-08-13). Apple read the native consent prompt's cookie wording as a
-    // tracking consent and asked for App Tracking Transparency. We answered with
-    // Apple's first remediation option — the app does not track, so the wording
-    // was corrected rather than ATT added — and told App Review exactly that.
-    //
-    // This is the CI guard behind that reply. "We do not track" stops being a
-    // claim in an email and becomes an invariant: the day someone adds an
-    // advertising or attribution SDK, this fails and the ASC privacy answer
-    // ("Do you use data for tracking? -> No") must be revisited first.
+  it("store kit > given AdMob on iOS > then ATT, SKAdNetwork, and tracking Yes are declared", () => {
+    // 1.0.8 reverses Path B (#2363). The 2026-08-13 5.1.2(i) cookie wording
+    // still must not return; ATT is now present because the ads SDK is.
     const pkg = JSON.parse(
       fs.readFileSync(path.join(mobileRoot, "package.json"), "utf8"),
-    ) as { dependencies?: Record<string, string> };
+    ) as {
+      dependencies?: Record<string, string>;
+      expo?: { autolinking?: { ios?: { exclude?: string[] } } };
+    };
     const dependencies = Object.keys(pkg.dependencies ?? {});
 
-    expect(dependencies).not.toContain("expo-tracking-transparency");
-    expect(dependencies).not.toContain("react-native-tracking-transparency");
-    expect(appConfig).not.toMatch(/NSUserTrackingUsageDescription/);
-    expect(appConfig).not.toMatch(/NSPrivacyTrackingDomains/);
-    expect(appConfig).not.toMatch(/SKAdNetworkItems/);
-    // The declaration the reply rests on must stay "No".
-    expect(appPrivacy).toMatch(/tracking[^\n]*\bNo\b/i);
+    expect(dependencies).toContain("expo-tracking-transparency");
+    expect(dependencies).toContain("react-native-google-mobile-ads");
+    expect(pkg.expo?.autolinking?.ios?.exclude ?? []).not.toContain(
+      "react-native-google-mobile-ads",
+    );
+    expect(appConfig).toMatch(/NSPrivacyTracking:\s*true/);
+    expect(appConfig).toMatch(/NSPrivacyTrackingDomains/);
+    expect(appConfig).toMatch(/NSPrivacyCollectedDataTypeAdvertisingData/);
+    expect(appConfig).toContain("./plugins/withRewardedAdsIos");
+    expect(appPrivacy).toMatch(/Advertising Data/);
+    expect(appPrivacy).toMatch(/use data for tracking\?[\s\S]{0,80}\bYes\b/i);
 
-    // The prompt itself: native copy is resolved per platform and must never
-    // speak of cookies again. Values live in consent-banner-copy.test.ts; this
-    // asserts the seam exists so the web copy cannot leak back into the binary.
     const banner = fs.readFileSync(
       path.join(mobileRoot, "src/components/CustomerCookieConsentBanner.tsx"),
       "utf8",

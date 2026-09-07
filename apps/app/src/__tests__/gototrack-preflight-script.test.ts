@@ -191,7 +191,7 @@ describe("GoGoTrack Android preflight script helpers", () => {
 
   it("defaults the API base URL to dev when EXPO_PUBLIC_API_URL is unset", () => {
     expect(preflight.parseArgs([], { NODE_ENV: "test" }).apiUrl).toBe(
-      "https://api.dev.gogocash.co"
+      "https://api-staging.gogocash.co"
     );
   });
 

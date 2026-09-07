@@ -3,7 +3,6 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
-  IsMongoId,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -215,6 +214,16 @@ export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
   @IsOptional()
   @MaxLength(64)
   market?: string;
+
+  /**
+   * GoGoCash sibling field — NOT part of Telegram's signed payload; stripped
+   * before HMAC verification. Same wire field as Firebase / LINE; members
+   * share six-character codes as well as raw ids.
+   */
+  @ApiProperty({ description: 'Referral ID', required: false })
+  @IsString()
+  @IsOptional()
+  referral_id?: string;
 }
 
 /**
@@ -253,6 +262,15 @@ export class TelegramMiniAppDto extends RegistrationTermsEvidenceDto {
   @IsOptional()
   @MaxLength(64)
   market?: string;
+
+  /**
+   * GoGoCash sibling field — NOT part of Telegram initData. Same wire field
+   * as the widget DTO; short codes and raw ids are both accepted.
+   */
+  @ApiProperty({ description: 'Referral ID', required: false })
+  @IsString()
+  @IsOptional()
+  referral_id?: string;
 }
 
 /** POST /auth/firebase body — phone verification idToken after FirebaseAuthGuard. */
@@ -350,7 +368,6 @@ export class MiniPaySiweDto extends RegistrationTermsEvidenceDto {
 
   @ApiProperty({ required: false })
   @IsString()
-  @IsMongoId()
   @IsOptional()
   referral_id?: string;
 

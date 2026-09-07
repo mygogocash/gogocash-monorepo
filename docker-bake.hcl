@@ -46,7 +46,7 @@ group "production" {
   # preview-built candidate-${COMMIT_SHA} digest and fails closed if it is
   # absent. Admin + Expo web inline public env values, so they must remain
   # environment-specific candidates.
-  targets = ["admin-production", "app-web-production"]
+  targets = ["api-production", "admin-production", "app-web-production"]
 }
 
 # --- cache-warm (Depot Registry bare tags; no GHCR push required) ---
@@ -103,6 +103,7 @@ target "app-web" {
     EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
     EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "0"
+    EXPO_PUBLIC_ENABLE_REWARDED_ADS       = "0"
     EXPO_PUBLIC_REVENUECAT_WEB_API_KEY    = "${EXPO_PUBLIC_REVENUECAT_WEB_API_KEY}"
     EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
     EXPO_PUBLIC_ENABLE_GOLINK             = "1"
@@ -191,6 +192,7 @@ target "app-web-preview" {
     EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
     EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "0"
+    EXPO_PUBLIC_ENABLE_REWARDED_ADS       = "0"
     EXPO_PUBLIC_REVENUECAT_WEB_API_KEY    = "${EXPO_PUBLIC_REVENUECAT_WEB_API_KEY}"
     EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
     EXPO_PUBLIC_ENABLE_GOLINK             = "1"
@@ -216,6 +218,13 @@ target "backup-preview" {
 }
 
 # --- production deploy (GHCR) ---
+
+target "api-production" {
+  inherits = ["api"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-api:candidate-${COMMIT_SHA}",
+  ]
+}
 
 target "admin-production" {
   inherits = ["admin"]
@@ -269,6 +278,7 @@ target "app-web-production" {
     EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
     EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "0"
+    EXPO_PUBLIC_ENABLE_REWARDED_ADS       = "0"
     EXPO_PUBLIC_REVENUECAT_WEB_API_KEY    = "${EXPO_PUBLIC_REVENUECAT_WEB_API_KEY}"
     EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
     EXPO_PUBLIC_ENABLE_GOLINK             = "1"

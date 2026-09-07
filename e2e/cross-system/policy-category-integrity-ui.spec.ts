@@ -95,7 +95,7 @@ test.describe("hosted policy category integrity Admin UI", () => {
     expect(["dev", "staging"]).toContain(environment);
     expect(adminUrl).toBe(
       environment === "dev"
-        ? "https://admin.dev.gogocash.co"
+        ? "https://admin-staging.gogocash.co"
         : "https://admin-staging.gogocash.co",
     );
     expect(candidateSha).toMatch(/^[a-f0-9]{40}$/);
@@ -107,7 +107,7 @@ test.describe("hosted policy category integrity Admin UI", () => {
     page.on("request", (request) => {
       const hostname = new URL(request.url()).hostname;
       if (
-        hostname === "api.dev.gogocash.co" ||
+        hostname === "api-staging.gogocash.co" ||
         hostname === "api-staging.gogocash.co"
       ) {
         directApiRequests.push(request.url());

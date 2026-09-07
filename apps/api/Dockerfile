@@ -42,12 +42,51 @@ COPY apps/api ./apps/api
 # `dist` is untouched: swc still compiles all 735 files, specs included, exactly
 # as before.
 RUN npm run build -w gogocash-api \
- && find /app/apps/api/src -name '*.spec.ts' -delete
+ && find /app/apps/api/src -name '*.spec.ts' -delete \
+ && find /app/apps/api/dist -name '*.spec.*' -delete
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app
 ENV NODE_ENV=production
+
+# node:26.5.1-alpine still ships libcrypto3/libssl3 3.5.7-r0; Alpine v3.24
+# published 3.5.8-r0 on 2026-08-25 fixing CVE-2026-14456 (OpenSSL DoS via
+# unbounded memory). Same upgrade apps/app/Dockerfile.web already performs on
+# its nginx:alpine runtime — the api image simply was not being scanned, so it
+# never had to. Trivy flagged exactly this the first time gogocash-api entered
+# the exact-image scan scope (#2357), which is why that scope was reverted.
+#
+# Must run as root and therefore before the `USER node` drop below.
+# Alpine superseded libuuid 2.42.3-r0 with 2.42.3-r1 (Trivy still reports HIGH
+# CVE-2026-78408 against r0), and v3.24 main now carries r1 on both x86_64 and
+# aarch64, so the edge/main repository override is no longer needed. Keep the
+# exact version pin: it is also what busts a stale apk layer in the BuildKit
+# cache when the package moves.
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 libuuid=2.42.3-r1
+
+# Drop npm/npx from the RUNTIME image. Nothing here runs them: the start command
+# is `node -r dist/analytics/tracing.bootstrap.js dist/main` (apps/api/railway.json),
+# and the operational scripts below execute through node's require hook, not npm.
+#
+# It is removed because the base image's vendored npm is a real finding surface
+# that our lockfile cannot reach. Trivy on the api image reported 8, one
+# CRITICAL, all under usr/local/lib/node_modules/npm/node_modules/:
+#   tar 7.5.16 (CVE-2026-59873, gzip-bomb DoS), brace-expansion 5.0.6,
+#   ip-address 10.2.0, undici 6.26.0.
+# Those are npm's OWN bundled copies. package-lock.json pins tar 7.5.22 and has
+# no bearing on them, and upgrading npm does not help: 12.0.2, the newest at
+# time of writing, still declares tar ^7.5.19 — short of the 7.5.21 fix.
+#
+# TRADE-OFF, read before reverting: runbooks document operational commands as
+#   npm run migrate:push-device-token-index -w gogocash-api
+# and MONGO_URI resolves only inside Railway's private network, so those get run
+# in THIS image over `railway ssh`. That form no longer works here. The npm
+# script is a thin alias; run the same thing directly:
+#   cd /app/apps/api && node -r ./scripts/register-swc-runtime.cjs scripts/<name>.ts
+# Flags pass straight through — no `--` separator, since there is no npm to
+# consume it. On a developer machine the npm form is unaffected.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Carry over the build stage's fully-resolved workspace node_modules (hoisted
 # to the monorepo root). A production `npm ci --omit=dev` here with only
@@ -58,6 +97,26 @@ COPY package.json ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
+
+# Drop the TypeScript compiler from the runtime. TypeScript 7 is written in Go
+# and ships as a native binary per platform, so Trivy scans it as a gobinary and
+# reported 10 HIGH against Go's stdlib and golang.org/x/text on this image —
+# every finding in `app/node_modules/@typescript/typescript-linux-x64/lib/tsc`.
+# Those track the Go toolchain TypeScript was built with; we cannot patch them,
+# and no lockfile bump reaches them.
+#
+# Nothing here needs it. The build stage compiles with `swc src -d dist`, the
+# .ts operational scripts execute through scripts/register-swc-runtime.cjs which
+# requires ONLY @swc/core, and nothing under apps/api imports `typescript`.
+# `tsc` is the typecheck script — a CI concern, not a runtime one.
+#
+# Surgical on purpose. The node_modules copy above is deliberately wholesale
+# (see the scripts comment below: @swc has to survive for the require hook), so
+# a blanket devDependency prune would break in-container migrations. This
+# removes the one package that carries findings, and takes ~54MB with it.
+RUN rm -rf ./node_modules/@typescript ./node_modules/typescript \
+           ./apps/api/node_modules/@typescript ./apps/api/node_modules/typescript
+
 # @react-email/render is hoisted to /app/node_modules and resolves `react` from
 # THERE — not from apps/api/node_modules. npm workspaces often nest react under
 # the api package only; without a root copy, boot dies with MODULE_NOT_FOUND

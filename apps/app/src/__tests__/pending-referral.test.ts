@@ -8,6 +8,7 @@ import {
   peekPendingReferralId,
   type ReferralStore,
   resetPendingReferralForTests,
+  setReferralLandAnalytics,
   setReferralStoreForTests,
 } from "@mobile/auth/pendingReferral";
 
@@ -160,6 +161,66 @@ describe("pendingReferral", () => {
     store = await simulateAppRestart(store);
 
     await expect(peekPendingReferralId()).resolves.toBe(ANN);
+  });
+
+  it("survives an app restart when the link carried a short ?ref= code", async () => {
+    // The pretty link is the one members actually share, so it must clear the
+    // same 30-day bar as the raw-id link above. Until #2205 the stored entry was
+    // validated on read-back against the 24-hex id shape ONLY, so a short code
+    // was written to disk and then silently discarded on the next cold start —
+    // tap today, sign up tomorrow, referrer paid nothing.
+    expect(captureReferralFromUrl("https://app.gogocash.co/?ref=K7M2QX")).toBe(true);
+    await flush();
+
+    store = await simulateAppRestart(store);
+
+    await expect(peekPendingReferralId()).resolves.toBe("K7M2QX");
+  });
+
+  it("captureReferralFromUrl > given LINE's liff.state wrapper > then reads the code inside", async () => {
+    // Opening https://liff.line.me/<liffId>?ref=CODE hands our Endpoint URL the
+    // original query percent-encoded inside `liff.state`, so the bare `[?&]ref=`
+    // match never fires. Invite links are shared in LINE chats, so this is the
+    // main route, not an edge case.
+    expect(
+      captureReferralFromUrl("https://app.gogocash.co/?liff.state=%3Fref%3DK7M2QX"),
+    ).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe("K7M2QX");
+  });
+
+  it("captureReferralFromUrl > given liff.state carrying a path and referral_id > then reads it", async () => {
+    expect(
+      captureReferralFromUrl(
+        `https://app.gogocash.co/?liff.state=%2Fhome%3Freferral_id%3D${ANN}`,
+      ),
+    ).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe(ANN);
+  });
+
+  it("emits a land event with the link shape and never the code (#2248)", () => {
+    const land = vi.fn();
+    setReferralLandAnalytics(land);
+
+    expect(captureReferralFromUrl("https://app.gogocash.co/?ref=K7M2QX")).toBe(
+      true,
+    );
+    expect(land).toHaveBeenCalledWith({ linkShape: "ref" });
+    expect(JSON.stringify(land.mock.calls)).not.toContain("K7M2QX");
+
+    land.mockClear();
+    expect(
+      captureReferralFromUrl(`https://gogocash.com/?referral_id=${ANN}`),
+    ).toBe(true);
+    expect(land).toHaveBeenCalledWith({ linkShape: "referral_id" });
+    expect(JSON.stringify(land.mock.calls)).not.toContain(ANN);
+
+    land.mockClear();
+    expect(
+      captureReferralFromUrl(
+        "https://app.gogocash.co/?liff.state=%3Fref%3DK7M2QX",
+      ),
+    ).toBe(true);
+    expect(land).toHaveBeenCalledWith({ linkShape: "liff_state" });
   });
 
   it("drops a restart-restored entry that has since expired", async () => {

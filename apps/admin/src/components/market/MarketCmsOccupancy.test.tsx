@@ -76,7 +76,10 @@ describe("MarketCmsOccupancy", () => {
       expect(getTopBrands).toHaveBeenCalledWith("VN");
       expect(getLandingRails).toHaveBeenCalledWith("VN");
     });
-    expect(screen.getByText(/0 of 5 slots with artwork/)).toBeTruthy();
+    expect(screen.getByText("Launch readiness")).toBeTruthy();
+    expect(
+      screen.getAllByText(/0 of 5 slots with artwork/).length,
+    ).toBeGreaterThan(0);
     expect(
       screen.getAllByText(/does not inherit Thailand/).length,
     ).toBeGreaterThan(0);

@@ -3,7 +3,14 @@
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
-import React, { useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -58,7 +65,15 @@ import {
   QUEST_BANNER_SURFACE_LABEL,
   questBannerFieldsForSurface,
 } from "./questBannerFields";
+import {
+  adoptTouchedBackupDrafts,
+  backupTaskNotice,
+  hiddenAfterRemoving,
+  makeBackupTaskDrafts,
+  ownTaskDrafts,
+} from "./questBackupTasks";
 import { QUEST_BANNER_FIELDS } from "./questBannerFields";
+import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
   createQuestRevision,
@@ -83,9 +98,8 @@ import type { Offer, OffersQuery } from "@/types/api";
 import type { MembershipTier } from "@/types/adminModules";
 import type {
   QuestAudience,
+  QuestConfigWarning,
   QuestEffectiveTask,
-  QuestEffectiveTaskCatalogSource,
-  QuestEffectiveTaskSource,
   QuestReward,
   QuestRewardModel,
   QuestRevisionResponse,
@@ -129,8 +143,13 @@ import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
 import QuestStepRail from "./QuestStepRail";
 import { isQuestStepperEnabled } from "./questStepperFlag";
-import { questScheduleAdvisory } from "./questScheduleAdvisory";
+import {
+  questRewardLockNotice,
+  questScheduleAdvisory,
+} from "./questScheduleAdvisory";
+import { lockedRewardRanks } from "./questRewardLock";
 import { questStepStates, type QuestStepId } from "./questStepState";
+import { resolveQuestRewardModel } from "./questRewardModel";
 import {
   buildQuestCampaignFormData,
   hasCompleteQuestBannerSet,
@@ -145,6 +164,14 @@ import {
 type CampaignDraft = {
   /** Operator label. Suggested from the start date, never forced. */
   name: string;
+  /**
+   * GoGoQuest or a sponsor quest. Fixed at creation on the server, so this is
+   * only editable while creating — see `quest-type.ts` in the API.
+   */
+  questType: "ggq" | "sponsor";
+  /** One line for the customer's quest card, per language. */
+  descriptionEn: string;
+  descriptionTh: string;
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -156,6 +183,9 @@ type CampaignDraft = {
   subBannerTh: File | null;
   subBannerRightEn: File | null;
   subBannerRightTh: File | null;
+  /** The quest card on the list screen. Facebook cover ratio. */
+  cardBannerEn: File | null;
+  cardBannerTh: File | null;
 };
 
 type TaskConfigDraft = {
@@ -328,6 +358,9 @@ function customerTaskWording(
 function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
     name: quest?.name ?? "",
+    questType: quest?.quest_type === "sponsor" ? "sponsor" : "ggq",
+    descriptionEn: quest?.description_en ?? "",
+    descriptionTh: quest?.description_th ?? "",
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
     facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
@@ -339,6 +372,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 }
 
@@ -599,21 +634,6 @@ function summaryForTask(
   );
 }
 
-const EFFECTIVE_TASK_SOURCE_LABELS: Record<QuestEffectiveTaskSource, string> = {
-  quest_task: "Quest task",
-  legacy_offer_fallback: "Legacy Offer fallback",
-  legacy_system_rule: "Legacy system rule",
-};
-
-const EFFECTIVE_CATALOG_SOURCE_LABELS: Record<
-  QuestEffectiveTaskCatalogSource,
-  string
-> = {
-  canonical: "Canonical Quest tasks",
-  legacy_compatibility: "Legacy compatibility catalog",
-  none: "No customer tasks",
-};
-
 function effectiveTaskLabel(task: QuestEffectiveTask): string {
   if (task.offer?.name.trim()) return task.offer.name.trim();
   if (task.source === "legacy_system_rule") {
@@ -703,6 +723,8 @@ const QUEST_REVISION_BLOCKER_LABELS: Record<string, string> = {
   QUEST_REVISION_REWARDS_REQUIRED: "Configure at least one rank reward.",
   QUEST_REVISION_MEDIA_REQUIRED:
     "Provide all four required Quest banner assets.",
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED:
+    "Set a max referrals per user ceiling. A referral task that completes on account creation has no other limit.",
   QUEST_REVISION_DECISION_REQUIRED:
     "Resolve the listed product decisions before publishing.",
 };
@@ -799,7 +821,36 @@ export default function QuestTable({
   const [campaignDraft, setCampaignDraft] = useState<CampaignDraft>(
     makeCampaignDraft(null),
   );
-  const [taskDrafts, setTaskDrafts] = useState<TaskDraft[]>([]);
+  const [taskDrafts, setRawTaskDrafts] = useState<TaskDraft[]>([]);
+  /**
+   * Every write to the task list passes through here.
+   *
+   * A BACKUP row the operator edits becomes their own task — their rule: a
+   * task they wrote is core, backup is secondary, core replaces backup. Doing
+   * that here rather than in each of the two dozen field handlers means a
+   * handler added later cannot leave a row marked BACKUP while showing what
+   * the operator typed, which would drop their work at save time.
+   */
+  const setTaskDrafts = useCallback<Dispatch<SetStateAction<TaskDraft[]>>>(
+    (update) =>
+      setRawTaskDrafts((current) =>
+        adoptTouchedBackupDrafts(
+          current,
+          typeof update === "function"
+            ? (update as (previous: TaskDraft[]) => TaskDraft[])(current)
+            : update,
+        ),
+      ),
+    [],
+  );
+  /**
+   * Backup brands this quest switches off. Not a delete — a backup row is not
+   * stored on the quest — so the list travels to the server, which drops those
+   * brands from BOTH the customer catalogue and the score.
+   */
+  const [hiddenBackupOfferIds, setHiddenBackupOfferIds] = useState<string[]>(
+    [],
+  );
   const [taskConfigDraft, setTaskConfigDraft] = useState<TaskConfigDraft>(
     makeTaskConfigDraft(null),
   );
@@ -866,6 +917,24 @@ export default function QuestTable({
     }
     return null;
   }, [creatingNew, quests, selectedQuestId, view]);
+
+  /**
+   * Advisory problems the API reports on an already-running quest.
+   *
+   * Defensive on purpose: a server that predates `config_warnings` simply omits
+   * it, and "missing" must read as "no warnings" rather than putting a box on
+   * every quest. Entries without a message are dropped for the same reason —
+   * an empty bullet tells the operator nothing and costs them trust in the
+   * whole strip.
+   */
+  const questConfigWarnings = useMemo<QuestConfigWarning[]>(() => {
+    const raw = selectedQuest?.config_warnings;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (warning): warning is QuestConfigWarning =>
+        typeof warning?.message === "string" && warning.message.trim() !== "",
+    );
+  }, [selectedQuest]);
 
   const offersQuery = useQuery({
     queryKey: offersListQueryKey(OFFERS_QUERY),
@@ -946,10 +1015,62 @@ export default function QuestTable({
     setDraftSourceQuestId(activeQuestId);
     setCampaignDraft(makeCampaignDraft(selectedQuest));
     setTaskDrafts(makeTaskDrafts(selectedQuest));
+    setHiddenBackupOfferIds(selectedQuest?.hidden_backup_offer_ids ?? []);
     setTaskConfigDraft(makeTaskConfigDraft(selectedQuest));
     setRewardDrafts(makeRewardDrafts(selectedQuest));
     setRewardDistributionDraft(makeRewardDistributionDraft(selectedQuest));
     setSaveError(null);
+  }
+
+  /**
+   * Fold the BACKUP set into the one task list.
+   *
+   * The server's catalogue is the merged customer view — the operator's stored
+   * tasks AND the brands standing in for the ones they have not written. Only
+   * the second kind is added here; the first is already in the editor.
+   *
+   * Render-phase rather than an effect, matching the draft hydration above,
+   * and guarded by a signature so it runs when the catalogue or the hidden
+   * list actually moves rather than on every render. A backup row the operator
+   * has since adopted is dropped: it is their task now, and the catalogue only
+   * learns that after the next save.
+   */
+  const backupCatalogTasks = useMemo(
+    () =>
+      (effectiveTaskCatalog?.tasks ?? []).filter(
+        (task) => task.source !== "quest_task",
+      ),
+    [effectiveTaskCatalog],
+  );
+  const backupSourceSignature = effectiveTaskCatalog
+    ? JSON.stringify([
+        backupCatalogTasks.map((task) => task.task_key),
+        hiddenBackupOfferIds,
+      ])
+    : null;
+  const [loadedBackupSignature, setLoadedBackupSignature] = useState<
+    string | null
+  >(null);
+  if (
+    !creatingNew &&
+    backupSourceSignature &&
+    backupSourceSignature !== loadedBackupSignature
+  ) {
+    setLoadedBackupSignature(backupSourceSignature);
+    setRawTaskDrafts((current) => {
+      const own = ownTaskDrafts(current);
+      const covered = new Set(
+        own.map((task) => task.offer).filter(Boolean) as string[],
+      );
+      return [
+        ...own,
+        ...makeBackupTaskDrafts(backupCatalogTasks, own.length).filter(
+          (draft) =>
+            !hiddenBackupOfferIds.includes(draft.backup?.offer ?? "") &&
+            !covered.has(draft.backup?.offer ?? ""),
+        ),
+      ];
+    });
   }
 
   const campaignBaseline = useMemo(
@@ -960,6 +1081,7 @@ export default function QuestTable({
     () => ({
       ...buildTaskConfigPayload(makeTaskConfigDraft(selectedQuest)),
       tasks: buildQuestTaskPayloads(makeTaskDrafts(selectedQuest), offersById),
+      hidden_backup_offer_ids: selectedQuest?.hidden_backup_offer_ids ?? [],
     }),
     [selectedQuest, offersById],
   );
@@ -967,12 +1089,18 @@ export default function QuestTable({
     () => buildTaskConfigPayload(taskConfigDraft),
     [taskConfigDraft],
   );
+  /**
+   * The rows that are actually saved. Backup rows are the server's, not the
+   * operator's — saving one would turn every brand in the shop catalogue into
+   * a task they never wrote.
+   */
+  const ownDrafts = useMemo(() => ownTaskDrafts(taskDrafts), [taskDrafts]);
   const currentTaskPayloads = useMemo(
     () =>
-      taskDrafts.every((task) => task.task_type)
-        ? buildQuestTaskPayloads(taskDrafts, offersById)
+      ownDrafts.every((task) => task.task_type)
+        ? buildQuestTaskPayloads(ownDrafts, offersById)
         : null,
-    [taskDrafts, offersById],
+    [ownDrafts, offersById],
   );
   const rewardsBaseline = useMemo(
     () =>
@@ -990,8 +1118,16 @@ export default function QuestTable({
     creatingNew || !sameJson(campaignDraft, campaignBaseline);
   const tasksDirty = !sameJson(
     currentTaskPayloads
-      ? { ...taskConfigPayload, tasks: currentTaskPayloads }
-      : { ...taskConfigPayload, drafts: taskDrafts },
+      ? {
+          ...taskConfigPayload,
+          tasks: currentTaskPayloads,
+          hidden_backup_offer_ids: hiddenBackupOfferIds,
+        }
+      : {
+          ...taskConfigPayload,
+          drafts: ownDrafts,
+          hidden_backup_offer_ids: hiddenBackupOfferIds,
+        },
     tasksBaseline,
   );
   const rewardsDirty = !sameJson(rewardsPayload, rewardsBaseline);
@@ -1011,7 +1147,10 @@ export default function QuestTable({
     still needs a single answer, and takes the first of them — the same message
     validateQuestTasks would have returned.
   */
-  const taskErrors = questTaskErrors(taskDrafts, offersById);
+  // Own rows only: a backup row is the server's, and holding it to the
+  // editor's rules would show "needs a brand" on a brand the operator never
+  // chose. Own rows come first, so `taskErrors[index]` still lines up.
+  const taskErrors = questTaskErrors(ownDrafts, offersById);
   /*
     Audience and the per-user caps belong to no single task, so they keep a
     message of their own next to the frame that sets them. Everything else
@@ -1055,6 +1194,13 @@ export default function QuestTable({
     saveAllMutation.mutate();
   };
 
+  const derivedCampaignStatus =
+    campaignDraft.startDate && campaignDraft.endDate
+      ? deriveQuestStatus(
+          bangkokDateTimeInputToISOString(campaignDraft.startDate),
+          bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        )
+      : "scheduled";
   const questStepperStates = useMemo(
     () =>
       questStepStates({
@@ -1080,10 +1226,17 @@ export default function QuestTable({
           0,
         ),
         taskCount: taskDrafts.length,
+        // The five-task bar is the server's PRE-START rule. A running quest
+        // only has to keep one, and an ended one has no rule at all, so the
+        // rail is told where the quest is rather than assuming it is being
+        // created. Saying "needs at least 5" beside a Save that succeeds is
+        // how an operator learns to disbelieve the colour.
+        questStatus: creatingNew ? undefined : derivedCampaignStatus,
       }),
     [
       campaignDraft,
       creatingNew,
+      derivedCampaignStatus,
       rewardDrafts,
       rewardsPayload,
       selectedQuest,
@@ -1092,13 +1245,6 @@ export default function QuestTable({
   );
   const combinedDirty =
     campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
-  const derivedCampaignStatus =
-    campaignDraft.startDate && campaignDraft.endDate
-      ? deriveQuestStatus(
-          bangkokDateTimeInputToISOString(campaignDraft.startDate),
-          bangkokDateTimeInputToISOString(campaignDraft.endDate),
-        )
-      : "scheduled";
   const scheduleAdvisory = questScheduleAdvisory({
     status: derivedCampaignStatus,
     creatingNew,
@@ -1123,6 +1269,9 @@ export default function QuestTable({
         name: questNameForSave,
         startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
         endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        questType: campaignDraft.questType,
+        descriptionEn: campaignDraft.descriptionEn,
+        descriptionTh: campaignDraft.descriptionTh,
         facebookPage: campaignDraft.facebookPage,
         facebookPost: campaignDraft.facebookPost,
         line: campaignDraft.line,
@@ -1132,6 +1281,8 @@ export default function QuestTable({
         subBannerTh: campaignDraft.subBannerTh,
         subBannerRightEn: campaignDraft.subBannerRightEn,
         subBannerRightTh: campaignDraft.subBannerRightTh,
+        cardBannerEn: campaignDraft.cardBannerEn,
+        cardBannerTh: campaignDraft.cardBannerTh,
       };
       const draftFingerprint = questCampaignFingerprint({
         ...campaignInput,
@@ -1186,27 +1337,27 @@ export default function QuestTable({
         : (committedCampaign?.campaignTasks ?? campaign.tasks);
 
       const draftTaskPayloads =
-        currentTaskPayloads ?? buildQuestTaskPayloads(taskDrafts, offersById);
+        currentTaskPayloads ?? buildQuestTaskPayloads(ownDrafts, offersById);
       const campaignTaskPayloads = adoptCommittedQuestTaskKeys(
         draftTaskPayloads,
         taskKeySourceTasks,
         campaignTasks,
       );
-      const taskRewardModel: QuestRewardModel =
-        taskDrafts.some(
+      const taskRewardModel: QuestRewardModel = resolveQuestRewardModel({
+        questType: campaignDraft.questType,
+        hasAdvancedTasks: ownDrafts.some(
           (task) =>
             task.task_type === "friend_referral" ||
             task.task_type === "spend_target",
-        ) ||
-        taskConfigPayload.audience.kind !== "all" ||
-        taskConfigPayload.reward_caps.max_awards_per_user !== null ||
-        taskConfigPayload.reward_caps.max_referrals_per_user !== null
-          ? "task_v2"
-          : isInitialCreate
-            ? "legacy_v1"
-            : (committedCampaign?.taskRewardModel ??
-              campaign.reward_model ??
-              "legacy_v1");
+        ),
+        hasNarrowAudience: taskConfigPayload.audience.kind !== "all",
+        hasRewardCaps:
+          taskConfigPayload.reward_caps.max_awards_per_user !== null ||
+          taskConfigPayload.reward_caps.max_referrals_per_user !== null,
+        isInitialCreate,
+        committedRewardModel: committedCampaign?.taskRewardModel,
+        campaignRewardModel: campaign.reward_model,
+      });
       const taskPayload: QuestTaskConfigSavePayload = {
         reward_model: taskRewardModel,
         expected_config_revision: Number(campaign.config_revision ?? 0),
@@ -1217,6 +1368,7 @@ export default function QuestTable({
         // campaign endpoint. Adopt those committed keys before the task save
         // so its config CAS continues from the server's new identity set.
         tasks: campaignTaskPayloads,
+        hidden_backup_offer_ids: hiddenBackupOfferIds,
       };
       const taskFingerprint = JSON.stringify({
         ...taskPayload,
@@ -1244,16 +1396,23 @@ export default function QuestTable({
         expected_config_revision: 0,
         tasks: committedTaskPayloads,
       });
-      if (didSaveTaskStage && taskQuest.tasks?.length === taskDrafts.length) {
+      if (didSaveTaskStage && taskQuest.tasks?.length === ownDrafts.length) {
         const savedTaskKeys = taskQuest.tasks.map((task) => task.task_key);
-        setTaskDrafts((current) =>
-          current.length === savedTaskKeys.length
-            ? current.map((task, index) => ({
-                ...task,
-                task_key: savedTaskKeys[index] ?? task.task_key,
-              }))
-            : current,
-        );
+        // Positional, over the operator's OWN rows only: backup rows are not
+        // in the saved list, so counting them would shift every key by one.
+        setRawTaskDrafts((current) => {
+          let own = -1;
+          return ownTaskDrafts(current).length === savedTaskKeys.length
+            ? current.map((task) =>
+                task.backup
+                  ? task
+                  : {
+                      ...task,
+                      task_key: savedTaskKeys[++own] ?? task.task_key,
+                    },
+              )
+            : current;
+        });
       }
       committedCampaignRef.current = {
         draftFingerprint,
@@ -1521,8 +1680,22 @@ export default function QuestTable({
     });
   };
 
+  /**
+   * Remove a row.
+   *
+   * One of the operator's own tasks simply leaves the list. A BACKUP row has
+   * nothing to delete — it is computed from the shop catalogue, not stored on
+   * the quest — so it joins the quest's suppression list instead, which stops
+   * the brand both showing to customers and paying into their score.
+   */
   const removeTask = (index: number) => {
-    setTaskDrafts((current) =>
+    const removed = taskDrafts[index];
+    if (removed?.backup) {
+      setHiddenBackupOfferIds((current) =>
+        hiddenAfterRemoving(current, removed),
+      );
+    }
+    setRawTaskDrafts((current) =>
       current
         .filter((_, i) => i !== index)
         .map((task, i) => ({ ...task, sort_order: i })),
@@ -1935,6 +2108,60 @@ export default function QuestTable({
     : effectiveTaskCatalog?.revision_workflow;
   const isRevisionDraft =
     !creatingNew && selectedQuest?.publication_status === "draft";
+  /**
+   * Whether the revision panel is worth any space in the editor.
+   *
+   * Direct create is the default route and now carries the same guards the
+   * revision preflight had, so a panel whose every control is inert is pure
+   * noise on the one screen an operator uses monthly.
+   *
+   * Driven by the SERVER's readiness rather than a hardcoded false: if the
+   * rollout gate is switched back on the panel returns with no code change.
+   * An existing draft keeps it regardless — hiding the only publish control
+   * for a draft that already exists would strand it with no way to finish.
+   */
+  /**
+   * One warning, rendered inside the step it is about.
+   *
+   * These used to share a combined box above the steps. A prize problem
+   * announced above the General fields is announced in the wrong room: the
+   * operator reads it, then has to work out where to go. The step rail already
+   * turns that step amber, so the box was repeating the signal while burying
+   * the location.
+   */
+  /**
+   * Prize ranks the server will refuse to change, mirrored so the screen does
+   * not offer an edit that cannot be saved. `derivedCampaignStatus` is the
+   * same window the server judges by.
+   */
+  const lockedRanks = lockedRewardRanks(
+    selectedQuest?.rewards,
+    derivedCampaignStatus,
+  );
+  // Keyed on SAVED prizes, not the draft list: the lock protects amounts
+  // entrants have seen, and a row added in this session has no entrant behind
+  // it. Same input `lockedRewardRanks` reads, so the notice and the greyed-out
+  // rows can never disagree.
+  const rewardLockNotice = questRewardLockNotice({
+    status: derivedCampaignStatus,
+    savedRewardCount: selectedQuest?.rewards?.length ?? 0,
+  });
+
+  const questConfigWarningFor = (code: QuestConfigWarning["code"]) => {
+    const warning = questConfigWarnings.find((entry) => entry.code === code);
+    if (!warning) return null;
+    return (
+      <p
+        role="status"
+        className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200"
+      >
+        {warning.message}
+      </p>
+    );
+  };
+
+  const showRevisionWorkflow =
+    isRevisionDraft || revisionWorkflow?.workflow_enabled === true;
   const revisionBlockedDecisions = Array.from(
     new Set([
       ...(selectedQuest?.blocked_decisions ?? []),
@@ -2170,6 +2397,124 @@ export default function QuestTable({
                 </p>
               </section>
 
+              {/*
+                GoGoQuest runs one at a time; sponsor quests run alongside it
+                and alongside each other. The server fixes the kind when the
+                quest is created — relabelling a live GoGoQuest would exempt it
+                from the one-at-a-time rule — so this is a plain read-out once
+                the quest exists.
+
+                Deliberately unstyled beyond the surrounding form: the design
+                for this belongs to the UX round, not to the rule that makes it
+                possible.
+              */}
+              <section className="mb-6">
+                <label
+                  htmlFor="quest-campaign-type"
+                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Quest kind
+                </label>
+                {creatingNew ? (
+                  <select
+                    id="quest-campaign-type"
+                    aria-label="Quest kind"
+                    value={campaignDraft.questType}
+                    onChange={(event) =>
+                      setCampaignDraft((draft) => ({
+                        ...draft,
+                        questType:
+                          event.target.value === "sponsor" ? "sponsor" : "ggq",
+                      }))
+                    }
+                    className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                  >
+                    <option value="ggq">
+                      GoGoQuest — the monthly campaign
+                    </option>
+                    <option value="sponsor">Sponsor quest</option>
+                  </select>
+                ) : (
+                  <p
+                    data-testid="quest-campaign-type"
+                    className="flex h-11 items-center text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {campaignDraft.questType === "sponsor"
+                      ? "Sponsor quest"
+                      : "GoGoQuest — the monthly campaign"}
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {creatingNew
+                    ? "Only one GoGoQuest can run at a time. Sponsor quests can run alongside it, and alongside each other."
+                    : "Set when the quest was created and cannot be changed."}
+                </p>
+              </section>
+
+              {/*
+                The line the customer reads on the quest card.
+                Unlike Quest name, which never leaves this screen, this is
+                customer copy — with two quests live at once, "GoGoQuest" and
+                "Sponsor quest" is not enough to choose between them.
+
+                Not gated on canEditCampaignEconomics: this is presentation,
+                like the social links, so a running quest can still fix a typo
+                its customers are reading.
+              */}
+              <section className="mb-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="quest-campaign-description-th"
+                      className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      Card line (Thai)
+                    </label>
+                    <Input
+                      id="quest-campaign-description-th"
+                      name="quest-campaign-description-th"
+                      type="text"
+                      maxLength={160}
+                      value={campaignDraft.descriptionTh}
+                      placeholder="ช้อปที่โลตัสแล้วลุ้นรางวัล"
+                      onChange={(event) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          descriptionTh: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="quest-campaign-description-en"
+                      className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      Card line (English)
+                    </label>
+                    <Input
+                      id="quest-campaign-description-en"
+                      name="quest-campaign-description-en"
+                      type="text"
+                      maxLength={160}
+                      value={campaignDraft.descriptionEn}
+                      placeholder="Shop at Lotus's and win"
+                      onChange={(event) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          descriptionEn: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  One line customers read on the quest card, so they can tell
+                  this quest from the others running at the same time. Up to 160
+                  characters each.
+                </p>
+              </section>
+
               <section className="mb-6">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
@@ -2278,7 +2623,7 @@ export default function QuestTable({
                     </div>
                   </div>
                   <div>
-                    <Label htmlFor="quest-campaign-facebook-page">
+                    <Label htmlFor="quest-campaign-facebook-page" optional>
                       Facebook page
                     </Label>
                     <Input
@@ -2295,7 +2640,7 @@ export default function QuestTable({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="quest-campaign-facebook-post">
+                    <Label htmlFor="quest-campaign-facebook-post" optional>
                       Facebook post
                     </Label>
                     <Input
@@ -2312,7 +2657,9 @@ export default function QuestTable({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="quest-campaign-line-link">LINE link</Label>
+                    <Label htmlFor="quest-campaign-line-link" optional>
+                      LINE link
+                    </Label>
                     <Input
                       id="quest-campaign-line-link"
                       name="line"
@@ -2341,9 +2688,18 @@ export default function QuestTable({
                       {QUEST_BANNER_FIELDS.filter((f) => f.required).length}{" "}
                       required
                     </p>
+                    {/*
+                      The rule the server will judge these files by, stated
+                      before a file is chosen. An operator who only learns the
+                      shape rule from a rejection has already exported the
+                      wrong file — and the size on each slot alone reads as
+                      "exactly this", which would stop someone shipping a
+                      perfectly good 2x export.
+                    */}
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Uploaded artwork shows here so you can check it before
-                      launch
+                      Bigger is fine · under{" "}
+                      {Math.floor(QUEST_MEDIA_MAX_UPLOAD_BYTES / (1024 * 1024))}{" "}
+                      MB each
                     </p>
                   </div>
                 ) : null}
@@ -2402,8 +2758,18 @@ export default function QuestTable({
                               {QUEST_BANNER_SURFACE_LABEL[surface]}
                             </span>
                             <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                              {spec.width}×{spec.height} ·{" "}
-                              {isRequired ? "required" : "optional"}
+                              {/*
+                                A fixed frame states its exact size; a card
+                                states only the width it needs, because its
+                                height follows the picture. Printing an exact
+                                size on a card would read as a demand and stop
+                                someone shipping a taller graphic the API
+                                accepts perfectly well.
+                              */}
+                              {spec.heightFlexible
+                                ? `${spec.width} wide · any height`
+                                : `${spec.width}×${spec.height}`}{" "}
+                              · {isRequired ? "required" : "optional"}
                             </span>
                           </span>
                           <span
@@ -2470,7 +2836,10 @@ export default function QuestTable({
                 ) : null}
               </section>
 
-              {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+              {!creatingNew &&
+              selectedQuest &&
+              canInspectEffectiveTasks &&
+              showRevisionWorkflow ? (
                 <section
                   aria-labelledby="quest-revision-heading"
                   className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
@@ -2739,169 +3108,6 @@ export default function QuestTable({
             </>
           )}
 
-          {/* Server-owned task view: part of step 3, not a page header. */}
-          {(!stepperEnabled || activeDetailTab === "tasks") &&
-          !creatingNew &&
-          selectedQuest &&
-          canInspectEffectiveTasks ? (
-            <section
-              aria-labelledby="effective-quest-tasks-heading"
-              className="mb-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]"
-            >
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h5
-                    id="effective-quest-tasks-heading"
-                    className="text-sm font-semibold text-gray-900 dark:text-white"
-                  >
-                    Effective customer tasks
-                  </h5>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    This catalog is the server-owned view rendered to customers.
-                    Stored Quest tasks and legacy compatibility rows are shown
-                    separately so the Admin count cannot hide live tasks.
-                  </p>
-                </div>
-                {effectiveTaskCatalog ? (
-                  <div className="flex shrink-0 flex-wrap gap-2 text-xs">
-                    <span className="rounded-full bg-white px-2.5 py-1 font-medium text-gray-700 dark:bg-white/[0.03] dark:text-gray-200">
-                      Stored: {effectiveTaskCatalog.stored_task_count}
-                    </span>
-                    <span className="bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300 rounded-full px-2.5 py-1 font-medium">
-                      Effective: {effectiveTaskCatalog.effective_task_count}
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-
-              {effectiveTasksQuery.isLoading ? (
-                <p role="status" className="mt-4 text-sm text-gray-500">
-                  Loading effective customer tasks…
-                </p>
-              ) : effectiveTasksQuery.isError ? (
-                <div
-                  role="alert"
-                  className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
-                >
-                  <p>
-                    {getApiErrorMessage(
-                      effectiveTasksQuery.error,
-                      "Couldn't load the effective customer task catalog. Economic controls are disabled until the server confirms edit capabilities.",
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    className="mt-1 font-medium underline"
-                    onClick={() => void effectiveTasksQuery.refetch()}
-                  >
-                    Retry task catalog
-                  </button>
-                </div>
-              ) : effectiveTaskCatalog ? (
-                <>
-                  <div
-                    role="note"
-                    className="mt-4 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
-                  >
-                    <span className="font-semibold">
-                      {
-                        EFFECTIVE_CATALOG_SOURCE_LABELS[
-                          effectiveTaskCatalog.catalog_source
-                        ]
-                      }
-                      .
-                    </span>{" "}
-                    {effectiveTaskCatalog.catalog_source ===
-                    "legacy_compatibility"
-                      ? "These compatibility rows describe current customer behavior and are not managed in the Offers module. Create a future Quest revision for economic changes."
-                      : effectiveTaskCatalog.catalog_source === "canonical"
-                        ? "Customer definitions come from this Quest's stored task configuration."
-                        : "This Quest currently exposes no customer task definitions."}
-                  </div>
-
-                  {/*
-                    Gated on the same notion as the task banner: a running
-                    campaign is editable, so a freeze_reason of
-                    QUEST_ALREADY_STARTED must not be announced as a freeze.
-
-                    The notice stays gated on campaignEconomicsFrozen because
-                    it is also what explains the disabled window, audience and
-                    cap fields — those really are locked once entrants are
-                    competing, and removing it would leave that unexplained.
-
-                    What it must NOT do is imply the same about tasks. Sitting
-                    above the task list, "Quest economics are frozen" read as
-                    "your tasks are frozen": a merchant paused an offer on GGQ
-                    August 2026 and it stayed on the board all month because
-                    the operator believed the list was locked. So when task
-                    economics are still live, the notice says so explicitly.
-                  */}
-                  {mutationCapabilities?.freeze_reason &&
-                  campaignEconomicsFrozen ? (
-                    <p
-                      role="status"
-                      className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-                    >
-                      {formatQuestFreezeReason(
-                        mutationCapabilities.freeze_reason,
-                      )}{" "}
-                      {!taskEconomicsFrozen
-                        ? "The task list below is still editable — you can add, remove or reprice tasks while the campaign runs."
-                        : null}
-                    </p>
-                  ) : null}
-
-                  {effectiveTaskCatalog.tasks.length > 0 ? (
-                    <div className="mt-4 space-y-2">
-                      {effectiveTaskCatalog.tasks.map((task, index) => (
-                        <article
-                          key={task.task_key}
-                          data-testid="effective-quest-task"
-                          className="grid gap-3 rounded-lg border border-gray-200 bg-white px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center dark:border-gray-800 dark:bg-gray-900"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-semibold text-gray-400">
-                                {index + 1}
-                              </span>
-                              <span className="text-sm font-semibold text-gray-900 dark:text-white">
-                                {effectiveTaskLabel(task)}
-                              </span>
-                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-white/[0.02] dark:text-gray-300">
-                                {EFFECTIVE_TASK_SOURCE_LABELS[task.source]}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                              EN: {task.wording_en || effectiveTaskLabel(task)}
-                            </p>
-                            {task.wording_th ? (
-                              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                                TH: {task.wording_th}
-                              </p>
-                            ) : null}
-                            <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-                              Key: {task.task_key} ·{" "}
-                              {task.editable_fields.length > 0
-                                ? `Editable: ${task.editable_fields.join(", ")}`
-                                : "Read-only compatibility definition"}
-                            </p>
-                          </div>
-                          <div className="bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300 justify-self-start rounded-full px-3 py-1 text-sm font-semibold sm:justify-self-end">
-                            +{Number(task.points)} points
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-                      No customer tasks are exposed for this Quest.
-                    </p>
-                  )}
-                </>
-              ) : null}
-            </section>
-          ) : null}
-
           {!stepperEnabled ? (
             <div
               role="tablist"
@@ -2964,6 +3170,7 @@ export default function QuestTable({
               role="tabpanel"
               aria-labelledby="quest-detail-tab-tasks"
             >
+              {questConfigWarningFor("QUEST_LIVE_WITHOUT_TASKS")}
               <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   {/* Named by the step header already. */}
@@ -2973,7 +3180,50 @@ export default function QuestTable({
                     </h5>
                   )}
                 </div>
+                {/*
+                  Yours versus what the customer actually sees. The two used to
+                  head a separate panel below this one, which is what made the
+                  backup set read as a different kind of thing; the rows now sit
+                  in this list, so the count belongs on this list too.
+                */}
+                {effectiveTaskCatalog && !creatingNew ? (
+                  <div className="flex shrink-0 flex-wrap gap-2 text-xs">
+                    <span className="rounded-full bg-gray-100 px-2.5 py-1 font-medium text-gray-700 dark:bg-white/[0.06] dark:text-gray-200">
+                      Yours: {effectiveTaskCatalog.stored_task_count}
+                    </span>
+                    <span className="bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300 rounded-full px-2.5 py-1 font-medium">
+                      Customers see: {effectiveTaskCatalog.effective_task_count}
+                    </span>
+                  </div>
+                ) : null}
               </div>
+
+              {/*
+                The catalogue decides which rows are backup and whether the
+                economic controls may be trusted, so its failure has to be
+                visible in this panel rather than in one the operator can no
+                longer see.
+              */}
+              {!creatingNew && effectiveTasksQuery.isError ? (
+                <div
+                  role="alert"
+                  className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+                >
+                  <p>
+                    {getApiErrorMessage(
+                      effectiveTasksQuery.error,
+                      "Couldn't load what customers currently see. Economic controls stay disabled until the server answers.",
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-1 font-medium underline"
+                    onClick={() => void effectiveTasksQuery.refetch()}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : null}
 
               {taskEconomicsFrozen && (
                 <p
@@ -2986,6 +3236,25 @@ export default function QuestTable({
                     : "Presentation changes are also disabled."}
                 </p>
               )}
+              {/*
+                Sitting above the task list, "Quest economics are frozen" read
+                as "your tasks are frozen": a merchant paused an offer on GGQ
+                August 2026 and it stayed on the board all month because the
+                operator believed the list was locked. When task economics are
+                still live, say so in the same breath.
+              */}
+              {!taskEconomicsFrozen &&
+              campaignEconomicsFrozen &&
+              mutationCapabilities?.freeze_reason ? (
+                <p
+                  role="status"
+                  className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                >
+                  {formatQuestFreezeReason(mutationCapabilities.freeze_reason)}{" "}
+                  The task list below is still editable — you can add, remove or
+                  reprice tasks while the campaign runs.
+                </p>
+              ) : null}
               {capabilityContractUnavailable &&
               !effectiveTasksQuery.isLoading ? (
                 <p
@@ -3207,6 +3476,14 @@ export default function QuestTable({
                       serverTask?.editable_fields.includes("notes") === true);
                   const summary = summaryForTask(deeplinkSummaries, task);
                   const insight = insightsForTask(taskInsights, task.task_key);
+                  /**
+                   * A BACKUP row: a brand customers see because this quest has
+                   * no task of its own for it. Same frame and same fields as
+                   * the operator's own tasks — they read as one kind of thing
+                   * now — separated by a dashed edge and a warning inside.
+                   * Typing in one makes it theirs.
+                   */
+                  const isBackup = Boolean(task.backup);
                   const taskFieldPrefix = `quest-task-${index}`;
                   const typeFieldId = `${taskFieldPrefix}-type`;
                   const brandFieldId = `${taskFieldPrefix}-brand`;
@@ -3229,12 +3506,19 @@ export default function QuestTable({
                         setTaskDragFrom(null);
                         setTaskDragOver(null);
                       }}
-                      className={`shadow-theme-xs rounded-xl border bg-white p-4 transition-colors dark:bg-white/[0.03] ${
+                      data-testid={isBackup ? "quest-backup-task" : undefined}
+                      className={`shadow-theme-xs rounded-xl border p-4 transition-colors ${
+                        isBackup
+                          ? "border-dashed border-amber-300 bg-amber-50/40 dark:border-amber-800/60 dark:bg-amber-950/10"
+                          : "bg-white dark:bg-white/[0.03]"
+                      } ${
                         taskDragFrom === index
                           ? "border-gray-100 opacity-50 dark:border-gray-800"
                           : taskDragFrom !== null && taskDragOver === index
                             ? "border-brand-400 bg-brand-50 dark:bg-brand-500/10"
-                            : "border-gray-100 dark:border-gray-800"
+                            : isBackup
+                              ? ""
+                              : "border-gray-100 dark:border-gray-800"
                       }`}
                     >
                       {/*
@@ -3252,8 +3536,11 @@ export default function QuestTable({
                           type="button"
                           aria-label={`Drag to reorder task ${index + 1}`}
                           title="Drag to reorder"
-                          draggable={canEditTaskEconomics}
-                          disabled={!canEditTaskEconomics}
+                          // A backup row has no position of its own to keep:
+                          // the server rebuilds the set and its order on every
+                          // load, so a drag here would not survive a reload.
+                          draggable={canEditTaskEconomics && !isBackup}
+                          disabled={!canEditTaskEconomics || isBackup}
                           onDragStart={(event) => {
                             setTaskDragFrom(index);
                             event.dataTransfer.effectAllowed = "move";
@@ -3274,15 +3561,52 @@ export default function QuestTable({
                           {index + 1}
                         </div>
                         <div className="min-w-[200px] flex-1">
-                          <QuestTaskTypeSelect
-                            id={typeFieldId}
-                            value={task.task_type}
-                            disabled={!canEditTaskEconomics}
-                            onChange={(taskType) =>
-                              updateTaskType(index, taskType)
-                            }
-                          />
+                          {/*
+                            The points bonus is not one of the task types an
+                            operator can choose, so an empty "Choose task type"
+                            box would invite them to pick one for a rule they
+                            cannot touch. It says what it is instead.
+                          */}
+                          {task.backup?.system_rule ? (
+                            <>
+                              <p className="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+                                Task type
+                              </p>
+                              <p className="flex h-11 items-center text-sm text-gray-700 dark:text-gray-300">
+                                Automatic bonus
+                              </p>
+                            </>
+                          ) : (
+                            <QuestTaskTypeSelect
+                              id={typeFieldId}
+                              value={task.task_type}
+                              disabled={!canEditTaskEconomics}
+                              onChange={(taskType) =>
+                                updateTaskType(index, taskType)
+                              }
+                            />
+                          )}
                         </div>
+                        {task.backup?.system_rule ? (
+                          <>
+                            <div className="w-[110px]">
+                              <p className="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+                                Points
+                              </p>
+                              <p className="flex h-11 items-center text-sm text-gray-700 dark:text-gray-300">
+                                {Number(task.points)}
+                              </p>
+                            </div>
+                            <div className="min-w-[220px] flex-1">
+                              <p className="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+                                What customers see
+                              </p>
+                              <p className="flex h-11 items-center text-sm text-gray-700 dark:text-gray-300">
+                                {task.wording_en?.trim() || "—"}
+                              </p>
+                            </div>
+                          </>
+                        ) : null}
                         {task.task_type === "brand_purchase" && (
                           <div className="min-w-[180px] flex-1">
                             <label
@@ -3455,7 +3779,19 @@ export default function QuestTable({
                         ) : null}
                         <ControlButton
                           role="secondary"
-                          disabled={!canEditTaskEconomics}
+                          // The points bonus is paid by separate code nothing
+                          // on this screen reaches, so removing its row would
+                          // hide a rule that keeps paying. Every other backup
+                          // row can go: it stops showing AND stops paying.
+                          disabled={
+                            !canEditTaskEconomics ||
+                            task.backup?.system_rule === true
+                          }
+                          title={
+                            task.backup?.system_rule
+                              ? "This is an automatic system rule, not a brand — it cannot be removed here."
+                              : undefined
+                          }
                           onClick={() => removeTask(index)}
                         >
                           Remove
@@ -3474,7 +3810,38 @@ export default function QuestTable({
                         </p>
                       ) : null}
 
-                      {task.task_type === "brand_purchase" && offer ? (
+                      {/*
+                        The question the operator could not answer from the old
+                        screen: "if admin creates a task, what happens to the
+                        backup set?" The answer is per-row, so it is stated on
+                        the row it is true of rather than in a paragraph above
+                        a list.
+                      */}
+                      {isBackup ? (
+                        <p
+                          data-testid="quest-backup-task-note"
+                          className="mt-2 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-300"
+                        >
+                          <span aria-hidden>⚠</span>
+                          <span>
+                            {backupTaskNotice(
+                              task,
+                              offer?.offer_name_display || offer?.offer_name,
+                            )}
+                          </span>
+                        </p>
+                      ) : null}
+
+                      {/*
+                        A row adopted from the backup set carries no offer or
+                        brand number yet — the server resolves those when it
+                        stores the task — so the line would print two bare
+                        labels with nothing after them.
+                      */}
+                      {task.task_type === "brand_purchase" &&
+                      offer &&
+                      Number.isFinite(Number(task.offer_id)) &&
+                      Number.isFinite(Number(task.merchant_id)) ? (
                         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                           <span>Offer {task.offer_id}</span>
                           <span>Brand {task.merchant_id}</span>
@@ -3631,6 +3998,7 @@ export default function QuestTable({
               role="tabpanel"
               aria-labelledby="quest-detail-tab-leaderboard"
             >
+              {questConfigWarningFor("QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING")}
               <div className="mb-3 flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
                 <div>
                   <h5 className="text-base font-semibold text-gray-900 dark:text-white">
@@ -3767,6 +4135,32 @@ export default function QuestTable({
               role="tabpanel"
               aria-labelledby="quest-detail-tab-rewards"
             >
+              {questConfigWarningFor("QUEST_LIVE_WITHOUT_REWARDS")}
+              {/*
+                One notice, at the top of the step. There used to be a second,
+                hardcoded green box under the prize total saying the opposite
+                on a live quest — and still promising the confirmation prompt
+                that the outright lock replaced.
+              */}
+              {rewardLockNotice.tone === "success" ? (
+                <div className="border-success-200 border-l-success-500 bg-success-50 dark:border-success-800 dark:border-l-success-500 dark:bg-success-500/10 mb-4 rounded-lg border border-l-4 px-4 py-3 text-sm">
+                  <p className="text-success-800 dark:text-success-300 font-semibold">
+                    {rewardLockNotice.title}
+                  </p>
+                  <p className="text-success-700 dark:text-success-400 mt-0.5">
+                    {rewardLockNotice.body}
+                  </p>
+                </div>
+              ) : (
+                <div className="border-warning-200 border-l-warning-500 bg-warning-50 dark:border-warning-800 dark:border-l-warning-500 dark:bg-warning-500/10 mb-4 rounded-lg border border-l-4 px-4 py-3 text-sm">
+                  <p className="text-warning-800 dark:text-warning-300 font-semibold">
+                    {rewardLockNotice.title}
+                  </p>
+                  <p className="text-warning-700 dark:text-warning-400 mt-0.5">
+                    {rewardLockNotice.body}
+                  </p>
+                </div>
+              )}
               {/*
                 Distribution leads the step: how the prizes get paid is the
                 decision that gates setting the amounts, so it reads before
@@ -4008,10 +4402,30 @@ export default function QuestTable({
                   const rewardFieldPrefix = `quest-reward-${index}`;
                   const rewardFieldId = `${rewardFieldPrefix}-amount`;
                   const currencyFieldId = `${rewardFieldPrefix}-currency`;
+                  // Saved on a started quest: entrants are competing for this
+                  // exact amount, so it is read-only rather than confirmable.
+                  const rewardLocked = lockedRanks.has(Number(reward.rank));
+                  const rewardEditable = canEditRewards && !rewardLocked;
                   return (
+                    /*
+                      A locked prize is drawn as a closed row, not as an open
+                      one with a note beside it: sunken instead of raised, a
+                      dashed edge instead of a solid one, and the rank badge
+                      off its brand colour. A greyed word next to a card that
+                      still looks like every other card reads as a comment ON
+                      the card rather than as the card being shut.
+                    */
                     <article
                       key={reward.clientId}
-                      className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+                      data-testid={
+                        rewardLocked ? "quest-reward-row-locked" : undefined
+                      }
+                      aria-disabled={rewardLocked || undefined}
+                      className={
+                        rewardLocked
+                          ? "rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]"
+                          : "shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+                      }
                     >
                       <div className="flex flex-wrap items-end gap-3">
                         {/*
@@ -4022,59 +4436,93 @@ export default function QuestTable({
                         */}
                         <span
                           aria-label={`Rank ${reward.rank}`}
-                          className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
+                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
+                            rewardLocked
+                              ? "bg-gray-200 text-gray-500 dark:bg-white/[0.06] dark:text-gray-400"
+                              : "bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300"
+                          }`}
                         >
                           {reward.rank}
                         </span>
-                        <div className="min-w-[150px] flex-1">
-                          <label
-                            htmlFor={rewardFieldId}
-                            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Reward
-                          </label>
-                          <input
-                            id={rewardFieldId}
-                            name={rewardFieldId}
-                            type="number"
-                            min={0}
-                            max={1000000}
-                            value={reward.reward}
+                        {rewardLocked ? (
+                          /*
+                            Read, not operated. A disabled input is still a box
+                            an operator will click into and wonder about; the
+                            rank badge in this same row was written the same
+                            way, "rather than as a disabled text box an
+                            operator would try to type into".
+                          */
+                          <div className="flex flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
+                            <span className="text-lg font-semibold text-gray-700 tabular-nums dark:text-gray-300">
+                              {Number(reward.reward).toLocaleString()}
+                            </span>
+                            <span className="text-sm text-gray-500 dark:text-gray-400">
+                              {reward.currency}
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="min-w-[150px] flex-1">
+                              <label
+                                htmlFor={rewardFieldId}
+                                className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                              >
+                                Reward
+                              </label>
+                              <input
+                                id={rewardFieldId}
+                                name={rewardFieldId}
+                                type="number"
+                                min={0}
+                                max={1000000}
+                                value={reward.reward}
+                                disabled={!rewardEditable}
+                                onChange={(e) =>
+                                  updateReward(index, {
+                                    reward: Number(e.target.value),
+                                  })
+                                }
+                                className={`h-11 w-full rounded-lg border px-3 text-right text-sm disabled:cursor-not-allowed ${
+                                  rewardLocked
+                                    ? "border-transparent bg-gray-100 text-gray-500 dark:bg-white/[0.04] dark:text-gray-400"
+                                    : "border-gray-300 bg-white disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                                }`}
+                              />
+                            </div>
+                            <div className="w-[110px]">
+                              <label
+                                htmlFor={currencyFieldId}
+                                className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                              >
+                                Currency
+                              </label>
+                              <Input
+                                id={currencyFieldId}
+                                name={currencyFieldId}
+                                value={reward.currency}
+                                disabled={!rewardEditable}
+                                onChange={(e) =>
+                                  updateReward(index, {
+                                    currency: e.target.value.toUpperCase(),
+                                  })
+                                }
+                              />
+                            </div>
+                          </>
+                        )}
+                        {rewardLocked ? (
+                          <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-gray-600 uppercase dark:bg-white/[0.06] dark:text-gray-400">
+                            Locked
+                          </span>
+                        ) : (
+                          <ControlButton
+                            role="secondary"
                             disabled={!canEditRewards}
-                            onChange={(e) =>
-                              updateReward(index, {
-                                reward: Number(e.target.value),
-                              })
-                            }
-                            className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-right text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
-                          />
-                        </div>
-                        <div className="w-[110px]">
-                          <label
-                            htmlFor={currencyFieldId}
-                            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            onClick={() => removeReward(index)}
                           >
-                            Currency
-                          </label>
-                          <Input
-                            id={currencyFieldId}
-                            name={currencyFieldId}
-                            value={reward.currency}
-                            disabled={!canEditRewards}
-                            onChange={(e) =>
-                              updateReward(index, {
-                                currency: e.target.value.toUpperCase(),
-                              })
-                            }
-                          />
-                        </div>
-                        <ControlButton
-                          role="secondary"
-                          disabled={!canEditRewards}
-                          onClick={() => removeReward(index)}
-                        >
-                          Remove
-                        </ControlButton>
+                            Remove
+                          </ControlButton>
+                        )}
                       </div>
                     </article>
                   );
@@ -4120,15 +4568,6 @@ export default function QuestTable({
                       </span>
                     </div>
                   ) : null}
-                  <div className="border-success-200 border-l-success-500 bg-success-50 dark:border-success-800 dark:border-l-success-500 dark:bg-success-500/10 mt-4 rounded-lg border border-l-4 px-4 py-3 text-sm">
-                    <p className="text-success-800 dark:text-success-300 font-semibold">
-                      Change these any time before the quest starts.
-                    </p>
-                    <p className="text-success-700 dark:text-success-400 mt-0.5">
-                      Once it is running, editing a prize asks you to confirm
-                      first — entrants are already competing for these amounts.
-                    </p>
-                  </div>
                 </>
               ) : null}
             </section>

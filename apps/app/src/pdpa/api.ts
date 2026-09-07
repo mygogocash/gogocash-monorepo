@@ -53,6 +53,12 @@ export type RecordCookieConsentInput = {
   method: string;
   purposes: CookieConsentPurpose[];
   locale?: "en" | "th";
+  /**
+   * #2230 — CONSENT_POLICY_VERSION at decision time, so the server row can say
+   * WHICH notice was agreed to rather than only its wording. Optional on the
+   * wire for deploy-order safety, but every current caller sends it.
+   */
+  policyVersion?: number;
 };
 
 // prod-readiness F13: cookie/tracking consent is captured for anonymous

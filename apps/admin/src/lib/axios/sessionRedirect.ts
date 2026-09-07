@@ -1,4 +1,27 @@
+import { safeAppPathFromCallback } from "@/lib/safeCallbackUrl";
+
 export const SIGN_IN_PATH = "/signin";
+
+/**
+ * The sign-in URL to bounce an expired session to, carrying where they were.
+ *
+ * #2263 — the offers ops-alert deep-links to `/brands?status=pending_review`.
+ * The edge gate (`proxy.ts`) and the client gate (`AuthGuard.tsx`) both keep
+ * that link across login; this is the third route to `/signin`, taken when a
+ * request 401s mid-visit, and without a callback it drops the operator on the
+ * dashboard.
+ *
+ * The candidate goes through the same `safeAppPathFromCallback` guard the
+ * consuming end uses, so a hostile `window.location` cannot smuggle an
+ * off-origin target in — and a rejected one degrades to a bare `/signin`
+ * rather than to something unvalidated.
+ */
+export function signInHrefFor(pathname: string, search: string): string {
+  if (pathname.startsWith(SIGN_IN_PATH)) return SIGN_IN_PATH;
+  const candidate = safeAppPathFromCallback(`${pathname}${search}`);
+  if (!candidate) return SIGN_IN_PATH;
+  return `${SIGN_IN_PATH}?callbackUrl=${encodeURIComponent(candidate)}`;
+}
 
 /**
  * Real-API mode only: a 401 through the BFF means the NextAuth session (or its

@@ -12,17 +12,24 @@ How GoGoCash represents a cashback offer and how its rate and branding must be
 rendered. Read this before quoting any percentage to a user.
 
 The activation mechanics live in [gototrack](../gototrack/index.md); this domain
-covers what an offer *is*, not how to turn one on.
+covers what an offer *is*, plus the catalog first-shop path
+([first-shop](./first-shop.md)), homepage CTA ([homepage-cta](./homepage-cta.md)),
+and order-ID claim backstop ([order-id-claim](./order-id-claim.md)).
 
 ## Concepts
 
+- [first-shop](./first-shop.md) — login then mint on session; guest shop is not the default
+- [homepage-cta](./homepage-cta.md) — pick a shop then Shop Now; Paste and Go is not the homepage default
+- [order-id-claim](./order-id-claim.md) — missing-conversion claim is a recovery backstop, not a homepage CTA
 - [offer](./offer.md) — the Offer entity, commissions, and per-offer Max cap
+- [impact-source](./impact-source.md) — `source=impact` skeleton; mint/postback gated until ≥1 Active contract
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix
 - [logo-resolution](./logo-resolution.md) — `resolvePublicOfferLogo` fallback order
 - [golink](./golink.md) — paste-a-link → match offer → mint tracked deeplink
-- [gogocompare](./gogocompare.md) — paste shop URLs, rank by จ่ายสุทธิ, mint via GoLink
+- [gogocompare](./gogocompare.md) — paste shop URLs, rank by จ่ายสุทธิ vs Shopback admin rates, mint via GoLink
 - [webmcp](./webmcp.md) — catalog site tools on customer web; not GoGoTrack MCP
+- [sponsor-subid-map](./sponsor-subid-map.md) — sponsored `/go` click_id overlay; never overwrite mint identity slots
 
 Wallet / withdrawable nets (fee + Max-cap gate) live in
 [conversion-net](../ledger/conversion-net.md), not here.

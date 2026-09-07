@@ -14,14 +14,100 @@ import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
  * quests created before it (and quests that simply do not want that card) stay
  * valid. Do not collapse this back into "every field is required".
  */
+// `heightFlexible` marks the CARDS, which size to their own artwork. The
+// hero is a fixed 16:9 frame and holds its shape.
 export const QUEST_BANNER_FIELDS = [
-  { key: 'banner_en', label: 'Banner EN', required: true },
-  { key: 'banner_th', label: 'Banner TH', required: true },
-  { key: 'sub_banner_en', label: 'Sub banner EN', required: true },
-  { key: 'sub_banner_th', label: 'Sub banner TH', required: true },
-  { key: 'sub_banner_right_en', label: 'Sub banner right EN', required: false },
-  { key: 'sub_banner_right_th', label: 'Sub banner right TH', required: false },
+  {
+    key: 'banner_en',
+    label: 'Banner EN',
+    required: true,
+    width: 1920,
+    height: 1080,
+    heightFlexible: false,
+  },
+  {
+    key: 'banner_th',
+    label: 'Banner TH',
+    required: true,
+    width: 1920,
+    height: 1080,
+    heightFlexible: false,
+  },
+  {
+    key: 'sub_banner_en',
+    label: 'Sub banner EN',
+    required: true,
+    width: 1216,
+    height: 930,
+    heightFlexible: true,
+  },
+  {
+    key: 'sub_banner_th',
+    label: 'Sub banner TH',
+    required: true,
+    width: 1216,
+    height: 930,
+    heightFlexible: true,
+  },
+  {
+    key: 'sub_banner_right_en',
+    label: 'Sub banner right EN',
+    required: false,
+    width: 484,
+    height: 320,
+    heightFlexible: true,
+  },
+  {
+    key: 'sub_banner_right_th',
+    label: 'Sub banner right TH',
+    required: false,
+    width: 484,
+    height: 320,
+    heightFlexible: true,
+  },
+  {
+    // The quest card, on the list screen. Facebook cover ratio. NOT flexible:
+    // a card in a grid holds its frame, so bigger is fine only at the same
+    // shape. Optional because every quest that exists predates it.
+    key: 'card_banner_en',
+    label: 'Card banner EN',
+    required: false,
+    width: 851,
+    height: 315,
+    heightFlexible: false,
+  },
+  {
+    key: 'card_banner_th',
+    label: 'Card banner TH',
+    required: false,
+    width: 851,
+    height: 315,
+    heightFlexible: false,
+  },
 ] as const;
+
+/**
+ * How many times its own width a flexible-height banner may be. Runtime copy
+ * of `QUEST_MEDIA_MAX_HEIGHT_MULTIPLE`; parity is asserted by the contract spec.
+ */
+export const QUEST_BANNER_MAX_HEIGHT_MULTIPLE = 3;
+
+/**
+ * Quest banners cap at 8 MB, tighter than the 10 MB the media pipeline allows
+ * everywhere else. A quest save carries up to six images in ONE multipart
+ * request, so the global per-file limit is the wrong ceiling here.
+ */
+export const QUEST_BANNER_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * How far an upload's aspect ratio may drift from its slot's.
+ *
+ * Export tools round: 1921x1080 is the same picture as 1920x1080 to anyone
+ * looking at it. Refusing that would teach operators to fight the form. 2% is
+ * wide enough for rounding and narrow enough to still reject 4:3 or square
+ * art, which is what actually breaks the customer screen.
+ */
+const QUEST_BANNER_RATIO_TOLERANCE = 0.02;
 
 export type QuestBannerKey = (typeof QUEST_BANNER_FIELDS)[number]['key'];
 export type QuestBannerFiles = Partial<
@@ -59,7 +145,7 @@ async function assertGenuineImage(
   const label = QUEST_BANNER_FIELDS.find((field) => field.key === key)!.label;
   if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
     throw new BadRequestException(
-      `${label} must be a genuine PNG, JPEG, or WebP image. Please choose the image again.`,
+      `${label} isn't a picture we can use. Save it as PNG, JPG or WebP.`,
     );
   }
 
@@ -68,21 +154,23 @@ async function assertGenuineImage(
     buffer = await readMulterUploadBuffer(file);
   } catch {
     throw new BadRequestException(
-      `${label} could not be read. Please choose the image again.`,
+      `${label} couldn't be opened. Choose another picture.`,
     );
   }
   if (!buffer.length) {
-    throw new BadRequestException(
-      `${label} is empty. Please choose the image again.`,
-    );
+    throw new BadRequestException(`${label} is empty. Choose another picture.`);
   }
-  const maxBytes = resolveMaxUploadBytes();
+  // The tighter of the two: the pipeline's global per-file ceiling, and the
+  // quest-specific cap. A quest save carries up to six images in one request.
+  const maxBytes = Math.min(resolveMaxUploadBytes(), QUEST_BANNER_MAX_BYTES);
   if (buffer.length > maxBytes) {
     throw new BadRequestException(
-      `${label} is too large. Please upload an image under ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
+      `${label} is too large. Use a picture under ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
     );
   }
 
+  let width: number;
+  let height: number;
   try {
     const metadata = await sharp(buffer, { failOn: 'error' }).metadata();
     if (
@@ -92,9 +180,68 @@ async function assertGenuineImage(
     ) {
       throw new Error('unsupported image');
     }
+    width = metadata.width;
+    height = metadata.height;
   } catch {
     throw new BadRequestException(
-      `${label} must be a genuine PNG, JPEG, or WebP image. Please choose the image again.`,
+      `${label} isn't a picture we can use. Save it as PNG, JPG or WebP.`,
+    );
+  }
+
+  assertQuestBannerShape(key, width, height);
+}
+
+/**
+ * The shape rules, decided 1 Sep 2026: an upload may be BIGGER than the slot's
+ * target, but must hold the slot's shape and must not be smaller.
+ *
+ * Shape is checked before size on purpose. A picture that is both the wrong
+ * shape and too small has one real problem — it is the wrong picture — and
+ * naming the size first sends the operator to re-export at a bigger version of
+ * the same mistake.
+ */
+function assertQuestBannerShape(
+  key: QuestBannerKey,
+  width: number,
+  height: number,
+): void {
+  const slot = QUEST_BANNER_FIELDS.find((field) => field.key === key)!;
+  const size = `${width} × ${height}`;
+
+  // Width is a floor on EVERY slot: a narrow upload is upscaled by the layout
+  // and looks soft on every phone, whatever the slot's height rule is.
+  if (width < slot.width) {
+    throw new BadRequestException(
+      `${slot.label} is too narrow. It needs to be at least ${slot.width} pixels wide. Yours is ${size}.`,
+    );
+  }
+
+  if (slot.heightFlexible) {
+    // A card sizes to its artwork, so there is no shape to hold — only a
+    // ceiling, or one wrong export renders as a screen-height ribbon.
+    const maxHeight = width * QUEST_BANNER_MAX_HEIGHT_MULTIPLE;
+    if (height > maxHeight) {
+      throw new BadRequestException(
+        `${slot.label} is too tall. It can be any height up to ${maxHeight} pixels for a picture this wide. Yours is ${size}.`,
+      );
+    }
+    return;
+  }
+
+  const target = `${slot.width} × ${slot.height}`;
+
+  const ratioDelta =
+    Math.abs(width / height - slot.width / slot.height) /
+    (slot.width / slot.height);
+  if (ratioDelta > QUEST_BANNER_RATIO_TOLERANCE) {
+    throw new BadRequestException(
+      `${slot.label} is the wrong shape. It needs to be ${target} — or any bigger picture with the same shape. Yours is ${size}.`,
+    );
+  }
+
+  if (height < slot.height) {
+    throw new BadRequestException(
+      `${slot.label} is too small. It needs to be at least ${target}. Yours is ${size}.`,
     );
   }
 }
@@ -114,9 +261,7 @@ export async function validateQuestBannerFiles(
   for (const { key, label, required } of QUEST_BANNER_FIELDS) {
     const candidates = files[key] ?? [];
     if (candidates.length > 1) {
-      throw new BadRequestException(
-        `${label} accepts one image only. Please choose a single image.`,
-      );
+      throw new BadRequestException(`${label} accepts one picture only.`);
     }
     const file = candidates[0];
     if (!file) {

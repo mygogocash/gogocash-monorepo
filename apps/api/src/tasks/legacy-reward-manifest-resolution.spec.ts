@@ -186,11 +186,27 @@ describe('legacy reward manifest resolution plan', () => {
       buildLegacyManifestResolutionPlan(wrongAmount, snapshot()),
     ).toThrow(/immutable quest rewards/i);
 
+    // A task_v2 quest CAN receive a winner list now: the rank prize is paid for
+    // every quest through the same machinery, from that quest's own frozen and
+    // attested list (founder call 2026-09-02). Only the special-point round is
+    // still legacy economics, so a task_v2 quest supplies no evidence for it.
     const taskV2 = snapshot();
     taskV2.quest!.reward_model = 'task_v2';
-    expect(() => buildLegacyManifestResolutionPlan(evidence(), taskV2)).toThrow(
-      /legacy quest/i,
+    const taskV2Evidence = evidence();
+    taskV2Evidence.manifests = taskV2Evidence.manifests.filter(
+      (manifest) => manifest.reward_type === 'rank',
     );
+    expect(() =>
+      buildLegacyManifestResolutionPlan(taskV2Evidence, taskV2),
+    ).not.toThrow();
+
+    // An unknown model is still refused: nothing has taught this tool what its
+    // economics are, and a winner list is what authorises real money.
+    const unknownModel = snapshot();
+    unknownModel.quest!.reward_model = 'future_v3';
+    expect(() =>
+      buildLegacyManifestResolutionPlan(evidence(), unknownModel),
+    ).toThrow(/reward model/i);
 
     const ready = snapshot();
     ready.quest!.legacy_payout_reconciliation_status = 'ready';

@@ -217,8 +217,12 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     );
     expect(shopee).toBeDefined();
     expect(shopee?.enabled).toBe(true);
-    expect(shopee?.offer_id).toBe(5030);
-    expect(shopee?.network_merchant_id).toBe(103876);
+    // 5031 ("Shopee TH - CPS"), the general storefront programme, not the
+    // KOL-only 5030 — GoGoCash is not enrolled as a KOL, so 5030's higher
+    // headline rate was never earnable. Switched on founder decision 2026-09-01.
+    // Both offers share `com.shopee.th`, so exactly one may own the brand.
+    expect(shopee?.offer_id).toBe(5031);
+    expect(shopee?.network_merchant_id).toBe(103877);
     expect(shopee?.android_packages).toContain('com.shopee.th');
 
     const others = defaultGototrackMerchants.filter(

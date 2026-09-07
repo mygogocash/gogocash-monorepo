@@ -161,6 +161,14 @@ const en: NotificationLocaleCopy = {
       ...enReference(vars),
     ],
   },
+  'referral.friend_joined': {
+    subject: () => 'Your friend joined GoGoCash',
+    lines: (vars) => [
+      'Someone you invited just created their account.',
+      'Your referral bonus follows once they verify a phone number and start earning cashback.',
+      ...enReference(vars),
+    ],
+  },
   'referral.bonus_credited': {
     subject: (vars) =>
       `Your referral earned you ${vars.points?.trim() || 'a bonus'} points`,
@@ -254,6 +262,14 @@ const th: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       `${vars.questName?.trim() || 'ภารกิจ'} สำเร็จแล้ว`,
       `คะแนนที่เพิ่ม: ${vars.points?.trim() || 'ดูได้ที่ยอดคะแนนของคุณ'}`,
+      ...thReference(vars),
+    ],
+  },
+  'referral.friend_joined': {
+    subject: () => 'เพื่อนของคุณเข้าร่วม GoGoCash แล้ว',
+    lines: (vars) => [
+      'เพื่อนที่คุณชวนเพิ่งสมัครบัญชีเรียบร้อยแล้ว',
+      'โบนัสแนะนำเพื่อนจะเข้าเมื่อเพื่อนยืนยันเบอร์โทรศัพท์และเริ่มได้รับเงินคืน',
       ...thReference(vars),
     ],
   },
@@ -351,6 +367,14 @@ const vi: Partial<NotificationLocaleCopy> = {
     lines: (vars) => [
       `${vars.questName?.trim() || 'Một nhiệm vụ'} đã hoàn thành.`,
       `Điểm được cộng: ${vars.points?.trim() || 'xem số dư điểm của bạn'}.`,
+      ...viReference(vars),
+    ],
+  },
+  'referral.friend_joined': {
+    subject: () => 'Bạn bè của bạn đã tham gia GoGoCash',
+    lines: (vars) => [
+      'Người bạn mời vừa tạo tài khoản.',
+      'Điểm thưởng giới thiệu sẽ đến khi họ xác minh số điện thoại và bắt đầu nhận hoàn tiền.',
       ...viReference(vars),
     ],
   },

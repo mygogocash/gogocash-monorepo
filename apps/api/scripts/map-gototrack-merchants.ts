@@ -160,6 +160,15 @@ export type MapMerchantsPort = {
    * review.
    */
   findInvolveOfferByOfferId(offerId: number): Promise<OfferRow | null>;
+  /**
+   * Read the provider catalogue once, before any per-merchant lookup. Involve has
+   * no per-offer endpoint, so every `findRemoteInvolveOffer` resolves against one
+   * shared catalogue index; discovering it lazily inside the loop meant the first
+   * merchant paid the whole read and a failure there was reported as that
+   * merchant's identity verdict. Warming separately keeps a provider fault
+   * distinguishable from a supply fact.
+   */
+  warmRemoteOfferIndex(): Promise<void>;
   findRemoteInvolveOffer(offerId: number): Promise<RemoteOffer | null>;
   updateMerchant(
     merchantId: string,
@@ -596,6 +605,25 @@ export async function runMapMerchants(
     return stats;
   }
 
+  // One catalogue read for the whole audit, before any verdict is formed. If the
+  // provider cannot be read, no merchant's commercial status is knowable, so stop
+  // here — reporting 47 individual "identity unproven" lines for one upstream
+  // failure invites the reader to conclude the supply is missing.
+  try {
+    await port.warmRemoteOfferIndex();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    stats.errors.push({
+      merchantId: '(catalogue)',
+      error: `provider catalogue unavailable, no merchant audited: ${message}`,
+    });
+    logger.error(
+      `[map-gototrack-merchants] provider catalogue unavailable: ${message}`,
+    );
+    stats.exitCode = 2;
+    return stats;
+  }
+
   const livePlans: MerchantPlan[] = [];
   const perMerchant = new Map<string, MerchantRow>();
   for await (const merchant of port.scanMerchants()) {
@@ -696,8 +724,11 @@ function loadApproveFile(path: string): ApprovePlan {
  * ---------------------------------------------------------------------------
  */
 
+// Only the catalogue read is required. `findOfferByOfferId` was deliberately
+// dropped: it collapses an infra fault into the same `null` a genuine miss
+// returns, which is the conflation this audit must not make.
 type InvolveClientLike = {
-  findOfferByOfferId(offerId: number): Promise<Record<string, unknown> | null>;
+  loadOfferIndex(): Promise<Map<number, Record<string, unknown>>>;
 };
 
 export function createMongoosePort(
@@ -713,6 +744,11 @@ export function createMongoosePort(
   const brands: any = db.collection('brands');
   const offers: any = db.collection('offers');
   /* eslint-enable @typescript-eslint/no-explicit-any */
+  // The one catalogue read every verdict derives from. Held here so the audit
+  // never re-enters the service mid-loop: the service's index has a 5-minute
+  // TTL, so a long run would otherwise trigger a fresh read inside the loop and
+  // report an infra timeout as that merchant's identity verdict.
+  let warmedIndex: Map<number, Record<string, unknown>> | null = null;
   return {
     scanMerchants: () => merchants.find({}),
     async findBrandsBySlug(slug) {
@@ -772,9 +808,27 @@ export function createMongoosePort(
         }),
       );
     },
+    async warmRemoteOfferIndex() {
+      // Throws on a provider fault (OFFER_INDEX_TIMEOUT, auth failure) rather
+      // than resolving empty, so the caller can abort instead of reading a
+      // failed catalogue as an empty one.
+      warmedIndex = await involve.loadOfferIndex();
+    },
     async findRemoteInvolveOffer(offerId) {
-      const row = await involve.findOfferByOfferId(offerId);
-      if (!row) return null;
+      if (!warmedIndex) {
+        // Never silently fall back to a lazy read — that is the path that turns
+        // a provider fault into 47 "identity unproven" verdicts.
+        throw new Error(
+          'offer index not warmed; call warmRemoteOfferIndex before resolving offers',
+        );
+      }
+      if (!Number.isFinite(offerId)) return null;
+      const row = warmedIndex.get(offerId);
+      // Identity guard, carried over from InvolveService.findOfferByOfferId.
+      // `/offers/all` is a LIST endpoint, so identity is not structural here.
+      // What this port returns is PERSISTED onto the merchant, so a mismatched
+      // row would write one merchant's commissions against another's id.
+      if (!row || Number(row.offer_id) !== offerId) return null;
       const remoteOfferId = Number(row.offer_id);
       const remoteMerchantId = Number(row.merchant_id);
       if (

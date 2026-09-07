@@ -103,6 +103,16 @@ class GototrackDetectorModule : Module() {
       stopMonitorService()
     }
 
+    // #2379 — Accept/body taps now open the activation screen directly via an
+    // activity PendingIntent, which — unlike the old broadcast trampoline —
+    // does not auto-cancel the prompt. The /gototrack/activate route calls
+    // this on arrival so a served prompt never lingers. No-op off-Android by
+    // construction (the module is absent there).
+    AsyncFunction("dismissPromptNotification") {
+      NotificationManagerCompat.from(requireContext())
+        .cancel(GototrackMonitorService.NOTIFICATION_ID_PROMPT)
+    }
+
     AsyncFunction("syncBackgroundPromptConfig") { config: Map<String, Any?> ->
       val prefs = GototrackPromptPreferences(requireContext())
       val enabled = config["enabled"] as? Boolean ?: false

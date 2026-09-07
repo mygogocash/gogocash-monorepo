@@ -7,6 +7,11 @@ export type GoGoTrackDetector = {
   getCurrentForegroundPackage(): Promise<string | null>;
   startDetection(): Promise<void>;
   stopDetection(): Promise<void>;
+  /**
+   * #2379 — clears the native activation prompt (Android notification 7102).
+   * Optional so iOS/web stubs stay untouched; absent there by construction.
+   */
+  dismissPromptNotification?(): Promise<void>;
   syncBackgroundPromptConfig?(config: {
     enabled: boolean;
     authToken?: string | null;
@@ -26,6 +31,7 @@ export function createUnsupportedGoGoTrackDetector(): GoGoTrackDetector {
     getCurrentForegroundPackage: async () => null,
     startDetection: async () => undefined,
     stopDetection: async () => undefined,
+    dismissPromptNotification: async () => undefined,
   };
 }
 

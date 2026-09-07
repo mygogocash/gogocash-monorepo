@@ -99,3 +99,20 @@ export function merchantMatchToPromptPayload(input: {
     networkMerchantId: input.networkMerchantId,
   };
 }
+
+/**
+ * #2379 — clears the native activation prompt (Android notification 7102).
+ * Accept/body taps now open /gototrack/activate directly, and action taps
+ * don't auto-cancel, so the route calls this on arrival — otherwise a served
+ * prompt lingers after doing its job. Dynamic import keeps the native module
+ * (and expo-modules-core) out of the web bundle path; safe no-op everywhere
+ * the detector is unsupported.
+ */
+export async function dismissGoGoTrackNativePrompt(): Promise<void> {
+  try {
+    const { gototrackDetector } = await import("./detectorInstance");
+    await gototrackDetector.dismissPromptNotification?.();
+  } catch {
+    // Unsupported platform or missing bridge — nothing to dismiss.
+  }
+}

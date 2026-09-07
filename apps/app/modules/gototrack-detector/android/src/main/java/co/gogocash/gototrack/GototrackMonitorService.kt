@@ -189,11 +189,13 @@ class GototrackMonitorService : Service() {
         detectionEventId,
       )
 
+    // Android 12+ / 16 (targetSdk 36) notification trampoline BAL fix (#2379):
+    // Use an Activity Intent directly with PendingIntent.getActivity so tapping Accept
+    // (or tapping the notification body) carries foreground launch privilege without a receiver hop.
     val acceptIntent =
-      Intent(this, GototrackPromptReceiver::class.java).apply {
-        action = GototrackPromptReceiver.ACTION_ACCEPT
-        putExtra(GototrackPromptReceiver.EXTRA_DEEPLINK, deepLink)
-        putExtra(GototrackPromptReceiver.EXTRA_MERCHANT_ID, merchantId)
+      Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        setPackage(this@GototrackMonitorService.packageName)
       }
     val dismissIntent =
       Intent(this, GototrackPromptReceiver::class.java).apply {
@@ -212,7 +214,7 @@ class GototrackMonitorService : Service() {
       }
 
     val acceptPending =
-      PendingIntent.getBroadcast(
+      PendingIntent.getActivity(
         this,
         1,
         acceptIntent,
@@ -242,12 +244,17 @@ class GototrackMonitorService : Service() {
         )
         .setOngoing(false)
         .setAutoCancel(true)
+        .setContentIntent(acceptPending)
         // F2 — re-posting the same (id, tag) notification without
         // setOnlyAlertOnce re-buzzes the user. The cooldown is the calm
         // period; setOnlyAlertOnce keeps that calm period actually calm.
         .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        // #2379 — body taps previously did nothing (no content intent), so a
+        // user tapping the prompt text got zero feedback. Route body taps to
+        // the same activation intent; setAutoCancel(true) dismisses on tap.
+        .setContentIntent(acceptPending)
         .setDeleteIntent(swipePending)
         .addAction(
           android.R.drawable.ic_menu_close_clear_cancel,
@@ -401,7 +408,10 @@ class GototrackMonitorService : Service() {
     private const val CHANNEL_ID = "gototrack_monitor"
     private const val PROMPT_CHANNEL_ID = "gototrack_prompt"
     private const val NOTIFICATION_ID_MONITOR = 7101
-    private const val NOTIFICATION_ID_PROMPT = 7102
+    // #2379 — internal (not private) so GototrackDetectorModule can cancel
+    // the prompt when the /gototrack/activate route arrives: action taps on
+    // an activity PendingIntent don't auto-cancel.
+    internal const val NOTIFICATION_ID_PROMPT = 7102
     private const val LOOKBACK_MS = 120_000L
     private const val POLL_INTERVAL_MS = 3_000L
     // F2 — 60s minimum between detect POSTs for the same package. The

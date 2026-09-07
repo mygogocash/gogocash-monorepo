@@ -44,4 +44,19 @@ describe('AffiliateProviderRegistry', () => {
     expect(enabled).toEqual([involve]);
     expect(enabled).not.toContain(optimise);
   });
+
+  it('registeredProviders > given a mix of enabled/disabled > then returns every adapter so a skip can be logged', () => {
+    expect(registry.registeredProviders()).toEqual([involve, optimise]);
+  });
+});
+
+describe('AffiliateProviderRegistry with impact skeleton', () => {
+  it("providerFor > given 'impact' > then resolves the impact provider", () => {
+    const impact = fakeProvider('impact', false);
+    const registry = new AffiliateProviderRegistry([
+      fakeProvider('involve', true),
+      impact,
+    ]);
+    expect(registry.providerFor('impact')).toBe(impact);
+  });
 });

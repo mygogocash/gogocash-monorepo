@@ -28,14 +28,13 @@ describe("profile form hydration", () => {
     ).toBe("Mueang Phuket");
   });
 
-  it("maps persisted KYC fields, ISO country, and ISO birthdate to form values", () => {
+  it("maps persisted profile fields, ISO country, and ISO birthdate to form values", () => {
     expect(
       mapUserProfileToProfileFormValues({
         _id: "user-a",
         birthdate: "1994-03-14T00:00:00.000Z",
         city: "Mueang Phuket",
         country: "TH",
-        id_card: "1234567890123",
         legal_address: "12 Account A Road",
         provider: "phone",
         state: "Phuket",
@@ -47,21 +46,20 @@ describe("profile form hydration", () => {
       birthdate: "14-03-1994",
       city: "Mueang Phuket",
       country: "Thailand",
-      idNumber: "1234567890123",
-      idType: "national",
       state: "Phuket",
       username: "Account A",
       zip: "83000",
     });
   });
 
-  it("uses passport when no national ID exists and ignores non-string PII", () => {
+  it("ignores non-string PII and falls back to the session name", () => {
+    // The identity-document case this test also covered is gone: collection of
+    // `id_card` / `passport` was withdrawn, so there is nothing to hydrate.
     expect(
       mapUserProfileToProfileFormValues(
         {
           _id: "user-a",
           legal_address: 42 as unknown as string,
-          passport: "AB1234567",
           provider: "phone",
           username: null as unknown as string,
         },
@@ -69,8 +67,6 @@ describe("profile form hydration", () => {
       ),
     ).toMatchObject({
       address: "",
-      idNumber: "AB1234567",
-      idType: "passport",
       username: "Session name",
     });
   });

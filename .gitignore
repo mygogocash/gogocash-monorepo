@@ -49,6 +49,10 @@ apps/admin/public/env-manifest.json
 # reading these files. Never commit one.
 apps/app/public/robots.txt
 apps/app/public/sitemap.xml
+apps/app/public/sitemap.md
+apps/app/public/llms.txt
+apps/app/public/skills.md
+apps/app/public/rss.xml
 
 # Editor/tool backup copies. `packages/contracts/src/offer-display-tags.ts.bak`
 # reached main this way — swept in by the Phase 4 shared-packages migration
@@ -63,6 +67,12 @@ apps/app/public/sitemap.xml
 # misc
 .worktrees/
 .superpowers/
+# Local Mimosa review ledger — per-session hook runs, not product source.
+.mimosa/
+# Cursor hook bookkeeping — per-machine run timestamps and local transcript
+# mtimes. Rewritten every session, so tracking it dirties the tree constantly
+# and blocks branch switches.
+.cursor/hooks/state/
 .DS_Store
 *.log
 coverage/

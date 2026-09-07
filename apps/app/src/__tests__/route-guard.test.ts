@@ -7,7 +7,6 @@ import {
   isAllowedInternalCallbackPath,
   isProtectedNativePath,
   sanitizeCallbackPath,
-  shouldBlockProductionFixtureData,
 } from "@mobile/auth/routeGuard";
 import { getProtectedRouteIds } from "@mobile/navigation/routes";
 
@@ -82,13 +81,5 @@ describe("Expo protected route guard", () => {
     expect(findRouteForPathname("/gototrack/merchant/grocery-galaxy")).toMatchObject({
       id: "gototrackMerchant",
     });
-  });
-
-  it("production fixture guard > given protected account data routes > then production blocks local fixtures until backend mode is enabled", () => {
-    expect(shouldBlockProductionFixtureData("/wallet", "production", "fixtures")).toBe(true);
-    expect(shouldBlockProductionFixtureData("/profile", "production", "disabled")).toBe(true);
-    expect(shouldBlockProductionFixtureData("/wallet", "production", "backend")).toBe(false);
-    expect(shouldBlockProductionFixtureData("/wallet", "staging", "fixtures")).toBe(false);
-    expect(shouldBlockProductionFixtureData("/", "production", "fixtures")).toBe(false);
   });
 });

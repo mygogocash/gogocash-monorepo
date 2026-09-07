@@ -13,6 +13,10 @@ import {
   questMyPointSumEndpoint,
   questMyRankEndpoint,
   questWindowEndpoint,
+  namedCustomerQuestId,
+  questLeaderboardByQuestPath,
+  questRankByQuestPath,
+  questWindowForQuestId,
 } from "@mobile/quest/questRankMapper";
 
 // Real /point/check-points row shape (verified against api-beta 2026-07-22): each row
@@ -199,6 +203,7 @@ describe("mapQuestWindow", () => {
     expect(win).toMatchObject({
       startPath: "2026-07-01",
       endPath: "2026-07-31",
+      questId: "6a43f952106c296bf96389be",
     });
     expect(win?.bannerEn).toBe("1j5ZVzJtHTAwP0XNrWWU70QxZs7Kld2Ns");
     expect(win?.scoring).toEqual({
@@ -377,5 +382,85 @@ describe("endpoint constants", () => {
     expect(questLeaderboardEndpoint).toBe("/point/check-points");
     expect(questMyRankEndpoint).toBe("/point/my-quest-list");
     expect(questMyPointSumEndpoint).toBe("/point/get-my-point-sum-all-month");
+  });
+});
+
+/**
+ * Reads addressed by quest rather than by date.
+ *
+ * The dated routes answer "the quest covering these dates", which the server
+ * pins to GoGoQuest on purpose. A screen showing a NAMED quest has to ask for
+ * it by name or it gets the monthly campaign's numbers under someone else's
+ * banner.
+ */
+describe("quest reads addressed by quest id", () => {
+  it("given a quest id > then each read addresses that quest", () => {
+    expect(questLeaderboardByQuestPath("quest-1")).toBe(
+      "/point/quest-leaderboard/quest-1",
+    );
+    expect(questRankByQuestPath("quest-1")).toBe("/point/quest-rank/quest-1");
+  });
+
+  /**
+   * Prod 4 Sep 2026: guest GET /quest/leaderboard bound Expo [questId] to the
+   * path segment "leaderboard", then called /point/quest-leaderboard/leaderboard
+   * and got 400 Invalid quest id. Reserved route words are not quest ids.
+   */
+  it("given the reserved leaderboard path segment > then it is not a quest id", () => {
+    expect(namedCustomerQuestId("leaderboard")).toBeUndefined();
+    expect(namedCustomerQuestId("Leaderboard")).toBeUndefined();
+    expect(namedCustomerQuestId("history")).toBeUndefined();
+    expect(namedCustomerQuestId("6007b9532f1833859a76be24")).toBe(
+      "6007b9532f1833859a76be24",
+    );
+    expect(namedCustomerQuestId("quest-1")).toBe("quest-1");
+  });
+
+  it("given an id carrying url characters > then they are escaped rather than injected", () => {
+    expect(questLeaderboardByQuestPath("a/b?c")).toBe(
+      "/point/quest-leaderboard/a%2Fb%3Fc",
+    );
+    expect(questRankByQuestPath("a/b?c")).toBe("/point/quest-rank/a%2Fb%3Fc");
+  });
+});
+
+describe("questWindowForQuestId", () => {
+  const rows = [
+    {
+      _id: "quest-ggq",
+      start_date: "2026-08-16T00:00:00.000Z",
+      end_date: "2026-09-15T00:00:00.000Z",
+      banner_en: "ggq-en.png",
+    },
+    {
+      _id: "quest-sponsor",
+      start_date: "2026-09-02T00:00:00.000Z",
+      end_date: "2026-09-12T00:00:00.000Z",
+      banner_en: "sponsor-en.png",
+    },
+  ];
+
+  it("given the live list > then it takes the named quest, not the first one", () => {
+    // The whole point: the first row is GoGoQuest, and a sponsor page asking
+    // for its own window must not be handed it.
+    const window = questWindowForQuestId(rows, "quest-sponsor");
+
+    expect(window?.startPath).toBe("2026-09-02");
+    expect(window?.endPath).toBe("2026-09-12");
+    expect(window?.bannerEn).toBe("sponsor-en.png");
+  });
+
+  it("given an id that is not in the list > then there is no window rather than a wrong one", () => {
+    expect(questWindowForQuestId(rows, "quest-gone")).toBeNull();
+  });
+
+  it("given no id > then there is no window", () => {
+    expect(questWindowForQuestId(rows, undefined)).toBeNull();
+  });
+
+  it("given a payload that is not a list > then there is no window", () => {
+    for (const payload of [null, undefined, {}, "quests"]) {
+      expect(questWindowForQuestId(payload, "quest-ggq")).toBeNull();
+    }
   });
 });

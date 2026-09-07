@@ -89,7 +89,7 @@ describe('hosted policy after-Put failure QA harness', () => {
   it('keeps production, URL, SHA, role token, marker, and operator confirmation gates fail closed', () => {
     const source = readFileSync(script, 'utf8');
     for (const token of [
-      'https://api.dev.gogocash.co',
+      'https://api-staging.gogocash.co',
       'https://api-staging.gogocash.co',
       'production API is forbidden',
       'CANDIDATE_SHA must be an exact lowercase 40-character Git SHA',

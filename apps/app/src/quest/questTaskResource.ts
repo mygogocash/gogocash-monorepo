@@ -16,6 +16,7 @@ import type { Locale } from "@mobile/i18n/locales";
 
 import {
   mapQuestTaskCatalog,
+  questTaskCatalogByQuestPath,
   questTaskCatalogEndpoint,
   type MappedQuestTaskCatalog,
   type QuestTaskCatalogSource,
@@ -29,6 +30,7 @@ import {
 export {
   mapBackendQuestTasks,
   mapQuestTaskCatalog,
+  questTaskCatalogByQuestPath,
   questTaskCatalogEndpoint,
   questTaskEndpoint,
 };
@@ -92,11 +94,15 @@ export function questTaskQueryKey(
   ] as const;
 }
 
-export function questTaskCatalogQueryKey(apiUrl: string, locale: Locale) {
+export function questTaskCatalogQueryKey(
+  apiUrl: string,
+  locale: Locale,
+  questId?: string,
+) {
   return [
     "quest-task-catalog",
     apiUrl,
-    questTaskCatalogEndpoint,
+    questId ? questTaskCatalogByQuestPath(questId) : questTaskCatalogEndpoint,
     locale,
   ] as const;
 }
@@ -132,7 +138,12 @@ export function useQuestTaskRows(): QuestTaskResourceResult {
   });
 
   const retry = () => {
-    if (shouldFetchBackend && auth.isAuthed && sessionScope && requestIdentity) {
+    if (
+      shouldFetchBackend &&
+      auth.isAuthed &&
+      sessionScope &&
+      requestIdentity
+    ) {
       void query.refetch();
     }
   };
@@ -164,7 +175,9 @@ export function useQuestTaskRows(): QuestTaskResourceResult {
   };
 }
 
-export function useQuestTaskCatalog(): QuestTaskCatalogResourceResult {
+export function useQuestTaskCatalog(
+  questId?: string,
+): QuestTaskCatalogResourceResult {
   const env = useMemo(() => getMobileEnv(), []);
   const { locale } = useLocale();
   const shouldFetchBackend = env.accountDataSource === "backend";
@@ -174,14 +187,14 @@ export function useQuestTaskCatalog(): QuestTaskCatalogResourceResult {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client)
         throw new Error("Quest task catalog session store is unavailable.");
-      const payload = await fetchQuestTaskCatalogPayload(client);
+      const payload = await fetchQuestTaskCatalogPayload(client, questId);
       const catalog = mapQuestTaskCatalog(payload, locale);
       if (!catalog) {
         throw new Error("Quest task catalog response is invalid.");
       }
       return catalog;
     },
-    queryKey: questTaskCatalogQueryKey(env.apiUrl, locale),
+    queryKey: questTaskCatalogQueryKey(env.apiUrl, locale, questId),
     retry: false,
   });
 
@@ -242,8 +255,11 @@ export async function fetchQuestTaskPayload(
 
 export async function fetchQuestTaskCatalogPayload(
   client: QuestTaskBaseClient,
+  questId?: string,
 ): Promise<unknown> {
-  return client.get(questTaskCatalogEndpoint);
+  return client.get(
+    questId ? questTaskCatalogByQuestPath(questId) : questTaskCatalogEndpoint,
+  );
 }
 
 export function mergeQuestTaskCatalogProgress(

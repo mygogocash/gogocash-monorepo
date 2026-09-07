@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
 import request from 'supertest';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -23,8 +27,6 @@ import type { Request } from 'express';
 const otpService = {
   createOtp: jest.fn(),
   verifyOtp: jest.fn(),
-  sendOtpToEmail: jest.fn(),
-  verifyOtpAndCreateToken: jest.fn(),
 };
 const emailService = { sendOtp: jest.fn() };
 const authService = {
@@ -575,14 +577,73 @@ describe('AuthController', () => {
     });
   });
 
-  describe('POST /auth/send-otp (legacy raw endpoint) > given a NoSQL operator object as email', () => {
-    it('then it is rejected with 400 before any OtpService call', async () => {
+  describe('POST /auth/email/verify-otp (#2217 wrong vs expired)', () => {
+    it('a wrong code is 401 and does not mention expiry', async () => {
+      otpService.verifyOtp.mockResolvedValue(false);
+
       const res = await request(app.getHttpServer())
-        .post('/auth/send-otp')
-        .send({ email: { $gt: '' } });
+        .post('/auth/email/verify-otp')
+        .send({ email: 'user@example.com', otp: '000000' });
+
+      expect(res.status).toBe(401);
+      expect(JSON.stringify(res.body)).not.toMatch(/expired/i);
+      expect(authService.generateTempToken).not.toHaveBeenCalled();
+    });
+
+    it('an expired code stays 400 so the member is told to send a new one', async () => {
+      otpService.verifyOtp.mockRejectedValue(
+        new BadRequestException(
+          'OTP not found or expired. Please request a new one.',
+        ),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/email/verify-otp')
+        .send({ email: 'user@example.com', otp: '123456' });
 
       expect(res.status).toBe(400);
-      expect(otpService.sendOtpToEmail).not.toHaveBeenCalled();
+      expect(JSON.stringify(res.body)).toMatch(/expired/i);
+      expect(authService.generateTempToken).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * POST /auth/send-otp and POST /auth/verify-otp are REMOVED (#2216).
+   *
+   * They had no caller in this repository, were internet-reachable, and
+   * send-otp emailed a login code to any address supplied. #2212 locked them
+   * behind LEGACY_EMAIL_OTP_ENABLED; #2216 deletes the door, the UserOtp
+   * collection, and the switch. A leftover LEGACY_EMAIL_OTP_ENABLED=true must
+   * not bring them back.
+   *
+   * These tests are the fence: re-adding the routes turns them red.
+   */
+  describe('POST /auth/send-otp and /auth/verify-otp (removed, #2216)', () => {
+    const previous = process.env.LEGACY_EMAIL_OTP_ENABLED;
+
+    afterEach(() => {
+      if (previous === undefined) delete process.env.LEGACY_EMAIL_OTP_ENABLED;
+      else process.env.LEGACY_EMAIL_OTP_ENABLED = previous;
+    });
+
+    it('send-otp is gone even when the retired switch is on', async () => {
+      process.env.LEGACY_EMAIL_OTP_ENABLED = 'true';
+      const res = await request(app.getHttpServer())
+        .post('/auth/send-otp')
+        .send({ email: 'anyone@example.com' });
+
+      expect(res.status).toBe(404);
+      expect(otpService.verifyOtp).not.toHaveBeenCalled();
+    });
+
+    it('verify-otp is gone even when the retired switch is on', async () => {
+      process.env.LEGACY_EMAIL_OTP_ENABLED = 'true';
+      const res = await request(app.getHttpServer())
+        .post('/auth/verify-otp')
+        .send({ email: 'anyone@example.com', otp: '123456' });
+
+      expect(res.status).toBe(404);
+      expect(otpService.verifyOtp).not.toHaveBeenCalled();
     });
   });
 
@@ -690,12 +751,40 @@ describe('AuthController', () => {
           terms_version: undefined,
         },
         undefined,
+        undefined,
       );
       expect(res.body).toMatchObject({
         message: 'Login successful!',
         token: 'jwt',
         auth_flow: 'login',
       });
+    });
+
+    it('given a sibling referral_id > forwards it as the fifth argument', async () => {
+      const initData =
+        'query_id=AA&user=%7B%22id%22%3A1%7D&auth_date=1700000000&hash=abc';
+      authService.signInTelegramMiniApp.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'u1', provider: 'telegram' },
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+
+      const res = await request(miniApp.getHttpServer())
+        .post('/auth/log-in/telegram-miniapp')
+        .send({ initData, referral_id: 'K7M2QX' });
+
+      expect(res.status).toBe(201);
+      expect(authService.signInTelegramMiniApp).toHaveBeenCalledWith(
+        initData,
+        undefined,
+        {
+          terms_content_sha256: undefined,
+          terms_version: undefined,
+        },
+        undefined,
+        'K7M2QX',
+      );
     });
 
     it('given a missing initData > rejects with 400 before AuthService is called', async () => {

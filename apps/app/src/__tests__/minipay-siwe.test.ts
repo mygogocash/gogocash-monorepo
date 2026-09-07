@@ -124,6 +124,31 @@ describe("MiniPay SIWE message + exchange", () => {
       age_attested: true,
     });
   });
+
+  it("exchangeMiniPaySiweAuth > given a short referral code > then forwards it as referral_id", async () => {
+    const fetchImpl = vi.fn(async () =>
+      Response.json({
+        token: "jwt-minipay",
+        user: { _id: "u1", provider: "minipay" },
+      }),
+    );
+
+    await exchangeMiniPaySiweAuth({
+      address: `0x${"a".repeat(40)}`,
+      apiUrl: "https://api.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      message: "msg",
+      referralId: "K7M2QX",
+      signature: `0x${"1".repeat(130)}`,
+    });
+
+    const request = (
+      fetchImpl.mock.calls as unknown as Array<[unknown, RequestInit]>
+    )[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      referral_id: "K7M2QX",
+    });
+  });
 });
 
 describe("MiniPay SIWE auto-login", () => {
@@ -159,11 +184,8 @@ describe("MiniPay SIWE auto-login", () => {
 
   it("startMiniPaySiweAutoLogin > given another login completes while the wallet prompt is open > then preserves the newer session", async () => {
     const address = `0x${"a".repeat(40)}`;
-    const request = vi.fn(
-      async ({ method }: { method: string }) =>
-        method === "eth_requestAccounts"
-          ? [address]
-          : `0x${"1".repeat(130)}`,
+    const request = vi.fn(async ({ method }: { method: string }) =>
+      method === "eth_requestAccounts" ? [address] : `0x${"1".repeat(130)}`,
     );
     vi.stubGlobal("window", {
       ethereum: { isMiniPay: true, request },

@@ -12,6 +12,7 @@ import {
   matchGoLinkOffer,
   parseShopeeShopIdFromUrl,
   goLinkProductRequiresXtraCoverage,
+  allowsGoLinkParentProductMintDogfood,
   shouldLookupGoLinkXtraShop,
 } from "@mobile/features/golinkResolve";
 import { translateCopy } from "@mobile/i18n/messages";
@@ -202,6 +203,21 @@ describe("parseShopeeShopIdFromUrl", () => {
     ).toBe("1234");
   });
 
+  it("given the GGC-331 production expand (query string, shop 12700335) > then returns that shop id", () => {
+    expect(
+      parseShopeeShopIdFromUrl(
+        "https://shopee.co.th/opaanlp/12700335/43081183143?__mobile__=1",
+      ),
+    ).toBe("12700335");
+    expect(
+      goLinkProductRequiresXtraCoverage({
+        brandToken: "shopee",
+        url: "https://shopee.co.th/opaanlp/12700335/43081183143?__mobile__=1",
+        region: "TH",
+      }),
+    ).toBe(true);
+  });
+
   it("given username-shaped paths that are not products > then returns null", () => {
     // Two segments (a shop page) — not a product.
     expect(parseShopeeShopIdFromUrl("https://shopee.co.th/shop/123456")).toBeNull();
@@ -388,6 +404,16 @@ describe("GoGoLink live wiring (source signals)", () => {
     expect(propsBlock).toContain("productPreview: GoLinkProductPreview;");
   });
 
+  it("GGC-331 > the coverage modal footer prefers the expanded host, not the pasted short host", () => {
+    // The 2026-09-04 screenshot cited "Link from s.shopee.co.th" after a
+    // successful expand, which is how the short-host hunch started. The dialog
+    // must prefer productPreview.resolvedUrl so the footer names the
+    // destination that was actually judged.
+    expect(screenSource).toContain(
+      "getGoLinkSourceHost(productPreview.resolvedUrl || href)",
+    );
+  });
+
   it("the shared hook + helper own the catalog match, preview fetch, and create-affiliate mint", () => {
     const hookSource = readFileSync(
       resolve(__dirname, "../features/useGoLinkResolution.ts"),
@@ -404,6 +430,7 @@ describe("GoGoLink live wiring (source signals)", () => {
     expect(hookSource).toContain("shouldLookupGoLinkXtraShop(");
     expect(hookSource).toContain("buildGoLinkXtraShopQuery(");
     expect(hookSource).toContain("mapXtraShopToGoLinkOffer(");
+    expect(hookSource).toContain("allowsGoLinkParentProductMintDogfood(");
     expect(hookSource).toContain("/explore/shops?");
     // Regression: unscoped page-1 scrape missed Shopee TH on staging.
     expect(hookSource).not.toContain('limit: "100"');
@@ -524,6 +551,47 @@ describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
         brandToken: "shopee",
         url: "https://s.shopee.co.th/AbCdEfGh",
         region: "TH",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("allowsGoLinkParentProductMintDogfood (#2254 / GGC-332)", () => {
+  const parent = {
+    source: "involve" as const,
+    offer_id: 5031,
+    merchant_id: 103877,
+  };
+
+  it("keeps the #2254 dogfood shop allowlist empty after Android FAIL", () => {
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "12700335",
+        offer: parent,
+      }),
+    ).toBe(false);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "33910323",
+        offer: parent,
+      }),
+    ).toBe(false);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "123456",
+        offer: parent,
+      }),
+    ).toBe(false);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: null,
+        offer: parent,
+      }),
+    ).toBe(false);
+    expect(
+      allowsGoLinkParentProductMintDogfood({
+        shopId: "12700335",
+        offer: { source: "involve", offer_id: 5030, merchant_id: 103876 },
       }),
     ).toBe(false);
   });

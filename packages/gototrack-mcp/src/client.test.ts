@@ -11,7 +11,7 @@ describe('createGototrackClient', () => {
     }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const client = createGototrackClient({
-      apiUrl: 'https://api.dev.gogocash.co',
+      apiUrl: 'https://api-staging.gogocash.co',
       authToken: 'token',
     });
 
@@ -30,7 +30,7 @@ describe('createGototrackClient', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const client = createGototrackClient({
-      apiUrl: 'https://api.dev.gogocash.co',
+      apiUrl: 'https://api-staging.gogocash.co',
       authToken: 'customer-jwt',
     });
 

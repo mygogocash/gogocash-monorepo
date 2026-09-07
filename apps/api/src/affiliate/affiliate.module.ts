@@ -1,9 +1,11 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { InvolveModule } from 'src/involve/involve.module';
 import { OptimiseModule } from 'src/optimise/optimise.module';
 import { OptimiseAffiliateProvider } from 'src/optimise/optimise.provider';
 import { AccesstradeModule } from 'src/accesstrade/accesstrade.module';
 import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provider';
+import { ImpactModule } from 'src/impact/impact.module';
+import { ImpactAffiliateProvider } from 'src/impact/impact.provider';
 import { AFFILIATE_PROVIDERS } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { InvolveAffiliateProvider } from './involve.provider';
@@ -18,20 +20,22 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
 /**
  * The affiliate provider seam.
  *
- * Imports InvolveModule (for the concrete InvolveService the adapter delegates
- * to) and nothing else — the dependency edge is one-way (AffiliateModule →
- * InvolveModule), so there is no import cycle. As more networks land, their
- * adapters get registered in the AFFILIATE_PROVIDERS factory below.
+ * Imports InvolveModule via forwardRef (SponsorModule → Affiliate → Involve →
+ * Sponsor cycle for #2464 attribution observer). Exports the registry and
+ * AffiliateTrackingService (sponsor /go mint). Catalogue sync still depends
+ * on the registry only — never a concrete network adapter.
  *
- * Only the registry is exported; consumers (offer sync cron, admin commission
- * refresh, tasks controller) depend on the registry, never on a concrete
- * network adapter.
+ * Impact remains a gated skeleton: mint/postback closed until ≥1 Active
+ * Impact contract (see ImpactAffiliateProvider / knowledge note).
  */
 @Module({
   imports: [
-    InvolveModule,
+    // forwardRef: SponsorModule → AffiliateModule → InvolveModule → SponsorModule
+    // when Involve optionally imports SponsorAttributionService (#2464).
+    forwardRef(() => InvolveModule),
     OptimiseModule,
     AccesstradeModule,
+    ImpactModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
@@ -42,17 +46,20 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     InvolveAffiliateProvider,
     OptimiseAffiliateProvider,
     AccesstradeAffiliateProvider,
+    ImpactAffiliateProvider,
     {
       provide: AFFILIATE_PROVIDERS,
       useFactory: (
         involve: InvolveAffiliateProvider,
         optimise: OptimiseAffiliateProvider,
         accesstrade: AccesstradeAffiliateProvider,
-      ) => [involve, optimise, accesstrade],
+        impact: ImpactAffiliateProvider,
+      ) => [involve, optimise, accesstrade, impact],
       inject: [
         InvolveAffiliateProvider,
         OptimiseAffiliateProvider,
         AccesstradeAffiliateProvider,
+        ImpactAffiliateProvider,
       ],
     },
     AffiliateProviderRegistry,
@@ -60,6 +67,7 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     JwtService,
     RateLimitGuard,
   ],
-  exports: [AffiliateProviderRegistry],
+
+  exports: [AffiliateProviderRegistry, AffiliateTrackingService],
 })
 export class AffiliateModule {}

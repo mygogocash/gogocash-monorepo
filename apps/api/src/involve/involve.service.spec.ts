@@ -9,7 +9,11 @@ import { getModelToken } from '@nestjs/mongoose';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Types } from 'mongoose';
 import axios from 'axios';
-import { InvolveConversionSyncError, InvolveService } from './involve.service';
+import {
+  InvolveConversionSyncError,
+  InvolveService,
+  PROVIDER_TIMEOUT_MS,
+} from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -62,6 +66,22 @@ function query<T>(value: T) {
   };
   result.session.mockReturnValue(result);
   return result;
+}
+
+/**
+ * Live Involve mint lookup vs the #2156 dead-row follow-up.
+ *
+ * Wave A stopped spreading `ACTIVE_OFFER_FILTER` (top-level
+ * `partner_availability`) and uses `mintOfferLookupAvailabilityFilter()` (`$or`)
+ * so circuit-hidden rows can still load for half-open recovery. The dead follow-up
+ * stays identity-only (`offer_id` + `source`). Discriminate on `disabled` / `$or`,
+ * not `partner_availability`.
+ */
+function isLiveInvolveMintLookup(filter: Record<string, unknown>): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(filter, 'disabled') ||
+    Object.prototype.hasOwnProperty.call(filter, '$or')
+  );
 }
 
 function reservationValueMatches(actual: unknown, expected: unknown): boolean {
@@ -635,10 +655,7 @@ describe('InvolveService', () => {
       const deadHit = query({ _id: new Types.ObjectId(), offer_id: 4896 });
       offerModel.findOne.mockImplementation(
         (filter: Record<string, unknown>) =>
-          filter &&
-          Object.prototype.hasOwnProperty.call(filter, 'partner_availability')
-            ? liveMiss
-            : deadHit,
+          filter && isLiveInvolveMintLookup(filter) ? liveMiss : deadHit,
       );
 
       await expect(
@@ -4207,6 +4224,42 @@ describe('InvolveService', () => {
       cache.get.mockResolvedValue('token-involve');
     });
 
+    // Two tests below shrink the catalogue-read timeout so the timeout path is
+    // reachable without waiting out the real budget. Capture the real value
+    // rather than re-typing it: a hardcoded restore silently installs a stale
+    // budget for every later test if the constant is ever retuned.
+    const realOfferIndexTimeoutMs = InvolveService.OFFER_INDEX_FETCH_TIMEOUT_MS;
+    afterEach(() => {
+      (InvolveService as any).OFFER_INDEX_FETCH_TIMEOUT_MS =
+        realOfferIndexTimeoutMs;
+    });
+
+    it('offer index > given the read pages sequentially > then the whole-read budget exceeds one page allowance', () => {
+      // The catalogue is read page by page, each page bounded by
+      // PROVIDER_TIMEOUT_MS. A whole-read deadline at or below one page's
+      // allowance is unmeetable by construction: it fires on healthy reads.
+      // This was 15_000 against a 20_000 page timeout and produced the
+      // GoGoTrack audit's 25 false `identity unproven` verdicts.
+      expect(InvolveService.OFFER_INDEX_FETCH_TIMEOUT_MS).toBeGreaterThan(
+        PROVIDER_TIMEOUT_MS,
+      );
+    });
+
+    it('offer index > given the provider never stops reporting nextPage > then paging stops at the cap instead of looping forever', async () => {
+      // A run that never settles never releases the coalescing guard, wedging
+      // every later caller for the lifetime of the process.
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 85 }], nextPage: true } },
+      } as never);
+
+      const rows = await service.fetchInvolveCommercialOffers();
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(
+        InvolveService.OFFER_INDEX_MAX_PAGES,
+      );
+      expect(rows).toHaveLength(InvolveService.OFFER_INDEX_MAX_PAGES);
+    });
+
     it('findOfferByOfferId > given the upstream row is a different offer > then returns null instead of the wrong merchant', async () => {
       mockedAxios.post.mockResolvedValue({
         data: {
@@ -4307,6 +4360,69 @@ describe('InvolveService', () => {
       await service.findOfferByOfferId(4341);
       await service.findOfferByOfferId(85);
 
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    // THE COALESCING GUARD DID NOT SURVIVE A TIMEOUT.
+    //
+    // `loadOfferIndex` raced the catalogue read against OFFER_INDEX_FETCH_TIMEOUT_MS
+    // and cleared `offerIndexInFlight` in a `finally` on the AWAITER. `Promise.race`
+    // cancels nothing, so on timeout the paging run kept going unobserved while the
+    // guard went null — and the next lookup started a SECOND full catalogue read.
+    // Under the GoGoTrack mapping audit's 47 sequential lookups that compounded:
+    // each abandoned read added load, which made the next read slower, which made it
+    // more likely to time out. 25 of 47 lookups failed that way, each surfacing as
+    // `identity unproven: provider returned no row for offer_id N` — an infra
+    // timeout reported as a commercial finding about supply.
+    it('findOfferByOfferId > given the catalogue read times out > then a second lookup does not start a second read', async () => {
+      (InvolveService as any).OFFER_INDEX_FETCH_TIMEOUT_MS = 10;
+      mockedAxios.post.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  data: {
+                    data: { data: [{ offer_id: 85 }, { offer_id: 4341 }] },
+                  },
+                }),
+              80,
+            ),
+          ) as never,
+      );
+
+      await expect(service.findOfferByOfferId(85)).resolves.toBeNull();
+      await expect(service.findOfferByOfferId(4341)).resolves.toBeNull();
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    // The abandoned read's rows were thrown away too: the IIFE had already rejected
+    // at its `await`, so `this.offerIndexCache = ...` never ran. A timed-out read did
+    // zero useful work — it paid the provider cost and discarded the result.
+    it('findOfferByOfferId > given a lookup timed out > then the completed read still populates the cache', async () => {
+      (InvolveService as any).OFFER_INDEX_FETCH_TIMEOUT_MS = 10;
+      mockedAxios.post.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  data: {
+                    data: { data: [{ offer_id: 85 }, { offer_id: 4341 }] },
+                  },
+                }),
+              80,
+            ),
+          ) as never,
+      );
+
+      await expect(service.findOfferByOfferId(85)).resolves.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      await expect(service.findOfferByOfferId(4341)).resolves.toMatchObject({
+        offer_id: 4341,
+      });
       expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
 

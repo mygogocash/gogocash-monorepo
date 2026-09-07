@@ -6,6 +6,7 @@ import {
 } from "@mobile/theme/icons";
 import { Link } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import {
   Image,
   type ImageSourcePropType,
@@ -963,6 +964,31 @@ function CommunityCard({
 // Web parity accent for PDPA delete actions (web: text-[#c45c00]).
 const PDPA_DANGER = "#C45C00";
 
+/**
+ * Render the scheduled purge date for the member.
+ *
+ * Falls back to the raw ISO date rather than throwing or rendering "Invalid
+ * Date": the point of showing it is that the member knows how long they have,
+ * and an unparseable value should still show something they can act on.
+ */
+function formatDeletionDate(iso: string, locale: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return iso;
+  }
+  try {
+    const dateLocale =
+      locale === "th" ? "th-TH" : locale === "vi" ? "vi-VN" : "en-GB";
+    return parsed.toLocaleDateString(dateLocale, {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
 // PDPA data portability + erasure (web parity: PdpaDataRightsSection).
 // Export posts to Nest POST /pdpa/data-export. Deletion is REAL (Google Play
 // policy, 2026-07-11): a two-tap confirm POSTs /user/account-deletion — the
@@ -995,6 +1021,22 @@ function PdpaDataRightsSection() {
    */
   const [deletionConfirmText, setDeletionConfirmText] = useState("");
   const [deletionPending, setDeletionPending] = useState(false);
+  /*
+   * The scheduled purge date, read from GET /user/profile.
+   *
+   * `POST /user/account-deletion/cancel` shipped without a caller, so the 30-day
+   * grace window was real on the server and unreachable in the app — a member
+   * who changed their mind had to open a support ticket. Requesting deletion
+   * signs the session out, so this state is what a member sees when they sign
+   * back in during the window.
+   *
+   * Absent means no deletion pending: Mongo omits unset fields, so a profile
+   * response without the key is the normal case and must render nothing.
+   */
+  const [deletionScheduledFor, setDeletionScheduledFor] = useState<
+    string | null
+  >(null);
+  const [cancelPending, setCancelPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);
   const exportPendingRef = useRef(false);
   const sessionSnapshot = useMobileSessionSnapshot();
@@ -1023,6 +1065,38 @@ function PdpaDataRightsSection() {
       setDeletionManagementUrl(null);
     }
   }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
+
+  // Read the pending-deletion state so the grace window is visible and
+  // cancellable. Best-effort: a failed profile read must not block the export or
+  // deletion actions, so it simply leaves the notice hidden.
+  useEffect(() => {
+    let cancelled = false;
+    const readDeletionState = async () => {
+      try {
+        const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+        if (!client) {
+          return;
+        }
+        const profile = (await client.get("/user/profile")) as
+          | UserProfileResponse
+          | null
+          | undefined;
+        if (cancelled) {
+          return;
+        }
+        const scheduledFor = profile?.deletion_scheduled_for;
+        setDeletionScheduledFor(
+          typeof scheduledFor === "string" && scheduledFor ? scheduledFor : null,
+        );
+      } catch {
+        // Leave the notice hidden rather than guessing at deletion state.
+      }
+    };
+    void readDeletionState();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const submitExportRequest = async () => {
     if (exportPendingRef.current) {
@@ -1192,6 +1266,37 @@ function PdpaDataRightsSection() {
     }
   };
 
+  const cancelScheduledDeletion = async () => {
+    if (cancelPending) {
+      return;
+    }
+    setCancelPending(true);
+    try {
+      const requestIdentity = deletionOwnerRef.current ?? sectionOwnerRef.current;
+      const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+      if (!client) {
+        throw new Error("No session client");
+      }
+      await client.post(
+        "/user/account-deletion/cancel",
+        undefined,
+        undefined,
+        requestIdentity ? { expectedSessionIdentity: requestIdentity } : undefined,
+      );
+      // Clear locally rather than refetching: the member needs immediate
+      // confirmation that the account is staying, and the server has already
+      // cleared both deletion fields.
+      setDeletionScheduledFor(null);
+      toast.show(tc("Your account will not be deleted."));
+    } catch {
+      // Leave the notice in place on failure — clearing it would tell the member
+      // the deletion is cancelled when it is still scheduled.
+      toast.show(tc("Could not complete your request. Please try again."));
+    } finally {
+      setCancelPending(false);
+    }
+  };
+
   return (
     <View style={styles.pdpaSection}>
       <Text style={styles.sectionTitle}>
@@ -1231,6 +1336,41 @@ function PdpaDataRightsSection() {
             )}
           </Text>
         </View>
+
+        {deletionScheduledFor ? (
+          <View style={[styles.pdpaCard, styles.pdpaCardDanger]}>
+            <View style={styles.pdpaCardHeader}>
+              <TrashIcon
+                color={PDPA_DANGER}
+                size={24}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+              <Text style={styles.pdpaCardTitle}>
+                {tc("Deletion scheduled")}
+              </Text>
+            </View>
+            <Text style={styles.pdpaCardBody}>
+              {`${tc(
+                "Your account is scheduled to be permanently removed on",
+              )} ${formatDeletionDate(deletionScheduledFor, locale)}. ${tc(
+                "You can keep your account by cancelling before then.",
+              )}`}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: cancelPending }}
+              disabled={cancelPending}
+              onPress={() => {
+                void cancelScheduledDeletion();
+              }}
+              style={styles.pdpaPrimaryButton}
+            >
+              <Text style={styles.pdpaPrimaryButtonText}>
+                {tc("Keep my account")}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <View style={[styles.pdpaCard, styles.pdpaCardDanger]}>
           <View style={styles.pdpaCardHeader}>

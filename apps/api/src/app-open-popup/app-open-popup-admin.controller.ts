@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { multerLimits } from 'src/common/multer-limits';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -95,7 +96,9 @@ export class AppOpenPopupAdminController {
   @Roles('support')
   @RequirePermission('banner:manage')
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: resolveMaxUploadBytes() } }),
+    FileInterceptor('file', {
+      limits: multerLimits({ fileSize: resolveMaxUploadBytes() }),
+    }),
   )
   @ApiConsumes('multipart/form-data')
   @ApiOperation({

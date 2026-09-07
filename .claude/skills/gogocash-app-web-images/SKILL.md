@@ -35,15 +35,15 @@ Fix is **upgrade in the nginx runtime layer**, on all three Dockerfiles, in
 the same RUN that prepares conf.d (before `USER nginx` where that exists):
 
 ```
-apk add --no-cache --upgrade libcrypto3 libssl3
+apk add --no-cache --upgrade libcrypto3 libssl3 libexpat libuuid
 ```
 
-Do **not** waive a CVE that already has a published Alpine package (example:
-CVE-2026-14456 fixed in `libcrypto3` `3.5.8-r0`). `.trivyignore.yaml` is only
-for reviewed, purl-scoped, **expiring** exceptions (see `image-size`).
+Do **not** waive a CVE that already has a published Alpine package (examples:
+CVE-2026-14456 in `libcrypto3` `3.5.8-r0`; util-linux HIGHs in `libuuid`
+`2.42.3-r0`). `.trivyignore.yaml` is only for reviewed, purl-scoped,
+**expiring** exceptions (see `image-size`).
 
-Contract: `scripts/ci-workflows.test.mjs` test
-`app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456`.
+Contracts in `scripts/ci-workflows.test.mjs` (openssl / expat / libuuid).
 Images.yml runs that file **before** bake.
 
 ## When Images is red after a product PR

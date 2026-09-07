@@ -122,6 +122,42 @@ test("store-release agent preflight > given shaped Team ID in AASA > then reject
   assert.match(result.errors.join("\n"), /appID|TeamID|placeholder/i);
 });
 
+test("store-release agent preflight > given a REAL Apple Team ID in AASA > then accepts", () => {
+  /*
+   * Apple Team IDs are 10-character ALPHANUMERIC (N66J8AA6TA, 4J79CNBTJZ), not
+   * numeric. This validator required `\d+`, so it could never have accepted a
+   * real grant — it stayed green only while `details` was empty, then went red
+   * the first time the file carried the genuine value (#2344). CI missed it
+   * because `delivery scripts · guards` is path-filtered and an
+   * `apps/app/public/` edit does not match the filter.
+   */
+  assert.deepEqual(
+    validateAppleAppSiteAssociation({
+      applinks: {
+        apps: [],
+        details: [{ appID: "N66J8AA6TA.co.gogocash.app", paths: ["*"] }],
+      },
+    }),
+    { ok: true, errors: [] },
+  );
+});
+
+test("store-release agent preflight > given a malformed Team ID in AASA > then rejects", () => {
+  // Loosening \d+ must not loosen it into "anything goes": a wrong bundle or a
+  // wrong-length team is still a grant that silently does not open the app.
+  for (const appID of [
+    "n66j8aa6ta.co.gogocash.app", // lowercase — Apple's are uppercase
+    "N66J8AA6TA.co.example.app", // someone else's bundle
+    "ABC.co.gogocash.app", // not 10 characters
+    "N66J8AA6TA1.co.gogocash.app", // 11 characters
+  ]) {
+    const result = validateAppleAppSiteAssociation({
+      applinks: { apps: [], details: [{ appID, paths: ["*"] }] },
+    });
+    assert.equal(result.ok, false, `expected ${appID} to be rejected`);
+  }
+});
+
 test("store-release agent preflight > given closed-test API env checklist > then pins settlement pause literals", () => {
   assert.deepEqual([...REQUIRED_CLOSED_TEST_API_ENV], [
     "PRODUCTION_CLOSED_TEST_MODE=true",

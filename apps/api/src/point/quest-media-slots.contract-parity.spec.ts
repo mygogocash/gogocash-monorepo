@@ -7,10 +7,16 @@
 // damage: the multer field list (500 before validation), the media-write role
 // enum (mid-saga rejection), and the public field allowlist (upload succeeds
 // but the customer never sees the image).
-import { QUEST_MEDIA_SLOTS } from '../../../../packages/contracts/src/index';
+import {
+  QUEST_MEDIA_MAX_HEIGHT_MULTIPLE,
+  QUEST_MEDIA_MAX_UPLOAD_BYTES,
+  QUEST_MEDIA_SLOTS,
+} from '../../../../packages/contracts/src/index';
 
 import {
   QUEST_BANNER_FIELDS,
+  QUEST_BANNER_MAX_BYTES,
+  QUEST_BANNER_MAX_HEIGHT_MULTIPLE,
   QUEST_BANNER_UPLOAD_FIELDS,
   questMediaLiveReferenceClauses,
 } from './quest-media.validation';
@@ -32,6 +38,45 @@ describe('quest media slot contract parity', () => {
         required,
       })),
     );
+  });
+
+  /**
+   * Dimensions became load-bearing on 1 Sep 2026: the API refuses an upload
+   * that is smaller than its slot's target or the wrong shape. Drift between
+   * the two copies would mean the admin printing one spec beside the upload
+   * box while the server enforced another — the operator would be told the
+   * size that gets their picture rejected.
+   */
+  it('matches the contracts registry dimensions and height rule', () => {
+    expect(
+      QUEST_BANNER_FIELDS.map(({ key, width, height, heightFlexible }) => ({
+        key,
+        width,
+        height,
+        heightFlexible,
+      })),
+    ).toEqual(
+      QUEST_MEDIA_SLOTS.map(({ key, width, height, heightFlexible }) => ({
+        key,
+        width,
+        height,
+        heightFlexible,
+      })),
+    );
+  });
+
+  it('matches the contracts flexible-height ceiling', () => {
+    // The admin prints this rule and the API refuses on it. Drift means the
+    // operator is told a limit that is not the one applied.
+    expect(QUEST_BANNER_MAX_HEIGHT_MULTIPLE).toBe(
+      QUEST_MEDIA_MAX_HEIGHT_MULTIPLE,
+    );
+  });
+
+  it('matches the contracts byte ceiling', () => {
+    // The admin prints this number beside the upload box; the API refuses on
+    // it. Drift means telling the operator a limit that is not the one applied.
+    expect(QUEST_BANNER_MAX_BYTES).toBe(QUEST_MEDIA_MAX_UPLOAD_BYTES);
   });
 
   it('registers every slot as a multer upload field', () => {

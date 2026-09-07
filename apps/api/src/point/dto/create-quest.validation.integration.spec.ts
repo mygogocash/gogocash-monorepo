@@ -111,6 +111,70 @@ describe('CreateQuestDto multipart validation (integration)', () => {
     });
   });
 
+  /**
+   * The Facebook page, Facebook post and LINE link are OPTIONAL: the Quest
+   * schema stores them as `required: false`, the admin form marks none of them
+   * with an asterisk, and a quest saves perfectly well without any of them.
+   *
+   * The request contract disagreed. `@IsString()` with no `@IsOptional()`
+   * demands the FIELD BE PRESENT, so a body that simply left them out was
+   * refused with "facebook_post must be a string". That is exactly what the
+   * operator saw on 31 August: the multipart body arrived empty, and these
+   * three were named in the wall of errors as though they were required.
+   *
+   * Fixing the multipart parsing stopped the wall, but left this contract
+   * mismatch behind — any client that omits an empty optional field would
+   * still be refused for no reason the operator could act on.
+   */
+  it('given a body that omits the optional social links > then it is accepted', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/quest-validation-test')
+      .field('request_key', 'quest-media:optional-social-links')
+      .field('campaign_revision', '0')
+      .field('expected_config_revision', '0')
+      .field('start_date', '2026-07-20T02:00:00.000Z')
+      .field('end_date', '2026-07-31T15:00:00.000Z');
+
+    expect(response.status).toBe(201);
+    expect(response.body.body).toMatchObject({
+      request_key: 'quest-media:optional-social-links',
+    });
+  });
+
+  it('given an edit body that omits them > then it is accepted too', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:optional-social-links-edit')
+      .field('campaign_revision', '1')
+      .field('expected_config_revision', '1')
+      .field('start_date', '2026-07-20T02:00:00.000Z')
+      .field('end_date', '2026-07-31T15:00:00.000Z');
+
+    expect(response.status).toBe(200);
+  });
+
+  it('given they are sent as empty strings > then that still works', async () => {
+    // The admin form sends '' rather than omitting, and must keep working —
+    // making a field optional must not make the present-but-empty case fail.
+    const response = await request(app.getHttpServer())
+      .post('/quest-validation-test')
+      .field('request_key', 'quest-media:empty-social-links')
+      .field('campaign_revision', '0')
+      .field('expected_config_revision', '0')
+      .field('start_date', '2026-07-20T02:00:00.000Z')
+      .field('end_date', '2026-07-31T15:00:00.000Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.status).toBe(201);
+    expect(response.body.body).toMatchObject({
+      facebook_post: '',
+      facebook_page: '',
+      line: '',
+    });
+  });
+
   it('rejects legacy banner strings so they cannot prove an upload', async () => {
     const response = await request(app.getHttpServer())
       .post('/quest-validation-test')
@@ -324,5 +388,86 @@ describe('UpdateQuestTasksDto discriminated validation (integration)', () => {
     expect(response.body.message).toContain(
       'audience.each value in tier_ids must be a mongodb id',
     );
+  });
+  /**
+   * The admin campaign form sends `name` whenever the quest has one, and
+   * PointService reads it on this exact route ("Only written when the request
+   * carries one, so an older admin build that does not send the field cannot
+   * blank an existing name"). UpdateQuestCampaignDto omitted it from its
+   * PickType list, and the global pipe runs forbidNonWhitelisted, so every
+   * edit of a NAMED quest failed with "property name should not exist" —
+   * the operator could never save a renamed or already-named campaign.
+   */
+  it('given an edit body carrying the quest name > then it is accepted rather than rejected as an unknown property', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:update-name')
+      .field('campaign_revision', '3')
+      .field('expected_config_revision', '7')
+      .field('name', 'GGQ September 2026')
+      .field('start_date', '2026-09-01T00:00:00.000Z')
+      .field('end_date', '2026-09-30T16:59:59.999Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.body.message ?? []).not.toContain(
+      'property name should not exist',
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.body).toMatchObject({
+      name: 'GGQ September 2026',
+    });
+  });
+
+  /**
+   * The same trap as `name`, twice over.
+   *
+   * The admin form sends `quest_type` for a sponsor quest and the card lines
+   * whenever the boxes have content, so with either omitted from the PickType
+   * list `forbidNonWhitelisted` refuses every edit of a sponsor quest and
+   * every edit that touches the card copy.
+   *
+   * `quest_type` is accepted here and then IGNORED by the service on an edit —
+   * the kind is fixed at creation. Tolerating it beats refusing it: an admin
+   * build that sends the field it was given must not be unable to save.
+   */
+  it('given an edit body carrying the quest kind and card lines > then it is accepted', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:update-sponsor')
+      .field('campaign_revision', '3')
+      .field('expected_config_revision', '7')
+      .field('quest_type', 'sponsor')
+      .field('description_en', "Shop at Lotus's and win")
+      .field('description_th', 'ช้อปที่โลตัสแล้วลุ้นรางวัล')
+      .field('start_date', '2026-09-01T00:00:00.000Z')
+      .field('end_date', '2026-09-30T16:59:59.999Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.body.message ?? []).toEqual([]);
+    expect(response.status).toBe(200);
+    expect(response.body.body).toMatchObject({
+      quest_type: 'sponsor',
+      description_en: "Shop at Lotus's and win",
+    });
+  });
+
+  it('given a card line over 160 characters > then it is refused', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:update-long')
+      .field('campaign_revision', '3')
+      .field('expected_config_revision', '7')
+      .field('description_en', 'x'.repeat(161))
+      .field('start_date', '2026-09-01T00:00:00.000Z')
+      .field('end_date', '2026-09-30T16:59:59.999Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.status).toBe(400);
   });
 });

@@ -4,6 +4,7 @@ import {
   HOME_BANNER_SLOT_TOTAL,
   marketCmsHrefs,
   marketCockpitHref,
+  marketLaunchReadinessGates,
   occupiedHomeBannerSlotCount,
   parseMarketCockpitIso2,
 } from "./marketsCockpit";
@@ -58,5 +59,42 @@ describe("occupiedHomeBannerSlotCount", () => {
       } as never),
     ).toBe(2);
     expect(HOME_BANNER_SLOT_TOTAL).toBe(5);
+  });
+});
+
+describe("marketLaunchReadinessGates", () => {
+  it("marks missing fee as blocked and empty CMS as attention", () => {
+    const gates = marketLaunchReadinessGates({
+      feeRule: "missing",
+      legalVariants: 0,
+      homeBannerSlots: 0,
+      topBrandsDesktop: 0,
+      topBrandsMobile: 0,
+      landingRails: 0,
+    });
+    expect(gates.map((gate) => gate.id)).toEqual([
+      "fee",
+      "legal",
+      "home-cms",
+      "top-brands",
+      "landing-rails",
+    ]);
+    expect(gates.find((gate) => gate.id === "fee")?.status).toBe("blocked");
+    expect(gates.find((gate) => gate.id === "home-cms")?.status).toBe(
+      "attention",
+    );
+    expect(gates.find((gate) => gate.id === "legal")?.status).toBe("ready");
+  });
+
+  it("treats populated CMS and ready fee as ready", () => {
+    const gates = marketLaunchReadinessGates({
+      feeRule: "ready",
+      legalVariants: 2,
+      homeBannerSlots: 3,
+      topBrandsDesktop: 4,
+      topBrandsMobile: 4,
+      landingRails: 2,
+    });
+    expect(gates.every((gate) => gate.status === "ready")).toBe(true);
   });
 });

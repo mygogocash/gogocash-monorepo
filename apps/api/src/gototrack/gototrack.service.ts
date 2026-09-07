@@ -36,6 +36,7 @@ import {
   GototrackMerchantDocument,
 } from './schemas/gototrack-merchant.schema';
 import {
+  GOTOTRACK_SCREENSHOT_JOB_RETENTION_HOURS,
   GototrackScreenshotJob,
   GototrackScreenshotJobDocument,
 } from './schemas/gototrack-screenshot-job.schema';
@@ -79,7 +80,10 @@ export type ActivationResponse = {
   expiresAt?: string;
 };
 
-const SCREENSHOT_JOB_TTL_MS = 24 * 60 * 60 * 1000;
+// #2215 — derived from the schema constant so the write-time deadline and the
+// TTL index that deletes the row can never describe different windows.
+const SCREENSHOT_JOB_TTL_MS =
+  GOTOTRACK_SCREENSHOT_JOB_RETENTION_HOURS * 60 * 60 * 1000;
 
 const normalizePackageName = (packageName?: string) =>
   packageName?.trim().toLowerCase() || undefined;

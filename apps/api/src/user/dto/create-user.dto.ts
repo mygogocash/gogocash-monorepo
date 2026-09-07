@@ -95,16 +95,6 @@ export class CreateUserDto {
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
-  id_card?: string;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsString()
-  passport?: string;
-
-  @ApiProperty({ required: false })
-  @IsOptional()
-  @IsString()
   legal_address?: string;
 
   @ApiProperty({ required: false })

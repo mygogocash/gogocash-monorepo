@@ -474,3 +474,34 @@ describe("PH-6 — engagement measurement guards", () => {
     expect(slots.signupPageviewEvent).toMatchObject({ kind: "event", ref: "signup_started" });
   });
 });
+
+describe("#2350 — referral funnel single-person integrity", () => {
+  it("referral_invite_funnel chains events from the referrer only (share → attached signup)", () => {
+    const funnel = MANIFEST.insights.find((i) => i.key === "referral_invite_funnel");
+    expect(funnel).toBeDefined();
+    expect(funnel?.kind).toBe("funnel");
+    expect(funnel?.series.map((s) => s.ref)).toEqual([
+      "referral_link_shared",
+      "referral_signup_attached",
+    ]);
+    expect(funnel?.series.map((s) => s.ref)).not.toContain("referral_invite_landed");
+  });
+
+  it("referral_land_to_signup_funnel chains events from the referee only (land → complete_registration)", () => {
+    const funnel = MANIFEST.insights.find((i) => i.key === "referral_land_to_signup_funnel");
+    expect(funnel).toBeDefined();
+    expect(funnel?.kind).toBe("funnel");
+    expect(funnel?.series.map((s) => s.ref)).toEqual([
+      "referral_invite_landed",
+      "complete_registration",
+    ]);
+  });
+
+  it("quest_referral_retention dashboard displays both referrer and referee funnels", () => {
+    const dashboard = MANIFEST.dashboards.find((d) => d.key === "quest_referral_retention");
+    expect(dashboard).toBeDefined();
+    expect(dashboard?.insightKeys).toContain("referral_invite_funnel");
+    expect(dashboard?.insightKeys).toContain("referral_land_to_signup_funnel");
+  });
+});
+

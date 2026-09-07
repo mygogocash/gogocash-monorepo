@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsInt,
+  IsMongoId,
   IsOptional,
   IsString,
   IsUrl,
@@ -36,6 +37,15 @@ export class CompareRankItemDto {
   @IsUrl({ require_protocol: true, protocols: ['https'] })
   @MaxLength(2048)
   url?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Catalog offer Mongo id from /compare?shop=. Matches that shop even when the URL is not a merchant origin.',
+    example: '6a49f3e6ce2e0da81d6dc375',
+  })
+  @IsOptional()
+  @IsMongoId()
+  shop_id?: string;
 
   @ApiPropertyOptional({
     description: 'Sticker price in minor units (satang). ฿1,000 = 100000.',

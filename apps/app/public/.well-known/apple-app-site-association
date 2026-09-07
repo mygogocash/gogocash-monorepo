@@ -1,6 +1,18 @@
 {
   "applinks": {
     "apps": [],
-    "details": []
+    "details": [
+      {
+        "appIDs": ["N66J8AA6TA.co.gogocash.app"],
+        "components": [
+          {
+            "/": "*",
+            "comment": "Every path opens in the app, matching the Android assetlinks handle_all_urls grant."
+          }
+        ],
+        "appID": "N66J8AA6TA.co.gogocash.app",
+        "paths": ["*"]
+      }
+    ]
   }
 }

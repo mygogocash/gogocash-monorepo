@@ -122,6 +122,13 @@ const cashback_activation_started = {
   source_section: "shop_detail",
 } satisfies EventPayloadMap["cashback_activation_started"];
 
+const gototrack_activation_completed = {
+  merchant_id: "shopee",
+  activation_event_id: "act-42",
+  source: "gototrack",
+  inventory_kind: "gototrack",
+} satisfies EventPayloadMap["gototrack_activation_completed"];
+
 const cashback_activation_abandoned = {
   brand_id: "shop-1",
   last_stage: "login_required",
@@ -204,6 +211,10 @@ const referral_link_shared = {
   source_section: "referral",
 } satisfies EventPayloadMap["referral_link_shared"];
 
+const referral_invite_landed = {
+  link_shape: "ref",
+} satisfies EventPayloadMap["referral_invite_landed"];
+
 const coupon_viewed = {
   coupon_id: "coupon-1",
   brand_id: "shop-1",
@@ -240,6 +251,7 @@ void [
   login_failed,
   logout,
   cashback_activation_started,
+  gototrack_activation_completed,
   cashback_activation_abandoned,
   affiliate_deeplink_generated,
   affiliate_link_opened,
@@ -253,6 +265,7 @@ void [
   favorite_added,
   favorite_removed,
   referral_link_shared,
+  referral_invite_landed,
   coupon_viewed,
   coupon_copied,
 ];

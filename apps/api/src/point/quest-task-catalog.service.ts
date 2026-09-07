@@ -2,9 +2,10 @@ import {
   HttpException,
   Injectable,
   InternalServerErrorException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, PipelineStage, Types } from 'mongoose';
 import {
   HQ_ACCESS,
   isHqCountrySet,
@@ -34,9 +35,20 @@ import {
   QuestTaskCatalogTaskSource,
 } from './quest-task-catalog.contract';
 import { Quest } from './schemas/quest.schema';
+import {
+  normalizeHiddenBackupOfferIds,
+  withoutHiddenBackupOffers,
+} from './quest-hidden-backup-brands';
 import { activeQuestFilter, isActiveQuestRecord } from './quest-active-filter';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { questRevisionWorkflowReadiness } from './quest-revision-readiness';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  DEFAULT_BRAND_POPULARITY_LIMIT,
+  mostConvertingMerchantsPipeline,
+  rankMerchantsByPopularity,
+  type BrandPopularityRow,
+} from './quest-brand-popularity';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -305,11 +317,85 @@ export class QuestTaskCatalogService {
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly mutationPolicy: QuestEconomicMutationPolicy,
     private readonly revisionPreflight: QuestRevisionPreflightService,
+    // Optional so any wiring that does not register the Conversion model still
+    // boots; the ranking simply falls back to the previous order.
+    @Optional()
+    @InjectModel(Conversion.name)
+    private readonly conversionModel?: Model<Conversion>,
   ) {}
+
+  /**
+   * merchant_id -> position in the popularity ranking, cached.
+   *
+   * The public catalogue is a hot customer path and this ranking is all-time,
+   * so recomputing the aggregation per request would be pure waste. All-time
+   * counts also barely move minute to minute, which is what makes a coarse TTL
+   * safe here rather than merely convenient.
+   */
+  private popularityCache: { at: number; order: Map<number, number> } | null =
+    null;
+
+  private static readonly POPULARITY_TTL_MS = 15 * 60 * 1000;
+
+  private async merchantPopularityOrder(): Promise<Map<number, number>> {
+    const now = Date.now();
+    const cached = this.popularityCache;
+    if (cached && now - cached.at < QuestTaskCatalogService.POPULARITY_TTL_MS) {
+      return cached.order;
+    }
+    if (!this.conversionModel) return new Map();
+
+    let ranked: number[] = [];
+    try {
+      const rows = (await this.conversionModel
+        .aggregate(
+          mostConvertingMerchantsPipeline({
+            limit: DEFAULT_BRAND_POPULARITY_LIMIT,
+          }) as unknown as PipelineStage[],
+        )
+        .exec()) as BrandPopularityRow[];
+      ranked = rankMerchantsByPopularity(rows ?? []);
+    } catch {
+      // The customer catalogue must render even if the ranking cannot be
+      // computed. Falling back to the previous order shows the same brands in
+      // a less useful sequence, which is strictly better than an error page.
+      return new Map();
+    }
+
+    const order = new Map(ranked.map((id, index) => [id, index]));
+    this.popularityCache = { at: now, order };
+    return order;
+  }
 
   async getPublicCatalog(): Promise<PublicQuestTaskCatalog> {
     const resolved = await this.resolveActiveCatalog();
     return this.publicResponse(resolved);
+  }
+
+  /**
+   * The catalogue for ONE named quest.
+   *
+   * `getPublicCatalog` answers "the active quest", which had a single right
+   * answer while only the monthly campaign could be live. A sponsor quest runs
+   * alongside it and can only be opened by id.
+   *
+   * The live filter is part of the LOOKUP, not a check afterwards: an
+   * id-addressable public route is exactly how a draft or a closed quest leaks
+   * to customers, and a filter that cannot match one is stronger than a guard
+   * that has to remember to reject it.
+   */
+  async getPublicCatalogForQuest(id: string): Promise<PublicQuestTaskCatalog> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new HttpException('Invalid quest id', 400);
+    }
+    const now = new Date();
+    const quest = (await this.questModel
+      .findOne({ ...activeQuestFilter(now), _id: new Types.ObjectId(id) })
+      .lean()) as QuestRecord | null;
+    if (!quest) {
+      throw new HttpException('Quest not found', 404);
+    }
+    return this.publicResponse(await this.resolveQuestCatalog(quest, true));
   }
 
   async getAdminCatalog(
@@ -380,7 +466,7 @@ export class QuestTaskCatalogService {
   private async resolveActiveCatalog(): Promise<ResolvedCatalog> {
     const now = new Date();
     const quest = (await this.questModel
-      .findOne(activeQuestFilter(now))
+      .findOne(activeQuestFilter(now, { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean()) as QuestRecord | null;
     if (!quest) {
@@ -399,6 +485,9 @@ export class QuestTaskCatalogService {
     allowLegacyCompatibility: boolean,
   ): Promise<ResolvedCatalog> {
     const storedTasks = Array.isArray(quest.tasks) ? quest.tasks : [];
+    const hiddenBackupOfferIds = normalizeHiddenBackupOfferIds(
+      quest.hidden_backup_offer_ids,
+    );
     if (storedTasks.length > 0) {
       const rendersLegacyFallback =
         effectiveQuestRewardModel(quest.reward_model) === 'legacy_v1' &&
@@ -428,8 +517,12 @@ export class QuestTaskCatalogService {
       // its merchant, and every other qualifying offer still renders. The old
       // rule showed canonical tasks alone, so a brand that kept PAYING from
       // the Offer catalogue silently vanished from the app.
+      // Hiding is a statement about the BACKUP set only, so it is applied
+      // here and not to `qualifyingOffers` as a whole: `resolveCanonicalTasks`
+      // reads that same list to resolve the operator's OWN tasks, and a stale
+      // entry left behind after adopting a brand must never delete their work.
       const uncoveredBrands = this.resolveUncoveredLegacyBrandTasks(
-        qualifyingOffers,
+        withoutHiddenBackupOffers(qualifyingOffers, hiddenBackupOfferIds),
         storedTaskCoverage(storedTasks),
         nextSortOrder(canonicalTasks),
       );
@@ -458,7 +551,7 @@ export class QuestTaskCatalogService {
       quest,
       catalog_source: 'legacy_compatibility',
       stored_task_count: 0,
-      tasks: await this.resolveLegacyCompatibilityTasks(),
+      tasks: await this.resolveLegacyCompatibilityTasks(hiddenBackupOfferIds),
     };
   }
 
@@ -593,13 +686,48 @@ export class QuestTaskCatalogService {
   }
 
   /** The qualifying Offer catalogue, in the order the quest screen renders it. */
+  /**
+   * Brands eligible to fill quest slots, most popular first.
+   *
+   * The eligible SET is unchanged — a paying brand (`extra_point > 1`) must
+   * still appear, which is the whole reason this fallback exists ("a brand
+   * that kept PAYING from the Offer catalogue silently vanished from the
+   * app"). Only the ORDER changes: it used to rank by how much a brand pays
+   * per order, which is willingness to pay rather than what members actually
+   * shop, so a brand paying well but converting rarely could take a slot from
+   * one members use constantly.
+   *
+   * Ranked brands come first in popularity order; anything with no recorded
+   * conversions keeps its previous relative order behind them, so a brand
+   * never disappears for lack of history.
+   */
   private async qualifyingLegacyOffers(): Promise<OfferRecord[]> {
-    return (await this.offerModel
+    const offers = (await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
       .select(CATALOG_OFFER_SELECT)
       .sort({ extra_point: -1, offer_name: 1, _id: 1 })
       .limit(LEGACY_CATALOG_TASK_LIMIT)
       .lean()) as OfferRecord[];
+
+    const order = await this.merchantPopularityOrder();
+    if (order.size === 0) return offers;
+
+    const rankOf = (offer: OfferRecord): number => {
+      const merchantId = Number(
+        (offer as unknown as { merchant_id?: unknown }).merchant_id,
+      );
+      const rank = Number.isFinite(merchantId)
+        ? order.get(merchantId)
+        : undefined;
+      return rank === undefined ? Number.MAX_SAFE_INTEGER : rank;
+    };
+
+    // Stable: equal ranks (including every unranked brand) keep the order the
+    // database already applied, so the list does not churn between requests.
+    return offers
+      .map((offer, index) => ({ offer, index, rank: rankOf(offer) }))
+      .sort((left, right) => left.rank - right.rank || left.index - right.index)
+      .map((entry) => entry.offer);
   }
 
   private legacyBrandTask(offer: OfferRecord, sortOrder: number): ResolvedTask {
@@ -637,8 +765,15 @@ export class QuestTaskCatalogService {
       .map((offer, index) => this.legacyBrandTask(offer, sortOffset + index));
   }
 
-  private async resolveLegacyCompatibilityTasks(): Promise<ResolvedTask[]> {
-    const offers = await this.qualifyingLegacyOffers();
+  private async resolveLegacyCompatibilityTasks(
+    hiddenBackupOfferIds: readonly string[],
+  ): Promise<ResolvedTask[]> {
+    const offers = withoutHiddenBackupOffers(
+      await this.qualifyingLegacyOffers(),
+      hiddenBackupOfferIds,
+    );
+    // Numbered after filtering, not before: a gap in `sort_order` renders as
+    // two rows sharing a position on the customer app.
     const brandTasks = offers.map((offer, index) =>
       this.legacyBrandTask(offer, index),
     );

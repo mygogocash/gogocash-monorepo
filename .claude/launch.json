@@ -4,7 +4,12 @@
     {
       "name": "api",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "start:dev", "-w", "gogocash-api"],
+      "runtimeArgs": [
+        "run",
+        "start:dev",
+        "-w",
+        "gogocash-api"
+      ],
       "port": 8080,
       "autoPort": false
     },
@@ -21,11 +26,16 @@
     {
       "name": "admin",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "gogocash-admin"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "gogocash-admin"
+      ],
       "port": 3000
     },
     {
-      "comment": "Expo web for admin-native. Only the PUBLIC routes are reviewable here — resolveAdminSessionStore() throws on web by design, so no authenticated screen can render. `/` (the route directory) and `/sign-in` are the two.",
+      "comment": "Expo web for admin-native. Only the PUBLIC routes are reviewable here \u2014 resolveAdminSessionStore() throws on web by design, so no authenticated screen can render. `/` (the route directory) and `/sign-in` are the two.",
       "name": "admin-native-web",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
@@ -41,7 +51,7 @@
       "port": 8083
     },
     {
-      "comment": "Customer app on 19006 — a CORS-allowed port that never collides with the iOS simulator bundler on 8081.",
+      "comment": "Customer app on 19006 \u2014 a CORS-allowed port that never collides with the iOS simulator bundler on 8081.",
       "name": "expo-web-19006",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
@@ -68,6 +78,16 @@
         "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=fixtures npm run web -w @gogocash/mobile -- --port 8082"
       ],
       "port": 8082
+    },
+    {
+      "comment": "Customer app on 19006 pointed at the LOCAL api (launch config \"api\", port 8080) instead of the staging default. Needed to review anything that depends on local quest/offer data; 19006 is the CORS-allowed port.",
+      "name": "expo-web-local-api",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "EXPO_PUBLIC_API_URL=http://localhost:8080 npm run web -w @gogocash/mobile -- --port 19006"
+      ],
+      "port": 19006
     }
   ]
 }

@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 
 import { R2ObjectStorageService } from './r2-object-storage.service';
@@ -325,6 +326,66 @@ describe('R2ObjectStorageService', () => {
       ).rejects.toThrow('Head aborted');
       expect(send.mock.calls[0][1]?.abortSignal).toBeInstanceOf(AbortSignal);
       expect(send.mock.calls[0][1]?.abortSignal.aborted).toBe(true);
+    });
+  });
+
+  describe('listObjectKeysStrict', () => {
+    it('pages through continuation tokens and returns every key', async () => {
+      send
+        .mockResolvedValueOnce({
+          Contents: [{ Key: 'pdpa-exports/a/1.zip' }],
+          IsTruncated: true,
+          NextContinuationToken: 'tok-2',
+        } as never)
+        .mockResolvedValueOnce({
+          Contents: [{ Key: 'pdpa-exports/a/2.zip' }],
+          IsTruncated: false,
+        } as never);
+
+      const keys = await service.listObjectKeysStrict(
+        ENV.R2_BUCKET,
+        'pdpa-exports/',
+      );
+
+      expect(keys).toEqual(['pdpa-exports/a/1.zip', 'pdpa-exports/a/2.zip']);
+      expect(send).toHaveBeenCalledTimes(2);
+      const first = send.mock.calls[0][0];
+      expect(first).toBeInstanceOf(ListObjectsV2Command);
+      expect(first.input).toMatchObject({
+        Bucket: ENV.R2_BUCKET,
+        Prefix: 'pdpa-exports/',
+      });
+      expect(send.mock.calls[1][0].input.ContinuationToken).toBe('tok-2');
+    });
+
+    it('refuses an empty or root prefix rather than walking the bucket', async () => {
+      for (const prefix of ['', '   ', '/', '//']) {
+        await expect(
+          service.listObjectKeysStrict(ENV.R2_BUCKET, prefix),
+        ).rejects.toThrow(HttpException);
+      }
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('refuses a bucket other than the configured one', async () => {
+      await expect(
+        service.listObjectKeysStrict('some-other-bucket', 'pdpa-exports/'),
+      ).rejects.toThrow(HttpException);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('refuses a traversal-shaped prefix', async () => {
+      await expect(
+        service.listObjectKeysStrict(ENV.R2_BUCKET, 'pdpa-exports/../secrets'),
+      ).rejects.toThrow(HttpException);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('lets a provider failure escape for durable retry', async () => {
+      send.mockRejectedValueOnce(new Error('R2 unavailable'));
+      await expect(
+        service.listObjectKeysStrict(ENV.R2_BUCKET, 'pdpa-exports/'),
+      ).rejects.toThrow('R2 unavailable');
     });
   });
 

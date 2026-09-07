@@ -207,7 +207,14 @@ const SHAPED_PLACEHOLDER_PATTERN =
 
 /**
  * Fail-closed until a real Apple Team ID is known. Empty details is valid.
- * Populated details must use appID `<TeamID>.co.gogocash.app` (digits only Team ID).
+ * Populated details must use appID `<TeamID>.co.gogocash.app`.
+ *
+ * Apple Team IDs are 10-character ALPHANUMERIC, not numeric — `N66J8AA6TA`,
+ * `4J79CNBTJZ`. This validator required `\d+` and so could never have accepted
+ * a real one; it passed only while `details` was empty, and went red the first
+ * time the file carried the genuine grant (#2344). The check was also skipped
+ * on that PR because `delivery scripts · guards` is path-filtered and an
+ * `apps/app/public/` edit does not match it.
  */
 export function validateAppleAppSiteAssociation(document) {
   const errors = [];
@@ -240,7 +247,7 @@ export function validateAppleAppSiteAssociation(document) {
       continue;
     }
     const appId = String(detail.appID ?? "");
-    if (!/^\d+\.co\.gogocash\.app$/.test(appId)) {
+    if (!/^[A-Z0-9]{10}\.co\.gogocash\.app$/.test(appId)) {
       errors.push(
         `applinks.details[${index}].appID must be <TeamID>.co.gogocash.app`,
       );

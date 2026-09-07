@@ -39,11 +39,18 @@ export type QuestBannerField = {
   draftKey: CampaignBannerDraftKey;
   label: string;
   required: boolean;
-  /** Where the image renders for the customer: hero, howToEarn, promo. */
+  /** Where the image renders for the customer: hero, howToEarn, promo, card. */
   surface: QuestMediaSurface;
-  /** Intended pixel size, shown as the upload spec. */
+  /** Target pixel size, and the minimum width the API accepts. */
   width: number;
   height: number;
+  /**
+   * Whether the customer card sizes to the artwork instead of this shape.
+   * Decides whether the editor prints an exact size or a width-only rule —
+   * "1216×930" beside a flexible card reads as a demand and would stop
+   * someone shipping a taller graphic the API accepts.
+   */
+  heightFlexible: boolean;
 };
 
 /** Human-readable placement, so the editor names a position not a field. */
@@ -51,6 +58,7 @@ export const QUEST_BANNER_SURFACE_LABEL: Record<QuestMediaSurface, string> = {
   hero: "Main banner",
   howToEarn: "Sub banner · left",
   promo: "Sub banner · right",
+  card: "Quest card",
 };
 
 /** `sub_banner_right_en` -> `subBannerRightEn`. */
@@ -72,6 +80,7 @@ export const QUEST_BANNER_FIELDS: readonly QuestBannerField[] =
     surface: slot.surface,
     width: slot.width,
     height: slot.height,
+    heightFlexible: slot.heightFlexible,
   }));
 
 /**

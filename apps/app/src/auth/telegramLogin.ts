@@ -251,6 +251,7 @@ export async function exchangeTelegramAuth({
   fetchImpl = fetch,
   getConsentId,
   payload,
+  referralId,
   termsEvidence,
 }: {
   /** Thai majority attestation — sibling field; API strips it before HMAC. */
@@ -259,17 +260,23 @@ export async function exchangeTelegramAuth({
   fetchImpl?: typeof fetch;
   getConsentId?: ConsentIdReader;
   payload: TelegramAuthPayload;
+  /**
+   * Pending invite code. Sibling field — the API strips it before HMAC.
+   * Omit rather than send empty; a present key is meaningful.
+   */
+  referralId?: string;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   const response = await fetchImpl(`${baseUrl}/auth/log-in/telegram`, {
-    // Telegram signs the widget fields only. `age_attested` is a GoGoCash sibling
-    // the API excludes from HMAC verification.
+    // Telegram signs the widget fields only. `age_attested` / `referral_id`
+    // are GoGoCash siblings the API excludes from HMAC verification.
     body: JSON.stringify({
       ...payload,
       ...(ageAttested === true ? { age_attested: true } : {}),
       ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
+      ...(referralId?.trim() ? { referral_id: referralId.trim() } : {}),
     }),
     headers: {
       Accept: "application/json",

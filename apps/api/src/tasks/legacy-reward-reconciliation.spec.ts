@@ -12,6 +12,49 @@ import {
 } from './legacy-reward-manifest';
 import { legacyRankPayoutKey } from './legacy-reward-identity';
 
+/**
+ * A quest that scores per quest still has a rank prize, and that prize is paid
+ * through this same machinery from its own frozen winner list (founder call
+ * 2026-09-02).
+ *
+ * Until now the reconciliation only ever wrote a readiness verdict for legacy
+ * quests, so a task_v2 quest could never reach `ready` — and `ready` is what
+ * the payout requires. Opening the payer's door without this left a corridor
+ * that went nowhere.
+ */
+const taskV2Snapshot = (): LegacyRewardReconciliationSnapshot => {
+  const snapshot = baseSnapshot();
+  const quest = snapshot.quests[0] as Record<string, unknown>;
+  quest.reward_model = 'task_v2';
+  quest.quest_type = 'sponsor';
+  quest.legacy_payout_config_checksum = legacyQuestPayoutConfigChecksum(
+    quest as never,
+  );
+  // A sponsor quest has no special-point round, so it carries no manifest for
+  // one, and none of the legacy social or special rows exist for it either.
+  snapshot.manifests = snapshot.manifests.filter(
+    (manifest) => manifest.reward_type === 'rank',
+  );
+  snapshot.socialRewards = [];
+  snapshot.points = snapshot.points.filter(
+    (point) => !String(point.action ?? '').startsWith('reward_quest_social'),
+  );
+  for (const manifest of snapshot.manifests) {
+    manifest.quest_config_checksum = String(
+      quest.legacy_payout_config_checksum,
+    );
+    manifest.manifest_hash = legacyRewardManifestHash(
+      String(quest._id),
+      manifest.reward_type,
+      manifest.reconciliation_version,
+      manifest.recipients,
+      manifest.no_recipient_reason,
+      String(quest.legacy_payout_config_checksum),
+    );
+  }
+  return snapshot;
+};
+
 const baseSnapshot = (): LegacyRewardReconciliationSnapshot => {
   const quest = {
     _id: 'quest-1',
@@ -506,7 +549,7 @@ describe('legacy reward reconciliation', () => {
     );
   });
 
-  it('quarantines overlapping legacy windows and excludes task_v2 evidence', () => {
+  it('quarantines overlapping legacy windows, and still reaches a verdict for a task_v2 quest', () => {
     const snapshot = baseSnapshot();
     snapshot.quests.push({
       ...snapshot.quests[0],
@@ -523,17 +566,29 @@ describe('legacy reward reconciliation', () => {
     const plan = buildLegacyRewardReconciliationPlan(snapshot);
 
     expect(plan.counts.task_v2_quests_excluded).toBe(1);
+    // The overlap rule stays legacy-only: legacy points carry no quest, so two
+    // legacy quests sharing a range really are ambiguous. A task_v2 award names
+    // its own quest, and sponsor quests overlap the monthly campaign by design.
     expect(plan.quarantine).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ reason: 'overlapping_quest_windows' }),
       ]),
     );
     expect(
+      plan.quarantine.some(
+        (entry) =>
+          entry.reason === 'overlapping_quest_windows' &&
+          entry.record_ids.includes('quest-v2'),
+      ),
+    ).toBe(false);
+    // It DOES get a readiness verdict now: its rank prize is paid through this
+    // same machinery, and `ready` is what the payout requires.
+    expect(
       plan.operations.some(
         (operation) =>
           operation.collection === 'quests' && operation.id === 'quest-v2',
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('blocks readiness when reward_status=true has zero rank effects for an included manifest', () => {
@@ -1017,5 +1072,43 @@ describe('MyCashback: linked buyers stay in scope, unlinked do not', () => {
       buildLegacyRewardReconciliationPlan(snapshot).counts
         .mycashback_conversions_excluded,
     ).toBe(1);
+  });
+});
+
+describe('a quest that scores per quest', () => {
+  it('reaches a readiness verdict, so its prize can be paid at all', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      taskV2Snapshot(),
+      new Date('2026-02-02T00:00:00.000Z'),
+    );
+
+    const questWrite = plan.operations.find(
+      (operation) =>
+        operation.collection === 'quests' && operation.id === 'quest-1',
+    );
+
+    expect(questWrite).toBeDefined();
+    expect(questWrite?.set.legacy_payout_reconciliation_status).toBe('ready');
+  });
+
+  it('is still quarantined when something about it does not add up', () => {
+    // The verdict is a real judgement, not a rubber stamp: an amount that
+    // disagrees with the quest's own prize table must not reach payout.
+    const snapshot = taskV2Snapshot();
+    snapshot.manifests[0].recipients[0].amount = 999;
+
+    const plan = buildLegacyRewardReconciliationPlan(
+      snapshot,
+      new Date('2026-02-02T00:00:00.000Z'),
+    );
+
+    const questWrite = plan.operations.find(
+      (operation) =>
+        operation.collection === 'quests' && operation.id === 'quest-1',
+    );
+
+    expect(questWrite?.set.legacy_payout_reconciliation_status).toBe(
+      'quarantined',
+    );
   });
 });

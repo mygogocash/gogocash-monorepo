@@ -12,5 +12,6 @@ describe("GoGoTrack detector platform guard", () => {
     await expect(detector.getCurrentForegroundPackage()).resolves.toBeNull();
     await expect(detector.startDetection()).resolves.toBeUndefined();
     await expect(detector.stopDetection()).resolves.toBeUndefined();
+    await expect(detector.dismissPromptNotification?.()).resolves.toBeUndefined();
   });
 });

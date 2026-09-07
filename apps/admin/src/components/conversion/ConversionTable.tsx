@@ -334,6 +334,8 @@ export default function ConversionTable() {
         isOpen={!!viewConversion}
         onClose={() => setViewConversion(null)}
         isFullscreen
+        // Owner, 2026-09-05: keeps the menu bar and the header on screen.
+        fillsContentArea
         showCloseButton={false}
         className="p-0"
       >

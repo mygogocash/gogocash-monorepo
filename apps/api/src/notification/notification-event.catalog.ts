@@ -37,6 +37,7 @@ export const NOTIFICATION_EVENT_KEYS = [
   'withdrawal.paid',
   'withdrawal.rejected',
   'quest.points_earned',
+  'referral.friend_joined',
   'referral.bonus_credited',
   'security.email_changed',
   'security.new_sign_in',
@@ -136,6 +137,13 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_AND_PUSH,
     alwaysSend: false,
     label: 'Quest points earned',
+  },
+  'referral.friend_joined': {
+    key: 'referral.friend_joined',
+    category: 'rewards',
+    channels: EMAIL_AND_PUSH,
+    alwaysSend: false,
+    label: 'Invited friend joined',
   },
   'referral.bonus_credited': {
     key: 'referral.bonus_credited',

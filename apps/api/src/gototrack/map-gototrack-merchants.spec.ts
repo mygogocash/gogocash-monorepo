@@ -40,6 +40,9 @@ type FakeState = {
   remoteOffers: Map<number, { offer_id: number; merchant_id: number } | null>;
   writes: Array<{ merchant_id: string; patch: Record<string, unknown> }>;
   enables: Array<{ ids: string[] }>;
+  /** Set to make the one-shot catalogue warm-up fail, as a provider timeout does. */
+  warmError?: Error;
+  warmCalls?: number;
 };
 
 function silentLogger() {
@@ -90,6 +93,10 @@ function port(shared: FakeState): MapMerchantsPort {
           ),
       );
       return row ?? null;
+    },
+    async warmRemoteOfferIndex() {
+      shared.warmCalls = (shared.warmCalls ?? 0) + 1;
+      if (shared.warmError) throw shared.warmError;
     },
     async findRemoteInvolveOffer(offerId) {
       return shared.remoteOffers.get(offerId) ?? null;
@@ -300,6 +307,40 @@ describe('runMapMerchants — dry-run defaults', () => {
 });
 
 describe('runMapMerchants — failure modes exit non-zero and write nothing', () => {
+  // A provider timeout is not a finding about supply. The audit used to discover
+  // the catalogue lazily inside the per-merchant loop, so a timed-out read
+  // surfaced once per merchant as `identity unproven: provider returned no row`
+  // — 25 of 47 merchants in the 2026-08-31 dry-run, every one of them a false
+  // negative that read as "this merchant has no commercial offer". Warm the
+  // catalogue once up front and let a failure stop the run wearing its own name.
+  it('aborts with the provider error, not per-merchant identity verdicts, when the catalogue read fails', async () => {
+    const shared = shopeeState();
+    shared.warmError = new Error('OFFER_INDEX_TIMEOUT');
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'map',
+      dryRun: true,
+      logger: silentLogger(),
+    });
+
+    expect(shared.writes).toEqual([]);
+    expect(stats.errors).toHaveLength(1);
+    expect(stats.errors[0].error).toMatch(/OFFER_INDEX_TIMEOUT/);
+    expect(stats.errors[0].error).not.toMatch(/identity unproven/i);
+    expect(stats.exitCode).not.toBe(0);
+  });
+
+  it('reads the catalogue once for the whole audit, not once per merchant', async () => {
+    const shared = shopeeState();
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'map',
+      dryRun: true,
+      logger: silentLogger(),
+    });
+
+    expect(shared.warmCalls).toBe(1);
+    expect(stats.exitCode).toBe(0);
+  });
+
   it('exits non-zero when brand_slug matches zero brands', async () => {
     const shared = shopeeState();
     shared.brands = [];

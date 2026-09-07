@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { resolveReferrerCard } from './referrer-card';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
@@ -18,6 +19,9 @@ import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-delet
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
+import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -40,6 +44,14 @@ import {
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import {
+  QuestOutbox,
+  QuestOutboxDocument,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import {
+  buildReferralPhoneVerifiedOutboxDoc,
+  parseReferredBy,
+} from 'src/quest-task-engine/referral-phone-verified-recovery';
 
 /**
  * Coerce any `country` field on an arbitrary DTO to canonical ISO-2 in place
@@ -67,8 +79,6 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
   'country',
   'birthdate',
   'gender',
-  'id_card',
-  'passport',
   'legal_address',
   'state',
   'city',
@@ -109,8 +119,6 @@ function pickSelfEditableFields(
 }
 
 const CANONICAL_PROFILE_PATTERNS = {
-  id_card: /^\d{13}$/,
-  passport: /^[A-Za-z0-9]{7,15}$/,
   zip: /^\d{5}$/,
 } as const;
 
@@ -119,6 +127,35 @@ const CANONICAL_PROFILE_PATTERNS = {
  * This service-level fence also covers the legacy data envelope, which does
  * not receive nested DTO validation.
  */
+/**
+ * Thai age of majority (Civil and Commercial Code). The Terms §3.1 attestation,
+ * the Privacy Notice's PDPA section 20 minors clause, and the client birthdate
+ * gate all share this floor, so it is named once rather than repeated as `20`.
+ *
+ * Note this is deliberately NOT the 18 used by `playAgeAdmission.ts`, which
+ * exists for Play's Brazil/Texas age-signal requirements and is a different
+ * question from Thai contractual capacity.
+ */
+const THAI_AGE_OF_MAJORITY = 20;
+
+/**
+ * Completed years between `dob` and `now`, computed entirely in UTC to match the
+ * UTC-parsed birthdate and stay timezone-deterministic. Mirrors `isOver20` in
+ * `apps/app/src/account/ageVerification.ts` so client and server agree on the
+ * boundary — the day of the 20th birthday counts as 20.
+ */
+function ageInYearsUtc(dob: Date, now: Date): number {
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const hasHadBirthdayThisYear =
+    now.getUTCMonth() > dob.getUTCMonth() ||
+    (now.getUTCMonth() === dob.getUTCMonth() &&
+      now.getUTCDate() >= dob.getUTCDate());
+  if (!hasHadBirthdayThisYear) {
+    age -= 1;
+  }
+  return age;
+}
+
 function validateCanonicalSelfEditableFields(
   dto: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -160,12 +197,52 @@ function validateCanonicalSelfEditableFields(
       ) {
         throw new BadRequestException('birthdate has an invalid format');
       }
+      // Age floor, enforced here because a client-side gate is not a gate.
+      // `apps/app/src/account/ageVerification.ts` (`isOver20`) held the only
+      // check, so this endpoint accepted any past date from a caller that
+      // skipped the screen. Separate message from the format branch: "invalid
+      // format" for a well-formed date the person is too young for would send
+      // the user to fix their typing instead of telling them the real reason.
+      if (ageInYearsUtc(parsed, new Date()) < THAI_AGE_OF_MAJORITY) {
+        throw new BadRequestException(
+          `You must be at least ${THAI_AGE_OF_MAJORITY} years old to use GoGoCash`,
+        );
+      }
     }
     safe.birthdate = value;
   }
 
   return safe;
 }
+
+/**
+ * #2221 — the admin customer list (GET /user) is projected to exactly what the
+ * admin surfaces render, because it used to return unprojected User documents
+ * — birthdate, legal_address, mobile, verified_phone_e164, every federated
+ * provider id, credit fields — to the lowest admin tier, with free-text search
+ * across the whole customer base. The member's own PDPA export is allowlisted
+ * (`PROFILE_EXPORT_FIELDS`); the admin view of the same person must not be
+ * broader.
+ *
+ * The list is what the consumers actually read, verified per surface:
+ * - apps/admin UsersTable: _id, username, email, address (wallet line), market
+ * - apps/admin global search: _id, username, email
+ * - apps/admin-native UsersScreen: _id, username, email
+ * - the PDPA read-audit (`recordAdminRead` -> subject ids): _id
+ *
+ * Inclusion-style on purpose: a field added to the schema later stays OFF this
+ * wire until someone puts it here deliberately. Search predicates are
+ * unaffected — Mongo applies a projection to returned columns, not matching —
+ * so the mobile/address search behaviour is unchanged while neither field
+ * ships back beyond the wallet address the table shows.
+ */
+export const USER_LIST_PROJECTION = {
+  _id: 1,
+  username: 1,
+  email: 1,
+  address: 1,
+  market: 1,
+} as const;
 
 @Injectable()
 export class UserService {
@@ -177,15 +254,32 @@ export class UserService {
     private userMyCashbacksModel: Model<UserMyCashback>,
     @InjectModel(QuestTaskActivity.name)
     private questTaskActivityModel: Model<QuestTaskActivity>,
+    @InjectModel(WithdrawMethod.name)
+    private withdrawMethodModel: Model<WithdrawMethod>,
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
+    @Optional()
+    @InjectModel(QuestOutbox.name)
+    private readonly questOutboxModel: Model<QuestOutboxDocument> | null = null,
     @Optional() private readonly spendImport?: SpendImportService,
+    @Optional()
+    private readonly pdpaExportRetention?: PdpaExportRetentionService,
     @Optional() private readonly productAccess?: ProductAccessService,
     @Optional() private readonly supportInbox?: SupportInboxService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
+    @Optional() private readonly pdpaConsent?: PdpaConsentService,
   ) {}
+
+  /**
+   * Public, pre-authentication: the card an invited friend sees on the landing
+   * page — profile picture and username only. Delegates the projection and the
+   * junk rejection to `resolveReferrerCard`, which owns that security boundary.
+   */
+  async getReferrerCard(value?: string | null) {
+    return resolveReferrerCard(this.userModel, value);
+  }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
     if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
@@ -256,7 +350,12 @@ export class UserService {
     const scopedQuery = mergeMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel.find(scopedQuery).skip(skip).limit(limit).exec(),
+      this.userModel
+        .find(scopedQuery)
+        .select(USER_LIST_PROJECTION)
+        .skip(skip)
+        .limit(limit)
+        .exec(),
       this.userModel.countDocuments(scopedQuery).exec(),
     ]);
 
@@ -344,10 +443,14 @@ export class UserService {
    * database therefore arbitrates concurrent claims across app instances;
    * the legacy `mobile` field is written in the same document operation for
    * existing readers and display surfaces.
+   *
+   * #2345 — after the claim lands, enqueue a deferred referral recovery
+   * outbox when this member was referred. Best-effort: a queue hiccup must
+   * never fail the phone link (the identity write is the stronger invariant).
    */
   async claimVerifiedPhone(id: Types.ObjectId | string, phoneE164: string) {
     try {
-      return await this.userModel.findByIdAndUpdate(
+      const updated = await this.userModel.findByIdAndUpdate(
         id,
         {
           $set: {
@@ -357,6 +460,10 @@ export class UserService {
         },
         { returnDocument: 'after', runValidators: true },
       );
+      if (updated) {
+        await this.enqueueReferralPhoneVerifiedRecovery(updated);
+      }
+      return updated;
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
         throw new ConflictException(
@@ -364,6 +471,44 @@ export class UserService {
         );
       }
       throw error;
+    }
+  }
+
+  /**
+   * #2345 — when a referred member later verifies a phone, mint a fresh
+   * `account_registration` outbox so base referral + friend_referral quest
+   * can settle. Idempotent on `source_event_id`.
+   */
+  private async enqueueReferralPhoneVerifiedRecovery(user: {
+    _id?: Types.ObjectId | string;
+    referred_by?: unknown;
+  }): Promise<void> {
+    if (!this.questOutboxModel) return;
+    const userId =
+      user._id instanceof Types.ObjectId
+        ? user._id
+        : typeof user._id === 'string' && Types.ObjectId.isValid(user._id)
+          ? new Types.ObjectId(user._id)
+          : null;
+    const referrerId = parseReferredBy(user.referred_by);
+    if (!userId || !referrerId || referrerId.equals(userId)) return;
+
+    const doc = buildReferralPhoneVerifiedOutboxDoc({ userId, referrerId });
+    try {
+      await this.questOutboxModel.updateOne(
+        {
+          source_type: doc.source_type,
+          source_event_id: doc.source_event_id,
+        },
+        { $setOnInsert: doc },
+        { upsert: true },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Referral phone-verified recovery outbox failed for user=${userId.toHexString()}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     }
   }
 
@@ -692,6 +837,67 @@ export class UserService {
         continue;
       }
 
+      // #2228 — saved payout destinations (bank account number, holder name,
+      // bank) are convenience credentials for FUTURE payouts, and a deleted
+      // account has none. They are not financial records: the retained history
+      // an accounting or AML obligation attaches to lives in `withdraws`,
+      // whose survival purgeDueAccountDeletions already documents. Without
+      // this step the numbers sat keyed to a user_id that no longer resolved
+      // to a person.
+      try {
+        const wipedMethods = await this.withdrawMethodModel.deleteMany({
+          user_id: user._id,
+        });
+        if ((wipedMethods.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wipedMethods.deletedCount} withdraw method(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Withdraw-method purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2227 — delete the member's PDPA export dossiers from R2. Erasure must
+      // not leave a national-ID zip waiting out the retention sweep, and this
+      // must run BEFORE the anonymizing $set below: a row marked anonymized
+      // while the R2 objects survive would never be retried.
+      try {
+        await this.pdpaExportRetention?.purgeExportsForUser(user._id);
+      } catch (error) {
+        this.deletionLogger.error(
+          `PDPA export purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2292 — detach PDPA consent account-link bridge rows. Under PDPA s.33
+      // (Right to Erasure) and s.39 (Consent Accountability), historical consent
+      // audit events are retained for 5 years per statutory obligation (Notice row 12),
+      // but the account-link bridge tying this erased person to physical install
+      // IDs (consentId) must be severed so an erased user cannot continue to
+      // be tracked across devices.
+      try {
+        const detached = await this.pdpaConsent?.detachUserOnAccountDeletion(
+          user._id,
+        );
+        if ((detached?.detached ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Detached ${detached?.detached} PDPA consent account-link(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `PDPA consent link detachment failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       await this.userModel.updateOne(
         { _id: user._id },
         {
@@ -702,17 +908,21 @@ export class UserService {
             avatar_url: '',
             birthdate: '',
             city: '',
+            // Derived profile. Scored from this person's behaviour, so it has no
+            // purpose once the account is anonymized. Reset to the schema
+            // defaults rather than unset so the fields stay well-typed.
+            credit_score: 0,
+            credit_tier: 'none',
             email: '',
             email_mcb: '',
             gender: '',
-            id_card: '',
+            id_crossmint: '',
             id_firebase: `deleted:${String(user._id)}`,
             id_line: '',
             id_telegram: '',
             id_twitter: '',
             legal_address: '',
             mobile: '',
-            passport: '',
             state: '',
             username: '',
             zip: '',
@@ -736,8 +946,34 @@ export class UserService {
           $unset: {
             membership_tier: '',
             revenuecat_app_user_id: '',
+            // Optional fields, so unset rather than blank — `''` would leave a
+            // present-but-empty key that reads as "verified, no number".
+            //
+            // `verified_phone_e164` is the canonical E.164 identity Firebase
+            // confirmed. `mobile` beside it was already blanked; this one was
+            // added later and never joined the list, so an anonymized account
+            // still carried a working phone number.
+            verified_phone_e164: '',
+            // The remaining federated sign-in links. `id_line`, `id_telegram`
+            // and `id_twitter` were blanked above while these were not, which
+            // left the account reachable through the providers that were
+            // missed. `id_firebase` is deliberately rewritten rather than
+            // removed, so it stays in the `$set`.
+            id_google: '',
+            id_facebook: '',
+            id_password: '',
+            // Legacy identity documents. No longer schema fields, so `$set: ''`
+            // would re-add the keys it was meant to clear. `$unset` removes any
+            // value stored before collection was withdrawn, which also means an
+            // account anonymized before the purge script runs is still cleaned.
+            id_card: '',
+            passport: '',
           },
         },
+        // `id_card` / `passport` are no longer schema paths. Mongoose strict
+        // would strip them from `$unset` and leave the national ID on an
+        // anonymized document (identity-document-mongoose-strict.spec.ts).
+        { strict: false },
       );
       if (releasedMyCashbackIds.length > 0) {
         this.deletionLogger.log(

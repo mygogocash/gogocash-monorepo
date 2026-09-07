@@ -10,10 +10,12 @@ import {
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { UserService } from './user.service';
+import { USER_LIST_PROJECTION, UserService } from './user.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
@@ -25,6 +27,7 @@ describe('UserService', () => {
   let findById: jest.Mock;
   let find: jest.Mock;
   let countDocuments: jest.Mock;
+  let outboxUpdateOne: jest.Mock;
   let storedMediaService: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
@@ -39,6 +42,7 @@ describe('UserService', () => {
     findByIdAndUpdate = jest.fn().mockResolvedValue({});
     findById = jest.fn();
     find = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnThis(),
       skip: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([]),
@@ -46,6 +50,7 @@ describe('UserService', () => {
     countDocuments = jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue(0),
     });
+    outboxUpdateOne = jest.fn().mockResolvedValue({ upsertedCount: 1 });
     storedMediaService = {
       replace: jest.fn().mockResolvedValue('local-media:avatar.jpg'),
       getReadableStream: jest.fn().mockResolvedValue({
@@ -69,6 +74,16 @@ describe('UserService', () => {
           useValue: {
             deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
           },
+        },
+        {
+          provide: getModelToken(WithdrawMethod.name),
+          useValue: {
+            deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+          },
+        },
+        {
+          provide: getModelToken(QuestOutbox.name),
+          useValue: { updateOne: outboxUpdateOne },
         },
         { provide: StoredMediaService, useValue: storedMediaService },
         {
@@ -196,6 +211,60 @@ describe('UserService', () => {
         },
         { returnDocument: 'after', runValidators: true },
       );
+      expect(outboxUpdateOne).not.toHaveBeenCalled();
+    });
+
+    it('claimVerifiedPhone > given a referred member > then enqueues phone_verified referral recovery outbox (#2345)', async () => {
+      const referrerId = new Types.ObjectId();
+      const updated = {
+        _id: id,
+        mobile: phoneE164,
+        verified_phone_e164: phoneE164,
+        referred_by: referrerId.toHexString(),
+      };
+      findByIdAndUpdate.mockResolvedValue(updated);
+
+      await expect(service.claimVerifiedPhone(id, phoneE164)).resolves.toEqual(
+        updated,
+      );
+
+      expect(outboxUpdateOne).toHaveBeenCalledWith(
+        {
+          source_type: 'account_registration',
+          source_event_id: `account:${id.toHexString()}:phone_verified:v1`,
+        },
+        {
+          $setOnInsert: expect.objectContaining({
+            source_type: 'account_registration',
+            source_event_id: `account:${id.toHexString()}:phone_verified:v1`,
+            event_type: 'phone_verified',
+            transition_version: 2,
+            payload: {
+              user_id: id.toHexString(),
+              referrer_id: referrerId.toHexString(),
+              base_referral_reconciliation_required: true,
+            },
+            status: 'pending',
+          }),
+        },
+        { upsert: true },
+      );
+    });
+
+    it('claimVerifiedPhone > given recovery outbox upsert fails > then still returns the claimed user (#2345)', async () => {
+      const referrerId = new Types.ObjectId();
+      const updated = {
+        _id: id,
+        mobile: phoneE164,
+        verified_phone_e164: phoneE164,
+        referred_by: referrerId.toHexString(),
+      };
+      findByIdAndUpdate.mockResolvedValue(updated);
+      outboxUpdateOne.mockRejectedValue(new Error('mongo unavailable'));
+
+      await expect(service.claimVerifiedPhone(id, phoneE164)).resolves.toEqual(
+        updated,
+      );
     });
 
     it('claimVerifiedPhone > given another account owns the canonical phone > then returns a safe conflict', async () => {
@@ -213,6 +282,7 @@ describe('UserService', () => {
             'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
         }),
       );
+      expect(outboxUpdateOne).not.toHaveBeenCalled();
     });
 
     it('claimVerifiedPhone > given an unrelated persistence failure > then preserves the original failure', async () => {
@@ -300,8 +370,6 @@ describe('UserService', () => {
     });
 
     it.each([
-      ['id_card', '1-2345-67890-12-3'],
-      ['passport', 'AB12!345'],
       ['zip', '50-000'],
       ['birthdate', '02-05-1990'],
       ['birthdate', '1990-02-31'],
@@ -315,11 +383,80 @@ describe('UserService', () => {
       },
     );
 
-    it('updateProfile > given canonical identity and profile formats > then it preserves them', async () => {
+    /**
+     * Server-side age floor.
+     *
+     * `birthdate` validation was format-only — a real calendar date, not in the
+     * future. The Thai majority rule (>= 20, Civil and Commercial Code; Terms
+     * §3.1 and the Privacy Notice both rely on it) lived ONLY in the client, in
+     * `apps/app/src/account/ageVerification.ts` `isOver20`. So `PUT
+     * /user/profile` accepted `2015-01-01` from any caller that skipped the
+     * screen, and `docs/legal/thai-alignment/EPIC.md` locked the decision as
+     * "reuse /age-verification + server checks" with only the client half built.
+     *
+     * A client-side age gate is not an age gate. This is the server half.
+     *
+     * Dates are computed relative to now rather than hardcoded, so the boundary
+     * cases keep testing the boundary as time passes.
+     */
+    const isoYearsAgo = (years: number, dayOffset = 0): string => {
+      const now = new Date();
+      const d = new Date(
+        Date.UTC(
+          now.getUTCFullYear() - years,
+          now.getUTCMonth(),
+          now.getUTCDate() + dayOffset,
+        ),
+      );
+      return d.toISOString().slice(0, 10);
+    };
+
+    it('updateProfile > given a birthdate under the Thai age of majority > then it rejects before persistence', async () => {
+      await expect(
+        service.updateProfile(id, { birthdate: isoYearsAgo(19) } as never),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateProfile > given a birthdate one day short of the 20th birthday > then it still rejects', async () => {
+      // +1 day means the 20th birthday has not arrived yet.
+      await expect(
+        service.updateProfile(id, { birthdate: isoYearsAgo(20, 1) } as never),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateProfile > given a 20th birthday exactly today > then it is accepted', async () => {
+      // The floor is `>= 20`, so the birthday itself qualifies. Asserted so a
+      // future refactor cannot quietly turn this into `> 20` and lock out
+      // someone on the day they become eligible.
+      await service.updateProfile(id, {
+        birthdate: isoYearsAgo(20),
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({ birthdate: isoYearsAgo(20) }),
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('updateProfile > given an empty birthdate > then clearing the field is still allowed', async () => {
+      // The age floor must not become a trap that prevents correcting a bad
+      // value. An empty string clears the field and skips the age check, which
+      // is the pre-existing behaviour for every canonical field.
+      await service.updateProfile(id, { birthdate: '' } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({ birthdate: '' }),
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('updateProfile > given canonical profile formats > then it preserves them', async () => {
       await service.updateProfile(id, {
         birthdate: '1990-05-02',
-        id_card: '1234567890123',
-        passport: '',
         zip: '50000',
       } as never);
 
@@ -327,13 +464,38 @@ describe('UserService', () => {
         id,
         expect.objectContaining({
           birthdate: '1990-05-02',
-          id_card: '1234567890123',
-          passport: '',
           zip: '50000',
         }),
         { returnDocument: 'after' },
       );
     });
+
+    /**
+     * Collection of `id_card` and `passport` was withdrawn — see the note in
+     * `user.schema.ts`. They are gone from `SELF_EDITABLE_PROFILE_FIELDS`, so the
+     * fail-closed allowlist drops them like any other unknown key.
+     *
+     * Dropped rather than rejected on purpose: an old app build still sending the
+     * fields should keep working for everything else on the form, not 400 the
+     * member's whole profile save. The values simply do not land.
+     */
+    it.each(['id_card', 'passport'])(
+      'updateProfile > given a withdrawn identity field %s > then it never reaches the document',
+      async (field) => {
+        await service.updateProfile(id, {
+          username: 'alice',
+          [field]: '1234567890123',
+        } as never);
+
+        const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+          string,
+          unknown
+        >;
+        expect(persisted).not.toHaveProperty(field);
+        // The rest of the save still goes through.
+        expect(persisted).toMatchObject({ username: 'alice' });
+      },
+    );
 
     it('updateProfile > given the legacy { data } envelope > then it is unwrapped and still allowlisted', async () => {
       await service.updateProfile(id, {
@@ -435,6 +597,49 @@ describe('UserService', () => {
   });
 
   describe('findAll', () => {
+    // #2221 — the list used to return unprojected User documents (birthdate,
+    // legal_address, mobile, verified_phone_e164, provider ids, credit fields)
+    // to the lowest admin tier. The projection is the fix; these specs are the
+    // lock. The allowlist is exactly what the admin surfaces render: the web
+    // users table reads _id/username/email/address/market, admin-native reads
+    // _id/username/email, and the PDPA read-audit needs _id.
+    it('findAll > projects the list to the admin-rendered allowlist, nothing more', async () => {
+      await service.findAll(1, 10, '');
+
+      const chain = find.mock.results[0].value as {
+        select: jest.Mock;
+      };
+      expect(chain.select).toHaveBeenCalledWith(USER_LIST_PROJECTION);
+      // Inclusion-style, so a new sensitive field added to the schema stays
+      // off this wire by default instead of leaking until someone notices.
+      expect(USER_LIST_PROJECTION).toEqual({
+        _id: 1,
+        username: 1,
+        email: 1,
+        address: 1,
+        market: 1,
+      });
+    });
+
+    it('findAll > the allowlist carries no identity, contact or credit field', () => {
+      for (const field of [
+        'id_card',
+        'passport',
+        'birthdate',
+        'legal_address',
+        'mobile',
+        'verified_phone_e164',
+        'id_password',
+        'id_google',
+        'id_facebook',
+        'id_firebase',
+        'credit_score',
+        'credit_tier',
+      ]) {
+        expect(USER_LIST_PROJECTION).not.toHaveProperty(field);
+      }
+    });
+
     it('findAll > given regex metacharacters > then search input is escaped literally', async () => {
       await service.findAll(1, 10, '  a.*  ');
 
@@ -647,6 +852,10 @@ describe('UserService', () => {
             provide: getModelToken(QuestTaskActivity.name),
             useValue: { deleteMany: jest.fn() },
           },
+          {
+            provide: getModelToken(WithdrawMethod.name),
+            useValue: { deleteMany: jest.fn() },
+          },
           { provide: StoredMediaService, useValue: storedMediaService },
           {
             provide: GoGoPassAccountLifecycleService,
@@ -760,6 +969,12 @@ describe('UserService', () => {
           },
           {
             provide: getModelToken(QuestTaskActivity.name),
+            useValue: {
+              deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+            },
+          },
+          {
+            provide: getModelToken(WithdrawMethod.name),
             useValue: {
               deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
             },

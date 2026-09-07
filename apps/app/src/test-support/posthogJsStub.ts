@@ -75,6 +75,14 @@ const posthog = {
       state.featureFlagCallbacks.delete(callback);
     };
   },
+  displaySurvey(...args: unknown[]): void {
+    record("displaySurvey", args);
+  },
+  getSurveys(callback?: (surveys: unknown[]) => void): unknown[] {
+    record("getSurveys", [callback]);
+    callback?.([]);
+    return [];
+  },
   __notifyFeatureFlags(): void {
     for (const callback of state.featureFlagCallbacks) callback();
   },
@@ -96,3 +104,7 @@ const posthog = {
 
 export default posthog;
 export { posthog };
+export const DisplaySurveyType = {
+  Popover: "popover",
+  Inline: "inline",
+} as const;

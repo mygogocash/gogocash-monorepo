@@ -164,6 +164,14 @@ export class QuestBannerAssets {
 
   @Prop({ type: QuestMediaAssetSchema, required: false })
   sub_banner_right_th?: QuestMediaAsset;
+
+  // The quest card on the list screen. Optional — every quest that predates
+  // the slot falls back to its hero banner, which is 16:9 and crops.
+  @Prop({ type: QuestMediaAssetSchema, required: false })
+  card_banner_en?: QuestMediaAsset;
+
+  @Prop({ type: QuestMediaAssetSchema, required: false })
+  card_banner_th?: QuestMediaAsset;
 }
 
 export const QuestBannerAssetsSchema =
@@ -274,6 +282,41 @@ export class Quest {
     enum: ['legacy_v1', 'task_v2'],
   })
   reward_model?: 'legacy_v1' | 'task_v2';
+
+  /**
+   * What KIND of campaign this is. See `quest-type.ts`.
+   *
+   * Absent means GGQ — every quest that predates the field is one, and reading
+   * it that way avoids a migration that would have to touch every row of a
+   * money-path collection to change nothing.
+   */
+  @Prop({ type: String, required: false, enum: ['ggq', 'sponsor'] })
+  quest_type?: 'ggq' | 'sponsor';
+
+  /**
+   * One line explaining what this quest is, shown on the customer's quest
+   * card. Distinct from `name`, which is the operator's internal label and
+   * never leaves the admin.
+   *
+   * With two quests live at once the card has to say more than "GoGoQuest" or
+   * "Sponsor quest" for anyone to choose between them.
+   */
+  @Prop({ required: false, maxlength: 160 })
+  description_en?: string;
+
+  @Prop({ required: false, maxlength: 160 })
+  description_th?: string;
+
+  /**
+   * Offers whose BACKUP row this Quest switches off.
+   *
+   * Backup rows are computed from the live Offer catalogue rather than stored
+   * in `tasks`, so removing one cannot be a delete. Both the task catalogue
+   * (what the customer sees) and the merchant bonus overlay (what the customer
+   * earns) read this list, and they must never disagree.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  hidden_backup_offer_ids?: string[];
 
   @Prop({
     type: String,
@@ -402,6 +445,14 @@ export class Quest {
 
   @Prop({ required: false })
   sub_banner_right_th?: string;
+
+  // Quest card public URLs. Optional and additive, like the right sub banner:
+  // existing documents stay valid with no migration.
+  @Prop({ required: false })
+  card_banner_en?: string;
+
+  @Prop({ required: false })
+  card_banner_th?: string;
 
   @Prop({ type: QuestBannerAssetsSchema, required: true, default: {} })
   banner_assets: QuestBannerAssets;

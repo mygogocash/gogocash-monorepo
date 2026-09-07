@@ -352,6 +352,54 @@ export function goLinkProductRequiresXtraCoverage(options: {
   return parseShopeeShopIdFromUrl(options.url) !== null;
 }
 
+/**
+ * #2254 / GGC-332 Track A dogfood REVERTED after Android FAIL (5 Sep Seeker).
+ *
+ * Product pastes for Involve 5031/103877 still settled on Shopee HomeActivity_.
+ * Keep this set empty so empty-Xtra product URLs stay fail-closed on the client
+ * while the API blocks the same campaign via UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS.
+ * Not a blanket parent-CPS policy. Do not invent rates.
+ */
+const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_SHOP_IDS: ReadonlySet<string> =
+  new Set();
+
+const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_OFFER_ID = 5031;
+const GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_MERCHANT_ID = 103877;
+
+function isGoLinkParentProductMintDogfoodShop(
+  shopId: string | null | undefined,
+): boolean {
+  return Boolean(
+    shopId && GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_SHOP_IDS.has(shopId),
+  );
+}
+
+function isGoLinkParentProductMintDogfoodOffer(
+  offer:
+    | Pick<GoLinkOfferLike, "source" | "offer_id" | "merchant_id">
+    | null
+    | undefined,
+): boolean {
+  return (
+    offer?.source === "involve" &&
+    offer.offer_id === GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_OFFER_ID &&
+    offer.merchant_id === GOGOLINK_PARENT_PRODUCT_MINT_DOGFOOD_MERCHANT_ID
+  );
+}
+
+export function allowsGoLinkParentProductMintDogfood(options: {
+  readonly shopId: string | null | undefined;
+  readonly offer:
+    | Pick<GoLinkOfferLike, "source" | "offer_id" | "merchant_id">
+    | null
+    | undefined;
+}): boolean {
+  return (
+    isGoLinkParentProductMintDogfoodShop(options.shopId) &&
+    isGoLinkParentProductMintDogfoodOffer(options.offer)
+  );
+}
+
 /** Exact shopId lookup against GET /explore/shops (Involve country label). */
 export function buildGoLinkXtraShopQuery(options: {
   readonly shopId: string | number;

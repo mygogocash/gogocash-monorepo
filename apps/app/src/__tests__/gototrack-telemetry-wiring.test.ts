@@ -25,6 +25,14 @@ describe("permission wiring (gototrack/session.ts)", () => {
     expect(source).toContain("trackGoGoTrackPermissionRequested");
     expect(source).toContain("trackGoGoTrackPermissionGranted");
     expect(source).toContain("trackGoGoTrackPermissionDenied");
+    expect(source).toContain("trackGoGoTrackActivationCompleted");
+  });
+
+  it("emits gototrack_activation_completed after a successful mint, before returning the deeplink", () => {
+    expect(source).toContain("trackGoGoTrackActivationCompleted");
+    expect(source).toMatch(
+      /trackGoGoTrackActivationCompleted\(\{[\s\S]*activationEventId:\s*activation\.activationEventId/,
+    );
   });
 
   it("emits gototrack_permission_requested when requestPermission runs", () => {
@@ -55,6 +63,7 @@ describe("prompt + deeplink wiring (gototrack/promptCoordinator.ts)", () => {
     expect(source).toContain("trackGoGoTrackPromptShown");
     expect(source).toContain("trackGoGoTrackPromptAccepted");
     expect(source).toContain("trackGoGoTrackActivationStarted");
+    expect(source).toContain("trackGoGoTrackActivationCompleted");
     expect(source).toContain("trackGoGoTrackDeeplinkOpened");
   });
 
@@ -72,6 +81,10 @@ describe("prompt + deeplink wiring (gototrack/promptCoordinator.ts)", () => {
     );
     expect(source).toMatch(
       /trackGoGoTrackActivationStarted\(\{\s*merchantId:\s*payload\.merchantId/,
+    );
+    expect(source).toContain("trackGoGoTrackActivationCompleted");
+    expect(source).toMatch(
+      /trackGoGoTrackActivationCompleted\(\{\s*merchantId:\s*payload\.merchantId,\s*activationEventId:\s*result\.activationEventId/,
     );
     expect(source).toMatch(
       /trackGoGoTrackDeeplinkOpened\(\{\s*merchantId:\s*payload\.merchantId,\s*activationEventId:\s*result\.activationEventId/,

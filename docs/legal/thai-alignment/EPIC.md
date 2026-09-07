@@ -37,7 +37,7 @@ table below (counsel sign-off or founder accepting the provisional fills).
 | Item | Provisional value in product copy |
 | --- | --- |
 | Effective date (Notice + Terms) | **1 August 2026** / **1 สิงหาคม 2569** |
-| DPO | **Option A** (appointed) |
+| DPO | **Option B** (not appointed) — live 3.1 §2.1 is "Privacy contact" via `dpo@gogocash.co`; reasoning in [`pdpa-section-41-dpo-assessment.md`](./pdpa-section-41-dpo-assessment.md); counsel confirmation pending (#2224) |
 | Cookie settings URL | `/privacy-center` |
 | Dormant-balance hold | **5 years** (align with counsel on limitation period) |
 | Registered address | `536/3 Sangkha, Surin 32150` — **ตำบล still missing** |

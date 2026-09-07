@@ -341,7 +341,7 @@ flowchart TB
 
 **Depends on:** Phase 3
 
-**Environment:** Railway **dev** (`api.dev.gogocash.co`, `mongo-staging`). Full plan: [`docs/gototrack-android-acceptance-plan.md`](gototrack-android-acceptance-plan.md).
+**Environment:** Railway **dev** (`api-staging.gogocash.co`, `mongo-staging`). Full plan: [`docs/gototrack-android-acceptance-plan.md`](gototrack-android-acceptance-plan.md).
 
 **Status (2026-07-07):** Phases 0–4 complete; **Phase 5 core preflight green** on Seeker. Staging device QA uses `api-staging.gogocash.co` + backend JWT inject (`GOGOTRACK_AUTH_TOKEN`); Railway staging needs `INVOLVE_SECRET` for live activation deeplinks.
 

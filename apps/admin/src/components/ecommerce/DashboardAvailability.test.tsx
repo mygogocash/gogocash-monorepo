@@ -536,4 +536,51 @@ describe("dashboard dark-mode pairing", () => {
     rerender(<DashboardInsightDetails range="30d" />);
     expect(unpairedInDom(container)).toEqual([]);
   });
+
+  it("does not render ApexCharts license alert when ARR is compliant", () => {
+    queryState.value = { data: fixture, isLoading: false, isError: false };
+    render(<StatisticsChart insightRange="30d" />);
+    expect(
+      screen.queryByRole("alert", { name: "ApexCharts License Alert" }),
+    ).toBeNull();
+  });
+
+  it("renders ApexCharts license alert and TanStack migration recommendation when revenue approaches limit", () => {
+    const highRevenueFixture: DashboardInsightsResponse = {
+      ...fixture,
+      kpis: {
+        ...fixture.kpis,
+        current: {
+          ...fixture.kpis.current,
+          conversionTotalPayout: 6_000_000, // 6M THB/month => 72M THB/yr (> $2M USD)
+        },
+      },
+      statistics: {
+        ...fixture.statistics,
+        year: {
+          categories: ["2026"],
+          series: [
+            { name: "Estimated Earnings", data: [72_000_000] },
+            { name: "Clicks", data: [1000] },
+            { name: "Conversions", data: [500] },
+            { name: "Sale Amount", data: [100_000_000] },
+          ],
+          description: "Annual statistics",
+        },
+      },
+    };
+    queryState.value = {
+      data: highRevenueFixture,
+      isLoading: false,
+      isError: false,
+    };
+    render(<StatisticsChart insightRange="30d" />);
+
+    const alert = screen.getByRole("alert", {
+      name: "ApexCharts License Alert",
+    });
+    expect(alert).toBeTruthy();
+    expect(alert.textContent).toContain("ApexCharts free license limit");
+    expect(alert.textContent).toContain("TanStack Charts");
+  });
 });

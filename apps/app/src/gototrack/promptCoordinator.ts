@@ -7,6 +7,7 @@ import {
   runExclusiveGoGoTrackActivation,
 } from "./activationMutex";
 import {
+  trackGoGoTrackActivationCompleted,
   trackGoGoTrackActivationStarted,
   trackGoGoTrackDeeplinkOpened,
   trackGoGoTrackPromptAccepted,
@@ -198,6 +199,16 @@ export function createGoGoTrackPromptCoordinator(
             trackGoGoTrackPromptAccepted({ merchantId: payload.merchantId });
             trackGoGoTrackActivationStarted({
               merchantId: payload.merchantId,
+              merchantName: payload.merchantName,
+            });
+            // Survey trigger must fire while the user is still in-app, before
+            // the merchant deeplink replaces the GoGoTrack surface.
+            trackGoGoTrackActivationCompleted({
+              merchantId: payload.merchantId,
+              activationEventId: result.activationEventId,
+              offerId: payload.offerId,
+              networkMerchantId: payload.networkMerchantId,
+              source: "gototrack_background_prompt",
               merchantName: payload.merchantName,
             });
             await options.openUrl?.(result.deeplink);

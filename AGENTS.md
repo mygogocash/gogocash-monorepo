@@ -16,6 +16,10 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
+- **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
+- **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
+- **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
+- **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
@@ -35,6 +39,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
+- **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 
 ## admin
@@ -49,16 +54,22 @@ Money-path concepts. Getting these wrong costs real money.
 ## cashback
 
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
+- **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback, then mint via existing Shop Now / GoLink. `knowledge/cashback/gogocompare.md`
 - **GoGoLink** — Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink. `knowledge/cashback/golink.md`
+- **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
+- **Impact source (skeleton)** — OfferSource impact dual-rail — admin Live gate; mint/postback locked until ≥1 Active Impact contract. `knowledge/cashback/impact-source.md`
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
+- **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
+- **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **Catalog WebMCP** — Page site tools on customer web for catalog Shop Now. Not GoGoTrack MCP. `knowledge/cashback/webmcp.md`
 
 ## compliance
 
-- **Data rights** — Export requests must hit the real endpoint. The consent audit trail is still pending. `knowledge/compliance/data-rights.md`
+- **ApexCharts licensing and ARR ceiling** — ApexCharts v7 revenue-based licensing, $2M USD ceiling, ARR guardrails, and migration to TanStack Charts. `knowledge/compliance/apexcharts-licensing.md`
+- **Data rights** — Export requests must hit the real endpoint. Admin reads of personal data are access-logged. `knowledge/compliance/data-rights.md`
 - **Fail-open feature flags (postmortem class)** — EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class. `knowledge/compliance/fail-open-feature-flags.md`
 - **GoGoTrack detection data** — Only enabled-merchant packages are uploaded, unmatched rows keep no observation fields, and detection events expire after 90 days. `knowledge/compliance/gototrack-detection-data.md`
 - **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
@@ -68,7 +79,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Banners and popups** — Banners and CMS Modal popups (image) are stored on the API (Mongo); hardcoded post-login text intro retired. `knowledge/content/banners.md`
 - **Figma assets** — SVGs for Figma need flat coordinates. Brand logos sync through a script, not by hand. `knowledge/content/figma-assets.md`
-- **Learn CMS (retired)** — Payload Learn hub retired — public docs live on GitBook. `knowledge/content/learn-cms.md`
+- **Learn CMS (retired)** — Payload Learn hub retired — public docs live on docs.gogocash.co. `knowledge/content/learn-cms.md`
 - **Media storage** — GCS in production, a local fallback in dev, and why staging uploads fail without creds. `knowledge/content/media-storage.md`
 - **Top Brands rail** — The curated home carousel, set by an explicit save — not the per-offer toggle. `knowledge/content/top-brands.md`
 
@@ -76,7 +87,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Security review packet — native admin session** — Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence. `knowledge/delivery/admin-native-session-review.md`
 - **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
-- **App Store review** — GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Sign in with Apple signing blocker for the next IPA. `knowledge/delivery/app-store-review.md`
+- **App Store review** — iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting. `knowledge/delivery/app-store-review.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
@@ -125,7 +136,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## platform
 
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
-- **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
+- **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing/logs gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
@@ -146,7 +157,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
 - **Session startup** — The opening move — greet, confirm Superpower Mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
-- **Working with the founder** — How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
+- **Working with the founder** — How feedback arrives, how wide a diff should be, which browser and env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
 
 ## product
 
@@ -158,6 +169,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`
 - **Quest media** — Quest hero and how-to art follows admin uploads, never bundled PNGs. `knowledge/rewards/quest-media.md`
+- **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 
 ## surfaces

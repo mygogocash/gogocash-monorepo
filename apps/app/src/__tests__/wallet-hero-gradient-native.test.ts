@@ -35,9 +35,10 @@ describe("the wallet hero panel's fade", () => {
     expect(code).not.toContain("backgroundImage");
   });
 
-  it("is painted with react-native-svg, so the phone gets it too", () => {
-    expect(shell).toContain("WALLET_HERO_PANEL_GRADIENT");
-    expect(shell).toMatch(/<LinearGradient[\s\S]{0,400}WALLET_HERO_PANEL_GRADIENT/);
+  it("is painted with LinearGradientFill, so the phone gets it too", () => {
+    expect(shell).toContain("LinearGradientFill");
+    expect(shell).toContain('from "@mobile/components/GradientFill"');
+    expect(shell).toMatch(/<WalletHeroPanelFade[\s\S]{0,200}size=\{panelSize/);
   });
 
   it("keeps both palettes' stops, rather than collapsing to one fade", () => {
@@ -54,9 +55,27 @@ describe("the wallet hero panel's fade", () => {
   it("draws the fade BEHIND the notch, or the dip would be painted over", () => {
     const panelStart = shell.indexOf("styles.walletHeroPanelBody");
 
-    expect(shell.indexOf("WALLET_HERO_PANEL_GRADIENT", panelStart)).toBeLessThan(
+    expect(shell.indexOf("WalletHeroPanelFade", panelStart)).toBeLessThan(
       shell.indexOf("WALLET_HERO_NOTCH_VIEWBOX", panelStart),
     );
+  });
+
+  it("sizes the fade and the notch from onLayout, not a stale 100%", () => {
+    /*
+     * Founder screenshots 2026-09-04 (iOS + Android): a vertical seam on the
+     * right of the pocket. react-native-svg percentage width does not always
+     * resolve against the parent on native, so the fade/notch paint short of
+     * the overflow-hidden panel and the fallback mint shows through.
+     * Same contract as MobileTabletHomeHeader — numeric onLayout size.
+     */
+    expect(shell).toContain("onLayout");
+    expect(shell).toMatch(/width=\{panelSize\.width\}/);
+    const fade = shell.slice(
+      shell.indexOf("function WalletHeroPanelFade"),
+      shell.indexOf("export function AccountWalletHeroCard"),
+    );
+    expect(fade).not.toMatch(/width="100%"/);
+    expect(fade).toContain("size={size}");
   });
 });
 

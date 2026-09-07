@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -264,4 +264,18 @@ export class UpdateQuestTasksDto {
     },
   })
   tasks: QuestTaskDto[];
+
+  /**
+   * Backup brands this Quest switches off.
+   *
+   * A backup row is drawn from the live Offer catalogue rather than stored on
+   * the Quest, so "remove" is a suppression list rather than a delete. Absent
+   * means "unchanged" is NOT the reading here — the admin always sends the
+   * whole list, the same way it sends the whole task list.
+   */
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsMongoId({ each: true })
+  hidden_backup_offer_ids?: string[];
 }

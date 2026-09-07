@@ -7,8 +7,6 @@ import {
 
 const emptyBaseline: ProfileEditableFields = {
   username: "Mock User",
-  idType: "national",
-  idNumber: "",
   address: "",
   zip: "",
   birthdate: "",
@@ -52,12 +50,4 @@ describe("collectProfileSaveErrors (#958 one change = savable)", () => {
     ).toEqual(["Address must be at least 10 characters."]);
   });
 
-  it("given dirty invalid national id > then id error only", () => {
-    expect(
-      collectProfileSaveErrors(
-        { ...emptyBaseline, idNumber: "123" },
-        emptyBaseline,
-      ),
-    ).toEqual(["National ID must be exactly 13 digits."]);
-  });
 });

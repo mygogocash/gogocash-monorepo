@@ -16,6 +16,7 @@ describe('PdpaConsentService.recordConsent', () => {
       { purposeCode: 'ANALYTICS_TRACKING', granted: false, consentText: 'y' },
     ],
     locale: 'en',
+    policyVersion: 1,
   };
 
   const build = (analytics?: { capture: jest.Mock }) => {
@@ -31,6 +32,7 @@ describe('PdpaConsentService.recordConsent', () => {
       findOneAndUpdate: jest
         .fn()
         .mockResolvedValue({ _id: new Types.ObjectId() }),
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }),
     };
     const decisionCache = {
       getOrCompute: jest.fn(
@@ -61,6 +63,9 @@ describe('PdpaConsentService.recordConsent', () => {
         purposes: dto.purposes,
         locale: 'en',
         userId: undefined,
+        // #2230 — the notice version in force when the person decided. Without
+        // it the row cannot say WHICH policy was agreed to, only its wording.
+        policyVersion: 1,
       }),
     );
     expect(decisionCache.invalidate).toHaveBeenCalledWith({
@@ -68,6 +73,18 @@ describe('PdpaConsentService.recordConsent', () => {
       userId: undefined,
     });
     expect(result).toEqual({ recorded: true, id: created._id.toString() });
+  });
+
+  it('omits policyVersion rather than inventing one when an old client does not send it', async () => {
+    const { service, consentModel } = build();
+    const legacyDto = { ...dto };
+    delete (legacyDto as { policyVersion?: number }).policyVersion;
+
+    await service.recordConsent(legacyDto);
+
+    // Legacy rows are version-unknown by design (#2230): a backfilled or
+    // defaulted version would claim evidence that does not exist.
+    expect(consentModel.create.mock.calls[0][0].policyVersion).toBeUndefined();
   });
 
   it('stores legacy purposeCode strings verbatim (never rewrites append-only rows)', async () => {
@@ -847,5 +864,69 @@ describe('PdpaConsentService.linkConsentToUser', () => {
       service.linkConsentToUser('install-abc', 'not-an-objectid'),
     ).resolves.toEqual({ linked: false });
     expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PdpaConsentService.detachUserOnAccountDeletion', () => {
+  const build = () => {
+    const consentModel = {
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+    };
+    const decisionCache = {
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+      undefined,
+    );
+    return { service, consentModel, decisionCache };
+  };
+
+  it('detaches ACCOUNT_LINK rows and invalidates decision cache for the user', async () => {
+    const { service, consentModel, decisionCache } = build();
+    const userId = new Types.ObjectId();
+    consentModel.deleteMany.mockResolvedValueOnce({ deletedCount: 2 });
+
+    const result = await service.detachUserOnAccountDeletion(userId);
+
+    expect(result).toEqual({ detached: 2 });
+    expect(consentModel.deleteMany).toHaveBeenCalledWith(
+      {
+        userId,
+        method: 'ACCOUNT_LINK',
+      },
+      { allowAccountLinkPurge: true },
+    );
+    expect(decisionCache.invalidate).toHaveBeenCalledWith({
+      userId: userId.toHexString(),
+    });
+  });
+
+  it('accepts string hex ObjectId', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+    consentModel.deleteMany.mockResolvedValueOnce({ deletedCount: 1 });
+
+    const result = await service.detachUserOnAccountDeletion(userId);
+
+    expect(result).toEqual({ detached: 1 });
+    expect(consentModel.deleteMany).toHaveBeenCalledWith(
+      {
+        userId: new Types.ObjectId(userId),
+        method: 'ACCOUNT_LINK',
+      },
+      { allowAccountLinkPurge: true },
+    );
+  });
+
+  it('skips and returns 0 detached when userId is invalid', async () => {
+    const { service, consentModel, decisionCache } = build();
+
+    const result = await service.detachUserOnAccountDeletion('not-valid-id');
+
+    expect(result).toEqual({ detached: 0 });
+    expect(consentModel.deleteMany).not.toHaveBeenCalled();
+    expect(decisionCache.invalidate).not.toHaveBeenCalled();
   });
 });

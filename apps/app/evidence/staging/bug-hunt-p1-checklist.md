@@ -63,7 +63,7 @@ GOGOTRACK_AUTH_TOKEN=... npm run staging:maestro-wallet
 ```bash
 cd apps/api
 MONGO_URI='mongodb://...' npm run seed:top-brands -- --force --limit 12
-curl -s https://api.dev.gogocash.co/offer/top-brands | jq '.data | length'
+curl -s https://api-staging.gogocash.co/offer/top-brands | jq '.data | length'
 ```
 
 ## Admin — cashback labels

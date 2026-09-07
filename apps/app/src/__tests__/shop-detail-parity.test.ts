@@ -237,6 +237,11 @@ describe("Shop detail parity", () => {
     expect(shopFile).toContain("consumePendingShopNowIntent");
     expect(shopFile).toContain("handleShopNow");
     expect(shopFile).toContain("ShopRedirectOverlay");
+    expect(shopFile).toContain("decideShopNowPath");
+    expect(shopFile).toContain("canResumeMintOnSession");
+    expect(shopFile).toContain("login_then_mint");
+    expect(shopFile).toContain("mint_on_session");
+    expect(shopFile).not.toContain("continued_without_cashback");
   });
 
   it("shop detail parity > given WebMCP confirm > then existing Shop Now mint runs", () => {
@@ -292,6 +297,42 @@ describe("Shop detail parity", () => {
     expect(shopFile).toMatch(/summaryTitleWrap:[\s\S]*?minWidth: 0/);
     expect(shopFile).toMatch(/favoriteButton:[\s\S]*?flexShrink: 0/);
     expect(shopFile).toMatch(/shopNowButton:[\s\S]*?flexShrink: 0/);
+  });
+
+  // Owner, 2026-09-05: the category chip shipped a hardcoded T-shirt for every
+  // brand, so Travel wore a Fashion icon. It now uses the same glyph the rest
+  // of the app derives from the category — admin `icon_key` first, label second.
+  it("shop detail parity > given the category chip > then it wears the admin category icon, never a fixed glyph", () => {
+    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+
+    expect(shopFile).toContain("<CategoryGlyph");
+    expect(shopFile).toMatch(/category=\{shop\.category\}/);
+    expect(shopFile).toMatch(
+      /iconKey=\{categoryIconKeys\[shop\.category\]\}/,
+    );
+    expect(shopFile).toContain("resolveCategoryIconKeys(");
+    expect(shopFile).not.toContain("ShirtIcon");
+  });
+
+  // Owner, 2026-09-05: the hero card was switching to its desktop sizing only at
+  // the 1024 desktop breakpoint, so a tablet got the phone card. The card (and
+  // only the card) now switches at the 768 tablet breakpoint; the page layout
+  // still switches at 1024.
+  it("shop detail parity > given a tablet > then the hero card uses desktop sizing", () => {
+    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+
+    expect(shopFile).toMatch(
+      /const wideSummaryCard =\s*width >= mobileShellLayout\.tabletBreakpoint/,
+    );
+    expect(shopFile).toContain("wideSummaryCard={wideSummaryCard}");
+    // The card's own styling reads the tablet flag, never isDesktop.
+    const card =
+      shopFile.match(
+        /function ShopHeroSummaryCard\(\{[\s\S]*?\n\}\n\nfunction /,
+      )?.[0] ?? "";
+    expect(card, "ShopHeroSummaryCard body not found").not.toBe("");
+    expect(card).not.toMatch(/\bisDesktop\b/);
+    expect(card).toMatch(/wideSummaryCard \? styles\.summaryCardDesktop/);
   });
 
   // #426 — left rail is legal/policy; right panel keeps Cashback Tips.

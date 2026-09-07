@@ -3,7 +3,11 @@ import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert
 describe('StuckMintReservationAlertService', () => {
   const MINUTE = 60 * 1000;
 
-  function build(rows: Record<string, unknown>[], dispatchStatus = 'sent') {
+  function build(
+    rows: Record<string, unknown>[],
+    dispatchStatus = 'sent',
+    offers: Record<string, unknown>[] = [],
+  ) {
     // Native driver chain — NOT Mongoose. The reservation collection is reached
     // through `db.collection(...)`, so it is `.find().project().sort().limit()
     // .toArray()`. There is no `.select()` and no `.lean()` on it.
@@ -17,11 +21,17 @@ describe('StuckMintReservationAlertService', () => {
       .mockResolvedValue({ modifiedCount: rows.length });
     const collection = { find, updateMany };
     const dispatch = jest.fn().mockResolvedValue({ status: dispatchStatus });
+    // Offer names come through the Mongoose model, so this half of the harness
+    // IS `.find().select().lean()` — unlike the reservation chain above.
+    const offerLean = jest.fn().mockResolvedValue(offers);
+    const offerSelect = jest.fn().mockReturnValue({ lean: offerLean });
+    const offerFind = jest.fn().mockReturnValue({ select: offerSelect });
     const service = new StuckMintReservationAlertService(
       { db: { collection: () => collection } } as never,
+      { find: offerFind } as never,
       { dispatch } as never,
     );
-    return { service, find, updateMany, dispatch };
+    return { service, find, updateMany, dispatch, offerFind };
   }
 
   function row(overrides: Record<string, unknown> = {}) {
@@ -99,6 +109,84 @@ describe('StuckMintReservationAlertService', () => {
     const vars = dispatch.mock.calls[0][0].vars;
     expect(JSON.stringify(vars)).not.toContain('69562dc8e1e210338c1d2bdd');
     expect(vars.count).toBe('1');
+  });
+
+  /**
+   * The alert used to send raw `offer_id` numbers, so the email read
+   * "Offers: 5005, 5043" — a list of database keys presented to an operator as
+   * if it were a list of shops. Its sibling (the pending-review alert) has
+   * always resolved names; this one never did.
+   */
+  it('sends brand names, not offer id numbers', async () => {
+    const { service, dispatch } = build(
+      [
+        row({ _id: 'res-1', offer_id: 5005 }),
+        row({ _id: 'res-2', offer_id: 5043 }),
+      ],
+      'sent',
+      [
+        {
+          offer_id: 5005,
+          offer_name_display: 'Shein SEA',
+          offer_name: 'shein',
+        },
+        { offer_id: 5043, offer_name_display: '', offer_name: 'Trip.com' },
+      ],
+    );
+    await service.sweepAndAlert();
+
+    const vars = dispatch.mock.calls[0][0].vars;
+    expect(vars.items).toBe('Shein SEA, Trip.com');
+    expect(vars.items).not.toContain('5005');
+  });
+
+  /**
+   * Two numbers, two meanings. One person blocked on two brands is ONE person
+   * waiting and TWO brands losing sales; reporting the row count for both
+   * would overstate the people and understate nothing useful.
+   */
+  it('counts people and brands separately', async () => {
+    const { service, dispatch } = build(
+      [
+        row({ _id: 'res-1', offer_id: 5005, user_id: 'user-a' }),
+        row({ _id: 'res-2', offer_id: 5043, user_id: 'user-a' }),
+        row({ _id: 'res-3', offer_id: 5005, user_id: 'user-b' }),
+      ],
+      'sent',
+      [
+        { offer_id: 5005, offer_name_display: 'Shein SEA' },
+        { offer_id: 5043, offer_name_display: 'Trip.com' },
+      ],
+    );
+    await service.sweepAndAlert();
+
+    const vars = dispatch.mock.calls[0][0].vars;
+    expect(vars.count).toBe('2');
+    expect(vars.brands).toBe('2');
+  });
+
+  /**
+   * A brand deleted from the catalogue still has members stuck on it. Dropping
+   * it would make the bullet list shorter than the brand count and hide the
+   * one row an operator most needs to see.
+   */
+  it('falls back to a labelled id when a brand has no name', async () => {
+    const { service, dispatch } = build([row({ offer_id: 9999 })], 'sent', []);
+    await service.sweepAndAlert();
+
+    expect(dispatch.mock.calls[0][0].vars.items).toBe('Brand #9999');
+  });
+
+  /** Only the ids actually stuck are looked up — never the whole catalogue. */
+  it('looks up only the stuck brands', async () => {
+    const { service, offerFind } = build([
+      row({ _id: 'res-1', offer_id: 5005 }),
+      row({ _id: 'res-2', offer_id: 5005 }),
+      row({ _id: 'res-3', offer_id: 5043 }),
+    ]);
+    await service.sweepAndAlert();
+
+    expect(offerFind).toHaveBeenCalledWith({ offer_id: { $in: [5005, 5043] } });
   });
 
   it('uses a content-addressed occurrenceId so an identical set dedupes', async () => {

@@ -641,7 +641,6 @@ guides for step-by-step instructions:
 
 - [`DEPLOY_FIREBASE.md`](./DEPLOY_FIREBASE.md) — Firebase App Hosting (frontend + mock API) or static export.
 - [`DEPLOY_VERCEL.md`](./DEPLOY_VERCEL.md) — Vercel deploy.
-- [`DEPLOY_CLOUDFLARE.md`](./DEPLOY_CLOUDFLARE.md) — Cloudflare Workers/Pages via OpenNext (scaffolding present; npm scripts not yet wired).
 - [`DEPLOYMENT.md`](./DEPLOYMENT.md) — general Google Cloud notes.
 
 ### Docker → Cloud Run

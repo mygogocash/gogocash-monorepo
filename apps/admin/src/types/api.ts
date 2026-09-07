@@ -130,6 +130,17 @@ export interface Pagination {
 
 // Regular User Types (from /user endpoint)
 
+/**
+ * #2221 — the LIST endpoint (`GET /user`) now projects each row to
+ * `_id, username, email, address, market` (see `USER_LIST_PROJECTION`,
+ * apps/api/src/user/user.service.ts). Every other field below arrives only
+ * from other sources (mock mode, create/update payload typing) or not at all —
+ * `membershipTier` / `subscriptionPlan` / `creditScore` were never populated
+ * by the live API, which is why those columns render "—" outside mock mode.
+ * Do not widen the projection to feed a new column without deciding the
+ * data-minimisation question first: the admin view of a member must not be
+ * broader than the member's own PDPA export.
+ */
 export interface RegularUser {
   _id: string;
   address: string;
@@ -815,6 +826,25 @@ export type TrackingLivenessListResponse = {
   };
 };
 
+export const OFFER_COMPETITOR_PLATFORMS = ["shopback", "magpie"] as const;
+export type OfferCompetitorPlatform =
+  (typeof OFFER_COMPETITOR_PLATFORMS)[number];
+
+export const OFFER_COMPETITOR_CAVEATS = [
+  "none",
+  "in_app_only",
+  "web_excluded",
+] as const;
+export type OfferCompetitorCaveat = (typeof OFFER_COMPETITOR_CAVEATS)[number];
+
+/** Admin-entered customer-facing competitor net for GoGoCompare. */
+export type OfferCompetitorRate = {
+  platform: OfferCompetitorPlatform;
+  net_rate_percent: number;
+  as_of: string;
+  caveat: OfferCompetitorCaveat;
+};
+
 // Offer Types (from /offer endpoint)
 export interface Offer {
   _id: string;
@@ -860,7 +890,7 @@ export interface Offer {
    * deliberately empty rather than `preview_url`, so any message naming
    * preview_url is wrong for that source.
    */
-  source?: "involve" | "optimise" | "manual" | "accesstrade";
+  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
   partner_availability?: "unknown" | "available" | "unavailable";
   tracking_hop_class?:
     "merchant" | "paused_interstitial" | "identity_remap" | "unknown";
@@ -900,6 +930,8 @@ export interface Offer {
   disabled: boolean;
   offer_name_display: string;
   commission_store: number | null;
+  /** Admin-entered competitor nets for GoGoCompare. Absent on public GET /offer. */
+  competitor_rates?: OfferCompetitorRate[];
   /** Admin-configured cap (editable in this form). */
   max_cap: number | null;
   /** Max cap as supplied by the partner / network feed (read-only). */
@@ -975,6 +1007,8 @@ export interface OfferRequestForm {
   disabled: boolean;
   max_cap: number | null;
   commission_store: number | null;
+  /** GoGoCompare competitor nets. Empty array clears stored rates. */
+  competitor_rates: OfferCompetitorRate[];
   /** Manual entry vs. derived from partner API with −30% (see Commission Management fetch-best). */
   commission_entry_mode: "manual" | "auto";
   id: string;
@@ -1366,6 +1400,28 @@ export interface ResponseFee {
   global_withdraw_currency?: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent?: number;
+}
+
+/** One network row from `GET /admin/affiliate/catalog-coverage`. */
+export interface AffiliateCatalogSourceCoverage {
+  source: string;
+  enabled: boolean;
+  total: number;
+  approved: number;
+  pending_review: number;
+  rejected: number;
+  last_synced_at: string | null;
+}
+
+export type AffiliateSyncProviderResult =
+  | { source: string; status: "upserted"; upserted: number }
+  | { source: string; status: "skipped"; reason: "disabled" }
+  | { source: string; status: "failed"; error: string };
+
+export interface AffiliateSyncOffersResponse {
+  providers: AffiliateSyncProviderResult[];
+  pendingReviewAlerted: number;
+  coverage: AffiliateCatalogSourceCoverage[];
 }
 
 /** Why `/admin/affiliate/stuck-reservations/clear` refused one row. */

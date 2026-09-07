@@ -3,6 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import {
+  STORE_GOTOTRACK_FLAG,
+  storeDocExpectations,
+} from "../test-support/gototrackStorePosture";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
@@ -32,12 +37,23 @@ describe("Play Data safety declarations kit (#1124)", () => {
   );
 
   it("store kit > given production store profiles > then Data safety answers deny GoGoTrack and Sentry", () => {
-    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("0");
     expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
 
-    expect(dataSafety).toMatch(/GoGoTrack.*(?:not|off|disabled|do not)/i);
-    expect(dataSafety).toMatch(/PACKAGE_USAGE_STATS.*(?:not|no|absent)/i);
+    // Derived from STORE_GOTOTRACK_FLAG, so flipping the flag inverts what this
+    // kit is required to say instead of leaving a stale denial in place (#2215).
+    const gototrack = storeDocExpectations();
+    for (const pattern of gototrack.required) {
+      expect(dataSafety).toMatch(pattern);
+    }
+    for (const pattern of gototrack.forbidden) {
+      expect(dataSafety).not.toMatch(pattern);
+    }
+
     expect(dataSafety).toMatch(/Sentry.*(?:not|disabled|no)/i);
     expect(dataSafety).toMatch(/PostHog/);
     expect(dataSafety).toContain("https://app.gogocash.co/account-deletion");
@@ -59,6 +75,15 @@ describe("Play Data safety declarations kit (#1124)", () => {
   it("store kit > given production-closed inherits production > then declarations stay valid for alpha closed testing", () => {
     expect(eas.build["production-closed"]?.extends).toBe("production");
     expect(dataSafety).toMatch(/production-closed|closed test|alpha/i);
+  });
+
+  it("store kit > given AdMob in the Android binary > then the kit says Contains ads Yes and shares the advertising ID with Google", () => {
+    expect(declarations).toMatch(/Contains ads:\s*\*\*Yes\*\*/);
+    expect(declarations).not.toMatch(/Contains ads:\s*\*\*No\*\*/);
+    expect(listing).not.toMatch(/Contains no ads/);
+    expect(listing).toMatch(/Contains ads/);
+    expect(dataSafety).toMatch(/AdMob/);
+    expect(dataSafety).toMatch(/Shared = Yes/i);
   });
 
   it("store kit > given listing identity > then the title is GoGoCash: Cashback Shopping and the short description is the Cashback tagline", () => {

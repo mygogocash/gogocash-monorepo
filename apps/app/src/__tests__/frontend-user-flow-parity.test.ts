@@ -150,18 +150,33 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer pastes a product/shop URL, validates it, previews GoGoLink, and continues to a shop.",
   },
   {
+    appFile: "app/go/[code].tsx",
+    landmarks: [
+      "setPendingSponsorGoIntent",
+      "resolveSponsorGoRedirect",
+      "Opening sponsored shop",
+    ],
+    routeId: "sponsorGo",
+    routeMarkers: ["CustomerSponsorGoScreen"],
+    screenFiles: ["src/screens/CustomerSponsorGoScreen.tsx"],
+    userFlow:
+      "Customer opens a sponsored short link, signs in if needed, then resumes the tracked merchant hop.",
+  },
+  {
     appFile: "app/compare.tsx",
     landmarks: [
       "Compare prices",
       "Rank these options",
       "Best net",
-      "firstMintableCompareItem",
+      "compareShopNowItem",
+      "compareCopy.shopbackEst",
     ],
     routeId: "compare",
     routeMarkers: ["CustomerCompareScreen"],
     screenFiles: [
       "src/screens/CustomerCompareScreen.tsx",
       "src/screens/compareCopy.ts",
+      "src/screens/compare/CompareVsCard.tsx",
     ],
     userFlow:
       "Customer pastes shop URLs and sticker prices, ranks net pay after cashback, and taps Shop Now on the winner.",

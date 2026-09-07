@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
@@ -19,8 +19,20 @@ type AdminRequestUser = {
   scope?: unknown;
 };
 
+/** Backoff between admin_regions seed attempts; length sets the retry budget. */
+const SEED_RETRY_DELAYS_MS = [500, 2_000, 5_000] as const;
+const SEED_MAX_ATTEMPTS = SEED_RETRY_DELAYS_MS.length + 1;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms).unref?.();
+  });
+}
+
 @Injectable()
 export class AdminScopeService implements OnModuleInit {
+  private readonly logger = new Logger(AdminScopeService.name);
+
   constructor(
     @InjectModel(AdminRegion.name)
     private readonly regionModel: Model<AdminRegion>,
@@ -28,7 +40,30 @@ export class AdminScopeService implements OnModuleInit {
     private readonly userAdminModel: Model<UserAdmin>,
   ) {}
 
+  // Retry the seed instead of dying on the first failure (#2453). A Mongo blip
+  // during a deploy window used to fail the whole boot: three preview deploys
+  // died here on "buffering timed out after 10000ms" while mongod was down,
+  // leaving preview stranded on stale code. The seed is an idempotent upsert,
+  // so replaying it is free. A genuinely dead Mongo still fails the boot.
   async onModuleInit(): Promise<void> {
+    for (let attempt = 1; attempt <= SEED_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        await this.seedDefaultRegion();
+        return;
+      } catch (error) {
+        if (attempt === SEED_MAX_ATTEMPTS) throw error;
+        const waitMs = SEED_RETRY_DELAYS_MS[attempt - 1];
+        this.logger.warn(
+          `admin_regions seed attempt ${attempt}/${SEED_MAX_ATTEMPTS} failed, retrying in ${waitMs}ms: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        await delay(waitMs);
+      }
+    }
+  }
+
+  private async seedDefaultRegion(): Promise<void> {
     await this.regionModel
       .updateOne(
         { slug: SEA_ADMIN_REGION.slug },

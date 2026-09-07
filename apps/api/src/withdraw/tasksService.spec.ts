@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { TasksService } from './tasksService';
 
 describe('Withdraw TasksService', () => {
@@ -100,6 +102,57 @@ describe('Withdraw TasksService', () => {
 
       expect(jobService.syncConversion).toHaveBeenCalledTimes(1);
     });
+
+    it('skips the historical reconciliation sweep when CRON_ENABLED=false', async () => {
+      process.env.CRON_ENABLED = 'false';
+      const jobService = {
+        reconcileInvolveHistoricalCohorts: jest
+          .fn()
+          .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+      };
+      const service = new TasksService(jobService as never, {} as never);
+
+      await service.handleHistoricalReconciliation();
+
+      expect(
+        jobService.reconcileInvolveHistoricalCohorts,
+      ).not.toHaveBeenCalled();
+      delete process.env.CRON_ENABLED;
+    });
+
+    it('skips the historical reconciliation sweep when INVOLVE_RECONCILIATION_ENABLED=false', async () => {
+      process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
+      const jobService = {
+        reconcileInvolveHistoricalCohorts: jest
+          .fn()
+          .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+      };
+      const service = new TasksService(jobService as never, {} as never);
+
+      await service.handleHistoricalReconciliation();
+
+      expect(
+        jobService.reconcileInvolveHistoricalCohorts,
+      ).not.toHaveBeenCalled();
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+    });
+
+    it('runs the historical reconciliation sweep when enabled', async () => {
+      delete process.env.CRON_ENABLED;
+      delete process.env.INVOLVE_RECONCILIATION_ENABLED;
+      const jobService = {
+        reconcileInvolveHistoricalCohorts: jest
+          .fn()
+          .mockResolvedValue({ cohorts: [], totalIngested: 0 }),
+      };
+      const service = new TasksService(jobService as never, {} as never);
+
+      await service.handleHistoricalReconciliation();
+
+      expect(jobService.reconcileInvolveHistoricalCohorts).toHaveBeenCalledWith(
+        4,
+      );
+    });
   });
 
   it('coalesces overlapping in-process cron/manual calls onto one bounded run', async () => {
@@ -123,5 +176,29 @@ describe('Withdraw TasksService', () => {
     ).toHaveBeenCalledTimes(1);
     release();
     await Promise.all([first, second]);
+  });
+});
+
+/**
+ * The prize run has to be able to fire on the day a quest actually says.
+ *
+ * It used to run once a month, at 00:01 on the 7th, and pay ONE quest. That
+ * matched a calendar-month GoGoQuest by coincidence — end of the month plus a
+ * seven-day wait for arrivals IS the 7th — but it could never honour a quest
+ * ending mid-month, and with two quests due it stranded one for a month.
+ *
+ * Daily is the smallest cadence that lets "N days after this quest ends" mean
+ * what it says. Paying nothing is the normal outcome of a run; the service
+ * already logs and returns when no quest is due.
+ */
+describe('rank payout schedule', () => {
+  const source = readFileSync(join(__dirname, 'tasksService.ts'), 'utf8');
+
+  it('fires daily rather than once a month on the 7th', () => {
+    expect(source).not.toContain("@Cron('0 1 0 7 * *')");
+    expect(source).toContain('addConversionReward');
+    expect(source).toMatch(
+      /@Cron\((?:CronExpression\.EVERY_DAY|'0 1 0 \* \* \*')/,
+    );
   });
 });
