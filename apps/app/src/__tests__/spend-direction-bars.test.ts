@@ -56,8 +56,11 @@ describe("spendDirectionBars — money in against money out", () => {
 
 /*
  * The list under the chart keeps every category from BOTH directions on All,
- * grouped so a salary is never mistaken for a bill. Money out leads: it is the
- * half people open the page to look at.
+ * grouped so a salary is never mistaken for a bill.
+ *
+ * Money IN leads, because the chart directly above it puts money in on the top
+ * bar (owner call 2026-09-07). Reading the two halves in one order and then the
+ * other made the card feel like two separate things.
  */
 describe("spendGroupedSlices — both directions, kept apart", () => {
   const out = [
@@ -69,28 +72,28 @@ describe("spendGroupedSlices — both directions, kept apart", () => {
     { category: "Salary", amount_minor: 3000000 },
   ];
 
-  it("given all mode > then money out leads and money in follows", () => {
+  it("given all mode > then the groups follow the chart: money in, then out", () => {
     const groups = spendGroupedSlices("all", income, out);
-    expect(groups.map((group) => group.direction)).toEqual(["out", "in"]);
+    expect(groups.map((group) => group.direction)).toEqual(["in", "out"]);
   });
 
   it("given all mode > then each group is biggest first", () => {
     const groups = spendGroupedSlices("all", income, out);
     expect(groups[0].slices.map((s) => s.category)).toEqual([
-      "Household",
-      "Bills",
-    ]);
-    expect(groups[1].slices.map((s) => s.category)).toEqual([
       "Salary",
       "Bonus",
+    ]);
+    expect(groups[1].slices.map((s) => s.category)).toEqual([
+      "Household",
+      "Bills",
     ]);
   });
 
   it("given a group > then its bars scale within itself, not across both", () => {
     // Otherwise a ฿30,000 salary would flatten every expense bar to a sliver.
     const groups = spendGroupedSlices("all", income, out);
-    expect(groups[0].total_minor).toBe(1526900);
-    expect(groups[1].total_minor).toBe(3250000);
+    expect(groups[0].total_minor).toBe(3250000);
+    expect(groups[1].total_minor).toBe(1526900);
   });
 
   it("given one direction empty > then that group is left out entirely", () => {

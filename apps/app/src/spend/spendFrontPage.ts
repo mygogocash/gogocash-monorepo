@@ -359,10 +359,13 @@ export type SpendSliceGroup = {
 /**
  * The categories under the chart, grouped by direction.
  *
- * On "All" both halves are kept — the owner's second ask — with money out
- * leading, because that is the half people open the page to look at. Each group
- * totals itself so its bars scale within the group: shared scaling would let a
- * salary flatten every expense bar to a sliver.
+ * On "All" both halves are kept — the owner's second ask — in the same order as
+ * the chart directly above them, money in first (owner call 2026-09-07).
+ * Reading the two halves one way in the bars and the other way in the list made
+ * the card feel like two separate things.
+ *
+ * Each group totals itself so its bars scale within the group: shared scaling
+ * would let a salary flatten every expense bar to a sliver.
  *
  * An empty direction is dropped rather than drawn as a heading with nothing
  * under it.
@@ -382,8 +385,8 @@ export function spendGroupedSlices(
   });
 
   const wanted: SpendSliceGroup[] = [];
-  if (filter !== "in") wanted.push(build("out", expenses));
   if (filter !== "out") wanted.push(build("in", income));
+  if (filter !== "in") wanted.push(build("out", expenses));
   return wanted.filter((group) => group.slices.length > 0);
 }
 
