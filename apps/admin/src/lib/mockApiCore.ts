@@ -3378,6 +3378,15 @@ async function handleMockPOST(
       if (typeof linkValue === "string") {
         (target as Record<string, unknown>)[lk] = linkValue;
       }
+      // #1412 follow-up — mock mode dropped the destination discriminator, so a
+      // slot saved as an in-app destination read back as a pasted link and the
+      // editor looked broken even when the real API was behaving.
+      const linkKindKey = `link_kind_${i}`;
+      const linkKindValue = readBodyField(linkKindKey);
+      if (typeof linkKindValue === "string") {
+        (target as Record<string, unknown>)[linkKindKey] =
+          linkKindValue === "app" ? "app" : "external";
+      }
       const clearImageKey = `clear_image_${i}`;
       const clearImageValue = readBodyBoolean(clearImageKey);
       const ik = `image_${i}`;

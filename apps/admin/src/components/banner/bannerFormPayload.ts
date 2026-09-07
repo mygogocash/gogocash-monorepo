@@ -5,6 +5,11 @@ import {
   type BannerSlotId,
 } from "@/types/banner";
 
+/** Absent, unknown or legacy values all mean the pasted-URL behaviour. */
+function readLinkKind(value: unknown): string {
+  return value === "app" ? "app" : "external";
+}
+
 function emptyBannerRequestForm(slot: BannerSlotId): BannerRequestForm {
   return {
     image_1: null,
@@ -17,6 +22,11 @@ function emptyBannerRequestForm(slot: BannerSlotId): BannerRequestForm {
     link_3: "",
     link_4: "",
     link_5: "",
+    link_kind_1: "external",
+    link_kind_2: "external",
+    link_kind_3: "external",
+    link_kind_4: "external",
+    link_kind_5: "external",
     enabled_1: true,
     enabled_2: true,
     enabled_3: true,
@@ -61,6 +71,20 @@ export function buildBannerSlotFormState(
     link_3: bannerData.link_3 || "",
     link_4: bannerData.link_4 || "",
     link_5: bannerData.link_5 || "",
+    /*
+     * #1412 follow-up — carry the destination discriminator back into the form.
+     *
+     * This used to be dropped, so reopening a slot saved as an in-app
+     * destination showed "Paste outside link" with an empty box: the admin's
+     * choice looked like it had been thrown away. Anything that is not
+     * literally `app` reads as `external`, which is both the schema default and
+     * every banner saved before #1412 shipped.
+     */
+    link_kind_1: readLinkKind(bannerData.link_kind_1),
+    link_kind_2: readLinkKind(bannerData.link_kind_2),
+    link_kind_3: readLinkKind(bannerData.link_kind_3),
+    link_kind_4: readLinkKind(bannerData.link_kind_4),
+    link_kind_5: readLinkKind(bannerData.link_kind_5),
     enabled_1:
       typeof bannerData.enabled_1 === "boolean" ? bannerData.enabled_1 : true,
     enabled_2:
@@ -114,13 +138,16 @@ export function buildBannerSlotFormData(
 
   formData.append(linkKey, String(form[linkKey] ?? ""));
   /*
-   * #1412 — send the discriminator only when the admin chose an in-app
-   * destination. Omitting it on the external path keeps the request byte-identical
-   * to what it has always been, and absent already means `external` server-side.
+   * #1412 follow-up — always send the discriminator, both values.
+   *
+   * It used to be sent only for `app`, on the reasoning that absent means
+   * `external` server-side. That holds for a brand-new document, where the
+   * schema default applies, but not for an existing one: a slot already stored
+   * as `app` and then switched back to a pasted URL kept its stale `app` kind,
+   * and the app would try to route to a URL. Sending it explicitly makes the
+   * saved kind always match what the admin is looking at.
    */
-  if (form[linkKindKey] === "app") {
-    formData.append(linkKindKey, "app");
-  }
+  formData.append(linkKindKey, readLinkKind(form[linkKindKey]));
   formData.append(enabledKey, String(form[enabledKey] ?? true));
   formData.append(startDateKey, String(form[startDateKey] ?? ""));
   formData.append(

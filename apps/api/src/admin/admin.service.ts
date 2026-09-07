@@ -80,6 +80,10 @@ import {
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import {
+  DEFAULT_BANNER_LINK_KIND,
+  isBannerAppDestination,
+} from 'src/offer/banner-destination.contract';
+import {
   parsePublicCountryQuery,
   requireAdminCmsMarket,
 } from 'src/utils/strict-cms-market';
@@ -2955,14 +2959,59 @@ export class AdminService {
       return String(value);
     };
 
+    /*
+     * #1412 follow-up — persist the destination discriminator.
+     *
+     * `updateBanner` used to drop `link_kind_N` entirely: the DTO validated it
+     * and the schema declared it, but it never reached `$set`. An admin who
+     * picked an in-app destination saw the choice revert to "paste a link" the
+     * next time the slot was opened, because nothing had ever been written.
+     *
+     * Absent input keeps the stored kind (so a caller that omits the field
+     * cannot silently downgrade a slot), and the `isBannerAppDestination`
+     * guard is the safety net in both directions: a slot whose link is not a
+     * routable destination can never stay `app`. That matters when a link is
+     * repointed at a pasted URL without the kind being sent alongside it —
+     * without the guard the stored `app` would outlive the destination and the
+     * app would try to route to a URL.
+     */
+    const resolveSlotLinkKind = (
+      value: unknown,
+      existing: unknown,
+      link: string,
+    ) => {
+      const provided =
+        value === undefined || value === null || value === ''
+          ? undefined
+          : String(value);
+      const stored =
+        typeof existing === 'string' && existing ? existing : undefined;
+      const next = provided ?? stored ?? DEFAULT_BANNER_LINK_KIND;
+      return next === 'app' && !isBannerAppDestination(link)
+        ? DEFAULT_BANNER_LINK_KIND
+        : next;
+    };
+
+    const linkUpdates: Record<string, string> = {};
+    for (let slot = 1; slot <= 5; slot += 1) {
+      const linkKey = `link_${slot}`;
+      const kindKey = `link_kind_${slot}`;
+      const link = resolveSlotLink(
+        updateData[linkKey as keyof UpdateBannerHomeDto],
+        current[linkKey],
+      );
+      linkUpdates[linkKey] = link;
+      linkUpdates[kindKey] = resolveSlotLinkKind(
+        updateData[kindKey as keyof UpdateBannerHomeDto],
+        current[kindKey],
+        link,
+      );
+    }
+
     const payload: Record<string, any> = {
       ...(options.identity ?? {}),
       ...imageUpdates,
-      link_1: resolveSlotLink(updateData.link_1, current.link_1),
-      link_2: resolveSlotLink(updateData.link_2, current.link_2),
-      link_3: resolveSlotLink(updateData.link_3, current.link_3),
-      link_4: resolveSlotLink(updateData.link_4, current.link_4),
-      link_5: resolveSlotLink(updateData.link_5, current.link_5),
+      ...linkUpdates,
       // preserve legacy schedule window if present on the old schema.
       start_date: current.start_date,
       end_date: current.end_date,
@@ -3034,6 +3083,7 @@ export class AdminService {
     for (let slot = slotCount + 1; slot <= 5; slot += 1) {
       delete payload[`image_${slot}`];
       delete payload[`link_${slot}`];
+      delete payload[`link_kind_${slot}`];
       delete payload[`enabled_${slot}`];
       delete payload[`start_date_${slot}`];
       delete payload[`end_date_${slot}`];

@@ -28,6 +28,7 @@ import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import Switch from "../form/switch/Switch";
 import { startTransition, useEffect, useMemo, useState } from "react";
 import { buildBannerSlotFormData } from "./bannerFormPayload";
+import BannerDestinationIdPicker from "./BannerDestinationIdPicker";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 interface IProp {
   fetchData: () => void | Promise<unknown>;
@@ -92,6 +93,14 @@ const FormUpdate = ({
     link_3: f.link_3,
     link_4: f.link_4,
     link_5: f.link_5,
+    // The destination mode is part of what the admin edits: switching it on a
+    // slot whose link is already empty changes nothing else, and without it
+    // here "Save Changes" would stay disabled on a real change.
+    link_kind_1: f.link_kind_1,
+    link_kind_2: f.link_kind_2,
+    link_kind_3: f.link_kind_3,
+    link_kind_4: f.link_kind_4,
+    link_kind_5: f.link_kind_5,
     enabled_1: f.enabled_1,
     enabled_2: f.enabled_2,
     enabled_3: f.enabled_3,
@@ -170,6 +179,15 @@ const FormUpdate = ({
       (option) => option.key === selectedDestinationKey,
     )?.needsId,
   );
+
+  /*
+   * Picking "Specific brand" writes the bare key (`shop`) before an id exists,
+   * which is not yet a routable destination. That is the admin mid-edit, not a
+   * broken banner, so it gets a neutral hint rather than the red error the
+   * screenshot showed on an untouched form.
+   */
+  const awaitingDestinationId =
+    selectedDestinationNeedsId && selectedDestinationId.trim() === "";
 
   // Handle file change
   const handleFileChange = (
@@ -407,19 +425,21 @@ const FormUpdate = ({
                     </select>
 
                     {selectedDestinationNeedsId && (
-                      <Input
-                        type="text"
-                        name={`link_id_${form.id}`}
-                        placeholder="Brand / category / round id"
-                        disabled={!canManageBanners}
-                        onChange={(event) =>
-                          setSlotField(
-                            `link_${form.id}` as keyof BannerRequestForm,
-                            `${selectedDestinationKey}:${event.target.value}`,
-                          )
-                        }
-                        value={selectedDestinationId}
-                      />
+                      <div className="mt-3">
+                        <BannerDestinationIdPicker
+                          destinationKey={selectedDestinationKey}
+                          value={selectedDestinationId}
+                          disabled={!canManageBanners}
+                          onChange={(id) =>
+                            setSlotField(
+                              `link_${form.id}` as keyof BannerRequestForm,
+                              id
+                                ? `${selectedDestinationKey}:${id}`
+                                : selectedDestinationKey,
+                            )
+                          }
+                        />
+                      </div>
                     )}
 
                     {/*
@@ -428,14 +448,25 @@ const FormUpdate = ({
                       customers nowhere.
                     */}
                     {slotLinkValue !== "" &&
-                      !isBannerAppDestination(slotLinkValue) && (
+                      !isBannerAppDestination(slotLinkValue) &&
+                      (awaitingDestinationId ? (
+                        <p className="text-head-sm-desc mt-2 text-gray-600 dark:text-gray-400">
+                          {selectedDestinationKey === "shop"
+                            ? "Choose a brand to finish this destination."
+                            : selectedDestinationKey === "category"
+                              ? "Choose a category to finish this destination."
+                              : "Enter a quest round id to finish this destination."}
+                        </p>
+                      ) : (
                         <p className="mt-2 text-xs text-red-500">
                           This destination is not one the app can open. Pick a
                           page from the list
-                          {selectedDestinationNeedsId ? " and enter an id" : ""}
+                          {selectedDestinationNeedsId
+                            ? " and choose an id"
+                            : ""}
                           .
                         </p>
-                      )}
+                      ))}
                   </>
                 ) : (
                   <Input

@@ -4356,6 +4356,106 @@ describe('AdminService', () => {
       );
     });
 
+    /*
+     * #1412 follow-up — the destination discriminator was validated by the DTO
+     * and declared on the schema, but `updateBanner` never put it in `$set`, so
+     * an admin who chose an in-app destination found the slot back on "paste a
+     * link" the next time they opened it.
+     */
+    it('updateBannerHome > given an in-app destination > then link_kind is persisted', async () => {
+      bannerModel.findOne.mockReturnValue(makeQuery(null));
+      bannerModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: 'banner-doc' }),
+      );
+
+      await service.updateBannerHome({
+        link_5: 'shop:6512ab34cd56ef7890123456',
+        link_kind_5: 'app',
+        image_1: null,
+        image_2: null,
+        image_3: null,
+        image_4: null,
+        image_5: null,
+      } as never);
+
+      const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.link_5).toBe('shop:6512ab34cd56ef7890123456');
+      expect(update.$set.link_kind_5).toBe('app');
+    });
+
+    it('updateBannerHome > given no link_kind sent > then a slot defaults to external', async () => {
+      bannerModel.findOne.mockReturnValue(makeQuery(null));
+      bannerModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: 'banner-doc' }),
+      );
+
+      await service.updateBannerHome({
+        link_1: 'https://example.com/promo',
+        image_1: null,
+        image_2: null,
+        image_3: null,
+        image_4: null,
+        image_5: null,
+      } as never);
+
+      const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.link_kind_1).toBe('external');
+    });
+
+    it('updateBannerHome > given a stored app slot repointed at a URL > then the stale app kind is dropped', async () => {
+      // Without this guard the slot would keep `app` while `link_1` held a
+      // pasted URL, and the customer app would try to route to a URL.
+      bannerModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: 'banner-doc',
+          link_1: 'quest',
+          link_kind_1: 'app',
+        }),
+      );
+      bannerModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: 'banner-doc' }),
+      );
+
+      await service.updateBannerHome({
+        link_1: 'https://example.com/promo',
+        image_1: null,
+        image_2: null,
+        image_3: null,
+        image_4: null,
+        image_5: null,
+      } as never);
+
+      const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.link_1).toBe('https://example.com/promo');
+      expect(update.$set.link_kind_1).toBe('external');
+    });
+
+    it('updateBannerHome > given an untouched app slot > then its kind survives a partial update', async () => {
+      bannerModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: 'banner-doc',
+          link_2: 'shop:6512ab34cd56ef7890123456',
+          link_kind_2: 'app',
+        }),
+      );
+      bannerModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: 'banner-doc' }),
+      );
+
+      await service.updateBannerHome({
+        link_1: '/slot-1',
+        image_1: null,
+        image_2: null,
+        image_3: null,
+        image_4: null,
+        image_5: null,
+      } as never);
+
+      const [, update] = bannerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.link_2).toBe('shop:6512ab34cd56ef7890123456');
+      expect(update.$set.link_kind_2).toBe('app');
+    });
+
     it('updateBannerHome > given legacy start_date/end_date on existing doc > then those values are preserved in the upsert payload', async () => {
       bannerModel.findOne.mockReturnValue(
         makeQuery({

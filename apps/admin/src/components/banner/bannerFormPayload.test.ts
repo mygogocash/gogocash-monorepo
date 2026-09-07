@@ -18,6 +18,11 @@ const baseForm: BannerRequestForm = {
   link_3: "",
   link_4: "",
   link_5: "",
+  link_kind_1: "external",
+  link_kind_2: "external",
+  link_kind_3: "external",
+  link_kind_4: "external",
+  link_kind_5: "external",
   enabled_1: true,
   enabled_2: true,
   enabled_3: true,
@@ -76,6 +81,60 @@ describe("buildBannerSlotFormState", () => {
     expect(form.end_forever_1).toBe(false);
   });
 
+  /*
+   * #1412 follow-up — the reported bug: pick "Specific brand", save, reopen,
+   * and the modal was back on "Paste outside link" because the discriminator
+   * never made it into the form state.
+   */
+  it("given a slot saved as an in-app destination > then it reopens on the app mode", () => {
+    const form = buildBannerSlotFormState(
+      {
+        image_1: null,
+        image_2: null,
+        image_3: null,
+        image_4: null,
+        image_5: null,
+        link_1: "",
+        link_2: "",
+        link_3: "",
+        link_4: "",
+        link_5: "shop:6512ab34cd56ef7890123456",
+        link_kind_5: "app",
+      },
+      5,
+    );
+
+    expect(form.link_kind_5).toBe("app");
+    expect(form.link_5).toBe("shop:6512ab34cd56ef7890123456");
+  });
+
+  it("given a banner saved before the discriminator existed > then it reads as external", () => {
+    const form = buildBannerSlotFormState(
+      {
+        image_1: null,
+        image_2: null,
+        image_3: null,
+        image_4: null,
+        image_5: null,
+        link_1: "https://example.com/promo",
+        link_2: "",
+        link_3: "",
+        link_4: "",
+        link_5: "",
+      },
+      1,
+    );
+
+    expect(form.link_kind_1).toBe("external");
+  });
+
+  it("given no banner doc yet > then every slot defaults to external", () => {
+    const form = buildBannerSlotFormState(null, 1);
+
+    expect(form.link_kind_1).toBe("external");
+    expect(form.link_kind_5).toBe("external");
+  });
+
   it("treats whitespace-only dates as forever across every banner slot", () => {
     const form = buildBannerSlotFormState(
       {
@@ -131,6 +190,29 @@ describe("buildBannerSlotFormData", () => {
 
     expect(payload?.get("start_date_1")).toBe("");
     expect(payload?.get("end_date_1")).toBe("2026-07-31");
+  });
+
+  it("given an in-app destination > then sends the app discriminator", () => {
+    const payload = buildBannerSlotFormData({
+      ...baseForm,
+      link_1: "shop:6512ab34cd56ef7890123456",
+      link_kind_1: "app",
+    });
+
+    expect(payload?.get("link_1")).toBe("shop:6512ab34cd56ef7890123456");
+    expect(payload?.get("link_kind_1")).toBe("app");
+  });
+
+  it("given a slot switched back to a pasted URL > then external is sent explicitly", () => {
+    // Sending nothing would leave a previously-saved `app` kind in place on the
+    // stored document, and the app would try to route to a URL.
+    const payload = buildBannerSlotFormData({
+      ...baseForm,
+      link_1: "https://example.com/promo",
+      link_kind_1: "external",
+    });
+
+    expect(payload?.get("link_kind_1")).toBe("external");
   });
 
   it("given another slot is being edited > then only sends that slot keys", () => {

@@ -201,6 +201,19 @@ function buildBannerUpdateDto(
     link_3: body.link_3 ?? null,
     link_4: body.link_4 ?? null,
     link_5: body.link_5 ?? null,
+    /*
+     * #1412 follow-up — carry the destination discriminator through.
+     *
+     * This mapper enumerates the DTO field by field, and `link_kind_N` was
+     * simply never listed: the body was validated with it and then it was
+     * dropped on the floor before the service ever saw it. An admin's in-app
+     * destination could not survive a save no matter what the client sent.
+     */
+    link_kind_1: body.link_kind_1,
+    link_kind_2: body.link_kind_2,
+    link_kind_3: body.link_kind_3,
+    link_kind_4: body.link_kind_4,
+    link_kind_5: body.link_kind_5,
     enabled_1: coerceOptionalBoolean(body.enabled_1),
     enabled_2: coerceOptionalBoolean(body.enabled_2),
     enabled_3: coerceOptionalBoolean(body.enabled_3),
@@ -235,6 +248,9 @@ function buildSpecificPageBannerUpdateDto(
     link_1: body.link_1 ?? null,
     link_2: body.link_2 ?? null,
     link_3: body.link_3 ?? null,
+    link_kind_1: body.link_kind_1,
+    link_kind_2: body.link_kind_2,
+    link_kind_3: body.link_kind_3,
     enabled_1: coerceOptionalBoolean(body.enabled_1),
     enabled_2: coerceOptionalBoolean(body.enabled_2),
     enabled_3: coerceOptionalBoolean(body.enabled_3),

@@ -855,6 +855,12 @@ export class UpdateSpecificPageBannerBodyDto extends PickType(
     'link_1',
     'link_2',
     'link_3',
+    // Validation runs with `forbidNonWhitelisted`, so a slot's destination
+    // discriminator has to be picked through explicitly — otherwise the admin
+    // sending `link_kind_N` alongside `link_N` is a 400, not a saved banner.
+    'link_kind_1',
+    'link_kind_2',
+    'link_kind_3',
     'enabled_1',
     'enabled_2',
     'enabled_3',

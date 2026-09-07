@@ -1318,6 +1318,25 @@ describe('AdminController', () => {
       expect(dto.link_5).toBeNull();
     });
 
+    /*
+     * #1412 follow-up — this mapper enumerates the DTO field by field and had
+     * no `link_kind_N` entry, so the validated discriminator was dropped before
+     * the service could persist it.
+     */
+    it('updateBannerHome > given a destination kind > then it reaches the service dto', async () => {
+      await controller.updateBannerHome({}, {
+        link_5: 'shop:6512ab34cd56ef7890123456',
+        link_kind_5: 'app',
+        link_1: 'https://a.co',
+        link_kind_1: 'external',
+      } as never);
+
+      const dto = adminService.updateBannerHome.mock.calls[0][0];
+      expect(dto.link_kind_5).toBe('app');
+      expect(dto.link_kind_1).toBe('external');
+      expect(dto.link_kind_3).toBeUndefined();
+    });
+
     it('updateBannerHome > given schedule controls > then enabled and window fields pass through as-is', async () => {
       await controller.updateBannerHome({}, {
         enabled_1: false,

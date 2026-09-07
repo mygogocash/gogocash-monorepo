@@ -114,6 +114,54 @@ describe('UpdateBannerHomeBodyDto validation (integration)', () => {
     expect(response.body.body.link_3).toBe('/discover/promo');
   });
 
+  /*
+   * #1412 follow-up — the admin now always sends the discriminator alongside
+   * the link. Validation runs with `forbidNonWhitelisted`, so a specific-page
+   * contract that did not pick `link_kind_N` through turned every save on those
+   * surfaces into a 400.
+   */
+  it('given a specific-page in-app destination > then link_kind is accepted', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/banner-test/banner-specific-page')
+      .field('link_1', 'shop:6512ab34cd56ef7890123456')
+      .field('link_kind_1', 'app');
+
+    expect(response.status).toBe(201);
+    expect(response.body.body.link_kind_1).toBe('app');
+  });
+
+  it('given a specific-page external slot > then link_kind external is accepted', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/banner-test/banner-specific-page')
+      .field('link_2', 'https://example.com/promo')
+      .field('link_kind_2', 'external');
+
+    expect(response.status).toBe(201);
+    expect(response.body.body.link_kind_2).toBe('external');
+  });
+
+  it('given a specific-page slot claiming app with an unroutable link > then it is rejected', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/banner-test/banner-specific-page')
+      .field('link_1', 'https://example.com/promo')
+      .field('link_kind_1', 'app');
+
+    expect(response.status).toBe(400);
+  });
+
+  it('given a hidden slot 4 kind > then the specific-page contract still rejects it', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/banner-test/banner-specific-page')
+      .field('link_kind_4', 'app');
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('link_kind_4 should not exist'),
+      ]),
+    );
+  });
+
   it('given a hidden slot 4 field > then the specific-page contract rejects it', async () => {
     const response = await request(app.getHttpServer())
       .post('/banner-test/banner-specific-page')
