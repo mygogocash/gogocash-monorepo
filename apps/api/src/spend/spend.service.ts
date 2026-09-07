@@ -9,6 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import type { SpendTxSource } from '@gogocash/contracts';
 
@@ -524,8 +525,23 @@ export class SpendService {
       ),
     ];
     if (unique.length === 0) return found;
+    /*
+     * The catalogue's own liveness rule, not a hand-written approximation.
+     *
+     * This matched `status: 'approved'` exactly, which is narrower than "live"
+     * in one direction and wider in another. Narrower: legacy rows predate the
+     * `status` field, and an equality match skips documents where it is absent,
+     * so a live brand was never offered as a missed-cashback hint. Wider: there
+     * was no `disabled` or `partner_availability` clause at all, so a hidden or
+     * unavailable brand could be suggested to a member — a hint that leads to a
+     * shop they cannot earn on.
+     *
+     * `ACTIVE_OFFER_FILTER` is the shared definition the customer offer reads
+     * and the affiliate mint already use, and it documents precisely why
+     * `status` must stay a `$nin`.
+     */
     const offers = await this.offerModel
-      .find({ status: 'approved' })
+      .find({ ...ACTIVE_OFFER_FILTER })
       .select({ offer_name: 1, merchant_id: 1 })
       .limit(2000)
       .lean();
