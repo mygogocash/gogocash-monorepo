@@ -38,6 +38,7 @@ const COMPARE_OFFER_SOURCES = new Set([
   'optimise',
   'manual',
   'accesstrade',
+  'impact',
 ]);
 
 const COMPARE_OFFER_SELECT =

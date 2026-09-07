@@ -14,6 +14,7 @@ import {
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
   activateManualTrackingLink,
+  affiliateMintSource,
   mintUserTrackingLink,
   registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
@@ -662,10 +663,7 @@ export async function openGoLinkTracked(
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
     requestIdentity,
-    source:
-      offer.source === "optimise" || offer.source === "accesstrade"
-        ? offer.source
-        : "involve",
+    source: affiliateMintSource(offer.source),
     onFallback: (reason) => {
       // The catalog tracking_link is publisher-shared. Any mint failure keeps
       // the member inside GoGoCash; only a returned, validated user link opens.

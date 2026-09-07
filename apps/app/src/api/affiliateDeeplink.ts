@@ -166,7 +166,45 @@ export type MintFallbackDetail = {
   retryAfterSeconds?: number;
 };
 
-export type AffiliateNetworkSource = "involve" | "optimise" | "accesstrade";
+export type AffiliateNetworkSource =
+  | "involve"
+  | "optimise"
+  | "accesstrade"
+  | "impact";
+
+export type CatalogOfferSource = AffiliateNetworkSource | "manual";
+
+/**
+ * Mint identity is network-scoped. Unknown / manual rows stay on Involve so a
+ * missing `source` cannot mint against Impact/Optimise ids by accident.
+ */
+export function affiliateMintSource(
+  source: string | undefined | null,
+): AffiliateNetworkSource {
+  if (
+    source === "optimise" ||
+    source === "accesstrade" ||
+    source === "impact"
+  ) {
+    return source;
+  }
+  return "involve";
+}
+
+export function catalogOfferSource(
+  source: string | undefined | null,
+): CatalogOfferSource | undefined {
+  if (
+    source === "involve" ||
+    source === "optimise" ||
+    source === "manual" ||
+    source === "accesstrade" ||
+    source === "impact"
+  ) {
+    return source;
+  }
+  return undefined;
+}
 
 class MintTimeoutError extends Error {
   constructor() {

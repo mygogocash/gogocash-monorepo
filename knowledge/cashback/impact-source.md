@@ -38,7 +38,22 @@ toggle as Optimise / Accesstrade.
 - `apps/api/src/affiliate/affiliate.module.ts` (registry registration)
 - `OfferSource` / `NetworkSource` enums include `impact`
 
+## Catalog ingest (ops)
+
+Portal My Brands CSV (`docs/ops/exports/impact-my-brands-2026-09-06.csv`)
+seeds Offers via:
+
+```
+npm run ingest:impact-active -w gogocash-api -- --write-seed
+MONGO_URI=… npm run ingest:impact-active:dry -w gogocash-api
+MONGO_URI=… npm run ingest:impact-active:apply -w gogocash-api
+```
+
+Inserts are `pending_review` + `disabled: true`. Customer Live still needs
+admin approve + Live toggle. Do not set `IMPACT_ACTIVE_CONTRACT_GATE=1`
+until credentials are on API+worker **and** at least one row is approved.
+
 ## Not this skeleton
 
-Dogfood mint, SKU sync, weekly digest, and Event Notification postback —
-blocked on Active contracts and Phase 2 eng.
+SKU sync, weekly digest, and Event Notification postback — blocked on Phase 2
+eng. Dogfood mint waits on the Active-contract gate **and** an admin-Live row.

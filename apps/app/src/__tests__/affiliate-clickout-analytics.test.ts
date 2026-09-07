@@ -35,11 +35,16 @@ const {
 
 const captureHandledException = vi.hoisted(() => vi.fn());
 
-vi.mock("@mobile/api/affiliateDeeplink", () => ({
-  activateManualTrackingLink,
-  mintUserTrackingLink,
-  registerXtraClick,
-}));
+vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/api/affiliateDeeplink")>();
+  return {
+    ...actual,
+    activateManualTrackingLink,
+    mintUserTrackingLink,
+    registerXtraClick,
+  };
+});
 
 vi.mock("@mobile/observability/client", () => ({
   captureHandledException,

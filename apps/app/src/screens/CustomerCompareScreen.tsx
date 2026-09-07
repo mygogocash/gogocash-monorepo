@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { catalogOfferSource } from "@mobile/api/affiliateDeeplink";
 import {
   trackCompareKitOpen,
   trackCompareRankView,
@@ -277,13 +278,7 @@ export function CustomerCompareScreen({
       offer_id: shopNowItem.catalog_offer_id,
       merchant_id: shopNowItem.merchant_id,
       offer_name: shopNowItem.brand_name ?? undefined,
-      source:
-        shopNowItem.source === "involve" ||
-        shopNowItem.source === "optimise" ||
-        shopNowItem.source === "manual" ||
-        shopNowItem.source === "accesstrade"
-          ? shopNowItem.source
-          : undefined,
+      source: catalogOfferSource(shopNowItem.source),
     };
     try {
       const outcome = await openGoLinkTracked(offer, localUrl, {

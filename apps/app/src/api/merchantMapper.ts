@@ -103,13 +103,14 @@ const KNOWN_OFFER_SOURCES = new Set([
   "optimise",
   "manual",
   "accesstrade",
+  "impact",
 ]);
 
 function resolveOfferSource(
   source: string | undefined,
-): "involve" | "optimise" | "manual" | "accesstrade" | undefined {
+): "involve" | "optimise" | "manual" | "accesstrade" | "impact" | undefined {
   return source && KNOWN_OFFER_SOURCES.has(source)
-    ? (source as "involve" | "optimise" | "manual" | "accesstrade")
+    ? (source as "involve" | "optimise" | "manual" | "accesstrade" | "impact")
     : undefined;
 }
 
@@ -325,7 +326,7 @@ type LiveShopDetailFields = {
   upsizeRates: ProductRate[];
   /** Admin end date (YYYY-MM-DD) behind "Now to {date}"; null when open-ended. */
   upsizeEndsOn: string | null;
-  source?: "involve" | "optimise" | "manual" | "accesstrade";
+  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
   /** Admin "Expire in {n} days" tag; null when off. */
   expireInDays: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];

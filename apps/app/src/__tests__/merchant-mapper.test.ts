@@ -118,6 +118,15 @@ describe("mapMerchantOfferToShopDetail", () => {
     );
     expect(shop.disclaimer).not.toBe("static legal copy");
     expect(shop.shopNowLabel).toBe("Shop Now");
+    expect(shop.source).toBe("involve");
+  });
+
+  it("keeps source=impact so Shop Now can mint on the Impact rail", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      { ...liveOffer, source: "impact" },
+      fixtureShop,
+    );
+    expect(shop.source).toBe("impact");
   });
 
   it("given a live offer without tracking_link > never inherits a fixture destination", () => {

@@ -11,6 +11,8 @@ vi.mock("@mobile/api/sharedClient", () => ({
 
 import {
   activateManualTrackingLink,
+  affiliateMintSource,
+  catalogOfferSource,
   type MintFallbackDetail,
   mintFallbackFingerprint,
   mintFallbackOrigin,
@@ -226,6 +228,21 @@ describe("activateManualTrackingLink", () => {
   });
 });
 
+describe("affiliateMintSource / catalogOfferSource", () => {
+  it("mints Impact as impact, not Involve", () => {
+    expect(affiliateMintSource("impact")).toBe("impact");
+    expect(affiliateMintSource("optimise")).toBe("optimise");
+    expect(affiliateMintSource("manual")).toBe("involve");
+    expect(affiliateMintSource(undefined)).toBe("involve");
+  });
+
+  it("keeps catalog source including impact and drops unknown values", () => {
+    expect(catalogOfferSource("impact")).toBe("impact");
+    expect(catalogOfferSource("manual")).toBe("manual");
+    expect(catalogOfferSource("other")).toBeUndefined();
+  });
+});
+
 describe("mintUserTrackingLink", () => {
   beforeEach(() => {
     sharedClientMocks.getSharedMobileApiClient.mockReset();
@@ -261,6 +278,36 @@ describe("mintUserTrackingLink", () => {
         merchant_id: 103877,
         offer_id: 5031,
         source: "optimise",
+      },
+      undefined,
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
+    );
+  });
+
+  it("sends source=impact so Impact ids are not minted as Involve", async () => {
+    sharedClientMocks.post.mockResolvedValue({
+      deeplink: "https://sheetspopaipro.sjv.io/c/6999675/3834578/50251?subId1=u",
+    });
+
+    await mintUserTrackingLink({
+      apiUrl: BASE.apiUrl,
+      deeplink: "",
+      merchantId: 50251,
+      offerId: 50251,
+      source: "impact",
+      requestIdentity: REQUEST_IDENTITY,
+    });
+
+    expect(sharedClientMocks.post).toHaveBeenCalledWith(
+      "/affiliate/tracking-link",
+      {
+        deeplink: "",
+        merchant_id: 50251,
+        offer_id: 50251,
+        source: "impact",
       },
       undefined,
       {

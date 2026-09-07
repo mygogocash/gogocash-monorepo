@@ -60,6 +60,7 @@ const COMPARE_SOURCES = new Set([
   "optimise",
   "manual",
   "accesstrade",
+  "impact",
 ]);
 
 const COMPARE_RATE_SOURCES = new Set<CompareRateSource>([

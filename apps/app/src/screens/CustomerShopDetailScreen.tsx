@@ -53,6 +53,7 @@ import {
 } from "@mobile/account/policyResource";
 import {
   activateManualTrackingLink,
+  affiliateMintSource,
   mintFallbackFingerprint,
   mintUserTrackingLink,
   registerXtraClick,
@@ -191,7 +192,7 @@ type ShopDetail = Omit<
   noteToUser?: string;
   offerId?: number;
   policyCategoryId?: string;
-  source?: "involve" | "optimise" | "manual" | "accesstrade";
+  source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
   /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
   showExtraCashbackTag?: boolean;
   /** Admin "Expire in {n} days" tag; null/absent when off. */
@@ -646,10 +647,7 @@ export function CustomerShopDetailScreen({
       offerId: shop.offerId,
       onFallback: reportMintFallback,
       requestIdentity,
-      source:
-        shop.source === "optimise" || shop.source === "accesstrade"
-          ? shop.source
-          : "involve",
+      source: affiliateMintSource(shop.source),
     });
     setRedirecting(true);
     void openMerchantUrl(attempt);
@@ -688,10 +686,7 @@ export function CustomerShopDetailScreen({
       offerId: shop.offerId,
       onFallback: reportMintFallback,
       requestIdentity,
-      source:
-        shop.source === "optimise" || shop.source === "accesstrade"
-          ? shop.source
-          : "involve",
+      source: affiliateMintSource(shop.source),
     });
     setRedirecting(true);
     void openMerchantUrl(attempt);

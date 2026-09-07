@@ -38,11 +38,16 @@ const {
     ),
   }));
 
-vi.mock("@mobile/api/affiliateDeeplink", () => ({
-  activateManualTrackingLink,
-  mintUserTrackingLink,
-  registerXtraClick,
-}));
+vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/api/affiliateDeeplink")>();
+  return {
+    ...actual,
+    activateManualTrackingLink,
+    mintUserTrackingLink,
+    registerXtraClick,
+  };
+});
 
 const { fetchGoLinkPreview } = vi.hoisted(() => ({
   fetchGoLinkPreview: vi.fn(async (): Promise<GoLinkProductPreview> => ({
