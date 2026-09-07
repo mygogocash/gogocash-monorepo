@@ -1047,5 +1047,14 @@
   "spendCategoryEmojiHint": "Chạm và chọn biểu tượng từ bàn phím. Để trống thì dùng thẻ thường.",
   "spendCategoryColour": "Màu",
   "spendCategoryAdd": "Thêm danh mục này",
-  "spendCategoryAddFailed": "Không thêm được danh mục. Thử lại."
+  "spendCategoryAddFailed": "Không thêm được danh mục. Thử lại.",
+  "spendFilterAll": "Tất cả",
+  "spendLeftOver": "Còn lại",
+  "spendWhereItWent": "Tiền đã đi đâu",
+  "spendAllEmptyFiltered": "Tháng này chưa có mục nào.",
+  "spendEntryDate": "Ngày",
+  "spendPickAnotherDate": "Chọn ngày khác",
+  "spendPrevMonth": "Tháng trước",
+  "spendNextMonth": "Tháng sau",
+  "spendBackToToday": "Về hôm nay"
 }

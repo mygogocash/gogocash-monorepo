@@ -5,6 +5,7 @@ export type SpendAutologCandidate = {
   category: "Cashback";
   merchant: string;
   note: string;
+  external_ref: string;
   source: "autolog";
 };
 
@@ -62,7 +63,13 @@ function candidateFromConversion(raw: unknown): SpendAutologCandidate | null {
     occurred_on: occurredOn,
     category: "Cashback",
     merchant,
-    note: `cashback:${conversionId}`,
+    /*
+     * The id goes in its own field, and the note is left empty for the member.
+     * It used to be written here as `cashback:<id>`, which printed a database id
+     * into their history and left them nowhere to write their own words.
+     */
+    external_ref: conversionId,
+    note: "",
     source: "autolog",
   };
 }

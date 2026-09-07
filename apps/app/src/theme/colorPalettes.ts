@@ -49,6 +49,13 @@ export type ThemeColors = {
   readonly primarySoft: string;
   /** Raised surface for the GoGoSpend add panel — see the value comments. */
   readonly panelRaised: string;
+  /**
+   * Control outlines that sit ON that raised panel — see the value comments.
+   *
+   * Its own token because `border` and `borderStrong` are drawn against the
+   * flat card, and the panel's wash is a different ground entirely.
+   */
+  readonly panelLine: string;
   readonly accent: string;
   readonly accentSoft: string;
   readonly textSoft: string;
@@ -96,6 +103,18 @@ export const lightColors: ThemeColors = {
    * compete for the same attention.
    */
   panelRaised: "#EAF6F1",
+  /*
+   * The outlines of the controls standing on that wash (owner call 2026-09-07,
+   * strength "B"). `border` #E4E4E4 measured 1.16:1 against the wash and
+   * `borderStrong` 1.22:1 — the owner's words were that the lines looked
+   * invisible, and they were right. This clears 3:1 on every band of the
+   * gradient, the point at which an edge is reliably seen.
+   *
+   * It stops there on purpose. The next step up was shown alongside it and
+   * rejected: at 4.5:1 the outlines start competing with the Save button, and
+   * the panel stops reading as a soft lit surface.
+   */
+  panelLine: "#6B8D85",
   accent: "#005D46",
   accentSoft: "#007D5E",
   textSoft: "#989898",
@@ -126,6 +145,8 @@ export const darkColors: ThemeColors = {
   onDisabledAction: "#AEB7B4",
   primarySoft: "#0D3D32",
   panelRaised: "#1C2A25",
+  /* 3.11:1 on the wash's lightest band, where `borderStrong` managed 1.67:1. */
+  panelLine: "#6D867F",
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",
   textSoft: "#6B7572",

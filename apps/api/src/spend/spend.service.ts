@@ -65,6 +65,8 @@ export type AddSpendTxInput = {
   wallet_name?: string;
   note?: string;
   merchant?: string;
+  /** The provider's id for a row we filled in — never the member's own words. */
+  external_ref?: string;
   source?: SpendTxSource;
 };
 
@@ -380,6 +382,7 @@ export class SpendService {
         category: nameById.get(String(row.category_id)) ?? 'Other',
         merchant,
         note: row.note,
+        external_ref: row.external_ref ?? '',
         source: row.source,
         tags,
         compare: tags.includes('compare'),
@@ -426,6 +429,7 @@ export class SpendService {
       input.source === 'autolog' ? 'autolog' : 'manual';
     const merchant = input.merchant ?? '';
     const note = input.note ?? '';
+    const externalRef = input.external_ref?.trim() ?? '';
     if (source === 'autolog') {
       const importedDup = await this.findImportedDup(
         userOid,
@@ -462,6 +466,7 @@ export class SpendService {
         tags,
         source,
         import_id: null,
+        external_ref: externalRef,
         fingerprint,
       });
       this.analytics

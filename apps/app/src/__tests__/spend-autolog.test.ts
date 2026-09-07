@@ -27,7 +27,10 @@ describe("planSpendAutologFromListCheck (#2121 P1)", () => {
         occurred_on: "2026-08-01",
         category: "Cashback",
         merchant: "Shopee",
-        note: "cashback:C-1",
+        // The id has its own field since 2026-09-07 (owner call), so `note`
+        // stays empty and belongs to the member.
+        external_ref: "C-1",
+        note: "",
         source: "autolog",
       },
     ]);
@@ -63,10 +66,9 @@ describe("planSpendAutologFromListCheck (#2121 P1)", () => {
         }),
       ],
     });
-    expect(rows.map((row) => row.note)).toEqual([
-      "cashback:paid",
-      "cashback:done",
-    ]);
+    expect(rows.map((row) => row.external_ref)).toEqual(["paid", "done"]);
+    // Never in the note — a member's history must not print a database id.
+    expect(rows.map((row) => row.note)).toEqual(["", ""]);
     expect(rows.map((row) => row.amount_minor)).toEqual([100, 200]);
   });
 

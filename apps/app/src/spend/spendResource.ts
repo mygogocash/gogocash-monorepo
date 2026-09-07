@@ -37,6 +37,11 @@ export type SpendTxRow = {
   category: string;
   merchant?: string;
   note?: string;
+  /**
+   * The provider's own id for a row GoGoCash filled in — the cashback
+   * conversion id support asks a member to quote. Empty on anything they typed.
+   */
+  external_ref?: string;
   source: string;
   tags?: string[];
   compare?: boolean;
@@ -163,6 +168,7 @@ export async function addSpendTx(body: {
   category: string;
   note?: string;
   merchant?: string;
+  external_ref?: string;
   source?: "manual" | "autolog";
 }): Promise<{ id: string; duplicate?: boolean }> {
   const client = await requireSpendClient();

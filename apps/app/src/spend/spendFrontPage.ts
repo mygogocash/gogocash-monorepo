@@ -417,3 +417,140 @@ export function previousMonth(month: string): string {
   const prev = String(mon - 1).padStart(2, "0");
   return `${year}-${prev}`;
 }
+
+/** Which way the money went, as the "View all" filter asks it. */
+export type SpendMoneyDirection = "all" | "in" | "out";
+
+/**
+ * The rows one of All / Money in / Money out should show.
+ *
+ * A transfer survives only under "All". It moves a member's own money between
+ * their own wallets, so it is neither money in nor money out — and putting it
+ * under "Money out" would disagree with the Money out figure in the frame
+ * directly above the list, which has never counted it either.
+ *
+ * Copies rather than filtering in place so the caller's state array is left
+ * exactly as the server sent it, order included.
+ */
+export function filterSpendRowsByDirection(
+  rows: readonly SpendTxRow[],
+  direction: SpendMoneyDirection,
+): SpendTxRow[] {
+  if (direction === "all") return [...rows];
+  const wanted = direction === "in" ? "income" : "expense";
+  return rows.filter((row) => row.type === wanted);
+}
+
+/**
+ * "6 Sep 2026" — the date on a single row, in the member's own language.
+ *
+ * Short month, because this repeats on every row of a flat list (owner call
+ * 2026-09-07) and the full name would push the shop name off a phone. Gregorian
+ * for the same reason `spendMonthLabel` is: one calendar across the feature, and
+ * it is the one the money arrived on.
+ *
+ * Anything that is not a real `YYYY-MM-DD` comes straight back out rather than
+ * being guessed at.
+ */
+export function spendDayLabel(day: string, locale: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day.trim());
+  if (!match) return day;
+  const [year, mon, date] = [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+  ];
+  if (mon < 1 || mon > 12 || date < 1 || date > 31) return day;
+
+  const when = new Date(Date.UTC(year, mon - 1, date));
+  // Date.UTC rolls 31 February forward, which would print a day nobody wrote.
+  if (when.getUTCMonth() !== mon - 1 || when.getUTCDate() !== date) return day;
+
+  try {
+    /*
+     * Assembled from the parts rather than taken whole, so the order is always
+     * day-month-year — "28 Mar 2026", which is how every other date in this app
+     * is written and how Thailand writes them. Handed straight to
+     * `Intl.DateTimeFormat` the `en` locale returns "Sep 6, 2026", so a Thai
+     * member reading the app in English would meet US order on this one screen
+     * and day-first on every other. The locale still chooses the month's NAME,
+     * which is the part that actually needs translating.
+     */
+    const parts = new Intl.DateTimeFormat(locale, {
+      calendar: "gregory",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+      year: "numeric",
+    }).formatToParts(when);
+    const pick = (type: string) =>
+      parts.find((part) => part.type === type)?.value ?? "";
+    const assembled = [pick("day"), pick("month"), pick("year")]
+      .filter(Boolean)
+      .join(" ");
+    return assembled || day;
+  } catch {
+    // No Intl data for this locale on this device — the code still reads.
+    return day;
+  }
+}
+
+/** What the second line of a row in "View all" is made of. */
+export type SpendRowSecondLine = {
+  /** Plain text before the id — the shop, on a row GoGoCash filled in. */
+  lead: string;
+  /** The full id, for copying. `null` on anything the member typed. */
+  ref: string | null;
+  /** What is drawn instead of the full id, e.g. "***4b2c". */
+  refMasked: string | null;
+  /** The member's own words. Always plain text, never a control. */
+  note: string;
+};
+
+/** How much of an id a member sees — the same four as `***1115` on Profile. */
+const REF_VISIBLE = 4;
+
+/** Rows saved before the id had a field of its own. */
+const LEGACY_REF_PREFIX = "cashback:";
+
+/**
+ * The second line of a row in "View all" (owner call 2026-09-07).
+ *
+ * Two shapes, decided by whether GoGoCash filled the row in:
+ *
+ *     Cashback          Shopee · ***4b2c      shop and id, both filled in
+ *     everything else   Craft beer            the member's own words, alone
+ *
+ * The shop only appears on the first. The owner's call: nothing that asks a
+ * member to record something asks them for a shop, so on their own rows it is
+ * not theirs to show. (Imported rows and slip photos DO carry one — that is a
+ * known cost of the rule, not an oversight.)
+ *
+ * The id is the conversion id support asks a member to quote, so it is the one
+ * thing on the line worth tapping. Their note is never a control, whatever they
+ * type into it — someone whose note happens to read like an id must not end up
+ * with a tappable one.
+ */
+export function spendRowSecondLine(row: {
+  merchant?: string;
+  note?: string;
+  external_ref?: string;
+}): SpendRowSecondLine {
+  const note = row.note?.trim() ?? "";
+  const legacy = note.startsWith(LEGACY_REF_PREFIX)
+    ? note.slice(LEGACY_REF_PREFIX.length).trim()
+    : "";
+  const ref = row.external_ref?.trim() || legacy;
+
+  if (!ref) {
+    return { lead: "", ref: null, refMasked: null, note };
+  }
+  return {
+    lead: row.merchant?.trim() ?? "",
+    ref,
+    refMasked: `***${ref.slice(-REF_VISIBLE)}`,
+    // An old row's note WAS the id. Showing it again as words would print the
+    // same thing twice, once masked and once not.
+    note: legacy ? "" : note,
+  };
+}

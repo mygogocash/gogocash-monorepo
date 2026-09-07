@@ -1,5 +1,6 @@
 import { Redirect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { IntlContext } from "react-intl";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -7,21 +8,36 @@ import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { useThemeColors } from "@mobile/theme/ThemeProvider";
+import {
+  pickThemed,
+  type ThemeColors,
+} from "@mobile/theme/colorPalettes";
+import { ChevronDown } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import {
   deleteSpendTx,
+  fetchSpendCategories,
+  fetchSpendMonths,
+  fetchSpendSummary,
   fetchSpendTxs,
   updateSpendTx,
+  type SpendCategoryRow,
+  type SpendMonthRow,
+  type SpendSummary,
   type SpendTxRow,
 } from "@mobile/spend/spendResource";
 import {
-  groupSpendTxsByDay,
+  filterSpendRowsByDirection,
   isSpendAmountEditable,
-  spendRowSubtitleParts,
-  spendSourceLabel,
+  spendCategoryLookFor,
+  spendDayLabel,
+  spendMonthLabel,
+  spendRowSecondLine,
+  type SpendMoneyDirection,
 } from "@mobile/spend/spendFrontPage";
+import { copyToClipboard } from "@mobile/lib/clipboard";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
@@ -57,8 +73,27 @@ export function CustomerSpendAllScreen() {
     router.replace("/spend");
   }, [router]);
 
+  const themeColors = useThemeColors();
+  const locale = useContext(IntlContext)?.locale ?? "en";
+
+  /*
+   * The same filter section as the summary card (owner call 2026-09-07), so a
+   * member who changed month there recognises the control here. It is a second
+   * copy rather than a shared component for now: the summary card is signed off
+   * and working, and lifting its markup out mid-flight would risk the page the
+   * owner has already approved. Worth unifying once both are settled.
+   */
+  const [selectedMonth, setSelectedMonth] = useState(() => bangkokMonth());
+  const [months, setMonths] = useState<SpendMonthRow[]>([]);
+  const [monthDropdownOpen, setMonthDropdownOpen] = useState(false);
+  const [direction, setDirection] = useState<SpendMoneyDirection>("all");
+  const [summary, setSummary] = useState<SpendSummary | null>(null);
+  const [ownCategories, setOwnCategories] = useState<SpendCategoryRow[]>([]);
+
   const [rows, setRows] = useState<SpendTxRow[]>([]);
   const [loaded, setLoaded] = useState(false);
+  /** Which row's id just went to the clipboard, so only that one says so. */
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draftAmount, setDraftAmount] = useState("");
   const [draftCategory, setDraftCategory] = useState("");
@@ -69,13 +104,25 @@ export function CustomerSpendAllScreen() {
 
   const refresh = useCallback(async () => {
     try {
-      setRows(await fetchSpendTxs());
+      const [txs, monthSummary, monthList, mine] = await Promise.all([
+        fetchSpendTxs(selectedMonth),
+        // Each fails quiet on its own: a member who can still read their records
+        // is better served than one staring at an empty page because the totals
+        // did not arrive.
+        fetchSpendSummary(selectedMonth).catch(() => null),
+        fetchSpendMonths().catch(() => [] as SpendMonthRow[]),
+        fetchSpendCategories().catch(() => [] as SpendCategoryRow[]),
+      ]);
+      setRows(txs);
+      setSummary(monthSummary);
+      setMonths(monthList);
+      setOwnCategories(mine);
     } catch {
       setRows([]);
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [selectedMonth]);
 
   useEffect(() => {
     void refresh();
@@ -136,6 +183,25 @@ export function CustomerSpendAllScreen() {
     [draftAmount, draftCategory, draftNote, refresh, tc],
   );
 
+  /*
+   * The conversion id is what support asks a member to quote, so the whole id
+   * goes to the clipboard while the row only ever shows its last four.
+   *
+   * The confirmation replaces the id itself rather than floating over the list:
+   * it lands where the finger already is, and covers nothing.
+   */
+  const onCopyRef = useCallback(async (rowId: string, ref: string) => {
+    const ok = await copyToClipboard(ref);
+    if (!ok) return;
+    setCopiedId(rowId);
+  }, []);
+
+  useEffect(() => {
+    if (!copiedId) return;
+    const timer = setTimeout(() => setCopiedId(null), 1600);
+    return () => clearTimeout(timer);
+  }, [copiedId]);
+
   const onDelete = useCallback(
     async (row: SpendTxRow) => {
       setBusy(true);
@@ -154,6 +220,32 @@ export function CustomerSpendAllScreen() {
     [refresh, tc],
   );
 
+  /*
+   * Worked out before the guards below: these are hooks, and a hook that only
+   * runs on some renders changes the hook count between them, which React
+   * refuses. The GoGoSpend card came up blank for exactly that reason.
+   */
+  const visibleRows = useMemo(
+    () => filterSpendRowsByDirection(rows, direction),
+    [direction, rows],
+  );
+
+  /*
+   * Only the months with something in them, newest first — plus the month being
+   * shown, so the dropdown never renders empty while the list is in flight.
+   */
+  const dropdownMonths = useMemo(() => {
+    if (months.some((m) => m.month === selectedMonth)) return months;
+    return [
+      {
+        month: selectedMonth,
+        expense_minor: summary?.expense_minor ?? 0,
+        income_minor: summary?.income_minor ?? 0,
+      },
+      ...months,
+    ];
+  }, [months, selectedMonth, summary]);
+
   if (!isSpendEnabled() || !spendLive) {
     return <Redirect href="/profile" />;
   }
@@ -161,7 +253,8 @@ export function CustomerSpendAllScreen() {
     return <Redirect href="/login" />;
   }
 
-  const days = groupSpendTxsByDay(rows);
+  const came = summary?.income_minor ?? 0;
+  const spent = summary?.expense_minor ?? 0;
 
   return (
     /*
@@ -176,51 +269,226 @@ export function CustomerSpendAllScreen() {
       onRefresh={refresh}
       title={tc("GoGoSpend")}
     >
-      {loaded && days.length === 0 ? (
+      {/* ── filter section ──────────────────────────────────────────── */}
+      <View style={styles.filterCard}>
+        {/* month */}
+        <View style={styles.monthSection}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
+            onPress={() => setMonthDropdownOpen((open) => !open)}
+            style={styles.monthDropdown}
+          >
+            <Text style={styles.monthDropdownLabel}>
+              {spendMonthLabel(selectedMonth, locale)}
+            </Text>
+            <ChevronDown
+              color={themeColors.muted}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </Pressable>
+
+          {monthDropdownOpen ? (
+            <View style={styles.monthMenu}>
+              {dropdownMonths.map((m) => {
+                const isSelected = m.month === selectedMonth;
+                return (
+                  <Pressable
+                    key={m.month}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setSelectedMonth(m.month);
+                      setMonthDropdownOpen(false);
+                      setOpenId(null);
+                    }}
+                    style={[
+                      styles.monthMenuItem,
+                      isSelected && styles.monthMenuItemActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.monthMenuItemText,
+                        isSelected && styles.monthMenuItemTextActive,
+                      ]}
+                    >
+                      {spendMonthLabel(m.month, locale)}
+                    </Text>
+                    <Text style={styles.monthMenuItemSub}>
+                      {formatCompactBaht(m.expense_minor)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+
+        {/* all / money in / money out */}
+        <View style={styles.segmentRow}>
+          {(
+            [
+              ["all", "All"],
+              ["in", "Money in"],
+              ["out", "Money out"],
+            ] as const
+          ).map(([value, label]) => (
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              onPress={() => {
+                setDirection(value);
+                setOpenId(null);
+              }}
+              style={[
+                styles.segmentButton,
+                direction === value && styles.segmentButtonActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.segmentButtonLabel,
+                  direction === value && styles.segmentButtonLabelActive,
+                ]}
+              >
+                {tc(label)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* the three totals — always all three, whichever button is on */}
+        <View style={styles.framesRow}>
+          <View style={styles.frameCard}>
+            <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+            <Text style={[styles.frameValue, styles.frameValuePos]}>
+              +{formatCompactBaht(came)}
+            </Text>
+          </View>
+          <View style={styles.frameCard}>
+            <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+            <Text style={styles.frameValue}>{formatCompactBaht(spent)}</Text>
+          </View>
+          <View style={styles.frameCard}>
+            <Text style={styles.frameLabel}>{tc("Left over")}</Text>
+            <Text
+              style={[
+                styles.frameValue,
+                came - spent >= 0 && styles.frameValuePos,
+              ]}
+            >
+              {came - spent >= 0 ? "+" : "−"}
+              {formatCompactBaht(Math.abs(came - spent))}
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {/* ── the records ─────────────────────────────────────────────── */}
+      {loaded && visibleRows.length === 0 ? (
         <Text style={styles.empty}>
-          {tc("Nothing recorded yet. Add something on the GoGoSpend page.")}
+          {tc(
+            direction === "all"
+              ? "Nothing recorded yet. Add something on the GoGoSpend page."
+              : "Nothing here this month.",
+          )}
         </Text>
       ) : null}
 
-      {days.map((day) => (
-        <View key={day.date} style={styles.card}>
-          <View style={styles.dayHeader}>
-            <Text style={styles.dayDate}>{day.date}</Text>
-            <View style={styles.dayTotals}>
-              {day.out_minor > 0 ? (
-                <Text style={styles.dayOut}>−{formatBaht(day.out_minor)}</Text>
-              ) : null}
-              {day.in_minor > 0 ? (
-                <Text style={styles.dayIn}>+{formatBaht(day.in_minor)}</Text>
-              ) : null}
-            </View>
-          </View>
-
-          {day.rows.map((row) => {
-            const origin = spendSourceLabel(row.source);
-            const title = row.merchant?.trim() || tc(row.category);
-            const subtitle = spendRowSubtitleParts({
-              title,
-              category: tc(row.category),
-              origin: origin ? tc(origin) : "",
-              note: row.note,
-            }).join(" · ");
+      {visibleRows.length > 0 ? (
+        <View style={styles.card}>
+          {visibleRows.map((row, index) => {
+            const look = spendCategoryLookFor(row.category, ownCategories);
+            const line = spendRowSecondLine(row);
             const open = openId === row.id;
+            const justCopied = copiedId === row.id;
             return (
-              <View key={row.id} style={styles.rowBlock}>
+              <View
+                key={row.id}
+                style={[styles.rowBlock, index > 0 && styles.rowDivider]}
+              >
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: open }}
-                  accessibilityLabel={`${title} ${formatBaht(row.amount_minor)}`}
+                  accessibilityLabel={`${tc(row.category)} ${formatBaht(row.amount_minor)}`}
                   onPress={() => onOpen(row)}
                   style={styles.row}
                 >
-                  <View style={styles.rowMain}>
-                    <Text style={styles.rowTitle}>{title}</Text>
-                    {subtitle ? (
-                      <Text style={styles.rowSub}>{subtitle}</Text>
-                    ) : null}
+                  {/*
+                   * Where the product photo sits in the apps the owner sent
+                   * (design B). The category's own colour at a tenth of its
+                   * strength, so the tile reads as a tint rather than a block
+                   * and the emoji on top stays legible on either theme.
+                   */}
+                  <View
+                    style={[
+                      styles.rowChip,
+                      {
+                        backgroundColor:
+                          (look.hue ?? themeColors.muted) + CHIP_TINT,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.rowChipEmoji}>{look.emoji}</Text>
                   </View>
+
+                  <View style={styles.rowMain}>
+                    <Text numberOfLines={1} style={styles.rowCategory}>
+                      {tc(row.category)}
+                    </Text>
+                    {/*
+                      * Shop · id on a row GoGoCash filled in; the member's own
+                      * note alone on anything else. Only the id is tappable —
+                      * a note that happens to read like one never becomes a
+                      * control.
+                      */}
+                    {line.lead || line.refMasked || line.note ? (
+                      <View style={styles.rowSubLine}>
+                        {line.lead ? (
+                          <Text numberOfLines={1} style={styles.rowSub}>
+                            {line.lead}
+                          </Text>
+                        ) : null}
+                        {line.lead && line.refMasked ? (
+                          <Text style={styles.rowSub}>·</Text>
+                        ) : null}
+                        {line.refMasked && line.ref ? (
+                          /*
+                           * A Text with `onPress`, not a Pressable: the whole
+                           * row is already a Pressable, and on web that renders
+                           * a <button> — a second one inside it is invalid HTML
+                           * and broke hydration. Text renders a <div>, so the
+                           * id stays tappable without nesting one button in
+                           * another.
+                           */
+                          <Text
+                            accessibilityLabel={`${tc("Copy")} ${line.refMasked}`}
+                            onPress={() => void onCopyRef(row.id, line.ref!)}
+                            style={styles.rowRef}
+                            suppressHighlighting
+                          >
+                            {justCopied ? tc("Copied") : line.refMasked}
+                          </Text>
+                        ) : null}
+                        {(line.lead || line.refMasked) && line.note ? (
+                          <Text style={styles.rowSub}>·</Text>
+                        ) : null}
+                        {line.note ? (
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.rowSub, styles.rowSubNote]}
+                          >
+                            {line.note}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+                    <Text style={styles.rowDate}>
+                      {spendDayLabel(row.occurred_on, locale)}
+                    </Text>
+                  </View>
+
                   <Text
                     style={row.type === "income" ? styles.rowIn : styles.rowOut}
                   >
@@ -295,11 +563,36 @@ export function CustomerSpendAllScreen() {
             );
           })}
         </View>
-      ))}
+      ) : null}
 
       {message ? <Text style={styles.empty}>{message}</Text> : null}
     </ProfileSubPageFrame>
   );
+}
+
+/**
+ * How strongly a category's colour tints its tile — "1A" is 10% alpha.
+ *
+ * The hues are pastels chosen against the dark card; used at full strength as a
+ * 42pt block they shout louder than the amount beside them, which is the thing
+ * the row is actually about.
+ */
+const CHIP_TINT = "1A";
+
+/** `offset` in whole months from the current Bangkok month. */
+function bangkokMonth(offset = 0): string {
+  const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1))
+    .toISOString()
+    .slice(0, 7);
+}
+
+/** Whole baht unless the satang matter — the summary card's own rule. */
+function formatCompactBaht(minor: number): string {
+  return `฿${(minor / 100).toLocaleString("th-TH", {
+    minimumFractionDigits: minor % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 function formatBaht(minor: number): string {
@@ -311,6 +604,195 @@ function formatBaht(minor: number): string {
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    /*
+     * The filter section, copied property-for-property from the summary card so
+     * the two pages present one control rather than two that nearly match.
+     */
+    filterCard: {
+      backgroundColor: colors.card,
+      borderColor: pickThemed(colors, "#3B4A44", colors.borderStrong),
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.md,
+    },
+    monthSection: {
+      position: "relative",
+      zIndex: 10,
+    },
+    monthDropdown: {
+      alignItems: "center",
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: CONTROL_HEIGHT,
+      paddingHorizontal: spacing.md,
+    },
+    monthDropdownLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
+    },
+    monthMenu: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      marginTop: spacing.xs,
+      overflow: "hidden",
+    },
+    monthMenuItem: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+    },
+    monthMenuItemActive: {
+      backgroundColor: colors.primarySoft,
+    },
+    monthMenuItemText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      lineHeight: typography.bodyLineHeight,
+    },
+    monthMenuItemTextActive: {
+      color: colors.primary,
+      fontWeight: typography.actionWeight,
+    },
+    monthMenuItemSub: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
+      lineHeight: typography.captionLineHeight,
+    },
+    segmentRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    segmentButton: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.xs,
+    },
+    segmentButtonActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    segmentButtonLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12.5,
+      fontWeight: typography.captionWeight,
+      lineHeight: 16,
+    },
+    segmentButtonLabelActive: {
+      color: colors.onPrimaryDark,
+      fontWeight: typography.actionWeight,
+    },
+    framesRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    frameCard: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      flex: 1,
+      gap: 3,
+      minWidth: 0,
+      paddingHorizontal: 9,
+      paddingVertical: 10,
+    },
+    frameLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.captionWeight,
+      lineHeight: 14,
+    },
+    frameValue: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+      lineHeight: 18,
+    },
+    frameValuePos: {
+      color: colors.primary,
+    },
+    /* The tile that stands where a product photo does in the apps sent. */
+    rowChip: {
+      alignItems: "center",
+      borderRadius: 11,
+      flexShrink: 0,
+      height: 42,
+      justifyContent: "center",
+      width: 42,
+    },
+    rowChipEmoji: {
+      fontFamily: typography.family,
+      fontSize: 19,
+      lineHeight: 24,
+    },
+    rowCategory: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
+    },
+    /* Shop, id and note sit on one line, so it wraps as a row not a column. */
+    rowSubLine: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 4,
+    },
+    /* The member's words give way first — the id must never be cut in half. */
+    rowSubNote: {
+      flexShrink: 1,
+    },
+    /*
+     * The one tappable thing on the line. Brand green and the action weight, so
+     * it reads as a control beside text that is not one.
+     */
+    rowRef: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    rowDate: {
+      color: colors.placeholder,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.captionWeight,
+      lineHeight: 15,
+    },
+    /* A hairline between rows, never above the first one. */
+    rowDivider: {
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
+      paddingTop: spacing.sm,
+    },
     card: {
       backgroundColor: colors.card,
       borderColor: colors.border,

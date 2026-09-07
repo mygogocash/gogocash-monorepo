@@ -31,6 +31,18 @@ export class SpendTx {
   @Prop({ type: String, default: '' })
   merchant: string;
 
+  /**
+   * The provider's own id for a row GoGoCash filled in — today the cashback
+   * conversion id, which is what support asks a member to quote.
+   *
+   * It used to be stuffed into `note` as `cashback:<id>`, which meant the
+   * member's own note had nowhere to go and their history printed a database id
+   * at them. Its own field, so `note` belongs to the member again (owner call
+   * 2026-09-07). Empty for every row a member typed themselves.
+   */
+  @Prop({ type: String, default: '' })
+  external_ref: string;
+
   @Prop({ type: [String], default: [] })
   tags: string[];
 

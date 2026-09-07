@@ -191,8 +191,14 @@ describe("GoGoSpend surfaces (wiring)", () => {
     const allScreen = readMobileFile("src/screens/CustomerSpendAllScreen.tsx");
     expect(allScreen).toContain("isSpendEnabled");
     expect(allScreen).toContain("useMarketSpendEnabled");
-    expect(allScreen).toContain("groupSpendTxsByDay");
-    expect(allScreen).toContain("spendSourceLabel");
+    // Flat list since 2026-09-07 (owner call): the day headers went, so every
+    // row carries its own date and the money filter works on the rows.
+    expect(allScreen).not.toContain("groupSpendTxsByDay");
+    expect(allScreen).toContain("filterSpendRowsByDirection");
+    expect(allScreen).toContain("spendDayLabel");
+    // The second line is the shop and the copyable cashback id, or the
+    // member's own note alone (owner call 2026-09-07).
+    expect(allScreen).toContain("spendRowSecondLine");
 
     expect(readMobileFile("app/spend/import.tsx")).toContain(
       "CustomerSpendImportScreen",

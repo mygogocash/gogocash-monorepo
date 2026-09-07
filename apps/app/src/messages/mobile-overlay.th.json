@@ -1124,5 +1124,14 @@
   "spendCategoryEmojiHint": "แตะแล้วเลือกอีโมจิจากแป้นพิมพ์ เว้นว่างไว้จะใช้ป้ายธรรมดา",
   "spendCategoryColour": "สี",
   "spendCategoryAdd": "เพิ่มหมวดนี้",
-  "spendCategoryAddFailed": "เพิ่มหมวดไม่สำเร็จ ลองใหม่อีกครั้ง"
+  "spendCategoryAddFailed": "เพิ่มหมวดไม่สำเร็จ ลองใหม่อีกครั้ง",
+  "spendFilterAll": "ทั้งหมด",
+  "spendLeftOver": "เงินเหลือ",
+  "spendWhereItWent": "เงินไปไหน",
+  "spendAllEmptyFiltered": "เดือนนี้ยังไม่มีรายการ",
+  "spendEntryDate": "วันที่",
+  "spendPickAnotherDate": "เลือกวันอื่น",
+  "spendPrevMonth": "เดือนก่อนหน้า",
+  "spendNextMonth": "เดือนถัดไป",
+  "spendBackToToday": "กลับมาวันนี้"
 }

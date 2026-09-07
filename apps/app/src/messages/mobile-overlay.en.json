@@ -1124,5 +1124,14 @@
   "spendCategoryEmojiHint": "Tap and pick from your keyboard's emoji. Leave it empty for the plain tag.",
   "spendCategoryColour": "Colour",
   "spendCategoryAdd": "Add this category",
-  "spendCategoryAddFailed": "Could not add that category. Try again."
+  "spendCategoryAddFailed": "Could not add that category. Try again.",
+  "spendFilterAll": "All",
+  "spendLeftOver": "Left over",
+  "spendWhereItWent": "Where it went",
+  "spendAllEmptyFiltered": "Nothing here this month.",
+  "spendEntryDate": "Date",
+  "spendPickAnotherDate": "Pick another date",
+  "spendPrevMonth": "Previous month",
+  "spendNextMonth": "Next month",
+  "spendBackToToday": "Back to today"
 }
