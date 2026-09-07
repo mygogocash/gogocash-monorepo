@@ -1,6 +1,16 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { translateCopy } from "@mobile/i18n/messages";
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+
 import {
+  spendCategoryLook,
+  STARTER_EXPENSE_CATEGORIES,
+  STARTER_INCOME_CATEGORIES,
   spendDonutArcs,
   spendMonthLabel,
   sortSpendSlices,
@@ -140,4 +150,107 @@ describe("previousMonth", () => {
   it("given an invalid month > then returns the raw string", () => {
     expect(previousMonth("invalid")).toBe("invalid");
   });
+});
+
+/*
+ * Owner call 2026-09-07: "All" drew the expense ring, so a month's income was
+ * named in the frames and then vanished. It now compares the two directions,
+ * and the list underneath keeps both.
+ */
+describe("the summary card on All shows both directions", () => {
+  const screen = fs.readFileSync(
+    path.resolve(testDir, "../screens/CustomerSpendScreen.tsx"),
+    "utf8",
+  );
+
+  it("given All > then the chart is the two bars, not the ring", () => {
+    expect(screen).toContain('summaryFilter === "all" ? (');
+    expect(screen).toContain("directionBars.inWidth");
+    expect(screen).toContain("directionBars.outWidth");
+  });
+
+  it("given All > then the ring is still what the other two modes use", () => {
+    expect(screen).toContain("styles.donutWrap");
+  });
+
+  it("given All > then the list is grouped by direction", () => {
+    expect(screen).toContain("sliceGroups.map");
+    expect(screen).toContain("group.total_minor");
+  });
+
+  it("given a group > then its bars scale within the group", () => {
+    // Shared scaling would flatten every expense beside a salary.
+    expect(screen).not.toContain("totalSlicesAmount");
+  });
+
+  it("given a month that went over > then it says short, not left over", () => {
+    expect(screen).toContain('tc(directionBars.short ? "Short by" : "Left over")');
+  });
+
+  it.each(["th", "vi"] as const)(
+    "locale %s > then the new lines are translated, not silently English",
+    (locale) => {
+      for (const line of ["In and out", "Short by"]) {
+        expect(translateCopy(line, locale), line).not.toBe(line);
+      }
+    },
+  );
+});
+
+/*
+ * Owner call 2026-09-07: the brand green belongs to Cashback and nothing else.
+ * Salary was wearing #33D9AD, the mint, which made GoGoCash's own colour mean
+ * "a category the member happens to have" — and left Cashback itself grey.
+ */
+describe("the GoGoCash green is Cashback's alone", () => {
+  const BRAND = ["#00CC99", "#33D9AD"];
+
+  it("given Cashback > then it wears the brand green", () => {
+    expect(BRAND).toContain(spendCategoryLook("Cashback").hue);
+  });
+
+  it("given every other starter category > then none of them does", () => {
+    for (const name of [
+      ...STARTER_EXPENSE_CATEGORIES,
+      ...STARTER_INCOME_CATEGORIES,
+    ]) {
+      if (name.toLowerCase() === "cashback") continue;
+      expect(BRAND, name).not.toContain(spendCategoryLook(name).hue);
+    }
+  });
+
+  it("given Salary > then it still has a colour of its own, not the neutral tag", () => {
+    // Dropping the mint must not quietly demote it to "no colour".
+    expect(spendCategoryLook("Salary").hue).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+});
+
+/*
+ * Owner call 2026-09-07: give the chart room above and below it, so the card
+ * reads as bands — filters, then chart, then categories — at a glance.
+ */
+describe("the summary card breathes between its sections", () => {
+  const screen = fs.readFileSync(
+    path.resolve(testDir, "../screens/CustomerSpendScreen.tsx"),
+    "utf8",
+  );
+
+  function styleBlock(name: string): string {
+    const match = screen.match(
+      new RegExp(`\\n(\\s*)${name}: \\{([\\s\\S]*?)\\n\\1\\},`),
+    );
+    if (!match) throw new Error(`no ${name} style`);
+    return match[2];
+  }
+
+  it("given the chart heading > then it is pushed clear of the figures above", () => {
+    expect(styleBlock("sectionLeadRow")).toContain("marginTop: spacing.md");
+  });
+
+  it.each(["duo", "donutWrap"])(
+    "given the %s chart > then the categories below start a new band",
+    (name) => {
+      expect(styleBlock(name)).toContain("marginBottom: spacing.md");
+    },
+  );
 });

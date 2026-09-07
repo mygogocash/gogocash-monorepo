@@ -1116,5 +1116,8 @@
   "spendPickAnotherDate": "Chọn ngày khác",
   "spendPrevMonth": "Tháng trước",
   "spendNextMonth": "Tháng sau",
-  "spendBackToToday": "Về hôm nay"
+  "spendBackToToday": "Về hôm nay",
+  "spendChooseMonth": "Chọn tháng",
+  "spendInAndOut": "Tiền vào và tiền ra",
+  "spendShortBy": "Thiếu"
 }

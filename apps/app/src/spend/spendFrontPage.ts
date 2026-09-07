@@ -170,10 +170,17 @@ const CATEGORY_LOOKS: Record<string, SpendCategoryLook> = {
   bills: { emoji: "🧾", hue: "#F2857E" },
   shopping: { emoji: "🛍️", hue: "#F291C4" },
   fun: { emoji: "🎉", hue: "#F2CE5C" },
-  salary: { emoji: "💼", hue: "#33D9AD" },
+  /*
+   * Owner call 2026-09-07: the brand mint belongs to Cashback and nothing
+   * else. Salary wore it, which made GoGoCash's own colour read as "a category
+   * someone happens to have" — and left Cashback itself with no colour at all.
+   */
+  salary: { emoji: "💼", hue: "#A8CC4A" },
   bonus: { emoji: "🎁", hue: "#F2CE5C" },
   "side job": { emoji: "🛠️", hue: "#6FB3F2" },
   gift: { emoji: "🎀", hue: "#F291C4" },
+  /** Reserved. The only category that may wear the GoGoCash green. */
+  cashback: { emoji: "💰", hue: "#33D9AD" },
 };
 
 const NEUTRAL_LOOK: SpendCategoryLook = { emoji: "🏷️", hue: null };
@@ -301,6 +308,83 @@ export function spendCategoryLookFor(
     };
   }
   return spendCategoryLook(name);
+}
+
+/**
+ * Money in against money out, as two lengths on one scale.
+ *
+ * Owner call 2026-09-07. "All" used to draw the expense ring, so a month's
+ * income was named in the frames and then disappeared. A ring was the wrong
+ * shape for it as well: two arcs need a whole to be parts of, and income plus
+ * spending only adds up to "money that moved in either direction", which is not
+ * a figure anyone tracks — the ring would have been dividing up a number that
+ * does not exist. Two bars off one edge say which is bigger, and by how much,
+ * with nothing invented.
+ *
+ * The larger of the two fills the scale, so an overspent month simply flips
+ * which bar is long.
+ */
+export type SpendDirectionBars = {
+  /** Percentage strings, ready for a `width` style. */
+  inWidth: string;
+  outWidth: string;
+  /** Income minus spending. Negative when the month went over. */
+  balance_minor: number;
+  short: boolean;
+};
+
+export function spendDirectionBars(
+  incomeMinor: number,
+  expenseMinor: number,
+): SpendDirectionBars {
+  const scale = Math.max(incomeMinor, expenseMinor);
+  const width = (amount: number) =>
+    scale <= 0 ? "0%" : `${Math.round((amount / scale) * 1000) / 10}%`;
+  const balance = incomeMinor - expenseMinor;
+  return {
+    inWidth: width(incomeMinor),
+    outWidth: width(expenseMinor),
+    balance_minor: balance,
+    short: balance < 0,
+  };
+}
+
+/** One direction's categories, with its own total for scaling its bars. */
+export type SpendSliceGroup = {
+  direction: "in" | "out";
+  slices: SpendSlice[];
+  total_minor: number;
+};
+
+/**
+ * The categories under the chart, grouped by direction.
+ *
+ * On "All" both halves are kept — the owner's second ask — with money out
+ * leading, because that is the half people open the page to look at. Each group
+ * totals itself so its bars scale within the group: shared scaling would let a
+ * salary flatten every expense bar to a sliver.
+ *
+ * An empty direction is dropped rather than drawn as a heading with nothing
+ * under it.
+ */
+export function spendGroupedSlices(
+  filter: "all" | "in" | "out",
+  income: readonly SpendSlice[],
+  expenses: readonly SpendSlice[],
+): SpendSliceGroup[] {
+  const build = (
+    direction: "in" | "out",
+    slices: readonly SpendSlice[],
+  ): SpendSliceGroup => ({
+    direction,
+    slices: sortSpendSlices(slices),
+    total_minor: slices.reduce((sum, slice) => sum + slice.amount_minor, 0),
+  });
+
+  const wanted: SpendSliceGroup[] = [];
+  if (filter !== "in") wanted.push(build("out", expenses));
+  if (filter !== "out") wanted.push(build("in", income));
+  return wanted.filter((group) => group.slices.length > 0);
 }
 
 /** One category's share of a month, as `/spend/summary` hands it back. */

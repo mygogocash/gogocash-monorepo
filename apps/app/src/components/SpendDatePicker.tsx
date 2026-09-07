@@ -1,6 +1,14 @@
-import { useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useMemo, useRef, useState } from "react";
 import { IntlContext } from "react-intl";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Dimensions,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -14,6 +22,12 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
+/** Close enough to the field to read as attached, far enough to be its own card. */
+const ATTACH_GAP = 6;
+const CARD_PADDING = 11;
+const WEEK_HEAD_HEIGHT = 20;
+/** Breathing room before the screen edge when deciding which way to hang. */
+const SCREEN_MARGIN = 16;
 
 /**
  * The day this record is filed under (owner call 2026-09-07, design C).
@@ -24,8 +38,24 @@ const CONTROL_HEIGHT = 44;
  * OS wheel — so the same control looked like three different things and none of
  * them looked like GoGoSpend.
  *
- * The calendar starts OPEN, as drawn, and folds away once a day is chosen — so
- * the panel is short again by the time the amount is being typed.
+ * The calendar is the same card it always was, lifted off the page (owner call
+ * 2026-09-07, design A of three). A bottom sheet was tried first and rejected:
+ * full width, square bottom corners and a grab handle make it a different
+ * object, where this is meant to be the card that belongs to the field.
+ *
+ * It hangs from the field, measured rather than guessed, and the field stays
+ * visible above it wearing the brand edge — so the two read as one control and
+ * whoever taps a day can check the answer without closing anything.
+ *
+ * The cell used to give every day a perfect square: seven across the panel
+ * makes each 42pt wide, so `aspectRatio: 1` made it 42pt tall as well, with an
+ * 11.5px number filling barely a quarter of it. That is the "too much space,
+ * tiny text" the owner reported. It now takes the app's own 44pt finger target
+ * and the app's own text size.
+ *
+ * Two taps for any day: open, tap. Picking closes the sheet, so there is no
+ * footer to confirm anything. The month name opens a list of months, because a
+ * receipt from a few months back should not be six presses on an arrow.
  */
 export function SpendDatePicker({
   onChange,
@@ -42,7 +72,17 @@ export function SpendDatePicker({
   const tc = useCopy();
   const locale = useContext(IntlContext)?.locale ?? "en";
 
-  const [calendarOpen, setCalendarOpen] = useState(true);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  /** Where the field sits on screen, so the card can hang off it. */
+  const [anchor, setAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const fieldRef = useRef<View>(null);
+  /** The month list, over the day grid, when the month name is pressed. */
+  const [monthListOpen, setMonthListOpen] = useState(false);
   /** Which month the calendar is showing — not which day is chosen. */
   const [visibleMonth, setVisibleMonth] = useState(() => value.slice(0, 7));
 
@@ -51,13 +91,20 @@ export function SpendDatePicker({
     [today, visibleMonth],
   );
 
-  const toggleCalendar = useCallback(() => {
-    setCalendarOpen((open) => {
-      // Always reopen on the chosen day's month, not wherever it was left.
-      if (!open) setVisibleMonth(value.slice(0, 7));
-      return !open;
+  const openCalendar = useCallback(() => {
+    // Always open on the chosen day's month, not wherever it was left.
+    setVisibleMonth(value.slice(0, 7));
+    setMonthListOpen(false);
+    fieldRef.current?.measureInWindow((x, y, width, height) => {
+      setAnchor({ x, y, width, height });
+      setCalendarOpen(true);
     });
   }, [value]);
+
+  const closeCalendar = useCallback(() => {
+    setCalendarOpen(false);
+    setMonthListOpen(false);
+  }, []);
 
   const stepMonth = useCallback((by: number) => {
     setVisibleMonth((current) => {
@@ -70,9 +117,46 @@ export function SpendDatePicker({
     (date: string) => {
       onChange(date);
       setCalendarOpen(false);
+      setMonthListOpen(false);
     },
     [onChange],
   );
+
+  /**
+   * Where to hang the card, and which way.
+   *
+   * Below the field is the point of design A, but a field low on the screen
+   * would push the card off the bottom, so it flips above instead. The height
+   * is estimated from the row count rather than measured: measuring would need
+   * a second render, and the card would visibly jump into place.
+   */
+  const placement = useMemo(() => {
+    if (!anchor) return null;
+    const screen = Dimensions.get("window").height;
+    const cardHeight =
+      CARD_PADDING * 2 +
+      CONTROL_HEIGHT +
+      WEEK_HEAD_HEIGHT +
+      weeks.length * CONTROL_HEIGHT +
+      (weeks.length - 1) * 2;
+    const below = anchor.y + anchor.height + ATTACH_GAP;
+    const flipAbove = below + cardHeight > screen - SCREEN_MARGIN;
+    return {
+      left: anchor.x,
+      width: anchor.width,
+      ...(flipAbove
+        ? { bottom: screen - anchor.y + ATTACH_GAP }
+        : { top: below }),
+    };
+  }, [anchor, weeks.length]);
+
+  /** Two years back, newest first — further than anyone records a spend. */
+  const monthChoices = useMemo(() => {
+    const [year, mon] = today.split("-").map(Number);
+    return Array.from({ length: 24 }, (_, back) =>
+      new Date(Date.UTC(year, mon - 1 - back, 1)).toISOString().slice(0, 7),
+    );
+  }, [today]);
 
   return (
     <View style={styles.root}>
@@ -82,7 +166,8 @@ export function SpendDatePicker({
         accessibilityRole="button"
         accessibilityState={{ expanded: calendarOpen }}
         accessibilityLabel={tc("Pick another date")}
-        onPress={toggleCalendar}
+        onPress={openCalendar}
+        ref={fieldRef}
         style={[styles.field, calendarOpen && styles.fieldOn]}
       >
         <Text style={styles.fieldValue}>
@@ -91,107 +176,161 @@ export function SpendDatePicker({
         <Text style={styles.fieldGlyph}>📅</Text>
       </Pressable>
 
-      {calendarOpen ? (
-        <View style={styles.sheet}>
-          <View style={styles.sheetHead}>
-            <Text style={styles.sheetMonth}>
-              {spendCalendarMonthLabel(visibleMonth, locale)}
-            </Text>
-            <View style={styles.sheetNav}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tc("Previous month")}
-                hitSlop={8}
-                onPress={() => stepMonth(-1)}
-              >
-                <Text style={styles.sheetNavGlyph}>‹</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={tc("Next month")}
-                disabled={visibleMonth >= today.slice(0, 7)}
-                hitSlop={8}
-                onPress={() => stepMonth(1)}
-              >
-                <Text
-                  style={[
-                    styles.sheetNavGlyph,
-                    visibleMonth >= today.slice(0, 7) && styles.sheetNavOff,
-                  ]}
+      {calendarOpen && placement ? (
+        <Modal
+          animationType="none"
+          // Android routes hardware/gesture back exclusively here while a Modal
+          // is visible — without it, back dead-ends (repo convention).
+          onRequestClose={closeCalendar}
+          statusBarTranslucent
+          transparent
+          visible
+        >
+          <View style={styles.modalRoot}>
+            <Pressable
+              accessibilityLabel={tc("Close")}
+              accessibilityRole="button"
+              onPress={closeCalendar}
+              style={styles.scrim}
+            />
+            <View
+              {...({ role: "dialog" } as const)}
+              accessibilityLabel={tc("Pick another date")}
+              style={[styles.card, placement]}
+            >
+              <View style={styles.sheetHead}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: monthListOpen }}
+                  accessibilityLabel={tc("Choose a month")}
+                  hitSlop={8}
+                  onPress={() => setMonthListOpen((open) => !open)}
+                  style={styles.monthButton}
                 >
-                  ›
-                </Text>
-              </Pressable>
-            </View>
-          </View>
+                  <Text style={styles.sheetMonth}>
+                    {spendCalendarMonthLabel(visibleMonth, locale)}
+                  </Text>
+                  <Text style={styles.monthCaret}>
+                    {monthListOpen ? "▴" : "▾"}
+                  </Text>
+                </Pressable>
 
-          <View style={styles.weekHead}>
-            {weekdayInitials(locale).map((initial, index) => (
-              <Text key={`${initial}-${index}`} style={styles.weekHeadCell}>
-                {initial}
-              </Text>
-            ))}
-          </View>
-
-          {weeks.map((week) => (
-            <View key={week[0]?.date} style={styles.weekRow}>
-              {week.map((day) => {
-                const chosen = day.date === value;
-                return (
-                  <Pressable
-                    key={day.date}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: day.future, selected: chosen }}
-                    accessibilityLabel={day.date}
-                    disabled={day.future}
-                    onPress={() => pick(day.date)}
-                    style={[styles.calCell, chosen && styles.calCellOn]}
-                  >
-                    <Text
-                      style={[
-                        styles.calCellText,
-                        !day.inMonth && styles.calCellOutside,
-                        day.future && styles.calCellFuture,
-                        chosen && styles.calCellTextOn,
-                      ]}
+                {monthListOpen ? null : (
+                  <View style={styles.sheetNav}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={tc("Previous month")}
+                      hitSlop={8}
+                      onPress={() => stepMonth(-1)}
                     >
-                      {Number(day.date.slice(8, 10))}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
+                      <Text style={styles.sheetNavGlyph}>‹</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={tc("Next month")}
+                      disabled={visibleMonth >= today.slice(0, 7)}
+                      hitSlop={8}
+                      onPress={() => stepMonth(1)}
+                    >
+                      <Text
+                        style={[
+                          styles.sheetNavGlyph,
+                          visibleMonth >= today.slice(0, 7) &&
+                            styles.sheetNavOff,
+                        ]}
+                      >
+                        ›
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => pick(today)}
-            style={styles.sheetFoot}
-          >
-            <Text style={styles.sheetFootLabel}>{tc("Back to today")}</Text>
-          </Pressable>
-        </View>
+              {monthListOpen ? (
+                <ScrollView style={styles.monthList}>
+                  <View style={styles.monthGrid}>
+                    {monthChoices.map((month) => {
+                      const chosen = month === visibleMonth;
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: chosen }}
+                          key={month}
+                          onPress={() => {
+                            setVisibleMonth(month);
+                            setMonthListOpen(false);
+                          }}
+                          style={[
+                            styles.monthCell,
+                            chosen && styles.monthCellOn,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.monthCellText,
+                              chosen && styles.monthCellTextOn,
+                            ]}
+                          >
+                            {spendCalendarMonthLabel(month, locale)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              ) : (
+                <>
+                  <View style={styles.weekHead}>
+                    {weekdayInitials(locale).map((initial, index) => (
+                      <Text
+                        key={`${initial}-${index}`}
+                        style={styles.weekHeadCell}
+                      >
+                        {initial}
+                      </Text>
+                    ))}
+                  </View>
+
+                  {weeks.map((week) => (
+                    <View key={week[0]?.date} style={styles.weekRow}>
+                      {week.map((day) => {
+                        const chosen = day.date === value;
+                        return (
+                          <Pressable
+                            key={day.date}
+                            accessibilityRole="button"
+                            accessibilityState={{
+                              disabled: day.future,
+                              selected: chosen,
+                            }}
+                            accessibilityLabel={day.date}
+                            disabled={day.future}
+                            onPress={() => pick(day.date)}
+                            style={[styles.calCell, chosen && styles.calCellOn]}
+                          >
+                            <Text
+                              style={[
+                                styles.calCellText,
+                                !day.inMonth && styles.calCellOutside,
+                                day.future && styles.calCellFuture,
+                                chosen && styles.calCellTextOn,
+                              ]}
+                            >
+                              {Number(day.date.slice(8, 10))}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
+                </>
+              )}
+            </View>
+          </View>
+        </Modal>
       ) : null}
     </View>
   );
-}
-
-function formatDay(
-  day: string,
-  locale: string,
-  options: Intl.DateTimeFormatOptions,
-): string {
-  const when = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(when.getTime())) return "";
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      calendar: "gregory",
-      timeZone: "UTC",
-      ...options,
-    }).format(when);
-  } catch {
-    return "";
-  }
 }
 
 /**
@@ -200,9 +339,19 @@ function formatDay(
  */
 function weekdayInitials(locale: string): string[] {
   // 2026-02-01 is a Sunday, so this walks one whole week from a known Sunday.
-  return Array.from({ length: 7 }, (_, index) =>
-    formatDay(`2026-02-0${index + 1}`, locale, { weekday: "narrow" }),
-  );
+  return Array.from({ length: 7 }, (_, index) => {
+    const when = new Date(`2026-02-0${index + 1}T00:00:00Z`);
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        calendar: "gregory",
+        timeZone: "UTC",
+        weekday: "narrow",
+      }).format(when);
+    } catch {
+      // No Intl data for this locale on this device — the grid still lines up.
+      return "";
+    }
+  });
 }
 
 function createStyles(colors: ThemeColors) {
@@ -228,9 +377,9 @@ function createStyles(colors: ThemeColors) {
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.sm,
     },
-    /** While the calendar is open the field is its head, not a separate control. */
+    /** Open, the field is the card's head — same edge, so they read as one. */
     fieldOn: {
-      borderColor: colors.borderStrong,
+      borderColor: colors.primary,
     },
     fieldValue: {
       color: colors.ink,
@@ -242,39 +391,110 @@ function createStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 17,
     },
-    sheet: {
+    modalRoot: {
+      flex: 1,
+    },
+    /*
+     * Design A: nothing behind the card dims. It is still a full-screen
+     * pressable, so tapping anywhere off the card closes it — the only way out
+     * that does not commit to a date.
+     */
+    scrim: {
+      backgroundColor: "transparent",
+      inset: 0,
+      position: "absolute",
+    },
+    /*
+     * The card the calendar always was — rounded all round, inset, its own
+     * object — now hanging off the field rather than pushing the page down.
+     * `placement` supplies left / width and either top or bottom.
+     *
+     * Its edge is the brand green, the same one the field wears while open, so
+     * the two read as one control instead of two that happen to overlap.
+     */
+    card: {
       backgroundColor: colors.card,
-      borderColor: colors.borderStrong,
+      borderColor: colors.primary,
       borderRadius: radii.lg,
       borderWidth: 1,
-      gap: spacing.xs,
-      padding: spacing.sm,
+      elevation: 12,
+      gap: 5,
+      padding: CARD_PADDING,
+      position: "absolute",
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: 14 },
+      shadowOpacity: 0.42,
+      shadowRadius: 26,
     },
     sheetHead: {
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      paddingBottom: 2,
+      minHeight: CONTROL_HEIGHT,
+    },
+    monthButton: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 5,
     },
     sheetMonth: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.label,
+      fontSize: typography.body,
       fontWeight: typography.actionWeight,
-      lineHeight: typography.labelLineHeight,
+      lineHeight: typography.bodyLineHeight,
+    },
+    monthCaret: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
     },
     sheetNav: {
       flexDirection: "row",
-      gap: spacing.md,
+      gap: spacing.lg,
     },
     sheetNavGlyph: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
-      lineHeight: 22,
+      fontSize: typography.title,
+      lineHeight: 24,
     },
     sheetNavOff: {
       color: colors.placeholder,
+    },
+    monthList: {
+      // A whole month grid's worth, so the sheet does not jump size when the
+      // list opens over it.
+      maxHeight: CONTROL_HEIGHT * 6,
+    },
+    monthGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.xs,
+    },
+    monthCell: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: CONTROL_HEIGHT,
+      // Three across, allowing for the two gaps between them.
+      width: "31%",
+    },
+    monthCellOn: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    monthCellText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      textAlign: "center",
+    },
+    monthCellTextOn: {
+      color: colors.onPrimaryDark,
+      fontWeight: typography.actionWeight,
     },
     weekHead: {
       flexDirection: "row",
@@ -283,19 +503,24 @@ function createStyles(colors: ThemeColors) {
       color: colors.placeholder,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 9.5,
+      fontSize: typography.caption,
       fontWeight: typography.captionWeight,
       textAlign: "center",
     },
     weekRow: {
       flexDirection: "row",
-      gap: 3,
+      gap: 2,
     },
+    /*
+     * 44pt tall, not "as tall as it is wide". Seven columns across a phone make
+     * each cell 42pt wide, and the old `aspectRatio: 1` turned that width into
+     * a height nobody chose — a big box around an 11.5px number.
+     */
     calCell: {
       alignItems: "center",
-      aspectRatio: 1,
       borderRadius: radii.sm,
       flex: 1,
+      height: CONTROL_HEIGHT,
       justifyContent: "center",
     },
     calCellOn: {
@@ -304,8 +529,8 @@ function createStyles(colors: ThemeColors) {
     calCellText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 11.5,
-      lineHeight: 15,
+      fontSize: typography.body,
+      lineHeight: typography.bodyLineHeight,
     },
     /** A padding day from the month either side — reachable, just quieter. */
     calCellOutside: {
@@ -319,21 +544,6 @@ function createStyles(colors: ThemeColors) {
     calCellTextOn: {
       color: colors.onPrimaryDark,
       fontWeight: "700",
-    },
-    sheetFoot: {
-      alignItems: "center",
-      borderTopColor: colors.border,
-      borderTopWidth: 1,
-      justifyContent: "center",
-      marginTop: 2,
-      minHeight: CONTROL_HEIGHT,
-    },
-    sheetFootLabel: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.captionLineHeight,
     },
   });
 }

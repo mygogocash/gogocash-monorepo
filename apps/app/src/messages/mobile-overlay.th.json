@@ -1204,5 +1204,8 @@
   "spendPickAnotherDate": "เลือกวันอื่น",
   "spendPrevMonth": "เดือนก่อนหน้า",
   "spendNextMonth": "เดือนถัดไป",
-  "spendBackToToday": "กลับมาวันนี้"
+  "spendBackToToday": "กลับมาวันนี้",
+  "spendChooseMonth": "เลือกเดือน",
+  "spendInAndOut": "เงินเข้าและเงินออก",
+  "spendShortBy": "ขาดไป"
 }

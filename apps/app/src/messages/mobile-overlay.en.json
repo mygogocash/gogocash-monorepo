@@ -1204,5 +1204,8 @@
   "spendPickAnotherDate": "Pick another date",
   "spendPrevMonth": "Previous month",
   "spendNextMonth": "Next month",
-  "spendBackToToday": "Back to today"
+  "spendBackToToday": "Back to today",
+  "spendChooseMonth": "Choose a month",
+  "spendInAndOut": "In and out",
+  "spendShortBy": "Short by"
 }

@@ -88,8 +88,10 @@ describe("GoGoSpend date picker — the field and the calendar", () => {
   });
 
   it("given the picker > then the fortnight strip is gone", () => {
+    // Its own symbols, not "no ScrollView" — the month list scrolls too.
     expect(picker).not.toContain("spendDayStrip");
-    expect(picker).not.toContain("ScrollView");
+    expect(picker).not.toContain("dayCard");
+    expect(picker).not.toContain("stripRow");
   });
 
   it("given the field > then it spells the whole day out beside the calendar mark", () => {
@@ -97,8 +99,15 @@ describe("GoGoSpend date picker — the field and the calendar", () => {
     expect(picker).toContain("📅");
   });
 
-  it("given the panel opening > then the calendar is already showing", () => {
-    expect(picker).toContain("useState(true)");
+  it("given the panel opening > then the calendar is folded away", () => {
+    /*
+     * Owner call 2026-09-07, after seeing it open on the preview: the panel
+     * arrived with Save below the fold, and almost every record is for today,
+     * which is already filled in. The calendar is now one tap away instead of
+     * in the way.
+     */
+    expect(picker).toContain("useState(false)");
+    expect(picker).not.toContain("useState(true)");
   });
 
   it("given a day picked > then the calendar folds away again", () => {
@@ -109,3 +118,102 @@ describe("GoGoSpend date picker — the field and the calendar", () => {
     expect(picker).toContain("spendCalendarMonthLabel(visibleMonth, locale)");
   });
 });
+
+/*
+ * Owner call 2026-09-07, third look — "too many space with tiny text", and make
+ * it float. Design B of three.
+ *
+ * The grid told every day to be a perfect square: seven across the panel makes
+ * each 42pt wide, so `aspectRatio: 1` made it 42pt tall. Nobody chose that
+ * height — it fell out of the width — and the 11.5px number inside filled 27%
+ * of its box. B gives the cell the app's own 44pt finger target and the app's
+ * own text size, and lifts the whole calendar out of the panel into a sheet.
+ */
+describe("GoGoSpend calendar — the card, floating under the date", () => {
+  it("given the calendar > then it floats over the screen, not inside the panel", () => {
+    expect(picker).toContain("<Modal");
+    expect(picker).toContain("styles.scrim");
+  });
+
+  it("given the sheet > then tapping outside it closes the calendar", () => {
+    expect(picker).toMatch(/styles\.scrim[\s\S]{0,200}?onPress=\{closeCalendar\}|onPress=\{closeCalendar\}[\s\S]{0,200}?styles\.scrim/);
+  });
+
+  it("given a day cell > then it is a finger target, not a square that fell out of the width", () => {
+    const cell = styleBlock2("calCell");
+    expect(cell).toContain("height: CONTROL_HEIGHT");
+    expect(cell).not.toContain("aspectRatio");
+  });
+
+  it("given a day number > then it is the app's own text size, not a shrunken one", () => {
+    expect(styleBlock2("calCellText")).toContain("fontSize: typography.body");
+  });
+
+  it("given the weekday letters > then they use the caption token, not 9.5", () => {
+    const head = styleBlock2("weekHeadCell");
+    expect(head).toContain("fontSize: typography.caption");
+    expect(head).not.toContain("9.5");
+  });
+
+  it("given the month name > then it opens a list of months", () => {
+    expect(picker).toContain('tc("Choose a month")');
+  });
+
+  it("given a day picked > then nothing else is left to press", () => {
+    // Two taps, so the footer went with the redesign.
+    expect(picker).not.toContain("Back to today");
+  });
+});
+
+/*
+ * Owner call 2026-09-07, fourth look — design A of three.
+ *
+ * The bottom sheet was the wrong object: full width, square bottom corners,
+ * welded to the screen edge, with a grab handle. The owner asked for the CARD
+ * they already had — rounded all round, inset — simply lifted off the page.
+ *
+ * It is anchored under the date field so the two read as one control, and the
+ * field stays visible above it, so whoever just tapped a day can check the
+ * answer without closing anything. Nothing dims: design A of the three drawn.
+ */
+describe("GoGoSpend calendar — attached to the field it belongs to", () => {
+  it("given the calendar > then it is a card, not a bottom sheet", () => {
+    const card = styleBlock2("card");
+    expect(card).toContain("borderRadius: radii.lg");
+    // A sheet's tells: square bottom corners, full bleed, a grab handle.
+    expect(card).not.toContain("borderTopLeftRadius");
+    expect(picker).not.toContain("grabber");
+  });
+
+  it("given the card > then it is placed from the field's own position", () => {
+    // Measured rather than guessed, so it lands under the field on any screen.
+    expect(picker).toContain("measureInWindow");
+    expect(picker).toContain("anchor");
+  });
+
+  it("given design A > then nothing behind it is dimmed", () => {
+    expect(styleBlock2("scrim")).toContain("backgroundColor: \"transparent\"");
+  });
+
+  it("given the calendar is open > then the field shows it is the one that opened it", () => {
+    expect(picker).toContain("calendarOpen && styles.fieldOn");
+    expect(styleBlock2("fieldOn")).toContain("colors.primary");
+  });
+
+  it("given the card > then it carries the same edge as the open field", () => {
+    // What makes the two read as one object rather than two that overlap.
+    expect(styleBlock2("card")).toContain("colors.primary");
+  });
+
+  it("given a field near the bottom of the screen > then the card flips above it", () => {
+    expect(picker).toContain("flipAbove");
+  });
+});
+
+function styleBlock2(name: string): string {
+  const match = picker.match(
+    new RegExp(`\\n(\\s*)${name}: \\{([\\s\\S]*?)\\n\\1\\},`),
+  );
+  if (!match) throw new Error(`no ${name} style in SpendDatePicker`);
+  return match[2];
+}

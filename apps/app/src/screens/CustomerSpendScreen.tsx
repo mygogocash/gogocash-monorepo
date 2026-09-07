@@ -53,8 +53,9 @@ import {
   monthOverMonthPercent,
   previousMonth,
   slipAmountToInput,
-  sortSpendSlices,
   spendCategoryLookFor,
+  spendDirectionBars,
+  spendGroupedSlices,
   spendDonutArcs,
   spendMonthLabel,
   spendPanelGradient,
@@ -488,14 +489,23 @@ export function CustomerSpendScreen() {
     [activeSlices, colourForCategory],
   );
 
-  const orderedSlices = useMemo(
-    () => sortSpendSlices(activeSlices),
-    [activeSlices],
+  const directionBars = useMemo(
+    () =>
+      spendDirectionBars(
+        summary?.income_minor ?? 0,
+        summary?.expense_minor ?? 0,
+      ),
+    [summary],
   );
 
-  const totalSlicesAmount = useMemo(
-    () => orderedSlices.reduce((sum, s) => sum + s.amount_minor, 0),
-    [orderedSlices],
+  const sliceGroups = useMemo(
+    () =>
+      spendGroupedSlices(
+        summaryFilter,
+        summary?.pie_in ?? [],
+        summary?.pie ?? [],
+      ),
+    [summary, summaryFilter],
   );
 
   const dropdownMonths = useMemo(() => {
@@ -984,15 +994,78 @@ export function CustomerSpendScreen() {
           </Text>
         )}
 
-        {/* 4 · donut */}
+        {/* 4 · the chart */}
         <View style={styles.sectionLeadRow}>
           <Text style={styles.sectionLeadText}>
             {tc(
-              summaryFilter === "in" ? "Where it came from" : "Where it went",
+              summaryFilter === "all"
+                ? "In and out"
+                : summaryFilter === "in"
+                  ? "Where it came from"
+                  : "Where it went",
             )}
           </Text>
         </View>
 
+        {/*
+         * All compares the two directions; a ring cannot, because its arcs
+         * would be parts of income-plus-spending, a total nobody tracks. The
+         * other two modes are one direction split by category, which is what a
+         * ring is actually for (owner call 2026-09-07, design A of two).
+         */}
+        {summaryFilter === "all" ? (
+          <View style={styles.duo}>
+            <View style={styles.duoRow}>
+              <View style={styles.duoHead}>
+                <Text style={styles.duoLabelIn}>{tc("Money in")}</Text>
+                <Text style={styles.duoValueIn}>
+                  {formatBaht(summary?.income_minor ?? 0)}
+                </Text>
+              </View>
+              <View style={styles.duoTrack}>
+                <View
+                  style={[
+                    styles.duoFillIn,
+                    { width: directionBars.inWidth as `${number}%` },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.duoRow}>
+              <View style={styles.duoHead}>
+                <Text style={styles.duoLabelOut}>{tc("Money out")}</Text>
+                <Text style={styles.duoValueOut}>
+                  {formatBaht(summary?.expense_minor ?? 0)}
+                </Text>
+              </View>
+              <View style={styles.duoTrack}>
+                <View
+                  style={[
+                    styles.duoFillOut,
+                    { width: directionBars.outWidth as `${number}%` },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.duoBalance}>
+              <Text style={styles.duoBalanceLabel}>
+                {tc(directionBars.short ? "Short by" : "Left over")}
+              </Text>
+              <Text
+                style={
+                  directionBars.short
+                    ? styles.duoBalanceShort
+                    : styles.duoBalanceLeft
+                }
+              >
+                {directionBars.short ? "−" : "+"}
+                {formatBaht(Math.abs(directionBars.balance_minor))}
+              </Text>
+            </View>
+          </View>
+        ) : (
         <View style={styles.donutWrap}>
           <View style={styles.donutRing}>
             <Svg
@@ -1052,36 +1125,63 @@ export function CustomerSpendScreen() {
             )}
           </View>
         </View>
+        )}
 
-        {/* 5 · list */}
-        {orderedSlices.map((slice) => {
-          const look = spendCategoryLookFor(slice.category, ownCategories);
-          const colour = colourForCategory(slice.category);
-          return (
-            <View key={slice.category} style={styles.pieRow}>
-              <View style={styles.pieHeader}>
-                <Text style={styles.metric}>
-                  {look.emoji ? `${look.emoji} ` : ""}
-                  {tc(slice.category)}
-                </Text>
-                <Text style={styles.metric}>
-                  {formatBaht(slice.amount_minor)}
-                </Text>
-              </View>
-              <View style={styles.pieTrack}>
+        {/*
+         * 5 · list. Every category from both directions on All, grouped so a
+         * salary is never mistaken for a bill. Only All shows the headings —
+         * with one group there is nothing to tell apart.
+         */}
+        {sliceGroups.map((group) => (
+          <View key={group.direction} style={styles.groupWrap}>
+            {summaryFilter === "all" ? (
+              <View style={styles.groupHead}>
                 <View
-                  style={[
-                    styles.pieBar,
-                    {
-                      backgroundColor: colour,
-                      width: pieWidth(slice.amount_minor, totalSlicesAmount),
-                    },
-                  ]}
+                  style={
+                    group.direction === "in"
+                      ? styles.groupDotIn
+                      : styles.groupDotOut
+                  }
                 />
+                <Text style={styles.groupHeadLabel}>
+                  {tc(group.direction === "in" ? "Money in" : "Money out")}
+                </Text>
               </View>
-            </View>
-          );
-        })}
+            ) : null}
+
+            {group.slices.map((slice) => {
+              const look = spendCategoryLookFor(slice.category, ownCategories);
+              const colour = colourForCategory(slice.category);
+              return (
+                <View key={slice.category} style={styles.pieRow}>
+                  <View style={styles.pieHeader}>
+                    <Text style={styles.metric}>
+                      {look.emoji ? `${look.emoji} ` : ""}
+                      {tc(slice.category)}
+                    </Text>
+                    <Text style={styles.metric}>
+                      {formatBaht(slice.amount_minor)}
+                    </Text>
+                  </View>
+                  <View style={styles.pieTrack}>
+                    <View
+                      style={[
+                        styles.pieBar,
+                        {
+                          backgroundColor: colour,
+                          width: pieWidth(
+                            slice.amount_minor,
+                            group.total_minor,
+                          ),
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ))}
 
         {cashback > 0 ? (
           <View style={styles.pieHeader}>
@@ -2131,11 +2231,17 @@ function createSpendStyles(colors: ThemeColors) {
     frameValuePos: {
       color: colors.primary,
     },
+    /*
+     * The card is read in bands — filters, then the chart, then the
+     * categories. `md` above the chart's heading and below the chart itself
+     * makes the three read apart at a glance (owner call 2026-09-07), where the
+     * card's own `sm` gap had them running together.
+     */
     sectionLeadRow: {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.sm,
-      marginTop: spacing.xs,
+      marginTop: spacing.md,
     },
     sectionLeadText: {
       color: colors.muted,
@@ -2144,11 +2250,127 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.labelWeight,
       lineHeight: typography.captionLineHeight,
     },
+    /*
+     * "All" · money in against money out, two lengths off one edge (owner call
+     * 2026-09-07). The larger fills the scale, so an overspent month just flips
+     * which bar is long — no negative widths, nothing invented.
+     */
+    duo: {
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    duoRow: {
+      gap: 5,
+    },
+    duoHead: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    duoLabelIn: {
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoValueIn: {
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoLabelOut: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoValueOut: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoTrack: {
+      backgroundColor: colors.fieldMuted,
+      borderRadius: radii.sm,
+      height: 14,
+      overflow: "hidden",
+    },
+    duoFillIn: {
+      backgroundColor: pickThemed(colors, colors.accentSoft, colors.primary),
+      borderRadius: radii.sm,
+      height: 14,
+    },
+    duoFillOut: {
+      backgroundColor: colors.danger,
+      borderRadius: radii.sm,
+      height: 14,
+    },
+    /** The answer the two bars are being compared for, so it closes them off. */
+    duoBalance: {
+      alignItems: "baseline",
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingTop: spacing.xs,
+    },
+    duoBalanceLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoBalanceLeft: {
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+    },
+    duoBalanceShort: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+    },
+    /** One direction's categories, headed only when both are on screen. */
+    groupWrap: {
+      gap: spacing.sm,
+    },
+    groupHead: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 7,
+    },
+    groupDotIn: {
+      backgroundColor: pickThemed(colors, colors.accentSoft, colors.primary),
+      borderRadius: 2,
+      height: 9,
+      width: 9,
+    },
+    groupDotOut: {
+      backgroundColor: colors.danger,
+      borderRadius: 2,
+      height: 9,
+      width: 9,
+    },
+    groupHeadLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.labelWeight,
+      letterSpacing: 0.6,
+      lineHeight: typography.captionLineHeight,
+      textTransform: "uppercase",
+    },
     donutWrap: {
       alignItems: "center",
       flexDirection: "row",
       // 24 between the ring and its names (owner call 2026-09-07).
       gap: spacing.lg,
+      marginBottom: spacing.md,
       paddingVertical: spacing.xs,
     },
     /*

@@ -61,30 +61,53 @@ const VISIBLE_EDGE = 3;
 const screen = read("src/screens/CustomerSpendScreen.tsx");
 const picker = read("src/components/SpendDatePicker.tsx");
 
-/** Every stop of the wash, because one line can cross more than one. */
-function washBands(theme: "dark" | "light"): string[] {
-  const wash = spendPanelGradient(theme);
-  return [wash.from, wash.mid, wash.to];
+function mix(first: string, second: string, amount: number): string {
+  const channels = [0, 2, 4].map((index) => {
+    const from = parseInt(first.replace("#", "").slice(index, index + 2), 16);
+    const to = parseInt(second.replace("#", "").slice(index, index + 2), 16);
+    return Math.round(from + (to - from) * amount);
+  });
+  return `#${channels.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
-describe("panelLine — a line that survives the add panel's wash", () => {
-  it("given the dark wash > then the line reads against every band of it", () => {
-    for (const band of washBands("dark")) {
-      expect(
-        contrast(darkColors.panelLine, band),
-        band,
-      ).toBeGreaterThanOrEqual(VISIBLE_EDGE);
-    }
-  });
+/**
+ * The wash a given fraction down the panel — its stops are 0, 0.62 and 1.
+ *
+ * Sampling beats taking the darkest stop. The panel's top band only exists in
+ * the first few percent, where the money in/out switch sits, and that switch
+ * does not use `panelLine`. Testing against a ground none of these lines ever
+ * touch is what would force the colour brighter than the owner wants it.
+ */
+function washAt(fraction: number, theme: "dark" | "light"): string {
+  const wash = spendPanelGradient(theme);
+  return fraction <= 0.62
+    ? mix(wash.from, wash.mid, fraction / 0.62)
+    : mix(wash.mid, wash.to, (fraction - 0.62) / 0.38);
+}
 
-  it("given the light wash > then the line reads against every band of it", () => {
-    for (const band of washBands("light")) {
-      expect(
-        contrast(lightColors.panelLine, band),
-        band,
-      ).toBeGreaterThanOrEqual(VISIBLE_EDGE);
-    }
-  });
+/*
+ * Where the four live, read off the rendered panel: the date field is the
+ * highest at about a quarter down, the note field the lowest at about
+ * four-fifths. A margin either side covers the panel growing and shrinking as
+ * the category chips wrap.
+ */
+const HIGHEST_LINE = 0.2;
+const LOWEST_LINE = 0.85;
+
+describe("panelLine — a line that survives the add panel's wash", () => {
+  it.each(["dark", "light"] as const)(
+    "%s > then the line reads everywhere a panel control can sit",
+    (theme) => {
+      const line =
+        theme === "dark" ? darkColors.panelLine : lightColors.panelLine;
+      for (let at = HIGHEST_LINE; at <= LOWEST_LINE; at += 0.05) {
+        expect(
+          contrast(line, washAt(at, theme)),
+          `${theme} at ${at.toFixed(2)}`,
+        ).toBeGreaterThanOrEqual(VISIBLE_EDGE);
+      }
+    },
+  );
 
   it("given the greys it replaced > then neither of them could have done this", () => {
     // The reason the token exists rather than a nudge to the old ones.
@@ -93,23 +116,30 @@ describe("panelLine — a line that survives the add panel's wash", () => {
       [lightColors, "light"],
     ] as const) {
       for (const grey of [colors.border, colors.borderStrong]) {
-        for (const band of washBands(theme)) {
-          expect(contrast(grey, band), `${grey} on ${band}`).toBeLessThan(
-            VISIBLE_EDGE,
-          );
-        }
+        expect(
+          contrast(grey, washAt(HIGHEST_LINE, theme)),
+          grey,
+        ).toBeLessThan(VISIBLE_EDGE);
       }
     }
   });
 
-  it("given the owner's pick > then it is B, not the heavier C", () => {
-    // C measured 4.5 and started competing with Save. Pinned so a later tidy
-    // does not quietly walk it up.
+  it("given the owner's fade > then it is a nudge, not a return to invisible", () => {
+    /*
+     * Owner call 2026-09-07: "make all 4 fade down about 10%", once the lines
+     * worked and read louder than the rest of the panel. Dark took the full
+     * 10%; light took 4%, which is as far as it goes while still clearing the
+     * bar behind the highest of the four. Pinned so a later tidy walks it
+     * neither way.
+     */
     for (const [colors, theme] of [
       [darkColors, "dark"],
       [lightColors, "light"],
     ] as const) {
-      expect(contrast(colors.panelLine, washBands(theme)[0])).toBeLessThan(4);
+      expect(
+        contrast(colors.panelLine, washAt(HIGHEST_LINE, theme)),
+        theme,
+      ).toBeLessThan(3.6);
     }
   });
 });
@@ -141,8 +171,15 @@ describe("What the owner did NOT ask to change", () => {
     );
   });
 
-  it("given the calendar card > then its edge is left alone too", () => {
-    expect(styleBody(picker, "sheet")).toContain("colors.borderStrong");
-    expect(styleBody(picker, "sheet")).not.toContain("panelLine");
+  it("given the calendar card > then it is not wearing the panel's line either", () => {
+    /*
+     * The calendar became a card floating over the screen later the same day,
+     * and its edge is the brand green it shares with the open field. What this
+     * still guards is the point of the whole describe: `panelLine` belongs to
+     * the four controls the owner pointed at, and this card does not sit on the
+     * panel's wash at all.
+     */
+    expect(styleBody(picker, "card")).not.toContain("panelLine");
+    expect(styleBody(picker, "card")).toContain("colors.primary");
   });
 });
