@@ -70,7 +70,8 @@ Frozen wallet and insufficient balance map to analytics `block_reason=risk`.
 The member never sees the enum. Frozen copy is the overlay line
 `Your wallet is frozen. Contact support before withdrawing.` (Thai / Vietnamese
 via `tc()`). Do not swallow it as `Could not complete withdrawal`, and do not
-dump raw API text. 806 is an Aug 2026 user count, not a withdraw rate.
+dump raw API text. Registered-user counts (806 on 19 Aug 2026, 849 on
+8 Sep 2026) are not a withdraw rate.
 
 ## Testing note
 

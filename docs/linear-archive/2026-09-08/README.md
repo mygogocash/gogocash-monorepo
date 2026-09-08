@@ -29,7 +29,7 @@ Linear Free hit **261 / 250** issues. Founder picked **GitHub as the only live t
 | GGC-320 Sep apply tracks | #2502 |
 | GGC-305 inbound 4k | #2503 |
 | GGC-315 AI CS L1 | #2504 |
-| GGC-286 funnel numbers | #2505 |
+| GGC-286 funnel numbers | #2505 (locked 8 Sep 2026) |
 | GGC-235 LINE Certified Provider | #2506 |
 | GGC-328/329/330 Phase 1 channels | #2507 |
 | GGC-333 Shopee Affiliate diligence | #2508 |

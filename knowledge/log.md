@@ -8,6 +8,10 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — Funnel lock from production admin (#2505 / GGC-286):
+  849 users, GMV All 11,787,333.84 THB, 49,908 conversions, cashback
+  150,171.72 THB, payout/GMV 1.27%. See
+  [quarterly-scoreboard](../docs/linear-archive/2026-09-08/quarterly-scoreboard.md).
 - **2026-09-08** — Added [spendee-migrate-in](./product/spendee-migrate-in.md):
   internal Spendee study-case (#2514). Do not ship, publish, or message
   Spendee users. In-app Spendee step says CSV or XLSX.

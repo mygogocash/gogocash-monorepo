@@ -80,7 +80,7 @@ Live tracker is GitHub. Linear is a read-only archive. Do not create Linear issu
 | [GGC-289](https://linear.app/gogocash/issue/GGC-289) | Canceled | Closed: apply tracks — Solo Founders submitted, Base SKIP |  |
 | [GGC-288](https://linear.app/gogocash/issue/GGC-288) | In Progress | TED FUND pack sent — wait for งวด 1 cash (not received) |  |
 | [GGC-287](https://linear.app/gogocash/issue/GGC-287) | Done | Submitted: Devin for Startups (credits, waiting review) |  |
-| [GGC-286](https://linear.app/gogocash/issue/GGC-286) | Todo | Founder: paste 5 admin dashboard numbers for the funnel |  |
+| [GGC-286](https://linear.app/gogocash/issue/GGC-286) | Done | Founder: paste 5 admin dashboard numbers for the funnel | #2505 |
 | [GGC-285](https://linear.app/gogocash/issue/GGC-285) | Done | Accept Apple Developer Program License Agreement (blocks updates) |  |
 | [GGC-284](https://linear.app/gogocash/issue/GGC-284) | Backlog | Week B parked: withdraw on wallet + Thai block_reason=risk |  |
 | [GGC-283](https://linear.app/gogocash/issue/GGC-283) | Done | Week A: homepage CTA เลือกร้าน แล้วกดช้อปเลย, not Paste and Go |  |
