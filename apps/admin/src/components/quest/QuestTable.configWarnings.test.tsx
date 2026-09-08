@@ -148,7 +148,7 @@ describe("QuestTable config warnings", () => {
     expect(panel?.textContent).toContain(NO_TASKS);
   });
 
-  it("given a live quest without tracked-pending scoring > then the warning is inside the Leaderboard screen", async () => {
+  it("given a live quest without tracked-pending scoring > then the warning is inside the Winners screen", async () => {
     renderEditor(
       liveQuest({
         config_warnings: [
@@ -161,7 +161,7 @@ describe("QuestTable config warnings", () => {
     );
 
     const leaderboard = await screen.findByRole("button", {
-      name: /^Leaderboard$/,
+      name: /Winners/,
     });
     fireEvent.click(leaderboard);
     const panel = document.getElementById("quest-detail-panel-leaderboard");

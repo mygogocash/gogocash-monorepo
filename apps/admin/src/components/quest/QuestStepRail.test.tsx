@@ -121,3 +121,27 @@ describe("QuestStepRail", () => {
     ).toBeTruthy();
   });
 });
+
+describe("QuestStepRail footer", () => {
+  it("given a footer > then it sits in the same group as the steps", () => {
+    // The winner button belongs with the three visually but is not a step, so
+    // it shares the group's grid and gap while staying out of the <ol>.
+    const { container } = render(
+      <QuestStepRail
+        steps={questStepStates(complete)}
+        activeId="general"
+        onSelect={() => {}}
+        footer={<button type="button">Winners</button>}
+      />,
+    );
+
+    const group = container.firstElementChild as HTMLElement;
+    const list = group.querySelector("ol");
+    const footer = screen.getByRole("button", { name: "Winners" });
+
+    expect(group.className).toContain("grid");
+    expect(list).not.toBeNull();
+    expect(list?.contains(footer)).toBe(false);
+    expect(group.contains(footer)).toBe(true);
+  });
+});

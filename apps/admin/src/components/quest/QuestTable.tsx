@@ -13,6 +13,7 @@ import React, {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Table,
   TableBody,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/adminDateTimeFormat";
 import { Modal } from "@/components/ui/modal";
 import NoData from "@/components/common/NoData";
+import CopyButton from "@/components/ui/CopyButton";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { appLinks } from "@/lib/appLinks";
 import { formatDate } from "@/lib/dateFormat";
@@ -148,6 +150,12 @@ import {
   questScheduleAdvisory,
 } from "./questScheduleAdvisory";
 import { lockedRewardRanks } from "./questRewardLock";
+import QuestWinnerEntry from "./QuestWinnerEntry";
+import {
+  DEFAULT_REWARD_DELAY_DAYS,
+  questWinnerGate,
+  type QuestWinnerGate,
+} from "./questWinnerGate";
 import { questStepStates, type QuestStepId } from "./questStepState";
 import { resolveQuestRewardModel } from "./questRewardModel";
 import {
@@ -239,8 +247,9 @@ const QUEST_DETAIL_TABS: {
   },
   {
     key: "leaderboard",
-    label: "Leaderboard",
-    description: "Review campaign ranking, points, and matched reward values.",
+    label: "Winners",
+    description:
+      "Who won this round, and whether that answer can be trusted yet.",
   },
   {
     key: "rewards",
@@ -524,17 +533,13 @@ function makeRewardDrafts(quest?: ResponseQuestDate | null): RewardDraft[] {
     }));
 }
 
-/**
- * A new quest defaults to paying seven days after it ends.
- *
- * That is the existing month-end rhythm, not a round number: a quest closes on
- * the last of the month, late-approved conversions keep landing against it for
- * seven more days, and the rank-payout cron fires on the 7th. Defaulting to 0
- * would pay from standings still taking arrivals.
- *
- * An existing quest keeps whatever it was saved with.
+/*
+ * A new quest defaults to paying seven days after it ends. The constant lives
+ * with the winner gate now, because the same seven days decide both when the
+ * money moves and when the winner list may be read as final — see
+ * `questWinnerGate.ts` for why that number is the month-end rhythm rather than
+ * a round number.
  */
-const DEFAULT_REWARD_DELAY_DAYS = 7;
 
 function makeRewardDistributionDraft(
   quest?: ResponseQuestDate | null,
@@ -881,8 +886,18 @@ export default function QuestTable({
   /** Which task is being dragged, and which row it is hovering over. */
   const [taskDragFrom, setTaskDragFrom] = useState<number | null>(null);
   const [taskDragOver, setTaskDragOver] = useState<number | null>(null);
+  /*
+   * `?panel=winners` is the quest list's shortcut landing here. Without it the
+   * shortcut would drop the operator on step 1 of the editor and make them
+   * find the winner list themselves, which is the click it exists to save.
+   */
+  const searchParams = useSearchParams();
   const [activeDetailTab, setActiveDetailTab] = useState<QuestDetailTab>(
-    stepperEnabled ? "general" : "tasks",
+    searchParams?.get("panel") === "winners"
+      ? "leaderboard"
+      : stepperEnabled
+        ? "general"
+        : "tasks",
   );
   const campaignRequestRef = useRef<QuestCampaignRequest | null>(null);
   const revisionRequestRef = useRef<IdempotentQuestCommand | null>(null);
@@ -1006,6 +1021,25 @@ export default function QuestTable({
   const leaderboardRewards = leaderboardQuery.data?.rewards ?? [];
   const isLatestAvailableLeaderboard =
     leaderboardQuery.data?.data_source === "latest_available";
+
+  /*
+   * Whether this round's winner list may be read as an answer. Derived from
+   * the quest's own dates, so it needs no extra request and cannot drift out
+   * of step with what the payout job will do.
+   */
+  const winnerGate = useMemo<QuestWinnerGate>(
+    () =>
+      questWinnerGate({
+        startDate: selectedQuest?.start_date ?? "",
+        endDate: selectedQuest?.end_date ?? "",
+        rewardDistributionDelayDays:
+          selectedQuest?.reward_distribution_delay_days,
+        rewardDistributionScheduledAt:
+          selectedQuest?.reward_distribution_scheduled_at,
+        rewardStatus: selectedQuest?.reward_status,
+      }),
+    [selectedQuest],
+  );
 
   const activeQuestId = selectedQuest?._id ?? null;
   const [draftSourceQuestId, setDraftSourceQuestId] = useState<string | null>(
@@ -1932,6 +1966,15 @@ export default function QuestTable({
                       quest.end_date,
                     );
                     const name = questListName(quest);
+                    const rowWinnerGate = questWinnerGate({
+                      startDate: quest.start_date,
+                      endDate: quest.end_date,
+                      rewardDistributionDelayDays:
+                        quest.reward_distribution_delay_days,
+                      rewardDistributionScheduledAt:
+                        quest.reward_distribution_scheduled_at,
+                      rewardStatus: quest.reward_status,
+                    });
                     return (
                       <TableRow key={quest._id}>
                         <TableCell className="px-4 py-4 text-sm text-gray-500 tabular-nums sm:px-6 dark:text-gray-400">
@@ -1975,12 +2018,32 @@ export default function QuestTable({
                           {quest.tasks?.length ?? 0}
                         </TableCell>
                         <TableCell className="px-4 py-4 text-right sm:px-6">
-                          <Link
-                            href={`/quest/${quest._id}/edit`}
-                            className="text-brand-600 hover:text-brand-700 dark:text-brand-400 text-sm font-medium hover:underline"
-                          >
-                            Edit
-                          </Link>
+                          <div className="flex items-center justify-end gap-3">
+                            <Link
+                              href={`/quest/${quest._id}/edit`}
+                              className="text-brand-600 hover:text-brand-700 dark:text-brand-400 text-sm font-medium hover:underline"
+                            >
+                              Edit
+                            </Link>
+                            {/*
+                              The same gate the editor shows, one row per
+                              round. Read down this column and you know which
+                              rounds are ready to announce without opening any
+                              of them — which is the question the list is for
+                              and the edit page cannot answer.
+                            */}
+                            <Link
+                              href={`/quest/${quest._id}/edit?panel=winners`}
+                              title={`${rowWinnerGate.title} — ${rowWinnerGate.body}`}
+                              className={`text-sm font-medium hover:underline ${
+                                rowWinnerGate.open
+                                  ? "text-success-600 dark:text-success-600 hover:text-green-700"
+                                  : "text-amber-600 hover:text-amber-700 dark:text-amber-600"
+                              }`}
+                            >
+                              {rowWinnerGate.open ? "Winners" : "Winners 🔒"}
+                            </Link>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -2307,35 +2370,34 @@ export default function QuestTable({
             <>
               <QuestStepRail
                 steps={questStepperStates}
+                /*
+                 * Null on the winner list. It used to say "tasks" there, which
+                 * lit step 3 while the screen showed something that is not a
+                 * step at all.
+                 */
                 activeId={
-                  (activeDetailTab === "leaderboard"
-                    ? "tasks"
-                    : activeDetailTab) as QuestStepId
+                  activeDetailTab === "leaderboard"
+                    ? null
+                    : (activeDetailTab as QuestStepId)
                 }
                 onSelect={setActiveDetailTab}
+                /*
+                  In the group, under the three, spanning its full width — but
+                  outside the <ol>, because it is a result to read rather than
+                  a step to complete. It carries the gate too: "who won" and
+                  "can I trust this yet" are the same question, and answering
+                  only the first is how the wrong name gets announced.
+                */
+                footer={
+                  !creatingNew ? (
+                    <QuestWinnerEntry
+                      gate={winnerGate}
+                      active={activeDetailTab === "leaderboard"}
+                      onOpen={() => setActiveDetailTab("leaderboard")}
+                    />
+                  ) : null
+                }
               />
-              {/*
-                Leaderboard is not one of the three setup steps, but removing
-                its only entry point would drop a working screen. It stays
-                reachable on an existing quest until the winner flow is
-                designed.
-              */}
-              {!creatingNew ? (
-                <button
-                  type="button"
-                  onClick={() => setActiveDetailTab("leaderboard")}
-                  aria-current={
-                    activeDetailTab === "leaderboard" ? "page" : undefined
-                  }
-                  className={`focus-visible:ring-brand-500/40 mb-5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
-                    activeDetailTab === "leaderboard"
-                      ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-500/10 dark:text-brand-300"
-                      : "hover:border-brand-300 border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"
-                  }`}
-                >
-                  Leaderboard
-                </button>
-              ) : null}
             </>
           ) : null}
 
@@ -4000,21 +4062,22 @@ export default function QuestTable({
             >
               {questConfigWarningFor("QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING")}
               <div className="mb-3 flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
-                <div>
-                  <h5 className="text-base font-semibold text-gray-900 dark:text-white">
-                    Leaderboard
-                  </h5>
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Review campaign ranking, point totals, bonuses, and matched
-                    rewards.
-                  </p>
-                </div>
+                {/*
+                  No heading here. The entry block directly above already names
+                  this section and carries the gate; repeating "Winners" a third
+                  time between them read as three separate things.
+                */}
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  {winnerGate.open
+                    ? "Review campaign ranking, point totals, bonuses, and matched rewards."
+                    : "Ranking so far. Contact details stay hidden until this round has finished settling."}
+                </p>
                 <ControlButton
                   role="secondary"
                   disabled={!selectedQuest || leaderboardQuery.isFetching}
                   onClick={() => leaderboardQuery.refetch()}
                 >
-                  Refresh leaderboard
+                  Refresh
                 </ControlButton>
               </div>
 
@@ -4035,10 +4098,10 @@ export default function QuestTable({
               >
                 {leaderboardQuery.isLoading ? (
                   <div className="p-6 text-sm text-gray-500">
-                    Loading leaderboard...
+                    Loading winners...
                   </div>
                 ) : leaderboardRows.length === 0 ? (
-                  <NoData>No leaderboard points for this campaign yet.</NoData>
+                  <NoData>No points for this round yet.</NoData>
                 ) : (
                   <Table className="min-w-[820px]">
                     <TableHeader>
@@ -4072,15 +4135,50 @@ export default function QuestTable({
                               {row.rank}
                             </TableCell>
                             <TableCell className="px-4 py-3">
-                              <div className="max-w-[280px] truncate text-sm font-medium text-gray-900 dark:text-white">
-                                {row.username || "Unknown user"}
+                              {/*
+                                Copy sits beside the value rather than in a
+                                column of its own. These three are what gets
+                                retyped into the announcement, and a Thai
+                                display name retyped by hand is where the
+                                wrong-winner typo comes from.
+                              */}
+                              <div className="flex items-center">
+                                <span className="max-w-[280px] truncate text-sm font-medium text-gray-900 dark:text-white">
+                                  {row.username || "Unknown user"}
+                                </span>
+                                <CopyButton
+                                  value={row.username}
+                                  title="Copy username"
+                                />
                               </div>
-                              <div className="max-w-[280px] truncate text-xs text-gray-500 dark:text-gray-400">
-                                {row.email || row.user_id}
+                              {/*
+                                The gate withholds the contact detail, not the
+                                row. A settling round still shows who is ahead;
+                                it just refuses to hand over the means to write
+                                to them, because the order can still change.
+                              */}
+                              <div className="flex items-center">
+                                <span className="max-w-[280px] truncate text-xs text-gray-500 dark:text-gray-400">
+                                  {winnerGate.open
+                                    ? row.email || row.user_id
+                                    : "Email locked until final"}
+                                </span>
+                                {winnerGate.open ? (
+                                  <CopyButton
+                                    value={row.email || row.user_id}
+                                    title="Copy email"
+                                  />
+                                ) : null}
                               </div>
                             </TableCell>
                             <TableCell className="px-4 py-3 text-right text-sm text-gray-700 dark:text-gray-300">
-                              {Number(row.point || 0).toLocaleString()}
+                              <span className="inline-flex items-center justify-end">
+                                {Number(row.point || 0).toLocaleString()}
+                                <CopyButton
+                                  value={String(row.point ?? 0)}
+                                  title="Copy points"
+                                />
+                              </span>
                             </TableCell>
                             <TableCell className="px-4 py-3 text-right text-sm font-semibold text-gray-900 dark:text-white">
                               {formatReward(

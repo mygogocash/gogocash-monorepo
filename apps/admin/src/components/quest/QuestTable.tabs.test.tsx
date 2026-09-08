@@ -605,7 +605,38 @@ describe("QuestTable management tabs", () => {
     vi.clearAllMocks();
   });
 
-  it("switches between Quest tasks, Leaderboard, and Rewards subtabs", async () => {
+  it("given the winner list > then username, email and points each copy", async () => {
+    // The three things an operator retypes into the announcement. Retyping a
+    // Thai display name or a 24-character address is where the typo comes from.
+    const user = userEvent.setup();
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Winners/i }));
+    await waitFor(() =>
+      expect(screen.getByText("Leader One")).toBeInTheDocument(),
+    );
+
+    for (const label of [/copy username/i, /copy email/i, /copy points/i]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+  });
+
+  it("given the winner list > then the copy buttons sit beside the values", async () => {
+    // Beside, not in new columns: the table keeps the shape it already had.
+    const user = userEvent.setup();
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Winners/i }));
+    await waitFor(() =>
+      expect(screen.getByText("Leader One")).toBeInTheDocument(),
+    );
+
+    const row = screen.getByText("Leader One").closest("tr");
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getAllByRole("button")).toHaveLength(3);
+  });
+
+  it("switches between Quest tasks, Winners, and Rewards subtabs", async () => {
     const user = userEvent.setup();
     renderQuestTable();
 
@@ -616,7 +647,7 @@ describe("QuestTable management tabs", () => {
       screen.getByRole("button", { name: "Save quest changes" }),
     ).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: /Leaderboard/i }));
+    await user.click(screen.getByRole("tab", { name: /Winners/i }));
 
     await waitFor(() =>
       expect(screen.getByText("Leader One")).toBeInTheDocument(),
@@ -1638,7 +1669,7 @@ describe("QuestTable management tabs", () => {
     });
     renderQuestTable();
 
-    await user.click(await screen.findByRole("tab", { name: /Leaderboard/i }));
+    await user.click(await screen.findByRole("tab", { name: /Winners/i }));
 
     expect(await screen.findByText("Quest Winner")).toBeInTheDocument();
     expect(
@@ -1841,7 +1872,7 @@ describe("QuestTable management tabs", () => {
       await screen.findByRole("heading", { name: "Create quest" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("tab", { name: /Leaderboard/i }),
+      screen.queryByRole("tab", { name: /Winners/i }),
     ).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {

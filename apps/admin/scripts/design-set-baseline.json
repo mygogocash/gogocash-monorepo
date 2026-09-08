@@ -6088,7 +6088,7 @@
       "file": "src/components/quest/QuestTable.tsx",
       "rule": "size",
       "token": "text-base",
-      "count": 5
+      "count": 4
     },
     {
       "file": "src/components/quest/QuestTable.tsx",
