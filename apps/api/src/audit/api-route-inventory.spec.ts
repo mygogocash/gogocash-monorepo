@@ -359,11 +359,14 @@ describe('API route inventory', () => {
     // (GET /go/{code} — OptionalFirebaseAuth + rate-limit → public). Partner
     // Connect POST /v1/partner/events is deliberately NOT registered (MVP-S
     // #2467); named fence below.
+    // +0 controllers / +1 path / +1 total / +1 public 2026-09-08: GET
+    // /robots.txt. Origin file so Cloudflare's managed `Allow: /` cannot leave
+    // the API crawlable. No credentials, no data; Googlebot-specific Disallow.
     expect(inventory.counts).toEqual({
-      total: 519,
+      total: 520,
       controllers: 79,
-      paths: 446,
-      public: 82,
+      paths: 447,
+      public: 83,
       authenticated: 119,
       role_gated: 311,
       partner_scoped: 1,
@@ -389,7 +392,7 @@ describe('API route inventory', () => {
 
   // #2464: Sponsor MVP-E ships admin CRUD + GET /go/:code only. Partner Connect
   // event ingest is MVP-S (#2467) — naming the absent route so a premature
-  // scaffold fails by path, not as `520 !== 519`.
+  // scaffold fails by path, not as `521 !== 520`.
   it('never advertises Partner Connect event ingest before MVP-S (#2464/#2467)', () => {
     const partnerEvents = inventory.routes.filter(
       (route) =>
@@ -460,6 +463,10 @@ describe('API route inventory', () => {
   });
 
   it('classifies representative public, member, role, partner, and internal routes', () => {
+    expect(findRoute(inventory, 'GET', '/robots.txt')).toMatchObject({
+      classification: 'public',
+      roles: [],
+    });
     expect(findRoute(inventory, 'POST', '/admin/login')).toMatchObject({
       classification: 'public',
       roles: [],
