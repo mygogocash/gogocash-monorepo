@@ -1668,7 +1668,7 @@ function createSpendStyles(colors: ThemeColors) {
      */
     segment: {
       backgroundColor: colors.fieldMuted,
-      borderColor: colors.border,
+      borderColor: colors.panelLine,
       borderRadius: radii.sm + SEGMENT_TRACK_PADDING,
       borderWidth: 1,
       flexDirection: "row",

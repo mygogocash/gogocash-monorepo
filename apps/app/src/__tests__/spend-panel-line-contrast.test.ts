@@ -14,13 +14,14 @@ import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
  * that wash the four controls the owner pointed at measured between 1.16 and
  * 1.67 — against the 3:1 a visible boundary needs.
  *
- * `panelLine` is the replacement, and it is for those four only. The owner was
- * shown three strengths on an artifact and picked B, the one that clears 3:1
- * without the outlines starting to compete with the Save button.
+ * `panelLine` is the replacement. The owner was shown three strengths on an
+ * artifact and picked B, the one that clears 3:1 without the outlines starting
+ * to compete with the Save button. #2523 put the money in/out track on the
+ * same line so it is not the one leftover hairline in the panel.
  *
- * Deliberately NOT changed: the panel's own outer border, the money in/out
- * segment, the calendar card, and every hairline outside this panel. The same
- * two greys draw those, and lifting them app-wide is the owner's separate call.
+ * Deliberately NOT changed: the panel's own outer border, the calendar card,
+ * and every hairline outside this panel. The same two greys draw those, and
+ * lifting them app-wide is the owner's separate call.
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -74,9 +75,11 @@ function mix(first: string, second: string, amount: number): string {
  * The wash a given fraction down the panel — its stops are 0, 0.62 and 1.
  *
  * Sampling beats taking the darkest stop. The panel's top band only exists in
- * the first few percent, where the money in/out switch sits, and that switch
- * does not use `panelLine`. Testing against a ground none of these lines ever
- * touch is what would force the colour brighter than the owner wants it.
+ * the first few percent. `panelLine` against that stop is ~2.7:1 / ~2.9:1 —
+ * better than `border`, still under 3:1. Testing against it would force the
+ * token brighter than the owner allowed (they rejected the step that competes
+ * with Save). The 3:1 pin stays on the band the four pointed-at controls
+ * actually occupy; the switch uses the same token for family, not a new one.
  */
 function washAt(fraction: number, theme: "dark" | "light"): string {
   const wash = spendPanelGradient(theme);
@@ -162,6 +165,15 @@ describe("The four lines the owner pointed at", () => {
   it("given the camera button > then its ring is the new line", () => {
     expect(styleBody(screen, "cameraButton")).toContain("colors.panelLine");
   });
+
+  it("given the money in/out switch > then its track is the same line (#2523)", () => {
+    expect(styleBody(screen, "segment")).toContain(
+      "borderColor: colors.panelLine",
+    );
+    expect(styleBody(screen, "segment")).not.toContain(
+      "borderColor: colors.border",
+    );
+  });
 });
 
 describe("What the owner did NOT ask to change", () => {
@@ -176,8 +188,8 @@ describe("What the owner did NOT ask to change", () => {
      * The calendar became a card floating over the screen later the same day,
      * and its edge is the brand green it shares with the open field. What this
      * still guards is the point of the whole describe: `panelLine` belongs to
-     * the four controls the owner pointed at, and this card does not sit on the
-     * panel's wash at all.
+     * the panel controls that sit on the wash, and this card does not sit on
+     * the panel's wash at all.
      */
     expect(styleBody(picker, "card")).not.toContain("panelLine");
     expect(styleBody(picker, "card")).toContain("colors.primary");

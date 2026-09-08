@@ -117,6 +117,7 @@ export const lightColors: ThemeColors = {
    * Faded 4% on the owner's call later the same day. They asked for 10%, which
    * dark took; on the white card 10% lands at 2.79:1 and 4% is as far as it
    * goes while still clearing 3:1 behind the highest of the four controls.
+   * #2523 put the money in/out track on this same line.
    */
   panelLine: "#709189",
   accent: "#005D46",
@@ -152,7 +153,8 @@ export const darkColors: ThemeColors = {
   /*
    * Faded 10% on the owner's call 2026-09-07: the four outlines read louder
    * than the rest of the panel once they worked. Still 3.13:1 behind the
-   * highest of them, where `borderStrong` managed 1.67:1.
+   * highest of them, where `borderStrong` managed 1.67:1. #2523 put the
+   * money in/out track on this same line.
    */
   panelLine: "#647C75",
   accent: "#5EEAD4",
