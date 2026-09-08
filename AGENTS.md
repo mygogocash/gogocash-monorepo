@@ -75,6 +75,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **GoGoTrack detection data** — Only enabled-merchant packages are uploaded, unmatched rows keep no observation fields, and detection events expire after 90 days. `knowledge/compliance/gototrack-detection-data.md`
 - **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
 - **PDPA consent banner** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. `knowledge/compliance/pdpa-consent.md`
+- **Phase 1 channels** — LINE OA + Facebook + X + Discord + Telegram + Product Hunt. LINE OA HITL is CS-only. Promo OUT until Krit writes the LINE PDPA pack. `knowledge/compliance/phase-1-channels.md`
 
 ## content
 
