@@ -63,9 +63,11 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
 
     // The shell spaces its children with `gap: spacing.lg`; handing it a single child is
     // what keeps 24px from reappearing between the back bar and the sheet.
-    const stackIndex = frameFile.indexOf("styles.stack");
-    const barIndex = frameFile.indexOf("<ProfileSubPageTopBar");
-    const sheetIndex = frameFile.indexOf("styles.sheet");
+    // #2526 added a second TopBar mount in the sticky slot (before the stack);
+    // the default path still keeps bar + sheet in one wrapper.
+    const stackIndex = frameFile.indexOf("style={styles.stack}");
+    const barIndex = frameFile.indexOf("<ProfileSubPageTopBar", stackIndex);
+    const sheetIndex = frameFile.indexOf("styles.sheet", stackIndex);
 
     expect(stackIndex).toBeGreaterThan(-1);
     expect(barIndex).toBeGreaterThan(stackIndex);
@@ -185,6 +187,21 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
 
     expect(frameFile).toMatch(/scrollRef\?: RefObject<ScrollView \| null>;/);
     expect(frameFile).toContain("scrollRef={scrollRef}");
+  });
+
+  it("stickyHeader > given a page that pins chrome above the list > then the frame forwards it", () => {
+    // #2526 — spend/all needs the month/direction block to sit outside the
+    // shell scroller. Optional so the other ~30 frame pages stay untouched.
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    expect(frameFile).toMatch(/stickyHeader\?: ReactNode;/);
+    expect(frameFile).toContain("stickyHeader={");
+    // Phone only: pinning above the whole desktop ScrollView would sit the
+    // block on top of the profile rail.
+    expect(frameFile).toContain(
+      "const pinSticky = Boolean(stickyHeader) && !isDesktop;",
+    );
+    expect(frameFile).toContain("{isDesktop ? stickyHeader : null}");
   });
 
   it("screens > given all four Profile sub-pages > then each renders the shared frame", () => {

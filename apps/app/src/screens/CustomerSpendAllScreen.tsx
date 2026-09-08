@@ -256,21 +256,14 @@ export function CustomerSpendAllScreen() {
   const came = summary?.income_minor ?? 0;
   const spent = summary?.expense_minor ?? 0;
 
-  return (
-    /*
-     * The header names GoGoSpend, not this page (owner call 2026-08-31), the
-     * same as "More ways to add". The row is a chevron plus a title, so naming
-     * the parent makes the two read as one control — "back to GoGoSpend" —
-     * which is where back now goes. The route keeps "View all" as its own
-     * title for the desktop sidebar and the web page name.
-     */
-    <ProfileSubPageFrame
-      onBackPress={goBackToSpend}
-      onRefresh={refresh}
-      title={tc("GoGoSpend")}
-    >
-      {/* ── filter section ──────────────────────────────────────────── */}
-      <View style={styles.filterCard}>
+  /*
+   * Pinned above the list on phone (#2526). Same markup as before — month,
+   * direction, three totals — so the signed-off control does not fork. The
+   * frame puts this in the shell's stickyHeader slot; the records stay in
+   * the scrolling children.
+   */
+  const filterSection = (
+    <View style={styles.filterCard}>
         {/* month */}
         <View style={styles.monthSection}>
           <Pressable
@@ -384,7 +377,22 @@ export function CustomerSpendAllScreen() {
           </View>
         </View>
       </View>
+  );
 
+  return (
+    /*
+     * The header names GoGoSpend, not this page (owner call 2026-08-31), the
+     * same as "More ways to add". The row is a chevron plus a title, so naming
+     * the parent makes the two read as one control — "back to GoGoSpend" —
+     * which is where back now goes. The route keeps "View all" as its own
+     * title for the desktop sidebar and the web page name.
+     */
+    <ProfileSubPageFrame
+      onBackPress={goBackToSpend}
+      onRefresh={refresh}
+      stickyHeader={filterSection}
+      title={tc("GoGoSpend")}
+    >
       {/* ── the records ─────────────────────────────────────────────── */}
       {loaded && visibleRows.length === 0 ? (
         <Text style={styles.empty}>

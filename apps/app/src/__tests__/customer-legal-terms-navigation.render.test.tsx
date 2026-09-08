@@ -53,9 +53,9 @@ describe("CustomerLegalTermsScreen navigation (#1423)", () => {
   });
 
   it("hides that row on desktop, where the shell already provides navigation", () => {
-    expect(frameSource).toContain(
-      "isDesktop ? null : (",
-    );
+    // #2526 also hides the in-stack bar when the page pins chrome (the bar
+    // then lives in the sticky slot). Desktop still short-circuits first.
+    expect(frameSource).toContain("isDesktop || pinSticky ? null : (");
     expect(frameSource).toContain(
       "width >= mobileShellLayout.desktopBreakpoint",
     );

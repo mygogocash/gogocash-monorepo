@@ -51,6 +51,10 @@ Ticket: GitHub #2121 / Linear GGC-292.
 Entry points: Profile menu row `GoGoSpend` → `/spend`, Home strip next to the
 MyCashback setup banner. Home, Wallet, Profile tabs never move. No 6th tab.
 
+`/spend/all` ("View all") pins the month / direction / totals block above the
+list on phone via `AccountPageShell` `stickyHeader` (#2526). Desktop keeps the
+block inside the rail card, where it still scrolls.
+
 ## Honest migrate-in limits
 
 - **MeowJot (เหมียวจด):** Human menu → Saved items → Export data. Thai headers.

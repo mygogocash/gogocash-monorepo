@@ -85,6 +85,7 @@ export function AccountPageShell({
   contentEdgeToEdge = false,
   onRefresh,
   overlay,
+  stickyHeader,
   scrollRef,
   showProfileRail = false,
   showTitle = true,
@@ -113,6 +114,19 @@ export function AccountPageShell({
    * that must cover the viewport belongs here, not in `children`.
    */
   overlay?: ReactNode;
+  /**
+   * Chrome pinned above the page scroller (filter bars, not dialogs).
+   *
+   * Opt-IN: ~45 screens mount this shell and expect their children to scroll
+   * as one. A default node would pin chrome onto every account page.
+   *
+   * Sibling of the ScrollView, never a child of it. react-native-web's
+   * ScrollView sets `transform: translateZ(0)`, which makes it the containing
+   * block for any `position: fixed` / sticky descendant — the same trap the
+   * overlay slot exists to dodge. Anything that must stay on screen while
+   * the list moves belongs here, not in `children`.
+   */
+  stickyHeader?: ReactNode;
   /**
    * Handle on the page ScrollView the shell owns. A child that needs to move
    * the page — e.g. the wallet returning a paging shopper to the top of the
@@ -256,8 +270,14 @@ export function AccountPageShell({
   return (
     <View style={styles.viewport}>
       <View style={[styles.frame, useDesktopFullBleedChrome ? null : { maxWidth: frameMetrics.maxWidth }]}>
+        {stickyHeader ? (
+          <View style={styles.stickyHeader} testID="account-page-sticky-header">
+            {stickyHeader}
+          </View>
+        ) : null}
         <ScrollView
           alwaysBounceVertical={Boolean(onRefresh)}
+          style={stickyHeader ? styles.scrollFill : undefined}
           // Feeds scroll direction to the bottom nav so it shrinks to icons-only on
           // the way down. Harmless when the nav is hidden — nothing reads the value.
           onScroll={handleScroll}
@@ -795,6 +815,14 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     flex: 1,
     position: "relative",
     width: "100%",
+  },
+  stickyHeader: {
+    flexShrink: 0,
+    width: "100%",
+    zIndex: 2,
+  },
+  scrollFill: {
+    flex: 1,
   },
   page: {},
   pageMinFill: {

@@ -37,6 +37,18 @@ After the profile does load, `syncProfileSessionFields` merges username, wallet,
 `membership_tier`, and `avatar_url` into the session — see
 [wallet-state](../ledger/wallet-state.md).
 
+## Sticky header
+
+`stickyHeader` is an **opt-in** slot on `AccountPageShell`. Default is nothing,
+so other account screens keep scrolling as one. It renders as a **sibling of
+the page ScrollView**, never a child of it — react-native-web's ScrollView
+sets `transform: translateZ(0)` and becomes the containing block for
+`position: fixed` / sticky descendants (the same trap as `overlay`).
+
+`ProfileSubPageFrame` forwards it on phone and inlines it in the sheet on
+desktop, so a pin cannot sit above the profile rail. First caller: GoGoSpend
+`/spend/all` (#2526).
+
 ## Header search
 
 The desktop header **⌘K search must remain visible on every desktop route**,

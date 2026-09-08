@@ -74,6 +74,7 @@ export function ProfileSubPageFrame({
   onBackPress,
   onRefresh,
   scrollRef,
+  stickyHeader,
   title,
 }: {
   /**
@@ -118,6 +119,16 @@ export function ProfileSubPageFrame({
    * there is no DOM to scrollIntoView, so it can only come from the shell.
    */
   scrollRef?: RefObject<ScrollView | null>;
+  /**
+   * Chrome that stays on screen while the list scrolls. Forwarded to the
+   * shell's stickyHeader slot on phone so it sits outside the page scroller
+   * (#2526). Desktop inlines it at the top of the sheet so it stays inside
+   * the profile rail card — pinning it above the whole ScrollView would sit
+   * it on top of the sidebar.
+   *
+   * Optional so the other ~30 frame pages stay untouched.
+   */
+  stickyHeader?: ReactNode;
   /** Already-translated page name, shown in the back bar. */
   title: string;
 }) {
@@ -139,6 +150,22 @@ export function ProfileSubPageFrame({
     contentStyle,
     styles.contentBottomClearance,
   ];
+  /*
+   * Phone-only pin. Desktop keeps the block inside the rail card so it does
+   * not sit above the sidebar; the comfort problem on #2526 is a thumb-length
+   * list on a phone.
+   */
+  const pinSticky = Boolean(stickyHeader) && !isDesktop;
+  const sheetBody = (
+    <>
+      {isDesktop ? stickyHeader : null}
+      {children}
+    </>
+  );
+  const sheetContentStyle: StyleProp<ViewStyle> = [
+    content,
+    pinSticky ? styles.contentAfterSticky : null,
+  ];
 
   return (
     <AccountPageShell
@@ -147,24 +174,42 @@ export function ProfileSubPageFrame({
       onRefresh={onRefresh}
       scrollRef={scrollRef}
       showTitle={false}
+      stickyHeader={
+        pinSticky ? (
+          <View style={styles.stickyBlock}>
+            <ProfileSubPageTopBar onBackPress={onBackPress} title={title} />
+            <View style={styles.stickySheet}>
+              <View style={styles.stickyHeaderContent}>{stickyHeader}</View>
+            </View>
+          </View>
+        ) : undefined
+      }
       title={title}
     >
       {/* ONE child on purpose — see `stack` below. */}
       <View style={styles.stack}>
         {/* Mobile-only back link: desktop navigates from the persistent sidebar
-            (web parity — the SubPage topbar is md:hidden). */}
-        {isDesktop ? null : (
+            (web parity — the SubPage topbar is md:hidden). When this page pins
+            chrome, the back row lives in the sticky slot so it stays too. */}
+        {isDesktop || pinSticky ? null : (
           <ProfileSubPageTopBar onBackPress={onBackPress} title={title} />
         )}
         {/* The sheet opens ABOVE the children, so it covers the page's first card
-            rather than starting below it. Desktop keeps a fully-rounded surface. */}
-        <View style={isDesktop ? styles.desktopSurface : styles.sheet}>
+            rather than starting below it. Desktop keeps a fully-rounded surface.
+            A pinned phone header already drew the rounded top, so the scrolling
+            sheet continues square. */}
+        <View
+          style={[
+            isDesktop ? styles.desktopSurface : styles.sheet,
+            pinSticky ? styles.sheetContinuation : null,
+          ]}
+        >
           {keyboardAware ? (
-            <KeyboardAwareScreen contentContainerStyle={content}>
-              {children}
+            <KeyboardAwareScreen contentContainerStyle={sheetContentStyle}>
+              {sheetBody}
             </KeyboardAwareScreen>
           ) : (
-            <View style={content}>{children}</View>
+            <View style={sheetContentStyle}>{sheetBody}</View>
           )}
         </View>
       </View>
@@ -296,6 +341,33 @@ function createProfileSubPageFrameStyles(colors: ThemeColors) {
     },
     contentBottomClearance: {
       paddingBottom: PROFILE_CONTENT_BOTTOM_GAP,
+    },
+    /**
+     * Phone sticky cap. flexGrow must stay 0 or this block eats the list's
+     * remaining viewport and the page stops scrolling.
+     */
+    stickyBlock: {
+      width: "100%",
+    },
+    stickySheet: {
+      backgroundColor: colors.card,
+      borderTopLeftRadius: CONTENT_SHEET_RADIUS,
+      borderTopRightRadius: CONTENT_SHEET_RADIUS,
+      overflow: "hidden",
+      width: "100%",
+    },
+    stickyHeaderContent: {
+      gap: spacing.lg,
+      paddingBottom: spacing.lg,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.md,
+    },
+    sheetContinuation: {
+      borderTopLeftRadius: 0,
+      borderTopRightRadius: 0,
+    },
+    contentAfterSticky: {
+      paddingTop: 0,
     },
     topBar: {
       alignItems: "center",
