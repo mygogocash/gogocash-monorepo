@@ -32,6 +32,9 @@ Synced Impact rows (when Phase 2 sync lands) enter as `pending_review` +
 `disabled: true`. Customer-facing Live uses the same admin approve + Live
 toggle as Optimise / Accesstrade.
 
+Asia platform inventory (Involve / Optimise / Accesstrade / Impact, env names
+only): [affiliate-networks](./affiliate-networks.md).
+
 ## Related code
 
 - `apps/api/src/impact/impact.provider.ts`

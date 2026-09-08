@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
   listAffiliateNetworks,
   sourceForAffiliateNetwork,
@@ -79,5 +82,45 @@ describe('affiliate-networks', () => {
 
       expect(optimise()?.connected).toBe(true);
     });
+  });
+});
+
+describe('Asia affiliate inventory (#2512)', () => {
+  const inventory = readFileSync(
+    path.resolve(
+      __dirname,
+      '../../../../../knowledge/cashback/affiliate-networks.md',
+    ),
+    'utf8',
+  );
+
+  it('lists every registry network by Offer.source and admin id', () => {
+    expect(inventory).toContain('`involve`');
+    expect(inventory).toContain('`involve_asia`');
+    expect(inventory).toContain('`optimise`');
+    expect(inventory).toContain('`accesstrade`');
+    expect(inventory).toContain('`impact`');
+    expect(
+      listAffiliateNetworks()
+        .map((n) => n.id)
+        .sort(),
+    ).toEqual(['accesstrade', 'impact', 'involve_asia', 'optimise'].sort());
+  });
+
+  it('names env vars and forbids pasting secrets', () => {
+    expect(inventory).toContain('INVOLVE_SECRET');
+    expect(inventory).toContain('OPTIMISE_API_KEY');
+    expect(inventory).toContain('ACCESSTRADE_USERNAME');
+    expect(inventory).toContain('IMPACT_ACCOUNT_SID');
+    expect(inventory).toContain(
+      'Credentials stay in the team password manager',
+    );
+    expect(inventory).not.toMatch(/password\s*[:=]\s*['"][^'"]{8,}/i);
+    expect(inventory).not.toMatch(/sk_live_|rk_live_|AKIA[0-9A-Z]{16}/);
+  });
+
+  it('does not invent a fifth live Offer.source', () => {
+    expect(inventory).toContain('Do not add Awin, CJ, Admitad');
+    expect(inventory).toContain('#2508');
   });
 });

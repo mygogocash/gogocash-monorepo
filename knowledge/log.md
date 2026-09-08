@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — Added [affiliate-networks](./cashback/affiliate-networks.md):
+  Asia platform inventory (#2512). Env names only. Credentials stay in the
+  team password manager.
 - **2026-09-08** — [issue-tracker](./practice/issue-tracker.md): GitHub is
   the only live tracker. Linear is a frozen archive
   (`docs/linear-archive/2026-09-08/`).

@@ -22,6 +22,7 @@ and order-ID claim backstop ([order-id-claim](./order-id-claim.md)).
 - [homepage-cta](./homepage-cta.md) — pick a shop then Shop Now; Paste and Go is not the homepage default
 - [order-id-claim](./order-id-claim.md) — missing-conversion claim is a recovery backstop, not a homepage CTA
 - [offer](./offer.md) — the Offer entity, commissions, and per-offer Max cap
+- [affiliate-networks](./affiliate-networks.md) — Asia platform inventory; env names only; credentials in the password manager
 - [impact-source](./impact-source.md) — `source=impact` skeleton; mint/postback gated until ≥1 Active contract
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix

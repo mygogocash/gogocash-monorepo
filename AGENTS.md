@@ -53,6 +53,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## cashback
 
+- **Affiliate networks (Asia)** — Inventory of Asia affiliate platforms in code — env names only; credentials live in the team password manager. `knowledge/cashback/affiliate-networks.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
 - **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback, then mint via existing Shop Now / GoLink. `knowledge/cashback/gogocompare.md`
