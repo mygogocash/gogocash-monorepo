@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -91,5 +92,17 @@ describe("ConversionTable list layout", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("given the row Actions menu > then Delete is not offered", async () => {
+    setViewport(1280);
+    render(<ConversionTable />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /actions/i }),
+    );
+    expect(screen.getByRole("menuitem", { name: "View" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Delete" }),
+    ).not.toBeInTheDocument();
   });
 });

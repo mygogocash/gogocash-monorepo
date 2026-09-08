@@ -804,12 +804,6 @@ export default function ConversionTable() {
                             label: "View",
                             onSelect: () => setViewConversion(list),
                           },
-                          {
-                            /* Carried over as-is: this item has never had a handler. */
-                            key: "delete",
-                            label: "Delete",
-                            tone: "destructive" as const,
-                          },
                         ]}
                       />
                     }
@@ -1019,12 +1013,6 @@ export default function ConversionTable() {
                                 key: "view",
                                 label: "View",
                                 onSelect: () => setViewConversion(list),
-                              },
-                              {
-                                /* Carried over as-is: this item has never had a handler. */
-                                key: "delete",
-                                label: "Delete",
-                                tone: "destructive" as const,
                               },
                             ]}
                           />

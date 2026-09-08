@@ -234,17 +234,6 @@ export default function CategoryTable() {
                                   label: "Edit",
                                   onSelect: () => openCategoryQuickView(offer),
                                 },
-                                {
-                                  /*
-                                   * Carried over exactly as it was: this
-                                   * item has never had a handler. Wiring a
-                                   * delete is a separate decision, not a
-                                   * side effect of moving the menu.
-                                   */
-                                  key: "delete",
-                                  label: "Delete",
-                                  tone: "destructive" as const,
-                                },
                               ]}
                             />
                           </td>

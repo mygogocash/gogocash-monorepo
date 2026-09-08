@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetcher: vi.fn() }));
@@ -73,5 +74,17 @@ describe("CategoryTable list layout", () => {
       ).toBeInTheDocument();
     });
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  });
+
+  it("given the row Actions menu > then Delete is not offered", async () => {
+    setViewport(1280);
+    renderTable();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /actions/i }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Delete" }),
+    ).not.toBeInTheDocument();
   });
 });
