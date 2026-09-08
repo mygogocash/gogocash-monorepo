@@ -27,6 +27,21 @@ describe("legal reacceptance gate operations", () => {
     expect(source).not.toContain("CustomerRouteState");
   });
 
+  // #2511 / GGC-233 — Linear-mirror of #1361. Re-acceptance is a reminder, not a
+  // global navigation wall. Loading / error must still return `{children}`
+  // (fail-open). Sensitive money paths stay fail-closed on the API guard.
+  it("fails open for navigation while acceptance-status is loading or failed", () => {
+    expect(source).toContain('setState({ kind: "loading" })');
+    expect(source).toContain('setState({ kind: "error" })');
+    expect(source).toContain(
+      "if (!gateApplies || state.kind !== \"ready\" || !state.status.required)",
+    );
+    expect(source).toContain("return <>{children}</>");
+    expect(source).toContain(
+      "Global navigation must not depend on legal-service availability",
+    );
+  });
+
   // #1398 — a member who dismissed the reminder then hit the 428 mint wall had
   // no way back to it: `dismissedRevision` short-circuits to children and only
   // a session change cleared it. The gate now also listens for an explicit

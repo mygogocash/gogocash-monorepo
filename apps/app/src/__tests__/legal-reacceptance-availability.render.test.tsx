@@ -165,6 +165,8 @@ describe("LegalReacceptanceGate availability handling", () => {
     });
   });
 
+  // #2511 — authenticated app content must render while acceptance-status is
+  // in flight. A hanging status fetch must not replace the tree with a wall.
   it("keeps the app usable while the acceptance status is loading", () => {
     mocks.get.mockReturnValue(new Promise(() => undefined));
 
@@ -172,6 +174,7 @@ describe("LegalReacceptanceGate availability handling", () => {
 
     expect(screen.getByTestId("app-content")).toBeTruthy();
     expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // These are exactly the causes that used to share one PostHog issue: the gate
@@ -251,6 +254,9 @@ describe("LegalReacceptanceGate availability handling", () => {
     expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
   });
 
+  // #2511 — Accept stays disabled until the loaded document matches the
+  // server target. That is not permission to hide the app: the notice is a
+  // reminder, and "Not now" still works.
   it("shows a dismissible notice without inventing acceptance evidence", async () => {
     mocks.get.mockResolvedValue(requiredStatus);
     mocks.post.mockResolvedValue({ recorded: true });
@@ -261,6 +267,7 @@ describe("LegalReacceptanceGate availability handling", () => {
       expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
     );
     expect(screen.getByTestId("app-content")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       screen
         .getByRole("link", { name: "Read Terms of Service" })

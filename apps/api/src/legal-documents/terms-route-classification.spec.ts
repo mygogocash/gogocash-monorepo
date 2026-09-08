@@ -9,6 +9,7 @@ import { CommerceController } from 'src/catalog/catalog.controller';
 import { GototrackController } from 'src/gototrack/gototrack.controller';
 import { GototrackAgentController } from 'src/gototrack/gototrack-agent.controller';
 import { InvolveController } from 'src/involve/involve.controller';
+import { AffiliateController } from 'src/affiliate/affiliate.controller';
 import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
 import { NotificationController } from 'src/notification/notification.controller';
@@ -68,6 +69,20 @@ describe('authenticated customer Terms route inventory', () => {
       }
     },
   );
+
+  // #2511 — client reminder fail-open must not weaken money-path Terms
+  // enforcement. Attribution mint and billing stay current_required.
+  it('keeps attribution and billing on current_required Terms', () => {
+    expect(Reflect.getMetadata(TERMS_ACCESS_KEY, InvolveController)).toBe(
+      'current_required',
+    );
+    expect(Reflect.getMetadata(TERMS_ACCESS_KEY, AffiliateController)).toBe(
+      'current_required',
+    );
+    expect(
+      Reflect.getMetadata(TERMS_ACCESS_KEY, CustomerBillingController),
+    ).toBe('current_required');
+  });
 
   it('keeps the acceptance recovery endpoints essential', () => {
     expect(
