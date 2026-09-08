@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { metadata } from "./layout";
+
 // `next/font/google` ships an empty module outside a Next build, so importing
 // the layout without this throws "Outfit is not a function".
 vi.mock("next/font/google", () => ({
@@ -32,6 +34,12 @@ async function renderRootLayout(apiUrl: string | undefined) {
     </RootLayout>,
   );
 }
+
+describe("RootLayout metadata", () => {
+  it("tells crawlers not to index admin HTML even if robots.txt is ignored", () => {
+    expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+});
 
 describe("RootLayout top inset", () => {
   const originalApiUrl = process.env.NEXT_PUBLIC_API_URL;

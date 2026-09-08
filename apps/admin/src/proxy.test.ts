@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -13,6 +15,18 @@ describe("isPublicPath", () => {
     ]) {
       expect(isPublicPath(path)).toBe(true);
     }
+  });
+
+  it("serves robots.txt unauthenticated so crawlers can read the disallow", () => {
+    expect(isPublicPath("/robots.txt")).toBe(true);
+    const robots = fs.readFileSync(
+      path.resolve(__dirname, "../public/robots.txt"),
+      "utf8",
+    );
+    expect(robots).toContain("User-agent: Googlebot\nDisallow: /");
+    expect(robots).toContain("Disallow: /*");
+    expect(robots).not.toContain("Allow: /");
+    expect(robots).not.toContain("Sitemap:");
   });
 
   it("serves the build-time env manifest unauthenticated", () => {

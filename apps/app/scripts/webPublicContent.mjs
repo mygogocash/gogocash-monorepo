@@ -24,6 +24,39 @@ export const XML_SITEMAP_PATHS = Object.freeze([
   "/terms-of-service",
 ]);
 
+/**
+ * Prefix rules for production robots.txt. Google treats these as character
+ * prefixes, so `/go/` is required — `/go` would also hide `/golink`.
+ * Auth and member shells stay out of the index; catalog and legal stay in.
+ */
+export const ROBOTS_DISALLOW_PATHS = Object.freeze([
+  "/login",
+  "/register",
+  "/account-setup",
+  "/auth/",
+  "/wallet",
+  "/profile",
+  "/withdraw",
+  "/method",
+  "/billing",
+  "/subscription",
+  "/pricing",
+  "/membership",
+  "/credit-score",
+  "/missing-orders",
+  "/gototrack",
+  "/link-mycashback",
+  "/spend",
+  "/favorite",
+  "/referral",
+  "/quest/history",
+  "/faqs",
+  "/age-verification",
+  "/privacy-center",
+  "/language",
+  "/go/",
+]);
+
 export const DOCS_HREF = "https://docs.gogocash.co/";
 export const HELP_CENTER_HREF = "https://lin.ee/7om5sAr";
 export const SYSTEM_STATUS_HREF = "https://status.gogocash.co/";

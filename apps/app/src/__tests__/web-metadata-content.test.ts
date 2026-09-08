@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   XML_SITEMAP_PATHS,
+  ROBOTS_DISALLOW_PATHS,
   RSS_FEED_ENTRIES,
   DOCS_HREF,
   HELP_CENTER_HREF,
@@ -199,10 +200,60 @@ describe("XML sitemap allowlist", () => {
 });
 
 describe("generated agent resources", () => {
-  it("robots.txt allows all crawlers and points at the matching sitemap host", () => {
-    expect(buildRobotsTxt("https://gogocash.co")).toBe(
-      "User-agent: *\nAllow: /\n\nSitemap: https://gogocash.co/sitemap.xml\n",
-    );
+  it("production robots.txt allows Googlebot, hides member shells, and lists both sitemaps", () => {
+    const robots = buildRobotsTxt("https://gogocash.co");
+    expect(robots).toContain("User-agent: Googlebot\nAllow: /");
+    expect(robots).toContain("User-agent: *\nAllow: /");
+    expect(robots).toContain("Sitemap: https://gogocash.co/sitemap.xml");
+    expect(robots).toContain("Sitemap: https://docs.gogocash.co/sitemap.xml");
+    expect(robots).toContain("Disallow: /wallet");
+    expect(robots).toContain("Disallow: /login");
+    expect(robots).toContain("Disallow: /go/");
+    expect(robots).not.toMatch(/^Disallow: \/go$/m);
+    expect(robots).not.toContain("Disallow: /golink");
+    expect(robots).not.toContain("Disallow: /shops");
+    expect(robots).not.toContain("Disallow: /quest\n");
+    for (const webPath of ROBOTS_DISALLOW_PATHS) {
+      expect(robots).toContain(`Disallow: ${webPath}`);
+    }
+    for (const webPath of XML_SITEMAP_PATHS) {
+      const blocked = ROBOTS_DISALLOW_PATHS.some(
+        (rule) =>
+          webPath === rule || (rule !== "/" && webPath.startsWith(rule)),
+      );
+      expect({ webPath, blocked }).toEqual({ webPath, blocked: false });
+    }
+  });
+
+  it("non-production robots.txt blocks Googlebot and does not advertise a sitemap", () => {
+    for (const siteUrl of [
+      "https://preview.gogocash.co",
+      "https://app-staging.gogocash.co",
+      "http://localhost:8081",
+    ]) {
+      const robots = buildRobotsTxt(siteUrl);
+      expect(robots).toContain("User-agent: Googlebot\nDisallow: /");
+      expect(robots).toContain("Disallow: /*");
+      expect(robots).not.toContain("Sitemap:");
+      expect(robots).not.toContain("Allow: /");
+    }
+  });
+
+  it("every authenticated customer route is covered by a robots Disallow prefix", () => {
+    const authPaths = [
+      ...routesSource.matchAll(
+        /id:\s*"([^"]+)"\s*,\s*webPath:\s*"([^"]+)"[\s\S]*?requiresAuth:\s*(true|false)/g,
+      ),
+    ]
+      .filter((match) => match[3] === "true")
+      .map((match) => match[2].replace(/\[[^\]]+\]/g, "x"));
+    expect(authPaths.length).toBeGreaterThan(0);
+    for (const webPath of authPaths) {
+      const blocked = ROBOTS_DISALLOW_PATHS.some(
+        (rule) => webPath === rule || webPath.startsWith(rule),
+      );
+      expect({ webPath, blocked }).toEqual({ webPath, blocked: true });
+    }
   });
 
   it("writes every generated metadata file from one export-time list", () => {

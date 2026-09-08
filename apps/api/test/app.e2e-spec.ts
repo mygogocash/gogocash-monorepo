@@ -28,4 +28,15 @@ describe('AppController (e2e)', () => {
       .expect(200)
       .expect({ status: 'ok' });
   });
+
+  it('/robots.txt (GET) disallows crawlers as plain text', () => {
+    return request(app.getHttpServer())
+      .get('/robots.txt')
+      .expect(200)
+      .expect('Content-Type', /text\/plain/)
+      .expect((res) => {
+        expect(res.text).toContain('User-agent: Googlebot\nDisallow: /');
+        expect(res.text).toContain('Disallow: /*');
+      });
+  });
 });

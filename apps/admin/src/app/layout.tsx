@@ -23,6 +23,7 @@ const dmSans = DM_Sans({
 export const metadata: Metadata = {
   applicationName: "GoGoCash Admin",
   manifest: "/site.webmanifest",
+  robots: { index: false, follow: false },
 };
 
 /** Mobile: readable scale, respect safe areas, allow pinch-zoom for accessibility. */

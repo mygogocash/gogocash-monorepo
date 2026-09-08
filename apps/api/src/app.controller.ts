@@ -1,4 +1,9 @@
-import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 
@@ -12,6 +17,9 @@ export type ReadinessBody = {
   mongo: 'up' | 'down';
 };
 
+export const API_ROBOTS_TXT =
+  'User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /\nDisallow: /*\n';
+
 @Controller()
 export class AppController {
   constructor(
@@ -22,6 +30,16 @@ export class AppController {
   @Get()
   getHello(): string {
     return this.appService.getHello();
+  }
+
+  // Origin robots.txt so Cloudflare's managed `Allow: /` does not leave the
+  // API crawlable. Googlebot gets its own group because equal-length Allow +
+  // Disallow on `*` resolves to Allow.
+  @Get('robots.txt')
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @Header('Cache-Control', 'no-cache')
+  getRobotsTxt(): string {
+    return API_ROBOTS_TXT;
   }
 
   // Liveness probe for the platform (Railway healthcheck). Deliberately does

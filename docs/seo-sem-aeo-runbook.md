@@ -58,6 +58,17 @@ Import web signup / first activation from Firebase or analytics; optimize to act
   [`apps/app/scripts/webPublicContent.mjs`](../apps/app/scripts/webPublicContent.mjs)
   plus [`webMetadataContent.mjs`](../apps/app/scripts/webMetadataContent.mjs).
   Do not commit the `public/` copies.
+- Production `robots.txt` allows Googlebot on catalog/legal routes, disallows
+  member/auth/tracking shells, and lists both
+  `https://gogocash.co/sitemap.xml` and `https://docs.gogocash.co/sitemap.xml`.
+  Preview/staging emit `Disallow: /` with no sitemap. Admin and API origin
+  files also `Disallow: /` (Googlebot group) so Cloudflare's managed
+  `User-agent: * / Allow: /` cannot leave those hosts crawlable.
+- Cloudflare managed robots.txt prepends `Google-Extended Disallow: /`. That
+  opts out of Gemini training. It does not block Google Search. GSC may still
+  list Google-Extended URLs as robots-blocked; do not treat that as a Search
+  indexing failure. Help Center articles live on `docs.gogocash.co`, not
+  `/help` on the apex SPA.
 - English resource text. No invented `/en` or `/th` URL prefixes.
 - Primary journey: choose a shop → sign in → generate a tracking link → open
   the tracked shop. GoGoLink is additional. Missing Orders is recovery.
@@ -84,8 +95,8 @@ Import web signup / first activation from Firebase or analytics; optimize to act
 - Footer Agents labels stay `sitemap.md` / `llms.txt` / `skills.md` / `rss.xml`.
 - `index.html` has RSS autodiscovery and the llms.txt `describedby` link.
 - HTTP: correct MIME, `Cache-Control: no-cache`, 404 when the file is absent.
-- Production origin in generated URLs; preview/local keep their own origin;
-  docs/support stay absolute.
+- Production origin in generated URLs; preview/local keep their own origin
+  and must not advertise a sitemap; docs/support stay absolute.
 
 ## 6. Lighthouse SEO ~100 checklist
 

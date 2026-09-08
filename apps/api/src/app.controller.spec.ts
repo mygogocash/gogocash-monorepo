@@ -2,7 +2,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Connection } from 'mongoose';
-import { AppController } from './app.controller';
+import { API_ROBOTS_TXT, AppController } from './app.controller';
 import { AppService } from './app.service';
 
 type PingResult = Promise<unknown>;
@@ -33,6 +33,18 @@ describe('AppController', () => {
         createConnectionStub(async () => ({ ok: 1 })),
       );
       expect(appController.getHello()).toBe('Hello World!');
+    });
+  });
+
+  describe('robots.txt', () => {
+    it('disallows Googlebot so Cloudflare Allow: / cannot leave the API crawlable', async () => {
+      const appController = await createController(
+        createConnectionStub(async () => ({ ok: 1 })),
+      );
+      expect(appController.getRobotsTxt()).toBe(API_ROBOTS_TXT);
+      expect(API_ROBOTS_TXT).toContain('User-agent: Googlebot\nDisallow: /');
+      expect(API_ROBOTS_TXT).toContain('Disallow: /*');
+      expect(API_ROBOTS_TXT).not.toContain('Allow: /');
     });
   });
 

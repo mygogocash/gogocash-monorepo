@@ -26,8 +26,31 @@ import {
   RSS_FEED_ENTRIES,
   SYSTEM_STATUS_HREF,
   TERMS_DISCLOSURE,
+  ROBOTS_DISALLOW_PATHS,
   XML_SITEMAP_PATHS,
 } from "./webPublicContent.mjs";
+
+const INDEXABLE_ROBOTS_HOSTS = new Set([
+  "gogocash.co",
+  "www.gogocash.co",
+  "app.gogocash.co",
+]);
+
+function hostnameOf(siteUrl) {
+  try {
+    return new URL(normalizeSiteUrl(siteUrl)).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function robotsGroup(userAgent, allowPath, disallows) {
+  return [
+    `User-agent: ${userAgent}`,
+    `Allow: ${allowPath}`,
+    ...disallows.map((webPath) => `Disallow: ${webPath}`),
+  ].join("\n");
+}
 
 function xmlEscape(value) {
   return String(value)
@@ -121,7 +144,17 @@ export function buildSitemapXml(
 }
 
 export function buildRobotsTxt(siteUrl) {
-  return `User-agent: *\nAllow: /\n\nSitemap: ${normalizeSiteUrl(siteUrl)}/sitemap.xml\n`;
+  // Preview/staging/local must not enter Google's index. A Googlebot-specific
+  // group is required because Cloudflare prepends `User-agent: * / Allow: /`,
+  // and equal-length Allow+Disallow on `*` resolves to Allow.
+  if (!INDEXABLE_ROBOTS_HOSTS.has(hostnameOf(siteUrl))) {
+    return "User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /\nDisallow: /*\n";
+  }
+  const origin = normalizeSiteUrl(siteUrl);
+  const docsSitemap = `${new URL(DOCS_HREF).origin}/sitemap.xml`;
+  const googlebot = robotsGroup("Googlebot", "/", ROBOTS_DISALLOW_PATHS);
+  const wildcard = robotsGroup("*", "/", ROBOTS_DISALLOW_PATHS);
+  return `${googlebot}\n\n${wildcard}\n\nSitemap: ${origin}/sitemap.xml\nSitemap: ${docsSitemap}\n`;
 }
 
 export function buildSitemapMarkdown(siteUrl) {
