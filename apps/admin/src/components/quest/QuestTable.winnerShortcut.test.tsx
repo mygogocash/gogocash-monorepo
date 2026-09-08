@@ -1,12 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseQuestDate } from "@/types/quest";
 
@@ -161,45 +156,76 @@ afterEach(() => {
 });
 
 describe("Quest list winner shortcut", () => {
-  it("given any round > then the row offers a way to its winners", async () => {
+  /*
+   * The menu is portalled to <body>, so it is deliberately NOT inside the row:
+   * the quest list sits in a horizontal scroll container, and a box that
+   * scrolls on one axis clips the other. Opening is scoped to the row; reading
+   * the menu is not.
+   */
+  const openActions = async (name: string) => {
+    const row = await rowFor(name);
+    await userEvent.click(row.getByRole("button", { name: /actions/i }));
+  };
+
+  it("given a row > then the destinations sit behind one Actions button", async () => {
     renderList();
 
     const row = await rowFor("GGQ July 2026");
-    expect(row.getByRole("link", { name: /winners/i })).toBeTruthy();
+    expect(row.getByRole("button", { name: /actions/i })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /^Edit$/i })).toBeNull();
   });
 
-  it("given a settled round > then the shortcut reads as ready", async () => {
+  it("given the menu is open > then it offers Edit and Winners", async () => {
     renderList();
 
-    const row = await rowFor("GGQ July 2026");
-    const link = row.getByRole("link", { name: /winners/i });
-    expect(link.getAttribute("title")).toMatch(/final|announce/i);
+    await openActions("GGQ July 2026");
+    expect(screen.getByRole("menuitem", { name: /^Edit$/i })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: /winners/i })).toBeTruthy();
   });
 
-  it("given a round still settling > then the shortcut says so", async () => {
+  it("given the menu is open > then Winners lands on that round's winner list", async () => {
     renderList();
 
-    const row = await rowFor("GGQ August 2026");
-    const link = row.getByRole("link", { name: /winners/i });
-    expect(link.getAttribute("title")).toMatch(/settling|not final/i);
-  });
-
-  it("given the shortcut > then it lands on that round's winner list", async () => {
-    renderList();
-
-    const row = await rowFor("GGQ July 2026");
+    await openActions("GGQ July 2026");
     expect(
-      row.getByRole("link", { name: /winners/i }).getAttribute("href"),
+      screen.getByRole("menuitem", { name: /winners/i }).getAttribute("href"),
     ).toBe("/quest/quest-final/edit?panel=winners");
   });
 
-  it("given the shortcut > then Edit is still offered beside it", async () => {
-    // The shortcut adds a destination; it must not take one away.
+  it("given the menu is open > then Edit still goes to the editor", async () => {
+    // The menu adds a destination; it must not take one away.
     renderList();
 
-    const row = await rowFor("GGQ July 2026");
-    await waitFor(() =>
-      expect(row.getByRole("link", { name: /^Edit$/i })).toBeTruthy(),
-    );
+    await openActions("GGQ July 2026");
+    expect(
+      screen.getByRole("menuitem", { name: /^Edit$/i }).getAttribute("href"),
+    ).toBe("/quest/quest-final/edit");
+  });
+
+  it("given a settled round > then the menu item reads as ready", async () => {
+    // On the item, not in a tooltip: a hover-only answer is no answer on a
+    // touch screen, and this is the whole reason to open the menu.
+    renderList();
+
+    await openActions("GGQ July 2026");
+    expect(
+      screen.getByRole("menuitem", { name: /winners/i }).textContent,
+    ).toMatch(/final/i);
+  });
+
+  it("given a round still settling > then the menu item says so", async () => {
+    renderList();
+
+    await openActions("GGQ August 2026");
+    expect(
+      screen.getByRole("menuitem", { name: /winners/i }).textContent,
+    ).toMatch(/locked/i);
+  });
+
+  it("given the menu is shut > then its destinations are not on the page", async () => {
+    renderList();
+
+    await rowFor("GGQ July 2026");
+    expect(screen.queryByRole("menuitem", { name: /winners/i })).toBeNull();
   });
 });

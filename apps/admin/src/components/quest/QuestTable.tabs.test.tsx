@@ -1721,10 +1721,13 @@ describe("QuestTable management tabs", () => {
     expect(
       await screen.findByRole("link", { name: "Create quest" }),
     ).toHaveAttribute("href", "/quest/create");
-    expect(await screen.findByRole("link", { name: "Edit" })).toHaveAttribute(
-      "href",
-      "/quest/quest-1/edit",
+    // Edit moved behind the row's Actions menu, alongside Winners.
+    await userEvent.click(
+      await screen.findByRole("button", { name: /actions/i }),
     );
+    expect(
+      await screen.findByRole("menuitem", { name: "Edit" }),
+    ).toHaveAttribute("href", "/quest/quest-1/edit");
     expect(screen.queryByTestId("quest-detail-editor")).not.toBeInTheDocument();
   });
 
