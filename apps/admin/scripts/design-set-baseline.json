@@ -4563,6 +4563,18 @@
     {
       "file": "src/components/offer/CreateBrandForm.tsx",
       "rule": "size",
+      "token": "!text-base",
+      "count": 8
+    },
+    {
+      "file": "src/components/offer/CreateBrandForm.tsx",
+      "rule": "size",
+      "token": "!text-sm",
+      "count": 8
+    },
+    {
+      "file": "src/components/offer/CreateBrandForm.tsx",
+      "rule": "size",
       "token": "text-[0.7rem]",
       "count": 2
     },
@@ -4583,6 +4595,12 @@
       "rule": "size",
       "token": "text-xs",
       "count": 45
+    },
+    {
+      "file": "src/components/offer/FormOffer.tsx",
+      "rule": "color",
+      "token": "!text-gray-700",
+      "count": 3
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
@@ -4697,6 +4715,24 @@
       "rule": "color",
       "token": "text-violet-800",
       "count": 1
+    },
+    {
+      "file": "src/components/offer/FormOffer.tsx",
+      "rule": "size",
+      "token": "!text-base",
+      "count": 12
+    },
+    {
+      "file": "src/components/offer/FormOffer.tsx",
+      "rule": "size",
+      "token": "!text-sm",
+      "count": 12
+    },
+    {
+      "file": "src/components/offer/FormOffer.tsx",
+      "rule": "size",
+      "token": "!text-xs",
+      "count": 3
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
@@ -5825,6 +5861,12 @@
       "rule": "size",
       "token": "text-xs",
       "count": 3
+    },
+    {
+      "file": "src/components/providers/ClientProviders.tsx",
+      "rule": "color",
+      "token": "!text-gray-100",
+      "count": 1
     },
     {
       "file": "src/components/quest/MediaSlotInput.tsx",

@@ -209,18 +209,76 @@ const NON_STYLE_TEXT = new Set([
   "text-transparent",
 ]);
 
-/** Strips `dark:`, `hover:`, `lg:` and friends. */
-function bareClass(word) {
-  const at = word.lastIndexOf(":");
-  return at === -1 ? word : word.slice(at + 1);
-}
-
-const ARBITRARY = /^text-\[(-?[\d.]+)(px|rem|em)]$/;
+/**
+ * `text-shadow-*` is its own utility family — a shadow, not a size and not a
+ * text colour. Judged as a colour it resolves to `white`, and the gate would
+ * tell a developer to replace a shadow with a paint.
+ */
+const SHADOW_PREFIX = "text-shadow";
 
 /**
- * The nearest role and what it renders at. A size that sits between two roles —
- * 12px is the big one, with 926 uses split almost evenly between labels and
- * hints — names both, because only a human can say which the text is.
+ * The last `char` that sits outside brackets and parentheses. Tailwind puts a
+ * colon inside both an arbitrary variant (`[&:hover]:text-sm`) and a tagged
+ * arbitrary value (`text-[color:var(--x)]`), so a plain `lastIndexOf` splits
+ * those in the wrong place.
+ */
+function lastTopLevel(word, char) {
+  let depth = 0;
+  for (let i = word.length - 1; i >= 0; i -= 1) {
+    const c = word[i];
+    if (c === "]" || c === ")") depth += 1;
+    else if (c === "[" || c === "(") depth -= 1;
+    else if (c === char && depth === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Reduces a written class to the part this file judges, and reports the pieces
+ * separately so a caller can name the class as written.
+ *
+ * Strips, in order: variant prefixes; the important marker in BOTH syntaxes
+ * (v4 writes `text-sm!`, v3 wrote `!text-sm`, and both compile here); and a
+ * modifier (`/6` leading, `/50` or `/[0.5]` opacity). Every one of these was
+ * once a way to write an off-set value the gate could not see.
+ */
+export function bareClass(word) {
+  const trimmed = word.trim();
+
+  const colon = lastTopLevel(trimmed, ":");
+  const afterVariants = colon === -1 ? trimmed : trimmed.slice(colon + 1);
+
+  const withoutImportant = afterVariants.replace(/^!/, "").replace(/!$/, "");
+
+  const slash = lastTopLevel(withoutImportant, "/");
+  const base =
+    slash === -1 ? withoutImportant : withoutImportant.slice(0, slash);
+
+  return { token: afterVariants, base };
+}
+
+/** Anything in brackets: `text-[13pt]`, `text-[#f00]`, `text-[color:var(--x)]`. */
+const ARBITRARY = /^text-\[(.*)]$/;
+
+/** Lengths Tailwind will accept for a font size, in px where we can convert. */
+const TO_PX = {
+  px: 1,
+  rem: 16,
+  em: 16,
+  pt: 4 / 3,
+  pc: 16,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 9.6 / 2.54,
+};
+const LENGTH = /^(-?[\d.]+)(px|rem|em|pt|pc|in|cm|mm|ch|ex|vw|vh|vmin|vmax|%)$/;
+const COLOR_FUNCTION = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
+
+/**
+ * "text-head-sm (14px)" — the nearest role and what it renders at. A size that
+ * sits between two roles — 12px is the big one, with 926 uses split almost
+ * evenly between labels and hints — names both, because only a human can say
+ * which the text is.
  */
 function suggestRole(px) {
   const ranked = ROLE_STEPS.map((step) => ({
@@ -236,46 +294,74 @@ function suggestRole(px) {
 }
 
 /**
+ * What an arbitrary value is, and what to use instead. A bracket is by
+ * definition outside a fixed set, so every one of these is a finding; the only
+ * question is whether it is a size or a colour, which decides the advice.
+ */
+function judgeArbitrary(inner) {
+  const tagged = /^(length|color|number|percentage):(.*)$/.exec(inner);
+  const tag = tagged?.[1];
+  const value = tagged ? tagged[2] : inner;
+
+  if (tag === "color") return { rule: "color", use: "a colour from the set" };
+
+  const length = LENGTH.exec(value);
+  if (length && (tag === "length" || tag === undefined)) {
+    const px = TO_PX[length[2]] ? Number(length[1]) * TO_PX[length[2]] : null;
+    return {
+      rule: "size",
+      use: px === null ? "a role from the set" : suggestRole(Math.round(px)),
+    };
+  }
+  if (tag === "length") return { rule: "size", use: "a role from the set" };
+
+  if (value.startsWith("#") || COLOR_FUNCTION.test(value)) {
+    return { rule: "color", use: "a colour from the set" };
+  }
+  // A bare CSS variable or anything else unrecognised: a text colour is what
+  // reaches for one most often, and the advice is honest either way.
+  return { rule: "color", use: "a colour from the set" };
+}
+
+/**
  * Every way this file's rules are broken inside one class chunk.
- * Returns `{ rule, token, use }` for each, where `use` is the replacement.
+ * Returns `{ rule, token, use }` for each, where `use` is the replacement and
+ * `token` is the class as written, minus only its variant prefixes.
  */
 export function designSetViolations(chunk, { file = "" } = {}) {
   const inStatusTag = file.replace(/\\/g, "/").endsWith(STATUS_TAG_FILE);
   const found = [];
 
   for (const raw of chunk.split(/\s+/)) {
-    const word = bareClass(raw.trim());
-    if (!word.startsWith("text-") || NON_STYLE_TEXT.has(word)) continue;
+    if (!raw.trim()) continue;
+    const { token, base } = bareClass(raw);
+    if (!base.startsWith("text-")) continue;
+    if (NON_STYLE_TEXT.has(base) || base.startsWith(SHADOW_PREFIX)) continue;
 
-    if (word in ROLE_CLASSES) continue;
+    if (base in ROLE_CLASSES) continue;
 
-    if (word in OFF_SET_SIZES) {
-      const px = OFF_SET_SIZES[word];
-      found.push({ rule: "size", token: word, use: suggestRole(px) });
+    if (base in OFF_SET_SIZES) {
+      found.push({
+        rule: "size",
+        token,
+        use: suggestRole(OFF_SET_SIZES[base]),
+      });
       continue;
     }
 
-    const arbitrary = ARBITRARY.exec(word);
+    const arbitrary = ARBITRARY.exec(base);
     if (arbitrary) {
-      const px =
-        arbitrary[2] === "px"
-          ? Number(arbitrary[1])
-          : Math.round(Number(arbitrary[1]) * 16);
-      found.push({ rule: "size", token: word, use: suggestRole(px) });
+      const { rule, use } = judgeArbitrary(arbitrary[1]);
+      found.push({ rule, token, use });
       continue;
     }
 
-    // Colours: strip an opacity suffix, then judge the shade.
-    const token = word.slice("text-".length).replace(/\/\d+$/, "");
-    if (!/^[a-z-]+(?:-\d+)?$/.test(token)) continue;
-    if (SET_COLORS.has(token)) continue;
-    if (inStatusTag && STATUS_TAG_COLORS.includes(token)) continue;
+    const color = base.slice("text-".length);
+    if (!/^[a-z-]+(?:-\d+)?$/.test(color)) continue;
+    if (SET_COLORS.has(color)) continue;
+    if (inStatusTag && STATUS_TAG_COLORS.includes(color)) continue;
 
-    found.push({
-      rule: "color",
-      token: word,
-      use: `text-${nearestColor(token)}`,
-    });
+    found.push({ rule: "color", token, use: `text-${nearestColor(color)}` });
   }
 
   return found;

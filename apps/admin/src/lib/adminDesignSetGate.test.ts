@@ -48,6 +48,34 @@ describe("check-design-set", () => {
     expect(out).toContain("COLOR[text-error-600]");
   });
 
+  it("given an `!important` class > then the `!` does not hide it", () => {
+    // Both syntaxes compile and ship in this admin today, so a gate blind to
+    // `!` is a one-character bypass for every rule it has.
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    expect(out).toContain("SIZE[!text-2xl]");
+    expect(out).toContain("SIZE[text-3xl!]");
+    // Variants are stripped from the token, as they always were; the
+    // important marker is not, because it is part of the class you wrote.
+    expect(out).toContain("SIZE[!text-5xl]");
+    expect(out).toContain("COLOR[!text-purple-500]");
+  });
+
+  it("given a modifier on a class > then it is still judged for what it is", () => {
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    // An off-set size with its own leading is a SIZE finding, not a colour one.
+    expect(out).toContain("SIZE[text-6xl/10]");
+    expect(out).toContain("COLOR[text-gray-500/[0.5]]");
+  });
+
+  it("given an arbitrary value > then it is off the set whatever is in the brackets", () => {
+    const out = runGate(fixture("off-set.tsx")).stderr;
+    expect(out).toContain("COLOR[text-[#ff0000]]");
+    expect(out).toContain("COLOR[text-[var(--anything)]]");
+    expect(out).toContain("COLOR[text-[color:var(--x)]]");
+    expect(out).toContain("SIZE[text-[13pt]]");
+    expect(out).toContain("SIZE[text-[length:14px]]");
+  });
+
   it("given a `design-ok:` comment > then that line is let through", () => {
     const out = runGate(fixture("off-set.tsx")).stderr;
     expect(out).not.toContain("text-9xl");

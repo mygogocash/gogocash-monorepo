@@ -30,6 +30,13 @@ export function OnSetFixture() {
       <span className="text-head-sm-desc text-amber-700">Careful</span>
       <span className="text-head-sm-desc text-success-600">That worked</span>
       <span className="text-head-sm text-gray-600/70">Faded but on set</span>
+      <span className="text-head-sm text-gray-900 text-shadow-sm">
+        Shadow is neither a size nor a colour
+      </span>
+      <span className="text-head-lg/9 text-gray-900">
+        A role carrying its own leading
+      </span>
+      <span className="!text-head-md text-gray-900">A role made important</span>
     </div>
   );
 }
