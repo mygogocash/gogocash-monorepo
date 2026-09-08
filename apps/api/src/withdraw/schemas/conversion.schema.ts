@@ -256,6 +256,14 @@ export class Conversion {
   @Prop({ type: String, required: false })
   quest_payout_key?: string;
 
+  /**
+   * Referral bonus payout identity. Present only on the synthetic conversion
+   * that pays an inviter their share, and unique so a retried conversion event
+   * credits that wallet exactly once.
+   */
+  @Prop({ type: String, required: false })
+  referral_bonus_payout_key?: string;
+
   /** Durable authorization/state for the legacy purchase Point writer. */
   @Prop({
     type: String,
@@ -366,6 +374,16 @@ ConversionSchema.index(
     unique: true,
     partialFilterExpression: {
       quest_payout_key: { $type: 'string', $gt: '' },
+    },
+  },
+);
+ConversionSchema.index(
+  { referral_bonus_payout_key: 1 },
+  {
+    name: 'uniq_referral_bonus_payout',
+    unique: true,
+    partialFilterExpression: {
+      referral_bonus_payout_key: { $type: 'string' },
     },
   },
 );

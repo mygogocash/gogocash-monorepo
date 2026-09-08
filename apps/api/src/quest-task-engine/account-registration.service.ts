@@ -4,7 +4,6 @@ import {
   Inject,
   Optional,
   BadRequestException,
-  ConflictException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -17,7 +16,6 @@ import {
   Types,
 } from 'mongoose';
 import { Point } from 'src/point/schemas/point.schema';
-import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
 import {
   ensureUserReferralCode,
@@ -35,7 +33,6 @@ import {
   assertRegistrationSourceEnabled,
   RegistrationSource,
 } from './registration-source.manifest';
-import { refereeQualifiesForReferralBonus } from './referral-bonus-eligibility';
 
 /**
  * Notify the REFERRER that an invited friend created their account. Injected
@@ -86,14 +83,7 @@ export type VerifiedRegistrationResult = {
   user: UserDocument | Record<string, unknown>;
   created: boolean;
   source_event_id?: string;
-  referral_reconciliation_required?: boolean;
 };
-
-class BaseReferralWriteError extends Error {
-  constructor(readonly cause: unknown) {
-    super('Base referral write failed inside registration transaction.');
-  }
-}
 
 function stableValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -254,23 +244,12 @@ export class AccountRegistrationService {
             : new Types.ObjectId(),
       },
     };
-    try {
-      return await this.registerTaskV2Transaction(preparedInput, source, true);
-    } catch (error) {
-      if (!(error instanceof BaseReferralWriteError)) throw error;
-      if (error.cause instanceof ConflictException) throw error.cause;
-      // Preserve historical signup availability. The first transaction was
-      // aborted, so retry the same deterministic user/transition identity and
-      // mark the missing base effect for reconciliation rather than creating a
-      // shadow account or emitting a best-effort event.
-      return this.registerTaskV2Transaction(preparedInput, source, false);
-    }
+    return this.registerTaskV2Transaction(preparedInput, source);
   }
 
   private async registerTaskV2Transaction(
     input: VerifiedRegistrationInput,
     source: RegistrationSource,
-    writeBaseReferral: boolean,
   ): Promise<VerifiedRegistrationResult> {
     const session = await this.connection.startSession();
     let result: VerifiedRegistrationResult | undefined;
@@ -314,7 +293,6 @@ export class AccountRegistrationService {
           true,
         );
 
-        let referralReconciliationRequired = false;
         // Captured for the post-commit notification below. Deliberately not
         // sent from inside the transaction: a rollback must not leave a member
         // told about a friend who was never actually registered.
@@ -324,53 +302,11 @@ export class AccountRegistrationService {
               referrerId: referrerId.toHexString(),
             }
           : null;
-        // #1060 Phase 5. Wallet-only signups (MiniPay SIWE, live on main) reach
-        // this path with no verified phone claim. We keep the transition and
-        // outbox so downstream analytics still see the account, but defer the
-        // flat 50-point base referral row until the referee proves a Firebase
-        // phone — the outbox marker below (`base_referral_reconciliation_required`)
-        // is exactly the retry lane the reconciler drains. Check `input.user`
-        // (the caller's intent, and the exact source of `userDocument`) rather
-        // than the post-create doc, so the gate can't be spoofed by projection.
-        const refereeQualifiesForBonus = refereeQualifiesForReferralBonus(
-          input.user as { verified_phone_e164?: string | null },
-        );
-        if (referrerId && writeBaseReferral && refereeQualifiesForBonus) {
-          const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${userId.toHexString()}`;
-          const expected = {
-            user_id: referrerId,
-            referral_id: userId,
-            conversion_id: 0,
-            point: 50,
-            type: 'add',
-            action: 'referral',
-            idempotency_key: baseKey,
-          };
-          try {
-            await this.pointModel.updateOne(
-              { idempotency_key: baseKey },
-              { $setOnInsert: expected },
-              { upsert: true, session },
-            );
-            const winner = await this.pointModel.findOne(
-              { idempotency_key: baseKey },
-              null,
-              { session },
-            );
-            if (!winner) {
-              throw new Error('Base referral write produced no ledger row.');
-            }
-            assertSamePointLedgerEffect(winner, expected);
-          } catch (error) {
-            throw new BaseReferralWriteError(error);
-          }
-        } else if (referrerId) {
-          // Either the base write already failed once (writeBaseReferral=false
-          // on the retry pass) or the referee has not verified a phone yet.
-          // Either way, keep the outbox marker so the reconciler can settle
-          // the row once the preconditions are met.
-          referralReconciliationRequired = true;
-        }
+        // No points are written here. Referral points come from a live quest's
+        // friend_referral task and nowhere else — the flat 50-point signup
+        // bonus was removed with #2352. `User.referred_by`, set above, is the
+        // durable record of who invited whom, and is what the invited-friends
+        // list and the referrer lookup both read.
 
         const occurredAt = input.occurred_at ?? new Date();
         await this.revisionFence.freezeMatchingInSession(occurredAt, session);
@@ -402,8 +338,6 @@ export class AccountRegistrationService {
                 user_id: userId.toHexString(),
                 registration_source: source,
                 referrer_id: referrerId?.toHexString() ?? null,
-                base_referral_reconciliation_required:
-                  referralReconciliationRequired,
               },
               status: 'pending',
               attempts: 0,
@@ -412,14 +346,7 @@ export class AccountRegistrationService {
           ],
           { session },
         );
-        result = {
-          user,
-          created: true,
-          source_event_id: sourceEventId,
-          ...(referralReconciliationRequired
-            ? { referral_reconciliation_required: true }
-            : {}),
-        };
+        result = { user, created: true, source_event_id: sourceEventId };
       });
     } finally {
       await session.endSession();
@@ -531,13 +458,6 @@ export class AccountRegistrationService {
   ): Promise<VerifiedRegistrationResult> {
     const session = await this.connection.startSession();
     let result: VerifiedRegistrationResult | undefined;
-    let referralEffect:
-      | {
-          baseKey: string;
-          referrerId: Types.ObjectId;
-          userId: Types.ObjectId;
-        }
-      | undefined;
     try {
       await session.withTransaction(async () => {
         const existing = await this.userModel.findOne(
@@ -585,22 +505,6 @@ export class AccountRegistrationService {
           session,
           new Types.ObjectId(String(user._id)).equals(requestedId),
         );
-        if (
-          referrerId &&
-          (refereeQualifiesForReferralBonus(
-            input.user as { verified_phone_e164?: string | null },
-          ) ||
-            refereeQualifiesForReferralBonus(
-              user as unknown as { verified_phone_e164?: string | null },
-            ))
-        ) {
-          const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${String(user._id)}`;
-          referralEffect = {
-            baseKey,
-            referrerId,
-            userId: new Types.ObjectId(String(user._id)),
-          };
-        }
         result = {
           user: user as UserDocument,
           created: new Types.ObjectId(String(user._id)).equals(requestedId),
@@ -619,28 +523,6 @@ export class AccountRegistrationService {
     }
     if (!result) {
       throw new Error('Registration transaction completed without an outcome.');
-    }
-    if (referralEffect) {
-      try {
-        await this.pointModel.updateOne(
-          { idempotency_key: referralEffect.baseKey },
-          {
-            $setOnInsert: {
-              user_id: referralEffect.referrerId,
-              referral_id: referralEffect.userId,
-              conversion_id: 0,
-              point: 50,
-              type: 'add',
-              action: 'referral',
-              idempotency_key: referralEffect.baseKey,
-            },
-          },
-          { upsert: true },
-        );
-      } catch {
-        // Compatibility while task-v2 is off: referral settlement remains
-        // best effort after the atomic user + Terms evidence commit.
-      }
     }
     return result;
   }
@@ -716,7 +598,6 @@ export class AccountRegistrationService {
     }
 
     await this.appendRegistrationTermsDecision(requestedId, input.user);
-    await this.applyLegacyReferralBestEffort(input, referrerId, user);
     return { user, created: true };
   }
 
@@ -745,49 +626,6 @@ export class AccountRegistrationService {
       content_sha256: user.terms_content_sha256_accepted,
       source: 'registration',
     });
-  }
-
-  private async applyLegacyReferralBestEffort(
-    input: VerifiedRegistrationInput,
-    referrerId: Types.ObjectId | undefined,
-    user: UserDocument | Record<string, unknown>,
-  ): Promise<void> {
-    if (
-      !referrerId ||
-      !('_id' in user) ||
-      !(
-        refereeQualifiesForReferralBonus(
-          input.user as { verified_phone_e164?: string | null },
-        ) ||
-        refereeQualifiesForReferralBonus(
-          user as unknown as { verified_phone_e164?: string | null },
-        )
-      )
-    ) {
-      return;
-    }
-    const userId = new Types.ObjectId(String(user._id));
-    const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${userId.toHexString()}`;
-    try {
-      await this.pointModel.updateOne(
-        { idempotency_key: baseKey },
-        {
-          $setOnInsert: {
-            user_id: referrerId,
-            referral_id: userId,
-            conversion_id: 0,
-            point: 50,
-            type: 'add',
-            action: 'referral',
-            idempotency_key: baseKey,
-          },
-        },
-        { upsert: true },
-      );
-    } catch {
-      // Compatibility while task-v2 is off: referral settlement remains
-      // best effort after user and Terms evidence persistence.
-    }
   }
 
   private async recordRegistrationTermsAcceptance(

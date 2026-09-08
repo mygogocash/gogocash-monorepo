@@ -162,8 +162,15 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
   });
 
-  it('invokes the optional referralBonus hook AFTER completion with the credited amount', async () => {
-    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+  it('hands the referral hook the BRAND raw payout, not the friend’s credited amount', async () => {
+    // Deliberately different numbers. The inviter's share comes out of
+    // GoGoCash's fee, so it is a percentage of the brand's whole cashback —
+    // passing the friend's credited amount here is what paid 7 instead of 10.
+    const conversion = readyConversion({
+      currency: 'THB',
+      sale_amount: 200,
+      payout: 100,
+    });
     const state = { ...conversion } as Record<string, unknown>;
     const conversionModel = {
       updateOne: jest.fn(async (filter: any, update: { $set: any }) => {
@@ -189,7 +196,8 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(referralBonus).toHaveBeenCalledTimes(1);
     expect(referralBonus).toHaveBeenCalledWith({
       refereeUserId: conversion.user_id,
-      sourceCashbackAmount: 200,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
       sourceConversionId: conversion.conversion_id,
       sourcePayoutKey: conversion.legacy_point_payout_key,
     });

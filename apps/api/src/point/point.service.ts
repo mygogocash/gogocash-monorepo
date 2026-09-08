@@ -902,16 +902,15 @@ export class PointService {
       .exec();
 
     /*
-     * Friends who joined but cannot be paid yet.
+     * Friends who joined, which since #2352 is every referred friend.
      *
-     * The base referral row is withheld until the referee proves a Firebase
-     * phone (#1060 Phase 5 sybil gate), so until then the friend did not merely
-     * show as unpaid — they did not appear AT ALL. From the referrer's side an
-     * invite that worked looked identical to one that was never used, which is
-     * the single most confusing thing this feature could do to them.
+     * Signing up pays nothing now, so there is no ledger row to list — the
+     * `credited` rows above are historical, from the era of the flat 50-point
+     * bonus. `User.referred_by` is the durable record, and these synthetic
+     * rows are what a member actually sees today. Referral POINTS live on the
+     * quest screen, not here.
      *
-     * These synthetic rows carry `type: 'pending'` and no points, so the app
-     * can name the waiting state honestly. Only `_id` and `username` are
+     * They carry `type: 'joined'` and no points. Only `_id` and `username` are
      * selected: the referrer has no business seeing a friend's contact details,
      * and unlike the populated rows above this half is not a legacy leak the
      * client has to mask after the fact.
@@ -936,11 +935,11 @@ export class PointService {
     const pending = invited
       .filter((row) => !creditedRefereeIds.has(String(row._id)))
       .map((row) => ({
-        _id: `pending:${String(row._id)}`,
+        _id: `joined:${String(row._id)}`,
         createdAt: (row as { createdAt?: Date }).createdAt,
         point: 0,
         referral_id: { _id: String(row._id), username: row.username },
-        type: 'pending',
+        type: 'joined',
         action: 'referral',
       }));
 

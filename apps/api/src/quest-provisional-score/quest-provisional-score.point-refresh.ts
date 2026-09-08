@@ -122,12 +122,26 @@ export class QuestProvisionalScorePointRefresh {
         : { updatedAt: { $gt: from, $lte: now } };
       const points = await this.pointModel
         .find({
-          type: 'add',
           $and: [
             {
               $or: [
-                { action: 'referral' },
-                { action: { $regex: '^reward_quest_social' } },
+                { action: 'referral', type: 'add' },
+                {
+                  action: { $regex: '^reward_quest_social' },
+                  type: 'add',
+                },
+                // Quest task referral awards feed the board's referral column
+                // now that the flat signup bonus is gone. Without this the
+                // sweep would never notice a half that paid late.
+                //
+                // `remove` is swept too, unlike the add-only sources above: a
+                // refunded half writes a compensating row, and the board has to
+                // be rebuilt to give the points back.
+                {
+                  action: 'quest_task_v2',
+                  type: { $in: ['add', 'remove'] },
+                  idempotency_key: { $regex: ':referrer:' },
+                },
               ],
             },
             cursorFilter,

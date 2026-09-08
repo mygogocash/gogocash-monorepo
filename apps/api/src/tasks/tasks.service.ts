@@ -32,6 +32,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
 import { buildReferralBonusHook } from 'src/point/referral-bonus-hook';
 import { NotificationService } from 'src/notification/notification.service';
+import { User } from 'src/user/schemas/user.schema';
 import {
   buildCashbackConfirmedNotifyHook,
   buildReferralBonusNotifyHook,
@@ -55,6 +56,7 @@ export class TasksService {
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
     @InjectModel(Quest.name) private questModel: Model<Quest>,
     @InjectModel(Point.name) private pointModel: Model<Point>,
+    @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(ReferralPayout.name)
     private referralPayoutModel: Model<ReferralPayout>,
@@ -70,10 +72,10 @@ export class TasksService {
 
   private buildReferralBonusHook() {
     return buildReferralBonusHook({
-      pointModel: this.pointModel,
+      userModel: this.userModel,
       feeRateModel: this.feeRateModel,
       referralPayoutModel: this.referralPayoutModel,
-      pointService: this.pointService,
+      conversionModel: this.conversionModel,
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });

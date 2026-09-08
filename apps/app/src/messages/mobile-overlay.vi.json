@@ -1079,7 +1079,7 @@
   "linkEmailResendCountdown": "Gửi lại sau {seconds} giây",
   "linkEmailResendCode": "Gửi lại mã",
   "linkEmailSpamFolderHint": "Chưa nhận được mã? Hãy kiểm tra thư mục spam rồi gửi lại — chỉ mã mới nhất mới dùng được.",
-  "referralStatusWaitingForPhone": "Đang chờ xác minh số điện thoại",
+  "referralStatusJoined": "Đã tham gia",
   "authBreakoutOpeningSafari": "Đang mở Safari để hoàn tất với {provider}",
   "questListTotalPrize": "Tổng giải thưởng",
   "questListPlay": "Chơi",

@@ -20,7 +20,7 @@ const REFERRAL_AND_SIGNUP_COPY = [
   "Send again in {seconds}s",
   "Send the code again",
   "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
-  "Waiting for phone",
+  "Joined",
   "Opening Safari to finish with {provider}",
 ] as const;
 
@@ -87,8 +87,8 @@ describe("translateCopy placeholder substitution", () => {
   });
 
   it("substitutes every occurrence of a repeated placeholder", () => {
-    expect(
-      translateCopy("{name} invited you", "en", { name: "{name}" }),
-    ).toBe("{name} invited you");
+    expect(translateCopy("{name} invited you", "en", { name: "{name}" })).toBe(
+      "{name} invited you",
+    );
   });
 });

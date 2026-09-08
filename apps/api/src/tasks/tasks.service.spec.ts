@@ -21,6 +21,7 @@ import {
   legacyRewardManifestKey,
 } from './legacy-reward-manifest';
 import { legacySpecialPointKey } from './legacy-reward-identity';
+import { User } from 'src/user/schemas/user.schema';
 
 jest.mock('src/utils/helper', () => ({
   rateCurrencyUSD: jest.fn().mockResolvedValue({ THB: 35 }),
@@ -190,6 +191,14 @@ async function buildService(): Promise<{
       { provide: getModelToken(Offer.name), useValue: offerModel },
       { provide: getModelToken(Quest.name), useValue: questModel },
       { provide: getModelToken(Point.name), useValue: PointModel },
+      {
+        provide: getModelToken(User.name),
+        useValue: {
+          findById: jest
+            .fn()
+            .mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+        },
+      },
       {
         provide: getModelToken(FeeRate.name),
         useValue: {

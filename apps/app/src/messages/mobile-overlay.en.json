@@ -1156,7 +1156,7 @@
   "linkEmailResendCountdown": "Send again in {seconds}s",
   "linkEmailResendCode": "Send the code again",
   "linkEmailSpamFolderHint": "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
-  "referralStatusWaitingForPhone": "Waiting for phone",
+  "referralStatusJoined": "Joined",
   "authBreakoutOpeningSafari": "Opening Safari to finish with {provider}",
   "questListTotalPrize": "Total prize",
   "questListPlay": "Play",

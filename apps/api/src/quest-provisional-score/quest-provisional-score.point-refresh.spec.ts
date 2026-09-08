@@ -69,12 +69,16 @@ describe('Quest provisional-score Point refresh scanner', () => {
 
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'add',
         $and: expect.arrayContaining([
           {
             $or: [
-              { action: 'referral' },
-              { action: { $regex: '^reward_quest_social' } },
+              { action: 'referral', type: 'add' },
+              { action: { $regex: '^reward_quest_social' }, type: 'add' },
+              {
+                action: 'quest_task_v2',
+                type: { $in: ['add', 'remove'] },
+                idempotency_key: { $regex: ':referrer:' },
+              },
             ],
           },
         ]),

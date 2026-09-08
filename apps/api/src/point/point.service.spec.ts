@@ -831,12 +831,11 @@ describe('PointService', () => {
     });
 
     /*
-     * The base referral row is withheld until the referee proves a phone
-     * (#1060 Phase 5 sybil gate). Before pending rows existed, such a friend
-     * did not merely show as unpaid — they did not appear at all, so a working
-     * invite looked identical to one nobody had ever used.
+     * Signing up pays nothing since #2352, so there is no ledger row for a
+     * referred friend — `User.referred_by` is the record. Without these
+     * synthetic rows a working invite would look identical to one nobody used.
      */
-    it('getListReferral > given a friend with no phone yet > then reports them as pending', async () => {
+    it('getListReferral > given a referred friend > then reports them as joined', async () => {
       const userObjId = new Types.ObjectId();
       const refereeId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userObjId });
@@ -850,7 +849,7 @@ describe('PointService', () => {
       >;
 
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ type: 'pending', point: 0 });
+      expect(rows[0]).toMatchObject({ type: 'joined', point: 0 });
       expect(rows[0].referral_id).toEqual({
         _id: refereeId.toString(),
         username: 'Ploy',

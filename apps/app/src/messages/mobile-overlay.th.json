@@ -1156,7 +1156,7 @@
   "linkEmailResendCountdown": "ส่งอีกครั้งใน {seconds} วินาที",
   "linkEmailResendCode": "ส่งรหัสอีกครั้ง",
   "linkEmailSpamFolderHint": "ยังไม่ได้รับรหัส? ตรวจสอบในโฟลเดอร์สแปม แล้วส่งอีกครั้ง — รหัสล่าสุดเท่านั้นที่ใช้ได้",
-  "referralStatusWaitingForPhone": "รอยืนยันเบอร์โทร",
+  "referralStatusJoined": "เข้าร่วมแล้ว",
   "authBreakoutOpeningSafari": "กำลังเปิด Safari เพื่อดำเนินการต่อด้วย {provider}",
   "questListTotalPrize": "รางวัลรวม",
   "questListPlay": "เล่น",

@@ -1,38 +1,43 @@
 import { Model, Types } from 'mongoose';
-import type { Point } from './schemas/point.schema';
+import type { User } from 'src/user/schemas/user.schema';
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import type { ReferralPayout } from './schemas/referral-payout.schema';
 import {
   REFERRAL_BONUS_DEFAULT_PERCENT,
   isReferralBonusEnabled,
 } from './referral-bonus';
+import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import {
   awardReferralBonusForConversion,
   type ReferralBonusInput,
   type ReferralBonusResult,
+  type ReferrerCashCredit,
 } from './referral-bonus-writer';
 
 /**
  * Look up the referrer for a given referred friend.
  *
- * The referral edge is recorded at signup by `auth.service.updatePoint` as a
- * Point row with `user_id = referrer`, `referral_id = referee`,
- * `action = 'referral'`. So the referrer of `refereeUserId` is the `user_id` of
- * that row. Returns null when the friend was never referred.
+ * Reads `User.referred_by`, which registration stamps for every referred
+ * account. This used to read the flat 50-point signup Point row instead
+ * (`action: 'referral'`), but that row was deleted with the flat bonus — and
+ * it was always the weaker source: it was withheld from any friend without a
+ * verified phone, so a LINE-only referral looked unreferred here. The User
+ * field carries no such gate.
+ *
+ * Returns null when the friend arrived on their own.
  */
 export async function resolveReferrerId(
-  pointModel: Pick<Model<Point>, 'findOne'>,
+  userModel: Pick<Model<User>, 'findById'>,
   refereeUserId: string,
 ): Promise<string | null> {
-  const row = await pointModel
-    .findOne({
-      referral_id: new Types.ObjectId(refereeUserId),
-      action: 'referral',
-      type: 'add',
-    })
+  const row = await userModel
+    .findById(new Types.ObjectId(refereeUserId), 'referred_by')
     .lean();
-  const referrer = (row as { user_id?: unknown } | null)?.user_id;
-  return referrer ? String(referrer) : null;
+  const referrer = (row as { referred_by?: unknown } | null)?.referred_by;
+  const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
+  return trimmed ? trimmed : null;
 }
 
 /**
@@ -51,14 +56,48 @@ export async function resolveReferralBonusPercent(
     : REFERRAL_BONUS_DEFAULT_PERCENT;
 }
 
-interface PointWriter {
-  addPointsToUser(
-    userId: string,
-    points: number,
-    conversionId: number,
-    action?: string,
-    idempotencyKey?: string,
-  ): Promise<unknown>;
+/**
+ * Mints the inviter's bonus as real cashback in their wallet.
+ *
+ * A conversion, not a Point row: cash and points are different systems here —
+ * conversions are what a member can withdraw, points are a quest score. It
+ * carries `REFERRAL_BONUS_OFFER_NAME` so the fee exemption and the
+ * "not a purchase" exclusions both recognise it; without that marker the bonus
+ * would be reprocessed as a shopping trip and mint another bonus on top.
+ *
+ * Idempotent on `referral_bonus_payout_key`, so a retried conversion event
+ * credits the wallet exactly once.
+ */
+async function creditReferrerCash(
+  conversionModel: Pick<Model<Conversion>, 'updateOne'>,
+  credit: ReferrerCashCredit,
+): Promise<void> {
+  const referrerId = new Types.ObjectId(credit.referrerUserId);
+  await conversionModel.updateOne(
+    { referral_bonus_payout_key: credit.idempotencyKey },
+    {
+      $setOnInsert: {
+        conversion_id: legacySyntheticConversionId(credit.idempotencyKey),
+        provider_conversion_id: credit.idempotencyKey,
+        referral_bonus_payout_key: credit.idempotencyKey,
+        offer_id: 0,
+        offer_name: REFERRAL_BONUS_OFFER_NAME,
+        merchant_id: 0,
+        user_id: referrerId,
+        aff_sub1: `user_id:${credit.referrerUserId}`,
+        conversion_status: 'approved',
+        datetime_conversion: new Date(),
+        currency: credit.currency,
+        payout: credit.amount,
+        sale_amount: 0,
+        base_payout: 0,
+        bonus_payout: 0,
+        source: 'involve',
+        adv_sub1: `referral_bonus:source_conversion:${credit.sourceConversionId}`,
+      },
+    },
+    { upsert: true },
+  );
 }
 
 /**
@@ -89,10 +128,13 @@ export type ReferralBonusAnalyticsHook = (input: {
  * lets the flag flip without a redeploy.
  */
 export function buildReferralBonusHook(deps: {
-  pointModel: Pick<Model<Point>, 'findOne'>;
+  userModel: Pick<Model<User>, 'findById'>;
   feeRateModel: Pick<Model<FeeRate>, 'findOne'>;
-  referralPayoutModel: Pick<Model<ReferralPayout>, 'updateOne'>;
-  pointService: PointWriter;
+  referralPayoutModel: Pick<
+    Model<ReferralPayout>,
+    'updateOne' | 'countDocuments'
+  >;
+  conversionModel: Pick<Model<Conversion>, 'updateOne'>;
   notify?: ReferralBonusNotifyHook;
   onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusInput) => Promise<ReferralBonusResult> {
@@ -100,10 +142,18 @@ export function buildReferralBonusHook(deps: {
     const result = await awardReferralBonusForConversion(input, {
       enabled: isReferralBonusEnabled(),
       referrerLookup: (refereeId) =>
-        resolveReferrerId(deps.pointModel, refereeId),
+        resolveReferrerId(deps.userModel, refereeId),
       feeRatePercentProvider: () =>
         resolveReferralBonusPercent(deps.feeRateModel),
-      pointService: deps.pointService,
+      // Excludes the conversion being paid right now, so its own retry is not
+      // mistaken for one conversion too many.
+      paidBonusCountForReferee: (refereeId, excludeConversionId) =>
+        deps.referralPayoutModel.countDocuments({
+          referee_id: new Types.ObjectId(refereeId),
+          source_conversion_id: { $ne: excludeConversionId },
+        }),
+      creditReferrerCash: (credit) =>
+        creditReferrerCash(deps.conversionModel, credit),
       referralPayoutModel: deps.referralPayoutModel,
     });
 

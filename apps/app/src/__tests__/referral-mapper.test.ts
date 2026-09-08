@@ -53,7 +53,10 @@ describe("mapReferralPointsToInviteRows", () => {
   it("given a referred user without a username > then masks the id instead of exposing anything else", () => {
     // Variable (not inline literal) so the extra PII field flows structurally,
     // exactly as the untyped backend payload would.
-    const referredWithoutUsername = { _id: "64f000000000000000005678", email: "x@y.z" };
+    const referredWithoutUsername = {
+      _id: "64f000000000000000005678",
+      email: "x@y.z",
+    };
     const rows = mapReferralPointsToInviteRows([
       { ...populatedPoint, referral_id: referredWithoutUsername },
     ]);
@@ -66,13 +69,29 @@ describe("mapReferralPointsToInviteRows", () => {
   });
 });
 
-describe("mapReferralPointsToInviteRows > a friend waiting on phone verification", () => {
+describe("mapReferralPointsToInviteRows > a friend who joined", () => {
   /**
-   * The base referral is withheld until the referee proves a phone (#1060
-   * Phase 5), so before pending rows existed such a friend did not appear at
-   * all — a working invite looked exactly like one nobody used.
+   * Signing up pays nothing since #2352 — referral points come from a live
+   * quest's friend_referral task. The row records the invitation, so calling
+   * it "Success" beside 0 points would read as a broken payout.
    */
-  it("names the wait instead of claiming success", () => {
+  it("names the invitation instead of claiming a payout", () => {
+    const [row] = mapReferralPointsToInviteRows([
+      {
+        _id: "joined:64b7f2c1a2d4e5f6a7b8c9d0",
+        createdAt: "2026-08-31T10:00:00.000Z",
+        point: 0,
+        referral_id: { _id: "64b7f2c1a2d4e5f6a7b8c9d0", username: "Ploy" },
+        type: "joined",
+      },
+    ]);
+
+    expect(row.status).toBe("Joined");
+    expect(row.point).toBe("0 points");
+    expect(row.user).toBe("Ploy");
+  });
+
+  it("still names it for an API that predates the rename", () => {
     const [row] = mapReferralPointsToInviteRows([
       {
         _id: "pending:64b7f2c1a2d4e5f6a7b8c9d0",
@@ -83,9 +102,8 @@ describe("mapReferralPointsToInviteRows > a friend waiting on phone verification
       },
     ]);
 
-    expect(row.status).toBe("Waiting for phone");
+    expect(row.status).toBe("Joined");
     expect(row.point).toBe("0 points");
-    expect(row.user).toBe("Ploy");
   });
 
   it("never reports points for a friend who has not been paid", () => {

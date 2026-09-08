@@ -45,6 +45,10 @@ import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coor
 import {
   QuestPointSourceRow,
   questPointSourceTimestamp,
+  questReferralAwardQuestId,
+  questReferralPointSourceFilter,
+  questRefreshAccepts,
+  questRefreshCandidateFilter,
   summarizeQuestPointSources,
 } from './quest-provisional-score.point-source';
 import {
@@ -705,13 +709,14 @@ export class QuestProvisionalScoreService {
       (id) => new Types.ObjectId(id),
     );
     if (allowlist.length === 0) return 0;
+    // A referral award carries its quest in its ledger key; everything else is
+    // still placed by date. See questRefreshCandidateFilter.
+    const awardQuestId = questReferralAwardQuestId(point.idempotency_key);
     const quests = await this.questModel
       .find({
-        _id: { $in: allowlist },
+        ...questRefreshCandidateFilter(allowlist, sourceAt, awardQuestId),
         'provisional_scoring.policy': TRACKED_PENDING_POLICY,
         'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.window_start_at': { $lte: sourceAt },
-        'provisional_scoring.window_end_exclusive_at': { $gt: sourceAt },
         'provisional_scoring.arrival_grace_end_at': { $gt: acceptedAt },
       })
       .select('_id provisional_scoring')
@@ -736,10 +741,16 @@ export class QuestProvisionalScoreService {
           const config = this.assertQuestConfig(freshQuest);
           if (
             config.state === 'frozen' ||
-            freshSource < config.window_start_at ||
-            freshSource >= config.window_end_exclusive_at ||
-            acceptedAt >= config.arrival_grace_end_at ||
-            String(freshPoint.user_id ?? '') !== userId
+            String(freshPoint.user_id ?? '') !== userId ||
+            !questRefreshAccepts(
+              questReferralAwardQuestId(
+                (freshPoint as unknown as QuestPointSourceRow).idempotency_key,
+              ),
+              String(freshQuest._id),
+              freshSource,
+              acceptedAt,
+              config,
+            )
           ) {
             return;
           }
@@ -800,6 +811,7 @@ export class QuestProvisionalScoreService {
       conversionPoints + merchantBonusPoints >= 300 ? 50 : 0;
     const pointSources = await this.legacyPointSourceSummary(
       userId,
+      questId,
       config,
       session,
     );
@@ -940,6 +952,7 @@ export class QuestProvisionalScoreService {
 
   async legacyPointSourceSummary(
     userId: Types.ObjectId,
+    questId: Types.ObjectId,
     config: QuestProvisionalScoring,
     session: ClientSession,
   ) {
@@ -948,15 +961,7 @@ export class QuestProvisionalScoreService {
     const [referralRows, socialRows] = await Promise.all([
       this.pointModel
         .find(
-          {
-            user_id: userId,
-            action: 'referral',
-            type: 'add',
-            createdAt: {
-              $gte: config.window_start_at,
-              $lt: config.window_end_exclusive_at,
-            },
-          },
+          questReferralPointSourceFilter(userId, questId.toHexString(), config),
           null,
           { session },
         )

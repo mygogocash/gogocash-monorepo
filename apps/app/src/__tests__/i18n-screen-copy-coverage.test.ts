@@ -776,7 +776,7 @@ describe("i18n screen copy coverage — referral invite and email sign-up codes"
       "Send again in {seconds}s",
       "Send the code again",
       "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
-      "Waiting for phone",
+      "Joined",
       "Opening Safari to finish with {provider}",
     ]);
   });

@@ -1,6 +1,7 @@
 import { type OfferLike } from "@/lib/offerDisplay";
 import { defaultQuestTaskWording } from "@/lib/questTaskWording";
 import type { QuestTask, QuestTaskPayload, QuestTaskType } from "@/types/quest";
+import { referralSplitNotice } from "./questReferralSplit";
 
 /**
  * What makes a draft a BACKUP row rather than one of the operator's own.
@@ -283,6 +284,8 @@ function questTaskError(
     if (seen.has(task.offer)) return "A brand can only appear once.";
     seen.add(task.offer);
   }
+  const split = referralSplitNotice(task);
+  if (split && !split.even) return split.message;
   if (
     task.task_type === "friend_referral" &&
     task.completion_rule !== "account_created" &&

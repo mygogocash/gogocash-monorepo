@@ -159,6 +159,7 @@ import {
 } from "./questWinnerGate";
 import { questStepStates, type QuestStepId } from "./questStepState";
 import { resolveQuestRewardModel } from "./questRewardModel";
+import { referralSplitNotice } from "./questReferralSplit";
 import {
   buildQuestCampaignFormData,
   hasCompleteQuestBannerSet,
@@ -729,8 +730,8 @@ const QUEST_REVISION_BLOCKER_LABELS: Record<string, string> = {
   QUEST_REVISION_REWARDS_REQUIRED: "Configure at least one rank reward.",
   QUEST_REVISION_MEDIA_REQUIRED:
     "Provide all four required Quest banner assets.",
-  QUEST_REVISION_REFERRAL_CAP_REQUIRED:
-    "Set a max referrals per user ceiling. A referral task that completes on account creation has no other limit.",
+  QUEST_REVISION_REFERRAL_SPLIT_UNEVEN:
+    "Use an even number of points. An account + purchase referral splits its points in half, so an odd value cannot divide.",
   QUEST_REVISION_DECISION_REQUIRED:
     "Resolve the listed product decisions before publishing.",
 };
@@ -3731,9 +3732,28 @@ export default function QuestTable({
                                 Friend creates an account
                               </option>
                               <option value="first_earning_conversion">
-                                Friend completes an earning conversion
+                                Friend creates an account and buys something
                               </option>
                             </select>
+                            {(() => {
+                              // The operator types one number; this says what
+                              // actually reaches the referrer, and refuses an
+                              // odd value before publish does.
+                              const split = referralSplitNotice(task);
+                              if (!split) return null;
+                              return (
+                                <p
+                                  role="note"
+                                  className={`text-head-sm-desc mt-1.5 ${
+                                    split.even
+                                      ? "text-gray-600 dark:text-gray-400"
+                                      : "font-medium text-red-600 dark:text-red-500"
+                                  }`}
+                                >
+                                  {split.message}
+                                </p>
+                              );
+                            })()}
                           </div>
                         )}
                         {task.task_type === "partner_action" && (

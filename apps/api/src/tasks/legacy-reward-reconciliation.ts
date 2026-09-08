@@ -16,6 +16,7 @@ import {
   LegacyRewardManifest,
 } from './legacy-reward-manifest';
 import { legacyManifestResolutionCommandKey } from './legacy-reward-manifest-resolution';
+import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
 
 type RewardModel = 'legacy_v1' | 'task_v2' | string | null | undefined;
 
@@ -632,8 +633,7 @@ export function buildLegacyRewardReconciliationPlan(
   // have been selected. Counting every MyCashback row overstated the effect: a
   // rejected one was never eligible, so excluding it removed nothing.
   const isPurchaseCandidate = (conversion: LegacyConversionEvidence): boolean =>
-    conversion.offer_name !== 'reward_conversion_quest' &&
-    conversion.quest_synthetic_reward !== true &&
+    !isSyntheticPayoutConversion(conversion) &&
     conversion.conversion_id !== undefined &&
     // The `undefined` arm stays SEPARATE and first: canonicalising a missing
     // status yields '' (never 'approved'), so status-less legacy rows that are

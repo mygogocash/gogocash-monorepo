@@ -1,5 +1,6 @@
 import { legacyPurchasePointKey } from './legacy-reward-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
+import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
 
 const LEGACY_PURCHASE_RECONCILIATION_VERSION = 1;
 
@@ -7,8 +8,7 @@ export const legacyPurchaseReadyFilter = {
   legacy_point_reconciliation_status: 'ready',
   legacy_point_reconciliation_version: LEGACY_PURCHASE_RECONCILIATION_VERSION,
   legacy_point_payout_key: { $type: 'string', $gt: '' },
-  quest_synthetic_reward: { $ne: true },
-  offer_name: { $ne: 'reward_conversion_quest' },
+  ...notASyntheticPayoutFilter,
 } as const;
 
 interface LegacyPurchaseConversion {
@@ -22,6 +22,8 @@ interface LegacyPurchaseConversion {
   aff_sub1?: string;
   currency?: string;
   sale_amount: number;
+  /** Brand's raw cashback, before GoGoCash's fee. */
+  payout?: number;
   legacy_point_reconciliation_status?: string;
   legacy_point_reconciliation_version?: number;
   legacy_point_payout_key?: string;
@@ -71,7 +73,14 @@ function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
  */
 export type ReferralBonusHook = (input: {
   refereeUserId: string;
-  sourceCashbackAmount: number;
+  /**
+   * The BRAND's raw cashback on this purchase — the conversion's `payout`,
+   * before GoGoCash's fee. Deliberately NOT the amount credited to the friend:
+   * the inviter's share comes out of GoGoCash's fee, so it is a percentage of
+   * the whole, and using the friend's net would silently underpay it.
+   */
+  sourceRawPayout: number;
+  sourceCurrency: string;
   sourceConversionId: number;
   sourcePayoutKey: string;
 }) => Promise<unknown>;
@@ -196,7 +205,8 @@ export async function awardReconciledPurchaseConversion(
     try {
       await dependencies.referralBonus({
         refereeUserId: userId,
-        sourceCashbackAmount: Number(amount),
+        sourceRawPayout: Number(conversion.payout ?? 0),
+        sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,
       });

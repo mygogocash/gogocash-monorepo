@@ -1,23 +1,24 @@
 import { Types } from 'mongoose';
-import { awardReferralBonusForConversion } from './referral-bonus-writer';
+import {
+  awardReferralBonusForConversion,
+  REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND,
+} from './referral-bonus-writer';
 
 function makeDeps(overrides: Record<string, any> = {}) {
   const referrerId = new Types.ObjectId();
-  const pointCalls: any[] = [];
+  const cashCalls: any[] = [];
   const auditRows: any[] = [];
   const deps = {
     enabled: true,
     referrerLookup: jest.fn(async () => referrerId.toHexString()),
     feeRatePercentProvider: jest.fn(async () => 10),
-    pointService: {
-      addPointsToUser: jest.fn(async (...args: any[]) => {
-        pointCalls.push(args);
-        return { _id: new Types.ObjectId(), idempotency_key: args[4] };
-      }),
-    },
+    paidBonusCountForReferee: jest.fn(async () => 0),
+    creditReferrerCash: jest.fn(async (input: any) => {
+      cashCalls.push(input);
+      return { credited: true };
+    }),
     referralPayoutModel: {
       updateOne: jest.fn(async (filter: any, update: any) => {
-        // emulate an idempotent upsert on idempotency_key
         const key = filter.idempotency_key;
         if (!auditRows.find((r) => r.idempotency_key === key)) {
           auditRows.push({ ...(update.$setOnInsert ?? {}) });
@@ -28,125 +29,91 @@ function makeDeps(overrides: Record<string, any> = {}) {
     },
     ...overrides,
   };
-  return { deps, pointCalls, auditRows, referrerId };
+  return { deps, cashCalls, auditRows, referrerId };
 }
 
 const baseInput = {
   refereeUserId: new Types.ObjectId().toHexString(),
-  sourceCashbackAmount: 265,
+  // The brand's RAW cashback on the friend's purchase, before GoGoCash's fee.
+  sourceRawPayout: 100,
+  sourceCurrency: 'THB',
   sourceConversionId: 44,
   sourcePayoutKey: 'legacy:purchase:conversion:involve:44:default',
 };
 
-describe('awardReferralBonusForConversion', () => {
-  it('pays the referrer floor(percent% of the friend cashback) and writes one audit row', async () => {
-    const { deps, pointCalls, auditRows, referrerId } = makeDeps();
+describe('awardReferralBonusForConversion > the amount', () => {
+  it('given a 100 raw cashback at 10% > pays the inviter 10', async () => {
+    const { deps, cashCalls, referrerId } = makeDeps();
 
     const result = await awardReferralBonusForConversion(baseInput, deps);
 
     expect(result.status).toBe('paid');
     if (result.status !== 'paid') throw new Error('expected paid');
-    expect(result.bonus).toBe(26); // floor(265 * 10%)
-    expect(result.percent).toBe(10);
-    expect(result.fresh).toBe(true);
-    // credited to the referrer via the idempotent Point path
-    expect(pointCalls).toHaveLength(1);
-    const [userId, points, conversionId, action, key] = pointCalls[0];
-    expect(userId).toBe(referrerId.toHexString());
-    expect(points).toBe(26);
-    expect(conversionId).toBe(44);
-    expect(action).toBe('referral_bonus');
-    expect(key).toBe(
-      'referral:bonus:v1:source:legacy:purchase:conversion:involve:44:default',
-    );
-    // one immutable audit record
-    expect(auditRows).toHaveLength(1);
-    expect(auditRows[0]).toMatchObject({
-      referrer_id: expect.anything(),
-      referee_id: expect.anything(),
-      source_conversion_id: 44,
-      percent: 10,
-      source_amount: 265,
-      bonus_amount: 26,
-      idempotency_key: key,
+    // 10% of the BRAND's 100, not 10% of the friend's 70. The inviter's share
+    // comes out of GoGoCash's fee, so the friend nets exactly what they would
+    // have without a referral.
+    expect(result.bonus).toBe(10);
+    expect(cashCalls).toHaveLength(1);
+    expect(cashCalls[0]).toMatchObject({
+      referrerUserId: referrerId.toHexString(),
+      amount: 10,
+      currency: 'THB',
+      sourceConversionId: 44,
     });
   });
 
-  it('is idempotent: the SAME qualifying event twice yields ONE payout + ONE audit row', async () => {
-    const { deps, pointCalls, auditRows } = makeDeps();
-    // Point ledger dedupes on the unique key: the second call returns the
-    // existing row rather than crediting again.
-    let stored: any = null;
-    deps.pointService.addPointsToUser = jest.fn(async (...args: any[]) => {
-      pointCalls.push(args);
-      if (stored) return stored;
-      stored = { _id: new Types.ObjectId(), idempotency_key: args[4] };
-      return stored;
-    });
-
-    const first = await awardReferralBonusForConversion(baseInput, deps);
-    const second = await awardReferralBonusForConversion(baseInput, deps);
-
-    // addPointsToUser may be invoked twice but the ledger key guarantees a
-    // single credit; the audit collection upserts on the same key -> 1 row.
-    expect(auditRows).toHaveLength(1);
-    expect(first).toMatchObject({ status: 'paid', fresh: true });
-    expect(second).toMatchObject({ status: 'paid', fresh: false });
+  it('pays cash into the wallet, never points', async () => {
+    const { deps, cashCalls } = makeDeps();
+    await awardReferralBonusForConversion(baseInput, deps);
+    expect(cashCalls[0]).toHaveProperty('amount');
+    expect(cashCalls[0]).not.toHaveProperty('points');
   });
 
-  it('does not pay when the feature flag is OFF', async () => {
-    const { deps, pointCalls, auditRows } = makeDeps({ enabled: false });
-    const result = await awardReferralBonusForConversion(baseInput, deps);
-    expect(result.status).toBe('disabled');
-    expect(pointCalls).toHaveLength(0);
-    expect(auditRows).toHaveLength(0);
-  });
-
-  it('does not pay when the friend has no referrer', async () => {
-    const { deps, pointCalls } = makeDeps({
-      referrerLookup: jest.fn(async () => null),
-    });
-    const result = await awardReferralBonusForConversion(baseInput, deps);
-    expect(result.status).toBe('no_referrer');
-    expect(pointCalls).toHaveLength(0);
-  });
-
-  it('refuses self-referral (referrer === referee)', async () => {
-    const selfId = new Types.ObjectId().toHexString();
-    const { deps, pointCalls } = makeDeps({
-      referrerLookup: jest.fn(async () => selfId),
-    });
-    const result = await awardReferralBonusForConversion(
-      { ...baseInput, refereeUserId: selfId },
+  it('carries the friend’s currency through to the inviter', async () => {
+    const { deps, cashCalls } = makeDeps();
+    await awardReferralBonusForConversion(
+      { ...baseInput, sourceCurrency: 'USD', sourceRawPayout: 50 },
       deps,
     );
-    expect(result.status).toBe('self_referral');
-    expect(pointCalls).toHaveLength(0);
+    expect(cashCalls[0]).toMatchObject({ amount: 5, currency: 'USD' });
   });
 
-  it('does not pay a zero bonus (percent 0 -> no credit, no audit noise)', async () => {
-    const { deps, pointCalls, auditRows } = makeDeps({
-      feeRatePercentProvider: jest.fn(async () => 0),
-    });
-    const result = await awardReferralBonusForConversion(baseInput, deps);
-    expect(result.status).toBe('zero_bonus');
-    expect(pointCalls).toHaveLength(0);
-    expect(auditRows).toHaveLength(0);
+  it('rounds down rather than paying a fraction', async () => {
+    const { deps } = makeDeps();
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceRawPayout: 99 },
+      deps,
+    );
+    if (result.status !== 'paid') throw new Error('expected paid');
+    expect(result.bonus).toBe(9);
   });
 
-  it('never pays on a reversed/negative source amount (throws — fail closed)', async () => {
+  it('refuses a negative source outright', async () => {
     const { deps } = makeDeps();
     await expect(
       awardReferralBonusForConversion(
-        { ...baseInput, sourceCashbackAmount: -100 },
+        { ...baseInput, sourceRawPayout: -100 },
         deps,
       ),
     ).rejects.toThrow();
   });
 
-  it('treats audit upsert E11000 as a successful replay (#2346)', async () => {
-    const { deps, pointCalls } = makeDeps({
+  it('pays nothing when the percentage rounds the bonus to zero', async () => {
+    const { deps, cashCalls } = makeDeps();
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceRawPayout: 5 },
+      deps,
+    );
+    expect(result.status).toBe('zero_bonus');
+    expect(cashCalls).toHaveLength(0);
+  });
+});
+
+describe('awardReferralBonusForConversion > a retried audit write (#2346)', () => {
+  it('treats an audit duplicate-key as a successful replay', async () => {
+    const { deps, cashCalls } = makeDeps({
       referralPayoutModel: {
+        countDocuments: jest.fn(async () => 0),
         updateOne: jest.fn(async () => {
           throw Object.assign(new Error('E11000 duplicate key'), {
             code: 11000,
@@ -158,12 +125,13 @@ describe('awardReferralBonusForConversion', () => {
     const result = await awardReferralBonusForConversion(baseInput, deps);
 
     expect(result).toMatchObject({ status: 'paid', fresh: false });
-    expect(pointCalls).toHaveLength(1);
+    expect(cashCalls).toHaveLength(1);
   });
 
-  it('re-throws non-duplicate audit failures', async () => {
+  it('re-throws any other audit failure', async () => {
     const { deps } = makeDeps({
       referralPayoutModel: {
+        countDocuments: jest.fn(async () => 0),
         updateOne: jest.fn(async () => {
           throw new Error('mongo unavailable');
         }),
@@ -173,5 +141,84 @@ describe('awardReferralBonusForConversion', () => {
     await expect(
       awardReferralBonusForConversion(baseInput, deps),
     ).rejects.toThrow(/mongo unavailable/);
+  });
+});
+
+describe('awardReferralBonusForConversion > the ten-conversion ceiling', () => {
+  it('holds the ceiling the owner set', () => {
+    expect(REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND).toBe(10);
+  });
+
+  it('given the friend’s tenth approved conversion > still pays', async () => {
+    const { deps, cashCalls } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 9),
+    });
+    const result = await awardReferralBonusForConversion(baseInput, deps);
+    expect(result.status).toBe('paid');
+    expect(cashCalls).toHaveLength(1);
+  });
+
+  it('given the friend’s eleventh > pays nothing', async () => {
+    const { deps, cashCalls } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 10),
+    });
+    const result = await awardReferralBonusForConversion(baseInput, deps);
+    expect(result.status).toBe('friend_limit_reached');
+    expect(cashCalls).toHaveLength(0);
+  });
+
+  it('counts per friend, and excludes the conversion being paid right now', async () => {
+    const count = jest.fn(async () => 0);
+    const { deps } = makeDeps({ paidBonusCountForReferee: count });
+    await awardReferralBonusForConversion(baseInput, deps);
+    expect(count).toHaveBeenCalledWith(
+      baseInput.refereeUserId,
+      baseInput.sourceConversionId,
+    );
+  });
+
+  it('given a retry of the tenth > still pays, because the count excludes it', async () => {
+    // Excluding the current conversion is what makes a retry safe. Counting it
+    // would see ten already paid and refuse its own replay as an eleventh.
+    const { deps, cashCalls, auditRows } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 9),
+    });
+    await awardReferralBonusForConversion(baseInput, deps);
+    const replay = await awardReferralBonusForConversion(baseInput, deps);
+
+    expect(replay.status).toBe('paid');
+    if (replay.status !== 'paid') throw new Error('expected paid');
+    expect(replay.fresh).toBe(false);
+    expect(auditRows).toHaveLength(1);
+    // Both runs credit under one key, so the wallet is credited exactly once.
+    expect(cashCalls).toHaveLength(2);
+    expect(cashCalls[0].idempotencyKey).toBe(cashCalls[1].idempotencyKey);
+  });
+});
+
+describe('awardReferralBonusForConversion > when it pays nothing at all', () => {
+  it('given the switch is off > pays nothing', async () => {
+    const { deps, cashCalls } = makeDeps({ enabled: false });
+    const result = await awardReferralBonusForConversion(baseInput, deps);
+    expect(result.status).toBe('disabled');
+    expect(cashCalls).toHaveLength(0);
+  });
+
+  it('given the buyer arrived on their own > pays nothing', async () => {
+    const { deps, cashCalls } = makeDeps({
+      referrerLookup: jest.fn(async () => null),
+    });
+    const result = await awardReferralBonusForConversion(baseInput, deps);
+    expect(result.status).toBe('no_referrer');
+    expect(cashCalls).toHaveLength(0);
+  });
+
+  it('given someone referred themselves > pays nothing', async () => {
+    const { deps, cashCalls } = makeDeps({
+      referrerLookup: jest.fn(async () => baseInput.refereeUserId),
+    });
+    const result = await awardReferralBonusForConversion(baseInput, deps);
+    expect(result.status).toBe('self_referral');
+    expect(cashCalls).toHaveLength(0);
   });
 });

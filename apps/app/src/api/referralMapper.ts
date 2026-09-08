@@ -1,4 +1,7 @@
-import type { ReferralPointRecord, ReferralPointUser } from "@mobile/api/referralTypes";
+import type {
+  ReferralPointRecord,
+  ReferralPointUser,
+} from "@mobile/api/referralTypes";
 
 // View-model row for the referral invitation table — same shape as the
 // screen's fixture rows so the panel renders either source unchanged.
@@ -23,7 +26,9 @@ function maskReferredId(id: string | undefined): string {
 // projects the populate to `_id username`. Kept because a second consumer, or a
 // future widening of that projection, should not be one line away from putting
 // a contact detail on screen.
-function resolveIdentity(referredUser: ReferralPointRecord["referral_id"]): string {
+function resolveIdentity(
+  referredUser: ReferralPointRecord["referral_id"],
+): string {
   if (typeof referredUser === "string") {
     return maskReferredId(referredUser);
   }
@@ -62,7 +67,7 @@ export function countReferralInvites(points: ReferralPointRecord[]): number {
 }
 
 export function mapReferralPointsToInviteRows(
-  points: ReferralPointRecord[]
+  points: ReferralPointRecord[],
 ): ReferralInviteRow[] {
   return points.map((record) => ({
     // Referral signup rewards are account-category in the invitation tabs.
@@ -74,20 +79,25 @@ export function mapReferralPointsToInviteRows(
      * contradict the Reversed tag beside it. Report what they actually netted.
      */
     point:
-      record.type === "remove" || record.type === "pending"
+      record.type === "remove" ||
+      record.type === "joined" ||
+      record.type === "pending"
         ? "0 points"
         : `${record.point ?? 0} points`,
     /*
-     * "pending" is a friend who joined but has not verified a phone, so the
-     * reward is genuinely withheld rather than lost. Naming the wait is the
-     * honest read — and it tells the member the one thing that unblocks it,
-     * which "Success" beside 0 points would not.
+     * "joined" is a friend who signed up through this member's link. Signing up
+     * pays nothing since #2352 — referral points come from a live quest's
+     * friend_referral task — so this row records the invitation, not a reward.
+     * "Success" beside 0 points would read as a broken payout.
+     *
+     * "pending" is the same row from an API that predates the rename, kept so a
+     * client running ahead of the server does not fall through to "Success".
      */
     status:
       record.type === "remove"
         ? "Reversed"
-        : record.type === "pending"
-          ? "Waiting for phone"
+        : record.type === "joined" || record.type === "pending"
+          ? "Joined"
           : "Success",
     user: resolveIdentity(record.referral_id),
   }));

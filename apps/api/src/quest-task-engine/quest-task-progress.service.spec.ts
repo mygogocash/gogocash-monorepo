@@ -14,6 +14,11 @@ import {
   QuestFxUnavailableError,
   QuestTaskProgressService,
   questAwardIdentity,
+  referralScopeKey,
+  referralStageAwardPoints,
+  withinReferralPurchaseWindow,
+  questTaskWindowDate,
+  REFERRAL_PURCHASE_WINDOW_DAYS,
 } from './quest-task-progress.service';
 
 describe('QuestTaskProgressService pure contracts', () => {
@@ -682,24 +687,32 @@ describe('QuestTaskProgressService pure contracts', () => {
   });
 });
 
-describe('friend_referral sybil gate on account_created (#2246)', () => {
+describe('friend_referral pays in two halves (#2352)', () => {
   const occurredAt = new Date('2026-07-17T12:00:00.000Z');
 
-  const referralQuest = (questId: Types.ObjectId) => ({
+  const referralQuest = (
+    questId: Types.ObjectId,
+    completionRule: 'account_created' | 'first_earning_conversion',
+    points = 100,
+    rewardCaps: Record<string, number | null> = {
+      max_awards_per_user: null,
+      max_referrals_per_user: null,
+    },
+  ) => ({
     _id: questId,
     reward_model: 'task_v2',
     publication_status: 'published',
     config_revision: 1,
     start_date: new Date('2026-07-01T00:00:00.000Z'),
     end_date: new Date('2026-07-31T16:59:59.999Z'),
-    reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    reward_caps: rewardCaps,
     audience: { kind: 'all', tier_ids: [] },
     tasks: [
       {
         task_key: 'task_friend_referral_001',
         task_type: 'friend_referral',
-        completion_rule: 'account_created',
-        points: 100,
+        completion_rule: completionRule,
+        points,
         sort_order: 0,
         enabled: true,
         wording: 'Refer a friend',
@@ -710,37 +723,80 @@ describe('friend_referral sybil gate on account_created (#2246)', () => {
     ],
   });
 
-  const harness = (referee: Record<string, unknown> | null) => {
+  const harness = (
+    completionRule: 'account_created' | 'first_earning_conversion',
+    referee: Record<string, unknown> | null,
+    points = 100,
+    rewardCaps: Record<string, number | null> = {
+      max_awards_per_user: null,
+      max_referrals_per_user: null,
+    },
+    referralsAlreadyAwarded = 0,
+  ) => {
     const questId = new Types.ObjectId();
     const questModel = {
-      find: jest.fn().mockResolvedValue([referralQuest(questId)]),
+      find: jest
+        .fn()
+        .mockResolvedValue([
+          referralQuest(questId, completionRule, points, rewardCaps),
+        ]),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
     const userModel = {
       findById: jest.fn().mockResolvedValue(referee),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
+    const membershipModel = { findOne: jest.fn().mockResolvedValue(null) };
+    const pointRows = new Map<string, Record<string, unknown>>();
+    const pointModel = {
+      updateOne: jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          update: Record<string, unknown>,
+        ) => {
+          const key = String(filter.idempotency_key);
+          if (!pointRows.has(key)) {
+            pointRows.set(key, {
+              ...((update.$setOnInsert ?? {}) as Record<string, unknown>),
+            });
+          }
+          return {};
+        },
+      ),
+      findOne: jest.fn(async (filter: Record<string, unknown>) => {
+        return pointRows.get(String(filter.idempotency_key)) ?? null;
+      }),
+    };
     const ingestionModel = {
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue([{}]),
       updateOne: jest.fn().mockResolvedValue({}),
     };
-    const progressModel = { findOne: jest.fn().mockResolvedValue(null) };
+    const progressModel = {
+      findOne: jest.fn().mockResolvedValue(null),
+      countDocuments: jest.fn().mockResolvedValue(referralsAlreadyAwarded),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
+    const contributionModel = {
+      findOne: jest.fn().mockResolvedValue(null),
+      updateOne: jest.fn().mockResolvedValue({}),
+      create: jest.fn().mockResolvedValue([{}]),
+    };
     const failureHook = { afterStage: jest.fn().mockResolvedValue(undefined) };
     const service = new QuestTaskProgressService(
       questModel as never,
       userModel as never,
-      {} as never,
-      {} as never,
+      membershipModel as never,
+      pointModel as never,
       ingestionModel as never,
       progressModel as never,
-      {} as never,
+      contributionModel as never,
       {} as never,
       {} as never,
       failureHook as never,
       {} as never,
     );
-    return { service, questModel, userModel, ingestionModel, progressModel };
+    return { service, questModel, userModel, pointModel, progressModel };
   };
 
   const outboxFor = (
@@ -748,7 +804,7 @@ describe('friend_referral sybil gate on account_created (#2246)', () => {
     refereeId: Types.ObjectId,
   ) => ({
     source_type: 'account_registration',
-    source_event_id: 'transition-2246',
+    source_event_id: 'transition-2352',
     aggregate_id: refereeId.toHexString(),
     event_type: 'account_created',
     transition_version: 1,
@@ -760,71 +816,531 @@ describe('friend_referral sybil gate on account_created (#2246)', () => {
     },
   });
 
-  it('refuses the quest award when the referee has no verified phone', async () => {
+  const awardedPoints = (pointModel: { updateOne: jest.Mock }): number[] =>
+    pointModel.updateOne.mock.calls
+      .map(
+        (call) =>
+          (
+            call[1] as {
+              $setOnInsert?: { point?: number; action?: string };
+            }
+          ).$setOnInsert,
+      )
+      .filter((row) => row?.action === 'quest_task_v2')
+      .map((row) => Number(row?.point));
+
+  it('given account+purchase mode > when the friend joins > awards half the points', async () => {
     const referrerId = new Types.ObjectId();
     const refereeId = new Types.ObjectId();
-    const { service, userModel, progressModel } = harness({
+    const { service, pointModel } = harness('first_earning_conversion', {
       _id: refereeId,
-      verified_phone_e164: null,
+      verified_phone_e164: '+66812345678',
+      createdAt: occurredAt,
     });
 
-    const outcome = await service.applyOutboxInSession(
+    await service.applyOutboxInSession(
       outboxFor(referrerId, refereeId),
       undefined as never,
     );
 
-    expect(userModel.findById).toHaveBeenCalled();
-    expect(outcome).toMatchObject({ effect_count: 0 });
-    // Never reached the award path: no progress read, no award-cap lock.
-    expect(progressModel.findOne).not.toHaveBeenCalled();
-    expect(userModel.updateOne).not.toHaveBeenCalled();
+    expect(awardedPoints(pointModel)).toEqual([50]);
   });
 
-  it('reaches the award path when the referee has a verified phone', async () => {
+  it('given account+purchase mode > when the friend joins > scopes the row to the joined half', async () => {
     const referrerId = new Types.ObjectId();
     const refereeId = new Types.ObjectId();
-    const { service, progressModel } = harness({
+    const { service, progressModel } = harness('first_earning_conversion', {
       _id: refereeId,
       verified_phone_e164: '+66812345678',
+      createdAt: occurredAt,
     });
 
-    await service
-      .applyOutboxInSession(
-        outboxFor(referrerId, refereeId),
-        undefined as never,
-      )
-      .catch(() => undefined);
+    await service.applyOutboxInSession(
+      outboxFor(referrerId, refereeId),
+      undefined as never,
+    );
 
-    expect(progressModel.findOne).toHaveBeenCalled();
+    const scopeKeys = progressModel.findOne.mock.calls.map((call) =>
+      String(
+        (call[0] as { progress_scope_key?: unknown }).progress_scope_key ?? '',
+      ),
+    );
+    expect(scopeKeys).toContain(
+      `referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}:stage:joined`,
+    );
   });
 
-  it('#2345 phone_verified recovery outbox reaches the award path after later verify', async () => {
+  it('given account-only mode > when the friend joins > awards the whole task value', async () => {
     const referrerId = new Types.ObjectId();
     const refereeId = new Types.ObjectId();
-    const { service, progressModel } = harness({
+    const { service, pointModel } = harness('account_created', {
       _id: refereeId,
       verified_phone_e164: '+66812345678',
+      createdAt: occurredAt,
     });
 
-    await service
-      .applyOutboxInSession(
+    await service.applyOutboxInSession(
+      outboxFor(referrerId, refereeId),
+      undefined as never,
+    );
+
+    expect(awardedPoints(pointModel)).toEqual([100]);
+  });
+
+  it('given a friend with no verified phone > still awards the referrer', async () => {
+    const referrerId = new Types.ObjectId();
+    const refereeId = new Types.ObjectId();
+    const { service, pointModel } = harness('account_created', {
+      _id: refereeId,
+      verified_phone_e164: null,
+      createdAt: occurredAt,
+    });
+
+    await service.applyOutboxInSession(
+      outboxFor(referrerId, refereeId),
+      undefined as never,
+    );
+
+    expect(awardedPoints(pointModel)).toEqual([100]);
+  });
+});
+
+describe('referral purchase window (#2352)', () => {
+  const joinedAt = new Date('2026-07-01T00:00:00.000Z');
+  const daysAfterJoining = (days: number) =>
+    new Date(joinedAt.getTime() + days * 24 * 60 * 60 * 1000);
+
+  it('given the friend buys the same day > counts', () => {
+    expect(withinReferralPurchaseWindow(joinedAt, joinedAt)).toBe(true);
+  });
+
+  it('given the friend buys on day 89 > counts', () => {
+    expect(withinReferralPurchaseWindow(joinedAt, daysAfterJoining(89))).toBe(
+      true,
+    );
+  });
+
+  it('given the friend buys exactly on the last day > counts', () => {
+    expect(
+      withinReferralPurchaseWindow(
+        joinedAt,
+        daysAfterJoining(REFERRAL_PURCHASE_WINDOW_DAYS),
+      ),
+    ).toBe(true);
+  });
+
+  it('given the friend buys a day past the window > does not count', () => {
+    expect(
+      withinReferralPurchaseWindow(
+        joinedAt,
+        daysAfterJoining(REFERRAL_PURCHASE_WINDOW_DAYS + 1),
+      ),
+    ).toBe(false);
+  });
+
+  it('given a purchase dated before the account existed > does not count', () => {
+    expect(withinReferralPurchaseWindow(joinedAt, daysAfterJoining(-1))).toBe(
+      false,
+    );
+  });
+
+  it('holds the window the product agreed on', () => {
+    expect(REFERRAL_PURCHASE_WINDOW_DAYS).toBe(90);
+  });
+});
+
+describe('referral stage award split (#2352)', () => {
+  it('given account-only mode > the joined half is the whole task value', () => {
+    expect(
+      referralStageAwardPoints(
+        { points: 100, completion_rule: 'account_created' },
+        'joined',
+      ),
+    ).toBe(100);
+  });
+
+  it('given account+purchase mode > halves an even task value', () => {
+    const task = {
+      points: 100,
+      completion_rule: 'first_earning_conversion' as const,
+    };
+    expect(referralStageAwardPoints(task, 'joined')).toBe(50);
+    expect(referralStageAwardPoints(task, 'purchased')).toBe(50);
+  });
+
+  it('given an odd task value > the halves still sum to it', () => {
+    const task = {
+      points: 5,
+      completion_rule: 'first_earning_conversion' as const,
+    };
+    const joined = referralStageAwardPoints(task, 'joined');
+    const purchased = referralStageAwardPoints(task, 'purchased');
+    expect(joined + purchased).toBe(5);
+    expect(joined).toBe(2);
+    expect(purchased).toBe(3);
+  });
+
+  it('keeps the two halves in separate progress rows', () => {
+    const referrerId = new Types.ObjectId();
+    const refereeId = new Types.ObjectId();
+    expect(referralScopeKey(referrerId, refereeId, 'joined')).not.toBe(
+      referralScopeKey(referrerId, refereeId, 'purchased'),
+    );
+    expect(referralScopeKey(referrerId, refereeId, 'purchased')).toBe(
+      `referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}:stage:purchased`,
+    );
+  });
+});
+
+describe('referral points are uncapped (#2352)', () => {
+  const occurredAt = new Date('2026-07-17T12:00:00.000Z');
+
+  const run = async (rewardCaps: Record<string, number | null>) => {
+    const referrerId = new Types.ObjectId();
+    const refereeId = new Types.ObjectId();
+    const questId = new Types.ObjectId();
+    const quest = {
+      _id: questId,
+      reward_model: 'task_v2',
+      publication_status: 'published',
+      config_revision: 1,
+      start_date: new Date('2026-07-01T00:00:00.000Z'),
+      end_date: new Date('2026-07-31T16:59:59.999Z'),
+      reward_caps: rewardCaps,
+      audience: { kind: 'all', tier_ids: [] },
+      tasks: [
         {
-          source_type: 'account_registration',
-          source_event_id: `account:${refereeId.toHexString()}:phone_verified:v1`,
-          aggregate_id: refereeId.toHexString(),
-          event_type: 'phone_verified',
-          transition_version: 2,
-          occurred_at: occurredAt,
-          payload: {
+          task_key: 'task_friend_referral_001',
+          task_type: 'friend_referral',
+          completion_rule: 'account_created',
+          points: 100,
+          sort_order: 0,
+          enabled: true,
+          wording: 'Refer a friend',
+          wording_en: 'Refer a friend',
+          wording_th: 'ชวนเพื่อน',
+          notes: '',
+        },
+      ],
+    };
+    const pointRows = new Map<string, Record<string, unknown>>();
+    const pointModel = {
+      updateOne: jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          update: Record<string, unknown>,
+        ) => {
+          const key = String(filter.idempotency_key);
+          if (!pointRows.has(key)) {
+            pointRows.set(key, {
+              ...((update.$setOnInsert ?? {}) as Record<string, unknown>),
+            });
+          }
+          return {};
+        },
+      ),
+      findOne: jest.fn(
+        async (filter: Record<string, unknown>) =>
+          pointRows.get(String(filter.idempotency_key)) ?? null,
+      ),
+    };
+    const progressModel = {
+      findOne: jest.fn().mockResolvedValue(null),
+      // Whatever the ceiling is, the referrer is already past it.
+      countDocuments: jest.fn().mockResolvedValue(999),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
+    const service = new QuestTaskProgressService(
+      {
+        find: jest.fn().mockResolvedValue([quest]),
+        updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      } as never,
+      {
+        findById: jest.fn().mockResolvedValue({
+          _id: refereeId,
+          verified_phone_e164: '+66812345678',
+          createdAt: occurredAt,
+        }),
+        updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      } as never,
+      { findOne: jest.fn().mockResolvedValue(null) } as never,
+      pointModel as never,
+      {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue([{}]),
+        updateOne: jest.fn().mockResolvedValue({}),
+      } as never,
+      progressModel as never,
+      {
+        findOne: jest.fn().mockResolvedValue(null),
+        updateOne: jest.fn().mockResolvedValue({}),
+        create: jest.fn().mockResolvedValue([{}]),
+      } as never,
+      {} as never,
+      {} as never,
+      { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+    );
+
+    await service.applyOutboxInSession(
+      {
+        source_type: 'account_registration',
+        source_event_id: 'transition-cap',
+        aggregate_id: refereeId.toHexString(),
+        event_type: 'account_created',
+        transition_version: 1,
+        occurred_at: occurredAt,
+        payload: {
+          user_id: refereeId.toHexString(),
+          referrer_id: referrerId.toHexString(),
+          registration_source: 'firebase_google',
+        },
+      },
+      undefined as never,
+    );
+
+    return {
+      awarded: pointModel.updateOne.mock.calls
+        .map(
+          (call) =>
+            (call[1] as { $setOnInsert?: { action?: string } }).$setOnInsert,
+        )
+        .filter((row) => row?.action === 'quest_task_v2').length,
+      progressWrite: progressModel.updateOne.mock.calls[0]?.[1] as
+        | { $set?: { cap_reached?: boolean; cap_reason?: string | null } }
+        | undefined,
+    };
+  };
+
+  it('given a per-friend ceiling the referrer is already past > still awards', async () => {
+    const { awarded, progressWrite } = await run({
+      max_awards_per_user: null,
+      max_referrals_per_user: 1,
+    });
+    expect(awarded).toBe(1);
+    expect(progressWrite?.$set?.cap_reached).toBe(false);
+    expect(progressWrite?.$set?.cap_reason).toBeNull();
+  });
+
+  it('given a per-quest award ceiling the referrer is already past > still awards', async () => {
+    const { awarded, progressWrite } = await run({
+      max_awards_per_user: 1,
+      max_referrals_per_user: null,
+    });
+    expect(awarded).toBe(1);
+    expect(progressWrite?.$set?.cap_reached).toBe(false);
+  });
+});
+
+describe('which date picks a task its quest (#2352)', () => {
+  const purchasedAt = new Date('2026-09-20T00:00:00.000Z');
+  const joinedAt = new Date('2026-07-20T00:00:00.000Z');
+
+  it('given a referral task > uses the day the friend joined', () => {
+    expect(questTaskWindowDate('friend_referral', purchasedAt, joinedAt)).toBe(
+      joinedAt,
+    );
+  });
+
+  it('given a brand purchase task > uses the day of the purchase', () => {
+    expect(questTaskWindowDate('brand_purchase', purchasedAt, joinedAt)).toBe(
+      purchasedAt,
+    );
+  });
+
+  it('given a spend target task > uses the day of the purchase', () => {
+    expect(questTaskWindowDate('spend_target', purchasedAt, joinedAt)).toBe(
+      purchasedAt,
+    );
+  });
+
+  it('given a referral task with no join date on file > falls back to the event date', () => {
+    expect(questTaskWindowDate('friend_referral', purchasedAt, null)).toBe(
+      purchasedAt,
+    );
+  });
+});
+
+describe('the purchased half looks up quests by the friend join date (#2352)', () => {
+  it('searches the window that contained the signup, not only the purchase', async () => {
+    const refereeId = new Types.ObjectId();
+    const referrerId = new Types.ObjectId();
+    const joinedAt = new Date('2026-07-20T00:00:00.000Z');
+    const purchasedAt = new Date('2026-09-20T00:00:00.000Z');
+
+    const questModel = {
+      find: jest.fn().mockResolvedValue([]),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const service = new QuestTaskProgressService(
+      questModel as never,
+      {
+        findById: jest.fn().mockResolvedValue({
+          _id: refereeId,
+          referred_by: referrerId.toHexString(),
+          createdAt: joinedAt,
+        }),
+        updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+      } as never,
+      {} as never,
+      {} as never,
+      {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue([{}]),
+        updateOne: jest.fn().mockResolvedValue({}),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+    );
+
+    await service.applyOutboxInSession(
+      {
+        source_type: 'affiliate_conversion',
+        source_event_id: 'conversion:involve:acct:9001:transition:v1',
+        aggregate_id: 'involve:acct:9001',
+        event_type: 'approved',
+        transition_version: 1,
+        occurred_at: purchasedAt,
+        payload: {
+          event_type: 'approved',
+          occurred_at: purchasedAt,
+          current: {
             user_id: refereeId.toHexString(),
-            referrer_id: referrerId.toHexString(),
+            datetime_conversion: purchasedAt,
+            conversion_status: 'approved',
           },
         },
-        undefined as never,
-      )
-      .catch(() => undefined);
+      },
+      undefined as never,
+    );
 
-    expect(progressModel.findOne).toHaveBeenCalled();
+    const filter = questModel.find.mock.calls[0][0] as {
+      $or?: Array<Record<string, { $lte?: Date; $gte?: Date }>>;
+    };
+    const anchors = (filter.$or ?? []).map((clause) =>
+      String(clause.start_date?.$lte?.toISOString?.() ?? ''),
+    );
+    expect(anchors).toContain(joinedAt.toISOString());
+    expect(anchors).toContain(purchasedAt.toISOString());
+  });
+});
+
+describe('customer referral progress counts friends, not rows (#2349)', () => {
+  const questId = new Types.ObjectId();
+  const beneficiaryId = new Types.ObjectId();
+  const friendA = new Types.ObjectId();
+  const friendB = new Types.ObjectId();
+
+  const progressRow = (
+    refereeId: Types.ObjectId,
+    stage: 'joined' | 'purchased',
+    awarded: boolean,
+  ) => ({
+    quest_id: questId,
+    task_key: 'task_friend_referral_001',
+    task_type: 'friend_referral',
+    progress_scope_key: referralScopeKey(beneficiaryId, refereeId, stage),
+    beneficiary_user_id: beneficiaryId,
+    referee_user_id: refereeId,
+    current_value: awarded ? 1 : 0,
+    target_value: 1,
+    completed: awarded,
+    active_award: awarded,
+    award_epoch: 0,
+    active_awarded_points: awarded ? 5 : 0,
+    active_gogopass_bonus_points: 0,
+    cap_reached: false,
+    cap_reason: null,
+    config_revision: 1,
+  });
+
+  const readProgress = async (rows: Array<Record<string, unknown>>) => {
+    const quest = {
+      _id: questId,
+      reward_model: 'task_v2',
+      publication_status: 'published',
+      status: 'open',
+      config_revision: 1,
+      start_date: new Date('2026-07-01T00:00:00.000Z'),
+      end_date: new Date('2026-07-31T16:59:59.999Z'),
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+      audience: { kind: 'all', tier_ids: [] },
+      tasks: [
+        {
+          task_key: 'task_friend_referral_001',
+          task_type: 'friend_referral',
+          completion_rule: 'first_earning_conversion',
+          points: 10,
+          sort_order: 0,
+          enabled: true,
+          wording_en: 'Invite a friend',
+          wording_th: 'ชวนเพื่อน',
+          notes: '',
+        },
+      ],
+    };
+    const chain = {
+      sort: () => chain,
+      populate: () => Promise.resolve([quest]),
+    };
+    const service = new QuestTaskProgressService(
+      { find: jest.fn().mockReturnValue(chain) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { find: jest.fn().mockResolvedValue(rows) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const [questProgress] = await service.getCustomerProgress(
+      beneficiaryId.toHexString(),
+      new Date('2026-07-17T00:00:00.000Z'),
+    );
+    return questProgress.tasks[0].progress;
+  };
+
+  it('given two friends across three awarded halves > counts two friends', async () => {
+    const progress = await readProgress([
+      progressRow(friendA, 'joined', true),
+      progressRow(friendA, 'purchased', true),
+      progressRow(friendB, 'joined', true),
+    ]);
+    expect(progress.current).toBe(2);
+  });
+
+  it('given an uncapped referral task > never reads as finished', async () => {
+    const progress = await readProgress([
+      progressRow(friendA, 'joined', true),
+      progressRow(friendA, 'purchased', true),
+    ]);
+    expect(progress.state).toBe('in_progress');
+    expect(progress.target).toBeNull();
+  });
+
+  it('given no friends yet > reads as not started', async () => {
+    const progress = await readProgress([]);
+    expect(progress.current).toBe(0);
+    expect(progress.state).toBe('not_started');
+  });
+
+  it('given a friend whose halves were all reversed > reads as compensated', async () => {
+    const progress = await readProgress([
+      {
+        ...progressRow(friendA, 'joined', false),
+        compensated_at: new Date('2026-07-18T00:00:00.000Z'),
+        award_epoch: 1,
+      },
+    ]);
+    expect(progress.current).toBe(0);
+    expect(progress.state).toBe('compensated');
   });
 });
 
@@ -870,9 +1386,13 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
     questQuery.sort.mockReturnValue(questQuery);
     const progressModel = {
       find: jest.fn().mockResolvedValue(
-        opts.rows.map((row) => ({
+        opts.rows.map((row, index) => ({
           task_key: referralTask.task_key,
           task_type: 'friend_referral',
+          // Real referral rows always name their referee; one friend per row
+          // here, which is what these cases are describing.
+          referee_user_id: new Types.ObjectId(),
+          progress_scope_key: `referrer:x:referee:${index}:stage:joined`,
           current_value: 1,
           completed: false,
           active_award: false,
@@ -908,7 +1428,7 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
     return { service, userId, questId };
   };
 
-  it('stays in_progress after one awarded referral when the cap is higher', async () => {
+  it('stays in_progress after one awarded referral', async () => {
     const { service, userId } = harness({
       maxReferrals: 5,
       rows: [
@@ -925,11 +1445,12 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
     expect(quest.tasks[0]?.progress).toMatchObject({
       state: 'in_progress',
       current: 1,
-      target: 5,
+      // Referral points are uncapped, so there is no finish line to report.
+      target: null,
     });
   });
 
-  it('marks completed only once awarded referrals reach the quest cap', async () => {
+  it('never marks completed, however many friends land', async () => {
     const { service, userId } = harness({
       maxReferrals: 2,
       rows: [
@@ -950,13 +1471,14 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
 
     const [quest] = await service.getCustomerProgress(userId.toHexString(), at);
     expect(quest.tasks[0]?.progress).toMatchObject({
-      state: 'completed',
+      // An uncapped task has no finish line: it must never grey itself out.
+      state: 'in_progress',
       current: 2,
-      target: 2,
+      target: null,
     });
   });
 
-  it('excludes cap-refused referee rows from current so the label cannot read past the ceiling', async () => {
+  it('excludes historically cap-refused rows, which never earned anything', async () => {
     const { service, userId } = harness({
       maxReferrals: 5,
       rows: [
@@ -985,9 +1507,13 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
 
     const [quest] = await service.getCustomerProgress(userId.toHexString(), at);
     expect(quest.tasks[0]?.progress).toMatchObject({
-      state: 'completed',
+      // Uncapped now, so it stays open however many friends have landed.
+      state: 'in_progress',
+      // The two cap-refused rows never earned anything and must not inflate
+      // the count — that is what made the label read past the old ceiling.
       current: 5,
-      target: 5,
+      target: null,
+      // Historical rows keep their marks; nothing new is refused this way.
       cap_reached: true,
       cap_reason: 'max_referrals_per_user',
     });
@@ -1011,7 +1537,7 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
     expect(quest.tasks[0]?.progress).toMatchObject({
       state: 'compensated',
       current: 0,
-      target: 5,
+      target: null,
     });
   });
 

@@ -50,7 +50,6 @@ import {
   QuestTaskProgress,
   QuestTaskProgressDocument,
 } from './schemas/quest-task-progress.schema';
-import { refereeQualifiesForReferralBonus } from './referral-bonus-eligibility';
 
 type ConversionEventPayload = {
   event_type: string;
@@ -376,6 +375,12 @@ type EffectContext = {
   refereeId?: Types.ObjectId;
   scopeKey: string;
   target: number;
+  /**
+   * Points this row pays on completion. Equal to `task.points` for every task
+   * type except a two-half `friend_referral`, where each half carries its own
+   * share — so `applyEffect` must never reach back to `task.points`.
+   */
+  awardPoints: number;
   sourceAggregateId: string;
   conversion?: ConversionEventPayload;
   // #1060 Phase 8 — carried only for partner_action so applyEffect can pick
@@ -423,6 +428,112 @@ export function customerOffer(task: CanonicalQuestTask) {
   };
 }
 
+/**
+ * A friend referral settles in up to two independent halves, each its own
+ * progress row: `joined` when the friend's account appears, `purchased` when
+ * their first cashback is approved. Two rows rather than one row with a
+ * target of two, so the existing award/compensation machinery reverses a
+ * refunded purchase without disturbing the half that was already earned.
+ */
+export type ReferralStage = 'joined' | 'purchased';
+
+/** Days a referred friend has, from signing up, to make a counting purchase. */
+export const REFERRAL_PURCHASE_WINDOW_DAYS = 90;
+
+export function referralScopeKey(
+  beneficiaryId: Types.ObjectId,
+  refereeId: Types.ObjectId,
+  stage: ReferralStage,
+): string {
+  return `referrer:${beneficiaryId.toHexString()}:referee:${refereeId.toHexString()}:stage:${stage}`;
+}
+
+/**
+ * `account_created` pays the whole task value the moment the friend joins.
+ * `first_earning_conversion` splits it in half.
+ *
+ * The halves are floor/remainder rather than two rounded halves so they always
+ * sum back to the task value. Publish preflight refuses an odd `points` for the
+ * split rule, so in practice both halves are equal; this keeps an odd value
+ * inherited from older data honest instead of quietly minting or losing a point.
+ */
+/**
+ * True when a purchase falls inside the referred friend's counting window.
+ * A purchase dated before the account existed is refused rather than treated
+ * as day zero — it means the attribution is wrong, not that it was early.
+ */
+export function withinReferralPurchaseWindow(
+  joinedAt: Date,
+  purchasedAt: Date,
+  windowDays: number = REFERRAL_PURCHASE_WINDOW_DAYS,
+): boolean {
+  const elapsedMs = purchasedAt.getTime() - joinedAt.getTime();
+  if (elapsedMs < 0) return false;
+  return elapsedMs <= windowDays * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Which date decides the quest a task's award belongs to.
+ *
+ * Every other task type is judged on when the event happened — a purchase
+ * counts toward the campaign it was made in. A referral cannot be: the friend
+ * has REFERRAL_PURCHASE_WINDOW_DAYS to buy something, and cashback then takes
+ * weeks more to approve, so the purchased half almost always lands after the
+ * campaign closed. Anchoring it to the day the friend JOINED keeps both halves
+ * on the same quest — the one that was live when the invite paid off.
+ *
+ * Falls back to the event date when no join date is known, which keeps the
+ * behaviour of an unattributable row identical to the old rule.
+ */
+export function questTaskWindowDate(
+  taskType: string,
+  eventSelectionAt: Date,
+  refereeJoinedAt: Date | null,
+): Date {
+  return taskType === 'friend_referral' && refereeJoinedAt
+    ? refereeJoinedAt
+    : eventSelectionAt;
+}
+
+export function referralStageAwardPoints(
+  // Structural rather than Pick<CanonicalQuestTask, …>: that type is a union
+  // and `completion_rule` lives on only some of its members, so Pick narrows
+  // to the shared keys and drops the very field this reads.
+  task: {
+    points: number;
+    completion_rule?: 'account_created' | 'first_earning_conversion';
+  },
+  stage: ReferralStage,
+): number {
+  const points = Number(task.points);
+  if (task.completion_rule !== 'first_earning_conversion') return points;
+  const joined = Math.floor(points / 2);
+  return stage === 'joined' ? joined : points - joined;
+}
+
+/**
+ * Which friend a referral progress row belongs to.
+ *
+ * A friend's two halves share a `referee_user_id`, so counting distinct keys
+ * counts PEOPLE rather than payments. The fallbacks matter: a row is never
+ * dropped for lacking an identity, because a dropped row silently understates
+ * how many friends a member has invited.
+ */
+function referralFriendKey(row: {
+  referee_user_id?: unknown;
+  progress_scope_key?: unknown;
+  _id?: unknown;
+}): string {
+  const refereeId = String(row.referee_user_id ?? '').trim();
+  if (refereeId) return refereeId;
+  // The scope key carries the same pair; strip the stage so both halves agree.
+  const scope = String(row.progress_scope_key ?? '')
+    .trim()
+    .replace(/:stage:[^:]*$/, '');
+  if (scope) return scope;
+  return String(row._id ?? '');
+}
+
 @Injectable()
 export class QuestTaskProgressService {
   constructor(
@@ -453,13 +564,6 @@ export class QuestTaskProgressService {
     const sourceType = String(outbox.source_type);
     const sourceEventId = String(outbox.source_event_id);
     const payload = (outbox.payload ?? {}) as Record<string, unknown>;
-    if (
-      sourceType === 'account_registration' &&
-      payload.base_referral_reconciliation_required === true
-    ) {
-      await this.reconcileBaseReferralInSession(payload, session);
-      await this.failureHook.afterStage('after_base_referral_reconciliation');
-    }
     const existing = await this.ingestionModel.findOne(
       { source_type: sourceType, source_event_id: sourceEventId },
       null,
@@ -501,6 +605,21 @@ export class QuestTaskProgressService {
       payload,
       occurredAt,
     );
+    // A conversion carries two candidate anchors: the purchase itself, and —
+    // when the buyer was referred — the day they joined, which is what a
+    // referral's purchased half is judged on (see questTaskWindowDate). Both
+    // windows are searched, then each task is held to its own anchor below.
+    const refereeJoinedAt = await this.refereeJoinedAtForEvent(
+      sourceType,
+      payload,
+      session,
+    );
+    const anchors = [
+      selectionAt,
+      ...(refereeJoinedAt && refereeJoinedAt.getTime() !== selectionAt.getTime()
+        ? [refereeJoinedAt]
+        : []),
+    ];
     // `close` removes a quest from customer-facing discovery but is not an
     // economic cutoff. A conversion purchased inside the immutable campaign
     // window may approve, reverse, or correct after the campaign is closed.
@@ -508,8 +627,10 @@ export class QuestTaskProgressService {
       {
         reward_model: 'task_v2',
         publication_status: { $ne: 'draft' },
-        start_date: { $lte: selectionAt },
-        end_date: { $gte: selectionAt },
+        $or: anchors.map((anchor) => ({
+          start_date: { $lte: anchor },
+          end_date: { $gte: anchor },
+        })),
       },
       null,
       { session },
@@ -518,9 +639,10 @@ export class QuestTaskProgressService {
     const outcomes: Array<Record<string, unknown>> = [];
     for (const candidate of candidates) {
       const quest = await this.adoptQuestRevision(candidate, session);
+      const questStart = new Date(quest.start_date);
+      const questEnd = new Date(quest.end_date);
       if (
-        selectionAt < new Date(quest.start_date) ||
-        selectionAt > new Date(quest.end_date)
+        !anchors.some((anchor) => anchor >= questStart && anchor <= questEnd)
       ) {
         continue;
       }
@@ -529,6 +651,15 @@ export class QuestTaskProgressService {
       );
       for (const task of tasks) {
         if (!task.enabled) continue;
+        // Each task answers to its own anchor. Without this the widened query
+        // above would let a purchase made months after a campaign closed
+        // satisfy that campaign's brand_purchase task.
+        const taskWindowAt = questTaskWindowDate(
+          task.task_type,
+          selectionAt,
+          refereeJoinedAt,
+        );
+        if (taskWindowAt < questStart || taskWindowAt > questEnd) continue;
         const effect = await this.effectForEvent(
           quest,
           task,
@@ -570,54 +701,6 @@ export class QuestTaskProgressService {
     );
     await this.failureHook.afterStage('after_outcome_update');
     return outcome;
-  }
-
-  private async reconcileBaseReferralInSession(
-    payload: Record<string, unknown>,
-    session: ClientSession,
-  ): Promise<void> {
-    const referrerId = objectId(payload.referrer_id);
-    const refereeId = objectId(payload.user_id);
-    if (!referrerId || !refereeId || referrerId.equals(refereeId)) {
-      throw new Error(
-        'Base referral reconciliation marker has invalid referral identities.',
-      );
-    }
-    // #1060 Phase 5 sybil gate. Reload the referee inside the session and
-    // refuse until Firebase phone verification is on file. The *first*
-    // account_registration drain used to stamp the outbox `completed` even
-    // when this returned early (#2345) — recovery is a *new* outbox row
-    // enqueued from `UserService.claimVerifiedPhone`
-    // (`account:<id>:phone_verified:v1`), not a re-drain of the completed
-    // registration row.
-    const referee = await this.userModel.findById(refereeId, null, { session });
-    if (!refereeQualifiesForReferralBonus(referee)) {
-      return;
-    }
-    const idempotencyKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`;
-    const expected = {
-      user_id: referrerId,
-      referral_id: refereeId,
-      conversion_id: 0,
-      point: 50,
-      type: 'add',
-      action: 'referral',
-      idempotency_key: idempotencyKey,
-    };
-    await this.pointModel.updateOne(
-      { idempotency_key: idempotencyKey },
-      { $setOnInsert: expected },
-      { upsert: true, session },
-    );
-    const winner = await this.pointModel.findOne(
-      { idempotency_key: idempotencyKey },
-      null,
-      { session },
-    );
-    if (!winner) {
-      throw new Error('Base referral reconciliation produced no ledger row.');
-    }
-    assertSamePointLedgerEffect(winner, expected);
   }
 
   private async adoptQuestRevision(
@@ -666,6 +749,28 @@ export class QuestTaskProgressService {
     );
   }
 
+  /**
+   * The signup date of the user a conversion belongs to, when they were
+   * referred by somebody. Null for every other event type, and for a buyer
+   * who arrived on their own — in both cases there is no referral half to
+   * place and the purchase date is the only anchor that matters.
+   */
+  private async refereeJoinedAtForEvent(
+    sourceType: string,
+    payload: Record<string, unknown>,
+    session: ClientSession,
+  ): Promise<Date | null> {
+    if (sourceType !== 'affiliate_conversion') return null;
+    const current = (payload.current ?? {}) as Record<string, unknown>;
+    const userId = objectId(current.user_id);
+    if (!userId) return null;
+    const buyer = (await this.userModel.findById(userId, null, {
+      session,
+    })) as unknown as { referred_by?: string; createdAt?: unknown } | null;
+    if (!buyer?.referred_by) return null;
+    return validDate(buyer.createdAt);
+  }
+
   private async effectForEvent(
     quest: Quest & { _id: Types.ObjectId },
     task: CanonicalQuestTask,
@@ -675,35 +780,27 @@ export class QuestTaskProgressService {
     session: ClientSession,
   ): Promise<EffectContext | null> {
     if (sourceType === 'account_registration') {
-      if (
-        task.task_type !== 'friend_referral' ||
-        task.completion_rule !== 'account_created'
-      ) {
-        return null;
-      }
+      // Both completion rules pay something here. `account_created` pays the
+      // whole task value; `first_earning_conversion` pays the joined half now
+      // and leaves the purchased half to the conversion branch below.
+      if (task.task_type !== 'friend_referral') return null;
       const beneficiaryId = objectId(payload.referrer_id);
       const refereeId = objectId(payload.user_id);
       if (!beneficiaryId || !refereeId || beneficiaryId.equals(refereeId)) {
         return null;
       }
-      // #2246 / #2345 sybil gate. Same phone proof as base referral. The first
-      // registration drain settles `ignored` when the gate is closed; a later
-      // phone verify enqueues `account:<id>:phone_verified:v1` so this path
-      // re-runs against a fresh ingestion id (transition_version 2). Ledger
-      // idempotency + previouslyAwarded keep a second success from double-paying.
-      const referee = await this.userModel.findById(refereeId, null, {
-        session,
-      });
-      if (!refereeQualifiesForReferralBonus(referee)) {
-        return null;
-      }
+      // No phone-verification gate. #2246 added one because the flat 50-point
+      // signup bonus was farmable, and it made every sign-up method that
+      // cannot prove a phone — LINE, Google, Apple, wallet — silently worth
+      // nothing to the referrer. Every sign-up method now counts.
       return {
         quest,
         task,
         beneficiaryId,
         refereeId,
-        scopeKey: `referrer:${beneficiaryId.toHexString()}:referee:${refereeId.toHexString()}`,
+        scopeKey: referralScopeKey(beneficiaryId, refereeId, 'joined'),
         target: 1,
+        awardPoints: referralStageAwardPoints(task, 'joined'),
         sourceAggregateId,
       };
     }
@@ -742,6 +839,7 @@ export class QuestTaskProgressService {
         beneficiaryId,
         scopeKey: `user:${beneficiaryId.toHexString()}`,
         target: 1,
+        awardPoints: task.points,
         sourceAggregateId,
         partnerRankBearing: rankBearing,
         partnerKey,
@@ -763,6 +861,7 @@ export class QuestTaskProgressService {
         beneficiaryId: userId,
         scopeKey: `user:${userId.toHexString()}`,
         target: 1,
+        awardPoints: task.points,
         sourceAggregateId,
         conversion,
       };
@@ -774,6 +873,7 @@ export class QuestTaskProgressService {
         beneficiaryId: userId,
         scopeKey: `user:${userId.toHexString()}`,
         target: task.target_thb_minor,
+        awardPoints: task.points,
         sourceAggregateId,
         conversion,
       };
@@ -786,16 +886,29 @@ export class QuestTaskProgressService {
     if (task.completion_rule !== 'first_earning_conversion') return null;
     const referee = (await this.userModel.findById(userId, null, {
       session,
-    })) as unknown as { referred_by?: string } | null;
+    })) as unknown as { referred_by?: string; createdAt?: unknown } | null;
     const beneficiaryId = objectId(referee?.referred_by);
     if (!beneficiaryId || beneficiaryId.equals(userId)) return null;
+    // The friend has REFERRAL_PURCHASE_WINDOW_DAYS from signing up to buy
+    // something that counts. Measured signup → purchase, not signup → cashback
+    // approval: a shop can sit on an approval for two months, and the referrer
+    // should not lose a half because of the merchant's own settlement pace.
+    //
+    // A missing or unparseable signup date fails closed. It is the anchor for
+    // the whole rule, and guessing it would silently widen the window to
+    // forever for exactly the rows whose provenance is already doubtful.
+    const joinedAt = validDate(referee?.createdAt);
+    const purchasedAt = validDate(current.datetime_conversion);
+    if (!joinedAt || !purchasedAt) return null;
+    if (!withinReferralPurchaseWindow(joinedAt, purchasedAt)) return null;
     return {
       quest,
       task,
       beneficiaryId,
       refereeId: userId,
-      scopeKey: `referrer:${beneficiaryId.toHexString()}:referee:${userId.toHexString()}`,
+      scopeKey: referralScopeKey(beneficiaryId, userId, 'purchased'),
       target: 1,
+      awardPoints: referralStageAwardPoints(task, 'purchased'),
       sourceAggregateId,
       conversion,
     };
@@ -826,24 +939,12 @@ export class QuestTaskProgressService {
       throw new Error('Quest award-cap beneficiary lock was not acquired.');
     }
 
-    const referralCap = quest.reward_caps?.max_referrals_per_user;
-    if (
-      task.task_type === 'friend_referral' &&
-      referralCap !== null &&
-      referralCap !== undefined
-    ) {
-      const referrals = await this.progressModel.countDocuments(
-        {
-          quest_id: quest._id,
-          task_type: 'friend_referral',
-          beneficiary_user_id: beneficiaryId,
-          referee_user_id: { $exists: true },
-          ...this.everAwardedFilter(),
-        },
-        { session },
-      );
-      if (referrals >= referralCap) return 'max_referrals_per_user';
-    }
+    // Referral points carry no ceiling of any kind — neither the per-friend
+    // `max_referrals_per_user` nor the per-quest `max_awards_per_user`. The
+    // prize a quest pays is a fixed, pre-set amount awarded by rank, so extra
+    // referral points move someone up the board; they do not mint extra money.
+    // A referral velocity alert watches for farming instead of a cap.
+    if (task.task_type === 'friend_referral') return null;
 
     const awardCap = quest.reward_caps?.max_awards_per_user;
     if (awardCap !== null && awardCap !== undefined) {
@@ -891,8 +992,15 @@ export class QuestTaskProgressService {
     eventFx: QuestFxRateProvider,
     benefitAt: Date,
   ): Promise<Record<string, unknown> | null> {
-    const { quest, task, beneficiaryId, refereeId, scopeKey, conversion } =
-      context;
+    const {
+      quest,
+      task,
+      beneficiaryId,
+      refereeId,
+      scopeKey,
+      conversion,
+      awardPoints,
+    } = context;
     const identity = {
       quest_id: quest._id,
       task_key: task.task_key,
@@ -1152,7 +1260,7 @@ export class QuestTaskProgressService {
         user_id: beneficiaryId,
         ...(refereeId ? { referral_id: refereeId } : {}),
         conversion_id: 0,
-        point: task.points,
+        point: awardPoints,
         type: decision.ledger.type,
         action: 'quest_task_v2',
         idempotency_key: decision.ledger.idempotency_key,
@@ -1220,7 +1328,7 @@ export class QuestTaskProgressService {
       }
       const bonusLedger = resolveGoGoPassQuestBonusLedger({
         baseLedgerKey: decision.ledger.idempotency_key,
-        basePoints: task.points,
+        basePoints: awardPoints,
         entitledAtAward,
         ledgerType: decision.ledger.type,
         originalBonusPoints,
@@ -1256,14 +1364,14 @@ export class QuestTaskProgressService {
 
     const previousActiveAwardedPoints = Number(
       previousProgress?.active_awarded_points ??
-        (previous.active_award ? task.points : 0),
+        (previous.active_award ? awardPoints : 0),
     );
     const previousActiveBonusPoints = Number(
       previousProgress?.active_gogopass_bonus_points ?? 0,
     );
     const nextActiveAwardedPoints =
       decision.ledger?.type === 'add'
-        ? task.points + gogopassBonusPoints
+        ? awardPoints + gogopassBonusPoints
         : decision.ledger?.type === 'remove'
           ? 0
           : decision.next.active_award
@@ -1322,7 +1430,7 @@ export class QuestTaskProgressService {
         ? {
             ledger_type: decision.ledger.type,
             beneficiary_user_id: beneficiaryId.toHexString(),
-            points_awarded: task.points + gogopassBonusPoints,
+            points_awarded: awardPoints + gogopassBonusPoints,
           }
         : {}),
       ...(capReached ? { cap_reached: capReached } : {}),
@@ -1429,6 +1537,14 @@ export class QuestTaskProgressService {
             (row) => row.compensated_at && !row.active_award,
           );
           const capped = matching.find((row) => row.cap_reached);
+          // A referral task is measured in FRIENDS. Its rows are halves — a
+          // friend who joined and then bought owns two of them — so summing
+          // row values reported one friend as two (#2349). Count distinct
+          // referees that actually earned something instead.
+          const isReferral = task.task_type === 'friend_referral';
+          const current = isReferral
+            ? new Set([...active, ...completed].map(referralFriendKey)).size
+            : matching.reduce((sum, row) => sum + Number(row.current_value), 0);
           const target =
             task.task_type === 'spend_target'
               ? task.target_thb_minor
@@ -1436,34 +1552,17 @@ export class QuestTaskProgressService {
                 ? 1
                 : task.task_type === 'partner_action'
                   ? 1
-                  : (quest.reward_caps?.max_referrals_per_user ?? null);
-          // friend_referral is multi-award: one progress row per referee.
-          // Cap-refused rows can still carry current_value:1 but never earn
-          // (#2349). Count currently awarded referees only — not
-          // award_epoch>0, or a reversed friend would stay on the bar.
-          const current =
-            task.task_type === 'friend_referral'
-              ? matching.filter(
-                  (row) => Boolean(row.active_award) || Boolean(row.completed),
-                ).length
-              : matching.reduce(
-                  (sum, row) => sum + Number(row.current_value),
-                  0,
-                );
-          // Single-award tasks complete on any active/completed row.
-          // friend_referral completes only at the quest referral ceiling;
-          // uncapped stays in_progress so the UI does not grey out after
-          // the first friend (#2349).
+                  : // Referral points carry no ceiling, so there is no target
+                    // to count toward. Reporting the old
+                    // `max_referrals_per_user` here would invent a finish line
+                    // that no longer stops anything.
+                    null;
+          // An uncapped referral task has no finish line, so it never reads
+          // 'completed' — it used to flip the moment one friend landed,
+          // telling the member they were done (#2349).
           const state = (():
             'not_started' | 'in_progress' | 'completed' | 'compensated' => {
-            if (task.task_type === 'friend_referral') {
-              if (
-                target !== null &&
-                target !== undefined &&
-                current >= Number(target)
-              ) {
-                return 'completed';
-              }
+            if (isReferral) {
               if (current > 0) return 'in_progress';
               if (compensated) return 'compensated';
               return 'not_started';

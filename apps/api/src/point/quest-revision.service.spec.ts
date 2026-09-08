@@ -736,7 +736,7 @@ describe('QuestRevisionService', () => {
     expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it('refuses to publish an account_created referral quest with no referrer ceiling (#2246)', async () => {
+  it('refuses to publish an account+purchase referral quest whose points cannot halve (#2352)', async () => {
     process.env.QUEST_TASK_V2_ENABLED = 'true';
     const id = new Types.ObjectId();
     const draft = {
@@ -754,10 +754,10 @@ describe('QuestRevisionService', () => {
         {
           task_key: 'task_referral_12345678',
           task_type: 'friend_referral',
-          points: 50,
+          points: 11,
           enabled: true,
           wording_en: 'Invite an eligible friend',
-          completion_rule: 'account_created',
+          completion_rule: 'first_earning_conversion',
         },
       ],
       reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
@@ -783,7 +783,7 @@ describe('QuestRevisionService', () => {
         },
         actorId,
       ),
-    ).rejects.toThrow('max_referrals_per_user');
+    ).rejects.toThrow('even point value');
     expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 

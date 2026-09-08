@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
 export type QuestEngineFailureStage =
-  | 'after_base_referral_reconciliation'
   | 'after_ingestion_claim'
   | 'after_high_water'
   | 'after_contribution'

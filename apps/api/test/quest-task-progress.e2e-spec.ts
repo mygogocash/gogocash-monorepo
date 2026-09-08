@@ -754,51 +754,6 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     expect(await progressModel.countDocuments({ quest_id: quest._id })).toBe(1);
   });
 
-  it('repairs a transiently missed base +50 before bonus completion with crash-safe retry', async () => {
-    const referrer = await userModel.create({ id_firebase: 'repair-referrer' });
-    const refereeId = new Types.ObjectId();
-    await createQuest([referralTask('repair-task', 'account_created', 90)]);
-    jest
-      .spyOn(pointModel, 'updateOne')
-      .mockRejectedValueOnce(new Error('transient base point failure'));
-
-    const result = await registration.registerVerified({
-      source: 'firebase:phone',
-      user: { _id: refereeId, id_firebase: 'repair-referee' },
-      referral_id: String(referrer._id),
-      occurred_at: new Date('2026-07-17T03:30:00.000Z'),
-    });
-    expect(result.referral_reconciliation_required).toBe(true);
-    expect(
-      await pointModel.countDocuments({
-        user_id: referrer._id,
-        referral_id: refereeId,
-      }),
-    ).toBe(0);
-
-    failureHook.stage = 'after_base_referral_reconciliation';
-    await expect(processEvent(result.source_event_id!)).rejects.toThrow(
-      'Injected quest failure',
-    );
-    expect(
-      await pointModel.countDocuments({
-        user_id: referrer._id,
-        referral_id: refereeId,
-      }),
-    ).toBe(0);
-
-    await processEvent(result.source_event_id!);
-    expect(
-      await pointModel
-        .find({ user_id: referrer._id, referral_id: refereeId })
-        .sort({ point: 1 })
-        .select('point action'),
-    ).toMatchObject([
-      { point: 50, action: 'referral' },
-      { point: 90, action: 'quest_task_v2' },
-    ]);
-  });
-
   it('awards late approval, compensates after end, and blocks after-end requalification', async () => {
     const user = await userModel.create({ id_firebase: 'conversion-user' });
     const quest = await createQuest(

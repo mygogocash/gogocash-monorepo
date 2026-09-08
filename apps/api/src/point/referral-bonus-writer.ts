@@ -1,6 +1,5 @@
 import { Types } from 'mongoose';
 import {
-  REFERRAL_BONUS_ACTION,
   calculateReferralBonusPoints,
   referralBonusPayoutKey,
 } from './referral-bonus';
@@ -8,37 +7,62 @@ import {
 /**
  * Referral bonus payout orchestration (MONEY / R0).
  *
+ * What this pays, in the founder's own numbers:
+ *
+ *   brand pays 100 raw cashback
+ *     → the friend keeps 70, exactly as they would with no referral
+ *     → GoGoCash keeps 20
+ *     → the inviter receives 10
+ *
+ * So the bonus is a percentage of the BRAND's raw payout, and it comes out of
+ * GoGoCash's own fee. It is emphatically not a cut of the friend's cashback:
+ * taking 10% of the friend's 70 would pay 7, quietly leave GoGoCash 23, and
+ * make the whole split not add up.
+ *
+ * It is paid as CASH into the inviter's wallet, alongside their own approved
+ * cashback — not as points. Points are a quest score; they rank a member for a
+ * prize and are a different system entirely.
+ *
  * Called only AFTER a referred friend's purchase conversion has been reconciled
  * and their cashback durably credited (see `awardReconciledPurchaseConversion`).
- * Because it runs strictly on approved+completed conversions, reversed/refunded
- * conversions never reach here — that is the reversal guard rail.
+ * The order is fixed and load-bearing: **conversion approved → GoGoCash paid →
+ * friend paid → inviter paid.** Nobody is ever paid before approval, which is
+ * why a paid-then-refunded clawback is not a case this path handles.
  *
  * Every side effect is idempotent:
- *  - the referrer credit goes through `PointService.addPointsToUser` with a
- *    deterministic key backed by a partial-unique index, so a retried event
- *    credits at most once;
+ *  - the cash credit carries a deterministic key, so a retried event credits
+ *    the wallet at most once;
  *  - the audit row upserts on the same key, so history never duplicates.
  */
+
+/**
+ * How many of a friend's approved conversions still earn their inviter.
+ * The eleventh onwards pays nothing.
+ */
+export const REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND = 10;
 
 export interface ReferralBonusInput {
   /** The referred friend who just earned cashback. */
   refereeUserId: string;
-  /** The friend's cashback (points) this bonus is a percentage of. */
-  sourceCashbackAmount: number;
+  /**
+   * The BRAND's raw cashback on the friend's purchase, before GoGoCash's fee —
+   * a conversion's `payout`. The inviter's share is a percentage of this.
+   */
+  sourceRawPayout: number;
+  /** Currency of that raw payout; the inviter is paid in the same one. */
+  sourceCurrency: string;
   /** Network conversion id of the friend's qualifying purchase. */
   sourceConversionId: number;
   /** The friend's own purchase payout key (namespaces the bonus key). */
   sourcePayoutKey: string;
 }
 
-interface PointWriter {
-  addPointsToUser(
-    userId: string,
-    points: number,
-    conversionId: number,
-    action?: string,
-    idempotencyKey?: string,
-  ): Promise<unknown>;
+export interface ReferrerCashCredit {
+  referrerUserId: string;
+  amount: number;
+  currency: string;
+  sourceConversionId: number;
+  idempotencyKey: string;
 }
 
 interface ReferralPayoutAuditModel {
@@ -56,7 +80,18 @@ export interface ReferralBonusDeps {
   referrerLookup: (refereeUserId: string) => Promise<string | null>;
   /** Current referral_bonus_percent from the FeeRate singleton. */
   feeRatePercentProvider: () => Promise<number>;
-  pointService: PointWriter;
+  /**
+   * How many bonuses this friend has already earned their inviter, EXCLUDING
+   * the conversion being paid right now. The exclusion is what makes a retry
+   * safe: counting the current conversion would let its own replay be refused
+   * as an eleventh.
+   */
+  paidBonusCountForReferee: (
+    refereeUserId: string,
+    excludeConversionId: number,
+  ) => Promise<number>;
+  /** Credits the inviter's wallet with real cashback, idempotently. */
+  creditReferrerCash: (credit: ReferrerCashCredit) => Promise<unknown>;
   referralPayoutModel: ReferralPayoutAuditModel;
   now?: Date;
 }
@@ -66,13 +101,14 @@ export type ReferralBonusResult =
   | { status: 'no_referrer' }
   | { status: 'self_referral' }
   | { status: 'zero_bonus' }
+  | { status: 'friend_limit_reached' }
   | {
       status: 'paid';
       referrerId: string;
       bonus: number;
       percent: number;
       idempotency_key: string;
-      /** True only when the audit row was freshly inserted (not an idempotent replay). */
+      /** True only when the audit row was freshly inserted (not a replay). */
       fresh: boolean;
     };
 
@@ -91,23 +127,28 @@ export async function awardReferralBonusForConversion(
   }
 
   const percent = await deps.feeRatePercentProvider();
-  // Throws on a negative/NaN source (reversal) — fail closed.
-  const bonus = calculateReferralBonusPoints(
-    input.sourceCashbackAmount,
-    percent,
-  );
+  // Throws on a negative/NaN source — fail closed rather than pay a guess.
+  const bonus = calculateReferralBonusPoints(input.sourceRawPayout, percent);
   if (bonus <= 0) return { status: 'zero_bonus' };
+
+  const alreadyPaid = await deps.paidBonusCountForReferee(
+    input.refereeUserId,
+    input.sourceConversionId,
+  );
+  if (alreadyPaid >= REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND) {
+    return { status: 'friend_limit_reached' };
+  }
 
   const key = referralBonusPayoutKey(input.sourcePayoutKey);
 
-  // 1) Credit the referrer (idempotent via the unique ledger key).
-  await deps.pointService.addPointsToUser(
-    referrerId,
-    bonus,
-    input.sourceConversionId,
-    REFERRAL_BONUS_ACTION,
-    key,
-  );
+  // 1) Credit the inviter's wallet (idempotent via the deterministic key).
+  await deps.creditReferrerCash({
+    referrerUserId: referrerId,
+    amount: bonus,
+    currency: input.sourceCurrency,
+    sourceConversionId: input.sourceConversionId,
+    idempotencyKey: key,
+  });
 
   // 2) Append the immutable audit row (idempotent upsert on the same key).
   // Mirror PointService.addPointsToUser: concurrent upserts against the unique
@@ -124,7 +165,7 @@ export async function awardReferralBonusForConversion(
           referee_id: new Types.ObjectId(input.refereeUserId),
           source_conversion_id: input.sourceConversionId,
           source_payout_key: input.sourcePayoutKey,
-          source_amount: input.sourceCashbackAmount,
+          source_amount: input.sourceRawPayout,
           percent: clampedPercent,
           bonus_amount: bonus,
           idempotency_key: key,

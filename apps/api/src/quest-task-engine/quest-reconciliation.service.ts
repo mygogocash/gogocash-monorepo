@@ -74,12 +74,6 @@ export class QuestReconciliationService {
         });
         if (exists) continue;
         const referrerId = transition.referrer_id;
-        const baseKey = referrerId
-          ? `referral:base:v1:referrer:${String(referrerId)}:referee:${String(transition.user_id)}`
-          : undefined;
-        const baseExists = baseKey
-          ? await this.pointModel.exists({ idempotency_key: baseKey })
-          : true;
         const inserted = await this.outboxModel.updateOne(
           {
             source_type: 'account_registration',
@@ -97,9 +91,6 @@ export class QuestReconciliationService {
                 user_id: String(transition.user_id),
                 registration_source: transition.registration_source,
                 referrer_id: referrerId ? String(referrerId) : null,
-                base_referral_reconciliation_required: Boolean(
-                  referrerId && !baseExists,
-                ),
               },
               status: 'pending',
               attempts: 0,

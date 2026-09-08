@@ -15,11 +15,7 @@ export type QuestTaskType =
   | "partner_action";
 type CanonicalQuestTaskType = Exclude<QuestTaskType, "points_threshold_bonus">;
 export type QuestTaskProgressUnit =
-  | "purchase"
-  | "referral"
-  | "thb_minor"
-  | "quest_points"
-  | "partner_event";
+  "purchase" | "referral" | "thb_minor" | "quest_points" | "partner_event";
 
 export type QuestTaskRow = {
   capLabel?: string;
@@ -232,6 +228,16 @@ function formatProgress(
     return locale === "th"
       ? `${currentThb} บาท / ${targetThb}${target == null ? "" : " บาท"}`
       : `THB ${currentThb} / ${target == null ? "" : "THB "}${targetThb}`;
+  }
+
+  // An uncapped referral has no denominator worth printing: the old string
+  // came out as "2 / No cap referrals", which reads like a bug. Referral
+  // points carry no ceiling by design, so name the friends instead.
+  if (unit === "referral" && target == null) {
+    const count = formatNumber(current, locale);
+    return locale === "th"
+      ? `ชวนเพื่อนแล้ว ${count} คน`
+      : `${count} ${current === 1 ? "friend" : "friends"} invited`;
   }
 
   const targetText =

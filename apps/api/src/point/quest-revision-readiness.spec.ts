@@ -1,6 +1,6 @@
 import {
   QUEST_REVISION_PREFLIGHT_REQUIRED,
-  QUEST_REVISION_REFERRAL_CAP_REQUIRED,
+  QUEST_REVISION_REFERRAL_SPLIT_UNEVEN,
   questRevisionContentBlockers,
   questRevisionWorkflowReadiness,
 } from './quest-revision-readiness';
@@ -135,10 +135,11 @@ describe('questRevisionWorkflowReadiness', () => {
   });
 });
 
-describe('friend_referral publication cap (#2246)', () => {
+describe('friend_referral publication rules (#2352)', () => {
   const referralDraft = (
     rewardCaps: Record<string, unknown> | undefined,
     completionRule = 'account_created',
+    points = 50,
   ) => ({
     publication_status: 'draft',
     reward_model: 'task_v2',
@@ -147,7 +148,7 @@ describe('friend_referral publication cap (#2246)', () => {
       {
         task_key: 'task_referral_12345678',
         task_type: 'friend_referral',
-        points: 50,
+        points,
         enabled: true,
         wording_en: 'Invite an eligible friend',
         completion_rule: completionRule,
@@ -161,32 +162,59 @@ describe('friend_referral publication cap (#2246)', () => {
     blocked_decisions: [],
   });
 
-  it.each([
-    ['no reward_caps at all', undefined],
-    ['an explicit null cap', { max_referrals_per_user: null }],
-    ['a zero cap', { max_referrals_per_user: 0 }],
-  ])(
-    'refuses to publish an account_created referral quest with %s',
-    (_label, caps) => {
-      expect(questRevisionContentBlockers(referralDraft(caps))).toContain(
-        QUEST_REVISION_REFERRAL_CAP_REQUIRED,
-      );
-    },
-  );
+  describe('the per-friend ceiling is no longer demanded', () => {
+    it.each([
+      ['no reward_caps at all', undefined],
+      ['an explicit null cap', { max_referrals_per_user: null }],
+      ['a zero cap', { max_referrals_per_user: 0 }],
+      ['a positive cap', { max_referrals_per_user: 20 }],
+    ])(
+      'publishes an account_created referral quest with %s',
+      (_label, caps) => {
+        expect(questRevisionContentBlockers(referralDraft(caps))).toEqual([]);
+      },
+    );
 
-  it('publishes once the referrer ceiling is an explicit positive integer', () => {
-    expect(
-      questRevisionContentBlockers(
-        referralDraft({ max_referrals_per_user: 20 }),
-      ),
-    ).not.toContain(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
+    it('publishes an account+purchase referral quest with no cap', () => {
+      expect(
+        questRevisionContentBlockers(
+          referralDraft(undefined, 'first_earning_conversion', 50),
+        ),
+      ).toEqual([]);
+    });
   });
 
-  it('leaves first_earning_conversion referral quests alone — farming one costs real cashback', () => {
-    expect(
-      questRevisionContentBlockers(
-        referralDraft(undefined, 'first_earning_conversion'),
-      ),
-    ).not.toContain(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
+  describe('an account+purchase task must split into two whole halves', () => {
+    it('refuses an odd point value', () => {
+      expect(
+        questRevisionContentBlockers(
+          referralDraft(undefined, 'first_earning_conversion', 11),
+        ),
+      ).toContain(QUEST_REVISION_REFERRAL_SPLIT_UNEVEN);
+    });
+
+    it('accepts an even point value', () => {
+      expect(
+        questRevisionContentBlockers(
+          referralDraft(undefined, 'first_earning_conversion', 10),
+        ),
+      ).not.toContain(QUEST_REVISION_REFERRAL_SPLIT_UNEVEN);
+    });
+
+    it('leaves account_created tasks alone — nothing is split there', () => {
+      expect(
+        questRevisionContentBlockers(
+          referralDraft(undefined, 'account_created', 11),
+        ),
+      ).not.toContain(QUEST_REVISION_REFERRAL_SPLIT_UNEVEN);
+    });
+
+    it('ignores a disabled task', () => {
+      const draft = referralDraft(undefined, 'first_earning_conversion', 11);
+      draft.tasks[0].enabled = false;
+      expect(questRevisionContentBlockers(draft)).not.toContain(
+        QUEST_REVISION_REFERRAL_SPLIT_UNEVEN,
+      );
+    });
   });
 });

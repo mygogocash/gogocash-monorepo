@@ -179,6 +179,10 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import {
+  isFeeExemptConversion,
+  SYNTHETIC_PAYOUT_OFFER_NAMES,
+} from './synthetic-payout-conversion';
+import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
   WithdrawBlockedError,
@@ -1783,8 +1787,11 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
-        if (item.offer_name === 'reward_conversion_quest') {
-          // Quest rewards are uncapped and fee-exempt (unchanged).
+        if (isFeeExemptConversion(item)) {
+          // Payouts GoGoCash minted — quest prizes and referral bonuses — are
+          // uncapped and fee-exempt. The fee was already taken out of the
+          // brand cashback that funded them, so charging it here takes it
+          // twice and the member receives less than they were promised.
           acc[currency] += item.payout;
         } else {
           // prod-readiness F7 + #998: fee first, then Max cap only on/after
@@ -2241,7 +2248,14 @@ export class WithdrawService {
           $addFields: {
             payoutNew: {
               $cond: [
-                { $eq: ['$offer_name', 'reward_conversion_quest'] },
+                // Must mirror isFeeExemptConversion, or the number a member
+                // reads differs from the balance they can actually withdraw.
+                {
+                  $or: [
+                    { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+                    { $eq: ['$quest_synthetic_reward', true] },
+                  ],
+                },
                 '$payout',
                 {
                   $let: {

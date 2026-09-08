@@ -784,21 +784,16 @@ function mockQuestRevisionWorkflow(quest: MockQuest) {
   }
   // Mirrors `questRevisionContentBlockers` (#2246). Kept in step so the mock
   // never shows a publishable Quest the API would refuse.
-  const referralCap = quest.reward_caps?.max_referrals_per_user;
   if (
     quest.tasks.some(
       (task) =>
         task.enabled !== false &&
         task.task_type === "friend_referral" &&
-        task.completion_rule === "account_created",
-    ) &&
-    !(
-      typeof referralCap === "number" &&
-      Number.isSafeInteger(referralCap) &&
-      referralCap >= 1
+        task.completion_rule === "first_earning_conversion" &&
+        Number(task.points) % 2 !== 0,
     )
   ) {
-    blockers.push("QUEST_REVISION_REFERRAL_CAP_REQUIRED");
+    blockers.push("QUEST_REVISION_REFERRAL_SPLIT_UNEVEN");
   }
   return {
     workflow_enabled: workflowEnabled,
