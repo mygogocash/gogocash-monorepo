@@ -150,6 +150,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
 - **Cost budget** — Pillar 5 — lean compute, Depot subscription maximize, preserved EAS quota, cached third-party calls. `knowledge/practice/cost-budget.md`
 - **Continuous discovery** — What to check before building anything. Real API responses or it didn't happen. `knowledge/practice/discovery.md`
+- **Issue tracker** — GitHub is the only live tracker. Linear is a frozen archive. `knowledge/practice/issue-tracker.md`
 - **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
 - **The lock-in loop** — The five-step CTO workflow, from discovery to founder handoff. `knowledge/practice/lock-in-loop.md`
 - **Loop reconciliation** — How the CTO mandate squares with the TDD workrules, R-tiers, and commit policy. `knowledge/practice/loop-reconciliation.md`

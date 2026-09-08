@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — [issue-tracker](./practice/issue-tracker.md): GitHub is
+  the only live tracker. Linear is a frozen archive
+  (`docs/linear-archive/2026-09-08/`).
 - **2026-09-07** — [app-menu](./admin/app-menu.md): admin **Show Beta badge**
   checkbox on every App-menu feature; customer Profile rows only.
 - **2026-09-07** — [homepage-cta](./cashback/homepage-cta.md): hide phone/tablet

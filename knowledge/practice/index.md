@@ -35,6 +35,7 @@ working-style rules in the same bucket as domain truth.
 - [session-startup](./session-startup.md) — the opening move
 - [context-headroom](./context-headroom.md) — pillars 6 & 7 (headroom + multi-agent)
 - [working-with-the-founder](./working-with-the-founder.md) — feedback, scoped diffs, Aside browser, env preference, maximize Depot + PostHog grant
+- [issue-tracker](./issue-tracker.md) — GitHub is the only live tracker; Linear is a frozen archive
 - [loop-reconciliation](./loop-reconciliation.md) — how this squares with the TDD workrules
 
 ## Policies — pillars 1–5 (measurable system half)

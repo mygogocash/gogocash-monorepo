@@ -9,6 +9,11 @@ description: >
 
 # GitHub issue house style — mygogocash/gogocash-monorepo
 
+**GitHub is the only live tracker.** Do not create Linear issues. Linear Free
+is over the 250-issue cap; the workspace is a frozen archive
+(`docs/linear-archive/2026-09-08/`). Canonical rule:
+[knowledge/practice/issue-tracker.md](../../../knowledge/practice/issue-tracker.md).
+
 Issues go to `mygogocash/gogocash-monorepo` (`gh` authed as `ladykirsah`). There
 are **no issue templates** in `.github/` — the body shape below is convention,
 not enforced by anything.
