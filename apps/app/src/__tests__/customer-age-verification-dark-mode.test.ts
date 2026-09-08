@@ -36,7 +36,7 @@ describe("customer age verification dark mode surfaces", () => {
       /input:[\s\S]*backgroundColor: pickThemed\(colors, colors\.fieldMuted, colors\.field\)/,
     );
     expect(source).not.toMatch(/input:[\s\S]*backgroundColor: colors\.card/);
-    expect(source).toMatch(/input:[\s\S]*borderColor: colors\.border/);
+    expect(source).toMatch(/input:[\s\S]*borderColor: colors\.controlLine/);
   });
 
   it("copy and actions > given dark theme > then use themed text and premium outline button", () => {
