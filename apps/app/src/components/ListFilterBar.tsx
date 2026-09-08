@@ -234,7 +234,7 @@ export function createListFilterBarStyles(colors: ThemeColors) {
     searchPill: {
       alignItems: "center",
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       flexDirection: "row",

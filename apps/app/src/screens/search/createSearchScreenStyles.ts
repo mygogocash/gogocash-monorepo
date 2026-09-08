@@ -30,7 +30,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     searchFieldShell: {
       alignItems: "center",
       backgroundColor: colors.field,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       flex: 1,

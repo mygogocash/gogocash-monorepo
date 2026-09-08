@@ -613,7 +613,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
     },
     countrySelect: {
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       justifyContent: "center",
@@ -628,7 +628,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
     },
     input: {
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,

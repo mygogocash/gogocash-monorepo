@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Theme scope
-description: Dark mode is customer-app only. Admin stays single-theme.
+description: Dark mode is customer-app only. Admin stays single-theme. Control outlines vs decorative hairlines.
 tags: [audience:internal, surfaces]
 timestamp: 2026-07-26T00:00:00Z
 ---
@@ -20,6 +20,20 @@ Account sub-pages (e.g. Consent Preferences at `/privacy-center`) use a
 `colors.card` shell with `colors.fieldMuted` nested cards.
 
 **Not** the mint `#F3FCF9` / `primarySoft` page wash. Match Account Settings.
+
+## Control outlines vs decorative hairlines
+
+Customer-app `colors.border` and `colors.borderStrong` are decorative — card
+frames, list dividers, text-labelled chips. They measure ~1.25:1 on the card
+and are not required to hit WCAG 1.4.11.
+
+`colors.controlLine` is the resting outline of a control whose edge is the
+thing that identifies it (text fields, search shells, dropdowns, checkbox and
+radio rings). It must clear 3:1 on `card`, `field`, and `fieldMuted`.
+
+`colors.panelLine` is only the four GoGoSpend add-panel controls on the wash.
+Do not reuse it on flat cards, and do not lift `border` app-wide to "fix"
+fields. GitHub #2524 Option 3.
 
 ## Monochrome icons
 

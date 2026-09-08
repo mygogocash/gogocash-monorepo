@@ -852,7 +852,7 @@ function createStyles(colors: ThemeColors) {
       paddingTop: spacing.sm,
     },
     input: {
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,

@@ -612,7 +612,7 @@ function createCompareStyles(colors: ThemeColors) {
     },
     inputBox: {
       backgroundColor: colors.field,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,

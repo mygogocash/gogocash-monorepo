@@ -949,7 +949,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   },
   radioDot: {
     alignItems: "center",
-    borderColor: "#BFC8C2",
+    borderColor: colors.controlLine,
     borderRadius: 10,
     borderWidth: 2,
     height: 20,
@@ -1075,7 +1075,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   },
   input: {
     backgroundColor: colors.card,
-    borderColor: "#E4EAE6",
+    borderColor: colors.controlLine,
     borderRadius: radii.md,
     borderWidth: 1,
     color: pickThemed(colors, "#103522", colors.accent),
@@ -1101,7 +1101,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   },
   otpBox: {
     alignItems: "center",
-    borderColor: "#E4EAE6",
+    borderColor: colors.controlLine,
     borderRadius: 12,
     borderWidth: 1,
     height: 48,

@@ -203,7 +203,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchPill: {
     alignItems: "center",
     backgroundColor: colors.card,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: radii.chip,
     borderWidth: 1,
     flexDirection: "row",

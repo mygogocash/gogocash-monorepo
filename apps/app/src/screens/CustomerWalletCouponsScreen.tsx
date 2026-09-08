@@ -238,7 +238,7 @@ function createWalletCouponsStyles(colors: ThemeColors) {
     inputRow: {
       alignItems: "center",
       backgroundColor: colors.fieldMuted,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: 16,
       borderWidth: 1.5,
       flexDirection: "row",

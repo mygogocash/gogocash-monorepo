@@ -186,7 +186,7 @@ function createDesktopHeaderSearchStyles(colors: ThemeColors) {
     shell: {
       alignItems: "center",
       backgroundColor: colors.field,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       boxShadow: shadows.cardCss,

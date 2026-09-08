@@ -320,7 +320,7 @@ function createLinkEmailStyles(colors: ThemeColors) {
     },
     input: {
       backgroundColor: pickThemed(colors, "#FFFFFF", "#1C1C1E"),
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,

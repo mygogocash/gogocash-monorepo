@@ -1958,7 +1958,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     inputBox: {
       alignItems: "center",
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: 16,
       borderWidth: 1.5,
       flexDirection: "row",

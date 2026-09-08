@@ -283,7 +283,7 @@ function createSheetStyles(colors: ThemeColors) {
      * the one that disagrees.
      */
     input: {
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: 16,
       borderWidth: 1.5,
       color: colors.ink,
@@ -301,7 +301,7 @@ function createSheetStyles(colors: ThemeColors) {
     },
     /* Same edge and corner as the name box beside it, at one mark wide. */
     emojiInput: {
-      borderColor: colors.borderStrong,
+      borderColor: colors.controlLine,
       borderRadius: 16,
       borderWidth: 1.5,
       color: colors.ink,

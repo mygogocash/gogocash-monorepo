@@ -946,7 +946,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   radioOuter: {
     alignItems: "center",
     backgroundColor: colors.field,
-    borderColor: pickThemed(colors, "#989898", colors.borderStrong),
+    borderColor: colors.controlLine,
     borderRadius: 12,
     borderWidth: 2,
     height: 24,
@@ -977,7 +977,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   phonePrefix: {
     alignItems: "center",
     backgroundColor: colors.field,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: 16,
     borderWidth: 1,
     justifyContent: "center",
@@ -991,7 +991,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   },
   input: {
     backgroundColor: colors.field,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: 16,
     borderWidth: 1,
     color: colors.ink,
@@ -1029,7 +1029,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   consentCheckbox: {
     alignItems: "center",
     backgroundColor: colors.field,
-    borderColor: pickThemed(colors, "#D0D5DD", colors.borderStrong),
+    borderColor: colors.controlLine,
     borderRadius: 6,
     borderWidth: 2,
     height: 20,

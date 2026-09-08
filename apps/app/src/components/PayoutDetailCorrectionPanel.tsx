@@ -190,7 +190,7 @@ function createStyles(colors: ThemeColors) {
     },
     input: {
       backgroundColor: colors.field,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: 16,
       borderWidth: 1.5,
       color: colors.ink,

@@ -177,7 +177,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **AccountPageShell** — The desktop profile shell used by Wallet, GoGoTrack, GoGoPass, and account pages. `knowledge/surfaces/account-page-shell.md`
 - **Bottom nav duplication** — Mobile bottom nav is a single shared component; home re-exports it. `knowledge/surfaces/bottom-nav-duplication.md`
-- **Theme scope** — Dark mode is customer-app only. Admin stays single-theme. `knowledge/surfaces/theme-scope.md`
+- **Theme scope** — Dark mode is customer-app only. Admin stays single-theme. Control outlines vs decorative hairlines. `knowledge/surfaces/theme-scope.md`
 
 ## testing
 

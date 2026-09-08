@@ -3790,7 +3790,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   countrySelectMobile: {
     backgroundColor: colors.field,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     height: CONTROL_HEIGHT,
     width: "100%",
   },
@@ -3883,7 +3883,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   dialCodeBox: {
     alignItems: "center",
     backgroundColor: colors.card,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: 16,
     borderWidth: 1.5,
     height: 48,
@@ -3892,7 +3892,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   dialCodeBoxMobile: {
     backgroundColor: colors.field,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     height: CONTROL_HEIGHT,
     width: 80,
   },
@@ -3909,7 +3909,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   emailField: {
     backgroundColor: colors.card,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: 16,
     borderWidth: 1.5,
     color: colors.ink,
@@ -3922,12 +3922,12 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   emailFieldMobile: {
     backgroundColor: colors.field,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     height: 54,
   },
   phoneInput: {
     backgroundColor: colors.card,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: 16,
     borderWidth: 1.5,
     color: colors.ink,
@@ -3946,7 +3946,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   phoneInputMobile: {
     backgroundColor: colors.field,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     height: CONTROL_HEIGHT,
   },
   phoneInputFocused: {
@@ -4018,8 +4018,9 @@ function createAuthScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     backgroundColor: colors.card,
     // Themed: the old hardcoded #D0D5DD is a light blue-grey that stayed light in
-    // dark mode, where it read as a bright outline.
-    borderColor: colors.borderStrong,
+    // dark mode, where it read as a bright outline. `controlLine` is the 3:1
+    // ring WCAG 1.4.11 asks of an empty checkbox (#2524).
+    borderColor: colors.controlLine,
     borderRadius: 7,
     borderWidth: 2,
     height: 22,
@@ -4241,7 +4242,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   otpBox: {
     alignItems: "center",
     backgroundColor: colors.card,
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: 14,
     borderWidth: 1.5,
     flex: 1,

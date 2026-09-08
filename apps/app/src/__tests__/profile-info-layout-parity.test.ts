@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { darkColors } from "@mobile/theme/colorPalettes";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const read = (rel: string): string => fs.readFileSync(path.join(mobileRoot, rel), "utf8");
@@ -198,27 +200,27 @@ describe("Country & region fields label themselves", () => {
  */
 describe("Set A field colours — available vs locked vs frame", () => {
   const AVAILABLE_BG = "#171E1C";
-  const AVAILABLE_BORDER = "#46524E";
+  const AVAILABLE_BORDER = darkColors.controlLine;
   const LOCKED_BG = "#141817";
   const LOCKED_BORDER = "#1E2422";
   // The shared card token, dark palette. Owner call 2026-08-12: every section
   // frame in the app uses this one value — Personal Information briefly had a
   // darker override and stood out from the cards around it. The original
   // field-edge collision does not return, because that was fixed by lifting
-  // the fields to #46524E, not by sinking the frame.
+  // the fields (now `colors.controlLine`, #2524), not by sinking the frame.
   const FRAME = "#2A302E";
   const DIVIDER = "#3A433F";
 
   it("available fields lift: lighter fill, brighter edge", () => {
     const box = styleBlock(panel, "inputBox");
     expect(box).toContain(AVAILABLE_BG);
-    expect(box).toContain(AVAILABLE_BORDER);
+    expect(box).toContain("colors.controlLine");
   });
 
   it("dropdowns use the available treatment, same as any other field", () => {
     const box = styleBlock(panel, "dropdownBox");
     expect(box).toContain(AVAILABLE_BG);
-    expect(box).toContain(AVAILABLE_BORDER);
+    expect(box).toContain("colors.controlLine");
   });
 
   it("locked fields recede, and are visibly not the available colours", () => {
@@ -226,7 +228,7 @@ describe("Set A field colours — available vs locked vs frame", () => {
     expect(box).toContain(LOCKED_BG);
     expect(box).toContain(LOCKED_BORDER);
     expect(box).not.toContain(AVAILABLE_BG);
-    expect(box).not.toContain(AVAILABLE_BORDER);
+    expect(box).not.toContain("colors.controlLine");
   });
 
   it("only the two uneditable fields (Email, Phone) get the locked style", () => {
@@ -290,13 +292,16 @@ describe("Set A field colours — available vs locked vs frame", () => {
     expect(rule).not.toContain("hairlineWidth");
   });
 
-  it("light theme is left alone — dark-only was the brief", () => {
-    // Every Set A colour is introduced through pickThemed(light, dark), so the
-    // light palette keeps its existing token. Comments are stripped first: the
-    // file documents these hexes in prose, and a mention is not a usage.
-    // FRAME is excluded — it is colors.border now, not a literal.
+  it("available field edges share controlLine; locked and dividers stay pickThemed", () => {
+    // #2524 lifted the available field edge on both themes via `controlLine`.
+    // Locked fill/edge and the section divider remain dark-only pickThemed
+    // overrides. Comments are stripped first: the file documents hexes in
+    // prose, and a mention is not a usage.
+    expect(stripComments(styleBlock(panel, "inputBox"))).toContain(
+      "colors.controlLine",
+    );
     const code = stripComments(panel);
-    for (const value of [AVAILABLE_BORDER, LOCKED_BORDER, DIVIDER]) {
+    for (const value of [LOCKED_BORDER, DIVIDER]) {
       const idx = code.indexOf(value);
       expect(idx, `${value} should appear in the source`).toBeGreaterThan(-1);
       expect(code.slice(Math.max(0, idx - 120), idx)).toContain("pickThemed");

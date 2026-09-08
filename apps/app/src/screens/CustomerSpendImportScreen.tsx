@@ -564,7 +564,7 @@ function createStyles(colors: ThemeColors) {
     },
     selectBar: {
       alignItems: "center",
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1.5,
       flexDirection: "row",

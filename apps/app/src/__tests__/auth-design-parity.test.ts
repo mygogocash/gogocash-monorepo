@@ -308,7 +308,7 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("const CONTROL_HEIGHT = 44;");
     expectStyleBlock(authFile, "countrySelectMobile", [
       "backgroundColor: colors.field",
-      "borderColor: colors.border",
+      "borderColor: colors.controlLine",
       "height: CONTROL_HEIGHT",
       'width: "100%"',
     ]);

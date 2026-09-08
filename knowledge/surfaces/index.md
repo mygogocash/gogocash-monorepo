@@ -16,7 +16,7 @@ bug class.
 
 - [account-page-shell](./account-page-shell.md) — the desktop profile shell and its rail
 - [bottom-nav-duplication](./bottom-nav-duplication.md) — two nav implementations, one behaviour
-- [theme-scope](./theme-scope.md) — dark mode is customer-app only
+- [theme-scope](./theme-scope.md) — dark mode is customer-app only; control vs decorative outlines
 
 Related: [GoGoSpend](../product/gogospend.md) lives at `/spend` (Profile + Home
 strip). It is not a tab. Homepage first-shop CTA is

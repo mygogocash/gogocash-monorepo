@@ -76,7 +76,7 @@ function createRegionPickerListStyles(colors: ThemeColors) {
   return StyleSheet.create({
     searchInput: {
       backgroundColor: colors.fieldMuted,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,

@@ -56,6 +56,16 @@ export type ThemeColors = {
    * flat card, and the panel's wash is a different ground entirely.
    */
   readonly panelLine: string;
+  /**
+   * Resting outline of a control whose edge is the thing that identifies it
+   * (text fields, search shells, dropdowns, checkbox and radio rings).
+   *
+   * Its own token because `border` / `borderStrong` are decorative card and
+   * list hairlines (~1.25:1 on the card — under WCAG 1.4.11's 3:1), and
+   * `panelLine` is the GoGoSpend wash-panel controls. Issue #2524
+   * Option 3: lift only this edge, not every hairline in the app.
+   */
+  readonly controlLine: string;
   readonly accent: string;
   readonly accentSoft: string;
   readonly textSoft: string;
@@ -120,6 +130,12 @@ export const lightColors: ThemeColors = {
    * #2523 put the money in/out track on this same line.
    */
   panelLine: "#709189",
+  /*
+   * Independently tunable from `panelLine`. A step stronger than the Spend
+   * wash line so a 1px field edge still clears 3:1 after anti-aliasing on
+   * white card / field / fieldMuted (measures 3.76:1 on the card).
+   */
+  controlLine: "#6B8A82",
   accent: "#005D46",
   accentSoft: "#007D5E",
   textSoft: "#989898",
@@ -157,6 +173,13 @@ export const darkColors: ThemeColors = {
    * money in/out track on this same line.
    */
   panelLine: "#647C75",
+  /*
+   * Same hex as `panelLine` today — both already clear 3:1 on dark card and
+   * field. Kept as a separate key so a later retune of one ground does not
+   * drag the other. The Personal Information "Set A" field edge (#46524E)
+   * measured only 2.05:1 on the card; this replaces that local lift.
+   */
+  controlLine: "#647C75",
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",
   textSoft: "#6B7572",

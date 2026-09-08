@@ -20,8 +20,9 @@ import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
  * same line so it is not the one leftover hairline in the panel.
  *
  * Deliberately NOT changed: the panel's own outer border, the calendar card,
- * and every hairline outside this panel. The same two greys draw those, and
- * lifting them app-wide is the owner's separate call.
+ * and decorative card/list hairlines. Field outlines elsewhere use
+ * `controlLine` (#2524 Option 3), not this token.
+
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");

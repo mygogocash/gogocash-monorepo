@@ -80,7 +80,7 @@ function styleBody(source: string, name: string): string {
  */
 const LOCKED_SEARCH_PILL: Record<string, string> = {
   backgroundColor: "colors.card",
-  borderColor: "colors.border",
+  borderColor: "colors.controlLine",
   borderRadius: "radii.chip",
   borderWidth: "1",
   gap: "spacing.xs",

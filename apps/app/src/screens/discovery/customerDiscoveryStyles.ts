@@ -48,7 +48,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     searchPill: {
       alignItems: "center",
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       flexDirection: "row",
@@ -184,7 +184,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoverySearchBox: {
       alignItems: "center",
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       flexDirection: "row",
@@ -659,7 +659,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectorySearchBox: {
       alignItems: "center",
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       flexDirection: "row",
@@ -986,7 +986,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
         "rgba(255,255,255,0.72)",
         colors.field,
       ),
-      borderColor: colors.borderStrong,
+      borderColor: colors.controlLine,
       borderRadius: 20,
       borderWidth: 1,
       flexDirection: "row",

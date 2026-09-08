@@ -402,7 +402,7 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     flexDirection: "row",
     backgroundColor: pickThemed(colors, colors.fieldMuted, colors.field),
-    borderColor: colors.border,
+    borderColor: colors.controlLine,
     borderRadius: radii.md,
     borderWidth: 1,
     color: colors.ink,

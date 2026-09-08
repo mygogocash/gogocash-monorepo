@@ -1599,7 +1599,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     },
     passwordField: {
       backgroundColor: colors.card,
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: 12,
       borderWidth: 1,
       color: colors.ink,
@@ -1807,7 +1807,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     },
     // #1429 — the typed-DELETE confirmation field.
     pdpaConfirmInput: {
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,

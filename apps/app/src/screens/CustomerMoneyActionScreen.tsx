@@ -3099,7 +3099,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     inputBox: {
       alignItems: "center",
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1,
       flexDirection: "row",
@@ -3162,7 +3162,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     idTypeBtnActive: {},
     radioOuter: {
       alignItems: "center",
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       height: 20,
@@ -3412,7 +3412,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     couponInputShell: {
       alignItems: "center",
       backgroundColor: colors.field,
-      borderColor: colors.borderStrong,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1.5,
       flexDirection: "row",
@@ -3543,7 +3543,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     selectBar: {
       alignItems: "center",
-      borderColor: colors.border,
+      borderColor: colors.controlLine,
       borderRadius: radii.md,
       borderWidth: 1.5,
       flexDirection: "row",

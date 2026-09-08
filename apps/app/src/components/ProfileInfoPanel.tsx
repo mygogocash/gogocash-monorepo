@@ -1551,8 +1551,9 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     backgroundColor: colors.card,
     // Shares the app-wide card token with every other section frame. This
     // briefly carried a darker override to escape the field edges; Set A solved
-    // that by lifting the fields to #46524E instead, so the override only made
-    // this one card look different from the cards around it.
+    // that by lifting the fields instead (`colors.controlLine` as of #2524), so
+    // the override only made this one card look different from the cards around
+    // it.
     borderColor: colors.border,
     borderRadius: 24,
     borderWidth: 1,
@@ -1821,7 +1822,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     // Set A "available": lifts off the card with a lighter fill and a clearly
     // brighter edge, so "I can type here" reads at a glance.
     backgroundColor: pickThemed(colors, colors.field, "#171E1C"),
-    borderColor: pickThemed(colors, colors.border, "#46524E"),
+    borderColor: colors.controlLine,
     borderRadius: 16,
     // 44/1.5 mirrors the sign-in page (CustomerAuthScreen `phoneInput` +
     // `phoneInputMobile`). The two screens previously disagreed — 56 at 1px
@@ -1892,10 +1893,10 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     paddingVertical: 4,
   },
   regionRule: {
-    // Its own value, deliberately between the card frame (#202624) and a field
-    // edge (#46524E): bright enough that the grouping actually reads, dim
-    // enough that a section line is never mistaken for a field outline — the
-    // collision this whole pass exists to remove.
+    // Its own value, deliberately between the card frame (`colors.border`) and
+    // a field edge (`colors.controlLine`): bright enough that the grouping
+    // actually reads, dim enough that a section line is never mistaken for a
+    // field outline — the collision this whole pass exists to remove.
     backgroundColor: pickThemed(colors, colors.border, "#3A433F"),
     // hairlineWidth resolves to 0.5 on retina, which is what made these vanish.
     height: 1,
@@ -1923,7 +1924,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     alignItems: "center",
     // Owner call: dropdowns are styled the same as any other input box.
     backgroundColor: pickThemed(colors, colors.field, "#171E1C"),
-    borderColor: pickThemed(colors, colors.border, "#46524E"),
+    borderColor: colors.controlLine,
     borderRadius: 16,
     // Matches inputBox exactly — a dropdown and a text field share rows, so a
     // 1px difference in either dimension reads as a misaligned form.
@@ -1942,7 +1943,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   // would need its own web/native branch for one short list of options.
   dropdownMenu: {
     backgroundColor: pickThemed(colors, colors.field, "#171E1C"),
-    borderColor: pickThemed(colors, colors.border, "#46524E"),
+    borderColor: colors.controlLine,
     borderRadius: 16,
     borderWidth: 1.5,
     marginTop: 6,
