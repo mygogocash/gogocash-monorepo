@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — Week B (#2515 / GGC-284) unparked. Phone wallet hero is
+  the withdraw entry; frozen/`block_reason=risk` copy is overlay Thai/VI.
+  See [wallet-state](./ledger/wallet-state.md).
 - **2026-09-08** — Added [quest-month-rollover](./rewards/quest-month-rollover.md):
   pin `CURRENT_QUEST_SCORE_SCOPE` only after the new month's quest exists;
   pinning early empties the live board (#2510 / #2424).

@@ -61,6 +61,17 @@ customer-app disclosure). Fee knobs live in
 [fee-structure](../admin/fee-structure.md). Payout-method uniqueness is enforced
 by [withdraw-method-identity](./withdraw-method-identity.md).
 
+## Withdraw entry and `block_reason=risk` (#2515)
+
+Phone withdraw entry is the wallet hero (`AccountWalletHeroCard` →
+`/withdraw`). Desktop keeps the row CTA. Do not add a second phone CTA.
+
+Frozen wallet and insufficient balance map to analytics `block_reason=risk`.
+The member never sees the enum. Frozen copy is the overlay line
+`Your wallet is frozen. Contact support before withdrawing.` (Thai / Vietnamese
+via `tc()`). Do not swallow it as `Could not complete withdrawal`, and do not
+dump raw API text. 806 is an Aug 2026 user count, not a withdraw rate.
+
 ## Testing note
 
 Withdraw and money tests require a Mongo **replica set**. The E2E harness

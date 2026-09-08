@@ -3,7 +3,16 @@ import type { WithdrawBlockedProps } from "@gogocash/analytics-schema";
 /**
  * Client-side withdraw funnel telemetry mapping.
  * Pure helpers — no amount raw values, no account numbers.
+ *
+ * #2515 — `block_reason=risk` is the schema label for frozen-wallet and
+ * insufficient-balance blocks. The member never sees the enum; they see
+ * these closed English strings, then `tc()`.
  */
+export const WITHDRAW_FROZEN_USER_COPY =
+  "Your wallet is frozen. Contact support before withdrawing.";
+
+const INSUFFICIENT_CLIENT_COPY = "Insufficient available balance.";
+const INSUFFICIENT_SERVER_COPY = "Insufficient cashback balance.";
 
 export type WithdrawFormTelemetry = {
   field_name: string;
@@ -31,11 +40,17 @@ export function mapWithdrawFormError(
         error_type: "min_amount",
         block_reason: "min_amount",
       };
-    case "Insufficient available balance.":
+    case INSUFFICIENT_CLIENT_COPY:
       // Align with server mapWithdrawBlockReason(insufficient_balance → risk).
       return {
         field_name: "amount",
         error_type: "insufficient_balance",
+        block_reason: "risk",
+      };
+    case WITHDRAW_FROZEN_USER_COPY:
+      return {
+        field_name: "form",
+        error_type: "wallet_frozen",
         block_reason: "risk",
       };
     case "Select a payout method before confirming withdrawal.":
@@ -83,4 +98,25 @@ export function mapWithdrawClientFailure(
     return WITHDRAW_CLIENT_FAILURE_REASON.NETWORK;
   }
   return WITHDRAW_CLIENT_FAILURE_REASON.UNKNOWN;
+}
+
+/**
+ * Closed user copy for known withdraw API/client failures. Never returns the
+ * raw provider string unless it is already one of our catalog English lines.
+ * Unknown 4xx stays null so the call site can use the generic fallback.
+ */
+export function userCopyForWithdrawFailure(error: unknown): string | null {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  if (message === WITHDRAW_FROZEN_USER_COPY) {
+    return WITHDRAW_FROZEN_USER_COPY;
+  }
+  if (message === INSUFFICIENT_SERVER_COPY || message === INSUFFICIENT_CLIENT_COPY) {
+    return INSUFFICIENT_CLIENT_COPY;
+  }
+  return null;
 }

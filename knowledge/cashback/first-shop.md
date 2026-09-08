@@ -36,7 +36,6 @@ Phone at register is GoGoCash identity, not MyCashback linking.
   account-linking from 2 Aug 2026. The MyCashback records are not a user pool.
 - Do not "fix" logged-out GoGoLink paste — it is inert by design. Week A is
   mint-after-login.
-- Week B wallet (GGC-284) stays parked.
 - Stack is Railway + Cloudflare. Do not migrate or invent AWS.
 
 ## Follow-ups (not this policy)
@@ -45,6 +44,9 @@ Phone at register is GoGoCash identity, not MyCashback linking.
   See [homepage-cta](./homepage-cta.md).
 - GGC-282: order-ID claim is a backstop, not a homepage CTA. See
   [order-id-claim](./order-id-claim.md).
+- #2515 / GGC-284: Week B is unparked. Phone wallet hero is the withdraw
+  entry; frozen/risk copy is overlay-translated. See
+  [wallet-state](../ledger/wallet-state.md).
 
 ## Source
 

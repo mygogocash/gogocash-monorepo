@@ -57,6 +57,7 @@
   "mobileStateErrorBody": "เกิดข้อผิดพลาดบางอย่าง กรุณาลองใหม่อีกครั้ง",
   "mobileErrorRequestFailed": "ไม่สามารถดำเนินการคำขอได้ กรุณาลองใหม่อีกครั้ง",
   "mobileErrorWithdrawalFailed": "ไม่สามารถถอนเงินได้ กรุณาลองใหม่อีกครั้ง",
+  "withdrawWalletFrozen": "กระเป๋าเงินถูกระงับ กรุณาติดต่อฝ่ายสนับสนุนก่อนถอนเงิน",
   "mobileErrorCashbackActivationFailed": "ไม่สามารถเปิดใช้งานแคชแบ็กได้ กรุณาลองใหม่อีกครั้ง",
   "mobileErrorLoadCatalogFailed": "ไม่สามารถโหลดแคตตาล็อกได้ กรุณาลองใหม่อีกครั้ง",
   "mobileWithdrawMinimum": "ยอดถอนขั้นต่ำคือ {min} THB",

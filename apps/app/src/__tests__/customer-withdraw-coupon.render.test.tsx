@@ -183,6 +183,8 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     ];
     payoutMethods.saveMethod.mockReset();
     analytics.trackWithdrawFormError.mockReset();
+    analytics.trackWithdrawBlocked.mockReset();
+    analytics.trackWithdrawFailed.mockReset();
     globalThis.localStorage.clear();
   });
 
@@ -595,8 +597,14 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     expect(
-      await screen.findByText(/Could not complete withdrawal/),
+      await screen.findByText(/Insufficient available balance/),
     ).toBeTruthy();
+    expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+    expect(analytics.trackWithdrawBlocked).toHaveBeenCalledWith(null, {
+      blockReason: "risk",
+      amount: 1000,
+    });
+    expect(analytics.trackWithdrawFailed).not.toHaveBeenCalled();
     expect(backend.post).toHaveBeenCalledWith(
       "/withdraw/bank-transfer",
       expect.anything(),
@@ -608,6 +616,40 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
         },
       },
     );
+    expect(observability.captureHandledException).not.toHaveBeenCalledWith(
+      rejection,
+      { surface: "CustomerMoneyActionScreen.withdraw" },
+    );
+  });
+
+  it("shows frozen-wallet copy and emits block_reason=risk, not the generic swallow", async () => {
+    const rejection = new ApiError(
+      "Your wallet is frozen. Contact support before withdrawing.",
+      403,
+      "FORBIDDEN",
+    );
+    backend.post.mockImplementation((path: string) => {
+      if (path !== "/withdraw/bank-transfer") {
+        throw new Error(`Unexpected POST ${path}`);
+      }
+      return Promise.reject(rejection);
+    });
+
+    renderWithdrawScreen();
+    enterValidWithdrawal();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    expect(
+      await screen.findByText(
+        /Your wallet is frozen\. Contact support before withdrawing/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+    expect(analytics.trackWithdrawBlocked).toHaveBeenCalledWith(null, {
+      blockReason: "risk",
+      amount: 1000,
+    });
+    expect(analytics.trackWithdrawFailed).not.toHaveBeenCalled();
     expect(observability.captureHandledException).not.toHaveBeenCalledWith(
       rejection,
       { surface: "CustomerMoneyActionScreen.withdraw" },

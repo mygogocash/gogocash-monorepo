@@ -41,7 +41,7 @@ paste path is the bulk of `unattributed_manual_link` orphans.
 
 - Do not make Paste and Go the first-shop homepage CTA.
 - Do not "fix" logged-out GoGoLink paste — it is inert by design.
-- Do not rebuild MyCashback linking. Week B wallet stays parked.
+- Do not rebuild MyCashback linking.
 - Order-ID claim is a backstop, not a homepage CTA — see
   [order-id-claim](./order-id-claim.md).
 

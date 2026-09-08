@@ -44,6 +44,7 @@ import {
 import {
   mapWithdrawClientFailure,
   mapWithdrawFormError,
+  userCopyForWithdrawFailure,
   WITHDRAW_CLIENT_FAILURE_REASON,
 } from "@mobile/analytics/withdrawTelemetry";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
@@ -1515,11 +1516,28 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             withdrawCommandRef.current = null;
           }
           haptics.error();
-          trackWithdrawFailed(null, {
-            failureReason: mapWithdrawClientFailure(error),
-            amount: decision.amount,
-            retryEligible: true,
-          });
+          const catalogCopy = userCopyForWithdrawFailure(error);
+          const telemetry = catalogCopy
+            ? mapWithdrawFormError(catalogCopy)
+            : null;
+          if (telemetry?.block_reason) {
+            withdrawFormAttemptRef.current += 1;
+            trackWithdrawFormError(null, {
+              fieldName: telemetry.field_name,
+              errorType: telemetry.error_type,
+              attemptNumber: withdrawFormAttemptRef.current,
+            });
+            trackWithdrawBlocked(null, {
+              blockReason: telemetry.block_reason,
+              amount: decision.amount,
+            });
+          } else {
+            trackWithdrawFailed(null, {
+              failureReason: mapWithdrawClientFailure(error),
+              amount: decision.amount,
+              retryEligible: true,
+            });
+          }
           // Expected 4xx / client-guard outcomes stay out of Error Tracking;
           // the funnel telemetry above still records them.
           if (!isExpectedWithdrawOutcome(error)) {
@@ -1533,10 +1551,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           }
           setErrors([
             tc(
-              userErrorMessageFromUnknown(
-                error,
-                toastErrorMessages.withdrawalFailed,
-              ),
+              catalogCopy ??
+                userErrorMessageFromUnknown(
+                  error,
+                  toastErrorMessages.withdrawalFailed,
+                ),
             ),
           ]);
         } finally {

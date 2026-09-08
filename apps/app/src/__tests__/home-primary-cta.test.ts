@@ -75,7 +75,7 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
     // covered primary chrome on small screens. Desktop shop-pick remains.
     expect(headerBody).not.toContain("<HomePrimaryShopCta");
 
-    // Phone header: the MyCashBack recovery nudge crowded GoGoLink. Week B stays parked.
+    // Phone header: the MyCashBack recovery nudge crowded GoGoLink. Keep it off.
     expect(headerBody).not.toContain("MyCashbackSetupNudgeBanner");
     expect(router).not.toContain("MyCashbackSetupNudgeBanner");
   });

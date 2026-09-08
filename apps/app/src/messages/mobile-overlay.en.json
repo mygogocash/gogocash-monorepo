@@ -57,6 +57,7 @@
   "mobileStateErrorBody": "Something went wrong. Please try again.",
   "mobileErrorRequestFailed": "Could not complete your request. Please try again.",
   "mobileErrorWithdrawalFailed": "Could not complete withdrawal. Please try again.",
+  "withdrawWalletFrozen": "Your wallet is frozen. Contact support before withdrawing.",
   "mobileErrorCashbackActivationFailed": "Could not activate cashback. Please try again.",
   "mobileErrorLoadCatalogFailed": "Could not load catalog. Please try again.",
   "mobileWithdrawMinimum": "Minimum withdrawal is {min} THB.",

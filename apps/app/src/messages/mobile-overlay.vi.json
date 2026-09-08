@@ -28,6 +28,7 @@
   "mobileStateErrorBody": "Đã xảy ra lỗi. Vui lòng thử lại.",
   "mobileErrorRequestFailed": "Không thể hoàn tất yêu cầu của bạn. Vui lòng thử lại.",
   "mobileErrorWithdrawalFailed": "Không thể hoàn tất rút tiền. Vui lòng thử lại.",
+  "withdrawWalletFrozen": "Ví của bạn đã bị đóng băng. Vui lòng liên hệ bộ phận hỗ trợ trước khi rút tiền.",
   "mobileErrorCashbackActivationFailed": "Không thể kích hoạt hoàn tiền. Vui lòng thử lại.",
   "mobileErrorLoadCatalogFailed": "Không thể tải danh mục. Vui lòng thử lại.",
   "mobileWithdrawMinimum": "Số tiền rút tối thiểu là {min} THB.",

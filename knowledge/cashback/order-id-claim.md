@@ -35,7 +35,7 @@ primary CTA is pick a shop then Shop Now
 - Do not treat claim as a substitute for mint-on-session. A missing-order
   claim cannot invent a click that never minted.
 - Do not make claim post cashback. GGC-136 stays workflow-only.
-- Do not rebuild MyCashback linking. Week B wallet stays parked.
+- Do not rebuild MyCashback linking.
 - Do not "fix" logged-out GoGoLink paste — it is inert by design.
 
 ## Source
