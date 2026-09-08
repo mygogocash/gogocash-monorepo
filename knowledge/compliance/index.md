@@ -1,7 +1,7 @@
 ---
 type: Index
 title: Compliance
-description: PDPA consent, data export, My Rating Score, fail-open flag leaks, and ApexCharts licensing.
+description: PDPA consent, data export, My Rating Score, fail-open flag leaks, ApexCharts licensing, and Phase 1 channel PDPA gates.
 tags: [audience:internal, compliance]
 timestamp: 2026-07-27T00:00:00Z
 ---
@@ -24,3 +24,4 @@ domain records the mechanics and the gaps.
 - [my-rating-score](./my-rating-score.md) — loyalty rating (not credit), GET /user/rating
 - [fail-open-feature-flags](./fail-open-feature-flags.md) — unset EXPO_PUBLIC_* = enabled leak class
 - [gototrack-detection-data](./gototrack-detection-data.md) — merchant-only upload, unmatched rows keep no observation fields, 90-day TTL
+- [phase-1-channels](./phase-1-channels.md) — LINE OA HITL is CS-only; promo OUT until Krit PDPA pack; Telegram posting gated

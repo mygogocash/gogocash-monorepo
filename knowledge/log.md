@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — Added [phase-1-channels](./compliance/phase-1-channels.md):
+  LINE OA HITL is CS-only. Do not publish LINE OA promo until Krit's PDPA
+  pack. Telegram posting gated (#2507).
 - **2026-09-08** — Funnel lock from production admin (#2505 / GGC-286):
   849 users, GMV All 11,787,333.84 THB, 49,908 conversions, cashback
   150,171.72 THB, payout/GMV 1.27%. See

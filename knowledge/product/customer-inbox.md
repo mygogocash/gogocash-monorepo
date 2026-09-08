@@ -30,3 +30,7 @@ Messenger Send is blocked after the 24-hour window.
 ## Not this surface
 
 Admin `/support` remains the admin-panel guide. Agent auto-draft is a later slice. X/TikTok/Discord are out. Wallet/mint/withdraw tools are forbidden.
+
+LINE OA HITL is **CS-only**. Do not publish LINE OA promo until Krit writes
+the LINE PDPA pack and the founder unlocks. See
+[phase-1-channels](../compliance/phase-1-channels.md).
