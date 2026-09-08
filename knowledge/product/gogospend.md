@@ -85,3 +85,7 @@ rows skip.
 Salt Edge Connect is keys-gated (`SALT_EDGE_APP_ID` + `SALT_EDGE_SECRET`).
 Slip photos try PromptPay QR then Tesseract text OCR. GoGoCompare is a
 separate `/compare` surface.
+
+Spendee migrate-in study-case (internal, unpublished):
+[spendee-migrate-in](./spendee-migrate-in.md). Do not ship, publish, or
+message Spendee users.

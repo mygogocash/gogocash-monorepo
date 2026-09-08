@@ -61,7 +61,7 @@ export const SPEND_IMPORT_APPS: readonly SpendImportApp[] = [
     whereLabel: "In Spendee",
     theirSteps: [
       "More → Export",
-      "Choose CSV or XLS, and the longest period offered",
+      "Choose CSV or XLSX, and the longest period offered",
       "Wait for the email, then open the file",
     ],
     note: "Free Spendee only goes back 365 days. That is Spendee's limit, not ours.",

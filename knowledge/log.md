@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — Added [spendee-migrate-in](./product/spendee-migrate-in.md):
+  internal Spendee study-case (#2514). Do not ship, publish, or message
+  Spendee users. In-app Spendee step says CSV or XLSX.
 - **2026-09-08** — Week B (#2515 / GGC-284) unparked. Phone wallet hero is
   the withdraw entry; frozen/`block_reason=risk` copy is overlay Thai/VI.
   See [wallet-state](./ledger/wallet-state.md).

@@ -166,6 +166,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Customer inbox** — LINE OA and Facebook Messenger DMs in admin. Human Send. Agent drafts later. `knowledge/product/customer-inbox.md`
 - **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback. No scrape, no GDS, no LLM itinerary. `knowledge/product/gogocompare.md`
 - **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback. `knowledge/product/gogospend.md`
+- **Spendee migrate-in study-case** — Internal Spendee export study so GoGoSpend migrate-in stays easy. Do not ship, publish, or message Spendee users. `knowledge/product/spendee-migrate-in.md`
 
 ## rewards
 
