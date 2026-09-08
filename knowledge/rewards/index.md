@@ -17,5 +17,6 @@ Crediting itself runs through the point pipeline — see
 
 - [quest-media](./quest-media.md) — hero and how-to art comes from admin, not the bundle
 - [task-engine](./task-engine.md) — quest task v2 and its reconciliation history
+- [quest-month-rollover](./quest-month-rollover.md) — pin score scope to the new month only after that quest exists; never while the current window is still open
 - [membership](./membership.md) — GoGoPass tiers and badge gating
 - [rewarded-ads](./rewarded-ads.md) — AdMob SSV mints `ad_reward` points; not withdrawable GGC

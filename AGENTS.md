@@ -171,6 +171,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`
 - **Quest media** — Quest hero and how-to art follows admin uploads, never bundled PNGs. `knowledge/rewards/quest-media.md`
+- **Quest month-rollover** — Pin CURRENT_QUEST_SCORE_SCOPE to the new month only after that quest exists, and never while the current window is still open. `knowledge/rewards/quest-month-rollover.md`
 - **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 

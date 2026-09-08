@@ -24,3 +24,7 @@ Both runbooks are retained:
 Three reconciliation documents for one subsystem is the signal: treat quest
 reward changes as **R1 at minimum**, and never bulk-adjust balances from an
 ad-hoc script. See [reconciliation](../ledger/reconciliation.md).
+
+Month-to-month leaderboard scoring is a separate pin:
+[quest-month-rollover](./quest-month-rollover.md). One
+`CURRENT_QUEST_SCORE_SCOPE` at a time.

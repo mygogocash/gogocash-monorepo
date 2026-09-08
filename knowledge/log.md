@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-08** — Added [quest-month-rollover](./rewards/quest-month-rollover.md):
+  pin `CURRENT_QUEST_SCORE_SCOPE` only after the new month's quest exists;
+  pinning early empties the live board (#2510 / #2424).
 - **2026-09-08** — Added [affiliate-networks](./cashback/affiliate-networks.md):
   Asia platform inventory (#2512). Env names only. Credentials stay in the
   team password manager.
