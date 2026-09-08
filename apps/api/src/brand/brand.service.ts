@@ -21,6 +21,7 @@ import {
 } from 'src/utils/country';
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
+import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
 import {
   AffiliateProductImport,
@@ -841,9 +842,7 @@ export class BrandService {
     const variants = await this.offerModel
       .find({
         brand_id: brand._id,
-        disabled: false,
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
+        ...ACTIVE_OFFER_FILTER,
       })
       .lean();
     if (variants.length === 0) {
@@ -928,9 +927,7 @@ export class BrandService {
       .find({
         _id: { $in: candidates.map((route) => route.integration_id) },
         brand_id: brand._id,
-        disabled: false,
-        status: 'approved',
-        partner_availability: { $ne: 'unavailable' },
+        ...ACTIVE_OFFER_FILTER,
       })
       .lean()) as VariantLean[];
     const byId = new Map(integrations.map((row) => [String(row._id), row]));

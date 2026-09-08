@@ -6,6 +6,7 @@ import {
 import { Types } from 'mongoose';
 import { BrandService } from './brand.service';
 import { AFFILIATE_SYNC_FORBIDDEN_FIELDS } from 'src/affiliate/affiliate-commercial-sync';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 
 function makeLeanQuery<T>(value: T) {
   return {
@@ -723,9 +724,7 @@ describe('BrandService', () => {
 
       expect(offerModel.find).toHaveBeenCalledWith({
         brand_id: brandId,
-        disabled: false,
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
+        ...ACTIVE_OFFER_FILTER,
       });
     });
 
@@ -800,10 +799,100 @@ describe('BrandService', () => {
       expect(offerModel.find).toHaveBeenCalledWith({
         _id: { $in: [firstIntegrationId, secondIntegrationId] },
         brand_id: brandId,
-        disabled: false,
-        status: 'approved',
-        partner_availability: { $ne: 'unavailable' },
+        ...ACTIVE_OFFER_FILTER,
       });
+    });
+
+    it('resolveVariant > route-priority Brand > then the integration query never matches status or disabled by equality', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'HomePro',
+          brand_slug: 'homepro',
+          default_country: 'Thailand',
+          route_mode: 'route-priority',
+        }),
+      );
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            integration_id: integrationId,
+            country: 'Thailand',
+            priority: 0,
+            enabled: true,
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            brand_id: brandId,
+            tracking_link: 'https://partner.example/homepro',
+          },
+        ]),
+      );
+
+      await service.resolveVariant('homepro', 'TH');
+
+      const filter = offerModel.find.mock.calls[0][0] as Record<
+        string,
+        unknown
+      >;
+      // Equality would delist every Involve/Impact row that predates the field.
+      expect(filter.status).not.toBe('approved');
+      expect(filter.disabled).not.toBe(false);
+      expect(filter.status).toEqual(ACTIVE_OFFER_FILTER.status);
+      expect(filter.disabled).toEqual(ACTIVE_OFFER_FILTER.disabled);
+      expect(filter.partner_availability).toEqual(
+        ACTIVE_OFFER_FILTER.partner_availability,
+      );
+    });
+
+    it('resolveVariant > route-priority Brand whose integration has no status or disabled > then it still resolves', async () => {
+      // The mock ignores the Mongo filter; missing-field admission is locked by
+      // the query-shape test above. This only proves the JS loop does not
+      // drop a row Mongo would return.
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'HomePro',
+          brand_slug: 'homepro',
+          default_country: 'Thailand',
+          route_mode: 'route-priority',
+        }),
+      );
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            integration_id: integrationId,
+            country: 'Thailand',
+            priority: 0,
+            enabled: true,
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            brand_id: brandId,
+            tracking_link: 'https://partner.example/homepro',
+          },
+        ]),
+      );
+
+      const resolved = await service.resolveVariant('homepro', 'TH');
+
+      expect(resolved.variant._id).toEqual(integrationId);
     });
 
     it('resolveVariant > route-priority Brand with no requested/default route > fails closed', async () => {
