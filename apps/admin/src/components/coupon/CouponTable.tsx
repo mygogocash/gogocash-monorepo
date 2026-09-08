@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import Link from "next/link";
+import React, { useState } from "react";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { ConversionQuery } from "@/types/api";
 import NoData from "@/components/common/NoData";
 import FormCoupon from "./FormCoupon";
@@ -16,7 +16,6 @@ import {
   getCouponTableStatus,
 } from "@/lib/couponStatus";
 import { CouponData, CouponRequestForm, ResponseCoupon } from "@/types/coupon";
-import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import SearchBar from "@/components/ui/button/SearchBar";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -37,9 +36,7 @@ export default function CouponTable() {
   const [openModal, setOpenModal] = useState<boolean | CouponRequestForm>(
     false,
   );
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [couponToDelete, setCouponToDelete] = useState<CouponData | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [form, setForm] = useState<CouponRequestForm>(COUPON_FORM_DEFAULTS);
 
@@ -77,19 +74,6 @@ export default function CouponTable() {
     "Couldn't load coupons. Please refresh the page, or contact an administrator if it continues.",
   );
 
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(e.target as Node)
-      )
-        setOpenActionsId(null);
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
-
   const handleSearch = (searchValue: string) => {
     setQuery((q) => ({ ...q, search: searchValue, page: 1 }));
   };
@@ -107,7 +91,6 @@ export default function CouponTable() {
     const dt = couponDataToForm(list);
     setOpenModal(dt);
     setForm(dt);
-    setOpenActionsId(null);
   };
 
   const deleteCouponMutation = useMutation({
@@ -117,7 +100,6 @@ export default function CouponTable() {
         .then((response) => response.data),
     onSuccess: async () => {
       setCouponToDelete(null);
-      setOpenActionsId(null);
       await refetch();
     },
   });
@@ -248,73 +230,27 @@ export default function CouponTable() {
                       ]}
                       onClick={() => openCouponQuickView(list)}
                       actions={
-                        <div
-                          ref={
-                            openActionsId === list._id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenActionsId((id) =>
-                                id === list._id ? null : list._id,
-                              );
-                            }}
-                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                            aria-expanded={openActionsId === list._id}
-                            aria-haspopup="true"
-                          >
-                            Actions
-                          </button>
-                          {openActionsId === list._id && (
-                            <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-                              role="menu"
-                            >
-                              <Link
-                                href={`/coupon/${list._id}/insight`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setOpenActionsId(null);
-                                }}
-                                role="menuitem"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                View insight
-                              </Link>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openCouponQuickView(list);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Edit
-                              </button>
-                              {canDeleteCoupons ? (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    setCouponToDelete(list);
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                >
-                                  Delete
-                                </button>
-                              ) : null}
-                            </div>
-                          )}
-                        </div>
+                        <RowActionsMenu
+                          actions={[
+                            {
+                              key: "insight",
+                              label: "View insight",
+                              href: `/coupon/${list._id}/insight`,
+                            },
+                            {
+                              key: "edit",
+                              label: "Edit",
+                              onSelect: () => openCouponQuickView(list),
+                            },
+                            {
+                              key: "delete",
+                              label: "Delete",
+                              tone: "destructive" as const,
+                              hidden: !canDeleteCoupons,
+                              onSelect: () => setCouponToDelete(list),
+                            },
+                          ]}
+                        />
                       }
                     />
                   );
@@ -414,87 +350,27 @@ export default function CouponTable() {
                           </td>
 
                           <td className="relative px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
-                            <div
-                              ref={
-                                openActionsId === list._id
-                                  ? actionsDropdownRef
-                                  : undefined
-                              }
-                              className="relative inline-block"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenActionsId((id) =>
-                                    id === list._id ? null : list._id,
-                                  );
-                                }}
-                                className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                                aria-expanded={openActionsId === list._id}
-                                aria-haspopup="true"
-                              >
-                                Actions
-                                <svg
-                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  aria-hidden
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 9l-7 7-7-7"
-                                  />
-                                </svg>
-                              </button>
-                              {openActionsId === list._id && (
-                                <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-                                  role="menu"
-                                >
-                                  <Link
-                                    href={`/coupon/${list._id}/insight`}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      setOpenActionsId(null);
-                                    }}
-                                    role="menuitem"
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    View insight
-                                  </Link>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openCouponQuickView(list);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Edit
-                                  </button>
-                                  {canDeleteCoupons ? (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setCouponToDelete(list);
-                                        setOpenActionsId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                    >
-                                      Delete
-                                    </button>
-                                  ) : null}
-                                </div>
-                              )}
-                            </div>
+                            <RowActionsMenu
+                              actions={[
+                                {
+                                  key: "insight",
+                                  label: "View insight",
+                                  href: `/coupon/${list._id}/insight`,
+                                },
+                                {
+                                  key: "edit",
+                                  label: "Edit",
+                                  onSelect: () => openCouponQuickView(list),
+                                },
+                                {
+                                  key: "delete",
+                                  label: "Delete",
+                                  tone: "destructive" as const,
+                                  hidden: !canDeleteCoupons,
+                                  onSelect: () => setCouponToDelete(list),
+                                },
+                              ]}
+                            />
                           </td>
                         </tr>
                       );

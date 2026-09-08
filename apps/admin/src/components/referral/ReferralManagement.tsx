@@ -1,6 +1,7 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,14 +20,13 @@ import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import SearchBar from "@/components/ui/button/SearchBar";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import StatusTag from "@/components/ui/StatusTag";
-import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import { Modal } from "@/components/ui/modal";
 import Input from "@/components/form/input/InputField";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 /** Per-status color classes for the referrals StatusTag. */
 const REFERRAL_STATUS_COLOR: Record<Referral["status"], string> = {
@@ -177,8 +177,6 @@ export default function ReferralManagement() {
   // Referrals table filter: dimension (only "status" for now) + status value.
   const [refFilter, setRefFilter] = useState("status");
   const [refStatus, setRefStatus] = useState("");
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -233,20 +231,6 @@ export default function ReferralManagement() {
   });
 
   // Close the row Actions menu when clicking outside the open dropdown.
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(target)
-      ) {
-        setOpenActionsId(null);
-      }
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
 
   if (cfgQ.isLoading || listQ.isLoading) return <AdminTableSkeleton />;
 
@@ -292,76 +276,28 @@ export default function ReferralManagement() {
   };
 
   const referralActionsMenu = (r: Referral) => (
-    <div
-      ref={openActionsId === r.id ? actionsDropdownRef : undefined}
-      className="relative inline-block"
-    >
-      <button
-        type="button"
-        onClick={() => setOpenActionsId((id) => (id === r.id ? null : r.id))}
-        aria-expanded={openActionsId === r.id}
-        aria-haspopup="true"
-        className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-      >
-        Actions
-        <svg
-          className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </button>
-      {openActionsId === r.id && (
-        <div
-          className="absolute top-full right-0 left-auto z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-          role="menu"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              runRowAction("tree", r);
-              setOpenActionsId(null);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-          >
-            View Tree
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={r.status === "paid"}
-            onClick={() => {
-              runRowAction("approve", r);
-              setOpenActionsId(null);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-200 dark:hover:bg-gray-700 dark:disabled:hover:bg-transparent"
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={r.status === "paid"}
-            onClick={() => {
-              runRowAction("reject", r);
-              setOpenActionsId(null);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-200 dark:hover:bg-gray-700 dark:disabled:hover:bg-transparent"
-          >
-            Reject
-          </button>
-        </div>
-      )}
-    </div>
+    <RowActionsMenu
+      actions={[
+        {
+          key: "tree",
+          label: "View Tree",
+          onSelect: () => runRowAction("tree", r),
+        },
+        {
+          key: "approve",
+          label: "Approve",
+          disabled: r.status === "paid",
+          onSelect: () => runRowAction("approve", r),
+        },
+        {
+          key: "reject",
+          label: "Reject",
+          tone: "destructive",
+          disabled: r.status === "paid",
+          onSelect: () => runRowAction("reject", r),
+        },
+      ]}
+    />
   );
 
   return (

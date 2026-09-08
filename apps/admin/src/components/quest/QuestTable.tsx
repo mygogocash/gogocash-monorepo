@@ -1,11 +1,11 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import React, {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -15,7 +15,6 @@ import React, {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { createPortal } from "react-dom";
 import {
   Table,
   TableBody,
@@ -34,7 +33,6 @@ import {
 } from "@/lib/adminDateTimeFormat";
 import { Modal } from "@/components/ui/modal";
 import NoData from "@/components/common/NoData";
-import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import CopyButton from "@/components/ui/CopyButton";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { appLinks } from "@/lib/appLinks";
@@ -1048,49 +1046,6 @@ export default function QuestTable({
   const [draftSourceQuestId, setDraftSourceQuestId] = useState<string | null>(
     null,
   );
-  /*
-   * Which row has its Actions menu open, and where to draw it.
-   *
-   * The menu is portalled to <body> because the quest list sits inside a
-   * horizontal scroll container, and a box that scrolls on one axis clips the
-   * other — an in-flow menu is cut off at the table's edge. Same approach as
-   * ProductTypeTable, which has the same container.
-   */
-  const [openRowActionsId, setOpenRowActionsId] = useState<string | null>(null);
-  const [rowMenuAnchor, setRowMenuAnchor] = useState<{
-    top: number;
-    right: number;
-  } | null>(null);
-  const rowActionsRef = useRef<HTMLDivElement>(null);
-  const rowMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (openRowActionsId === null) return;
-    const close = () => {
-      setOpenRowActionsId(null);
-      setRowMenuAnchor(null);
-    };
-    const handleClick = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (rowActionsRef.current?.contains(t) || rowMenuRef.current?.contains(t))
-        return;
-      close();
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("click", handleClick, true);
-    document.addEventListener("keydown", handleKey);
-    // Fixed position would detach on scroll or resize — close instead.
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("click", handleClick, true);
-      document.removeEventListener("keydown", handleKey);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [openRowActionsId]);
   if (!creatingNew && activeQuestId && activeQuestId !== draftSourceQuestId) {
     setDraftSourceQuestId(activeQuestId);
     setCampaignDraft(makeCampaignDraft(selectedQuest));
@@ -2070,90 +2025,26 @@ export default function QuestTable({
                           gate wording has room to sit on the item itself.
                         */}
                         <TableCell className="relative px-4 py-4 text-right sm:px-6">
-                          <div
-                            ref={
-                              openRowActionsId === quest._id
-                                ? rowActionsRef
-                                : undefined
-                            }
-                            className="relative inline-block text-left"
-                          >
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                if (openRowActionsId === quest._id) {
-                                  setOpenRowActionsId(null);
-                                  setRowMenuAnchor(null);
-                                  return;
-                                }
-                                const r =
-                                  e.currentTarget.getBoundingClientRect();
-                                setRowMenuAnchor({
-                                  top: r.bottom + 4,
-                                  right: window.innerWidth - r.right,
-                                });
-                                setOpenRowActionsId(quest._id);
-                              }}
-                              aria-expanded={openRowActionsId === quest._id}
-                              aria-haspopup="true"
-                              className={`dropdown-toggle ${SUPPORT_BUTTON_CLASS} gap-1`}
-                            >
-                              Actions
-                              <svg
-                                className="h-4 w-4 shrink-0 text-gray-600 dark:text-gray-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                aria-hidden
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M19 9l-7 7-7-7"
-                                />
-                              </svg>
-                            </button>
-                            {openRowActionsId === quest._id &&
-                              rowMenuAnchor &&
-                              createPortal(
-                                <div
-                                  ref={rowMenuRef}
-                                  style={{
-                                    position: "fixed",
-                                    top: rowMenuAnchor.top,
-                                    right: rowMenuAnchor.right,
-                                    zIndex: 100002,
-                                  }}
-                                  className="min-w-[11rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-900"
-                                  role="menu"
-                                >
-                                  <Link
-                                    role="menuitem"
-                                    href={`/quest/${quest._id}/edit`}
-                                    onClick={() => setOpenRowActionsId(null)}
-                                    className="text-head-sm block w-full px-3 py-2 text-left text-gray-800 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                                  >
-                                    Edit
-                                  </Link>
-                                  {/*
-                                    The same gate the editor shows, one row per
-                                    round, and stated on the item rather than in
-                                    a tooltip — a hover-only answer is no answer
-                                    on a touch screen.
-                                  */}
-                                  <Link
-                                    role="menuitem"
-                                    href={`/quest/${quest._id}/edit?panel=winners`}
-                                    onClick={() => setOpenRowActionsId(null)}
-                                    className="text-head-sm block w-full px-3 py-2 text-left text-gray-800 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                                  >
-                                    {`${rowWinnerGate.open ? "🏆" : "⏳"} ${rowWinnerGate.title}`}
-                                  </Link>
-                                </div>,
-                                document.body,
-                              )}
-                          </div>
+                          <RowActionsMenu
+                            actions={[
+                              {
+                                key: "edit",
+                                label: "Edit",
+                                href: `/quest/${quest._id}/edit`,
+                              },
+                              {
+                                /*
+                                  The same gate the editor shows, one row per
+                                  round, and stated on the item rather than in
+                                  a tooltip — a hover-only answer is no answer
+                                  on a touch screen.
+                                */
+                                key: "winners",
+                                label: `${rowWinnerGate.open ? "🏆" : "⏳"} ${rowWinnerGate.title}`,
+                                href: `/quest/${quest._id}/edit?panel=winners`,
+                              },
+                            ]}
+                          />
                         </TableCell>
                       </TableRow>
                     );

@@ -33,9 +33,10 @@ describe("coupon history and per-coupon insight navigation", () => {
   it("offers per-row insight navigation and retires the global history page", () => {
     expect(couponTable).toContain("View insight");
     expect(couponTable).toContain("`/coupon/${list._id}/insight`");
-    expect(couponTable).toMatch(
-      /href={`\/coupon\/\$\{list\._id\}\/insight`}[\s\S]*?event\.stopPropagation\(\)/,
-    );
+    // The row menu is a shared component now, so the destination is passed as
+    // an `href` action rather than an inline anchor with its own click
+    // plumbing. What matters here is unchanged: the row links to that coupon.
+    expect(couponTable).toMatch(/href: `\/coupon\/\$\{list\._id\}\/insight`/);
     expect(historyPage).toContain('redirect("/coupon")');
   });
 });

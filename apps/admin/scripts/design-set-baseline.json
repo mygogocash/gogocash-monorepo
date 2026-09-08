@@ -688,19 +688,19 @@
       "file": "src/components/admin/AdminUsersTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 7
+      "count": 1
     },
     {
       "file": "src/components/admin/AdminUsersTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 18
+      "count": 17
     },
     {
       "file": "src/components/admin/AdminUsersTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 21
+      "count": 15
     },
     {
       "file": "src/components/admin/AdminUsersTable.tsx",
@@ -718,7 +718,7 @@
       "file": "src/components/admin/AdminUsersTable.tsx",
       "rule": "color",
       "token": "text-red-400",
-      "count": 4
+      "count": 2
     },
     {
       "file": "src/components/admin/AdminUsersTable.tsx",
@@ -760,7 +760,7 @@
       "file": "src/components/admin/AdminUsersTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 52
+      "count": 44
     },
     {
       "file": "src/components/admin/AdminUsersTable.tsx",
@@ -1323,25 +1323,13 @@
     {
       "file": "src/components/banner/BannerTable.tsx",
       "rule": "color",
-      "token": "text-gray-200",
-      "count": 2
-    },
-    {
-      "file": "src/components/banner/BannerTable.tsx",
-      "rule": "color",
       "token": "text-gray-500",
-      "count": 12
+      "count": 11
     },
     {
       "file": "src/components/banner/BannerTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 3
-    },
-    {
-      "file": "src/components/banner/BannerTable.tsx",
-      "rule": "color",
-      "token": "text-red-400",
       "count": 1
     },
     {
@@ -1354,7 +1342,7 @@
       "file": "src/components/banner/BannerTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 10
+      "count": 7
     },
     {
       "file": "src/components/banner/BannerTable.tsx",
@@ -1612,24 +1600,18 @@
       "file": "src/components/category/CategoryTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 5
+      "count": 1
     },
     {
       "file": "src/components/category/CategoryTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 8
+      "count": 7
     },
     {
       "file": "src/components/category/CategoryTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 5
-    },
-    {
-      "file": "src/components/category/CategoryTable.tsx",
-      "rule": "color",
-      "token": "text-red-400",
       "count": 1
     },
     {
@@ -1642,7 +1624,7 @@
       "file": "src/components/category/CategoryTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 11
+      "count": 6
     },
     {
       "file": "src/components/category/CategoryTable.tsx",
@@ -2152,25 +2134,25 @@
       "file": "src/components/conversion/ConversionTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 7
+      "count": 3
     },
     {
       "file": "src/components/conversion/ConversionTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 37
+      "count": 36
     },
     {
       "file": "src/components/conversion/ConversionTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 9
+      "count": 5
     },
     {
       "file": "src/components/conversion/ConversionTable.tsx",
       "rule": "color",
       "token": "text-red-400",
-      "count": 4
+      "count": 2
     },
     {
       "file": "src/components/conversion/ConversionTable.tsx",
@@ -2224,7 +2206,7 @@
       "file": "src/components/conversion/ConversionTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 35
+      "count": 29
     },
     {
       "file": "src/components/conversion/ConversionTable.tsx",
@@ -2421,26 +2403,14 @@
     {
       "file": "src/components/coupon/CouponTable.tsx",
       "rule": "color",
-      "token": "text-gray-200",
-      "count": 4
-    },
-    {
-      "file": "src/components/coupon/CouponTable.tsx",
-      "rule": "color",
       "token": "text-gray-500",
-      "count": 14
-    },
-    {
-      "file": "src/components/coupon/CouponTable.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 4
+      "count": 13
     },
     {
       "file": "src/components/coupon/CouponTable.tsx",
       "rule": "color",
       "token": "text-red-400",
-      "count": 3
+      "count": 1
     },
     {
       "file": "src/components/coupon/CouponTable.tsx",
@@ -2452,7 +2422,7 @@
       "file": "src/components/coupon/CouponTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 14
+      "count": 8
     },
     {
       "file": "src/components/coupon/CouponTable.tsx",
@@ -4390,19 +4360,19 @@
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 13
+      "count": 5
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 27
+      "count": 26
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 12
+      "count": 4
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
@@ -4420,7 +4390,7 @@
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 22
+      "count": 14
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
@@ -4905,20 +4875,14 @@
     {
       "file": "src/components/offer/OffersTable.tsx",
       "rule": "color",
-      "token": "text-gray-200",
-      "count": 6
-    },
-    {
-      "file": "src/components/offer/OffersTable.tsx",
-      "rule": "color",
       "token": "text-gray-500",
-      "count": 19
+      "count": 18
     },
     {
       "file": "src/components/offer/OffersTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 8
+      "count": 2
     },
     {
       "file": "src/components/offer/OffersTable.tsx",
@@ -4936,7 +4900,7 @@
       "file": "src/components/offer/OffersTable.tsx",
       "rule": "color",
       "token": "text-red-400",
-      "count": 4
+      "count": 2
     },
     {
       "file": "src/components/offer/OffersTable.tsx",
@@ -4960,7 +4924,7 @@
       "file": "src/components/offer/OffersTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 17
+      "count": 9
     },
     {
       "file": "src/components/offer/OffersTable.tsx",
@@ -5092,31 +5056,25 @@
       "file": "src/components/offer/ProductTypeTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 3
+      "count": 2
     },
     {
       "file": "src/components/offer/ProductTypeTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 8
+      "count": 7
     },
     {
       "file": "src/components/offer/ProductTypeTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 5
-    },
-    {
-      "file": "src/components/offer/ProductTypeTable.tsx",
-      "rule": "color",
-      "token": "text-red-400",
-      "count": 1
+      "count": 4
     },
     {
       "file": "src/components/offer/ProductTypeTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 5
+      "count": 3
     },
     {
       "file": "src/components/offer/ProductTypeTable.tsx",
@@ -6256,19 +6214,13 @@
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 5
+      "count": 2
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 19
-    },
-    {
-      "file": "src/components/referral/ReferralManagement.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
-      "count": 3
+      "count": 18
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
@@ -6286,7 +6238,7 @@
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 12
+      "count": 9
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
@@ -6988,19 +6940,19 @@
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 6
+      "count": 2
     },
     {
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 14
+      "count": 12
     },
     {
       "file": "src/components/user/UsersTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 7
+      "count": 3
     },
     {
       "file": "src/components/user/UsersTable.tsx",
@@ -7048,7 +7000,7 @@
       "file": "src/components/user/UsersTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 11
+      "count": 7
     },
     {
       "file": "src/components/user/UsersTable.tsx",
@@ -7858,19 +7810,19 @@
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 4
+      "count": 1
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 24
+      "count": 23
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 6
+      "count": 3
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",
@@ -7924,7 +7876,7 @@
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 26
+      "count": 23
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",

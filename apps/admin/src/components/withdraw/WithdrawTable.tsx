@@ -36,6 +36,7 @@ import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import type { WithdrawRequestForm } from "./types";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 
@@ -47,8 +48,6 @@ export default function WithdrawTable() {
   const [openModal, setOpenModal] = useState<DataWithdrawsList | boolean>(
     false,
   );
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const rawStatusParam = searchParams.get("status");
@@ -247,19 +246,6 @@ export default function WithdrawTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- URL filters only
   }, [statusFromUrl, marketFromUrl]);
 
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(e.target as Node)
-      )
-        setOpenActionsId(null);
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
-
   // Handle search (debounced; latest response wins via reqIdRef)
   const handleSearch = (searchValue: string) => {
     const newQuery = { ...query, search: searchValue, page: 1 };
@@ -356,7 +342,6 @@ export default function WithdrawTable() {
   // nested component — a component defined here would get a fresh identity on
   // every parent render and remount both tables (losing the open row menu).
   const openWithdrawRow = (list: DataWithdrawsList) => {
-    setOpenActionsId(null);
     setOpenModal(list);
     setForm({
       id: list._id,
@@ -369,71 +354,25 @@ export default function WithdrawTable() {
   };
 
   const withdrawRowActions = (list: DataWithdrawsList) => (
-    <div
-      ref={openActionsId === list._id ? actionsDropdownRef : undefined}
-      className="relative inline-block"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpenActionsId((id) => (id === list._id ? null : list._id));
-        }}
-        className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
-        aria-expanded={openActionsId === list._id}
-        aria-haspopup="true"
-      >
-        Actions
-        <svg
-          className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </button>
-      {openActionsId === list._id && (
-        <div
-          className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-          role="menu"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={(e) => {
-              e.stopPropagation();
-              openWithdrawRow(list);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-          >
-            {list.status === "pending" ||
+    <RowActionsMenu
+      actions={[
+        {
+          key: "open",
+          label:
+            list.status === "pending" ||
             list.status === "awaiting_payout_details"
               ? "Update"
-              : "View"}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={(e) => {
-              e.stopPropagation();
-              router.push(`/withdraw/${list.user_id?._id}?from=withdraw`);
-              setOpenActionsId(null);
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-          >
-            User withdrawal history
-          </button>
-        </div>
-      )}
-    </div>
+              : "View",
+          onSelect: () => openWithdrawRow(list),
+        },
+        {
+          key: "history",
+          label: "User withdrawal history",
+          onSelect: () =>
+            router.push(`/withdraw/${list.user_id?._id}?from=withdraw`),
+        },
+      ]}
+    />
   );
 
   const renderRowsCards = (rows: DataWithdrawsList[] | undefined) => (

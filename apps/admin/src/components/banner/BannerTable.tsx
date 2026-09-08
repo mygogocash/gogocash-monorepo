@@ -1,9 +1,10 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import client, { fetcher } from "@/lib/axios/client";
@@ -66,9 +67,7 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
   const mayMutateGlobal = canMutateGlobal ?? true;
   const canManageBanners = can("banner:manage") && mayMutateGlobal;
   const [openModal, setOpenModal] = useState<boolean>(false);
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [clearingSlot, setClearingSlot] = useState<BannerSlotId | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [form, setForm] = useState<BannerRequestForm>({
     image_1: null,
@@ -116,21 +115,8 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
   });
   const surfaceSlots = getBannerSlotDescriptors(surfaceId);
 
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handlePointerDown = (e: PointerEvent) => {
-      if (actionsDropdownRef.current?.contains(e.target as Node)) return;
-      setOpenActionsId(null);
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [openActionsId]);
-
-  const rowActionKey = (slot: number) => `${surfaceId}-banner-${slot}`;
-
   const handleEditSlot = useCallback(
     (slot: BannerSlotId) => {
-      setOpenActionsId(null);
       setForm(buildBannerSlotFormState(bannerData, slot));
       setOpenModal(true);
     },
@@ -148,7 +134,6 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
       );
       if (!confirmed) return;
 
-      setOpenActionsId(null);
       setClearingSlot(slot);
       try {
         await client.post(
@@ -173,7 +158,6 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
     hasImage: boolean,
     hasSlotContent: boolean,
   ) => {
-    const actionKey = rowActionKey(item);
     if (!hasImage) {
       return (
         <button
@@ -186,68 +170,22 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
       );
     }
     return (
-      <div
-        ref={openActionsId === actionKey ? actionsDropdownRef : undefined}
-        className="relative inline-block"
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpenActionsId((prev) => (prev === actionKey ? null : actionKey));
-          }}
-          className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
-          aria-expanded={openActionsId === actionKey}
-          aria-haspopup="true"
-        >
-          Actions
-          <svg
-            className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            aria-hidden
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
-        </button>
-        {openActionsId === actionKey && (
-          <div
-            className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-            role="menu"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleEditSlot(item);
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              disabled={!canManageBanners || clearingSlot === item}
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleClearSlot(item);
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
-            >
-              {clearingSlot === item ? "Clearing…" : "Clear"}
-            </button>
-          </div>
-        )}
-      </div>
+      <RowActionsMenu
+        actions={[
+          {
+            key: "edit",
+            label: "Edit",
+            onSelect: () => handleEditSlot(item),
+          },
+          {
+            key: "clear",
+            label: clearingSlot === item ? "Clearing…" : "Clear",
+            tone: "destructive",
+            disabled: !canManageBanners || clearingSlot === item,
+            onSelect: () => void handleClearSlot(item),
+          },
+        ]}
+      />
     );
   };
 

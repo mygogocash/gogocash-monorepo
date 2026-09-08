@@ -1,6 +1,7 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import React, { useState, useEffect, useRef } from "react";
@@ -82,8 +83,6 @@ export default function AdminUsersTable() {
   ]);
   const [newCountryCodes, setNewCountryCodes] = useState<string[]>(["TH"]);
 
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState<{
     _id: string;
@@ -185,19 +184,6 @@ export default function AdminUsersTable() {
     regionIds: string[],
     countryCodes: string[],
   ): AdminGeoScope => inviteScopeFromKind({ kind, regionIds, countryCodes });
-
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(e.target as Node)
-      )
-        setOpenActionsId(null);
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
 
   // Handle search (debounced; latest response wins via reqIdRef)
   const handleSearch = (searchValue: string) => {
@@ -775,68 +761,26 @@ export default function AdminUsersTable() {
                     ]}
                     actions={
                       canManage ? (
-                        <div
-                          ref={
-                            openActionsId === user._id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenActionsId((id) =>
-                                id === user._id ? null : user._id,
-                              )
-                            }
-                            className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                            aria-expanded={openActionsId === user._id}
-                            aria-haspopup="true"
-                          >
-                            Actions
-                          </button>
-                          {openActionsId === user._id && (
-                            <div
-                              className="absolute top-full right-0 z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  openChangeRole(user);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Change role
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  openResetPassword(user);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Reset password
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  openDeleteConfirm(user);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        <RowActionsMenu
+                          actions={[
+                            {
+                              key: "role",
+                              label: "Change role",
+                              onSelect: () => openChangeRole(user),
+                            },
+                            {
+                              key: "password",
+                              label: "Reset password",
+                              onSelect: () => openResetPassword(user),
+                            },
+                            {
+                              key: "delete",
+                              label: "Delete",
+                              tone: "destructive" as const,
+                              onSelect: () => openDeleteConfirm(user),
+                            },
+                          ]}
+                        />
                       ) : undefined
                     }
                   />
@@ -928,87 +872,26 @@ export default function AdminUsersTable() {
                                 —
                               </span>
                             ) : (
-                              <div
-                                ref={
-                                  openActionsId === user._id
-                                    ? actionsDropdownRef
-                                    : undefined
-                                }
-                                className="relative inline-block"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setOpenActionsId((id) =>
-                                      id === user._id ? null : user._id,
-                                    );
-                                  }}
-                                  className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  aria-expanded={openActionsId === user._id}
-                                  aria-haspopup="true"
-                                >
-                                  Actions
-                                  <svg
-                                    className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    aria-hidden
-                                  >
-                                    <path
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                      strokeWidth={2}
-                                      d="M19 9l-7 7-7-7"
-                                    />
-                                  </svg>
-                                </button>
-                                {openActionsId === user._id && (
-                                  <div
-                                    className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                                    role="menu"
-                                  >
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openChangeRole(user);
-                                        setOpenActionsId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                    >
-                                      Change role
-                                    </button>
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openResetPassword(user);
-                                        setOpenActionsId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                    >
-                                      Reset password
-                                    </button>
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openDeleteConfirm(user);
-                                        setOpenActionsId(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                    >
-                                      Delete
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
+                              <RowActionsMenu
+                                actions={[
+                                  {
+                                    key: "role",
+                                    label: "Change role",
+                                    onSelect: () => openChangeRole(user),
+                                  },
+                                  {
+                                    key: "password",
+                                    label: "Reset password",
+                                    onSelect: () => openResetPassword(user),
+                                  },
+                                  {
+                                    key: "delete",
+                                    label: "Delete",
+                                    tone: "destructive" as const,
+                                    onSelect: () => openDeleteConfirm(user),
+                                  },
+                                ]}
+                              />
                             )}
                           </td>
                         </tr>

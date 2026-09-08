@@ -1,6 +1,7 @@
 "use client";
 
 import Autocomplete from "@mui/material/Autocomplete";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import TextField from "@mui/material/TextField";
 import {
   keepPreviousData,
@@ -38,7 +39,6 @@ import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import Button from "@/components/ui/button/Button";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
-import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import StatusTag from "@/components/ui/StatusTag";
 import CopyButton from "@/components/ui/CopyButton";
 import TextArea from "@/components/form/input/TextArea";
@@ -46,7 +46,7 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet } from "@/lib/rbac";
@@ -135,8 +135,6 @@ export default function MissingOrdersManagement() {
   const [note, setNote] = useState("");
   const [noteType, setNoteType] = useState<"admin" | "rejection">("admin");
   const [rejNote, setRejNote] = useState("");
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const offerId = selectedOffer?._id.trim() || undefined;
 
   const pickerQuery = useMemo(
@@ -244,20 +242,6 @@ export default function MissingOrdersManagement() {
   });
 
   // Close the row Actions dropdown when clicking outside it.
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(target)
-      ) {
-        setOpenActionsId(null);
-      }
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
 
   if (statsQ.isLoading || listQ.isLoading) return <AdminTableSkeleton />;
 
@@ -672,83 +656,40 @@ export default function MissingOrdersManagement() {
                         setRejNote("");
                       }}
                       actions={
-                        <div
-                          ref={
-                            openActionsId === c.id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenActionsId((id) =>
-                                id === c.id ? null : c.id,
-                              )
-                            }
-                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                            aria-expanded={openActionsId === c.id}
-                            aria-haspopup="true"
-                          >
-                            Actions
-                          </button>
-                          {openActionsId === c.id && (
-                            <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setClaimId(c.id);
-                                  setNoteType("admin");
-                                  setRejNote("");
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Open
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  void approveClaim.mutateAsync(c.id);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setClaimId(c.id);
-                                  setNoteType("rejection");
-                                  setRejNote("");
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Reject
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  void assign.mutateAsync(c.id);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Assign me
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        <RowActionsMenu
+                          actions={[
+                            {
+                              key: "open",
+                              label: "Open",
+                              onSelect: () => {
+                                setClaimId(c.id);
+                                setNoteType("admin");
+                                setRejNote("");
+                              },
+                            },
+                            {
+                              key: "approve",
+                              label: "Approve",
+                              onSelect: () =>
+                                void approveClaim.mutateAsync(c.id),
+                            },
+                            {
+                              key: "reject",
+                              label: "Reject",
+                              tone: "destructive" as const,
+                              onSelect: () => {
+                                setClaimId(c.id);
+                                setNoteType("rejection");
+                                setRejNote("");
+                              },
+                            },
+                            {
+                              key: "assign",
+                              label: "Assign me",
+                              onSelect: () => void assign.mutateAsync(c.id),
+                            },
+                          ]}
+                        />
                       }
                     />
                   ))}
@@ -830,97 +771,40 @@ export default function MissingOrdersManagement() {
                             ) : null}
                           </td>
                           <td className="px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
-                            <div
-                              ref={
-                                openActionsId === c.id
-                                  ? actionsDropdownRef
-                                  : undefined
-                              }
-                              className="relative inline-block"
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOpenActionsId((id) =>
-                                    id === c.id ? null : c.id,
-                                  )
-                                }
-                                className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                                aria-expanded={openActionsId === c.id}
-                                aria-haspopup="true"
-                              >
-                                Actions
-                                <svg
-                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  aria-hidden
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 9l-7 7-7-7"
-                                  />
-                                </svg>
-                              </button>
-                              {openActionsId === c.id && (
-                                <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-                                  role="menu"
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setClaimId(c.id);
-                                      setNoteType("admin");
-                                      setRejNote("");
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Open
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      void approveClaim.mutateAsync(c.id);
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      setClaimId(c.id);
-                                      setNoteType("rejection");
-                                      setRejNote("");
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Reject
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={() => {
-                                      void assign.mutateAsync(c.id);
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Assign me
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            <RowActionsMenu
+                              actions={[
+                                {
+                                  key: "open",
+                                  label: "Open",
+                                  onSelect: () => {
+                                    setClaimId(c.id);
+                                    setNoteType("admin");
+                                    setRejNote("");
+                                  },
+                                },
+                                {
+                                  key: "approve",
+                                  label: "Approve",
+                                  onSelect: () =>
+                                    void approveClaim.mutateAsync(c.id),
+                                },
+                                {
+                                  key: "reject",
+                                  label: "Reject",
+                                  tone: "destructive" as const,
+                                  onSelect: () => {
+                                    setClaimId(c.id);
+                                    setNoteType("rejection");
+                                    setRejNote("");
+                                  },
+                                },
+                                {
+                                  key: "assign",
+                                  label: "Assign me",
+                                  onSelect: () => void assign.mutateAsync(c.id),
+                                },
+                              ]}
+                            />
                           </td>
                         </tr>
                       ))}

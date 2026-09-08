@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import toast from "react-hot-toast";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApi } from "@/hooks/useApi";
@@ -45,11 +46,9 @@ export default function ConversionTable() {
   const [lists, setLists] = useState<ResponseConversion>();
   const [conversionId, setConversionId] = useState<string>("");
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [viewConversion, setViewConversion] = useState<DataConversion | null>(
     null,
   );
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
 
   // Retained as the display vocabulary after the status <select> was removed
   // (see the table cell below). Still the single place a stored status is
@@ -180,19 +179,6 @@ export default function ConversionTable() {
     void fetchOffers({ ...query, page: 1, market: marketFromUrl });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- URL filter only
   }, [marketFromUrl]);
-
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(e.target as Node)
-      )
-        setOpenActionsId(null);
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
 
   // Handle search (debounced; latest response wins via reqIdRef)
   const handleSearch = (searchValue: string) => {
@@ -808,63 +794,24 @@ export default function ConversionTable() {
                       },
                     ]}
                     onClick={() => {
-                      setOpenActionsId(null);
                       setViewConversion(list);
                     }}
                     actions={
-                      <div
-                        ref={
-                          openActionsId === String(list.conversion_id)
-                            ? actionsDropdownRef
-                            : undefined
-                        }
-                        className="relative inline-block"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const id = String(list.conversion_id);
-                            setOpenActionsId((prev) =>
-                              prev === id ? null : id,
-                            );
-                          }}
-                          className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
-                          aria-expanded={
-                            openActionsId === String(list.conversion_id)
-                          }
-                          aria-haspopup="true"
-                        >
-                          Actions
-                        </button>
-                        {openActionsId === String(list.conversion_id) && (
-                          <div
-                            className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-                            role="menu"
-                          >
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setViewConversion(list);
-                                setOpenActionsId(null);
-                              }}
-                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                            >
-                              View
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                      <RowActionsMenu
+                        actions={[
+                          {
+                            key: "view",
+                            label: "View",
+                            onSelect: () => setViewConversion(list),
+                          },
+                          {
+                            /* Carried over as-is: this item has never had a handler. */
+                            key: "delete",
+                            label: "Delete",
+                            tone: "destructive" as const,
+                          },
+                        ]}
+                      />
                     }
                   />
                 ))}
@@ -909,7 +856,6 @@ export default function ConversionTable() {
                         title="Click row for quick view"
                         className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
                         onClick={() => {
-                          setOpenActionsId(null);
                           setViewConversion(list);
                         }}
                       >
@@ -1067,73 +1013,21 @@ export default function ConversionTable() {
                           )}
                         </td>
                         <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                          <div
-                            ref={
-                              openActionsId === String(list.conversion_id)
-                                ? actionsDropdownRef
-                                : undefined
-                            }
-                            className="relative inline-block"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const id = String(list.conversion_id);
-                                setOpenActionsId((prev) =>
-                                  prev === id ? null : id,
-                                );
-                              }}
-                              className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
-                              aria-expanded={
-                                openActionsId === String(list.conversion_id)
-                              }
-                              aria-haspopup="true"
-                            >
-                              Actions
-                              <svg
-                                className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                aria-hidden
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M19 9l-7 7-7-7"
-                                />
-                              </svg>
-                            </button>
-                            {openActionsId === String(list.conversion_id) && (
-                              <div
-                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-                                role="menu"
-                              >
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setViewConversion(list);
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                >
-                                  View
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            )}
-                          </div>
+                          <RowActionsMenu
+                            actions={[
+                              {
+                                key: "view",
+                                label: "View",
+                                onSelect: () => setViewConversion(list),
+                              },
+                              {
+                                /* Carried over as-is: this item has never had a handler. */
+                                key: "delete",
+                                label: "Delete",
+                                tone: "destructive" as const,
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { useApi } from "@/hooks/useApi";
 import { Offer, RegularUser, UsersQuery } from "@/types/api";
 import FormUpdate from "./FormUpdate";
@@ -9,7 +10,6 @@ import ViewMyCashback from "./ViewMyCashback";
 import { useRouter, useSearchParams } from "next/navigation";
 import { devError } from "@/lib/devConsole";
 import CopyButton from "@/components/ui/CopyButton";
-import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import NoData from "@/components/common/NoData";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
@@ -90,8 +90,6 @@ export default function UsersTable() {
   });
   const [openModal, setOpenModal] = useState<Offer | boolean>(false);
   const [openModalView, setOpenModalView] = useState<boolean>(false);
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const { countrySet = "all" } = usePermissions();
   const { options: marketFilterOptions } = useLiveMarketFilterOptions();
@@ -192,20 +190,6 @@ export default function UsersTable() {
   }, [marketFromUrl]);
 
   // Close actions dropdown when clicking outside
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handleClick = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(target)
-      ) {
-        setOpenActionsId(null);
-      }
-    };
-    document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
-  }, [openActionsId]);
 
   // Handle search (debounced; latest response wins via reqIdRef)
   const handleSearch = (searchValue: string) => {
@@ -427,71 +411,21 @@ export default function UsersTable() {
                       facts={facts}
                       onClick={() => navigateToUserInfo(user)}
                       actions={
-                        <div
-                          ref={
-                            openActionsId === user._id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenActionsId((id) =>
-                                id === user._id ? null : user._id,
-                              );
-                            }}
-                            aria-expanded={openActionsId === user._id}
-                            aria-haspopup="true"
-                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                          >
-                            Actions
-                            <svg
-                              className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              aria-hidden
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M19 9l-7 7-7-7"
-                              />
-                            </svg>
-                          </button>
-                          {openActionsId === user._id && (
-                            <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  navigateToUserInfo(user, { editUser: true });
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  navigateToUserInfo(user);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                View Info
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        <RowActionsMenu
+                          actions={[
+                            {
+                              key: "edit",
+                              label: "Edit",
+                              onSelect: () =>
+                                navigateToUserInfo(user, { editUser: true }),
+                            },
+                            {
+                              key: "view",
+                              label: "View Info",
+                              onSelect: () => navigateToUserInfo(user),
+                            },
+                          ]}
+                        />
                       }
                     />
                   );
@@ -637,77 +571,23 @@ export default function UsersTable() {
                             </td>
                           )}
                           <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                            <div
-                              ref={
-                                openActionsId === user._id
-                                  ? actionsDropdownRef
-                                  : undefined
-                              }
-                              className="relative inline-block"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenActionsId((id) =>
-                                    id === user._id ? null : user._id,
-                                  );
-                                }}
-                                aria-expanded={openActionsId === user._id}
-                                aria-haspopup="true"
-                                className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                              >
-                                Actions
-                                <svg
-                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  aria-hidden
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 9l-7 7-7-7"
-                                  />
-                                </svg>
-                              </button>
-                              {openActionsId === user._id && (
-                                <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-                                  role="menu"
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      navigateToUserInfo(user, {
-                                        editUser: true,
-                                      });
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      navigateToUserInfo(user);
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    View Info
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                            <RowActionsMenu
+                              actions={[
+                                {
+                                  key: "edit",
+                                  label: "Edit",
+                                  onSelect: () =>
+                                    navigateToUserInfo(user, {
+                                      editUser: true,
+                                    }),
+                                },
+                                {
+                                  key: "view",
+                                  label: "View Info",
+                                  onSelect: () => navigateToUserInfo(user),
+                                },
+                              ]}
+                            />
                           </td>
                         </tr>
                       ))}

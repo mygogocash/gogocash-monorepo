@@ -1,8 +1,8 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
+import { useState } from "react";
 import type { OfferProductTypeEntry } from "@/types/api";
 import { SUPPORT_BUTTON_CLASS } from "../ui/button/SupportButton";
 
@@ -39,41 +39,6 @@ export default function ProductTypeTable({
 }: ProductTypeTableProps) {
   const [dragSrcIndex, setDragSrcIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const [openActionIdx, setOpenActionIdx] = useState<number | null>(null);
-  const [menuAnchor, setMenuAnchor] = useState<{
-    top: number;
-    right: number;
-  } | null>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (openActionIdx === null) return;
-    const close = () => {
-      setOpenActionIdx(null);
-      setMenuAnchor(null);
-    };
-    const handleClick = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (actionsRef.current?.contains(t) || menuRef.current?.contains(t))
-        return;
-      close();
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
-    };
-    document.addEventListener("click", handleClick, true);
-    document.addEventListener("keydown", handleKey);
-    // The menu is position:fixed, so any scroll/resize would detach it — close instead.
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("click", handleClick, true);
-      document.removeEventListener("keydown", handleKey);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [openActionIdx]);
 
   if (rows.length === 0) return null;
 
@@ -170,7 +135,6 @@ export default function ProductTypeTable({
                       draggable={!editLocked && !disabled}
                       onDragStart={(e) => {
                         setDragSrcIndex(i);
-                        setOpenActionIdx(null);
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/plain", String(i));
                       }}
@@ -223,88 +187,24 @@ export default function ProductTypeTable({
                         Editing…
                       </span>
                     ) : (
-                      <div
-                        ref={openActionIdx === i ? actionsRef : undefined}
-                        className="relative inline-block text-left"
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            if (openActionIdx === i) {
-                              setOpenActionIdx(null);
-                              setMenuAnchor(null);
-                              return;
-                            }
-                            const r = e.currentTarget.getBoundingClientRect();
-                            setMenuAnchor({
-                              top: r.bottom + 4,
-                              right: window.innerWidth - r.right,
-                            });
-                            setOpenActionIdx(i);
-                          }}
-                          disabled={disabled || editLocked}
-                          aria-expanded={openActionIdx === i}
-                          aria-haspopup="menu"
-                          className={ACTION_BUTTON_CLASS}
-                        >
-                          Action
-                          <svg
-                            className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                            aria-hidden
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M19 9l-7 7-7-7"
-                            />
-                          </svg>
-                        </button>
-                        {openActionIdx === i &&
-                          menuAnchor &&
-                          createPortal(
-                            <div
-                              ref={menuRef}
-                              style={{
-                                position: "fixed",
-                                top: menuAnchor.top,
-                                right: menuAnchor.right,
-                                zIndex: 100002,
-                              }}
-                              className="min-w-[8rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenActionIdx(null);
-                                  setMenuAnchor(null);
-                                  onEdit(i);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setOpenActionIdx(null);
-                                  setMenuAnchor(null);
-                                  onDelete(i);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                              >
-                                Delete
-                              </button>
-                            </div>,
-                            document.body,
-                          )}
-                      </div>
+                      <RowActionsMenu
+                        label="Action"
+                        disabled={disabled || editLocked}
+                        buttonClassName={ACTION_BUTTON_CLASS}
+                        actions={[
+                          {
+                            key: "edit",
+                            label: "Edit",
+                            onSelect: () => onEdit(i),
+                          },
+                          {
+                            key: "delete",
+                            label: "Delete",
+                            tone: "destructive",
+                            onSelect: () => onDelete(i),
+                          },
+                        ]}
+                      />
                     )}
                   </td>
                 </tr>

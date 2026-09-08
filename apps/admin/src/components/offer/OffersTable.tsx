@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import NoData from "@/components/common/NoData";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
-import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import {
   keepPreviousData,
   useMutation,
@@ -97,13 +97,11 @@ export default function OffersTable({
   setOpenModal,
 }: OffersTableProps) {
   const cardList = useAdminCardList();
-  const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [offerToDelete, setOfferToDelete] = useState<{
     _id: string;
     name: string;
   } | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const actionsDropdownRef = useRef<HTMLDivElement>(null);
   // "Now" captured once at mount — drives the live "Upsize" status tag.
   const [nowMs] = useState(() => Date.now());
   const [isLoading, setIsLoading] = useState(false);
@@ -302,20 +300,6 @@ export default function OffersTable({
         : null;
 
   // Close actions dropdown when clicking outside
-  useEffect(() => {
-    if (!openActionsId) return;
-    const handlePointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (
-        actionsDropdownRef.current &&
-        !actionsDropdownRef.current.contains(target)
-      ) {
-        setOpenActionsId(null);
-      }
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [openActionsId]);
 
   const openDeleteConfirm = (offer: Offer) => {
     setOfferToDelete({
@@ -620,87 +604,38 @@ export default function OffersTable({
                       ]}
                       onClick={() => openEditOfferModal(offer)}
                       actions={
-                        <div
-                          ref={
-                            openActionsId === offer._id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenActionsId((id) =>
-                                id === offer._id ? null : offer._id,
-                              );
-                            }}
-                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                            aria-expanded={openActionsId === offer._id}
-                            aria-haspopup="true"
-                          >
-                            Actions
-                          </button>
-                          {openActionsId === offer._id && (
-                            <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditOfferModal(offer);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const q = encodeURIComponent(
+                        <RowActionsMenu
+                          actions={[
+                            {
+                              key: "edit",
+                              label: "Edit",
+                              onSelect: () => openEditOfferModal(offer),
+                            },
+                            {
+                              key: "conversions",
+                              label: "View conversions",
+                              onSelect: () =>
+                                router.push(
+                                  `/conversion?search=${encodeURIComponent(
                                     offer.offer_name ||
                                       String(offer.offer_id ?? offer._id),
-                                  );
-                                  router.push(`/conversion?search=${q}`);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                View conversions
-                              </button>
-                              <a
-                                href={appLinks.offer(offer._id)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                role="menuitem"
-                                onClick={() => setOpenActionsId(null)}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                Open in App ↗
-                              </a>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openDeleteConfirm(offer);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                                  )}`,
+                                ),
+                            },
+                            {
+                              key: "app",
+                              label: "Open in App ↗",
+                              href: appLinks.offer(offer._id),
+                              target: "_blank",
+                            },
+                            {
+                              key: "delete",
+                              label: "Delete",
+                              tone: "destructive" as const,
+                              onSelect: () => openDeleteConfirm(offer),
+                            },
+                          ]}
+                        />
                       }
                     />
                   );
@@ -1000,105 +935,40 @@ export default function OffersTable({
                                 </div>
                               </td>
                               <td className="relative px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
-                                <div
-                                  ref={
-                                    openActionsId === offer._id
-                                      ? actionsDropdownRef
-                                      : undefined
-                                  }
-                                  className="relative inline-block"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setOpenActionsId((id) =>
-                                        id === offer._id ? null : offer._id,
-                                      );
-                                    }}
-                                    className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                                    aria-expanded={openActionsId === offer._id}
-                                    aria-haspopup="true"
-                                  >
-                                    Actions
-                                    <svg
-                                      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                      fill="none"
-                                      viewBox="0 0 24 24"
-                                      stroke="currentColor"
-                                      aria-hidden
-                                    >
-                                      <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M19 9l-7 7-7-7"
-                                      />
-                                    </svg>
-                                  </button>
-                                  {openActionsId === offer._id && (
-                                    <div
-                                      className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
-                                      role="menu"
-                                    >
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openEditOfferModal(offer);
-                                          setOpenActionsId(null);
-                                        }}
-                                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                      >
-                                        Edit
-                                      </button>
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          const q = encodeURIComponent(
+                                <RowActionsMenu
+                                  actions={[
+                                    {
+                                      key: "edit",
+                                      label: "Edit",
+                                      onSelect: () => openEditOfferModal(offer),
+                                    },
+                                    {
+                                      key: "conversions",
+                                      label: "View conversions",
+                                      onSelect: () =>
+                                        router.push(
+                                          `/conversion?search=${encodeURIComponent(
                                             offer.offer_name ||
                                               String(
                                                 offer.offer_id ?? offer._id,
                                               ),
-                                          );
-                                          router.push(
-                                            `/conversion?search=${q}`,
-                                          );
-                                          setOpenActionsId(null);
-                                        }}
-                                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                      >
-                                        View conversions
-                                      </button>
-                                      <a
-                                        href={appLinks.offer(offer._id)}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        role="menuitem"
-                                        onClick={() => setOpenActionsId(null)}
-                                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                      >
-                                        Open in App ↗
-                                      </a>
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openDeleteConfirm(offer);
-                                          setOpenActionsId(null);
-                                        }}
-                                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                      >
-                                        Delete
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
+                                          )}`,
+                                        ),
+                                    },
+                                    {
+                                      key: "app",
+                                      label: "Open in App ↗",
+                                      href: appLinks.offer(offer._id),
+                                      target: "_blank",
+                                    },
+                                    {
+                                      key: "delete",
+                                      label: "Delete",
+                                      tone: "destructive" as const,
+                                      onSelect: () => openDeleteConfirm(offer),
+                                    },
+                                  ]}
+                                />
                               </td>
                             </tr>
                           )}

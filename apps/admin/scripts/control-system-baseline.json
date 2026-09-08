@@ -218,26 +218,6 @@
     {
       "file": "src/components/admin/AdminUsersTable.tsx",
       "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/admin/AdminUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/admin/AdminUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/admin/AdminUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/admin/AdminUsersTable.tsx",
-      "rule": "off-system-surface",
       "token": "dark:bg-gray-800/50"
     },
     {
