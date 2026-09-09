@@ -103,6 +103,14 @@ well as `@expo/metro`. `.trivyignore.yaml` expiry moved to 2026-10-08 with
 a new reachability paragraph; `scripts/image-size-reachability.test.mjs`
 makes the lockfile/policy pins fail CI if they drift.
 
+**Resolved, 2026-09-09.** Expo SDK 57.0.19 pulled metro@0.84.5, which dropped
+the `image-size` dependency. The lockfile has zero image-size copies. Both
+`pkg:npm/image-size@1.2.1` entries were deleted from `.trivyignore.yaml` and
+from `ACCEPTED_TRIVY_EXCEPTIONS` — the waiver's own statement said to remove
+the entry when Metro replaces the dependency, because a stale purl silently
+re-opens the CVE if any parent reintroduces 1.2.1. Reachability tests now
+fail closed if image-size returns.
+
 Worth keeping: this advisory was retired twice. The first retirement
 (2026-08-12, after 3.3.17 landed) was correct on the evidence available and
 still went stale two days later, when the advisory moved the fixed version to

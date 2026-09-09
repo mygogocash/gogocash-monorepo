@@ -1242,12 +1242,11 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * before its stated 2026-08-16 expiry and for the same reason as js-yaml above:
  * 3.3.18 cleared min-release-age=7 on 2026-08-14T16:41:05Z, so the overrides
  * block pins nanoid to 3.3.18 and the waiver was replaced rather than extended.
- * Only the two no-fix image-size acceptances remain.
+ * The two no-fix image-size acceptances (CVE-2025-71329 / CVE-2025-71330)
+ * were retired 2026-09-09: metro@0.84.5 dropped image-size, so the 1.2.1
+ * purls are gone from the lock. Empty is the goal state.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [
-  { id: 'CVE-2025-71329', purls: ['pkg:npm/image-size@1.2.1'] },
-  { id: 'CVE-2025-71330', purls: ['pkg:npm/image-size@1.2.1'] },
-];
+const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');

@@ -1,14 +1,12 @@
-// #2067 — mechanical re-derivation of the image-size Trivy waiver.
+// #2067 — mechanical re-derivation of the image-size Trivy waiver (retired).
 //
 // WHY THIS EXISTS
 //
-// `.trivyignore.yaml` accepts CVE-2025-71329 / CVE-2025-71330 on the exact
-// purl `pkg:npm/image-size@1.2.1` because there is still no fixed 1.x release
-// and Metro still depends on `image-size ^1.0.2`. The waiver's own statement
-// forbids extending expiry without re-deriving reachability. This suite is
-// that derivation, rerun on every security/Trivy job: if the lockfile copy,
-// Metro pin, or install policy moves, CI fails before Trivy honours a stale
-// exception.
+// metro@0.84.5 (Expo SDK 57.0.19) dropped `image-size`. The 1.2.1 waiver for
+// CVE-2025-71329 / CVE-2025-71330 was deleted because a stale purl silently
+// re-opens the CVE if any parent reintroduces that version. This suite is
+// the derivation, rerun on every security/Trivy job: if Metro or the lockfile
+// grows an image-size copy again, CI fails before a new exception can hide it.
 //
 // Zero-dependency `node:test` so Depot can run it before `npm ci`.
 import assert from 'node:assert/strict';
@@ -38,19 +36,21 @@ function imageSizeCopies(packages) {
     .map(([path, pkg]) => ({ path, version: pkg.version }));
 }
 
-test('lockfile still has exactly one image-size copy at the waived 1.2.1', () => {
+test('lockfile has no image-size copy after metro 0.84.5 dropped it', () => {
   const lock = JSON.parse(read('package-lock.json'));
-  assert.deepEqual(imageSizeCopies(lock.packages ?? {}), [
-    { path: 'node_modules/image-size', version: '1.2.1' },
-  ]);
+  assert.deepEqual(
+    imageSizeCopies(lock.packages ?? {}),
+    [],
+    'a lockfile image-size copy would re-open CVE-2025-71329/71330; do not restore the 1.2.1 waiver without re-deriving reachability',
+  );
 });
 
-test('hoisted metro still depends on image-size ^1.0.2', () => {
+test('hoisted metro 0.84.5 does not depend on image-size', () => {
   const lock = JSON.parse(read('package-lock.json'));
   const metro = lock.packages?.['node_modules/metro'];
   assert.ok(metro, 'metro must remain a hoisted lockfile package');
-  assert.equal(metro.version, '0.84.4');
-  assert.equal(metro.dependencies?.['image-size'], '^1.0.2');
+  assert.equal(metro.version, '0.84.5');
+  assert.equal(metro.dependencies?.['image-size'], undefined);
 });
 
 test('API and admin manifests do not declare image-size', () => {
@@ -79,20 +79,16 @@ test('legacy-peer-deps remains the policy that keeps metro out of API images', (
   assert.match(adminDocker, /npm ci --legacy-peer-deps/);
 });
 
-test('asset magic-byte guard and exact-version Trivy waiver still match 1.2.1', () => {
+test('asset magic-byte guard remains and Trivy no longer waives image-size', () => {
   assert.equal(
     existsSync(resolve(repoRoot, 'scripts/image-asset-magic-bytes.test.mjs')),
     true,
   );
   const waiver = read('.trivyignore.yaml');
-  assert.match(waiver, /id:\s*CVE-2025-71329/);
-  assert.match(waiver, /id:\s*CVE-2025-71330/);
-  const purls = [
-    ...waiver.matchAll(/"pkg:npm\/image-size@([0-9.]+)"/g),
-  ].map((match) => match[1]);
-  assert.deepEqual(
-    purls,
-    ['1.2.1', '1.2.1'],
-    'waiver must stay scoped to two exact 1.2.1 entries',
+  assert.doesNotMatch(
+    waiver,
+    /pkg:npm\/image-size@/,
+    'a stale image-size purl silently re-opens the CVE the day any parent reintroduces 1.2.1',
   );
+  assert.match(waiver, /^vulnerabilities: \[\]$/m);
 });

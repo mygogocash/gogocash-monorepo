@@ -1,59 +1,13 @@
-vulnerabilities:
-  - id: CVE-2025-71329
-    purls:
-      - "pkg:npm/image-size@1.2.1"
-    expired_at: 2026-10-08
-    statement: >-
-      Security/CTO re-reviewed 2026-08-25 (#2067) for GHSA-5p2g-fcmc-qvqq: the
-      JXL parser can fail to advance on a zero-sized stream and exhaust a
-      build worker. There is still no fixed 1.x image-size release; 2.0.2 is
-      published but the advisory range still covers every release through
-      2.0.2, the upstream repository is archived, and metro@0.84.4 (and
-      metro@0.87.0 latest) still depend on image-size ^1.0.2.
-
-      Reachability re-derived from package-lock.json: the only lockfile copy
-      is pkg:npm/image-size@1.2.1, reached at Expo/Metro *build* time through
-      apps/app and apps/admin-native via @expo/metro and
-      @react-native/community-cli-plugin. apps/api and apps/admin do not
-      declare image-size. The copy stays out of API/admin runtime images only
-      while .npmrc and both Dockerfiles keep --legacy-peer-deps. Deployed
-      app-web is nginx with no Node process. Repository-owned assets are
-      still guarded by scripts/image-asset-magic-bytes.test.mjs. Mechanical
-      lockfile/policy pins live in
-      scripts/image-size-reachability.test.mjs.
-
-      Residual risk accepted: a contributor with repository write access could
-      commit a crafted image that causes denial-of-service on a CI build worker.
-      Member traffic and money-path input cannot reach this parser. Re-review
-      by 2026-10-08, or immediately if metro/image-size versions, the install
-      policy, or the asset guard change. Remove the entry when Metro replaces
-      the dependency; do not extend it without re-deriving reachability.
-
-  - id: CVE-2025-71330
-    purls:
-      - "pkg:npm/image-size@1.2.1"
-    expired_at: 2026-10-08
-    statement: >-
-      Security/CTO re-reviewed 2026-08-25 (#2067) for GHSA-w3rx-r6r6-pgpr: the
-      ICNS parser can loop on a zero-length entry and exhaust a build worker.
-      There is still no fixed 1.x image-size release; the advisory covers
-      every published version through 2.0.2, upstream is archived, and
-      metro@0.84.4 still depends on image-size ^1.0.2.
-
-      Reachability and controls are the same exact-version build-time boundary
-      as CVE-2025-71329 above, re-derived the same day: lockfile copy 1.2.1
-      only, Metro/Expo web export plus admin-native, magic-byte asset guard,
-      nginx-only app-web runtime, and no member or money-path input reaching
-      the parser. See scripts/image-size-reachability.test.mjs.
-
-      Residual risk accepted: a contributor with repository write access could
-      commit a crafted image that causes denial-of-service on a CI build worker.
-      Re-review by 2026-10-08, or immediately if metro/image-size versions, the
-      install policy, or the asset guard change. Remove the entry when Metro
-      replaces the dependency; do not extend it without re-deriving
-      reachability.
+vulnerabilities: []
 
 # Empty is the goal state.
+#
+# CVE-2025-71329 / CVE-2025-71330 (image-size 1.2.1) retired 2026-09-09 with
+# Expo SDK 57.0.19. metro@0.84.5 dropped the image-size dependency; the
+# lockfile has zero image-size copies. The waiver's own statement said
+# "Remove the entry when Metro replaces the dependency" and "A waiver for a
+# version that is no longer in the tree is not harmless." Mechanical pins
+# live in scripts/image-size-reachability.test.mjs.
 #
 # GHSA-2v37-7h3g-55p8 (nanoid, CVE-2026-67213) retired 2026-08-15, for the
 # second and final time. First retired 2026-08-12 after 3.3.17 landed, then
