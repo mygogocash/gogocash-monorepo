@@ -6005,9 +6005,7 @@ function mockCampaignPreview(
   };
 }
 
-function parseCampaignSave(
-  body: unknown,
-):
+function parseCampaignSave(body: unknown):
   | { error: string }
   | {
       value: Omit<

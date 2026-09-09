@@ -32,10 +32,10 @@ function tabFromSearch(value: string | null): NotificationsTabId {
 }
 
 function tabClass(selected: boolean): string {
-  return `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${ADMIN_SUBNAV_TAB_CLASS} ${
+  return `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-head-sm font-medium transition-colors ${ADMIN_SUBNAV_TAB_CLASS} ${
     selected
-      ? "border-brand-500 text-brand-600 dark:border-brand-400 dark:text-brand-400"
-      : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
+      ? "border-brand-500 text-brand-700 dark:border-brand-400 dark:text-brand-400"
+      : "border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-800 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-300"
   }`;
 }
 
@@ -81,7 +81,7 @@ export default function NotificationsHub() {
       {tab === "campaigns" ? (
         <NotificationCampaignComposer />
       ) : tab === "members" ? (
-        <MemberEmailList market={market} />
+        <MemberEmailList key={market} market={market} />
       ) : tab === "catalog" ? (
         <EmailCatalogPanel />
       ) : (

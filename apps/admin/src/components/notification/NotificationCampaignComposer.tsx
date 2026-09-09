@@ -672,10 +672,10 @@ function CampaignComposer({
           </p>
         ) : null}
         {preview && preview.emails.length > 0 ? (
-          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-            <table className="min-w-full text-left text-sm">
+          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+            <table className="text-head-sm min-w-full text-left">
               <thead>
-                <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+                <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
                   <th className="px-3 py-2 font-medium">Email</th>
                   <th className="px-3 py-2 font-medium">Country</th>
                   <th className="px-3 py-2 font-medium">Tier</th>
@@ -775,12 +775,12 @@ function CampaignComposer({
               )}
             </>
           ) : !editable ? (
-            <p className="text-sm text-gray-700 dark:text-gray-300">
+            <p className="text-head-sm text-gray-800 dark:text-gray-300">
               This campaign is {STATUS_LABELS[selected.status].toLowerCase()}{" "}
               and cannot be sent again.
             </p>
           ) : !preview || dirty ? (
-            <p className="text-sm text-gray-700 dark:text-gray-300">
+            <p className="text-head-sm text-gray-800 dark:text-gray-300">
               {dirty
                 ? "Save the visible edits, then check the recipient count before sending."
                 : "Check the recipient count above before sending. The send is refused without a current count."}
@@ -799,7 +799,7 @@ function CampaignComposer({
               className="space-y-3"
               role="alertdialog"
             >
-              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+              <p className="text-head-sm font-medium text-gray-900 dark:text-white">
                 Send &quot;{selected.name}&quot; via{" "}
                 {draft.channelMode === "email"
                   ? "email"

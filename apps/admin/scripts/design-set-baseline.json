@@ -4426,7 +4426,7 @@
       "file": "src/components/notification/NotificationCampaignComposer.tsx",
       "rule": "color",
       "token": "text-gray-100",
-      "count": 6
+      "count": 5
     },
     {
       "file": "src/components/notification/NotificationCampaignComposer.tsx",
@@ -4438,7 +4438,7 @@
       "file": "src/components/notification/NotificationCampaignComposer.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 10
+      "count": 9
     },
     {
       "file": "src/components/notification/NotificationCampaignComposer.tsx",
@@ -4456,7 +4456,7 @@
       "file": "src/components/notification/NotificationCampaignComposer.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 19
+      "count": 18
     },
     {
       "file": "src/components/notification/NotificationCampaignComposer.tsx",

@@ -33,21 +33,23 @@ export default function EmailCatalogPanel() {
   return (
     <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
       <div>
-        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+        <h2 className="text-head-md font-semibold text-gray-900 dark:text-white">
           Transactional email catalog
         </h2>
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+        <p className="text-head-md-desc mt-1 text-gray-600 dark:text-gray-400">
           Code-owned member events. Security rows always send. This view is
           read-only — copy and wiring stay in the API catalog.
         </p>
       </div>
       {loading ? (
-        <p className="text-sm text-gray-600 dark:text-gray-400">Loading…</p>
+        <p className="text-head-sm text-gray-600 dark:text-gray-400">
+          Loading…
+        </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
+          <table className="text-head-sm min-w-full text-left">
             <thead>
-              <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+              <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
                 <th className="py-2 pr-4 font-medium">Event</th>
                 <th className="py-2 pr-4 font-medium">Category</th>
                 <th className="py-2 pr-4 font-medium">Channels</th>
@@ -60,9 +62,11 @@ export default function EmailCatalogPanel() {
                   key={event.key}
                   className="border-b border-gray-100 dark:border-gray-800"
                 >
-                  <td className="py-2 pr-4 text-gray-900 dark:text-gray-100">
+                  <td className="py-2 pr-4 text-gray-900 dark:text-white">
                     <div>{event.label}</div>
-                    <div className="text-xs text-gray-500">{event.key}</div>
+                    <div className="text-head-sm-desc text-gray-600">
+                      {event.key}
+                    </div>
                   </td>
                   <td className="py-2 pr-4">{event.category}</td>
                   <td className="py-2 pr-4">{event.channels.join(", ")}</td>
