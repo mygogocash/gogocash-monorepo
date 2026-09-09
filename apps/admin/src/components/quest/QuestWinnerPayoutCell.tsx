@@ -9,7 +9,7 @@ import { isValidRewardMemberId } from "@/lib/rewardGrantCommand";
 import { distributeQuestRank } from "@/lib/query/questQueries";
 import type { QuestLeaderboardRow } from "@/types/quest";
 
-export function questRankPayoutKey(
+function questRankPayoutKey(
   questId: string,
   userId: string,
   rank: number,
