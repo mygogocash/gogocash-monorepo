@@ -57,7 +57,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Affiliate networks (Asia)** — Inventory of Asia affiliate platforms in code — env names only; credentials live in the team password manager. `knowledge/cashback/affiliate-networks.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
 - **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
-- **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback, then mint via existing Shop Now / GoLink. `knowledge/cashback/gogocompare.md`
+- **GoGoCompare** — Shop-page rate cards vs Shopback; /compare paste page retired. API rank path retained. `knowledge/cashback/gogocompare.md`
 - **GoGoLink** — Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink. `knowledge/cashback/golink.md`
 - **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **Impact source (skeleton)** — OfferSource impact dual-rail — admin Live gate; mint/postback locked until ≥1 Active Impact contract. `knowledge/cashback/impact-source.md`
@@ -166,7 +166,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## product
 
 - **Customer inbox** — LINE OA and Facebook Messenger DMs in admin. Human Send. Agent drafts later. `knowledge/product/customer-inbox.md`
-- **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback. No scrape, no GDS, no LLM itinerary. `knowledge/product/gogocompare.md`
+- **GoGoCompare** — Shop-page GoGoCash vs Shopback rate cards. The /compare paste-and-rank page is retired. `knowledge/product/gogocompare.md`
 - **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback. `knowledge/product/gogospend.md`
 - **Spendee migrate-in study-case** — Internal Spendee export study so GoGoSpend migrate-in stays easy. Do not ship, publish, or message Spendee users. `knowledge/product/spendee-migrate-in.md`
 
