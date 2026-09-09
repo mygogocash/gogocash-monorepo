@@ -65,13 +65,22 @@ export type CustomerFaqGroup = {
  * the payout engine now, so `referralFaqItems` drops those answers in every
  * build and there is no flag left to pass.
  */
-export function customerFaqGroups(): readonly CustomerFaqGroup[] {
+export function customerFaqGroups(
+  options: { referralLive?: boolean } = {},
+): readonly CustomerFaqGroup[] {
+  const { referralLive = true } = options;
   return [
     { heading: webMissingOrdersPage.faqTitle, items: webMissingOrdersPage.faqs },
-    {
-      heading: webReferralPage.faq.title,
-      items: referralFaqItems(),
-    },
+    // A market with referral hidden drops the group entirely rather than
+    // answering questions about a programme it does not run.
+    ...(referralLive
+      ? [
+          {
+            heading: webReferralPage.faq.title,
+            items: referralFaqItems(),
+          },
+        ]
+      : []),
     { heading: MEMBERSHIP_FAQ_HEADING, items: MEMBERSHIP_FAQ_ITEMS },
   ];
 }

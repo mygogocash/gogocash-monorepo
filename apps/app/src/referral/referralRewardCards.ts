@@ -146,10 +146,18 @@ export function buildReferralRewardCards(input: {
   return cards;
 }
 
-/** The band subtitle has to match whatever the cards below it actually promise. */
+/**
+ * The band subtitle, matched to whatever the cards below it actually promise.
+ *
+ * Never null. The screen's old fixed subtitle — "For each friend that you
+ * invite" — stopped mid-sentence because the line that finished it was the ฿20
+ * pill, and falling back to it while the rewards are still loading (or when the
+ * percent fetch has failed) reproduces the exact defect this work exists to
+ * remove. The no-rewards line is a complete sentence that promises nothing.
+ */
 export function referralEarnSubtitle(
   cards: readonly ReferralRewardCard[],
-): ReferralCopyLine | null {
+): ReferralCopyLine {
   const hasCash = cards.some((c) => c.kind === "cash");
   const hasPoints = cards.some((c) => c.kind === "points");
   if (hasCash && hasPoints) {
@@ -157,7 +165,7 @@ export function referralEarnSubtitle(
   }
   if (hasCash) return { text: "Earn cash whenever a friend you invited shops." };
   if (hasPoints) return { text: "Earn quest points when a friend joins you." };
-  return null;
+  return { text: "Share your link and invite your friends." };
 }
 
 /**

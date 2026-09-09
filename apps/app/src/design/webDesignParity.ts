@@ -1377,7 +1377,7 @@ export const webReferralPage = {
       {
         question: "When do I get paid?",
         answer:
-          "After your friend's cashback is approved, never before. The shop confirms the purchase with us first, which usually takes a few weeks, and your bonus lands in your wallet as cash once it does.",
+          "Your cash bonus arrives after your friend's cashback is approved, never before — the shop confirms the purchase with us first, which usually takes a few weeks. Quest points are different: the sign-up half lands as soon as your friend creates an account.",
       },
       {
         question: "How long does my friend have to shop?",

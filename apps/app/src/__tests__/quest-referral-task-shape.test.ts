@@ -8,9 +8,16 @@ import { mapBackendQuestTasks } from "@mobile/quest/questTaskMapper";
  * can use) and the completion rule that decides whether those points arrive in
  * one piece or two halves.
  *
- * Both already travel in the payload — the API sends `completion_rule` from
- * point.service.ts and quest-task-catalog.service.ts. Only the app's own type
- * was narrower than the wire.
+ * `completion_rule` did NOT travel on this endpoint until 2026-09-09. It exists
+ * on the admin write path (point.service.ts) and, nested under `target`, on the
+ * task catalogue — neither of which the referral screen reads. The customer
+ * endpoint is GET /point/quest-progress, and its response was extended to carry
+ * the rule for friend_referral tasks; see the two `completion rule` cases in
+ * apps/api/src/quest-task-engine/quest-task-progress.service.spec.ts, which fail
+ * if the server stops sending it.
+ *
+ * That distinction is the whole point: these app-side tests inject the field
+ * into their own fixture, so they cannot on their own prove the server sends it.
  */
 
 const payload = (task: Record<string, unknown>) => [

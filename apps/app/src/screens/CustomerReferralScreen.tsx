@@ -48,6 +48,10 @@ import {
 } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
+import {
+  resolveMarketLiveFeature,
+  useSessionAppChrome,
+} from "@mobile/navigation/appChrome";
 import { useReferralBonusPercent } from "@mobile/api/referralBonus";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import {
@@ -233,16 +237,24 @@ function ReferralEarnCard({
   const tc = useCopy();
   // What this screen can honestly promise today: cash whenever the live
   // percentage is payable, quest points only while a referral quest runs.
+  // The per-market kill switch an operator flips in Country OS. It used to be
+  // read alongside the ฿20 environment flag; that flag is gone, so the market
+  // state is the whole gate now. A market set to "hidden" promises nothing —
+  // the invite mechanics stay, only the rewards go quiet.
+  const chrome = useSessionAppChrome();
+  const referralLive = resolveMarketLiveFeature(chrome.features.referral, true);
   const bonusPercent = useReferralBonusPercent();
   const questTasks = useQuestTaskRows();
   // Fixtures mode has neither input — the percentage needs an authenticated GET
   // and the quest rows need a running quest — so the screen would review as its
   // own empty state. Same branch the invite link already takes.
-  const rewardCards = buildReferralRewardCards(
-    getMobileEnv().accountDataSource === "fixtures"
-      ? FIXTURE_REFERRAL_REWARD_INPUT
-      : { bonusPercent, questTasks: questTasks.rows },
-  );
+  const rewardCards = referralLive
+    ? buildReferralRewardCards(
+        getMobileEnv().accountDataSource === "fixtures"
+          ? FIXTURE_REFERRAL_REWARD_INPUT
+          : { bonusPercent, questTasks: questTasks.rows },
+      )
+    : [];
   const earnSubtitle = referralEarnSubtitle(rewardCards);
   // #2347 — each box owns its own confirmation. A shared `copied` flag made
   // tapping the code box flip the link row to "Copied!" while the pressed
@@ -277,15 +289,18 @@ function ReferralEarnCard({
               never contradict each other — the old one stopped mid-sentence at
               "For each friend that you invite" once its ฿20 pill was hidden. */}
           <Text numberOfLines={2} style={[styles.earnBodyText, styles.earnBandBody]}>
-            {earnSubtitle
-              ? tc(earnSubtitle.text)
-              : tc(webReferralPage.earn.subtitle)}
+            {tc(earnSubtitle.text)}
           </Text>
         </View>
         {/* Where the ฿20 pill used to sit. One card a reward, on the same 16 inset
             the heading uses, separated by the band's own rhythm. */}
         {rewardCards.length > 0 ? (
-          <View style={styles.rewardCards}>
+          <View
+            style={[
+              styles.rewardCards,
+              isDesktop ? styles.rewardCardsDesktop : null,
+            ]}
+          >
             {rewardCards.map((card) => (
               <View key={card.kind} style={styles.rewardCard}>
                 <View style={styles.rewardPill}>
@@ -679,8 +694,10 @@ function ReferralFaqsSection() {
   return (
     <View style={styles.faqSection}>
       <Text style={styles.faqTitle}>{tc(webReferralPage.faq.title)}</Text>
-      {/* Three of the four answers presuppose a live reward; the shared module
-          keeps them out of flagged-off builds. Tracking Disclaimers always shows. */}
+      {/* Three answers presupposed the deleted ฿20 reward; the shared module
+          drops them in every build, since there is no longer a state in which
+          they would be true. Two answers written for the rules we actually run
+          took their place, and Tracking Disclaimers always shows. */}
       <CustomerFaqAccordion items={referralFaqItems()} />
     </View>
   );
@@ -897,6 +914,11 @@ function createReferralScreenStyles(colors: ThemeColors) {
   rewardCards: {
     gap: spacing.md,
     paddingHorizontal: spacing.md,
+  },
+  /* Matches earnHeaderDesktop, so the cards line up with the heading above them
+     instead of overhanging it by 16 on each side. */
+  rewardCardsDesktop: {
+    paddingHorizontal: 32,
   },
   rewardCard: {
     backgroundColor: colors.card,

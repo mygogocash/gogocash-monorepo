@@ -933,6 +933,17 @@ function WalletPhoneMetricCell({
         {metric.amount}
         <Text style={styles.phoneMetricCurrency}> {metric.currency}</Text>
       </Text>
+      {/* Only the lifetime total carries its hint here. It stopped being
+          purchase cashback alone the day quest prizes and referral bonuses
+          started paying into the wallet, and the label alone no longer accounts
+          for the figure. The hint was drawn only by the desktop card, so on a
+          phone the correction never appeared. Four hints in a 2x2 grid would be
+          noise; this is the tile whose meaning actually moved. */}
+      {metric.metricId === "totalEarned" && metric.hint ? (
+        <Text numberOfLines={3} style={styles.phoneMetricHint}>
+          {tc(metric.hint)}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -1187,6 +1198,14 @@ function createWalletScreenStyles(colors: ThemeColors) {
   },
   phoneMetricValueLinked: {
     color: colors.primaryDark,
+  },
+  phoneMetricHint: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    fontWeight: typography.captionWeight,
+    lineHeight: typography.captionLineHeight,
+    marginTop: spacing.xs,
   },
   phoneMetricCurrency: {
     fontFamily: typography.family,

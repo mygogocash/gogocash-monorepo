@@ -389,7 +389,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   };
 }
 
-function makeTaskConfigDraft(
+/** Exported for the round-trip guard in QuestTable.referralCapRemoved.source.test.ts. */
+export function makeTaskConfigDraft(
   quest?: ResponseQuestDate | null,
 ): TaskConfigDraft {
   return {
@@ -414,7 +415,8 @@ function optionalPositiveInteger(value: string): number | null {
   return Number(value);
 }
 
-function buildTaskConfigPayload(
+/** Exported alongside makeTaskConfigDraft, for the same guard. */
+export function buildTaskConfigPayload(
   draft: TaskConfigDraft,
 ): Pick<QuestTaskConfigSavePayload, "audience" | "reward_caps"> {
   const tierIds = [...new Set(draft.tierIds.map((value) => value.trim()))]

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { buildTaskConfigPayload, makeTaskConfigDraft } from "./QuestTable";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const questTableSource = readFileSync(resolve(here, "QuestTable.tsx"), "utf8");
 const engineSource = readFileSync(
@@ -54,9 +56,42 @@ describe("quest task config — the dead referral cap", () => {
   });
 
   it("still round-trips a saved cap rather than clearing it", () => {
-    // Hydrated from the quest and written back untouched, so an existing value
-    // survives an edit made through this form.
-    expect(questTableSource).toContain("max_referrals_per_user");
-    expect(questTableSource).toContain("maxReferralsPerUser");
+    // Grepping the file for two identifiers proved nothing: both survive in the
+    // payload builder even if the hydration is deleted, and a dropped hydration
+    // is exactly how a saved value gets silently written back as null. So run
+    // the actual round trip.
+    const payload = buildTaskConfigPayload(
+      makeTaskConfigDraft({
+        audience: { kind: "all", tier_ids: [] },
+        reward_caps: { max_awards_per_user: null, max_referrals_per_user: 5 },
+      } as never),
+    );
+
+    expect(payload.reward_caps.max_referrals_per_user).toBe(5);
+  });
+
+  it("writes null only when the quest genuinely had no cap", () => {
+    const payload = buildTaskConfigPayload(
+      makeTaskConfigDraft({
+        audience: { kind: "all", tier_ids: [] },
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+      } as never),
+    );
+
+    expect(payload.reward_caps.max_referrals_per_user).toBeNull();
+  });
+
+  it("leaves the other cap working, since the admin can still edit that one", () => {
+    const payload = buildTaskConfigPayload(
+      makeTaskConfigDraft({
+        audience: { kind: "all", tier_ids: [] },
+        reward_caps: { max_awards_per_user: 3, max_referrals_per_user: null },
+      } as never),
+    );
+
+    expect(payload.reward_caps.max_awards_per_user).toBe(3);
   });
 });

@@ -5,6 +5,10 @@ import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { customerFaqGroups } from "@mobile/design/faqCatalog";
+import {
+  resolveMarketLiveFeature,
+  useSessionAppChrome,
+} from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
@@ -26,7 +30,12 @@ export function CustomerFaqsScreen() {
   const styles = useThemedStyles(createCustomerFaqsScreenStyles);
   const router = useRouter();
   const tc = useCopy();
-  const groups = customerFaqGroups();
+  // Same per-market switch the Referral screen reads: a market with referral
+  // hidden should not answer questions about a programme it does not run.
+  const chrome = useSessionAppChrome();
+  const groups = customerFaqGroups({
+    referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
+  });
 
   /*
    * The frame's default back row is a fixed Link to /profile, which is right only for a

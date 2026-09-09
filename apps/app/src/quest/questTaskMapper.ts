@@ -274,9 +274,9 @@ function formatProgress(
     // friend banks only half of that on sign-up, and nothing on the row said
     // so — inviting two friends looked like twice the pill's number earned.
     if (completionRule !== "first_earning_conversion") return invited;
-    return locale === "th"
-      ? `${invited} · ครึ่งแรกเมื่อสมัคร ครึ่งหลังเมื่อซื้อ`
-      : `${invited} · half on sign-up, half when they buy`;
+    if (locale === "th") return `${invited} · ครึ่งแรกเมื่อสมัคร ครึ่งหลังเมื่อซื้อ`;
+    if (locale === "vi") return `${invited} · một nửa khi đăng ký, một nửa khi mua`;
+    return `${invited} · half on sign-up, half when they buy`;
   }
 
   const targetText =

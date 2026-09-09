@@ -175,7 +175,7 @@ export function questWinnerGate(input: QuestWinnerGateInput): QuestWinnerGate {
     // arrive up to the friend's 90-day window and is allowed to join a closed
     // quest's score, so "final" is final for everything except that.
     body: input.hasReferralPurchaseTask
-      ? "Safe to announce, with one exception: a referral second half can still land within the friend's 90 days and move the order. Contact details ready to copy."
+      ? "Safe to announce, with one exception: a referral second half can still land and move the order. The friend has 90 days to buy, and their cashback is approved weeks after that — so the window is longer than 90 days from the quest closing. Contact details ready to copy."
       : "Safe to announce. Contact details ready to copy.",
   };
 }

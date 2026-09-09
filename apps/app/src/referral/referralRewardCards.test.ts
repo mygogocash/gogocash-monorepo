@@ -165,10 +165,25 @@ describe("referral reward cards > order and subtitle", () => {
     );
   });
 
-  it("falls back to nothing when neither reward is live", () => {
+  it("promises only points when the percentage has not arrived yet", () => {
+    // Reachable on any build where the quest rows resolve before the
+    // authenticated percentage GET does, and permanently if that GET fails —
+    // the hook swallows its errors and returns undefined.
+    const list = cards({ bonusPercent: undefined, questTasks: [referralTask()] });
+    expect(list.map((c) => c.kind)).toEqual(["points"]);
+    expect(referralEarnSubtitle(list).text).toBe(
+      "Earn quest points when a friend joins you.",
+    );
+  });
+
+  it("still says something complete when neither reward is live", () => {
+    // Never null: the screen's old fixed subtitle stopped mid-sentence at "For
+    // each friend that you invite", which is the defect this work removes.
     const list = cards({ bonusPercent: null, questTasks: [] });
     expect(list).toEqual([]);
-    expect(referralEarnSubtitle(list)).toBeNull();
+    expect(referralEarnSubtitle(list).text).toBe(
+      "Share your link and invite your friends.",
+    );
   });
 });
 
@@ -185,7 +200,9 @@ describe("referral reward cards > every line reaches Thai and Vietnamese", () =>
     const subtitles = [
       referralEarnSubtitle(list),
       referralEarnSubtitle(cards({ bonusPercent: 10, questTasks: [] })),
-    ].filter(Boolean);
+      referralEarnSubtitle(cards({ bonusPercent: null, questTasks: [referralTask()] })),
+      referralEarnSubtitle(cards({ bonusPercent: null, questTasks: [] })),
+    ];
     return [...lines, ...subtitles].map((l) => l!.text);
   };
 
@@ -215,6 +232,19 @@ describe("referral reward cards > every line reaches Thai and Vietnamese", () =>
       ["They have {days} days from signing up to shop.", overlayTh.referralCardPointsWindow],
       ["Two ways to earn when a friend joins you.", overlayTh.referralEarnSubtitleBoth],
       ["Earn cash whenever a friend you invited shops.", overlayTh.referralEarnSubtitleCash],
+      // The three that were left on the weak check, including both sentences
+      // that carry a number — the ones where resolving to a stranger's entry
+      // would also drop the {placeholder} and lose the figure entirely.
+      [
+        "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+        overlayTh.referralCardCashBody,
+      ],
+      [
+        "{joined} when they create an account, {purchased} more when their first cashback is approved.",
+        overlayTh.referralCardPointsSplit,
+      ],
+      ["Earn quest points when a friend joins you.", overlayTh.referralEarnSubtitlePoints],
+      ["Share your link and invite your friends.", overlayTh.referralEarnSubtitleNone],
     ];
     for (const [english, mine] of expected) {
       expect(mine, `no Thai written for "${english}"`).toBeTruthy();
