@@ -25,17 +25,26 @@ function makeQuery(result: unknown) {
   };
 }
 
+function makeConversionModel() {
+  return {
+    find: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue([]),
+    }),
+  };
+}
+
 function makePointService(
   questModel: {
     find?: jest.Mock;
     findById?: jest.Mock;
   },
   userModel?: { find?: jest.Mock },
+  conversionModel?: { find?: jest.Mock },
 ) {
   return new PointService(
     (userModel ?? {}) as never,
     {} as never,
-    {} as never,
+    (conversionModel ?? makeConversionModel()) as never,
     {} as never,
     { capture: jest.fn() } as never,
     questModel as never,
@@ -157,6 +166,8 @@ describe('PointService geo scope', () => {
         user_id: TH_USER,
         email: 'th@gogocash.co',
         reward: 0,
+        payout_status: 'not_funded',
+        payout_conversion_id: null,
       }),
     ]);
     expect(result.data.some((row) => row.user_id === VN_USER)).toBe(false);
