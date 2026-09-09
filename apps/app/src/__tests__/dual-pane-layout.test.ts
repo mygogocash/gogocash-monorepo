@@ -108,9 +108,13 @@ describe("folding-feature module", () => {
     expect(gradle).toContain("androidx.window:window:1.2.0");
   });
 
-  it("useWindowLayout subscribes to folding feature", () => {
+  it("useWindowLayout subscribes to folding feature on Android only", () => {
     const source = readMobileFile("src/hooks/useWindowLayout.ts");
-    expect(source).toContain("subscribeFoldingFeature");
+    expect(source).toContain("Platform.OS !== \"android\"");
+    expect(source).toContain('require("../../modules/folding-feature")');
     expect(source).toContain("getWindowLayoutState");
+    expect(source).not.toContain(
+      'from "../../modules/folding-feature"',
+    );
   });
 });
