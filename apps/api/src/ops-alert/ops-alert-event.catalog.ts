@@ -24,6 +24,7 @@
 
 export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
+  'ops.withdrawal.sla_due',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
@@ -72,6 +73,8 @@ export interface OpsAlertVars {
   readonly machineAction?: string;
   readonly items?: string;
   readonly occurredAt?: string;
+  /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
+  readonly dueAt?: string;
 }
 
 /** One labelled fact, rendered as a row in the email's detail box. */
@@ -268,6 +271,33 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       const id = vars.reference?.trim();
       return id
         ? { label: 'Review now', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  'ops.withdrawal.sla_due': {
+    key: 'ops.withdrawal.sla_due',
+    label: 'Withdrawal approaching 3 Thai bank working days (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Transfer now — ${money(vars)} due within 3 bank days`,
+    lines: (vars) => [
+      `A pending bank withdrawal is nearly past 3 Thai bank working days — ${money(vars)}.`,
+    ],
+    rows: (vars) => [
+      { label: 'To transfer', value: money(vars), group: 1 },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Due by', vars.dueAt, 1),
+      ...optionalRow('Working days used', vars.count, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'Transfer today so the member is paid inside the 2–3 working-day promise.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
         : undefined;
     },
   },

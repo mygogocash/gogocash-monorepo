@@ -3,6 +3,7 @@ import { getModelToken } from '@nestjs/mongoose';
 
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { ScheduledFlowHealth } from './schemas/scheduled-flow-health.schema';
 import { Test, TestingModule } from '@nestjs/testing';
 
@@ -46,6 +47,8 @@ describe('OpsAlertModule wiring', () => {
       .useValue({})
       .overrideProvider(getModelToken(Conversion.name))
       .useValue({})
+      .overrideProvider(getModelToken(Withdraw.name))
+      .useValue({ find: jest.fn() })
       .overrideProvider(getModelToken(Deeplink.name))
       .useValue({ db: { collection: jest.fn() } })
       .overrideProvider(getModelToken(SchedulerHeartbeat.name))
@@ -82,6 +85,8 @@ describe('OpsAlertModule wiring', () => {
         .useValue({})
         .overrideProvider(getModelToken(Conversion.name))
         .useValue({})
+        .overrideProvider(getModelToken(Withdraw.name))
+        .useValue({ find: jest.fn() })
         .overrideProvider(getModelToken(Deeplink.name))
         .useValue({ db: { collection: jest.fn() } })
         .overrideProvider(getModelToken(SchedulerHeartbeat.name))
