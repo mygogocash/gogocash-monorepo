@@ -4,11 +4,6 @@ import { StyleSheet, Text, View } from "react-native";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
-import { isReferralRewardEnabled } from "@mobile/config/featureFlags";
-import {
-  resolveMarketLiveFeature,
-  useSessionAppChrome,
-} from "@mobile/navigation/appChrome";
 import { customerFaqGroups } from "@mobile/design/faqCatalog";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -31,13 +26,7 @@ export function CustomerFaqsScreen() {
   const styles = useThemedStyles(createCustomerFaqsScreenStyles);
   const router = useRouter();
   const tc = useCopy();
-  const chrome = useSessionAppChrome();
-  const groups = customerFaqGroups({
-    referralRewardEnabled: resolveMarketLiveFeature(
-      chrome.features.referral,
-      isReferralRewardEnabled(),
-    ),
-  });
+  const groups = customerFaqGroups();
 
   /*
    * The frame's default back row is a fixed Link to /profile, which is right only for a

@@ -150,6 +150,7 @@ function mapCatalogTask(
     key: `${questId}:${task.task_key}`,
     ...(logoUri ? { logoUri } : {}),
     points: `+${Math.trunc(task.points)} Points`,
+    pointsValue: Math.trunc(task.points),
     progressLabel: "",
     questId,
     state: "not_started",

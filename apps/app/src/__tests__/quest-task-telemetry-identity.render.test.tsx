@@ -39,6 +39,7 @@ function row(taskKey: string): QuestTaskRow {
     icon: "go",
     key: `quest-a:${taskKey}`,
     points: "+10 Points",
+    pointsValue: 10,
     progressLabel: "",
     questId: "quest-a",
     state: "not_started",

@@ -61,6 +61,8 @@ export const fixtureQuestTaskRows: QuestTaskRow[] = webQuestTaskRows.map(
     icon: task.icon,
     key: `fixture:${task.title}`,
     points: task.points,
+    // Fixture strings look like "+10 Points"; keep the number in step.
+    pointsValue: Number(task.points.replace(/[^0-9]/g, "")) || 0,
     progressLabel: "0 / 1 purchase",
     questId: "fixture",
     state: "not_started",

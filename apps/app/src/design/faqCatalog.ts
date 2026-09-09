@@ -59,20 +59,18 @@ export type CustomerFaqGroup = {
 /**
  * The FAQ groups, in the order the page shows them.
  *
- * `referralRewardEnabled` runs the SAME gate the Referral page runs: three of the four
- * referral answers presuppose a live ฿20 reward, so a flagged-off build must not
- * re-promise it here just because the copy moved to a different page.
+ * This used to take `referralRewardEnabled` and run the same gate the Referral
+ * page ran, so a flagged-off build could not re-promise the ฿20 reward here
+ * just because the copy had moved to a different page. The reward is gone from
+ * the payout engine now, so `referralFaqItems` drops those answers in every
+ * build and there is no flag left to pass.
  */
-export function customerFaqGroups({
-  referralRewardEnabled,
-}: {
-  referralRewardEnabled: boolean;
-}): readonly CustomerFaqGroup[] {
+export function customerFaqGroups(): readonly CustomerFaqGroup[] {
   return [
     { heading: webMissingOrdersPage.faqTitle, items: webMissingOrdersPage.faqs },
     {
       heading: webReferralPage.faq.title,
-      items: referralFaqItems(referralRewardEnabled),
+      items: referralFaqItems(),
     },
     { heading: MEMBERSHIP_FAQ_HEADING, items: MEMBERSHIP_FAQ_ITEMS },
   ];

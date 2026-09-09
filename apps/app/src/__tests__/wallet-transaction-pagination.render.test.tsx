@@ -25,6 +25,7 @@ function txRow(index: number): WalletTxRow {
   return {
     amount: earn ? "+120.00" : "-500.00",
     brand: `Brand ${String(index).padStart(2, "0")}`,
+    brandIsLabel: false,
     currency: "THB",
     dateLabel: "Mar 28, 2026",
     id: `tx-${index}`,

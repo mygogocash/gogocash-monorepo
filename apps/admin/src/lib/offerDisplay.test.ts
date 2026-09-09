@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   brandSearchOptionLabel,
   formatOfferCountries,
+  conversionDisplayName,
   getOfferDisplayName,
   offerNeedsReviewedMerchantDomains,
   offerNeedsSquareLogo,
@@ -351,5 +352,51 @@ describe("offerNeedsSquareLogo", () => {
       expect(offerNeedsReviewedMerchantDomains(null)).toBe(false);
       expect(offerNeedsReviewedMerchantDomains(undefined)).toBe(false);
     });
+  });
+});
+
+describe("conversionDisplayName", () => {
+  /*
+   * GoGoCash mints two conversions of its own — a quest prize and a referral
+   * bonus. They are real approved rows so the wallet pays them, but they belong
+   * to no shop: `merchant_id` is 0, no offer joins, and `offer_name` carries a
+   * reserved sentinel. Rendered raw, an admin list shows
+   * "referral_bonus_conversion" where a brand name belongs.
+   */
+
+  it("names a referral bonus", () => {
+    expect(
+      conversionDisplayName({ offer_name: "referral_bonus_conversion" }),
+    ).toBe("Referral bonus");
+  });
+
+  it("names a quest prize", () => {
+    expect(
+      conversionDisplayName({ offer_name: "reward_conversion_quest" }),
+    ).toBe("GoGoQuest prize");
+  });
+
+  it("names a quest prize that predates the reserved name", () => {
+    expect(
+      conversionDisplayName({ offer_name: "", quest_synthetic_reward: true }),
+    ).toBe("GoGoQuest prize");
+  });
+
+  it("leaves a real shop's name exactly as it is", () => {
+    expect(conversionDisplayName({ offer_name: "Nike" })).toBe("Nike");
+  });
+
+  it("still prefers the admin catalogue name for a real shop", () => {
+    expect(
+      conversionDisplayName({
+        offer_name: "nike-th-cps",
+        offer_name_display: "Nike Thailand",
+      }),
+    ).toBe("Nike Thailand");
+  });
+
+  it("falls back to an em dash rather than an empty cell", () => {
+    expect(conversionDisplayName({ offer_name: "" })).toBe("—");
+    expect(conversionDisplayName(null)).toBe("—");
   });
 });
