@@ -71,6 +71,9 @@
     "@mui/system",
     "cache-manager",
     "csv-parse",
+    "js-yaml",
+    "morgan",
+    "svgo",
     "@swc/core"
   ],
   "ignoreIssues": {

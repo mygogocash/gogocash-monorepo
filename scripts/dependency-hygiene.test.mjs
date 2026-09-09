@@ -10,6 +10,8 @@
 //   #25 ws       >= 8.0.0, < 8.20.1  (GHSA-58qx-3vcg-4xpx)
 //   #86 js-yaml  >= 4.0.0, < 4.3.1   (GHSA-5p4m-2wfm-xmqj / CVE-2026-59870,
 //                                     !!omap quadratic CPU; supersedes #39)
+//   #105 js-yaml >= 4.0.0, < 4.3.2   (GHSA-2883-xcg3-v3hh / CVE-2026-84375,
+//                                     empty merge-source CPU; supersedes #86)
 //   #68 js-yaml  >= 5.0.0, <= 5.2.1  (flow-collection exponential parse)
 //   #73/#74 brace-expansion < 1.1.17 / 2.1.3 (GHSA-mh99-v99m-4gvg)
 //   npm audit uuid < 11.1.1 (GHSA-w5hq-g745-h8pq)
@@ -18,6 +20,10 @@
 //   #87 re2      < 1.26.1             (GHSA-j4r3-hg7j-8chg / CVE-2026-71498)
 //   multer   < 2.3.0                  (CVE-2026-77078 / CVE-2026-82333)
 //   #99 csv-parse < 7.0.2             (GHSA-8cw4-87c7-c6xx / CVE-2026-85063)
+//   #100/#101 svgo < 3.3.5            (GHSA-w27v-7q3p-w38r / GHSA-4vpr-x523-8j87)
+//   #102–104 hono < 4.13.5            (GHSA-gqvv-2mrq-wpjv / GHSA-g6gw-c38x-mqfc /
+//                                     GHSA-crvj-82cr-hjcx)
+//   #106 morgan < 1.12.0              (GHSA-jxfw-x594-9x9m)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -260,18 +266,98 @@ test("lockfile > ws > no copy in the vulnerable 8.0.0–8.20.0 range (Dependabot
 });
 
 // js-yaml has two independent advisories on two release lines, so the floor is
-// per-line: 4.x must reach 4.3.1 and 5.x must reach 5.2.2. A single ">= 4.3.1"
+// per-line: 4.x must reach 4.3.2 and 5.x must reach 5.2.2. A single ">= 4.3.2"
 // check would wrongly pass a vulnerable 5.2.1.
-test("lockfile > js-yaml > no 4.x copy below 4.3.1 (Dependabot #86)", () => {
+test("lockfile > js-yaml > no 4.x copy below 4.3.2 (Dependabot #105)", () => {
   const stale = lockEntriesFor("js-yaml").filter(
     ({ version }) =>
       compareVersions(version, "4.0.0") >= 0 &&
-      compareVersions(version, "4.3.1") < 0,
+      compareVersions(version, "4.3.2") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "js-yaml 4.x below the 4.3.1 !!omap floor — the overrides block pins this line, so bump it there and regenerate package-lock.json (see Dependabot #86)",
+    "js-yaml 4.x below the 4.3.2 empty-merge CPU floor — the overrides block pins this line, so bump it there and regenerate package-lock.json (see Dependabot #105)",
+  );
+});
+
+test("manifest > js-yaml 4.x override pins the patched floor", () => {
+  assert.equal(
+    manifest.overrides?.["js-yaml@>=4 <5"],
+    "$js-yaml",
+    "js-yaml 4.x must be overridden from the root pin so firebase-tools cannot keep 4.3.1",
+  );
+  assert.equal(
+    manifest.devDependencies?.["js-yaml"],
+    "4.3.2",
+    "root js-yaml pin must stay on the GHSA-2883-xcg3-v3hh patched 4.x release",
+  );
+});
+
+test("lockfile > svgo > no copy below 3.3.5 (Dependabot #100/#101)", () => {
+  const stale = lockEntriesFor("svgo").filter(
+    ({ version }) => compareVersions(version, "3.3.5") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "svgo below 3.3.5 — restore the override and regenerate package-lock.json (see Dependabot #100/#101)",
+  );
+});
+
+test("manifest > svgo > override pins the patched floor", () => {
+  assert.equal(
+    manifest.overrides?.svgo,
+    "$svgo",
+    "svgo must be overridden from the root pin so @svgr/plugin-svgo cannot keep 3.3.4",
+  );
+  assert.equal(
+    manifest.devDependencies?.svgo,
+    "3.3.5",
+    "root svgo pin must stay on the GHSA-w27v-7q3p-w38r patched release",
+  );
+});
+
+test("lockfile > hono > no copy below 4.13.5 (Dependabot #102/#103/#104)", () => {
+  const stale = lockEntriesFor("hono").filter(
+    ({ version }) => compareVersions(version, "4.13.5") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "hono below 4.13.5 — restore the override and regenerate package-lock.json (see Dependabot #102/#103/#104)",
+  );
+});
+
+test("manifest > hono > override pins the patched floor", () => {
+  assert.equal(
+    manifest.overrides?.hono,
+    "4.13.5",
+    "hono must be overridden so @modelcontextprotocol/sdk cannot keep 4.13.0",
+  );
+});
+
+test("lockfile > morgan > no copy below 1.12.0 (Dependabot #106)", () => {
+  const stale = lockEntriesFor("morgan").filter(
+    ({ version }) => compareVersions(version, "1.12.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "morgan below 1.12.0 — restore the override and regenerate package-lock.json (see Dependabot #106)",
+  );
+});
+
+test("manifest > morgan > override pins the patched floor", () => {
+  assert.equal(
+    manifest.overrides?.morgan,
+    "$morgan",
+    "morgan must be overridden from the root pin so firebase-tools cannot keep 1.11.0",
+  );
+  assert.equal(
+    manifest.devDependencies?.morgan,
+    "1.12.0",
+    "root morgan pin must stay on the GHSA-jxfw-x594-9x9m patched release",
   );
 });
 
