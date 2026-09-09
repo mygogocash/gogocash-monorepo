@@ -600,7 +600,10 @@ function QuestTaskListRow({
           {tc(task.title)}
         </Text>
         {task.progressLabel ? (
-          <Text numberOfLines={1} style={styles.taskProgress}>
+          // Two lines: a split referral task appends "half on sign-up, half
+          // when they buy", which is the part worth reading and was the part
+          // being clipped at one line.
+          <Text numberOfLines={2} style={styles.taskProgress}>
             {task.progressLabel}
           </Text>
         ) : null}

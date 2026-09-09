@@ -156,6 +156,7 @@ import {
   DEFAULT_REWARD_DELAY_DAYS,
   questWinnerGate,
   type QuestWinnerGate,
+  questHasReferralPurchaseTask,
 } from "./questWinnerGate";
 import { questStepStates, type QuestStepId } from "./questStepState";
 import { resolveQuestRewardModel } from "./questRewardModel";
@@ -388,7 +389,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   };
 }
 
-function makeTaskConfigDraft(
+/** Exported for the round-trip guard in QuestTable.referralCapRemoved.source.test.ts. */
+export function makeTaskConfigDraft(
   quest?: ResponseQuestDate | null,
 ): TaskConfigDraft {
   return {
@@ -413,7 +415,8 @@ function optionalPositiveInteger(value: string): number | null {
   return Number(value);
 }
 
-function buildTaskConfigPayload(
+/** Exported alongside makeTaskConfigDraft, for the same guard. */
+export function buildTaskConfigPayload(
   draft: TaskConfigDraft,
 ): Pick<QuestTaskConfigSavePayload, "audience" | "reward_caps"> {
   const tierIds = [...new Set(draft.tierIds.map((value) => value.trim()))]
@@ -442,9 +445,10 @@ function validateTaskConfig(draft: TaskConfigDraft): string | null {
   ) {
     return "Add at least one membership tier for the selected audience.";
   }
+  // `maxReferralsPerUser` is deliberately absent: the field is gone from the
+  // form, so a stored value is not something an admin could correct here.
   for (const [label, value] of [
     ["Max awards per user", draft.maxAwardsPerUser],
-    ["Max referrals per user", draft.maxReferralsPerUser],
   ] as const) {
     if (
       value.trim() &&
@@ -1039,6 +1043,7 @@ export default function QuestTable({
         rewardDistributionScheduledAt:
           selectedQuest?.reward_distribution_scheduled_at,
         rewardStatus: selectedQuest?.reward_status,
+        hasReferralPurchaseTask: questHasReferralPurchaseTask(selectedQuest),
       }),
     [selectedQuest],
   );
@@ -1976,6 +1981,8 @@ export default function QuestTable({
                       rewardDistributionScheduledAt:
                         quest.reward_distribution_scheduled_at,
                       rewardStatus: quest.reward_status,
+                      hasReferralPurchaseTask:
+                        questHasReferralPurchaseTask(quest),
                     });
                     return (
                       <TableRow key={quest._id}>
@@ -3466,6 +3473,10 @@ export default function QuestTable({
                   >
                     Max awards per user
                   </label>
+                  <p className="mb-1 text-xs text-gray-400 dark:text-gray-500">
+                    Does not apply to friend referral tasks — referral points
+                    have no cap.
+                  </p>
                   <Input
                     id="quest-task-max-awards"
                     name="quest-task-max-awards"
@@ -3478,29 +3489,6 @@ export default function QuestTable({
                       setTaskConfigDraft((current) => ({
                         ...current,
                         maxAwardsPerUser: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="quest-task-max-referrals"
-                    className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                  >
-                    Max referrals per user
-                  </label>
-                  <Input
-                    id="quest-task-max-referrals"
-                    name="quest-task-max-referrals"
-                    type="number"
-                    min="1"
-                    value={taskConfigDraft.maxReferralsPerUser}
-                    disabled={!canEditQuestEligibility}
-                    placeholder="No cap"
-                    onChange={(event) =>
-                      setTaskConfigDraft((current) => ({
-                        ...current,
-                        maxReferralsPerUser: event.target.value,
                       }))
                     }
                   />

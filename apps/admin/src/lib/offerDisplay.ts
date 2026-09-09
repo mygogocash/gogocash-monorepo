@@ -82,6 +82,47 @@ export function formatOfferCountries(
   return formatted || "—";
 }
 
+/**
+ * The two conversions GoGoCash mints for itself, and what an admin should read
+ * instead of the reserved name they carry on the wire.
+ *
+ * Kept in step with `SYNTHETIC_PAYOUT_OFFER_NAMES` in
+ * apps/api/src/withdraw/synthetic-payout-conversion.ts, and with the customer
+ * app's own copy in apps/app/src/api/walletTransactions.ts — all three name the
+ * same two rows, so all three move together.
+ */
+const PAYOUT_NAME_BY_OFFER_NAME: Readonly<Record<string, string>> = {
+  referral_bonus_conversion: "Referral bonus",
+  reward_conversion_quest: "GoGoQuest prize",
+};
+
+type ConversionLike = {
+  offer_name?: unknown;
+  offer_name_display?: unknown;
+  quest_synthetic_reward?: unknown;
+};
+
+/**
+ * What to show in the brand column of a conversion list.
+ *
+ * A payout we minted joins no offer, so `offer_name_display` is always empty for
+ * it and the raw sentinel would otherwise reach the screen. Everything else
+ * keeps the existing rule: admin catalogue name first, network name second.
+ */
+export function conversionDisplayName(
+  conversion: ConversionLike | null | undefined,
+): string {
+  if (!conversion) return "—";
+  const rawName = trimRef(conversion.offer_name);
+  const minted =
+    PAYOUT_NAME_BY_OFFER_NAME[rawName] ??
+    (conversion.quest_synthetic_reward === true
+      ? PAYOUT_NAME_BY_OFFER_NAME.reward_conversion_quest
+      : "");
+  if (minted) return minted;
+  return trimRef(conversion.offer_name_display) || rawName || "—";
+}
+
 export function getOfferDisplayName(
   offer: OfferLike | null | undefined,
 ): string {

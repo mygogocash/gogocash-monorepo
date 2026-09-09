@@ -69,7 +69,7 @@ describe("both FAQs render one shared accordion", () => {
     // reward-presupposing entries behind the reward flag (2026-08-15). The source
     // is still webReferralPage.faq.items — asserted where it moved, so this test
     // keeps proving the page owns its content without pinning the plumbing.
-    expect(read(REFERRAL)).toContain("referralFaqItems(rewardEnabled)");
+    expect(read(REFERRAL)).toContain("referralFaqItems()");
     expect(read("src/design/referralFaqVisibility.ts")).toContain(
       "webReferralPage.faq.items",
     );

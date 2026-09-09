@@ -131,9 +131,12 @@ describe("the card still does everything it did", () => {
     expect(code).toContain("hitSlop={8}");
   });
 
-  it("keeps the reward pill behind its flag", () => {
-    // The ฿20 promise is still hidden while the payout is not live.
-    expect(code).toMatch(/rewardEnabled \?/);
+  it("shows the reward cards where the flagged pill used to be", () => {
+    // The ฿20 pill was deleted with the reward itself on 2026-09-09. Its shape
+    // survives as the tag on each reward card — same pill, real promise.
+    expect(source).toContain("styles.rewardCards");
+    expect(source).toContain("styles.rewardPill");
+    expect(source).not.toMatch(/rewardEnabled \?/);
   });
 
   it("keeps the social share row a list", () => {

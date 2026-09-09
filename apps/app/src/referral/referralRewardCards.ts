@@ -1,0 +1,194 @@
+import type { CopyValues } from "@mobile/i18n/messages";
+
+/**
+ * The two rewards the referral screen has to sell, and the rules for when each
+ * one is true.
+ *
+ * CASH is always on. The brand pays, the friend keeps their usual share, and
+ * the inviter's cut comes out of GoGoCash's own fee — so the friend is never
+ * worse off for having been invited. It stops after that friend's tenth
+ * approved purchase.
+ *
+ * QUEST POINTS exist only while a referral quest is running. When the task asks
+ * for a purchase as well as a sign-up the points arrive in two halves, and the
+ * friend has a window to make that purchase.
+ *
+ * Every line is returned as English text plus values rather than an already
+ * interpolated string. `tc()` resolves a translation BY the English text, so
+ * "200 points a friend" is a key no catalogue holds and would silently render
+ * in English for every Thai reader; "{points} points a friend" is a key that
+ * exists, and `fillCopyValues` puts the number in after the lookup — where the
+ * translator, not us, decides where it lands.
+ */
+
+/**
+ * Kept in step with the API, which is where these are enforced:
+ * `REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND` in point/referral-bonus-writer.ts
+ * and `REFERRAL_PURCHASE_WINDOW_DAYS` in quest-task-engine/
+ * quest-task-progress.service.ts. Copies rather than imports because the app
+ * does not build against the API package.
+ */
+export const REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT = 10;
+export const REFERRAL_PURCHASE_WINDOW_DAYS = 90;
+
+export type ReferralCopyLine = { text: string; values?: CopyValues };
+
+export type ReferralRewardCard = {
+  kind: "cash" | "points";
+  tag: ReferralCopyLine;
+  title: ReferralCopyLine;
+  body: ReferralCopyLine;
+  /** Null when the card has no qualifying rule to state. */
+  fine: ReferralCopyLine | null;
+};
+
+export type ReferralQuestTaskInput = {
+  taskType: string;
+  pointsValue?: number;
+  completionRule?: "account_created" | "first_earning_conversion" | null;
+  state?: string;
+};
+
+/** Payable range, matching `buildReferralCardCopy` — never advertise a 0%. */
+function payablePercent(percent: number | null | undefined): number | null {
+  return typeof percent === "number" &&
+    Number.isFinite(percent) &&
+    percent > 0 &&
+    percent <= 100
+    ? percent
+    : null;
+}
+
+/**
+ * The live referral task, if a quest is running one worth points.
+ *
+ * Deliberately not filtered by the member's own progress state: a task they
+ * have already completed for one friend still describes what the next friend
+ * is worth. A quest that has ended is absent from these rows entirely.
+ */
+function liveReferralTask(
+  tasks: readonly ReferralQuestTaskInput[],
+): ReferralQuestTaskInput | null {
+  return (
+    tasks.find(
+      (t) =>
+        t.taskType === "friend_referral" &&
+        typeof t.pointsValue === "number" &&
+        Number.isFinite(t.pointsValue) &&
+        t.pointsValue > 0,
+    ) ?? null
+  );
+}
+
+/**
+ * How the engine splits a two-stage task: the sign-up half floors, so an odd
+ * total gives the extra point to the purchase. Mirrors
+ * `referralStageAwardPoints` in the API.
+ */
+function splitPoints(points: number): { joined: number; purchased: number } {
+  const joined = Math.floor(points / 2);
+  return { joined, purchased: points - joined };
+}
+
+function cashCard(percent: number): ReferralRewardCard {
+  return {
+    kind: "cash",
+    // Not "Always on": the web catalogue already maps that exact English to a
+    // PDPA badge, and the lookup is by English value — this tag would have
+    // silently rendered that badge's Thai instead of its own.
+    tag: { text: "Always earning" },
+    title: { text: "Cash, every time they shop" },
+    body: {
+      text: "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+      values: { percent },
+    },
+    fine: {
+      text: "Counts on their first {limit} approved purchases.",
+      values: { limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT },
+    },
+  };
+}
+
+function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
+  const points = task.pointsValue as number;
+  const isSplit = task.completionRule === "first_earning_conversion";
+  const { joined, purchased } = splitPoints(points);
+  return {
+    kind: "points",
+    tag: { text: "This quest only" },
+    title: { text: "{points} points a friend", values: { points } },
+    body: isSplit
+      ? {
+          text: "{joined} when they create an account, {purchased} more when their first cashback is approved.",
+          values: { joined, purchased },
+        }
+      : { text: "Paid in full when they create an account." },
+    // An account-only task has no purchase to time, so it has no window.
+    fine: isSplit
+      ? {
+          text: "They have {days} days from signing up to shop.",
+          values: { days: REFERRAL_PURCHASE_WINDOW_DAYS },
+        }
+      : null,
+  };
+}
+
+export function buildReferralRewardCards(input: {
+  bonusPercent: number | null | undefined;
+  questTasks: readonly ReferralQuestTaskInput[];
+}): readonly ReferralRewardCard[] {
+  const cards: ReferralRewardCard[] = [];
+  // Cash first: it is the reward that is true every day of the year.
+  const percent = payablePercent(input.bonusPercent);
+  if (percent !== null) cards.push(cashCard(percent));
+  const task = liveReferralTask(input.questTasks);
+  if (task) cards.push(pointsCard(task));
+  return cards;
+}
+
+/**
+ * The band subtitle, matched to whatever the cards below it actually promise.
+ *
+ * Never null. The screen's old fixed subtitle — "For each friend that you
+ * invite" — stopped mid-sentence because the line that finished it was the ฿20
+ * pill, and falling back to it while the rewards are still loading (or when the
+ * percent fetch has failed) reproduces the exact defect this work exists to
+ * remove. The no-rewards line is a complete sentence that promises nothing.
+ */
+export function referralEarnSubtitle(
+  cards: readonly ReferralRewardCard[],
+): ReferralCopyLine {
+  const hasCash = cards.some((c) => c.kind === "cash");
+  const hasPoints = cards.some((c) => c.kind === "points");
+  if (hasCash && hasPoints) {
+    return { text: "Two ways to earn when a friend joins you." };
+  }
+  if (hasCash) return { text: "Earn cash whenever a friend you invited shops." };
+  if (hasPoints) return { text: "Earn quest points when a friend joins you." };
+  return { text: "Share your link and invite your friends." };
+}
+
+/**
+ * What the cards look like in fixtures mode.
+ *
+ * Fixtures mode is how this screen gets reviewed without a backend, and neither
+ * input reaches it there: the percentage comes from an authenticated GET, and
+ * the quest rows come from a quest the fixture set does not run. Without this
+ * the reviewer sees the empty state and cannot judge the thing being changed.
+ *
+ * A split task at 200 points, at the 10% the fee page ships with — the shape a
+ * live campaign actually has.
+ */
+export const FIXTURE_REFERRAL_REWARD_INPUT = {
+  bonusPercent: 10,
+  questTasks: [
+    {
+      taskType: "friend_referral",
+      pointsValue: 200,
+      completionRule: "first_earning_conversion",
+    },
+  ],
+} as const satisfies {
+  bonusPercent: number;
+  questTasks: readonly ReferralQuestTaskInput[];
+};

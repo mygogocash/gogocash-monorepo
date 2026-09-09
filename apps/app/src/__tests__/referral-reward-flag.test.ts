@@ -64,32 +64,34 @@ describe("isReferralRewardEnabled", () => {
   });
 });
 
-describe("the referral screen gates every ฿20 claim behind it", () => {
+describe("the ฿20 claims are gone, so the flag no longer gates them", () => {
   const screen = readMobileFile("src/screens/CustomerReferralScreen.tsx");
 
-  it("gates the Step-by-Step section", () => {
-    expect(screen).toMatch(/rewardEnabled \?\s*<ReferralStepsSection \/> : null/);
+  /*
+   * Until 2026-09-09 this suite asserted the OPPOSITE: that every ฿20 promise
+   * sat behind `rewardEnabled`, because the founder had hidden the reward
+   * rather than removed it. The reward has since been deleted from the payout
+   * engine, so hiding it is no longer the right shape — a promise we will never
+   * keep should not survive behind a switch someone could flip.
+   *
+   * What replaced it is asserted in referral-screen-rewards.test.ts: two cards
+   * built from what is true now, cash always and quest points while a quest runs.
+   */
+
+  it("no longer reads the flag at all", () => {
+    expect(screen).not.toContain("isReferralRewardEnabled");
+    expect(screen).not.toContain("rewardEnabled");
   });
 
-  it("gates the reward pill, not just the steps", () => {
-    // The pill is the promise a member actually reads. Leaving it while hiding the how-to
-    // would still tell them they earn ฿20.
-    expect(screen).toMatch(/rewardEnabled \?[\s\S]{0,500}Earn ฿20 for every friend who joins/);
+  it("carries no ฿20 promise left to gate", () => {
+    expect(screen).not.toContain("Earn ฿20 for every friend who joins");
   });
 
-  it("reads the flag once, from the shared resolver", () => {
-    expect(screen).toContain("isReferralRewardEnabled");
-    // A direct process.env read here would drift from the resolver's "only 0 hides" contract.
-    expect(screen).not.toContain("process.env.EXPO_PUBLIC_ENABLE_REFERRAL_REWARD");
+  it("shows the Step-by-Step section unconditionally now", () => {
+    expect(screen).toContain("<ReferralStepsSection />");
   });
 
-  it("gates the FAQ list through the shared visibility module", () => {
-    // The screen must not filter inline: the question list and the filter live in
-    // referralFaqVisibility.ts, where the reward-flag suite can test them by import.
-    expect(screen).toMatch(/referralFaqItems\(rewardEnabled\)/);
-  });
-
-  it("leaves the invite mechanics alone — only the payout is unavailable", () => {
+  it("leaves the invite mechanics alone, exactly as before", () => {
     for (const kept of [
       "Copy referral link",
       "<ReferralInvitationPanel",
@@ -100,29 +102,24 @@ describe("the referral screen gates every ฿20 claim behind it", () => {
   });
 });
 
-describe("referralFaqItems — the FAQs stop presupposing a reward the flag hides", () => {
-  /*
-   * Founder-call follow-up, 2026-08-15: with the payout flagged off, three of the
-   * four FAQ answers still spoke of "referral rewards" being excluded, adjusted,
-   * or changed — quietly implying a live reward under a page that promises none.
-   * Same flag, same pattern as the pill and the steps. Gated, not reworded,
-   * because the copy is web parity and an English rewording would orphan the
-   * Thai lookup (tc resolves Thai by the English text).
-   */
-  it("given the reward is off > then only reward-neutral FAQs remain", () => {
-    const questions = referralFaqItems(false).map((item) => item.question);
+describe("referralFaqItems — the reward answers are dropped in every build", () => {
+  it("keeps only the answers that do not presuppose the deleted reward", () => {
+    const questions = referralFaqItems().map((item) => item.question);
 
-    expect(questions).toEqual(["Tracking Disclaimers"]);
+    for (const gone of REWARD_PRESUPPOSING_FAQ_QUESTIONS) {
+      expect(questions).not.toContain(gone);
+    }
+    expect(questions).toContain("Tracking Disclaimers");
   });
 
-  it("given the reward is on > then the full parity list renders", () => {
-    expect(referralFaqItems(true)).toEqual(webReferralPage.faq.items);
+  it("takes no flag, because there is no state in which they should return", () => {
+    expect(referralFaqItems).toHaveLength(0);
   });
 
   it("given the parity copy is ever reworded > then the gating list cannot silently orphan", () => {
     // The filter matches by question text. If a question in webDesignParity.ts is
-    // renamed and this list is not, the reward FAQs would reappear in flagged-off
-    // builds with no signal — this pins every listed question to a real one.
+    // renamed and this list is not, the reward FAQs reappear with no signal —
+    // this pins every listed question to a real one.
     const parityQuestions = webReferralPage.faq.items.map(
       (item) => item.question,
     );

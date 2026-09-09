@@ -516,9 +516,12 @@ export default function FeeForm() {
             <div>
               <Label>Referral bonus %</Label>
               <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
-                Referrer earns this % of a referred friend&apos;s approved
-                cashback (e.g. 10 for 10%). Payout engine stays gated by
-                REFERRAL_BONUS_ENABLED.
+                The inviter&apos;s share of what the brand pays on a referred
+                friend&apos;s purchase — e.g. 10 for 10% of a 100 payout. It
+                comes out of GoGoCash&apos;s own fee, so the friend&apos;s
+                cashback is unchanged either way. Paid as cash on that
+                friend&apos;s first 10 approved conversions, and nothing after.
+                Payouts stay gated by REFERRAL_BONUS_ENABLED.
               </p>
               <div className="mt-2 flex max-w-md items-center gap-3">
                 <Input

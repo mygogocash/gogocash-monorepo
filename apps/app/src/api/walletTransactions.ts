@@ -18,6 +18,12 @@ export type WalletTxRow = {
   ts: number;
   dateLabel: string;
   brand: string;
+  /**
+   * When true, `brand` is a label we wrote and is safe to pass through `tc()`.
+   * When false, it is a merchant's own name — translating it would only miss.
+   * Mirrors `infoIsStatusFallback`; render via `formatWalletTxBrand`.
+   */
+  brandIsLabel: boolean;
   info: string;
   /**
    * When true, `info` is a status fallback string safe to pass through `tc()`.
@@ -329,6 +335,36 @@ export function formatWalletTxInfo(
   return row.infoIsStatusFallback ? tc(row.info) : row.info;
 }
 
+/**
+ * Reserved `offer_name`s for the two payouts we mint ourselves — a quest prize
+ * and a referral bonus. They are real approved conversions so the wallet pays
+ * them, but they belong to no shop: `merchant_id` is 0 and no offer joins, so
+ * `offer_name_display` is always empty and the raw sentinel would otherwise
+ * reach the screen. Kept in step with
+ * `apps/api/src/withdraw/synthetic-payout-conversion.ts`.
+ */
+const PAYOUT_BRAND_BY_OFFER_NAME: Readonly<Record<string, string>> = {
+  referral_bonus_conversion: "Referral bonus",
+  reward_conversion_quest: "GoGoQuest prize",
+};
+
+/** The label a minted payout should carry, or "" when this is real shopping. */
+function payoutBrand(c: Record<string, unknown>): string {
+  const reserved = PAYOUT_BRAND_BY_OFFER_NAME[str(c.offer_name).trim()];
+  if (reserved) return reserved;
+  // Quest rewards written before the reserved name existed carry only this
+  // marker, so honour it on its own.
+  return c.quest_synthetic_reward === true ? "GoGoQuest prize" : "";
+}
+
+/** Render helper for the wallet brand column — keeps merchant names literal. */
+export function formatWalletTxBrand(
+  row: Pick<WalletTxRow, "brand" | "brandIsLabel">,
+  tc: (english: string) => string,
+): string {
+  return row.brandIsLabel ? tc(row.brand) : row.brand;
+}
+
 function last4(value: string): string {
   const digits = value.replace(/\D/g, "");
   return digits ? ` ***${digits.slice(-4)}` : "";
@@ -340,12 +376,19 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
   const ts = tsOf(c.datetime_conversion ?? c.createdAt);
   const amount = num(c.payoutNew ?? c.payout ?? c.base_payout);
   const earnInfo = resolveEarnInfo(c, status);
-  // Admin catalog display name (offer_name_display) beats Involve network name.
+  // A payout we minted is ours to name; it joins no offer, so the raw
+  // `offer_name` sentinel would otherwise land in the brand column.
+  // Otherwise: admin catalog display name beats the Involve network name.
+  const minted = payoutBrand(c);
   const brand =
-    str(c.offer_name_display).trim() || str(c.offer_name).trim() || "Cashback";
+    minted ||
+    str(c.offer_name_display).trim() ||
+    str(c.offer_name).trim() ||
+    "Cashback";
   return {
     amount: formatSigned(amount, "+"),
     brand,
+    brandIsLabel: Boolean(minted) || brand === "Cashback",
     currency: str(c.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `conv-${c.conversion_id ?? c._id ?? i}`,
@@ -379,6 +422,8 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
   return {
     amount: formatSigned(amount, "-"),
     brand: withdrawBrand(w),
+    // Carries an embedded bank name, so it stays literal as it always has.
+    brandIsLabel: false,
     currency: str(w.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `wd-${w._id ?? i}`,
