@@ -51,6 +51,36 @@ function delayDays(value: unknown): number | null {
   return days;
 }
 
+export type QuestWinnerSettleInput = QuestPayoutScheduleInput & {
+  reward_distribution_scheduled_at?: unknown;
+};
+
+/**
+ * When the winner list is safe to treat as an answer, and therefore when an
+ * operator may pay a rank from that list.
+ *
+ * This is NOT `questPayoutDueAt`. Automatic payout must stay null for
+ * `manual` quests so the cron cannot double-pay. The winners screen still
+ * waits for late approvals on those quests — the same 7-day default the
+ * admin gate uses — and a stored `reward_distribution_scheduled_at` wins.
+ */
+export function questWinnerSettleAt(
+  quest: QuestWinnerSettleInput,
+): Date | null {
+  const scheduled = endDate(quest.reward_distribution_scheduled_at);
+  if (scheduled) return scheduled;
+
+  const end = endDate(quest.end_date);
+  if (!end) return null;
+
+  const stored = Number(quest.reward_distribution_delay_days);
+  const days =
+    Number.isFinite(stored) && Number.isSafeInteger(stored) && stored >= 0
+      ? Math.min(stored, MAX_DELAY_DAYS)
+      : 7;
+  return new Date(end.getTime() + days * MS_PER_DAY);
+}
+
 export function questPayoutDueAt(quest: QuestPayoutScheduleInput): Date | null {
   const mode = quest.reward_distribution_mode;
   // Paid by hand. A due date here would pay those winners a second time.

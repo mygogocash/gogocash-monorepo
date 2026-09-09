@@ -120,7 +120,10 @@ interface Mocks {
     appendRequired: jest.Mock;
   };
   involveService: { getConversionAll: jest.Mock };
-  pointService: { getQuestRankListOfPoint: jest.Mock };
+  pointService: {
+    getQuestRankListOfPoint: jest.Mock;
+    getQuestAdminLeaderboard: jest.Mock;
+  };
   notifications: { dispatch: jest.Mock };
   opsAlerts: { dispatch: jest.Mock };
   analytics: { capture: jest.Mock };
@@ -199,7 +202,10 @@ async function buildService(): Promise<Mocks> {
     lean: jest.fn().mockResolvedValue([]),
   });
   const involveService = { getConversionAll: jest.fn() };
-  const pointService = { getQuestRankListOfPoint: jest.fn() };
+  const pointService = {
+    getQuestRankListOfPoint: jest.fn(),
+    getQuestAdminLeaderboard: jest.fn(),
+  };
   const adminActivity = {
     append: jest.fn().mockResolvedValue(undefined),
     appendRequired: jest.fn().mockResolvedValue(undefined),
@@ -1485,6 +1491,160 @@ describe('WithdrawService', () => {
       ).rejects.toBeInstanceOf(ConflictException);
       expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
       expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('distributeQuestRank', () => {
+    const originalReadiness =
+      process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY;
+    const actor = adminActor('admin-reward-operator');
+    const questId = new Types.ObjectId().toString();
+    const winnerId = new Types.ObjectId();
+    const body = {
+      quest_id: questId,
+      rank: 1,
+      user: winnerId.toString(),
+      expected_amount: 1200,
+      expected_currency: 'THB',
+    };
+    const commandKey = `legacy:quest:${questId}:rank:1:user:${winnerId.toString()}`;
+
+    const closedQuest = {
+      _id: questId,
+      start_date: new Date('2026-08-01T00:00:00.000Z'),
+      end_date: new Date('2026-08-31T17:00:00.000Z'),
+      reward_distribution_mode: 'manual',
+      reward_distribution_delay_days: 7,
+      reward_distribution_scheduled_at: '2026-09-07T17:00:00.000Z',
+      reward_status: false,
+      rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+    };
+
+    beforeEach(() => {
+      process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
+      jest.useFakeTimers({ now: new Date('2026-09-09T12:00:00.000Z') });
+      mocks.questModel.findById.mockReturnValue(queryResult(closedQuest));
+      mocks.pointService.getQuestAdminLeaderboard.mockResolvedValue({
+        data: [
+          {
+            rank: 1,
+            user_id: winnerId.toString(),
+            reward: 1200,
+            currency: 'THB',
+            payout_status: 'unpaid',
+          },
+        ],
+      });
+      mocks.userModel.findById.mockResolvedValue({ _id: winnerId });
+      mocks.conversionModel.findOne.mockReturnValue(queryResult(null));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    afterAll(() => {
+      if (originalReadiness === undefined) {
+        delete process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY;
+      } else {
+        process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY =
+          originalReadiness;
+      }
+    });
+
+    it('fails closed when the reward idempotency index is not ready', async () => {
+      delete process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY;
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, actor),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: { code: 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_NOT_READY' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses while the winner list is still settling', async () => {
+      jest.setSystemTime(new Date('2026-09-03T12:00:00.000Z'));
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, actor),
+      ).rejects.toMatchObject({
+        response: { code: 'QUEST_WINNERS_NOT_FINAL' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the rank holder no longer matches the reviewed user', async () => {
+      mocks.pointService.getQuestAdminLeaderboard.mockResolvedValue({
+        data: [
+          {
+            rank: 1,
+            user_id: new Types.ObjectId().toString(),
+            reward: 1200,
+            currency: 'THB',
+            payout_status: 'unpaid',
+          },
+        ],
+      });
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, actor),
+      ).rejects.toMatchObject({
+        response: { code: 'QUEST_RANK_HOLDER_CHANGED' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses when that rank was already paid to a different member', async () => {
+      const other = new Types.ObjectId();
+      mocks.conversionModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(),
+          user_id: other,
+          payout: 1200,
+          currency: 'THB',
+          adv_sub3: questId,
+          adv_sub5: '1',
+          offer_name: 'reward_conversion_quest',
+        }),
+      );
+      await expect(
+        mocks.service.distributeQuestRank(body, commandKey, actor),
+      ).rejects.toMatchObject({
+        response: { code: 'QUEST_RANK_ALREADY_PAID' },
+      });
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    it('credits an approved fee-exempt quest conversion into the winner wallet', async () => {
+      const created = { _id: new Types.ObjectId() };
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          Object.assign(created, value),
+        ],
+      );
+      mocks.questModel.findOneAndUpdate.mockReturnValue(
+        queryResult({ ...closedQuest, reward_status: true }),
+      );
+
+      const result = await mocks.service.distributeQuestRank(
+        body,
+        commandKey,
+        actor,
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          offer_name: 'reward_conversion_quest',
+          conversion_status: 'approved',
+          quest_synthetic_reward: true,
+          payout: 1200,
+          currency: 'THB',
+          user_id: winnerId,
+          adv_sub3: questId,
+          adv_sub5: '1',
+          quest_payout_key: commandKey,
+        }),
+      );
+      expect(mocks.conversionModel.create).toHaveBeenCalled();
     });
   });
 

@@ -2039,6 +2039,41 @@ class ApiClient {
     });
   }
 
+  async distributeQuestRank(
+    body: {
+      quest_id: string;
+      rank: number;
+      user: string;
+      expected_amount: number;
+      expected_currency: string;
+    },
+    idempotencyKey: string,
+    expectedAdminId: string,
+    token?: string,
+  ): Promise<unknown> {
+    if (!isValidRewardIdempotencyKey(idempotencyKey)) {
+      throw new Error(
+        "A valid Idempotency-Key is required to distribute a quest prize.",
+      );
+    }
+    const headers: Record<string, string> = {
+      "Idempotency-Key": idempotencyKey,
+    };
+    const normalizedExpectedAdminId = expectedAdminId.trim();
+    if (!normalizedExpectedAdminId || normalizedExpectedAdminId.length > 128) {
+      throw new Error(
+        "The reviewed prize must be bound to the signed-in admin.",
+      );
+    }
+    headers["X-Expected-Admin-Id"] = normalizedExpectedAdminId;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(`/withdraw/distribute-quest-rank`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  }
+
   async createAdminPoint(
     body: {
       point_name: string;

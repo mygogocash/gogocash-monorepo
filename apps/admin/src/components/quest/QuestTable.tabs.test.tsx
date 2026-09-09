@@ -42,6 +42,13 @@ const permissions = vi.hoisted(() => ({
   role: "super_admin",
 }));
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: { user: { id: "admin-1" } },
+    status: "authenticated",
+  }),
+}));
+
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     role: permissions.role,
@@ -185,6 +192,7 @@ vi.mock("@/lib/query/questQueries", () => ({
   fetchAdminQuests: questQueries.fetchAdminQuests,
   fetchQuestEffectiveTasks: questQueries.fetchQuestEffectiveTasks,
   fetchQuestLeaderboard: questQueries.fetchQuestLeaderboard,
+  distributeQuestRank: vi.fn(),
   fetchQuestManagementCapabilities:
     questQueries.fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary: questQueries.fetchQuestTaskDeeplinkSummary,

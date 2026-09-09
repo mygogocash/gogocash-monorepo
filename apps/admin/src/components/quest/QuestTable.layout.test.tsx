@@ -32,6 +32,7 @@ vi.mock("@/lib/query/questQueries", () => ({
   questManagementCapabilitiesQueryKey: ["quest", "management-capabilities"],
   fetchQuestEffectiveTasks: vi.fn(),
   fetchQuestLeaderboard: vi.fn(),
+  distributeQuestRank: vi.fn(),
   fetchQuestTaskDeeplinkSummary: vi.fn(),
   fetchQuestTaskInsights: vi.fn(),
   createQuestRevision: vi.fn(),

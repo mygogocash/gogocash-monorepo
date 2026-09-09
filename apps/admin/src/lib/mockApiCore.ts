@@ -871,6 +871,8 @@ function rewardDistributionScheduledAt(
 }
 
 const nowIso = new Date().toISOString();
+const mockQuestRankPayouts = new Set<string>();
+
 const mockQuestStore: MockQuest[] = [
   {
     _id: "q_open_2026_06",
@@ -1941,6 +1943,8 @@ function handleMockGET(
           .reduce((sum, task) => sum + task.points, 0) -
           index * 20,
       );
+      const payoutKey = `${quest._id}:${rank}:${user._id}`;
+      const paid = mockQuestRankPayouts.has(payoutKey);
       return {
         rank,
         user_id: user._id,
@@ -1953,6 +1957,9 @@ function handleMockGET(
         bonus_over_300_received: index === 0 ? 300 : 0,
         reward: reward?.reward ?? 0,
         currency: reward?.currency ?? "THB",
+        payout_status:
+          (reward?.reward ?? 0) > 0 ? (paid ? "paid" : "unpaid") : "not_funded",
+        payout_conversion_id: paid ? `mock-payout-${payoutKey}` : null,
       };
     });
 
@@ -3186,6 +3193,108 @@ async function handleMockPOST(
 
   if (path[0] === "withdraw" && path[1] === "check-my-cashback-admin") {
     return ok(mockMCBDetail);
+  }
+
+  if (path[0] === "withdraw" && path[1] === "distribute-quest-rank") {
+    const b = (body && typeof body === "object" ? body : {}) as {
+      quest_id?: string;
+      rank?: number;
+      user?: string;
+      expected_amount?: number;
+      expected_currency?: string;
+    };
+    const questId = String(b.quest_id ?? "").trim();
+    const userId = String(b.user ?? "").trim();
+    const rank = Number(b.rank);
+    const amount = Number(b.expected_amount);
+    if (!questId || !userId || !Number.isSafeInteger(rank) || rank < 1) {
+      return jsonErr(400, { message: "Invalid request" });
+    }
+    const quest = mockQuestStore.find((item) => item._id === questId);
+    if (!quest) return jsonErr(404, { message: "Quest not found" });
+    const now = Date.now();
+    const end = new Date(quest.end_date).getTime();
+    if (!Number.isFinite(end) || now <= end) {
+      return jsonErr(409, {
+        code: "QUEST_WINNERS_NOT_FINAL",
+        message: "This round is still running, so ranks can still change.",
+      });
+    }
+    const scheduled = quest.reward_distribution_scheduled_at
+      ? new Date(quest.reward_distribution_scheduled_at).getTime()
+      : NaN;
+    const delayDays =
+      typeof quest.reward_distribution_delay_days === "number"
+        ? quest.reward_distribution_delay_days
+        : 7;
+    const opensAt = Number.isFinite(scheduled)
+      ? scheduled
+      : end + delayDays * 86_400_000;
+    if (now < opensAt) {
+      return jsonErr(409, {
+        code: "QUEST_WINNERS_NOT_FINAL",
+        message: "This round is still settling late approvals.",
+      });
+    }
+    const rewards = [...quest.rewards].sort((a, b) => a.rank - b.rank);
+    const configured = rewards.find((item) => item.rank === rank);
+    const currency = String(b.expected_currency ?? "THB")
+      .trim()
+      .toUpperCase();
+    if (
+      !configured ||
+      Number(configured.reward) !== amount ||
+      String(configured.currency ?? "THB").toUpperCase() !== currency
+    ) {
+      return jsonErr(409, {
+        code: "QUEST_REWARD_MISMATCH",
+        message:
+          "The prize on that rank no longer matches the amount reviewed.",
+      });
+    }
+    const boardUser = mockMyCashback[rank - 1];
+    if (!boardUser || boardUser._id !== userId) {
+      return jsonErr(409, {
+        code: "QUEST_RANK_HOLDER_CHANGED",
+        message:
+          "That rank now belongs to a different member. Reload the list.",
+      });
+    }
+    const rankPrefix = `${questId}:${rank}:`;
+    for (const existing of mockQuestRankPayouts) {
+      if (!existing.startsWith(rankPrefix)) continue;
+      if (existing === `${rankPrefix}${userId}`) {
+        return ok({
+          conversion_id: Date.now(),
+          offer_name: "reward_conversion_quest",
+          conversion_status: "approved",
+          quest_synthetic_reward: true,
+          payout: amount,
+          currency,
+          user_id: userId,
+          adv_sub3: questId,
+          adv_sub5: String(rank),
+        });
+      }
+      return jsonErr(409, {
+        code: "QUEST_RANK_ALREADY_PAID",
+        message:
+          "This rank already has a prize conversion that does not match.",
+      });
+    }
+    const payoutKey = `${questId}:${rank}:${userId}`;
+    mockQuestRankPayouts.add(payoutKey);
+    return ok({
+      conversion_id: Date.now(),
+      offer_name: "reward_conversion_quest",
+      conversion_status: "approved",
+      quest_synthetic_reward: true,
+      payout: amount,
+      currency: String(b.expected_currency ?? "THB"),
+      user_id: userId,
+      adv_sub3: questId,
+      adv_sub5: String(rank),
+    });
   }
 
   if (path[0] === "withdraw" && path[1] === "create-conversion-reward") {

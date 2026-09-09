@@ -133,6 +133,7 @@ import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
+import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.dto';
 import {
   affSub1ForUserId,
   buildApprovedUserConversionsFilter,
@@ -161,7 +162,10 @@ import {
   legacySyntheticConversionId,
   questRankPayoutFilter,
 } from 'src/tasks/legacy-reward-identity';
-import { questPayoutDueAt } from 'src/point/quest-payout-schedule';
+import {
+  questPayoutDueAt,
+  questWinnerSettleAt,
+} from 'src/point/quest-payout-schedule';
 import {
   assertLegacyRewardManifest,
   legacyQuestPayoutConfigChecksum,
@@ -5968,6 +5972,7 @@ export class WithdrawService {
     idempotencyKeyRaw: string | undefined,
     actor: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
+    questRank?: { questId: string; rank: number; payoutKey: string },
   ) {
     if (!isRewardConversionIdempotencyIndexReady()) {
       throw new ServiceUnavailableException({
@@ -5999,9 +6004,10 @@ export class WithdrawService {
       aff_sub5: '',
       adv_sub1: command.rewardType,
       adv_sub2: command.rewardType,
-      adv_sub3: '', // quest ID
+      adv_sub3: questRank?.questId ?? '',
       adv_sub4: '',
-      adv_sub5: '',
+      adv_sub5: questRank ? String(questRank.rank) : '',
+      ...(questRank ? { quest_payout_key: questRank.payoutKey } : {}),
       conversion_status: 'approved',
       datetime_conversion: new Date(),
       affiliate_remarks: '',
@@ -6063,6 +6069,9 @@ export class WithdrawService {
               amount: command.rewardAmount,
               currency: command.rewardCurrency,
               idempotency_effect_hash: idempotencyEffectHash,
+              ...(questRank
+                ? { quest_id: questRank.questId, rank: questRank.rank }
+                : {}),
             },
           },
           session,
@@ -6071,9 +6080,41 @@ export class WithdrawService {
     } catch (error) {
       if (!isMongoDuplicateKeyError(error)) throw error;
       const winner = (await this.conversionModel
-        .findOne({ reward_idempotency_key: idempotencyKey })
+        .findOne(
+          questRank
+            ? {
+                $or: [
+                  { reward_idempotency_key: idempotencyKey },
+                  { quest_payout_key: questRank.payoutKey },
+                  {
+                    offer_name: 'reward_conversion_quest',
+                    quest_synthetic_reward: true,
+                    conversion_status: 'approved',
+                    adv_sub3: questRank.questId,
+                    adv_sub5: String(questRank.rank),
+                  },
+                ],
+              }
+            : { reward_idempotency_key: idempotencyKey },
+        )
         .exec()) as unknown as Record<string, unknown> | null;
-      conversion = assertRewardCommandWinner(winner, expected);
+      if (
+        questRank &&
+        winner &&
+        String(winner.user_id ?? '') === expected.userId &&
+        Number(winner.payout) === expected.rewardAmount &&
+        String(winner.currency || 'THB') === expected.rewardCurrency
+      ) {
+        conversion = winner;
+      } else if (questRank && winner) {
+        throw new ConflictException({
+          code: 'QUEST_RANK_ALREADY_PAID',
+          message:
+            'This rank already has a prize conversion that does not match.',
+        });
+      } else {
+        conversion = assertRewardCommandWinner(winner, expected);
+      }
     } finally {
       await session.endSession();
     }
@@ -6082,5 +6123,165 @@ export class WithdrawService {
       throw new ConflictException('Reward grant was not committed');
     }
     return conversion;
+  }
+
+  async distributeQuestRank(
+    payload: RequestDistributeQuestRank,
+    idempotencyKeyRaw: string | undefined,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (!isRewardConversionIdempotencyIndexReady()) {
+      throw new ServiceUnavailableException({
+        code: 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_NOT_READY',
+        message:
+          'Reward grants are disabled until their idempotency index is audited and verified.',
+      });
+    }
+    assertMintingIsHq(access);
+    const idempotencyKey = requireRewardIdempotencyKey(idempotencyKeyRaw);
+    const questId = requireTrimmedString(payload?.quest_id, 24, 'quest id');
+    if (!Types.ObjectId.isValid(questId)) {
+      throw new BadRequestException('quest id must be a valid id');
+    }
+    const rank = Number(payload?.rank);
+    if (!Number.isSafeInteger(rank) || rank < 1 || rank > 100) {
+      throw new BadRequestException('rank must be an integer from 1 to 100');
+    }
+    const expectedAmount = Number(payload?.expected_amount);
+    if (!isBoundedAdminMoneyAmount(expectedAmount, { allowZero: false })) {
+      throw new BadRequestException(
+        'expected amount must be positive, at most 100000000, and use at most 6 decimal places',
+      );
+    }
+    const expectedCurrency = requireTrimmedString(
+      payload?.expected_currency,
+      3,
+      'expected currency',
+    ).toUpperCase();
+    if (expectedCurrency !== 'THB' && expectedCurrency !== 'USD') {
+      throw new BadRequestException('expected currency must be THB or USD');
+    }
+    const reviewedUserId = requireTrimmedString(
+      payload?.user,
+      24,
+      'reward user id',
+    );
+    if (!Types.ObjectId.isValid(reviewedUserId)) {
+      throw new BadRequestException('reward user must be a valid member id');
+    }
+
+    const quest = await this.questModel.findById(questId).lean();
+    if (!quest) {
+      throw new NotFoundException({ message: 'Quest not found' });
+    }
+    const end = quest.end_date
+      ? new Date(String(quest.end_date)).getTime()
+      : NaN;
+    if (!Number.isFinite(end) || Date.now() <= end) {
+      throw new ConflictException({
+        code: 'QUEST_WINNERS_NOT_FINAL',
+        message: 'This round is still running, so ranks can still change.',
+      });
+    }
+    const settlesAt = questWinnerSettleAt(quest as never);
+    if (!settlesAt || Date.now() < settlesAt.getTime()) {
+      throw new ConflictException({
+        code: 'QUEST_WINNERS_NOT_FINAL',
+        message: 'This round is still settling late approvals.',
+      });
+    }
+
+    const board = await this.pointService.getQuestAdminLeaderboard(
+      questId,
+      access,
+    );
+    if (board?.data_source === 'latest_available') {
+      throw new ConflictException({
+        code: 'QUEST_LEADERBOARD_NOT_AUTHORITATIVE',
+        message:
+          'This quest has no points in its own window, so the standings on screen are from another round.',
+      });
+    }
+    const row = (board?.data ?? []).find(
+      (candidate: { rank?: number }) => Number(candidate.rank) === rank,
+    );
+    if (!row) {
+      throw new ConflictException({
+        code: 'QUEST_RANK_HOLDER_CHANGED',
+        message: 'That rank has no winner on the current board.',
+      });
+    }
+    if (String(row.user_id) !== reviewedUserId) {
+      throw new ConflictException({
+        code: 'QUEST_RANK_HOLDER_CHANGED',
+        message:
+          'That rank now belongs to a different member. Reload the list.',
+      });
+    }
+    if (Number(row.reward) <= 0) {
+      throw new BadRequestException({
+        code: 'QUEST_RANK_NOT_FUNDED',
+        message: 'That rank has no prize configured.',
+      });
+    }
+    if (
+      Number(row.reward) !== expectedAmount ||
+      String(row.currency || 'THB').toUpperCase() !== expectedCurrency
+    ) {
+      throw new ConflictException({
+        code: 'QUEST_REWARD_MISMATCH',
+        message:
+          'The prize on that rank no longer matches the amount reviewed.',
+      });
+    }
+
+    const payoutKey = legacyRankPayoutKey(questId, reviewedUserId, rank);
+    const existingByRank = (await this.conversionModel
+      .findOne({
+        $or: [
+          { quest_payout_key: payoutKey },
+          {
+            offer_name: 'reward_conversion_quest',
+            quest_synthetic_reward: true,
+            conversion_status: 'approved',
+            adv_sub3: questId,
+            adv_sub5: String(rank),
+          },
+        ],
+      })
+      .lean()) as unknown as Record<string, unknown> | null;
+    if (existingByRank) {
+      if (
+        String(existingByRank.user_id ?? '') !== reviewedUserId ||
+        Number(existingByRank.payout) !== expectedAmount ||
+        String(existingByRank.currency || 'THB') !== expectedCurrency
+      ) {
+        throw new ConflictException({
+          code: 'QUEST_RANK_ALREADY_PAID',
+          message:
+            'This rank already has a prize conversion that does not match.',
+        });
+      }
+      return existingByRank;
+    }
+
+    const rewardType = `GoGoQuest rank ${rank}`;
+    return this.createConversionReward(
+      {
+        reward_type: rewardType,
+        reward_amount: expectedAmount,
+        reward_currency: expectedCurrency,
+        user: reviewedUserId,
+      },
+      idempotencyKey,
+      actor,
+      access,
+      {
+        questId,
+        rank,
+        payoutKey,
+      },
+    );
   }
 }

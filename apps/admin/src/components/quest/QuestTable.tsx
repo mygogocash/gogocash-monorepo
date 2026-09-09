@@ -97,6 +97,7 @@ import {
   saveQuestRewards,
   saveQuestTasks,
 } from "@/lib/query/questQueries";
+import QuestWinnerPayoutCell from "@/components/quest/QuestWinnerPayoutCell";
 import type { Offer, OffersQuery } from "@/types/api";
 import type { MembershipTier } from "@/types/adminModules";
 import type {
@@ -4140,6 +4141,9 @@ export default function QuestTable({
                           Reward
                         </TableCell>
                         <TableCell isHeader className="px-4 py-3 text-right">
+                          Payout
+                        </TableCell>
+                        <TableCell isHeader className="px-4 py-3 text-right">
                           Bonuses
                         </TableCell>
                       </TableRow>
@@ -4206,6 +4210,25 @@ export default function QuestTable({
                                 row.reward ?? configuredReward.reward,
                                 row.currency ?? configuredReward.currency,
                               )}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right">
+                              <QuestWinnerPayoutCell
+                                questId={selectedQuest?._id ?? ""}
+                                row={{
+                                  ...row,
+                                  reward: row.reward ?? configuredReward.reward,
+                                  currency:
+                                    row.currency ?? configuredReward.currency,
+                                }}
+                                canPay={
+                                  winnerGate.open &&
+                                  role === "super_admin" &&
+                                  !isLatestAvailableLeaderboard
+                                }
+                                onPaid={() => {
+                                  void leaderboardQuery.refetch();
+                                }}
+                              />
                             </TableCell>
                             <TableCell className="px-4 py-3 text-right text-xs text-gray-500 dark:text-gray-400">
                               <div>
@@ -4384,16 +4407,9 @@ export default function QuestTable({
                           <p className="text-theme-xs text-gray-500 dark:text-gray-400">
                             {rewardDistributionDraft.mode === "manual" ? (
                               <>
-                                On — you hand these out yourself, any time, on
-                                the{" "}
-                                <Link
-                                  href="/reward"
-                                  className="text-brand-600 dark:text-brand-400 underline underline-offset-2"
-                                >
-                                  Create Reward
-                                </Link>{" "}
-                                page. Still add the ranks below so the prize
-                                ladder is recorded.
+                                On — you hand these out yourself from the
+                                Winners list after the round settles. Create
+                                Reward stays the backstop for a one-off grant.
                               </>
                             ) : (
                               "Off — the system pays the winners automatically at the scheduled time."

@@ -3232,6 +3232,10 @@ describe('PointService', () => {
   describe('getQuestAdminLeaderboard', () => {
     const questId = new Types.ObjectId().toHexString();
 
+    beforeEach(() => {
+      conversionModel.find.mockReturnValue(makeQuery([]));
+    });
+
     it('getQuestAdminLeaderboard > given quest rewards > then rows include rank, points, and reward', async () => {
       questModel.findById.mockReturnValue(
         makeQuery({
@@ -3294,6 +3298,68 @@ describe('PointService', () => {
           currency: 'THB',
         }),
       ]);
+    });
+
+    it('getQuestAdminLeaderboard > given an approved quest reward conversion > then that rank is marked paid', async () => {
+      const winnerId = new Types.ObjectId('000000000000000000000001');
+      const conversionId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          start_date: new Date('2026-08-01T00:00:00.000Z'),
+          end_date: new Date('2026-08-31T00:00:00.000Z'),
+          rewards: [
+            { rank: 1, reward: 1200, currency: 'THB' },
+            { rank: 2, reward: 800, currency: 'THB' },
+          ],
+        }),
+      );
+      jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
+        {
+          user_id: winnerId,
+          username: 'winner',
+          email: 'winner@gogocash.co',
+          point: 52224,
+        },
+        {
+          user_id: new Types.ObjectId('000000000000000000000002'),
+          username: 'runner',
+          email: 'runner@gogocash.co',
+          point: 43484,
+        },
+      ] as never);
+      conversionModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: conversionId,
+            user_id: winnerId,
+            payout: 1200,
+            currency: 'THB',
+            adv_sub3: questId,
+            adv_sub5: '1',
+            offer_name: 'reward_conversion_quest',
+            conversion_status: 'approved',
+            quest_synthetic_reward: true,
+          },
+        ]),
+      );
+
+      const result = await service.getQuestAdminLeaderboard(questId);
+
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          rank: 1,
+          payout_status: 'paid',
+          payout_conversion_id: String(conversionId),
+        }),
+      );
+      expect(result.data[1]).toEqual(
+        expect.objectContaining({
+          rank: 2,
+          payout_status: 'unpaid',
+          payout_conversion_id: null,
+        }),
+      );
     });
 
     it('getQuestAdminLeaderboard > given stored status scheduled on a live window > then payload status is open', async () => {

@@ -1,4 +1,4 @@
-import { questPayoutDueAt } from './quest-payout-schedule';
+import { questPayoutDueAt, questWinnerSettleAt } from './quest-payout-schedule';
 
 /**
  * When a quest's prize is due, and for how long its board keeps counting.
@@ -103,5 +103,44 @@ describe('questPayoutDueAt', () => {
         reward_distribution_delay_days: 7,
       })?.toISOString(),
     ).toBe('2026-10-07T17:00:00.000Z');
+  });
+});
+
+describe('questWinnerSettleAt', () => {
+  const end = new Date('2026-08-31T17:00:00.000Z');
+
+  it('given a stored scheduled instant > then that instant wins over arithmetic', () => {
+    expect(
+      questWinnerSettleAt({
+        end_date: end,
+        reward_distribution_delay_days: 7,
+        reward_distribution_scheduled_at: '2026-09-07T00:00:00.000Z',
+      })?.toISOString(),
+    ).toBe('2026-09-07T00:00:00.000Z');
+  });
+
+  it('given no scheduled instant > then it waits the delay after the quest ends', () => {
+    expect(
+      questWinnerSettleAt({
+        end_date: end,
+        reward_distribution_delay_days: 7,
+      })?.toISOString(),
+    ).toBe('2026-09-07T17:00:00.000Z');
+  });
+
+  it('given manual distribution > then the list still waits to settle', () => {
+    expect(
+      questWinnerSettleAt({
+        end_date: end,
+        reward_distribution_mode: 'manual',
+        reward_distribution_delay_days: 7,
+      })?.toISOString(),
+    ).toBe('2026-09-07T17:00:00.000Z');
+  });
+
+  it('given no delay stored > then it uses the 7-day settling window', () => {
+    expect(questWinnerSettleAt({ end_date: end })?.toISOString()).toBe(
+      '2026-09-07T17:00:00.000Z',
+    );
   });
 });
