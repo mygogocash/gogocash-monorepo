@@ -57,10 +57,15 @@ export async function fetchAdminNotificationCampaigns(
 export async function previewNotificationCampaignAudience(
   audience: NotificationCampaignAudience,
   market?: string,
+  options: { listEmails?: boolean; emailsCursor?: string } = {},
 ): Promise<NotificationCampaignAudiencePreview> {
   const res = await client.post<NotificationCampaignAudiencePreview>(
     withMarket(`${ADMIN_NOTIFICATION_CAMPAIGNS_PATH}/preview`, market),
-    { audience },
+    {
+      audience,
+      list_emails: options.listEmails === true,
+      ...(options.emailsCursor ? { emails_cursor: options.emailsCursor } : {}),
+    },
   );
   return res.data;
 }

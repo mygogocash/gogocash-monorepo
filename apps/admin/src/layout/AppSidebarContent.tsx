@@ -416,10 +416,10 @@ export const navItems: NavItem[] = [
   },
   {
     icon: <ListIcon />,
-    name: "Push Campaigns",
+    name: "Notifications",
     subItems: [
       {
-        name: "Campaigns",
+        name: "Campaigns and email",
         path: "/notifications",
         pro: false,
         permission: "notification:view",

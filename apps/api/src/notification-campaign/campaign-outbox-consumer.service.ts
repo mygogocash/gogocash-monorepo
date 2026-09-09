@@ -5,20 +5,27 @@ import {
   type NotificationCampaignAudience,
   type NotificationCampaignCopyByLocale,
 } from '@gogocash/contracts';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Model, Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { EmailService } from 'src/email/email.service';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
 import { isPushEnabled } from 'src/notification/push-enabled';
 import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { normalizeUserLocale } from '@gogocash/contracts';
 
 import {
   buildCampaignAudienceFilter,
+  campaignEmailCopy,
   campaignPushPayload,
+  campaignWantsChannel,
+  emailDeliverableUserMatch,
+  normalizeCampaignChannels,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
 import { NotificationCampaignService } from './notification-campaign.service';
@@ -63,6 +70,7 @@ type CampaignSendState = {
   send_token?: string;
   copy?: NotificationCampaignCopyByLocale;
   audience?: NotificationCampaignAudience;
+  channels?: string[];
   path?: string;
 };
 
@@ -81,14 +89,13 @@ type CampaignSendState = {
  * double-leasing a batch, and the per-recipient claim keeps it from
  * double-SENDING even then, but the ownership rule still stands.
  *
- * THREE GATES, RE-READ EVERY TICK
+ * TWO DRAIN GATES, RE-READ EVERY TICK
  *  - `CRON_ENABLED` — is this the stack that owns scheduled work?
  *  - `NOTIFICATION_CAMPAIGNS_ENABLED` — may campaigns send at all? Flipping it
  *    off PAUSES in-flight fan-outs; nothing is lost, nothing more goes out.
- *  - `PUSH_ENABLED` — is push itself on? Checked here as well as inside the
- *    dispatcher, because a dispatcher that returns `skipped_disabled` would let
- *    a campaign burn through its whole audience claiming recipients it never
- *    actually notified. Pausing is right; silently consuming the audience is not.
+ * `PUSH_ENABLED` is per-channel after lease: a push-only batch parks, an
+ * email-only batch still sends. Silently claiming push recipients while the
+ * kill switch is off would burn the audience.
  */
 @Injectable()
 export class CampaignOutboxConsumerService {
@@ -109,13 +116,14 @@ export class CampaignOutboxConsumerService {
     private readonly preferenceModel: Model<NotificationPreference>,
     private readonly dispatcher: PushDispatcherService,
     private readonly campaigns: NotificationCampaignService,
+    @Optional() private readonly emailService?: EmailService,
+    @Optional() private readonly branded?: BrandedEmailRenderer,
   ) {}
 
   @Interval('campaign-outbox', 15_000)
   async scheduledDrain(): Promise<void> {
     if (!isLegacyCronEnabled()) return;
     if (!areNotificationCampaignsEnabled()) return;
-    if (!isPushEnabled()) return;
     if (this.draining) return;
 
     this.draining = true;
@@ -196,6 +204,14 @@ export class CampaignOutboxConsumerService {
       return true;
     }
 
+    const channels = normalizeCampaignChannels(campaign.channels);
+    const wantsPush = campaignWantsChannel(channels, 'push');
+    const wantsEmail = campaignWantsChannel(channels, 'email');
+    if (wantsPush && !isPushEnabled() && !wantsEmail) {
+      await this.parkForKillSwitch(leased._id, leaseToken, now);
+      return true;
+    }
+
     const payload = campaignPushPayload({
       campaignId: String(campaignId),
       copy: campaign.copy,
@@ -220,6 +236,9 @@ export class CampaignOutboxConsumerService {
       sendToken,
       page,
       payload,
+      copy: campaign.copy,
+      wantsPush: wantsPush && isPushEnabled(),
+      wantsEmail,
     });
 
     if (dispatched === null) {
@@ -324,6 +343,9 @@ export class CampaignOutboxConsumerService {
     sendToken: string;
     page: readonly Types.ObjectId[];
     payload: NonNullable<ReturnType<typeof campaignPushPayload>>;
+    copy: NotificationCampaignCopyByLocale | undefined;
+    wantsPush: boolean;
+    wantsEmail: boolean;
   }): Promise<number | null> {
     let dispatched = 0;
 
@@ -337,32 +359,52 @@ export class CampaignOutboxConsumerService {
       const live = await this.readSendState(args.campaignId);
       if (!this.isLive(live, args.sendToken)) return null;
 
-      const optedIn = await this.optedInIds(chunk);
+      const pushOptedIn = args.wantsPush
+        ? await this.channelOptedInIds(chunk, 'push_enabled')
+        : new Set<string>();
+      const emailEligible = args.wantsEmail
+        ? await this.emailEligibleById(chunk)
+        : new Map<string, { email: string; locale?: string }>();
+
       for (const userId of chunk) {
-        if (!optedIn.has(String(userId))) continue;
+        const id = String(userId);
+        const doPush = args.wantsPush && pushOptedIn.has(id);
+        const email = emailEligible.get(id);
+        const doEmail = args.wantsEmail && Boolean(email);
+        if (!doPush && !doEmail) continue;
         if (!(await this.claim(args.campaignId, userId, args.sendToken))) {
           continue;
         }
 
-        // Never throws and always fails closed, so a non-`sent` status is data.
-        const summary = await this.dispatcher.dispatchToUser({
-          userId: String(userId),
-          dedupeKey: `campaign:${String(args.campaignId)}:${String(userId)}`,
-          payload: args.payload,
-        });
+        let status = 'skipped';
+        if (doPush) {
+          const summary = await this.dispatcher.dispatchToUser({
+            userId: id,
+            dedupeKey: `campaign:${String(args.campaignId)}:${id}`,
+            payload: args.payload,
+          });
+          status = summary.status;
+        }
+        if (doEmail && email) {
+          const emailStatus = await this.dispatchCampaignEmail({
+            campaignId: args.campaignId,
+            userId: id,
+            email: email.email,
+            locale: email.locale,
+            copy: args.copy,
+          });
+          if (emailStatus === 'sent') status = 'sent';
+        }
         dispatched += 1;
 
         try {
           await this.recipientModel.updateOne(
             { campaign_id: args.campaignId, user_id: userId },
-            { $set: { dispatch_status: summary.status } },
+            { $set: { dispatch_status: status } },
           );
         } catch (error) {
-          // The claim already exists, so a replay will not re-send. A failed
-          // status write must not abort the rest of the page or strand the
-          // batch as leased-with-no-status.
           this.logger.warn(
-            `Could not persist dispatch_status for campaign ${String(args.campaignId)} user ${String(userId)}: ${
+            `Could not persist dispatch_status for campaign ${String(args.campaignId)} user ${id}: ${
               error instanceof Error ? error.name : 'unknown error'
             }`,
           );
@@ -373,15 +415,93 @@ export class CampaignOutboxConsumerService {
     return dispatched;
   }
 
-  /** Members in this chunk who explicitly turned push on. */
-  private async optedInIds(
+  private async channelOptedInIds(
     chunk: readonly Types.ObjectId[],
+    field: 'push_enabled' | 'email_enabled',
   ): Promise<Set<string>> {
     const ids = (await this.preferenceModel.distinct('user_id', {
       user_id: { $in: [...chunk] },
-      push_enabled: true,
+      [field]: true,
     })) as unknown as Types.ObjectId[];
     return new Set((ids ?? []).map((id) => String(id)));
+  }
+
+  private async emailEligibleById(
+    chunk: readonly Types.ObjectId[],
+  ): Promise<Map<string, { email: string; locale?: string }>> {
+    const optedIn = await this.channelOptedInIds(chunk, 'email_enabled');
+    if (optedIn.size === 0) return new Map();
+    const rows = (await this.userModel
+      .find({
+        _id: {
+          $in: [...chunk].filter((id) => optedIn.has(String(id))),
+        },
+        ...emailDeliverableUserMatch(),
+      })
+      .select({ email: 1, locale: 1 })
+      .lean()) as Array<{ _id: Types.ObjectId; email?: string; locale?: string }>;
+    const out = new Map<string, { email: string; locale?: string }>();
+    for (const row of rows ?? []) {
+      const email = String(row.email ?? '').trim();
+      if (!email) continue;
+      out.set(String(row._id), { email, locale: row.locale });
+    }
+    return out;
+  }
+
+  private async dispatchCampaignEmail(args: {
+    campaignId: Types.ObjectId;
+    userId: string;
+    email: string;
+    locale?: string;
+    copy: NotificationCampaignCopyByLocale | undefined;
+  }): Promise<'sent' | 'failed'> {
+    if (!this.emailService || !this.branded) return 'failed';
+    const rendered = campaignEmailCopy(
+      args.copy,
+      normalizeUserLocale(args.locale),
+    );
+    if (!rendered) return 'failed';
+    try {
+      const html = await this.branded.renderNotification({
+        subject: rendered.subject,
+        lines: rendered.lines,
+        category: 'campaign',
+        locale: normalizeUserLocale(args.locale),
+      });
+      await this.emailService.sendEmail({
+        to: args.email,
+        subject: rendered.subject,
+        html,
+        text: rendered.text,
+      });
+      return 'sent';
+    } catch (error) {
+      this.logger.error(
+        `Campaign email failed for ${String(args.campaignId)}: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+      return 'failed';
+    }
+  }
+
+  private async parkForKillSwitch(
+    id: Types.ObjectId,
+    leaseToken: string,
+    now: Date,
+  ): Promise<void> {
+    await this.outboxModel.updateOne(
+      { _id: id, lease_token: leaseToken },
+      {
+        $set: {
+          status: 'retryable',
+          available_at: new Date(now.getTime() + 15_000),
+        },
+        $inc: { attempts: -1 },
+        $unset: { lease_token: 1, lease_expires_at: 1 },
+      },
+    );
   }
 
   /**
@@ -418,6 +538,7 @@ export class CampaignOutboxConsumerService {
         market: 1,
         copy: 1,
         audience: 1,
+        channels: 1,
         path: 1,
       })
       .lean()) as unknown as CampaignSendState | null;

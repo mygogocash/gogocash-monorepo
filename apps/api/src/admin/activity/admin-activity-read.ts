@@ -17,6 +17,7 @@ export const ADMIN_READ_ACTIONS = [
   'usermycashback.detail_viewed',
   'withdraw.list_viewed',
   'withdraw.user_summary_viewed',
+  'notification.email_list_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

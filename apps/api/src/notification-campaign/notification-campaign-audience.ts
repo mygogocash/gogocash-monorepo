@@ -1,7 +1,9 @@
 import {
   DEFAULT_USER_LOCALE,
+  NOTIFICATION_CAMPAIGN_CHANNELS,
   normalizeUserLocale,
   type NotificationCampaignAudience,
+  type NotificationCampaignChannel,
   type NotificationCampaignCopy,
   type NotificationCampaignCopyByLocale,
   type PushNotificationPayload,
@@ -126,5 +128,56 @@ export function campaignPushPayload(args: {
       ...(path ? { path } : {}),
       data: { campaign_id: args.campaignId },
     };
+  };
+}
+
+/**
+ * Mongo match for a member who can receive email: a non-empty address that has
+ * been verified. Opt-in is a separate `notificationpreferences` lookup — a
+ * missing preference row is not consent.
+ */
+export function emailDeliverableUserMatch(): Record<string, unknown> {
+  return {
+    email: { $type: 'string', $nin: [''] },
+    email_verified: true,
+  };
+}
+
+/**
+ * Legacy rows have no `channels` field. Treat that as push-only so a campaign
+ * saved before email existed cannot start mailing the whole market.
+ */
+export function normalizeCampaignChannels(
+  value: readonly string[] | undefined,
+): NotificationCampaignChannel[] {
+  const allowed = new Set<string>(NOTIFICATION_CAMPAIGN_CHANNELS);
+  const seen = new Set<NotificationCampaignChannel>();
+  for (const raw of value ?? []) {
+    const channel = String(raw ?? '').trim();
+    if (!allowed.has(channel)) continue;
+    seen.add(channel as NotificationCampaignChannel);
+  }
+  if (seen.size === 0) return ['push'];
+  return NOTIFICATION_CAMPAIGN_CHANNELS.filter((channel) => seen.has(channel));
+}
+
+export function campaignWantsChannel(
+  channels: readonly NotificationCampaignChannel[],
+  channel: NotificationCampaignChannel,
+): boolean {
+  return channels.includes(channel);
+}
+
+/** Title + body for one locale, ready for the branded notification email. */
+export function campaignEmailCopy(
+  copy: NotificationCampaignCopyByLocale | undefined,
+  locale: UserLocale,
+): { subject: string; lines: readonly string[]; text: string } | null {
+  const resolved = resolveCampaignCopy(copy, locale);
+  if (!resolved) return null;
+  return {
+    subject: resolved.title,
+    lines: [resolved.body],
+    text: `${resolved.title}\n\n${resolved.body}`,
   };
 }

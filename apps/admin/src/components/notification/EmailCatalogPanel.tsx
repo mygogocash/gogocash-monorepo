@@ -1,0 +1,78 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
+
+import { fetchAdminEmailCatalog } from "@/lib/adminEmailsApi";
+import { devApiError } from "@/lib/devConsole";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import type { AdminEmailCatalogEvent } from "@gogocash/contracts";
+
+export default function EmailCatalogPanel() {
+  const [events, setEvents] = useState<AdminEmailCatalogEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAdminEmailCatalog()
+      .then((result) => {
+        if (!cancelled) setEvents(result.events);
+      })
+      .catch((error) => {
+        devApiError("email catalog", error);
+        toast.error(getApiErrorMessage(error));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      <div>
+        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+          Transactional email catalog
+        </h2>
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+          Code-owned member events. Security rows always send. This view is
+          read-only — copy and wiring stay in the API catalog.
+        </p>
+      </div>
+      {loading ? (
+        <p className="text-sm text-gray-600 dark:text-gray-400">Loading…</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+                <th className="py-2 pr-4 font-medium">Event</th>
+                <th className="py-2 pr-4 font-medium">Category</th>
+                <th className="py-2 pr-4 font-medium">Channels</th>
+                <th className="py-2 font-medium">Always send</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((event) => (
+                <tr
+                  key={event.key}
+                  className="border-b border-gray-100 dark:border-gray-800"
+                >
+                  <td className="py-2 pr-4 text-gray-900 dark:text-gray-100">
+                    <div>{event.label}</div>
+                    <div className="text-xs text-gray-500">{event.key}</div>
+                  </td>
+                  <td className="py-2 pr-4">{event.category}</td>
+                  <td className="py-2 pr-4">{event.channels.join(", ")}</td>
+                  <td className="py-2">{event.always_send ? "yes" : "no"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -3,13 +3,16 @@ import {
   MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH,
   MAX_NOTIFICATION_CAMPAIGN_NAME_LENGTH,
   MAX_NOTIFICATION_CAMPAIGN_TITLE_LENGTH,
+  NOTIFICATION_CAMPAIGN_CHANNELS,
 } from '@gogocash/contracts';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDefined,
+  IsIn,
   IsISO8601,
   IsInt,
   IsOptional,
@@ -133,6 +136,16 @@ export class SaveNotificationCampaignDto {
   audience!: NotificationCampaignAudienceDto;
 
   @ApiPropertyOptional({
+    type: [String],
+    enum: NOTIFICATION_CAMPAIGN_CHANNELS,
+    example: ['push', 'email'],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsIn([...NOTIFICATION_CAMPAIGN_CHANNELS], { each: true })
+  channels?: string[];
+
+  @ApiPropertyOptional({
     description: 'Relative in-app path, e.g. /wallet. Never an absolute URL.',
     example: '/wallet',
   })
@@ -181,6 +194,20 @@ export class PreviewNotificationCampaignAudienceDto {
   @ValidateNested()
   @Type(() => NotificationCampaignAudienceDto)
   audience!: NotificationCampaignAudienceDto;
+
+  @ApiPropertyOptional({
+    description: 'When true, include a page of deliverable member emails.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  list_emails?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Exclusive ObjectId cursor for the email page.',
+  })
+  @IsOptional()
+  @IsString()
+  emails_cursor?: string;
 }
 
 /**

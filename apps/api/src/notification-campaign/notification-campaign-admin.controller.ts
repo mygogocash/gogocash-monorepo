@@ -24,6 +24,8 @@ import {
 } from '@nestjs/swagger';
 import type { Request } from 'express';
 
+import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { Roles } from 'src/admin/roles.decorator';
@@ -59,6 +61,7 @@ export class NotificationCampaignAdminController {
   constructor(
     private readonly service: NotificationCampaignService,
     @Optional() private readonly adminScope?: AdminScopeService,
+    @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
   private resolveAccess(req?: Request) {
@@ -104,11 +107,26 @@ export class NotificationCampaignAdminController {
       'Resolve an audience to a recipient count without saving anything.',
   })
   @ApiBody({ type: PreviewNotificationCampaignAudienceDto })
-  preview(
+  async preview(
     @Body() dto: PreviewNotificationCampaignAudienceDto,
     @Query('market') market?: string,
+    @Req() req?: Request,
   ): Promise<NotificationCampaignAudiencePreview> {
-    return this.service.previewAudience(dto.audience, market);
+    const listEmails = dto.list_emails === true;
+    const preview = await this.service.previewAudience(dto.audience, market, {
+      listEmails,
+      emailsCursor: dto.emails_cursor,
+    });
+    if (listEmails && this.adminActivity) {
+      await recordAdminRead(this.adminActivity, req, {
+        action: 'notification.email_list_viewed',
+        entity_type: 'user',
+        summary: 'Viewed campaign preview emails',
+        result: (preview.emails ?? []).map((row) => ({ _id: row.id })),
+        market,
+      });
+    }
+    return preview;
   }
 
   @Post()

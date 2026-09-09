@@ -18,6 +18,7 @@ function harness(options: {
   campaign?: Record<string, unknown> | null;
   users?: Types.ObjectId[];
   optedIn?: Types.ObjectId[];
+  emailUsers?: Array<{ id: Types.ObjectId; email: string }>;
   alreadyClaimed?: Set<string>;
   onStatusRead?: (call: number) => Record<string, unknown> | undefined;
 }) {
@@ -95,6 +96,14 @@ function harness(options: {
               Promise.resolve((options.users ?? []).map((id) => ({ _id: id }))),
           }),
         }),
+        lean: () =>
+          Promise.resolve(
+            (options.emailUsers ?? []).map((row) => ({
+              _id: row.id,
+              email: row.email,
+              locale: 'en',
+            })),
+          ),
       }),
     })),
   };
@@ -120,6 +129,17 @@ function harness(options: {
     }),
   };
 
+  const emailed: string[] = [];
+  const emailService = {
+    sendEmail: jest.fn((opts: { to: string }) => {
+      emailed.push(opts.to);
+      return Promise.resolve({ providerMessageId: 'm1' });
+    }),
+  };
+  const branded = {
+    renderNotification: jest.fn().mockResolvedValue('<p>hi</p>'),
+  };
+
   const service = new CampaignOutboxConsumerService(
     outboxModel as never,
     campaignModel as never,
@@ -128,11 +148,14 @@ function harness(options: {
     preferenceModel as never,
     dispatcher as never,
     campaigns as never,
+    emailService as never,
+    branded as never,
   );
 
   return {
     service,
     dispatched,
+    emailed,
     outboxUpdates,
     enqueued,
     campaignUpdates,
@@ -140,6 +163,7 @@ function harness(options: {
     recipientModel,
     dispatcher,
     campaigns,
+    emailService,
     statusReads: () => statusReads,
   };
 }
@@ -159,7 +183,7 @@ describe('CampaignOutboxConsumerService.scheduledDrain', () => {
     delete process.env.PUSH_ENABLED;
   });
 
-  it('does not poll schedules unless cron, campaigns, and push are all explicitly enabled', async () => {
+  it('does not poll schedules unless cron and campaigns are explicitly enabled', async () => {
     const missingCampaignGate = harness({ batch: null });
     process.env.CRON_ENABLED = 'true';
     process.env.PUSH_ENABLED = '1';
@@ -168,25 +192,16 @@ describe('CampaignOutboxConsumerService.scheduledDrain', () => {
       missingCampaignGate.campaigns.processDueSchedules,
     ).not.toHaveBeenCalled();
 
-    const missingPushGate = harness({ batch: null });
-    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
-    delete process.env.PUSH_ENABLED;
-    await missingPushGate.service.scheduledDrain();
-    expect(
-      missingPushGate.campaigns.processDueSchedules,
-    ).not.toHaveBeenCalled();
-
     const wrongOwner = harness({ batch: null });
-    process.env.PUSH_ENABLED = '1';
+    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
     process.env.CRON_ENABLED = 'false';
     await wrongOwner.service.scheduledDrain();
     expect(wrongOwner.campaigns.processDueSchedules).not.toHaveBeenCalled();
   });
 
-  it('polls due schedules before draining batches when all three gates are open', async () => {
+  it('polls due schedules before draining batches when cron and campaigns are enabled', async () => {
     process.env.CRON_ENABLED = 'true';
     process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
-    process.env.PUSH_ENABLED = '1';
     const h = harness({ batch: null });
 
     await h.service.scheduledDrain();
@@ -199,6 +214,14 @@ describe('CampaignOutboxConsumerService.scheduledDrain', () => {
 });
 
 describe('CampaignOutboxConsumerService.drainOne', () => {
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    delete process.env.PUSH_ENABLED;
+  });
+
   it('does nothing when no batch is available', async () => {
     const h = harness({ batch: null });
     await expect(h.service.drainOne()).resolves.toBe(false);
@@ -213,6 +236,52 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
     await h.service.drainOne();
 
     expect(h.dispatched).toEqual([String(a), String(b)]);
+  });
+
+  it('parks a push-only batch when the push kill switch is off', async () => {
+    delete process.env.PUSH_ENABLED;
+    const user = new Types.ObjectId();
+    const h = harness({ users: [user], optedIn: [user] });
+
+    await h.service.drainOne();
+
+    expect(h.dispatched).toEqual([]);
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(h.outboxUpdates[0]).toMatchObject({
+      $set: expect.objectContaining({ status: 'retryable' }),
+      $inc: { attempts: -1 },
+    });
+  });
+
+  it('emails an opted-in verified member on an email-only campaign and does not push', async () => {
+    const user = new Types.ObjectId();
+    const h = harness({
+      users: [user],
+      optedIn: [user],
+      emailUsers: [{ id: user, email: 'member@example.com' }],
+      campaign: { channels: ['email'] },
+    });
+
+    await h.service.drainOne();
+
+    expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
+    expect(h.emailed).toEqual(['member@example.com']);
+  });
+
+  it('still emails an email-only campaign when the push kill switch is off', async () => {
+    delete process.env.PUSH_ENABLED;
+    const user = new Types.ObjectId();
+    const h = harness({
+      users: [user],
+      optedIn: [user],
+      emailUsers: [{ id: user, email: 'member@example.com' }],
+      campaign: { channels: ['email'] },
+    });
+
+    await h.service.drainOne();
+
+    expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
+    expect(h.emailed).toEqual(['member@example.com']);
   });
 
   it('never bypasses a member push opt-out', async () => {

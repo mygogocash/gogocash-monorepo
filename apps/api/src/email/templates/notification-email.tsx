@@ -2,7 +2,11 @@ import { BrandedLayout } from './branded-layout';
 import { BodyHeading, BodyText, FineText } from './ui';
 
 /** Kept as a local union so email templates don't depend on the notification module. */
-export type NotificationCategoryTag = 'money' | 'rewards' | 'security';
+export type NotificationCategoryTag =
+  | 'money'
+  | 'rewards'
+  | 'security'
+  | 'campaign';
 
 /** The locales the notification copy catalog renders (packages/contracts user-locale). */
 export type NotificationEmailLocale = 'en' | 'th' | 'vi';
@@ -17,9 +21,24 @@ type Props = {
 };
 
 const TAG: Record<NotificationEmailLocale, Record<NotificationCategoryTag, string>> = {
-  en: { money: 'Account', rewards: 'Reward', security: 'Security' },
-  th: { money: 'บัญชี', rewards: 'รางวัล', security: 'ความปลอดภัย' },
-  vi: { money: 'Tài khoản', rewards: 'Phần thưởng', security: 'Bảo mật' },
+  en: {
+    money: 'Account',
+    rewards: 'Reward',
+    security: 'Security',
+    campaign: 'GoGoCash',
+  },
+  th: {
+    money: 'บัญชี',
+    rewards: 'รางวัล',
+    security: 'ความปลอดภัย',
+    campaign: 'GoGoCash',
+  },
+  vi: {
+    money: 'Tài khoản',
+    rewards: 'Phần thưởng',
+    security: 'Bảo mật',
+    campaign: 'GoGoCash',
+  },
 };
 
 const OPT_OUT: Record<NotificationEmailLocale, string> = {

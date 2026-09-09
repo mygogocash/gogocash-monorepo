@@ -1516,6 +1516,59 @@ function handleMockGET(
     });
   }
 
+  if (joined === "admin/emails/members") {
+    const deliverable = mockUsers.slice(0, 8).map((user) => ({
+      id: user._id,
+      email: user.email,
+      market: "TH",
+      country: user.country,
+      membership_tier: user.membershipTier,
+    }));
+    const start = (page - 1) * limit;
+    return ok({
+      members: deliverable.slice(start, start + limit),
+      pagination: { page, limit, total: deliverable.length },
+    });
+  }
+
+  if (joined === "admin/emails/catalog") {
+    return ok({
+      events: [
+        {
+          key: "withdrawal.paid",
+          label: "Withdrawal paid",
+          category: "money",
+          channels: ["email", "push"],
+          always_send: false,
+        },
+        {
+          key: "security.email_changed",
+          label: "Account email changed",
+          category: "security",
+          channels: ["email"],
+          always_send: true,
+        },
+      ],
+    });
+  }
+
+  if (joined === "admin/emails/ops-routing") {
+    return ok({
+      shared_mailbox_configured: true,
+      events: [
+        {
+          key: "ops.withdrawal.requested",
+          roles: ["superadmin", "approver"],
+        },
+      ],
+      admin_emails: mockAdminUsers
+        .filter(
+          (admin) => admin.role === "super_admin" || admin.role === "admin",
+        )
+        .map((admin) => ({ email: admin.email, role: admin.role })),
+    });
+  }
+
   if (joined === "admin/regions") {
     return ok([
       {
@@ -5687,6 +5740,7 @@ const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/commission-management/fetch-best",
   "withdraw/list-check-admin",
   "withdraw/check-my-cashback-admin",
+  "admin/notification-campaigns/preview",
 ]);
 
 /**
@@ -5786,6 +5840,9 @@ function requiredWritePermission(
   if (p0 === "admin" && p1 === "notification-campaigns") {
     return "notification:manage";
   }
+  if (p0 === "admin" && p1 === "emails") {
+    return "notification:manage";
+  }
 
   // Banners (incl. the app-open modal popup set and its artwork upload).
   if (
@@ -5848,6 +5905,328 @@ function requiredWritePermission(
  * Handle `/admin/sponsors*` in mock mode (#2464). Empty in-memory lists so
  * the ops console mounts without NEXT_PUBLIC_API_URL.
  */
+type MockCampaignRow = {
+  id: string;
+  market: string;
+  name: string;
+  status:
+    | "draft"
+    | "scheduled"
+    | "review_required"
+    | "sending"
+    | "sent"
+    | "cancelled";
+  copy: {
+    en: { title: string; body: string };
+    th?: { title: string; body: string };
+    vi?: { title: string; body: string };
+  };
+  audience: {
+    markets?: string[];
+    countries?: string[];
+    membership_tiers?: string[];
+  };
+  channels: Array<"push" | "email">;
+  path?: string;
+  scheduled_at?: string | null;
+  sent_at?: string | null;
+  recipient_count?: number;
+  scheduled_recipient_count?: number;
+  created_at: string;
+  updated_at: string;
+};
+
+const mockNotificationCampaigns: MockCampaignRow[] = [];
+let mockCampaignSeq = 1;
+
+function mockCampaignChannels(raw: unknown): Array<"push" | "email"> {
+  const seen = new Set<"push" | "email">();
+  if (Array.isArray(raw)) {
+    for (const value of raw) {
+      if (value === "push" || value === "email") seen.add(value);
+    }
+  }
+  if (seen.size === 0) return ["push"];
+  return (["push", "email"] as const).filter((channel) => seen.has(channel));
+}
+
+function mockDeliverableMemberEmails() {
+  return mockUsers.slice(0, 8).map((user) => ({
+    id: user._id,
+    email: user.email,
+    market: "TH",
+    country: user.country,
+    membership_tier: user.membershipTier,
+  }));
+}
+
+function mockAudienceCount(audience: {
+  countries?: unknown;
+  membership_tiers?: unknown;
+}): number {
+  const countries = Array.isArray(audience.countries)
+    ? audience.countries.map((value) => String(value).trim().toUpperCase())
+    : [];
+  const tiers = Array.isArray(audience.membership_tiers)
+    ? audience.membership_tiers.map((value) =>
+        String(value).trim().toLowerCase(),
+      )
+    : [];
+  return mockUsers.filter((user) => {
+    if (countries.length > 0 && !countries.includes(String(user.country))) {
+      return false;
+    }
+    if (
+      tiers.length > 0 &&
+      !tiers.includes(String(user.membershipTier).toLowerCase())
+    ) {
+      return false;
+    }
+    return true;
+  }).length;
+}
+
+function mockCampaignPreview(
+  audience: { countries?: unknown; membership_tiers?: unknown },
+  listEmails: boolean,
+) {
+  const recipientCount = mockAudienceCount(audience);
+  const emails = mockDeliverableMemberEmails().slice(
+    0,
+    Math.min(8, recipientCount),
+  );
+  return {
+    recipient_count: recipientCount,
+    reachable_count: Math.floor(recipientCount * 0.2),
+    email_reachable_count: emails.length,
+    ...(listEmails
+      ? { emails, emails_next_cursor: null as string | null }
+      : {}),
+  };
+}
+
+function parseCampaignSave(
+  body: unknown,
+):
+  | { error: string }
+  | {
+      value: Omit<
+        MockCampaignRow,
+        | "id"
+        | "market"
+        | "status"
+        | "created_at"
+        | "updated_at"
+        | "recipient_count"
+        | "sent_at"
+      > & {
+        scheduled_recipient_count?: number;
+        expected_recipient_count?: number;
+        scheduled_at: string | null;
+      };
+    } {
+  const raw = (body ?? {}) as Record<string, unknown>;
+  const name = String(raw.name ?? "").trim();
+  const copy = (raw.copy ?? {}) as {
+    en?: { title?: unknown; body?: unknown };
+    th?: { title?: unknown; body?: unknown };
+    vi?: { title?: unknown; body?: unknown };
+  };
+  const title = String(copy.en?.title ?? "").trim();
+  const bodyText = String(copy.en?.body ?? "").trim();
+  if (!name) return { error: "name is required" };
+  if (!title || !bodyText) {
+    return { error: "English title and body are required" };
+  }
+  const audience = (raw.audience ?? {}) as MockCampaignRow["audience"];
+  const scheduledAt =
+    raw.scheduled_at == null || raw.scheduled_at === ""
+      ? null
+      : String(raw.scheduled_at);
+  const expected =
+    typeof raw.expected_recipient_count === "number"
+      ? raw.expected_recipient_count
+      : undefined;
+  if (scheduledAt && expected === undefined) {
+    return {
+      error: "expected_recipient_count is required when scheduling a campaign",
+    };
+  }
+  const optionalCopy = (
+    entry: { title?: unknown; body?: unknown } | undefined,
+  ) => {
+    const t = String(entry?.title ?? "").trim();
+    const b = String(entry?.body ?? "").trim();
+    return t && b ? { title: t, body: b } : undefined;
+  };
+  const th = optionalCopy(copy.th);
+  const vi = optionalCopy(copy.vi);
+  const path = String(raw.path ?? "").trim();
+  return {
+    value: {
+      name,
+      copy: {
+        en: { title, body: bodyText },
+        ...(th ? { th } : {}),
+        ...(vi ? { vi } : {}),
+      },
+      audience,
+      channels: mockCampaignChannels(raw.channels),
+      ...(path ? { path } : {}),
+      scheduled_at: scheduledAt,
+      ...(expected !== undefined
+        ? {
+            scheduled_recipient_count: expected,
+            expected_recipient_count: expected,
+          }
+        : {}),
+    },
+  };
+}
+
+function publicCampaign(row: MockCampaignRow) {
+  const { market, ...campaign } = row;
+  void market;
+  return campaign;
+}
+
+/**
+ * Handle `/admin/notification-campaigns*` in mock mode so the Notifications
+ * hub can compose, preview, and "send" without a live API.
+ */
+function tryMockNotificationCampaignsRequest(
+  input: MockApiInput,
+): MockApiResult | null {
+  const { method, path, body, searchParams } = input;
+  if (path[0] !== "admin" || path[1] !== "notification-campaigns") return null;
+  const m = method.toUpperCase();
+  const marketRaw = (searchParams.get("market") ?? "TH").trim().toUpperCase();
+  const market = marketRaw || "TH";
+
+  if (m === "GET" && path.length === 2) {
+    return ok({
+      campaigns: mockNotificationCampaigns
+        .filter((row) => row.market === market)
+        .map(publicCampaign),
+    });
+  }
+
+  if (m === "GET" && path.length === 3) {
+    const row = mockNotificationCampaigns.find(
+      (campaign) => campaign.id === path[2] && campaign.market === market,
+    );
+    if (!row) return jsonErr(404, { message: "Campaign not found" });
+    return ok({ campaign: publicCampaign(row) });
+  }
+
+  if (m === "POST" && path[2] === "preview" && path.length === 3) {
+    const raw = (body ?? {}) as {
+      audience?: { countries?: unknown; membership_tiers?: unknown };
+      list_emails?: unknown;
+    };
+    return ok(
+      mockCampaignPreview(raw.audience ?? {}, raw.list_emails === true),
+    );
+  }
+
+  if (m === "POST" && path.length === 2) {
+    const parsed = parseCampaignSave(body);
+    if ("error" in parsed) return jsonErr(400, { message: parsed.error });
+    const now = new Date().toISOString();
+    const row: MockCampaignRow = {
+      id: `nc${mockCampaignSeq++}`,
+      market,
+      status: parsed.value.scheduled_at ? "scheduled" : "draft",
+      name: parsed.value.name,
+      copy: parsed.value.copy,
+      audience: parsed.value.audience,
+      channels: parsed.value.channels,
+      scheduled_at: parsed.value.scheduled_at,
+      recipient_count: 0,
+      created_at: now,
+      updated_at: now,
+      ...(parsed.value.path ? { path: parsed.value.path } : {}),
+      ...(parsed.value.scheduled_recipient_count !== undefined
+        ? { scheduled_recipient_count: parsed.value.scheduled_recipient_count }
+        : {}),
+    };
+    mockNotificationCampaigns.unshift(row);
+    return ok({ campaign: publicCampaign(row) });
+  }
+
+  if (m === "PUT" && path.length === 3) {
+    const row = mockNotificationCampaigns.find(
+      (campaign) => campaign.id === path[2] && campaign.market === market,
+    );
+    if (!row) return jsonErr(404, { message: "Campaign not found" });
+    if (!["draft", "scheduled", "review_required"].includes(row.status)) {
+      return jsonErr(409, {
+        message: `This campaign is already ${row.status}.`,
+      });
+    }
+    const parsed = parseCampaignSave(body);
+    if ("error" in parsed) return jsonErr(400, { message: parsed.error });
+    row.name = parsed.value.name;
+    row.copy = parsed.value.copy;
+    row.audience = parsed.value.audience;
+    row.channels = parsed.value.channels;
+    row.path = parsed.value.path;
+    row.status = parsed.value.scheduled_at ? "scheduled" : "draft";
+    row.scheduled_at = parsed.value.scheduled_at;
+    row.scheduled_recipient_count = parsed.value.scheduled_recipient_count;
+    row.updated_at = new Date().toISOString();
+    return ok({ campaign: publicCampaign(row) });
+  }
+
+  if (m === "POST" && path[3] === "send" && path.length === 4) {
+    const row = mockNotificationCampaigns.find(
+      (campaign) => campaign.id === path[2] && campaign.market === market,
+    );
+    if (!row) return jsonErr(404, { message: "Campaign not found" });
+    if (!["draft", "scheduled", "review_required"].includes(row.status)) {
+      return jsonErr(409, {
+        message: `This campaign is already ${row.status}.`,
+      });
+    }
+    const expected = Number(
+      (body as { expected_recipient_count?: unknown } | undefined)
+        ?.expected_recipient_count,
+    );
+    const actual = mockAudienceCount(row.audience);
+    if (expected !== actual) {
+      return jsonErr(409, {
+        message: `The audience now resolves to ${actual} member(s), not the ${expected} you confirmed. Review the audience and try again.`,
+      });
+    }
+    row.status = actual === 0 ? "sent" : "sending";
+    row.recipient_count = actual;
+    row.sent_at = actual === 0 ? new Date().toISOString() : null;
+    row.updated_at = new Date().toISOString();
+    return ok({ campaign: publicCampaign(row) });
+  }
+
+  if (m === "POST" && path[3] === "cancel" && path.length === 4) {
+    const row = mockNotificationCampaigns.find(
+      (campaign) => campaign.id === path[2] && campaign.market === market,
+    );
+    if (!row) return jsonErr(404, { message: "Campaign not found" });
+    if (
+      !["draft", "scheduled", "review_required", "sending"].includes(row.status)
+    ) {
+      return jsonErr(409, {
+        message: `This campaign is already ${row.status}.`,
+      });
+    }
+    row.status = "cancelled";
+    row.updated_at = new Date().toISOString();
+    return ok({ campaign: publicCampaign(row) });
+  }
+
+  return jsonErr(404, {
+    message: `Mock endpoint not found: ${m} /${path.join("/")}`,
+  });
+}
+
 function tryMockSponsorsRequest(input: MockApiInput): MockApiResult | null {
   const { method, path } = input;
   if (path[0] !== "admin" || path[1] !== "sponsors") return null;
@@ -5903,6 +6282,9 @@ export async function handleMockApiRequest(
 
   const sponsorsHit = tryMockSponsorsRequest(input);
   if (sponsorsHit) return sponsorsHit;
+
+  const campaignsHit = tryMockNotificationCampaignsRequest(input);
+  if (campaignsHit) return campaignsHit;
 
   switch (m) {
     case "GET":

@@ -78,6 +78,18 @@ export type NotificationCampaignAudience = {
   membership_tiers?: string[];
 };
 
+/**
+ * Delivery channels an operator-composed campaign may use.
+ *
+ * Default when omitted is `["push"]`, so drafts saved before email existed keep
+ * sending only push. `email` is consent-gated at fan-out (verified address +
+ * `email_enabled`); it never BCC's two members on one provider call.
+ */
+export const NOTIFICATION_CAMPAIGN_CHANNELS = ["push", "email"] as const;
+
+export type NotificationCampaignChannel =
+  (typeof NOTIFICATION_CAMPAIGN_CHANNELS)[number];
+
 /** A campaign as the admin list and detail views read it. */
 export type NotificationCampaign = {
   id: string;
@@ -86,6 +98,8 @@ export type NotificationCampaign = {
   status: NotificationCampaignStatus;
   copy: NotificationCampaignCopyByLocale;
   audience: NotificationCampaignAudience;
+  /** Absent or empty on legacy rows means push only. */
+  channels?: NotificationCampaignChannel[];
   /** In-app deep-link path applied to every recipient, e.g. `/wallet`. */
   path?: string;
   /** ISO-8601 UTC. Absent on an unscheduled draft. */
@@ -108,6 +122,8 @@ export type NotificationCampaignInput = {
   name: string;
   copy: NotificationCampaignCopyByLocale;
   audience: NotificationCampaignAudience;
+  /** Omit to keep the legacy push-only default. */
+  channels?: NotificationCampaignChannel[];
   path?: string;
   scheduled_at?: string | null;
   /**
@@ -161,4 +177,59 @@ export type NotificationCampaignAudiencePreview = {
   recipient_count: number;
   /** Of those recipients, how many have push actually enabled and reachable. */
   reachable_count: number;
+  /**
+   * Of those recipients, how many have a verified email and `email_enabled`.
+   * Advisory, like `reachable_count` — the send gate remains `recipient_count`.
+   */
+  email_reachable_count: number;
+  /** Present only when the operator asked to list emails (paginated). */
+  emails?: NotificationCampaignEmailRow[];
+  emails_next_cursor?: string | null;
+};
+
+/** One deliverable member email in a campaign preview or the Emails hub list. */
+export type NotificationCampaignEmailRow = {
+  id: string;
+  email: string;
+  market?: string;
+  country?: string;
+  membership_tier?: string;
+};
+
+export type AdminEmailMemberListResponse = {
+  members: NotificationCampaignEmailRow[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+  };
+};
+
+export type AdminEmailCatalogEvent = {
+  key: string;
+  label: string;
+  category: string;
+  channels: string[];
+  always_send: boolean;
+};
+
+export type AdminEmailCatalogResponse = {
+  events: AdminEmailCatalogEvent[];
+};
+
+export type AdminOpsRoutingEvent = {
+  key: string;
+  roles: string[];
+};
+
+export type AdminOpsRoutingAdminEmail = {
+  email: string;
+  role: string;
+};
+
+export type AdminOpsRoutingResponse = {
+  /** True when OPS_ALERT_EMAIL is a usable address. The address is never returned. */
+  shared_mailbox_configured: boolean;
+  events: AdminOpsRoutingEvent[];
+  admin_emails: AdminOpsRoutingAdminEmail[];
 };

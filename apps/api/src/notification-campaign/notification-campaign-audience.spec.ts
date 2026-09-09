@@ -4,8 +4,11 @@ import { plainToInstance } from 'class-transformer';
 import { SaveNotificationCampaignDto } from './dto/notification-campaign.dto';
 import {
   buildCampaignAudienceFilter,
+  campaignEmailCopy,
   campaignPushPayload,
+  emailDeliverableUserMatch,
   normalizeAudienceValues,
+  normalizeCampaignChannels,
   resolveCampaignCopy,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
@@ -177,5 +180,49 @@ describe('campaign in-app path validation', () => {
     '/\\evil.test',
   ])('rejects unsafe admin-authored path %p', async (path) => {
     expect(await pathErrors(path)).not.toHaveLength(0);
+  });
+});
+
+describe('emailDeliverableUserMatch', () => {
+  it('requires a non-empty verified address and does not mention opt-in', () => {
+    expect(emailDeliverableUserMatch()).toEqual({
+      email: { $type: 'string', $nin: [''] },
+      email_verified: true,
+    });
+    expect(JSON.stringify(emailDeliverableUserMatch())).not.toContain(
+      'email_enabled',
+    );
+  });
+});
+
+describe('normalizeCampaignChannels', () => {
+  it('defaults omitted or empty channels to push-only so legacy drafts cannot mail', () => {
+    expect(normalizeCampaignChannels(undefined)).toEqual(['push']);
+    expect(normalizeCampaignChannels([])).toEqual(['push']);
+    expect(normalizeCampaignChannels(['sms', 'carrier-pigeon'])).toEqual([
+      'push',
+    ]);
+  });
+
+  it('keeps a stable push-then-email order and drops unknown values', () => {
+    expect(normalizeCampaignChannels(['email', 'push', 'email', 'fax'])).toEqual(
+      ['push', 'email'],
+    );
+    expect(normalizeCampaignChannels(['email'])).toEqual(['email']);
+  });
+});
+
+describe('campaignEmailCopy', () => {
+  it('uses English as the whole-message floor', () => {
+    expect(
+      campaignEmailCopy(
+        { en: { title: 'Hi', body: 'There' } },
+        'th',
+      ),
+    ).toEqual({
+      subject: 'Hi',
+      lines: ['There'],
+      text: 'Hi\n\nThere',
+    });
   });
 });

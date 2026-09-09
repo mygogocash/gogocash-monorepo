@@ -2,21 +2,21 @@ import type { Metadata } from "next";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import type { BreadcrumbItem } from "@/components/common/PageBreadCrumb";
-import NotificationCampaignComposer from "@/components/notification/NotificationCampaignComposer";
+import NotificationsHub from "@/components/notification/NotificationsHub";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
-  title: "Push campaigns | GoGoCash Admin",
+  title: "Notifications | GoGoCash Admin",
   description:
-    "Compose push notification campaigns and send them to a resolved audience.",
+    "Compose campaigns, list deliverable member emails, and inspect email routing.",
 };
 
 const items: BreadcrumbItem[] = [
   { label: "Home", href: "/" },
-  { label: "Push campaigns" },
+  { label: "Notifications" },
 ];
 
 export default async function NotificationCampaignsPage(
@@ -25,8 +25,8 @@ export default async function NotificationCampaignsPage(
   await awaitPageDynamicProps(props);
   return (
     <div>
-      <PageBreadcrumb pageTitle="Push campaigns" items={items} />
-      <NotificationCampaignComposer />
+      <PageBreadcrumb pageTitle="Notifications" items={items} />
+      <NotificationsHub />
     </div>
   );
 }

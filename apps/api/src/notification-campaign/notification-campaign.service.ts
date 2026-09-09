@@ -6,7 +6,9 @@ import {
   type NotificationCampaign,
   type NotificationCampaignAudience,
   type NotificationCampaignAudiencePreview,
+  type NotificationCampaignChannel,
   type NotificationCampaignCopyByLocale,
+  type NotificationCampaignEmailRow,
   type NotificationCampaignListResponse,
   type NotificationCampaignStatus,
 } from '@gogocash/contracts';
@@ -28,7 +30,6 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { CountriesService } from 'src/countries/countries.service';
-import { isPushEnabled } from 'src/notification/push-enabled';
 import { User } from 'src/user/schemas/user.schema';
 import { requireAdminCmsMarket } from 'src/utils/strict-cms-market';
 
@@ -39,7 +40,9 @@ import type {
 import {
   buildCampaignAudienceFilter,
   campaignPushPayload,
+  emailDeliverableUserMatch,
   normalizeAudienceValues,
+  normalizeCampaignChannels,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
 import {
@@ -82,6 +85,7 @@ type CampaignRow = {
   status?: string;
   copy?: NotificationCampaignCopyByLocale;
   audience?: NotificationCampaignAudience;
+  channels?: NotificationCampaignChannel[];
   path?: string;
   scheduled_at?: Date | null;
   scheduled_recipient_count?: number;
@@ -112,6 +116,7 @@ function toContract(row: CampaignRow): NotificationCampaign {
     status,
     copy: (row.copy ?? {}) as NotificationCampaignCopyByLocale,
     audience: (row.audience ?? {}) as NotificationCampaignAudience,
+    channels: normalizeCampaignChannels(row.channels),
     ...(row.path ? { path: row.path } : {}),
     scheduled_at: iso(row.scheduled_at),
     sent_at: iso(row.sent_at),
@@ -220,6 +225,7 @@ export class NotificationCampaignService {
       status: dto.scheduled_at ? 'scheduled' : 'draft',
       copy: this.toStoredCopy(dto),
       audience,
+      channels: normalizeCampaignChannels(dto.channels),
       ...(dto.path?.trim() ? { path: dto.path.trim() } : {}),
       scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
       ...(scheduledRecipientCount === undefined
@@ -264,6 +270,7 @@ export class NotificationCampaignService {
             name: dto.name.trim(),
             copy: this.toStoredCopy(dto),
             audience,
+            channels: normalizeCampaignChannels(dto.channels),
             path: dto.path?.trim() ?? '',
             status: dto.scheduled_at ? 'scheduled' : 'draft',
             scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
@@ -312,6 +319,7 @@ export class NotificationCampaignService {
   async previewAudience(
     audience: NotificationCampaignAudience,
     market?: string,
+    options: { listEmails?: boolean; emailsCursor?: string } = {},
   ): Promise<NotificationCampaignAudiencePreview> {
     const { scope, audience: scoped } = await this.resolveScopedAudience(
       market,
@@ -319,10 +327,24 @@ export class NotificationCampaignService {
     );
     const filter = buildCampaignAudienceFilter(scope, scoped);
     const recipientCount = await this.userModel.countDocuments(filter);
-    return {
+    const reachable =
+      recipientCount === 0
+        ? { push: 0, email: 0 }
+        : await this.countReachable(filter);
+    const preview: NotificationCampaignAudiencePreview = {
       recipient_count: recipientCount,
-      reachable_count:
-        recipientCount === 0 ? 0 : await this.countReachable(filter),
+      reachable_count: reachable.push,
+      email_reachable_count: reachable.email,
+    };
+    if (!options.listEmails) return preview;
+    const listed = await this.listDeliverableEmails(
+      filter,
+      options.emailsCursor,
+    );
+    return {
+      ...preview,
+      emails: listed.emails,
+      emails_next_cursor: listed.nextCursor,
     };
   }
 
@@ -440,7 +462,6 @@ export class NotificationCampaignService {
   ): Promise<number> {
     if (!isLegacyCronEnabled()) return 0;
     if (!areNotificationCampaignsEnabled()) return 0;
-    if (!isPushEnabled()) return 0;
     try {
       await this.ensureIndexes();
     } catch (error) {
@@ -706,9 +727,83 @@ export class NotificationCampaignService {
   /** Members matching the shared audience who opted in and have a device. */
   private async countReachable(
     filter: Record<string, unknown>,
-  ): Promise<number> {
-    const rows = await this.userModel.aggregate<{ count: number }>([
+  ): Promise<{ push: number; email: number }> {
+    const preferenceLookup = (enabledField: 'push_enabled' | 'email_enabled') => ({
+      $lookup: {
+        from: 'notificationpreferences',
+        let: { userId: '$_id' },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ['$user_id', '$$userId'] },
+                  { $eq: [`$${enabledField}`, true] },
+                ],
+              },
+            },
+          },
+          { $limit: 1 },
+        ],
+        as: 'pref',
+      },
+    });
+
+    const [facet] = await this.userModel.aggregate<{
+      push?: Array<{ count?: number }>;
+      email?: Array<{ count?: number }>;
+    }>([
       { $match: filter },
+      {
+        $facet: {
+          push: [
+            preferenceLookup('push_enabled'),
+            { $match: { 'pref.0': { $exists: true } } },
+            {
+              $lookup: {
+                from: 'pushdevices',
+                let: { userId: '$_id' },
+                pipeline: [
+                  { $match: { $expr: { $eq: ['$user_id', '$$userId'] } } },
+                  { $limit: 1 },
+                ],
+                as: 'pushDevice',
+              },
+            },
+            { $match: { 'pushDevice.0': { $exists: true } } },
+            { $count: 'count' },
+          ],
+          email: [
+            { $match: emailDeliverableUserMatch() },
+            preferenceLookup('email_enabled'),
+            { $match: { 'pref.0': { $exists: true } } },
+            { $count: 'count' },
+          ],
+        },
+      },
+    ]);
+    return {
+      push: Number(facet?.push?.[0]?.count ?? 0),
+      email: Number(facet?.email?.[0]?.count ?? 0),
+    };
+  }
+
+  private async listDeliverableEmails(
+    filter: Record<string, unknown>,
+    cursor?: string,
+    pageSize = 50,
+  ): Promise<{
+    emails: NotificationCampaignEmailRow[];
+    nextCursor: string | null;
+  }> {
+    const after =
+      cursor && Types.ObjectId.isValid(cursor)
+        ? { _id: { $gt: new Types.ObjectId(cursor) } }
+        : {};
+    const rows = (await this.userModel.aggregate<
+      NotificationCampaignEmailRow & { _id: Types.ObjectId }
+    >([
+      { $match: { ...filter, ...emailDeliverableUserMatch(), ...after } },
       {
         $lookup: {
           from: 'notificationpreferences',
@@ -719,32 +814,43 @@ export class NotificationCampaignService {
                 $expr: {
                   $and: [
                     { $eq: ['$user_id', '$$userId'] },
-                    { $eq: ['$push_enabled', true] },
+                    { $eq: ['$email_enabled', true] },
                   ],
                 },
               },
             },
             { $limit: 1 },
           ],
-          as: 'pushPreference',
+          as: 'emailPreference',
         },
       },
-      { $match: { 'pushPreference.0': { $exists: true } } },
+      { $match: { 'emailPreference.0': { $exists: true } } },
+      { $sort: { _id: 1 } },
+      { $limit: pageSize + 1 },
       {
-        $lookup: {
-          from: 'pushdevices',
-          let: { userId: '$_id' },
-          pipeline: [
-            { $match: { $expr: { $eq: ['$user_id', '$$userId'] } } },
-            { $limit: 1 },
-          ],
-          as: 'pushDevice',
+        $project: {
+          email: 1,
+          market: 1,
+          country: 1,
+          membership_tier: 1,
         },
       },
-      { $match: { 'pushDevice.0': { $exists: true } } },
-      { $count: 'count' },
-    ]);
-    return Number(rows[0]?.count ?? 0);
+    ])) as Array<NotificationCampaignEmailRow & { _id: Types.ObjectId }>;
+
+    const hasMore = rows.length > pageSize;
+    const page = hasMore ? rows.slice(0, pageSize) : rows;
+    return {
+      emails: page.map((row) => ({
+        id: String(row._id),
+        email: String(row.email ?? ''),
+        ...(row.market ? { market: row.market } : {}),
+        ...(row.country ? { country: row.country } : {}),
+        ...(row.membership_tier
+          ? { membership_tier: row.membership_tier }
+          : {}),
+      })),
+      nextCursor: hasMore ? String(page[page.length - 1]?._id ?? '') : null,
+    };
   }
 
   private toStoredCopy(

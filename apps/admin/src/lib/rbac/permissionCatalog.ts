@@ -550,7 +550,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "notification:view",
     label: "View notification campaigns",
     description:
-      "See push notification campaigns, their audience, and their send history.",
+      "See campaigns, deliverable member emails, the transactional catalog, and ops routing.",
     risk: "low",
     category: "engagement",
     resource: "notification",
@@ -560,7 +560,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "notification:manage",
     label: "Manage and send notification campaigns",
     description:
-      "Compose campaigns and send them as a push notification to a resolved audience.",
+      "Compose campaigns and send them as push and/or email to a resolved audience.",
     includes: [
       "Create/edit a campaign",
       "Send to every matching member",

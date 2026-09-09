@@ -100,9 +100,11 @@ describe('NotificationCampaignAdminController delegation', () => {
     return new NotificationCampaignAdminController({
       list: jest.fn().mockResolvedValue({ campaigns: [] }),
       get: jest.fn().mockResolvedValue({ id: 'c1' }),
-      previewAudience: jest
-        .fn()
-        .mockResolvedValue({ recipient_count: 0, reachable_count: 0 }),
+      previewAudience: jest.fn().mockResolvedValue({
+        recipient_count: 0,
+        reachable_count: 0,
+        email_reachable_count: 0,
+      }),
       create: jest.fn().mockResolvedValue({ id: 'c1' }),
       update: jest.fn().mockResolvedValue({ id: 'c1' }),
       send: jest.fn().mockResolvedValue({ id: 'c1' }),
@@ -126,7 +128,47 @@ describe('NotificationCampaignAdminController delegation', () => {
     await expect(
       controllerWith({ previewAudience }).preview(dto, 'TH'),
     ).resolves.toEqual({ recipient_count: 7, reachable_count: 2 });
-    expect(previewAudience).toHaveBeenCalledWith({ countries: ['TH'] }, 'TH');
+    expect(previewAudience).toHaveBeenCalledWith(
+      { countries: ['TH'] },
+      'TH',
+      { listEmails: false, emailsCursor: undefined },
+    );
+  });
+
+  it('access-logs listed preview emails without putting addresses in metadata', async () => {
+    const previewAudience = jest.fn().mockResolvedValue({
+      recipient_count: 1,
+      reachable_count: 0,
+      email_reachable_count: 1,
+      emails: [{ id: 'aaaaaaaaaaaaaaaaaaaaaaaa', email: 'secret@example.com' }],
+    });
+    const appendRead = jest.fn().mockResolvedValue(undefined);
+    const controller = new NotificationCampaignAdminController(
+      { previewAudience } as unknown as NotificationCampaignService,
+      undefined,
+      { appendRead } as never,
+    );
+
+    await controller.preview(
+      {
+        audience: {},
+        list_emails: true,
+      } as never,
+      'TH',
+      { user: { sub: 'admin-1', email: 'ops@gogocash.com' } } as never,
+    );
+
+    expect(appendRead).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'notification.email_list_viewed',
+        metadata: expect.objectContaining({
+          subject_ids: ['aaaaaaaaaaaaaaaaaaaaaaaa'],
+        }),
+      }),
+    );
+    expect(JSON.stringify(appendRead.mock.calls)).not.toContain(
+      'secret@example.com',
+    );
   });
 
   it('forwards the confirmed recipient count to the send', async () => {

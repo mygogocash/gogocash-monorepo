@@ -183,6 +183,7 @@ describe('admin-activity-read', () => {
 
   it('isAdminReadAction > accepts the closed list and rejects mutation actions', () => {
     expect(isAdminReadAction('user.list_viewed')).toBe(true);
+    expect(isAdminReadAction('notification.email_list_viewed')).toBe(true);
     expect(isAdminReadAction('wallet.frozen')).toBe(false);
   });
 

@@ -101,13 +101,15 @@ function harness(
       countCalls.push(filter);
       return Promise.resolve(options.userCount ?? 0);
     }),
-    aggregate: jest
-      .fn()
-      .mockResolvedValue(
-        options.reachableCount === undefined
-          ? []
-          : [{ count: options.reachableCount }],
-      ),
+    aggregate: jest.fn().mockResolvedValue([
+      {
+        push:
+          options.reachableCount === undefined
+            ? []
+            : [{ count: options.reachableCount }],
+        email: [{ count: 0 }],
+      },
+    ]),
   };
 
   const service = new NotificationCampaignService(
@@ -154,6 +156,59 @@ describe('previewAudience', () => {
     await expect(h.service.previewAudience({}, 'TH')).resolves.toEqual({
       recipient_count: 0,
       reachable_count: 0,
+      email_reachable_count: 0,
+    });
+  });
+
+  it('persists operator-chosen channels instead of forcing push', async () => {
+    const h = harness();
+    await h.service.create(
+      {
+        name: 'Email blast',
+        copy: { en: { title: 'Hi', body: 'There' } },
+        audience: {},
+        channels: ['email'],
+      } as never,
+      undefined,
+      'TH',
+    );
+    expect(h.campaignModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ channels: ['email'] }),
+    );
+  });
+
+  it('lists deliverable emails only when asked, mapped to id not _id', async () => {
+    const h = harness({ userCount: 1, reachableCount: 0 });
+    const emailId = new Types.ObjectId();
+    h.userModel.aggregate.mockImplementation(async (pipeline: unknown[]) => {
+      if (JSON.stringify(pipeline).includes('emailPreference')) {
+        return [
+          {
+            _id: emailId,
+            email: 'member@example.com',
+            market: 'TH',
+            country: 'TH',
+          },
+        ];
+      }
+      return [{ push: [], email: [{ count: 1 }] }];
+    });
+
+    await expect(
+      h.service.previewAudience({}, 'TH', { listEmails: true }),
+    ).resolves.toEqual({
+      recipient_count: 1,
+      reachable_count: 0,
+      email_reachable_count: 1,
+      emails: [
+        {
+          id: String(emailId),
+          email: 'member@example.com',
+          market: 'TH',
+          country: 'TH',
+        },
+      ],
+      emails_next_cursor: null,
     });
   });
 
@@ -163,6 +218,7 @@ describe('previewAudience', () => {
     await expect(h.service.previewAudience({}, 'TH')).resolves.toEqual({
       recipient_count: 42,
       reachable_count: 17,
+      email_reachable_count: 0,
     });
 
     expect(h.userModel.aggregate).toHaveBeenCalledTimes(1);
@@ -173,18 +229,18 @@ describe('previewAudience', () => {
           $match: buildCampaignAudienceFilter('TH', {}),
         }),
         expect.objectContaining({
-          $lookup: expect.objectContaining({
-            from: 'notificationpreferences',
-            pipeline: expect.arrayContaining([{ $limit: 1 }]),
+          $facet: expect.objectContaining({
+            push: expect.arrayContaining([
+              expect.objectContaining({
+                $lookup: expect.objectContaining({
+                  from: 'pushdevices',
+                  pipeline: expect.arrayContaining([{ $limit: 1 }]),
+                }),
+              }),
+            ]),
+            email: expect.any(Array),
           }),
         }),
-        expect.objectContaining({
-          $lookup: expect.objectContaining({
-            from: 'pushdevices',
-            pipeline: expect.arrayContaining([{ $limit: 1 }]),
-          }),
-        }),
-        { $count: 'count' },
       ]),
     );
     expect(JSON.stringify(pipeline)).not.toContain('distinct');
@@ -338,6 +394,21 @@ describe('scheduled send', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(h.campaignModel.create).not.toHaveBeenCalled();
+  });
+
+  it('starts a due schedule even when push is off so email-only campaigns can fire', async () => {
+    delete process.env.PUSH_ENABLED;
+    const h = harness({
+      userCount: 3,
+      campaign: {
+        status: 'scheduled',
+        scheduled_at: now,
+        scheduled_recipient_count: 3,
+      },
+    });
+
+    await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
+    expect(h.enqueued).toHaveLength(1);
   });
 
   it('starts one due schedule when the fresh count still matches its approved preview', async () => {

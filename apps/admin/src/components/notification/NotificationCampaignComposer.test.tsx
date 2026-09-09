@@ -69,6 +69,8 @@ beforeEach(() => {
   api.previewNotificationCampaignAudience.mockResolvedValue({
     recipient_count: 1420,
     reachable_count: 300,
+    email_reachable_count: 12,
+    emails: [],
   });
   api.sendNotificationCampaign.mockResolvedValue({
     ...DRAFT,
@@ -97,6 +99,49 @@ describe("NotificationCampaignComposer", () => {
       screen.getByText(/Check the recipient count above before sending/i),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+  });
+
+  it("lets the operator pick email, push, or both before a send", async () => {
+    const user = await selectDraft();
+    await user.click(screen.getByRole("radio", { name: "Email only" }));
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    await waitFor(() =>
+      expect(api.updateNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({ channels: ["email"] }),
+        "TH",
+      ),
+    );
+  });
+
+  it("names the email channel in the send confirmation", async () => {
+    const user = await selectDraft();
+    await user.click(screen.getByRole("radio", { name: "Email only" }));
+    api.updateNotificationCampaign.mockResolvedValue({
+      ...DRAFT,
+      channels: ["email"],
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    await waitFor(() =>
+      expect(api.updateNotificationCampaign).toHaveBeenCalled(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Check recipient count" }),
+      ).toHaveProperty("disabled", false),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Send to 1420 member/ }),
+    );
+    expect(screen.getByText(/via email/i)).toBeTruthy();
+    expect(api.sendNotificationCampaign).not.toHaveBeenCalled();
   });
 
   it("requires an explicit confirmation naming the resolved count", async () => {

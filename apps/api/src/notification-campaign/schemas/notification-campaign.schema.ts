@@ -1,4 +1,7 @@
-import { NOTIFICATION_CAMPAIGN_STATUSES } from '@gogocash/contracts';
+import {
+  NOTIFICATION_CAMPAIGN_CHANNELS,
+  NOTIFICATION_CAMPAIGN_STATUSES,
+} from '@gogocash/contracts';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
 
@@ -62,6 +65,14 @@ export class NotificationCampaignDoc {
     countries?: string[];
     membership_tiers?: string[];
   };
+
+  /** Absent on legacy rows; readers treat that as `['push']`. */
+  @Prop({
+    type: [String],
+    required: false,
+    enum: [...NOTIFICATION_CAMPAIGN_CHANNELS],
+  })
+  channels?: string[];
 
   /** Relative in-app path, e.g. `/wallet`. Never an absolute URL. */
   @Prop({ type: String, required: false, trim: true })

@@ -1,12 +1,19 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import {
+  UserAdmin,
+  UserAdminSchema,
+} from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesModule } from 'src/countries/countries.module';
+import { EmailModule } from 'src/email/email.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import {
   NotificationPreference,
@@ -18,6 +25,8 @@ import {
 } from 'src/notification/schemas/push-device.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { AdminEmailsController } from './admin-emails.controller';
+import { AdminEmailsService } from './admin-emails.service';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
 import { NotificationCampaignService } from './notification-campaign.service';
@@ -44,9 +53,12 @@ import {
  */
 @Module({
   imports: [
+    ConfigModule,
+    AdminActivityModule,
     AdminRoleModule,
     AdminScopeModule,
     CountriesModule,
+    EmailModule,
     NotificationModule,
     MongooseModule.forFeature([
       {
@@ -56,6 +68,7 @@ import {
       { name: CampaignOutbox.name, schema: CampaignOutboxSchema },
       { name: CampaignRecipient.name, schema: CampaignRecipientSchema },
       { name: User.name, schema: UserSchema },
+      { name: UserAdmin.name, schema: UserAdminSchema },
       {
         name: NotificationPreference.name,
         schema: NotificationPreferenceSchema,
@@ -63,12 +76,13 @@ import {
       { name: PushDevice.name, schema: PushDeviceSchema },
     ]),
   ],
-  controllers: [NotificationCampaignAdminController],
+  controllers: [NotificationCampaignAdminController, AdminEmailsController],
   providers: [
     NotificationCampaignService,
+    AdminEmailsService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which
-    // stack owns scheduled work), NOTIFICATION_CAMPAIGNS_ENABLED (may campaigns
-    // send at all), and PUSH_ENABLED (is push itself on) — all re-read per tick.
+    // stack owns scheduled work) and NOTIFICATION_CAMPAIGNS_ENABLED (may
+    // campaigns send at all). PUSH_ENABLED is per-channel after lease.
     CampaignOutboxConsumerService,
     // JwtService backs AuthAdminGuard; both guards are declared on the
     // controller, so this module must be able to construct them.

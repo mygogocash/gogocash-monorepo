@@ -7,6 +7,7 @@ import {
   NOTIFICATION_CAMPAIGN_BATCH_SIZE,
   type NotificationCampaign,
   type NotificationCampaignAudience,
+  type NotificationCampaignEmailRow,
   type NotificationCampaignInput,
   type NotificationCampaignStatus,
 } from "@gogocash/contracts";
@@ -45,6 +46,8 @@ const STATUS_LABELS: Record<NotificationCampaignStatus, string> = {
   cancelled: "Cancelled",
 };
 
+type ChannelMode = "push" | "email" | "both";
+
 type Draft = {
   name: string;
   titleEn: string;
@@ -57,6 +60,7 @@ type Draft = {
   tiers: string;
   path: string;
   scheduledAt: string;
+  channelMode: ChannelMode;
 };
 
 const EMPTY_DRAFT: Draft = {
@@ -71,7 +75,25 @@ const EMPTY_DRAFT: Draft = {
   tiers: "",
   path: "",
   scheduledAt: "",
+  channelMode: "push",
 };
+
+function channelModeOf(
+  channels: NotificationCampaign["channels"],
+): ChannelMode {
+  const set = new Set(channels ?? ["push"]);
+  const email = set.has("email");
+  const push = set.has("push") || !email;
+  if (email && push) return "both";
+  if (email) return "email";
+  return "push";
+}
+
+function channelsOf(mode: ChannelMode): NotificationCampaign["channels"] {
+  if (mode === "email") return ["email"];
+  if (mode === "both") return ["push", "email"];
+  return ["push"];
+}
 
 function csv(value: string): string[] {
   return value
@@ -93,6 +115,7 @@ function draftFrom(campaign: NotificationCampaign): Draft {
     tiers: (campaign.audience.membership_tiers ?? []).join(", "),
     path: campaign.path ?? "",
     scheduledAt: campaign.scheduled_at?.slice(0, 16) ?? "",
+    channelMode: channelModeOf(campaign.channels),
   };
 }
 
@@ -137,6 +160,7 @@ function inputOf(
       ...(vi ? { vi } : {}),
     },
     audience: audienceOf(draft),
+    channels: channelsOf(draft.channelMode),
     ...(draft.path.trim() ? { path: draft.path.trim() } : {}),
     scheduled_at: draft.scheduledAt
       ? new Date(draft.scheduledAt).toISOString()
@@ -197,6 +221,8 @@ function CampaignComposer({
   const [preview, setPreview] = useState<{
     recipients: number;
     reachable: number;
+    emailReachable: number;
+    emails: NotificationCampaignEmailRow[];
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<
@@ -288,6 +314,7 @@ function CampaignComposer({
       const result = await previewNotificationCampaignAudience(
         audienceOf(draft),
         market,
+        { listEmails: true },
       );
       if (requestId !== previewRequestRef.current) {
         return;
@@ -295,6 +322,8 @@ function CampaignComposer({
       setPreview({
         recipients: result.recipient_count,
         reachable: result.reachable_count,
+        emailReachable: result.email_reachable_count,
+        emails: result.emails ?? [],
       });
     });
 
@@ -369,9 +398,10 @@ function CampaignComposer({
     <div className="space-y-6">
       <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          Push campaigns reach every member matching the audience in this
-          market. Members who have not turned push notifications on are never
-          included.
+          Campaigns reach members matching this market audience. Push goes only
+          to members with notifications on and a registered device. Email goes
+          only to a verified address with email notifications on. Saving never
+          sends.
         </p>
         {!mayManage ? (
           <p className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
@@ -474,6 +504,30 @@ function CampaignComposer({
             onChange={(event) => edit({ name: event.target.value })}
           />
         </label>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">
+            Channel
+          </legend>
+          {(
+            [
+              ["push", "Push only"],
+              ["email", "Email only"],
+              ["both", "Push and email"],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="campaign-channel"
+                checked={draft.channelMode === value}
+                disabled={!mayManage || !editable}
+                onChange={() => edit({ channelMode: value })}
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
 
         {(
           [
@@ -610,11 +664,37 @@ function CampaignComposer({
         {preview ? (
           <p className="text-sm text-gray-700 dark:text-gray-300">
             {preview.recipients} member(s) match this audience;{" "}
-            {preview.reachable} have push on with a registered device right now.
-            That is{" "}
+            {preview.reachable} have push on with a registered device;{" "}
+            {preview.emailReachable} have a verified email with notifications
+            on. That is{" "}
             {Math.ceil(preview.recipients / NOTIFICATION_CAMPAIGN_BATCH_SIZE)}{" "}
             batch(es) of up to {NOTIFICATION_CAMPAIGN_BATCH_SIZE}.
           </p>
+        ) : null}
+        {preview && preview.emails.length > 0 ? (
+          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+            <table className="min-w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+                  <th className="px-3 py-2 font-medium">Email</th>
+                  <th className="px-3 py-2 font-medium">Country</th>
+                  <th className="px-3 py-2 font-medium">Tier</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.emails.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="border-b border-gray-100 dark:border-gray-800"
+                  >
+                    <td className="px-3 py-2">{row.email}</td>
+                    <td className="px-3 py-2">{row.country ?? "—"}</td>
+                    <td className="px-3 py-2">{row.membership_tier ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : null}
 
         {confirmation === "schedule" && selected && preview ? (
@@ -720,8 +800,13 @@ function CampaignComposer({
               role="alertdialog"
             >
               <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                Send &quot;{selected.name}&quot; as a push notification to{" "}
-                {preview.recipients} member(s) in {market}? This cannot be
+                Send &quot;{selected.name}&quot; via{" "}
+                {draft.channelMode === "email"
+                  ? "email"
+                  : draft.channelMode === "both"
+                    ? "push and email"
+                    : "push"}{" "}
+                to {preview.recipients} member(s) in {market}? This cannot be
                 undone for anyone who has already received it.
               </p>
               <div className="flex gap-3">
