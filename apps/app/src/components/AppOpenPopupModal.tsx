@@ -9,12 +9,20 @@ import {
   View,
 } from "react-native";
 import { Image } from "expo-image";
+import type { ImageLoadEventData } from "expo-image";
 
 import type { AppOpenPopup } from "@gogocash/contracts";
 
 import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import { fetchActiveAppOpenPopups } from "@mobile/features/appOpenPopup/appOpenPopupApi";
+import {
+  APP_OPEN_POPUP_CLOSE_INSET,
+  appOpenPopupCardFrame,
+  appOpenPopupCloseControl,
+  appOpenPopupImageRatio,
+  appOpenPopupTapFollowsResize,
+} from "@mobile/features/appOpenPopup/appOpenPopupLayout";
 import {
   appOpenPopupAutoDismissMs,
   resolveAppOpenPopupImageUri,
@@ -24,7 +32,6 @@ import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { resolveCatalogCountry } from "@mobile/i18n/regionCatalogFilter";
 import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { spacing, typography } from "@mobile/theme/tokens";
@@ -36,10 +43,6 @@ export const appOpenPopupCopy = {
   openLabel: "Open promotion",
 } as const;
 
-const CARD_MAX_WIDTH_MOBILE = 520;
-const CARD_MAX_WIDTH_DESKTOP = 880;
-const CARD_ASPECT_RATIO_MOBILE = 3 / 4;
-const CARD_ASPECT_RATIO_DESKTOP = 16 / 9;
 /** Entrance lift, in the same compositor-only vocabulary as theme/motion.ts. */
 const ENTRANCE_SCALE_FROM = 0.96;
 
@@ -61,6 +64,9 @@ const ENTRANCE_SCALE_FROM = 0.96;
  *    and then burn the session slot. Membership market wins. Unknown region
  *    omits `?country=` (Thai public read).
  *
+ * The card takes the SHAPE OF THE ARTWORK rather than a fixed frame — see
+ * `appOpenPopupLayout` for the sizing rule and why it reserves what it does.
+ *
  * Popups render one at a time in the server's `order`. `duration` "3"/"5"
  * auto-advances after that many seconds; "until_close" waits. The close control
  * is present and live for ALL durations — a modal a user cannot close is a trap.
@@ -68,10 +74,13 @@ const ENTRANCE_SCALE_FROM = 0.96;
 export function AppOpenPopupModal() {
   const styles = useThemedStyles(createAppOpenPopupStyles);
   const reducedMotion = useReducedMotion();
-  const { width: viewportWidth } = useWindowDimensions();
+  const { height: viewportHeight, width: viewportWidth } =
+    useWindowDimensions();
 
   const [popups, setPopups] = useState<readonly AppOpenPopup[]>([]);
   const [index, setIndex] = useState(0);
+  /** Artwork width-over-height once expo-image reports it; null until then. */
+  const [imageRatio, setImageRatio] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -133,12 +142,47 @@ export function AppOpenPopupModal() {
     return () => clearTimeout(timer);
   }, [current, dismiss]);
 
-  const isDesktop = viewportWidth >= mobileShellLayout.desktopBreakpoint;
   const imageUri = useMemo(
     () => (current ? resolveAppOpenPopupImageUri(current, viewportWidth) : ""),
     [current, viewportWidth],
   );
   const destination = current ? safeHttpUrl(current.link) : null;
+
+  // Keyed on the URI, not on the popup: crossing the desktop breakpoint swaps
+  // mobile artwork for desktop artwork under the SAME popup id, and a ratio
+  // left over from the other file would shape the card for a picture that is
+  // no longer on screen.
+  useEffect(() => {
+    setImageRatio(null);
+  }, [imageUri]);
+
+  const handleImageLoad = useCallback((event: ImageLoadEventData) => {
+    setImageRatio(appOpenPopupImageRatio(event));
+  }, []);
+
+  const cardFrame = appOpenPopupCardFrame({
+    imageRatio,
+    viewportHeight,
+    viewportWidth,
+  });
+  const closeControl = appOpenPopupCloseControl(viewportWidth);
+
+  // When the artwork's true shape lands the card resizes around its centre, so
+  // the close control moves — and for tall artwork the promo link takes over
+  // the corner it left. Remember when that happened so a reach already in
+  // flight cannot navigate the member out to the advertiser.
+  const cardFrameKey = `${cardFrame.width}x${cardFrame.height}`;
+  const lastCardFrameKey = useRef<string | null>(null);
+  const cardResizedAt = useRef(0);
+  useEffect(() => {
+    if (
+      lastCardFrameKey.current !== null &&
+      lastCardFrameKey.current !== cardFrameKey
+    ) {
+      cardResizedAt.current = Date.now();
+    }
+    lastCardFrameKey.current = cardFrameKey;
+  }, [cardFrameKey]);
 
   // Compositor-only entrance: opacity + scale, never layout or colour. Reduce
   // motion snaps straight to the end state (duration 0), per theme/motion.ts.
@@ -165,6 +209,9 @@ export function AppOpenPopupModal() {
   }
 
   const openDestination = () => {
+    if (appOpenPopupTapFollowsResize(Date.now(), cardResizedAt.current)) {
+      return;
+    }
     if (destination) {
       void Linking.openURL(destination).catch(() => undefined);
     }
@@ -175,6 +222,7 @@ export function AppOpenPopupModal() {
     <Image
       accessibilityIgnoresInvertColors
       contentFit="contain"
+      onLoad={handleImageLoad}
       source={{ uri: imageUri }}
       style={styles.artwork}
     />
@@ -194,12 +242,7 @@ export function AppOpenPopupModal() {
         style={[
           styles.card,
           {
-            aspectRatio: isDesktop
-              ? CARD_ASPECT_RATIO_DESKTOP
-              : CARD_ASPECT_RATIO_MOBILE,
-            maxWidth: isDesktop
-              ? CARD_MAX_WIDTH_DESKTOP
-              : CARD_MAX_WIDTH_MOBILE,
+            height: cardFrame.height,
             opacity: entrance,
             transform: [
               {
@@ -209,6 +252,7 @@ export function AppOpenPopupModal() {
                 }),
               },
             ],
+            width: cardFrame.width,
           },
         ]}
       >
@@ -227,11 +271,26 @@ export function AppOpenPopupModal() {
         <Pressable
           accessibilityLabel={appOpenPopupCopy.closeLabel}
           accessibilityRole="button"
-          hitSlop={10}
+          hitSlop={closeControl.hitSlop}
           onPress={dismiss}
-          style={styles.closeButton}
+          style={[
+            styles.closeButton,
+            { height: closeControl.size, width: closeControl.size },
+          ]}
         >
-          <Text style={styles.closeIcon}>✕</Text>
+          <Text
+            style={[
+              styles.closeIcon,
+              {
+                fontSize: closeControl.glyph,
+                height: closeControl.lineHeight,
+                lineHeight: closeControl.lineHeight,
+                width: closeControl.glyph,
+              },
+            ]}
+          >
+            ✕
+          </Text>
         </Pressable>
       </Animated.View>
     </View>
@@ -264,7 +323,6 @@ function createAppOpenPopupStyles(colors: ThemeColors) {
       borderRadius: 24,
       boxShadow: "0 18px 48px rgba(0, 0, 0, 0.28)",
       overflow: "hidden",
-      width: "100%",
     },
     artworkPress: {
       height: "100%",
@@ -274,23 +332,23 @@ function createAppOpenPopupStyles(colors: ThemeColors) {
       height: "100%",
       width: "100%",
     },
+    // Size and glyph come from `appOpenPopupCloseControl` at render, because
+    // they differ by tier and this sheet never sees the viewport.
     closeButton: {
       alignItems: "center",
       backgroundColor: colors.card,
       borderRadius: 999,
-      height: 44,
       justifyContent: "center",
       position: "absolute",
-      right: 12,
-      top: 12,
-      width: 44,
+      right: APP_OPEN_POPUP_CLOSE_INSET,
+      top: APP_OPEN_POPUP_CLOSE_INSET,
     },
+    // fontSize / lineHeight are per-tier, applied at render.
     closeIcon: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
       fontWeight: "600",
-      lineHeight: 20,
+      textAlign: "center",
     },
   });
 }
