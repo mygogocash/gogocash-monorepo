@@ -63,6 +63,7 @@ import {
   getDesktopShellOffset,
   mobileShellLayout,
   profileHubSubNavItems,
+  shouldShowProfileRail,
   webAccountPageSurface,
   webProfileWalletHeroSurface,
   webProfileWalletSummary,
@@ -148,7 +149,7 @@ export function AccountPageShell({
   const styles = useAccountPageShellStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const ownedScrollRef = useRef<ScrollView | null>(null);
   const effectiveScrollRef = scrollRef ?? ownedScrollRef;
@@ -162,16 +163,23 @@ export function AccountPageShell({
   // DesktopRailLogoutConfirm, which mounts only once the user opens the dialog.
   const [railLogoutOpen, setRailLogoutOpen] = useState(false);
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const showBottomNav = !isDesktop;
   const pathname = normalizePathname(usePathname() ?? "/");
-  // Desktop: every profile-section route renders the persistent sidebar (rail),
-  // not just the hub screens that explicitly opt in via showProfileRail.
-  const showDesktopRail = isDesktop && (showProfileRail || isProfileSectionPath(pathname));
+  // Desktop OR early medium rail on profile hubs. Desktop header stays gated
+  // on desktopBreakpoint alone (CustomerDesktopRouteChrome).
+  const showDesktopRail = shouldShowProfileRail({
+    width,
+    height,
+    pathname,
+    showProfileRail,
+    isProfilePath: isProfileSectionPath,
+  });
+  const showBottomNav = !isDesktop && !showDesktopRail;
   const useDesktopHomepageFooter = isDesktop && !showDesktopRail;
   const useDesktopFullBleedChrome = isDesktop && (useDesktopHomepageFooter || showDesktopRail);
   // The rounded surface card wraps content whenever the rail shows, plus the
   // mobile hub screens (profile/wallet) that opt in via showProfileRail.
   const useProfileSurface = showDesktopRail || (!isDesktop && showProfileRail);
+  const useRailRowLayout = showDesktopRail;
   // Profile rail pages AND Quest adopt the homepage/navbar shell width + gutter
   // so content left/right edges match Top Brands / header chrome. Other non-rail
   // account pages keep the legacy 1180/16 frame.
@@ -243,7 +251,9 @@ export function AccountPageShell({
     <View
       style={[
         styles.profileSurface,
-        isDesktop ? styles.profileSurfaceDesktop : styles.profileSurfaceMobile,
+        useRailRowLayout
+          ? styles.profileSurfaceDesktop
+          : styles.profileSurfaceMobile,
       ]}
     >
       {showDesktopRail ? (
@@ -252,13 +262,13 @@ export function AccountPageShell({
       <View
         style={[
           styles.profileContent,
-          isDesktop
+          useRailRowLayout
             ? styles.profileContentDesktop
             : [styles.profileContentMobile, styles.profileContentMobileInner],
         ]}
       >
         {showTitle ? (
-          <Text style={[styles.mobileTitle, isDesktop ? styles.desktopSrTitle : null]}>
+          <Text style={[styles.mobileTitle, useRailRowLayout ? styles.desktopSrTitle : null]}>
             {title}
           </Text>
         ) : null}
@@ -315,7 +325,7 @@ export function AccountPageShell({
           showsVerticalScrollIndicator={false}
         >
           {useProfileSurface ? (
-            showDesktopRail && isDesktop ? (
+            showDesktopRail ? (
               <View
                 style={[
                   styles.desktopContentCap,

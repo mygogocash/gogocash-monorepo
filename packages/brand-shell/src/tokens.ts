@@ -104,6 +104,15 @@ export const brandBreakpoints = {
   wide: 1440,
 } as const;
 
+/** Dual-pane / foldable window layout tokens — mirrored in apps/app webDesignParity. */
+export const brandWindowLayout = {
+  dualPaneMinWidth: 840,
+  dualPaneMinHeight: 500,
+  expandedMinWidth: 1200,
+  earlyRailMinHeight: 600,
+  defaultListPaneWidth: 380,
+} as const;
+
 /**
  * Logical asset IDs are stable across renderers. `sourceHints` are intentionally
  * non-authoritative: Expo can require() its bundled PNG while Next can provide a
@@ -149,4 +158,5 @@ export const brandTokens = {
   spacing: brandSpacing,
   radii: brandRadii,
   breakpoints: brandBreakpoints,
+  windowLayout: brandWindowLayout,
 } as const;

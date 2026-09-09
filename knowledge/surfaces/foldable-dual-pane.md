@@ -8,8 +8,8 @@ timestamp: 2026-09-09T00:00:00Z
 
 # Foldable dual-pane customer UI
 
-**Status:** proposed. **Decision locked:** customer-app-only + dual-pane /
-hinge-aware (founder 1A / 2B).
+**Status:** in progress — Phases 0–4 implemented (foundation, shops dual-pane,
+GoGoTrack dual-pane, FoldingFeature bridge, early profile rail).
 
 **Scope lock (founder):** customer app only (`apps/app`). Ambition is
 **dual-pane / hinge-aware** layouts, not single-window polish alone.

@@ -8,6 +8,8 @@ import {
   brandHeaderNavItems,
   brandLocaleRegion,
   brandSocialLinks,
+  brandTokens,
+  brandWindowLayout,
   createBrandShell,
   getCustomerDestinationPath,
   LEARN_CENTER_PUBLIC_HREF,
@@ -120,6 +122,12 @@ describe("@gogocash/brand-shell", () => {
     expect(brandColors.ink).toBe("#3B3B3B");
     expect(brandBreakpoints.desktop).toBe(1024);
     expect(brandBreakpoints.wide).toBe(1440);
+  });
+
+  it("exports brandWindowLayout dual-pane tokens", () => {
+    expect(brandWindowLayout.dualPaneMinWidth).toBe(840);
+    expect(brandWindowLayout.expandedMinWidth).toBe(1200);
+    expect(brandTokens.windowLayout).toEqual(brandWindowLayout);
   });
 
   it("resolveBrandDestination > given currentOrigin matching destination origin > then returns root-relative path", () => {

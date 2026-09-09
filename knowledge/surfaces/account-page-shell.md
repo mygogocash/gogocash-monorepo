@@ -21,6 +21,13 @@ a standalone full-width `phoneFrame`.
 Pass `showProfileRail` explicitly when pathname rail detection may fail. Use
 `normalizePathname` for profile-section routes.
 
+Rail visibility uses `shouldShowProfileRail` — desktop (`width >= 1024`) **or**
+early medium rail (`canEarlyProfileRail`: medium size class + height ≥ 600) on
+profile hubs. Bottom nav hides whenever the rail shows. Desktop header chrome
+(`CustomerDesktopRouteChrome`) stays gated on `desktopBreakpoint` alone.
+
+See [foldable-dual-pane](./foldable-dual-pane.md).
+
 ## Desktop footer
 
 Footers share `CustomerDesktopFooter` via `CustomerDesktopFooterSlot` plus

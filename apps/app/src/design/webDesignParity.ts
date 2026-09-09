@@ -562,6 +562,150 @@ export function getDeviceClass(viewportWidth: number): DeviceClass {
   return "mobile";
 }
 
+// ─── Window layout / foldable dual-pane foundation ────────────────────────────
+// Parallel to DeviceClass. Drives DualPaneLayout + early profile rail without
+// replacing the 768/1024 mobile/tablet/desktop chrome overnight.
+
+export type WindowSizeClass = "compact" | "medium" | "expanded";
+export type FoldPosture = "flat" | "book" | "tabletop" | "closed" | "unknown";
+export type FoldFeatureSnapshot = {
+  state: "FLAT" | "HALF_OPENED";
+  orientation: "VERTICAL" | "HORIZONTAL";
+  isSeparating: boolean;
+  bounds: { x: number; y: number; width: number; height: number } | null;
+};
+export type WindowLayoutState = {
+  sizeClass: WindowSizeClass;
+  posture: FoldPosture;
+  isSeparating: boolean;
+  hingeBounds: { x: number; y: number; width: number; height: number } | null;
+  canDualPane: boolean;
+  /** Profile early rail eligible (medium + height guard); desktop still uses desktopBreakpoint */
+  canEarlyProfileRail: boolean;
+};
+
+export const windowLayoutTokens = {
+  dualPaneMinWidth: 840,
+  dualPaneMinHeight: 500,
+  expandedMinWidth: 1200,
+  earlyRailMinHeight: 600,
+  defaultListPaneWidth: 380,
+} as const;
+
+/** Map Jetpack WindowManager FoldingFeature fields → FoldPosture. */
+export function mapFoldPosture(
+  fold?: FoldFeatureSnapshot | null,
+): FoldPosture {
+  if (!fold) {
+    return "unknown";
+  }
+  if (fold.state === "FLAT") {
+    return "flat";
+  }
+  if (fold.state === "HALF_OPENED") {
+    if (fold.orientation === "VERTICAL") {
+      return "book";
+    }
+    if (fold.orientation === "HORIZONTAL") {
+      return "tabletop";
+    }
+  }
+  return "unknown";
+}
+
+/**
+ * Window size class + dual-pane / early-rail eligibility from viewport and
+ * optional Android FoldingFeature snapshot.
+ */
+export function getWindowLayoutState(
+  width: number,
+  height: number,
+  fold?: FoldFeatureSnapshot | null,
+): WindowLayoutState {
+  const shortestSide = Math.min(width, height);
+  const posture = mapFoldPosture(fold);
+  const isSeparating = fold?.isSeparating === true;
+  const hingeBounds = fold?.bounds ?? null;
+
+  let sizeClass: WindowSizeClass;
+  if (
+    shortestSide < 600 ||
+    width < mobileShellLayout.tabletBreakpoint
+  ) {
+    sizeClass = "compact";
+  } else if (
+    width >= windowLayoutTokens.expandedMinWidth ||
+    (width >= mobileShellLayout.desktopBreakpoint &&
+      height >= windowLayoutTokens.dualPaneMinHeight)
+  ) {
+    sizeClass = "expanded";
+  } else {
+    sizeClass = "medium";
+  }
+
+  const foldRelaxesWidth =
+    isSeparating &&
+    (posture === "book" || posture === "tabletop") &&
+    width >= mobileShellLayout.tabletBreakpoint;
+
+  const canDualPane =
+    sizeClass !== "compact" &&
+    height >= windowLayoutTokens.dualPaneMinHeight &&
+    (width >= windowLayoutTokens.dualPaneMinWidth || foldRelaxesWidth);
+
+  const canEarlyProfileRail =
+    sizeClass === "medium" &&
+    height >= windowLayoutTokens.earlyRailMinHeight;
+
+  return {
+    sizeClass,
+    posture,
+    isSeparating,
+    hingeBounds,
+    canDualPane,
+    canEarlyProfileRail,
+  };
+}
+
+/**
+ * Pure gate for AccountPageShell profile rail — desktop breakpoint OR early
+ * medium rail, only on profile hubs / explicit opt-in.
+ */
+export function shouldShowProfileRail({
+  width,
+  height,
+  pathname,
+  showProfileRail,
+  isProfilePath,
+}: {
+  width: number;
+  height: number;
+  pathname: string;
+  showProfileRail: boolean;
+  /** Injected so webDesignParity stays free of navigation imports. */
+  isProfilePath: (pathname: string) => boolean;
+}): boolean {
+  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const { canEarlyProfileRail } = getWindowLayoutState(width, height);
+  const onProfileSurface = showProfileRail || isProfilePath(pathname);
+  return (isDesktop || canEarlyProfileRail) && onProfileSurface;
+}
+
+/** Hinge gutter width when FoldingFeature is separating; optional override. */
+export function resolveHingeGutterWidth(
+  isSeparating: boolean,
+  hingeBounds: { width: number } | null | undefined,
+  hingeGutter?: number,
+): number {
+  if (typeof hingeGutter === "number" && Number.isFinite(hingeGutter)) {
+    return Math.max(0, hingeGutter);
+  }
+  if (isSeparating && hingeBounds) {
+    return Math.max(hingeBounds.width, 16);
+  }
+  return 0;
+}
+
 export interface TabletContentFrame {
   /** Centered column width (capped at tabletContentMaxWidth, never wider than the viewport). */
   maxWidth: number;

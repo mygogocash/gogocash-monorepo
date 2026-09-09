@@ -127,8 +127,11 @@ import { BrandCard } from "@mobile/components/BrandCard";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { DualPaneLayout } from "@mobile/components/layout/DualPaneLayout";
+import { ShopDualPaneList } from "@mobile/components/layout/ShopDualPaneList";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
 import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsPanel";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
@@ -253,6 +256,7 @@ export function CustomerShopDetailScreen({
   const router = useRouter();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const { width } = useWindowDimensions();
+  const windowLayout = useWindowLayout();
   const tc = useCopy();
   const toast = useToast();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
@@ -262,7 +266,8 @@ export function CustomerShopDetailScreen({
   // Only the card moves down to the tablet breakpoint; the page layout below
   // still switches at desktop.
   const wideSummaryCard = width >= mobileShellLayout.tabletBreakpoint;
-  const showBottomNav = !isDesktop;
+  const embeddedInDualPane = windowLayout.canDualPane;
+  const showBottomNav = !isDesktop && !embeddedInDualPane;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
   const [redirectFailed, setRedirectFailed] = useState(false);
@@ -1150,61 +1155,118 @@ export function CustomerShopDetailScreen({
     />
   );
 
-  if (isDesktop) {
+  const desktopDetailBody = (
+    <View style={styles.desktopShellFrame}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.pageDesktopFullBleed,
+          {
+            paddingTop: spacing.lg,
+          },
+        ]}
+        refreshControl={refreshControl}
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={[
+            styles.desktopContentCap,
+            {
+              maxWidth: homeLayout.contentMaxWidth,
+              paddingHorizontal: homeLayout.contentHorizontalPadding,
+            },
+          ]}
+        >
+          {shopPageContent}
+        </View>
+        {embeddedInDualPane ? null : (
+          <View
+            style={[
+              styles.desktopFooterCap,
+              styles.desktopFooter,
+              { maxWidth: homeLayout.contentMaxWidth },
+            ]}
+          >
+            <CustomerDesktopFooter
+              horizontalPadding={desktopFooterHorizontalOffset}
+              viewportWidth={width}
+            />
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+
+  const phoneDetailBody = (
+    <View
+      style={[
+        styles.phoneFrame,
+        embeddedInDualPane ? styles.phoneFrameDualPane : null,
+        { maxWidth: homeLayout.contentMaxWidth },
+      ]}
+    >
+      <ScrollView
+        {...bottomNavScrollProps}
+        contentContainerStyle={[
+          styles.page,
+          {
+            paddingBottom: showBottomNav
+              ? mobileShellLayout.bottomNavClearance + 24
+              : mobileShellLayout.desktopBottomClearance,
+            paddingHorizontal: homeLayout.contentHorizontalPadding,
+            paddingTop: Math.max(spacing.md, insets.top + spacing.md),
+          },
+        ]}
+        refreshControl={refreshControl}
+        showsVerticalScrollIndicator={false}
+      >
+        {shopPageContent}
+        {embeddedInDualPane ? null : (
+          <CustomerDesktopFooterSlot
+            horizontalPadding={homeLayout.contentHorizontalPadding}
+            style={styles.desktopFooter}
+          />
+        )}
+      </ScrollView>
+      {showBottomNav ? (
+        <CustomerMobileBottomNav
+          activeRouteId={undefined}
+          bottomInset={insets.bottom}
+        />
+      ) : null}
+    </View>
+  );
+
+  const detailBody = isDesktop ? desktopDetailBody : phoneDetailBody;
+
+  const redirectOverlay = redirecting ? (
+    <ShopRedirectOverlay
+      failureKind={failureKind ?? "unrecoverable"}
+      brand={shop.brand}
+      failed={redirectFailed}
+      logoUri={shop.logoUri}
+      onCancel={cancelFailedRedirect}
+      onCancelPending={stopWaitingForRedirect}
+      onRetry={
+        isRetryableMintFailureKind(failureKind)
+          ? retryFailedRedirect
+          : undefined
+      }
+      onReviewTerms={reviewTermsForFailedRedirect}
+    />
+  ) : null;
+
+  if (embeddedInDualPane) {
     return (
       <View style={styles.viewport}>
-        <View style={styles.desktopShellFrame}>
-          <ScrollView
-            contentContainerStyle={[
-              styles.pageDesktopFullBleed,
-              {
-                paddingTop: spacing.lg,
-              },
-            ]}
-            refreshControl={refreshControl}
-            showsVerticalScrollIndicator={false}
-          >
-            <View
-              style={[
-                styles.desktopContentCap,
-                {
-                  maxWidth: homeLayout.contentMaxWidth,
-                  paddingHorizontal: homeLayout.contentHorizontalPadding,
-                },
-              ]}
-            >
-              {shopPageContent}
-            </View>
-            <View
-              style={[
-                styles.desktopFooterCap,
-                styles.desktopFooter,
-                { maxWidth: homeLayout.contentMaxWidth },
-              ]}
-            >
-              <CustomerDesktopFooter
-                horizontalPadding={desktopFooterHorizontalOffset}
-                viewportWidth={width}
-              />
-            </View>
-          </ScrollView>
-        </View>
-        {redirecting ? (
-          <ShopRedirectOverlay
-            failureKind={failureKind ?? "unrecoverable"}
-            brand={shop.brand}
-            failed={redirectFailed}
-            logoUri={shop.logoUri}
-            onCancel={cancelFailedRedirect}
-            onCancelPending={stopWaitingForRedirect}
-            onRetry={
-              isRetryableMintFailureKind(failureKind)
-                ? retryFailedRedirect
-                : undefined
-            }
-            onReviewTerms={reviewTermsForFailedRedirect}
-          />
-        ) : null}
+        <DualPaneLayout
+          collapseToStack={false}
+          detail={detailBody}
+          hasDetail
+          hingeBounds={windowLayout.hingeBounds}
+          isSeparating={windowLayout.isSeparating}
+          list={<ShopDualPaneList selectedShopId={shopId} />}
+        />
+        {redirectOverlay}
         {webmcpSheet}
       </View>
     );
@@ -1212,53 +1274,8 @@ export function CustomerShopDetailScreen({
 
   return (
     <View style={styles.viewport}>
-      <View
-        style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}
-      >
-        <ScrollView
-          {...bottomNavScrollProps}
-          contentContainerStyle={[
-            styles.page,
-            {
-              paddingBottom: showBottomNav
-                ? mobileShellLayout.bottomNavClearance + 24
-                : mobileShellLayout.desktopBottomClearance,
-              paddingHorizontal: homeLayout.contentHorizontalPadding,
-              paddingTop: Math.max(spacing.md, insets.top + spacing.md),
-            },
-          ]}
-          refreshControl={refreshControl}
-          showsVerticalScrollIndicator={false}
-        >
-          {shopPageContent}
-          <CustomerDesktopFooterSlot
-            horizontalPadding={homeLayout.contentHorizontalPadding}
-            style={styles.desktopFooter}
-          />
-        </ScrollView>
-        {showBottomNav ? (
-          <CustomerMobileBottomNav
-            activeRouteId={undefined}
-            bottomInset={insets.bottom}
-          />
-        ) : null}
-      </View>
-      {redirecting ? (
-        <ShopRedirectOverlay
-          failureKind={failureKind ?? "unrecoverable"}
-          brand={shop.brand}
-          failed={redirectFailed}
-          logoUri={shop.logoUri}
-          onCancel={cancelFailedRedirect}
-          onCancelPending={stopWaitingForRedirect}
-          onRetry={
-            isRetryableMintFailureKind(failureKind)
-              ? retryFailedRedirect
-              : undefined
-          }
-          onReviewTerms={reviewTermsForFailedRedirect}
-        />
-      ) : null}
+      {detailBody}
+      {redirectOverlay}
       {webmcpSheet}
     </View>
   );
@@ -2065,6 +2082,9 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       flex: 1,
       position: "relative",
       width: "100%",
+    },
+    phoneFrameDualPane: {
+      maxWidth: "100%",
     },
     desktopShellFrame: {
       backgroundColor: colors.background,

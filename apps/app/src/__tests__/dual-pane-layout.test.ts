@@ -1,0 +1,116 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  resolveHingeGutterWidth,
+  windowLayoutTokens,
+} from "@mobile/design/webDesignParity";
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+function readMobileFile(relativePath: string) {
+  return readFileSync(path.join(mobileRoot, relativePath), "utf8");
+}
+
+describe("DualPaneLayout", () => {
+  it("exports DualPaneLayout with required testIDs", () => {
+    const source = readMobileFile("src/components/layout/DualPaneLayout.tsx");
+    expect(source).toContain("export function DualPaneLayout");
+    expect(source).toContain('testID="dual-pane-layout"');
+    expect(source).toContain('testID="dual-pane-list"');
+    expect(source).toContain('testID="dual-pane-detail"');
+    expect(source).toContain('testID="dual-pane-empty"');
+    expect(source).toContain('testID="dual-pane-hinge-gutter"');
+    expect(source).toContain("collapseToStack");
+    expect(source).toContain("resolveHingeGutterWidth");
+  });
+
+  it("collapses to a single pane when collapseToStack is true (logic contract)", () => {
+    // collapseToStack callers pass !canDualPane; hinge gutter only when separating.
+    expect(resolveHingeGutterWidth(false, null)).toBe(0);
+    expect(windowLayoutTokens.defaultListPaneWidth).toBe(380);
+  });
+});
+
+describe("shop dual-pane wiring", () => {
+  it("CustomerShopDetailScreen wires DualPaneLayout + canDualPane", () => {
+    const source = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    expect(source).toContain("DualPaneLayout");
+    expect(source).toContain("ShopDualPaneList");
+    expect(source).toContain("useWindowLayout");
+    expect(source).toContain("canDualPane");
+    expect(source).toContain("embeddedInDualPane");
+  });
+
+  it("ShopDualPaneList uses router.replace for list persistence", () => {
+    const source = readMobileFile(
+      "src/components/layout/ShopDualPaneList.tsx",
+    );
+    expect(source).toContain("router.replace");
+    expect(source).toContain("/shop/");
+  });
+});
+
+describe("GoGoTrack dual-pane wiring", () => {
+  it("CustomerGoGoTrackScreen dual-panes merchant mode", () => {
+    const source = readMobileFile("src/screens/CustomerGoGoTrackScreen.tsx");
+    expect(source).toContain("DualPaneLayout");
+    expect(source).toContain("GoGoTrackDualPaneList");
+    expect(source).toContain('mode === "merchant"');
+    expect(source).toContain("canDualPane");
+  });
+
+  it("GoGoTrackDualPaneList uses router.replace to merchant routes", () => {
+    const source = readMobileFile(
+      "src/components/layout/GoGoTrackDualPaneList.tsx",
+    );
+    expect(source).toContain("router.replace");
+    expect(source).toContain("/gototrack/merchant/");
+  });
+});
+
+describe("early profile rail + desktop chrome gates", () => {
+  it("AccountPageShell uses shouldShowProfileRail", () => {
+    const source = readMobileFile("src/components/AccountPageShell.tsx");
+    expect(source).toContain("shouldShowProfileRail");
+    expect(source).toContain("showBottomNav = !isDesktop && !showDesktopRail");
+  });
+
+  it("CustomerDesktopRouteChrome stays on desktopBreakpoint only", () => {
+    const source = readMobileFile(
+      "src/components/CustomerDesktopRouteChrome.tsx",
+    );
+    expect(source).toContain("mobileShellLayout.desktopBreakpoint");
+    expect(source).not.toContain("canEarlyProfileRail");
+    expect(source).not.toContain("shouldShowProfileRail");
+    expect(source).not.toContain("useWindowLayout");
+  });
+});
+
+describe("folding-feature module", () => {
+  it("is Android-only and mirrors facebook-deferred pattern", () => {
+    const index = readMobileFile("modules/folding-feature/index.ts");
+    const config = readMobileFile(
+      "modules/folding-feature/expo-module.config.json",
+    );
+    const gradle = readMobileFile(
+      "modules/folding-feature/android/build.gradle",
+    );
+    expect(index).toContain("subscribeFoldingFeature");
+    expect(index).toContain('from "expo"');
+    expect(index).not.toContain('from "expo-modules-core"');
+    expect(config).toContain('"android"');
+    expect(config).not.toContain('"ios"');
+    expect(gradle).toContain("androidx.window:window:1.2.0");
+  });
+
+  it("useWindowLayout subscribes to folding feature", () => {
+    const source = readMobileFile("src/hooks/useWindowLayout.ts");
+    expect(source).toContain("subscribeFoldingFeature");
+    expect(source).toContain("getWindowLayoutState");
+  });
+});

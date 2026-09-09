@@ -1,0 +1,7 @@
+{
+  "name": "folding-feature",
+  "version": "0.1.0",
+  "description": "Android Jetpack WindowManager FoldingFeature bridge (local Expo module)",
+  "main": "index.ts",
+  "private": true
+}

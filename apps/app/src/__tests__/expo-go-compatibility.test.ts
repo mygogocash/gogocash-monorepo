@@ -146,6 +146,7 @@ describe("mobile Expo SDK target", () => {
       "modules/facebook-deferred-initializer/index.ts",
       "modules/gototrack-detector/index.ts",
       "modules/gototrack-live-activity/index.ts",
+      "modules/folding-feature/index.ts",
     ]) {
       const source = fs.readFileSync(path.join(appRoot, modulePath), "utf8");
 

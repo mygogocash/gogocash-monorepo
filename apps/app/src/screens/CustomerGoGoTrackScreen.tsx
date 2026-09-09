@@ -18,12 +18,15 @@ import {
 
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { DualPaneLayout } from "@mobile/components/layout/DualPaneLayout";
+import { GoGoTrackDualPaneList } from "@mobile/components/layout/GoGoTrackDualPaneList";
 import {
   getGoGoTrackMode,
   type GoGoTrackMode,
 } from "@mobile/config/featureFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useToast } from "@mobile/hooks/useToast";
+import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
@@ -146,6 +149,7 @@ export function CustomerGoGoTrackScreen({
   const { colors } = useTheme();
   const tc = useCopy();
   const { width } = useWindowDimensions();
+  const windowLayout = useWindowLayout();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const capability = capabilityOverride ?? getGoGoTrackMode();
   const catalogOnly = capability === "catalog";
@@ -253,12 +257,35 @@ export function CustomerGoGoTrackScreen({
         ) : null}
         {mode === "settings" ? <SettingsContent detector={detector} /> : null}
         {mode === "merchant" ? (
-          <MerchantContent
-            loading={merchantLoading}
-            merchant={merchant}
-            merchantId={merchantId}
-            storeSafe={catalogOnly}
-          />
+          windowLayout.canDualPane ? (
+            <DualPaneLayout
+              collapseToStack={false}
+              detail={
+                <MerchantContent
+                  loading={merchantLoading}
+                  merchant={merchant}
+                  merchantId={merchantId}
+                  storeSafe={catalogOnly}
+                />
+              }
+              hasDetail
+              hingeBounds={windowLayout.hingeBounds}
+              isSeparating={windowLayout.isSeparating}
+              list={
+                <GoGoTrackDualPaneList
+                  merchants={merchants}
+                  selectedMerchantId={merchantId}
+                />
+              }
+            />
+          ) : (
+            <MerchantContent
+              loading={merchantLoading}
+              merchant={merchant}
+              merchantId={merchantId}
+              storeSafe={catalogOnly}
+            />
+          )
         ) : null}
       </View>
     </AccountPageShell>
