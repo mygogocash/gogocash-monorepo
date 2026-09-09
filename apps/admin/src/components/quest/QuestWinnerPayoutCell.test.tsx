@@ -107,4 +107,25 @@ describe("QuestWinnerPayoutCell", () => {
       screen.queryByRole("button", { name: "Distribute" }),
     ).not.toBeInTheDocument();
   });
+
+  it("given a paid rank with a conversion number > then Check transaction opens that conversion", () => {
+    render(
+      <QuestWinnerPayoutCell
+        questId="quest-aug"
+        row={{
+          ...unpaid,
+          payout_status: "paid",
+          payout_conversion_id: "abc123",
+          payout_conversion_number: -4815162342,
+        }}
+        canPay
+        onPaid={() => undefined}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Check transaction" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/conversion?key=conversion_id&search=-4815162342",
+    );
+  });
 });

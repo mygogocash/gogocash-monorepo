@@ -153,6 +153,22 @@ describe("ConversionTable market filter", () => {
     expect(mocks.getConversion).not.toHaveBeenCalled();
   });
 
+  it("given ?key=conversion_id&search= in the URL > then the ledger searches that conversion id", async () => {
+    mocks.searchParams = new URLSearchParams(
+      "key=conversion_id&search=-4815162342",
+    );
+    render(<ConversionTable />);
+
+    await waitFor(() => expect(mocks.getConversion).toHaveBeenCalled());
+    expect(mocks.getConversion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "conversion_id",
+        search: "-4815162342",
+      }),
+    );
+    expect(screen.getByLabelText("Column")).toHaveValue("conversion_id");
+  });
+
   it("given a search is already in the URL > then picking a market keeps it", async () => {
     const user = userEvent.setup();
     mocks.searchParams = new URLSearchParams("search=670041412&page=2");

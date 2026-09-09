@@ -36,6 +36,20 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 
+const CONVERSION_SEARCH_KEYS = new Set([
+  "aff_sub1",
+  "conversion_id",
+  "adv_sub1",
+  "adv_sub2",
+  "adv_sub3",
+  "adv_sub4",
+]);
+
+function conversionSearchKeyFromUrl(value: string | null): string {
+  if (value && CONVERSION_SEARCH_KEYS.has(value)) return value;
+  return "aff_sub1";
+}
+
 export default function ConversionTable() {
   const cardList = useAdminCardList();
   const router = useRouter();
@@ -96,7 +110,7 @@ export default function ConversionTable() {
     limit: 10,
     page: 1,
     status: "",
-    key: "aff_sub1",
+    key: conversionSearchKeyFromUrl(searchParams.get("key")),
     market: marketFromUrl,
   }));
 

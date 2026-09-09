@@ -314,6 +314,7 @@ export interface QuestLeaderboardRow {
   currency: string;
   payout_status?: QuestRankPayoutStatus;
   payout_conversion_id?: string | null;
+  payout_conversion_number?: number | null;
 }
 
 export interface QuestLeaderboardResponse {

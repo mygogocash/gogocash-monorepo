@@ -24,6 +24,21 @@ const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The Bangkok calendar day a quest instant belongs to, as `YYYY-MM-DD`.
+ *
+ * Admin `start_date` / `end_date` are stored as Bangkok-local midnights
+ * shifted to UTC (1 Aug 00:01 BKK === 2026-07-31T17:01Z). Slicing that
+ * instant as UTC queried 31 Jul and returned an empty August winners list.
+ */
+export function formatBangkokQuestDate(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) return '';
+  return new Date(date.getTime() + BANGKOK_UTC_OFFSET_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
 // Returned as Record<string, any> to match `activeQuestFilter` and to stay
 // assignable to Mongoose's FilterQuery overloads — a precise structural type
 // here fails to resolve against findOne().

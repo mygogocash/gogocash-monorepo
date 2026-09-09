@@ -2013,6 +2013,7 @@ function handleMockGET(
         payout_status:
           (reward?.reward ?? 0) > 0 ? (paid ? "paid" : "unpaid") : "not_funded",
         payout_conversion_id: paid ? `mock-payout-${payoutKey}` : null,
+        payout_conversion_number: paid ? -(index + 1) * 1000 - rank : null,
       };
     });
 

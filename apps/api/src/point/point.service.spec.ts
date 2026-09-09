@@ -3332,6 +3332,7 @@ describe('PointService', () => {
         makeQuery([
           {
             _id: conversionId,
+            conversion_id: -4815162342,
             user_id: winnerId,
             payout: 1200,
             currency: 'THB',
@@ -3351,6 +3352,7 @@ describe('PointService', () => {
           rank: 1,
           payout_status: 'paid',
           payout_conversion_id: String(conversionId),
+          payout_conversion_number: -4815162342,
         }),
       );
       expect(result.data[1]).toEqual(
@@ -3381,6 +3383,24 @@ describe('PointService', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+
+    it('getQuestAdminLeaderboard > given Bangkok-inset quest dates > then it ranks that Bangkok calendar month', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          start_date: new Date('2026-07-31T17:01:00.000Z'),
+          end_date: new Date('2026-08-31T16:59:00.000Z'),
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+        }),
+      );
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      await service.getQuestAdminLeaderboard(questId);
+
+      expect(rankSpy).toHaveBeenCalledWith('2026-08-01', '2026-08-31');
     });
 
     it('getQuestAdminLeaderboard > given empty selected range in local mode > then it returns the latest available leaderboard with source dates', async () => {

@@ -39,6 +39,7 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
+import { formatBangkokQuestDate } from './quest-range-containment';
 import { createHash } from 'node:crypto';
 import {
   deterministicQuestId,
@@ -2171,8 +2172,7 @@ export class PointService {
   }
 
   private formatQuestDate(value: Date | string): string {
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    return formatBangkokQuestDate(value);
   }
 
   private shouldUseLatestAvailableLeaderboardFallback(): boolean {
@@ -3001,13 +3001,15 @@ export class PointService {
           ...row,
           payout_status: 'not_funded' as const,
           payout_conversion_id: null,
+          payout_conversion_number: null,
         };
       }
       const paid = payouts.get(`${row.rank}:${row.user_id}`);
       return {
         ...row,
         payout_status: paid ? ('paid' as const) : ('unpaid' as const),
-        payout_conversion_id: paid ?? null,
+        payout_conversion_id: paid?.id ?? null,
+        payout_conversion_number: paid?.conversionId ?? null,
       };
     });
     const allowedUserIds = await this.userIdsInMarketScope(
@@ -3054,8 +3056,8 @@ export class PointService {
   private async questRankPayoutIndex(
     questId: string,
     rows: Array<{ rank: number; user_id: string; reward: number }>,
-  ): Promise<Map<string, string>> {
-    const paid = new Map<string, string>();
+  ): Promise<Map<string, { id: string; conversionId: number | null }>> {
+    const paid = new Map<string, { id: string; conversionId: number | null }>();
     const funded = rows.filter((row) => row.reward > 0 && row.user_id);
     if (funded.length === 0) return paid;
 
@@ -3096,7 +3098,13 @@ export class PointService {
           rank === String(row.rank)
         );
       });
-      if (match?._id) paid.set(`${row.rank}:${row.user_id}`, String(match._id));
+      if (match?._id) {
+        const conversionId = Number(match.conversion_id);
+        paid.set(`${row.rank}:${row.user_id}`, {
+          id: String(match._id),
+          conversionId: Number.isFinite(conversionId) ? conversionId : null,
+        });
+      }
     }
     return paid;
   }

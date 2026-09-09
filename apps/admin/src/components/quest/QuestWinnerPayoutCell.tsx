@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useSession } from "next-auth/react";
-import { ControlButton } from "@/components/ui/control/Control";
+import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import { Modal } from "@/components/ui/modal";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isValidRewardMemberId } from "@/lib/rewardGrantCommand";
@@ -19,6 +19,18 @@ function questRankPayoutKey(
 
 function formatPrize(amount: number, currency: string): string {
   return `${Number(amount).toLocaleString()} ${currency}`;
+}
+
+function conversionTransactionHref(row: QuestLeaderboardRow): string | null {
+  if (row.payout_status !== "paid") return null;
+  const conversionNumber = Number(row.payout_conversion_number);
+  if (Number.isFinite(conversionNumber)) {
+    return `/conversion?key=conversion_id&search=${encodeURIComponent(String(conversionNumber))}`;
+  }
+  if (row.user_id) {
+    return `/conversion?search=${encodeURIComponent(row.user_id)}`;
+  }
+  return null;
 }
 
 export default function QuestWinnerPayoutCell({
@@ -53,6 +65,7 @@ export default function QuestWinnerPayoutCell({
     isValidRewardMemberId(row.user_id) &&
     status === "authenticated" &&
     Boolean(ownerId);
+  const transactionHref = conversionTransactionHref(row);
 
   const pay = async () => {
     if (busy) return;
@@ -103,6 +116,11 @@ export default function QuestWinnerPayoutCell({
         >
           Distribute
         </ControlButton>
+      ) : null}
+      {transactionHref ? (
+        <ControlLink size="S" role="secondary" href={transactionHref}>
+          Check transaction
+        </ControlLink>
       ) : null}
       <Modal
         isOpen={confirmOpen}

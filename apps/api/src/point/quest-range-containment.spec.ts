@@ -1,4 +1,7 @@
-import { questCoveringRangeFilter } from './quest-range-containment';
+import {
+  formatBangkokQuestDate,
+  questCoveringRangeFilter,
+} from './quest-range-containment';
 
 /*
  * The leaderboard route carries two date strings the CLIENT computed in Bangkok
@@ -22,6 +25,22 @@ import { questCoveringRangeFilter } from './quest-range-containment';
  * boundary so every representation of the same day matches, while a genuinely
  * different day still does not.
  */
+describe('formatBangkokQuestDate', () => {
+  it('given a Bangkok-inset GGQ start > then it is the Bangkok calendar day, not UTC', () => {
+    // August 2026 GGQ starts 2026-07-31T17:01Z === 1 Aug 00:01 in Bangkok.
+    // Formatting that instant as UTC queried 31 Jul and returned no winners.
+    expect(formatBangkokQuestDate(new Date('2026-07-31T17:01:00.000Z'))).toBe(
+      '2026-08-01',
+    );
+  });
+
+  it('given a Bangkok-inset GGQ end > then it stays the last Bangkok day of the month', () => {
+    expect(formatBangkokQuestDate(new Date('2026-08-31T16:59:00.000Z'))).toBe(
+      '2026-08-31',
+    );
+  });
+});
+
 describe('questCoveringRangeFilter', () => {
   it('given a start day > then admits a quest starting any time that Bangkok day', () => {
     // End of 1 Aug in Bangkok === 2026-08-01T16:59:59.999Z.
