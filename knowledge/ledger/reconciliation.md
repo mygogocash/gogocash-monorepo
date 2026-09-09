@@ -18,6 +18,7 @@ them, do not summarise them from memory.
 | Conversions missing after migration | [missing-conversions-migration-runbook.md](../../docs/missing-conversions-migration-runbook.md) |
 | Legacy quest rewards mismatched | [legacy-quest-reward-reconciliation.md](../../docs/legacy-quest-reward-reconciliation.md) |
 | Quest task v2 mismatched | [quest-task-v2-reconciliation.md](../../docs/quest-task-v2-reconciliation.md) |
+| Member says a GoGoQuest reward is missing | [missing-quest-reward-cs-sop.md](../../docs/missing-quest-reward-cs-sop.md) |
 
 ## Rule
 

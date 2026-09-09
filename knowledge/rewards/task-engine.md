@@ -23,7 +23,9 @@ Both runbooks are retained:
 
 Three reconciliation documents for one subsystem is the signal: treat quest
 reward changes as **R1 at minimum**, and never bulk-adjust balances from an
-ad-hoc script. See [reconciliation](../ledger/reconciliation.md).
+ad-hoc script. See [reconciliation](../ledger/reconciliation.md). A member
+ticket that the reward never arrived follows
+[missing-quest-reward](./missing-quest-reward.md).
 
 Month-to-month leaderboard scoring is a separate pin:
 [quest-month-rollover](./quest-month-rollover.md). One

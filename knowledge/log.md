@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-09** — Added [missing-quest-reward](./rewards/missing-quest-reward.md):
+  CS intake then admin audit for a claimed-missing GoGoQuest reward. No
+  `POST /admin/ledger/adjust`. Points vs THB prize stay separate.
 - **2026-09-08** — Added [phase-1-channels](./compliance/phase-1-channels.md):
   LINE OA HITL is CS-only. Do not publish LINE OA promo until Krit's PDPA
   pack. Telegram posting gated (#2507).
