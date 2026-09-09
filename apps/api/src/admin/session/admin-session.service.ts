@@ -13,15 +13,19 @@ import { Model, Types } from 'mongoose';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { AdminRefreshChain } from './schemas/admin-refresh-chain.schema';
 import { adminNativeSessionGeneration } from './admin-native-session';
+import { adminMcpSessionGeneration } from './admin-mcp-session';
 
 export const ADMIN_ACCESS_TTL = 15 * 60;
 export const ADMIN_ACCESS_TOKEN_TYPE = 'admin_access';
 export const ADMIN_REFRESH_TOKEN_TYPE = 'admin_refresh';
 export const ADMIN_WEB_SESSION_CHANNEL = 'web';
 export const ADMIN_NATIVE_SESSION_CHANNEL = 'native';
+export const ADMIN_MCP_SESSION_CHANNEL = 'mcp';
 
 export type AdminSessionChannel =
-  typeof ADMIN_WEB_SESSION_CHANNEL | typeof ADMIN_NATIVE_SESSION_CHANNEL;
+  | typeof ADMIN_WEB_SESSION_CHANNEL
+  | typeof ADMIN_NATIVE_SESSION_CHANNEL
+  | typeof ADMIN_MCP_SESSION_CHANNEL;
 
 const REFRESH_TTL_DEFAULT = 7 * 24 * 60 * 60;
 const REFRESH_TTL_REMEMBERED = 30 * 24 * 60 * 60;
@@ -122,6 +126,19 @@ export class AdminSessionService {
     return this.startTrackedChain(admin, options);
   }
 
+  /**
+   * MCP sessions are 15-minute access tokens only. The Worker re-exchanges a
+   * still-valid Cloudflare Access JWT rather than holding a 7-day refresh
+   * token in KV.
+   */
+  issueMcpAccessToken(admin: AdminSessionSubject): { accessToken: string } {
+    const tokens = this.issueTokens(admin, {
+      rememberMe: false,
+      channel: ADMIN_MCP_SESSION_CHANNEL,
+    });
+    return { accessToken: tokens.accessToken };
+  }
+
   private issueTokens(
     admin: AdminSessionSubject,
     options: IssueTokenOptions,
@@ -133,13 +150,20 @@ export class AdminSessionService {
     const sessionGeneration =
       options.channel === ADMIN_NATIVE_SESSION_CHANNEL
         ? adminNativeSessionGeneration()
-        : undefined;
+        : options.channel === ADMIN_MCP_SESSION_CHANNEL
+          ? adminMcpSessionGeneration()
+          : undefined;
     if (
       options.channel === ADMIN_NATIVE_SESSION_CHANNEL &&
       !sessionGeneration
     ) {
       throw new ServiceUnavailableException(
         'Native admin sessions are not configured for this deployment.',
+      );
+    }
+    if (options.channel === ADMIN_MCP_SESSION_CHANNEL && !sessionGeneration) {
+      throw new ServiceUnavailableException(
+        'Admin MCP sessions are not configured for this deployment.',
       );
     }
 
@@ -156,6 +180,16 @@ export class AdminSessionService {
       },
       { secret: this.secret, expiresIn: ADMIN_ACCESS_TTL },
     );
+
+    if (options.channel === ADMIN_MCP_SESSION_CHANNEL) {
+      return {
+        accessToken,
+        refreshToken: '',
+        refreshTtlSeconds: 0,
+        jti: '',
+        sessionGeneration,
+      };
+    }
 
     const jti = randomUUID();
     const refreshToken = this.jwtService.sign(
@@ -425,6 +459,9 @@ export class AdminSessionService {
         throw this.reject('native refresh token generation is no longer live');
       }
     }
+    if (expectedChannel === ADMIN_MCP_SESSION_CHANNEL) {
+      throw this.reject('MCP sessions do not use refresh tokens');
+    }
 
     const presentedJti =
       typeof claims.jti === 'string' ? claims.jti.trim() : '';
@@ -452,6 +489,9 @@ export class AdminSessionService {
   }
 
   private mustTrack(channel: AdminSessionChannel): boolean {
+    // MCP mints access tokens only — the Worker re-exchanges Access JWTs and
+    // must not persist a 7-day refresh chain in Cloudflare KV.
+    if (channel === ADMIN_MCP_SESSION_CHANNEL) return false;
     // A native refresh token is a seven-day JS-reachable credential. Native
     // writes must never coexist with an untracked replay window merely because
     // the staged web reuse-detection flag is off.

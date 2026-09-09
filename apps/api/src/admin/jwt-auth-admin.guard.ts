@@ -16,6 +16,7 @@ import { IS_PUBLIC_KEY } from './public.decorator';
 import { USER_ADMIN_COLLECTION } from './user-admin/schemas/user-admin.schema';
 import {
   ADMIN_ACCESS_TOKEN_TYPE,
+  ADMIN_MCP_SESSION_CHANNEL,
   ADMIN_NATIVE_SESSION_CHANNEL,
   ADMIN_WEB_SESSION_CHANNEL,
   type AdminSessionChannel,
@@ -26,15 +27,26 @@ import {
   isAdminNativeWritesEnabled,
 } from './session/admin-native-session';
 import {
+  adminMcpSessionGeneration,
+  isAdminMcpSessionEnabled,
+  isAdminMcpWritesEnabled,
+} from './session/admin-mcp-session';
+import {
   ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
   isAdminNativeWriteCapabilityApproved,
 } from './admin-native-write-capability';
+import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
 export const ADMIN_READ_OPERATION_KEY = 'admin_read_operation';
 export const ADMIN_WRITE_OPERATION_KEY = 'admin_write_operation';
 const ADMIN_NATIVE_WRITES_DISABLED_CODE = 'ADMIN_NATIVE_WRITES_DISABLED';
 export const ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE =
   'ADMIN_NATIVE_WRITE_NOT_APPROVED';
+export const ADMIN_MCP_WRITES_DISABLED_CODE = 'ADMIN_MCP_WRITES_DISABLED';
+export const ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE =
+  'ADMIN_MCP_WRITE_NOT_ALLOWLISTED';
+export const ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE =
+  'ADMIN_MCP_READ_NOT_ALLOWLISTED';
 
 /** Marks a non-GET compatibility route as semantically read-only. */
 export const AdminReadOperation = () =>
@@ -114,7 +126,8 @@ export class AuthAdminGuard implements CanActivate {
 
     if (
       decoded.session_channel !== ADMIN_WEB_SESSION_CHANNEL &&
-      decoded.session_channel !== ADMIN_NATIVE_SESSION_CHANNEL
+      decoded.session_channel !== ADMIN_NATIVE_SESSION_CHANNEL &&
+      decoded.session_channel !== ADMIN_MCP_SESSION_CHANNEL
     ) {
       throw new UnauthorizedException(
         'Your admin session is no longer valid. Please sign in again.',
@@ -131,6 +144,19 @@ export class AuthAdminGuard implements CanActivate {
       ) {
         throw new UnauthorizedException(
           'Native admin sessions are currently disabled or expired.',
+        );
+      }
+    }
+
+    if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL) {
+      const generation = adminMcpSessionGeneration();
+      if (
+        !isAdminMcpSessionEnabled() ||
+        typeof decoded.session_generation !== 'string' ||
+        decoded.session_generation !== generation
+      ) {
+        throw new UnauthorizedException(
+          'Admin MCP sessions are currently disabled or expired.',
         );
       }
     }
@@ -244,6 +270,20 @@ export class AuthAdminGuard implements CanActivate {
     const readOnly =
       declaredWrite !== true && (safeMethod || declaredRead === true);
 
+    if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL && readOnly) {
+      const allowlisted = this.reflector.getAllAndOverride<boolean>(
+        ADMIN_MCP_READ_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (allowlisted !== true) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE,
+          message: 'This admin MCP read is not allowlisted.',
+        });
+      }
+    }
+
     if (
       sessionChannel === ADMIN_NATIVE_SESSION_CHANNEL &&
       !readOnly &&
@@ -267,6 +307,32 @@ export class AuthAdminGuard implements CanActivate {
           code: ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
           message:
             'This native admin write has not been approved for this environment.',
+        });
+      }
+    }
+
+    if (
+      sessionChannel === ADMIN_MCP_SESSION_CHANNEL &&
+      !readOnly &&
+      !isAdminMcpWritesEnabled()
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: ADMIN_MCP_WRITES_DISABLED_CODE,
+        message: 'Admin MCP writes are currently disabled.',
+      });
+    }
+
+    if (sessionChannel === ADMIN_MCP_SESSION_CHANNEL && !readOnly) {
+      const allowlisted = this.reflector.getAllAndOverride<boolean>(
+        ADMIN_MCP_WRITE_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (allowlisted !== true) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE,
+          message: 'This admin MCP write is not allowlisted.',
         });
       }
     }

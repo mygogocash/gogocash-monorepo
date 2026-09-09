@@ -63,6 +63,7 @@ if [ -z "$BASE" ]; then
     apps/admin/ \
     apps/admin-native/ \
     packages/gototrack-mcp/ \
+    packages/admin-mcp/ \
     packages/ \
     knowledge/ \
     .gitleaks.toml \
@@ -94,6 +95,7 @@ ROOT_CONFIG='^\(package\.json\|package-lock\.json\|turbo\.json\|knip\.json\|tsco
 # guarding that surface would never run automatically.
 MCP=0
 touched '^packages/gototrack-mcp/' && MCP=1
+touched '^packages/admin-mcp/' && MCP=1
 
 # Same gap, wider: `touched '^packages/'` fans out to the api/app/admin suites,
 # but analytics-schema and brand-shell own 15 + 3 test files of their own that
@@ -217,7 +219,8 @@ if [ "$ADMIN_NATIVE" = 1 ]; then
 fi
 
 if [ "$MCP" = 1 ]; then
-  run 'mcp  · tests'     npm run test -w @gogocash/gototrack-mcp
+  run 'mcp  · gototrack' npm run test -w @gogocash/gototrack-mcp
+  run 'mcp  · admin'     npm run test -w @gogocash/admin-mcp
 fi
 
 if [ "$PACKAGES" = 1 ]; then

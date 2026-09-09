@@ -1,0 +1,75 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { AnySchema } from "@modelcontextprotocol/sdk/server/zod-compat.js";
+import type { AdminMcpClient } from "./client.js";
+import {
+  advertisedApproveOfferSchema,
+  advertisedEmptySchema,
+  advertisedIdSchema,
+  advertisedListOffersSchema,
+  advertisedPageSchema,
+  advertisedRejectOfferSchema,
+  advertisedSaveTopBrandsSchema,
+  advertisedSearchUsersSchema,
+  advertisedSetCountrySchema,
+  advertisedUpdateTrackingSchema,
+} from "./advertised-schemas.js";
+import { SERVER_INSTRUCTIONS, TOOL_DESCRIPTIONS } from "./tool-schemas.js";
+import { listRegisteredToolNames, runAdminMcpTool } from "./tools.js";
+
+function asMcpSchema(schema: unknown): AnySchema {
+  return schema as AnySchema;
+}
+
+const ADVERTISED_SCHEMAS: Record<string, unknown> = {
+  ping: advertisedEmptySchema,
+  admin_whoami: advertisedEmptySchema,
+  list_offers: advertisedListOffersSchema,
+  get_offer: advertisedIdSchema,
+  search_users: advertisedSearchUsersSchema,
+  list_conversions: advertisedPageSchema,
+  list_withdrawals: advertisedPageSchema,
+  list_missing_orders: advertisedEmptySchema,
+  list_banners: advertisedEmptySchema,
+  list_quests: advertisedEmptySchema,
+  list_markets: advertisedEmptySchema,
+  get_fee_rate: advertisedEmptySchema,
+  list_activity: advertisedPageSchema,
+  update_offer_tracking: advertisedUpdateTrackingSchema,
+  set_offer_country: advertisedSetCountrySchema,
+  approve_offer: advertisedApproveOfferSchema,
+  reject_offer: advertisedRejectOfferSchema,
+  save_top_brands: advertisedSaveTopBrandsSchema,
+};
+
+export function createAdminMcpServer(options: {
+  client: AdminMcpClient;
+  writesEnabled: boolean;
+}) {
+  const server = new McpServer(
+    { name: "gogocash-admin", version: "0.1.0" },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
+
+  for (const name of listRegisteredToolNames(options.writesEnabled)) {
+    server.registerTool(
+      name,
+      {
+        description: TOOL_DESCRIPTIONS[name] ?? name,
+        inputSchema: asMcpSchema(
+          ADVERTISED_SCHEMAS[name] ?? advertisedEmptySchema,
+        ),
+      },
+      async (input: unknown) =>
+        runAdminMcpTool(
+          name,
+          {
+            client: options.client,
+            writesEnabled: options.writesEnabled,
+          },
+          input,
+        ),
+    );
+  }
+
+  return server;
+}

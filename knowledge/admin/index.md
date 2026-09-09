@@ -22,3 +22,4 @@ an admin change "works" locally and changes nothing for real users.
 - [navigation](./navigation.md) — what stays one click from the sidebar; Markets cockpit is `/markets`
 - [app-menu](./app-menu.md) — per-country features, 4th tab, and 3/5 phone-bar default (edited from **Markets** → country page)
 - [uploads](./uploads.md) — multipart and the axios content-type trap
+- [admin-mcp](./admin-mcp.md) — Cloudflare-hosted operator MCP; Access OAuth then Railway session exchange

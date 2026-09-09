@@ -14,6 +14,7 @@ import {
   isAdminRefreshReuseDetectionEnabled,
 } from './admin-session.service';
 import { ADMIN_NATIVE_SESSION_GENERATION_FLAG } from './admin-native-session';
+import { ADMIN_MCP_SESSION_GENERATION_FLAG } from './admin-mcp-session';
 
 const SECRET = 'test-only-admin-secret-not-a-real-credential';
 
@@ -192,13 +193,16 @@ const decode = (token: string) =>
 describe('AdminSessionService', () => {
   let previousSecret: string | undefined;
   let previousNativeGeneration: string | undefined;
+  let previousMcpGeneration: string | undefined;
 
   beforeAll(() => {
     previousSecret = process.env.JWT_ADMIN_SECRET;
     previousNativeGeneration =
       process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
+    previousMcpGeneration = process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
     process.env.JWT_ADMIN_SECRET = SECRET;
     process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
+    process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = 'test-mcp-generation-1';
   });
   afterAll(() => {
     if (previousSecret === undefined) delete process.env.JWT_ADMIN_SECRET;
@@ -208,6 +212,9 @@ describe('AdminSessionService', () => {
     else
       process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] =
         previousNativeGeneration;
+    if (previousMcpGeneration === undefined)
+      delete process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
+    else process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = previousMcpGeneration;
   });
   afterEach(() => {
     delete process.env[ADMIN_REFRESH_REUSE_DETECTION_FLAG];
@@ -260,6 +267,21 @@ describe('AdminSessionService', () => {
         channel: 'web',
       });
       expect(decode(refreshToken).session_version).toBe(3);
+    });
+
+    it('mints a 15-minute MCP access token with generation and no refresh chain', () => {
+      const { service, jwt, chains } = makeService();
+      const sign = jest.spyOn(jwt, 'sign');
+      const { accessToken } = service.issueMcpAccessToken(ADMIN);
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(decode(accessToken)).toEqual(
+        expect.objectContaining({
+          typ: ADMIN_ACCESS_TOKEN_TYPE,
+          session_channel: 'mcp',
+          session_generation: 'test-mcp-generation-1',
+        }),
+      );
+      expect(chains.create).not.toHaveBeenCalled();
     });
   });
 

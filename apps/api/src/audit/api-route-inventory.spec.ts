@@ -371,13 +371,17 @@ describe('API route inventory', () => {
     // at @Roles('viewer') + notification:view. Members is access-logged;
     // catalog and ops-routing are read-only and never return the shared
     // mailbox address.
+    // +0 controllers / +2 paths / +2 total / +1 public / +1 role_gated:
+    // POST /admin/session/mcp/exchange (kill-switch 404 when off; Access JWT
+    // exchange, same 401 for bad JWT vs unknown email) and
+    // PATCH /admin/offer/:id/tracking (approver + brands:manage + @AdminMcpWrite).
     expect(inventory.counts).toEqual({
-      total: 524,
+      total: 526,
       controllers: 80,
-      paths: 451,
-      public: 83,
+      paths: 453,
+      public: 84,
       authenticated: 119,
-      role_gated: 315,
+      role_gated: 316,
       partner_scoped: 1,
       internal: 6,
     });

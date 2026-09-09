@@ -17,17 +17,17 @@ inside the Railway network). `MONGO_URI` on `gogocash-api-preview` carries no
 database path, so both the driver and Mongoose fall back to Mongo's `test`
 default.
 
-| Database on the preview instance | Collections | Size |
-| -------------------------------- | ----------- | ------ |
-| `test`                           | **108**     | 27 MB  |
-| `gogocash`                       | 1           | 40 KB  |
+| Database on the preview instance | Collections | Size  |
+| -------------------------------- | ----------- | ----- |
+| `test`                           | **108**     | 27 MB |
+| `gogocash`                       | 1           | 40 KB |
 
 **Do not "fix" this by appending `/gogocash` to `MONGO_URI`.** That does not
 move data — it repoints the app at the near-empty `gogocash` database and
 preview loses every user, admin, offer, and consent record until the URI is
 reverted. Changing it is a dump/restore migration, not a config edit. The
 current setup is self-consistent and has never caused a fault; it is only the
-*name* that is surprising.
+_name_ that is surprising.
 
 Local dev is different and does use `/gogocash` explicitly — see
 [cursor-cloud](./cursor-cloud.md). Production's database name has **not** been
@@ -84,6 +84,7 @@ Primary hosts pair with `webExportEnvGuard` — do **not** point preview fronts 
 | `gogocash-api-preview`   | `https://api-preview.gogocash.co`               |
 | `gogocash-admin-preview` | `https://admin-preview.gogocash.co`             |
 | `gogocash-app-preview`   | `https://preview.gogocash.co`                   |
+| Admin MCP Worker         | `https://mcp-admin-preview.gogocash.co/mcp`     |
 | `mongo-preview`          | (preview DB only — never the production volume) |
 
 These must be **dedicated** services, not the production services forked into
@@ -107,11 +108,11 @@ There is no dev lane. Railway hosts exactly two deployments, preview and
 production; `dev` was a naming fiction layered on top of them, and its hosts
 have been retired:
 
-| Retired dev host          | Reality                                                        |
-| ------------------------- | -------------------------------------------------------------- |
-| `api.dev.gogocash.co`     | Use `api-staging.gogocash.co` (the Staging row above)           |
-| `admin.dev.gogocash.co`   | Dangling CNAME to `*.up.railway.app` — resolves, serves nothing |
-| `app.dev.gogocash.co`     | Dangling CNAME to `*.up.railway.app` — resolves, serves nothing |
+| Retired dev host        | Reality                                                         |
+| ----------------------- | --------------------------------------------------------------- |
+| `api.dev.gogocash.co`   | Use `api-staging.gogocash.co` (the Staging row above)           |
+| `admin.dev.gogocash.co` | Dangling CNAME to `*.up.railway.app` — resolves, serves nothing |
+| `app.dev.gogocash.co`   | Dangling CNAME to `*.up.railway.app` — resolves, serves nothing |
 
 The two dangling CNAMEs still exist in DNS and are a subdomain-takeover
 surface until they are deleted. Do not point `NEXTAUTH_URL` or any client

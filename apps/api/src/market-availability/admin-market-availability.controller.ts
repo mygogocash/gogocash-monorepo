@@ -15,6 +15,7 @@ import {
   ADMIN_NATIVE_WRITE_CAPABILITIES,
   AdminNativeWriteCapability,
 } from '../admin/admin-native-write-capability';
+import { AdminMcpRead } from '../admin/admin-mcp-write';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
@@ -41,6 +42,7 @@ export class AdminMarketAvailabilityController {
   /** Resolved state plus recorded rows. Reveals no secret, so read tier. */
   @Get()
   @Roles('viewer')
+  @AdminMcpRead()
   read() {
     return this.availabilityService.getView();
   }

@@ -21,7 +21,8 @@
     "gitleaks-binary-that-does-not-exist",
     "next",
     "depot",
-    "railway"
+    "railway",
+    "wrangler"
   ],
   "ignoreUnresolved": [
     "dotenv/config"
@@ -220,6 +221,15 @@
     "packages/gototrack-mcp": {
       "entry": [
         "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/admin-mcp": {
+      "entry": [
+        "src/stdio.ts",
+        "src/worker.ts"
       ],
       "project": [
         "src/**/*.ts"

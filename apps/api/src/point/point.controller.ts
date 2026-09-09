@@ -21,6 +21,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { TasksService } from './tasksService';
+import { AdminMcpRead } from 'src/admin/admin-mcp-write';
 import {
   AdminWriteOperation,
   AuthAdminGuard,
@@ -373,6 +374,7 @@ export class PointController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
+  @AdminMcpRead()
   @Get('admin-get-quest')
   getAdminQuestOpen(@Req() req?: Request) {
     if (!this.adminScope) {

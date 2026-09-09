@@ -98,6 +98,7 @@ jobs:
               - 'packages/**'
             mcp:
               - 'packages/gototrack-mcp/**'
+              - 'packages/admin-mcp/**'
             gototrack:
               - 'apps/api/src/gototrack/**'
               - 'apps/api/scripts/seed-gototrack-merchants.ts'
@@ -229,7 +230,7 @@ jobs:
       - run: npm run test:coverage -w @gogocash/admin-native
 
   mcp:
-    name: gototrack-mcp · tests
+    name: mcp · tests
     needs: changes
     if: needs.changes.outputs.mcp == 'true'
     runs-on: depot-ubuntu-24.04-4
@@ -238,6 +239,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test -w @gogocash/gototrack-mcp
+      - run: npm run test -w @gogocash/admin-mcp
 
   # `packages/**` previously fanned out ONLY to the api/app/admin jobs, on the
   # theory that those consume the packages as source. True for @gogocash/contracts

@@ -33,7 +33,7 @@ export class AdminRefreshChain {
   chain_id!: string;
 
   /** Signed client boundary shared by every token in this chain. */
-  @Prop({ type: String, required: true, enum: ['web', 'native'] })
+  @Prop({ type: String, required: true, enum: ['web', 'native', 'mcp'] })
   session_channel!: AdminSessionChannel;
 
   /** Native deployment epoch; rotating it invalidates every older token. */

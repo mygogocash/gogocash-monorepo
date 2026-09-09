@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { AdminMcpRead } from '../admin-mcp-write';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
@@ -30,6 +31,7 @@ export class AdminActivityController {
 
   @Get()
   @Roles('viewer')
+  @AdminMcpRead()
   async list(
     @Query(
       new ValidationPipe({

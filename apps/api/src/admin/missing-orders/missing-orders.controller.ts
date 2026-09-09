@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { AdminMcpRead } from '../admin-mcp-write';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
@@ -49,6 +50,7 @@ export class MissingOrdersController {
   }
 
   @Roles('viewer')
+  @AdminMcpRead()
   @Get()
   async findAll(@Query() query: MissingOrderQueryDto, @Req() req?: Request) {
     return this.missingOrdersService.findAll(

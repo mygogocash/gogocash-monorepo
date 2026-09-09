@@ -28,6 +28,7 @@ import { UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateUserLocaleDto } from './dto/update-user-locale.dto';
 import { Types } from 'mongoose';
+import { AdminMcpRead } from 'src/admin/admin-mcp-write';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
@@ -197,6 +198,7 @@ export class UserController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
+  @AdminMcpRead()
   @Get()
   async findAll(
     @Query('limit') limit?: number,

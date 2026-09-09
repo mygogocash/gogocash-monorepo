@@ -22,6 +22,7 @@ import {
   SaveMissingOrderDto,
 } from './dto/create-offer.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { AdminMcpRead } from 'src/admin/admin-mcp-write';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
@@ -338,6 +339,7 @@ export class OfferController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('viewer')
+  @AdminMcpRead()
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('admin')
@@ -425,6 +427,7 @@ export class OfferController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('viewer')
+  @AdminMcpRead()
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('admin/:id')

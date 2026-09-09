@@ -1,0 +1,40 @@
+---
+type: Policy
+title: Admin MCP
+description: Cloudflare-hosted operator MCP — Access OAuth, Railway session exchange, no money-path tools by default.
+tags: [audience:internal, admin]
+timestamp: 2026-09-09T00:00:00Z
+---
+
+# Admin MCP
+
+Remote operator tools for the admin panel. **Not** `@gogocash/gototrack-mcp` and **not** catalog WebMCP.
+
+Host: Cloudflare Worker (`packages/admin-mcp`) at `https://mcp-admin-preview.gogocash.co/mcp`. Canonical API stays on Railway. The Worker is the MCP OAuth server and an OAuth client of Access-for-SaaS. It never holds `JWT_ADMIN_SECRET`. MCP tokens can only hit handlers decorated `@AdminMcpRead()` / `@AdminMcpWrite()`.
+
+`workers_dev` is off. Do not publish this Worker on `*.workers.dev`.
+
+## Auth
+
+1. MCP client OAuth against this Worker (`/authorize`, `/token`, `/register`).
+2. Worker redirects to Cloudflare Access for SaaS (allowlisted operator emails).
+3. Worker verifies the Access JWT (RS256, iss, aud, exp/nbf) at login **and on every `POST /mcp`**. OAuth props are not trusted without that verify. A 60s Railway-token cache is used only after a live Access verify.
+4. Worker posts the Access JWT to Railway `POST /admin/session/mcp/exchange`. Railway JWKS is the live minting gate.
+5. API mints a 15-minute `session_channel: mcp` access token only if that email exists on `UserAdmin`.
+6. Subsequent `/admin/*` and `/offer/admin` calls use that Bearer. RBAC and `recordAdminRead` still apply.
+
+Local stdio is not the hosted server. It requires `GOGOCASH_ACCESS_JWT` (Cloudflare Access JWT) and exchanges the same way. A web/native `GOGOCASH_ADMIN_JWT` is refused unless it is already `typ=admin_access` and `session_channel=mcp`.
+
+Kill switches: `ADMIN_MCP_SESSION_ENABLED` + `ADMIN_MCP_SESSION_GENERATION` (404 when off). Writes also need `ADMIN_MCP_WRITES_ENABLED` and `@AdminMcpWrite()` on the handler.
+
+Cloudflare Access secrets, DNS, and `wrangler deploy` stay founder-owned. Do not put Access secrets or `JWT_ADMIN_SECRET` in git or chat.
+
+## Tools
+
+Reads: whoami, offers, users (redacted), conversions, withdrawals (view), missing orders, banners, quests, markets, fee-rate GET, activity.
+
+Writes (flag + confirm): tracking-link patch, country membership, offer approve/reject, top-brands. Never fee, withdraw approve, wallet credit, IAM, markets close.
+
+## Related
+
+[mock-mode](./mock-mode.md), [kill-switches](../delivery/kill-switches.md), [admin-session-origin](../delivery/admin-session-origin.md).

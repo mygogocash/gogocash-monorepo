@@ -8,6 +8,7 @@ import {
   Req,
   Res,
   UseGuards,
+  ValidationPipe,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -25,6 +26,12 @@ import {
   AdminNativeRefreshDto,
   isAdminNativeSessionEnabled,
 } from './admin-native-session';
+import {
+  AdminMcpExchangeDto,
+  isAdminMcpSessionEnabled,
+  isAdminMcpWritesEnabled,
+} from './admin-mcp-session';
+import { type AccessJwtVerifier, verifyAccessJwtFromEnv } from './access-jwt';
 import { hasEnabledAdminNativeWriteCapability } from '../admin-native-write-capability';
 import {
   ADMIN_ACCESS_TTL,
@@ -59,6 +66,12 @@ type GuardedAdminSessionRequest = Request & {
 @ApiTags('Admin session')
 @Controller('admin/session')
 export class AdminSessionController {
+  /**
+   * Not a Nest constructor param. A function-type third dependency is emitted
+   * as `Object` under SWC metadata and breaks admin-session boot.
+   */
+  verifyAccessJwt: AccessJwtVerifier = verifyAccessJwtFromEnv;
+
   constructor(
     private readonly sessions: AdminSessionService,
     private readonly userAdmins: UserAdminService,
@@ -257,6 +270,53 @@ export class AdminSessionController {
       // Re-reported on every refresh, but only as a UI summary. Per-handler
       // capability authorization takes effect immediately in AuthAdminGuard.
       writes_enabled: hasEnabledAdminNativeWriteCapability(),
+    };
+  }
+
+  /**
+   * Exchange a Cloudflare Access JWT for a 15-minute admin access token.
+   * 404 when the MCP session kill switch is off so a disabled route is not
+   * a credential oracle. Unknown emails get the same 401 as a bad JWT.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiOperation({
+    summary:
+      'Exchange a Cloudflare Access JWT for a short-lived admin access token (MCP).',
+  })
+  @Post('mcp/exchange')
+  async mcpExchange(
+    @Body(new ValidationPipe({ transform: true, whitelist: true }))
+    body: AdminMcpExchangeDto,
+  ) {
+    if (!isAdminMcpSessionEnabled()) {
+      throw new NotFoundException();
+    }
+
+    const identity = await this.verifyAccessJwt(body.accessToken);
+    const admin = await this.userAdmins.findByEmail(identity.email);
+    if (!admin) {
+      throw new UnauthorizedException(
+        'Your admin session is no longer valid. Please sign in again.',
+      );
+    }
+
+    if (admin._id == null) {
+      throw new UnauthorizedException(
+        'Your admin session is no longer valid. Please sign in again.',
+      );
+    }
+    const tokens = this.sessions.issueMcpAccessToken({
+      _id: admin._id,
+      email: admin.email,
+      username: admin.username,
+      role: admin.role,
+      session_version: admin.session_version,
+    });
+    return {
+      token: tokens.accessToken,
+      expires_in: ADMIN_ACCESS_TTL,
+      writes_enabled: isAdminMcpWritesEnabled(),
     };
   }
 

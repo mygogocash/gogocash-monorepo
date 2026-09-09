@@ -47,6 +47,8 @@ import {
   ListMyCashbackUsersDto,
 } from './dto/update-admin.dto';
 import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-membership.dto';
+import { PatchOfferTrackingDto } from './dto/patch-offer-tracking.dto';
+import { AdminMcpRead, AdminMcpWrite } from './admin-mcp-write';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminScopeService } from './scope/admin-scope.service';
@@ -415,6 +417,7 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('viewer')
+  @AdminMcpRead()
   @Get('profile')
   async getProfile(@Req() req: Request) {
     const actor = requireAdminActor(req);
@@ -580,6 +583,7 @@ export class AdminController {
   // so it must not be reachable by a read-only viewer.
   @Roles('approver')
   @RequirePermission('brands:manage')
+  @AdminMcpWrite()
   @Put('top-brands')
   async saveTopBrands(
     @Body() body: SaveTopBrandsDto,
@@ -677,6 +681,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
+  @AdminMcpRead()
   @Get('withdraw-all')
   async withdrawAll(
     @Query('limit') limit?: number,
@@ -725,6 +730,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
+  @AdminMcpRead()
   @Get('conversion-all')
   async getConversionAll(
     @Query('page') page?: string,
@@ -774,6 +780,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
+  @AdminMcpRead()
   @Get('get-fee-rate')
   getFeeRate() {
     return this.adminService.getFeeRate();
@@ -1018,6 +1025,7 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('superadmin')
   @RequirePermission('brands:manage')
+  @AdminMcpWrite()
   @Patch('offer/:id/country-membership')
   async patchOfferCountryMembership(
     @Param('id') id: string,
@@ -1040,9 +1048,50 @@ export class AdminController {
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('approver')
+  @RequirePermission('brands:manage')
+  @AdminMcpWrite()
+  @Patch('offer/:id/tracking')
+  async patchOfferTracking(
+    @Param('id') id: string,
+    @Body(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    body: PatchOfferTrackingDto,
+    @Req() req?: Request,
+  ) {
+    if (
+      body.tracking_link === undefined &&
+      body.merchant_domains === undefined
+    ) {
+      throw new BadRequestException(
+        'Provide tracking_link and/or merchant_domains',
+      );
+    }
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.updateOffer(
+      id,
+      {
+        tracking_link: body.tracking_link,
+        merchant_domains: body.merchant_domains,
+      },
+      access,
+    );
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @ApiBody({ type: ApproveOfferDto })
   @Roles('approver')
   @RequirePermission('brands:manage')
+  @AdminMcpWrite()
   @Post('offer/:id/approve')
   async approveOffer(
     @Param('id') id: string,
@@ -1063,6 +1112,7 @@ export class AdminController {
   @ApiBody({ type: RejectOfferDto })
   @Roles('approver')
   @RequirePermission('brands:manage')
+  @AdminMcpWrite()
   @Post('offer/:id/reject')
   async rejectOffer(
     @Param('id') id: string,
@@ -1273,6 +1323,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('viewer')
+  @AdminMcpRead()
   @Get('banner-home')
   getBannerHome(@Query('market') market?: string) {
     return this.adminService.getBannerHome(market);

@@ -1,5 +1,16 @@
 {
   "mcpServers": {
+    "gogocash-admin": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "npm run -w @gogocash/admin-mcp build >/dev/null 2>&1 && exec node packages/admin-mcp/dist/stdio.js"
+      ],
+      "env": {
+        "GOGOCASH_API_URL": "https://api-preview.gogocash.co",
+        "GOGOCASH_ACCESS_JWT": "${GOGOCASH_ACCESS_JWT}"
+      }
+    },
     "gototrack": {
       "command": "sh",
       "args": [

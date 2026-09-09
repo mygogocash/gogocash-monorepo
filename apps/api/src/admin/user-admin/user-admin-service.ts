@@ -201,6 +201,23 @@ export class UserAdminService {
     return this.userAdmin.findById(id).select('-password').exec();
   }
 
+  /**
+   * Lookup used by MCP Access-JWT exchange. Email is already normalised
+   * (trim + lowercase) by the Access verifier. $eq + String() so a crafted
+   * object payload cannot become a Mongo operator — same pin as login.
+   */
+  async findByEmail(
+    email: string,
+  ): Promise<(Omit<UserAdmin, 'password'> & { _id: unknown }) | null> {
+    const user = await this.userAdmin
+      .findOne({ email: { $eq: String(email) } })
+      .select('-password')
+      .exec();
+    if (!user) return null;
+    const safe = this.withoutPassword(user);
+    return { ...safe, _id: user._id };
+  }
+
   async updateOwnProfile(
     id: string,
     username: string,

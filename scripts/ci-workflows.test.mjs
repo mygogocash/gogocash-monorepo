@@ -729,6 +729,15 @@ test('ci.yml runs the standalone packages suites', () => {
   );
 });
 
+test('ci.yml and pre-push gate admin-mcp with gototrack-mcp', () => {
+  const ci = read(CI);
+  const hook = read(PRE_PUSH);
+  assert.match(ci, /packages\/admin-mcp\/\*\*/);
+  assert.match(ci, /npm run test -w @gogocash\/admin-mcp/);
+  assert.match(hook, /touched '\^packages\/admin-mcp\/' && MCP=1/);
+  assert.match(hook, /npm run test -w @gogocash\/admin-mcp/);
+});
+
 test('pre-push runs the standalone packages suites', () => {
   // The hook is the always-on gate (CI is advisory on the Free plan), so the
   // same hole has to stay closed locally or a --no-verify-free push is the
@@ -1933,6 +1942,18 @@ test('production config never enables the native admin session', () => {
       'ADMIN_NATIVE_SESSION_ENABLED=true with a valid generation would let a ' +
       'native admin build sign in against production. Enabling that is a ' +
       'deliberate decision with a security review, not a template edit.',
+  );
+
+  const mcpKeys = [
+    ...read('.env.railway.production.example').matchAll(
+      /^(ADMIN_MCP_[A-Z0-9_]*)=/gm,
+    ),
+  ].map((match) => match[1]);
+  assert.deepEqual(
+    mcpKeys,
+    [],
+    'the production env template must declare no ADMIN_MCP_* key. Preview-only ' +
+      'until a security review names production Access + DNS.',
   );
 
   // The same pair in the DEV template is expected and correct — that is how the

@@ -7,6 +7,9 @@ import {
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import {
   ADMIN_READ_OPERATION_KEY,
+  ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE,
+  ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE,
+  ADMIN_MCP_WRITES_DISABLED_CODE,
   ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
   ADMIN_WRITE_OPERATION_KEY,
   AuthAdminGuard,
@@ -17,9 +20,15 @@ import {
   ADMIN_NATIVE_WRITES_FLAG,
 } from './session/admin-native-session';
 import {
+  ADMIN_MCP_SESSION_FLAG,
+  ADMIN_MCP_SESSION_GENERATION_FLAG,
+  ADMIN_MCP_WRITES_FLAG,
+} from './session/admin-mcp-session';
+import {
   ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG,
   ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
 } from './admin-native-write-capability';
+import { ADMIN_MCP_READ_KEY, ADMIN_MCP_WRITE_KEY } from './admin-mcp-write';
 
 function context(headers: Record<string, string>, method = 'GET') {
   const req: {
@@ -300,6 +309,8 @@ describe('AuthAdminGuard session-channel write gate', () => {
       readOperation?: boolean;
       writeOperation?: boolean;
       nativeWriteCapability?: string;
+      mcpWrite?: boolean;
+      mcpRead?: boolean;
     } = {},
   ) => {
     const reflector = {
@@ -308,6 +319,8 @@ describe('AuthAdminGuard session-channel write gate', () => {
         if (key === ADMIN_WRITE_OPERATION_KEY) return metadata.writeOperation;
         if (key === ADMIN_NATIVE_WRITE_CAPABILITY_KEY)
           return metadata.nativeWriteCapability;
+        if (key === ADMIN_MCP_WRITE_KEY) return metadata.mcpWrite;
+        if (key === ADMIN_MCP_READ_KEY) return metadata.mcpRead;
         return metadata.public ?? false;
       }),
     };
@@ -318,7 +331,9 @@ describe('AuthAdminGuard session-channel write gate', () => {
     );
   };
 
-  const claims = (channel: 'web' | 'native'): Record<string, unknown> => ({
+  const claims = (
+    channel: 'web' | 'native' | 'mcp',
+  ): Record<string, unknown> => ({
     sub: ADMIN_ID,
     typ: ADMIN_ACCESS_TOKEN_TYPE,
     session_channel: channel,
@@ -326,11 +341,16 @@ describe('AuthAdminGuard session-channel write gate', () => {
     ...(channel === 'native'
       ? { session_generation: 'test-generation-1' }
       : {}),
+    ...(channel === 'mcp'
+      ? { session_generation: 'test-mcp-generation-1' }
+      : {}),
   });
 
   beforeEach(() => {
     process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
     process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
+    process.env[ADMIN_MCP_SESSION_FLAG] = 'true';
+    process.env[ADMIN_MCP_SESSION_GENERATION_FLAG] = 'test-mcp-generation-1';
   });
 
   afterEach(() => {
@@ -338,6 +358,9 @@ describe('AuthAdminGuard session-channel write gate', () => {
     delete process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
     delete process.env[ADMIN_NATIVE_WRITES_FLAG];
     delete process.env[ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG];
+    delete process.env[ADMIN_MCP_SESSION_FLAG];
+    delete process.env[ADMIN_MCP_SESSION_GENERATION_FLAG];
+    delete process.env[ADMIN_MCP_WRITES_FLAG];
   });
 
   it('rejects typed access tokens with a missing or invalid channel', async () => {
@@ -433,6 +456,62 @@ describe('AuthAdminGuard session-channel write gate', () => {
     expect((caught as ForbiddenException).getResponse()).toEqual(
       expect.objectContaining({ code: ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE }),
     );
+  });
+
+  it('allows MCP reads and blocks MCP writes while the write flag is off', async () => {
+    const mcp = build(claims('mcp'), { mcpRead: true });
+    const get = context({ authorization: 'Bearer mcp' }, 'GET');
+    await expect(mcp.canActivate(get.ctx)).resolves.toBe(true);
+
+    const { ctx } = context({ authorization: 'Bearer mcp' }, 'PATCH');
+    let caught: unknown;
+    try {
+      await mcp.canActivate(ctx);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    expect((caught as ForbiddenException).getResponse()).toEqual(
+      expect.objectContaining({ code: ADMIN_MCP_WRITES_DISABLED_CODE }),
+    );
+  });
+
+  it('refuses undecorated MCP reads even on GET', async () => {
+    const mcp = build(claims('mcp'));
+    const { ctx } = context({ authorization: 'Bearer mcp' }, 'GET');
+    let caught: unknown;
+    try {
+      await mcp.canActivate(ctx);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    expect((caught as ForbiddenException).getResponse()).toEqual(
+      expect.objectContaining({ code: ADMIN_MCP_READ_NOT_ALLOWLISTED_CODE }),
+    );
+  });
+
+  it('still refuses undecorated MCP writes when the write flag is on', async () => {
+    process.env[ADMIN_MCP_WRITES_FLAG] = 'true';
+    const mcp = build(claims('mcp'));
+    const { ctx } = context({ authorization: 'Bearer mcp' }, 'PATCH');
+    let caught: unknown;
+    try {
+      await mcp.canActivate(ctx);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    expect((caught as ForbiddenException).getResponse()).toEqual(
+      expect.objectContaining({ code: ADMIN_MCP_WRITE_NOT_ALLOWLISTED_CODE }),
+    );
+  });
+
+  it('allows an allowlisted MCP write when the write flag is on', async () => {
+    process.env[ADMIN_MCP_WRITES_FLAG] = 'true';
+    const mcp = build(claims('mcp'), { mcpWrite: true });
+    const { ctx } = context({ authorization: 'Bearer mcp' }, 'PATCH');
+    await expect(mcp.canActivate(ctx)).resolves.toBe(true);
   });
 
   it.each([

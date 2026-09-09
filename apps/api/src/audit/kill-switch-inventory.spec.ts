@@ -96,6 +96,8 @@ describe('kill-switch inventory', () => {
     // true. Anchor on switches that must always exist.
     expect(flags).toContain('WITHDRAWALS_ENABLED');
     expect(flags).toContain('ADMIN_NATIVE_SESSION_ENABLED');
+    expect(flags).toContain('ADMIN_MCP_SESSION_ENABLED');
+    expect(flags).toContain('ADMIN_MCP_WRITES_ENABLED');
     expect(flags.length).toBeGreaterThan(10);
   });
 
