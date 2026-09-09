@@ -58,6 +58,8 @@
     "tailwindcss",
     "source-map-support",
     "babel-preset-expo",
+    "@react-native/babel-plugin-codegen",
+    "@react-native/codegen",
     "react-test-renderer",
     "react-native-screens",
     "react-native-worklets",
