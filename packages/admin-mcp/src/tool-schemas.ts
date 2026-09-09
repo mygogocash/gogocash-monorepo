@@ -137,8 +137,7 @@ export const TOOL_INPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
 };
 
-export const DEFAULT_MCP_PUBLIC_ORIGIN =
-  "https://mcp-admin-preview.gogocash.co";
+const DEFAULT_MCP_PUBLIC_ORIGIN = "https://mcp-admin-preview.gogocash.co";
 
 export function publicMcpOrigin(
   env: { MCP_PUBLIC_ORIGIN?: string },

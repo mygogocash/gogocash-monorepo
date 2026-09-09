@@ -305,4 +305,42 @@ describe("verifyPresentedAccessJwt", () => {
       /invalid token/,
     );
   });
+
+  it("refetches JWKS when the kid is missing from cache", async () => {
+    clearAccessJwksCache();
+    const pairA = await rsaKeyPair();
+    const pairB = await rsaKeyPair();
+    const jwkA = {
+      ...((await crypto.subtle.exportKey(
+        "jwk",
+        pairA.publicKey,
+      )) as JsonWebKey),
+      kid: "kid-a",
+    };
+    const jwkB = {
+      ...((await crypto.subtle.exportKey(
+        "jwk",
+        pairB.publicKey,
+      )) as JsonWebKey),
+      kid: "kid-b",
+    };
+    const claims = {
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      iss: ACCESS_ISS,
+      aud: "id",
+    };
+    const tokenA = await signRs256Jwt(pairA.privateKey, claims, "kid-a");
+    const tokenB = await signRs256Jwt(pairB.privateKey, claims, "kid-b");
+    let fetches = 0;
+    const fetchImpl: typeof fetch = async () => {
+      fetches += 1;
+      const keys = fetches === 1 ? [jwkA] : [jwkA, jwkB];
+      return new Response(JSON.stringify({ keys }), {
+        headers: { "content-type": "application/json" },
+      });
+    };
+    await verifyPresentedAccessJwt(tokenA, accessEnv, fetchImpl);
+    await verifyPresentedAccessJwt(tokenB, accessEnv, fetchImpl);
+    assert.equal(fetches, 2);
+  });
 });

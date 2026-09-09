@@ -19,9 +19,6 @@ export const ALLOWED_WRITE_TOOLS = [
   "save_top_brands",
 ] as const;
 
-export type DeniedAdminMcpTool = (typeof DENIED_ADMIN_MCP_TOOLS)[number];
-export type AllowedWriteTool = (typeof ALLOWED_WRITE_TOOLS)[number];
-
 export function isDeniedAdminMcpTool(name: string): boolean {
   return (DENIED_ADMIN_MCP_TOOLS as readonly string[]).includes(name);
 }

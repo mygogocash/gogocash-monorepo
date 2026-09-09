@@ -23,7 +23,7 @@ function readTrimmed(env: NodeJS.ProcessEnv, key: string): string {
   return value ? value : "";
 }
 
-export function isProductionApiUrl(apiUrl: string): boolean {
+function isProductionApiUrl(apiUrl: string): boolean {
   try {
     return PRODUCTION_HOSTS.has(new URL(apiUrl).hostname);
   } catch {
@@ -49,7 +49,7 @@ export function isAllowedAdminMcpApiUrl(
   }
 }
 
-export function isLoopbackApiUrl(apiUrl: string): boolean {
+function isLoopbackApiUrl(apiUrl: string): boolean {
   try {
     const host = new URL(apiUrl).hostname;
     return host === "localhost" || host === "127.0.0.1";

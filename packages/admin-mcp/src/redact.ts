@@ -42,7 +42,7 @@ const WITHDRAW_DROP = new Set([
   "tx_hash",
 ]);
 
-export function redactWithdrawRow(
+function redactWithdrawRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   const redacted: Record<string, unknown> = {};
@@ -65,7 +65,7 @@ export function redactWithdrawRow(
   };
 }
 
-export function redactConversionRow(
+function redactConversionRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   const userId = row.user_id ?? row.user;

@@ -135,6 +135,13 @@ function decodeJwtJson(part: string): unknown {
   }
 }
 
+function isUsableRs256Jwk(jwk: JsonWebKey & { kid?: string }): boolean {
+  if (jwk.kty !== "RSA") return false;
+  if (jwk.use && jwk.use !== "sig") return false;
+  if (jwk.alg && jwk.alg !== "RS256") return false;
+  return true;
+}
+
 async function loadJwks(
   jwksUrl: string,
   fetchImpl: typeof fetch,
@@ -153,6 +160,11 @@ async function loadJwks(
     keys?: Array<JsonWebKey & { kid?: string }>;
   };
   const keys = Array.isArray(jwks.keys) ? jwks.keys : [];
+  if (keys.length === 0) {
+    const previous = jwksCache.get(jwksUrl);
+    if (previous?.keys.length) return previous.keys;
+    throw new Error("jwks unavailable");
+  }
   jwksCache.set(jwksUrl, { keys, exp: now + JWKS_CACHE_TTL_MS });
   return keys;
 }
@@ -179,10 +191,14 @@ async function verifyRs256Jwt(
   }
 
   let keys = await loadJwks(jwksUrl, fetchImpl);
-  let jwk = keys.find((key) => key.kid === parsedHeader.kid);
+  let jwk = keys.find(
+    (key) => key.kid === parsedHeader.kid && isUsableRs256Jwk(key),
+  );
   if (!jwk) {
     keys = await loadJwks(jwksUrl, fetchImpl, true);
-    jwk = keys.find((key) => key.kid === parsedHeader.kid);
+    jwk = keys.find(
+      (key) => key.kid === parsedHeader.kid && isUsableRs256Jwk(key),
+    );
   }
   if (!jwk) throw new Error("unknown kid");
 
@@ -314,13 +330,25 @@ export async function handleAccessOAuthRequest(
     let codeVerifier: string;
     try {
       const parsed = JSON.parse(stored) as {
-        oauthReqInfo?: { clientId: string; scope: string[] };
-        codeVerifier?: string;
+        oauthReqInfo?: {
+          clientId?: unknown;
+          scope?: unknown;
+        };
+        codeVerifier?: unknown;
       };
-      if (!parsed.oauthReqInfo?.clientId || !parsed.codeVerifier) {
+      if (
+        typeof parsed.oauthReqInfo?.clientId !== "string" ||
+        !parsed.oauthReqInfo.clientId ||
+        typeof parsed.codeVerifier !== "string" ||
+        !parsed.codeVerifier ||
+        !Array.isArray(parsed.oauthReqInfo.scope)
+      ) {
         return new Response("Invalid state", { status: 400 });
       }
-      oauthReqInfo = parsed.oauthReqInfo;
+      oauthReqInfo = parsed.oauthReqInfo as {
+        clientId: string;
+        scope: string[];
+      };
       codeVerifier = parsed.codeVerifier;
     } catch {
       return new Response("Invalid state", { status: 400 });
@@ -341,10 +369,15 @@ export async function handleAccessOAuthRequest(
     if (!tokenResponse.ok) {
       return new Response("Access token exchange failed", { status: 401 });
     }
-    const tokens = (await tokenResponse.json()) as {
-      access_token?: unknown;
-      id_token?: unknown;
-    };
+    let tokens: { access_token?: unknown; id_token?: unknown };
+    try {
+      tokens = (await tokenResponse.json()) as {
+        access_token?: unknown;
+        id_token?: unknown;
+      };
+    } catch {
+      return new Response("Access token exchange failed", { status: 401 });
+    }
     const accessToken =
       typeof tokens.access_token === "string" ? tokens.access_token : "";
     const idToken = typeof tokens.id_token === "string" ? tokens.id_token : "";
@@ -358,13 +391,26 @@ export async function handleAccessOAuthRequest(
     }
     let email: string | null = null;
     try {
-      const payload = await verifyRs256Jwt(
-        idToken || accessToken,
+      const accessPayload = await verifyRs256Jwt(
+        accessToken,
         env.ACCESS_JWKS_URL,
         fetchImpl,
       );
-      assertIssuerAndAudience(payload, expectedIss, env.ACCESS_CLIENT_ID);
-      email = emailFromAccessPayload(payload);
+      assertIssuerAndAudience(accessPayload, expectedIss, env.ACCESS_CLIENT_ID);
+      email = emailFromAccessPayload(accessPayload);
+      if (idToken) {
+        const idPayload = await verifyRs256Jwt(
+          idToken,
+          env.ACCESS_JWKS_URL,
+          fetchImpl,
+        );
+        assertIssuerAndAudience(idPayload, expectedIss, env.ACCESS_CLIENT_ID);
+        const idEmail = emailFromAccessPayload(idPayload);
+        if (email && idEmail && email !== idEmail) {
+          throw new Error("email mismatch");
+        }
+        email = email ?? idEmail;
+      }
     } catch {
       return new Response("Access token verification failed", { status: 401 });
     }

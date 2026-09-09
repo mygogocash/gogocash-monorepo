@@ -26,8 +26,8 @@ import {
 } from "./tools.js";
 
 export const ADMIN_MCP_HTTP_MAX_BODY_BYTES = 65_536;
-export const ADMIN_MCP_SESSION_CACHE_TTL_MS = 60_000;
-export const ADMIN_MCP_PROTOCOL_VERSION = "2025-03-26";
+const ADMIN_MCP_SESSION_CACHE_TTL_MS = 60_000;
+const ADMIN_MCP_PROTOCOL_VERSION = "2025-03-26";
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
   "2024-11-05",
@@ -149,9 +149,12 @@ async function resolveAdminToken(
   accessJwt: string,
   deps: AdminMcpHttpDeps,
   apiUrl: string,
+  allowCache: boolean,
 ): Promise<string> {
   const now = deps.now ?? Date.now;
-  const cache = deps.sessionCache ?? defaultSessionCache;
+  const cache = allowCache
+    ? (deps.sessionCache ?? defaultSessionCache)
+    : undefined;
   const cacheKey = cache ? await hashAccessJwt(accessJwt) : "";
   if (cache) {
     const hit = cache.get(cacheKey);
@@ -419,7 +422,12 @@ export async function handleAdminMcpHttp(
 
   let adminToken: string;
   try {
-    adminToken = await resolveAdminToken(accessJwt, deps, apiUrl);
+    adminToken = await resolveAdminToken(
+      accessJwt,
+      deps,
+      apiUrl,
+      shouldVerifyAccessJwt,
+    );
   } catch {
     return unauthorized(request, deps.env, "MCP session exchange failed");
   }

@@ -216,6 +216,7 @@ describe("handleAdminMcpHttp", () => {
     const options = {
       authorization: "Bearer same-access-jwt",
       cache,
+      verifyAccessJwt: async () => undefined,
       exchange: async () => {
         exchanges += 1;
         return "admin-token";
@@ -232,6 +233,22 @@ describe("handleAdminMcpHttp", () => {
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.equal(exchanges, 1);
+  });
+
+  it("does not cache Railway tokens unless Access JWT was verified", async () => {
+    let exchanges = 0;
+    const cache = new Map<string, { token: string; exp: number }>();
+    const options = {
+      authorization: "Bearer same-access-jwt",
+      cache,
+      exchange: async () => {
+        exchanges += 1;
+        return "admin-token";
+      },
+    };
+    await rpcRequest({ jsonrpc: "2.0", id: 1, method: "ping" }, options);
+    await rpcRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, options);
+    assert.equal(exchanges, 2);
   });
 
   it("accepts an Access JWT from OAuth props without a request Bearer", async () => {

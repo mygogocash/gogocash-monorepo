@@ -20,6 +20,7 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  console.error("Admin MCP server failed:", error);
+  const name = error instanceof Error ? error.name : "unknown";
+  console.error(`Admin MCP server failed (${name}).`);
   process.exitCode = 1;
 });

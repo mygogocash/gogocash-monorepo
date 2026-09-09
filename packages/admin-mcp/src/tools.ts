@@ -39,7 +39,7 @@ export type AdminMcpToolContext = {
   writesEnabled: boolean;
 };
 
-export const READ_TOOLS = [
+const READ_TOOLS = [
   "ping",
   "admin_whoami",
   "list_offers",

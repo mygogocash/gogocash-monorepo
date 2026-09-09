@@ -28,7 +28,7 @@ function rejectAccessJwt(): never {
   );
 }
 
-export function createAccessJwtVerifier(
+function createAccessJwtVerifier(
   config: AdminMcpAccessJwtConfig,
 ): AccessJwtVerifier {
   const client = jwksRsa({
