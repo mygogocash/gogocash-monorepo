@@ -97,6 +97,7 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
     adminAddRewardConversionForQuest: jest.fn().mockResolvedValue({ ok: true }),
     createRewardList: jest.fn().mockResolvedValue({ ok: true }),
     createConversionReward: jest.fn().mockResolvedValue({ ok: true }),
+    distributeQuestRank: jest.fn().mockResolvedValue({ ok: true }),
     approveWithdrawRequest: jest.fn().mockResolvedValue({ ok: true }),
     markWithdrawPaid: jest.fn().mockResolvedValue({ ok: true }),
     checkWithdraw: jest.fn().mockResolvedValue({ ok: true }),
@@ -182,6 +183,14 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
       send: (agent, token) =>
         agent
           .post('/withdraw/create-conversion-reward')
+          .set('authorization', `Bearer ${token}`)
+          .send({}),
+    },
+    {
+      label: 'POST /withdraw/distribute-quest-rank (mints a rank prize)',
+      send: (agent, token) =>
+        agent
+          .post('/withdraw/distribute-quest-rank')
           .set('authorization', `Bearer ${token}`)
           .send({}),
     },

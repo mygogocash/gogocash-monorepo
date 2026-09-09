@@ -298,6 +298,8 @@ export interface QuestRewardSavePayload {
   acknowledge_live_reward_change?: boolean;
 }
 
+export type QuestRankPayoutStatus = "paid" | "unpaid" | "not_funded";
+
 export interface QuestLeaderboardRow {
   rank: number;
   user_id: string;
@@ -310,6 +312,8 @@ export interface QuestLeaderboardRow {
   bonus_over_300_received: number;
   reward: number;
   currency: string;
+  payout_status?: QuestRankPayoutStatus;
+  payout_conversion_id?: string | null;
 }
 
 export interface QuestLeaderboardResponse {

@@ -86,7 +86,9 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain('metricId: "rejected"');
     expect(designFile).toContain('metricId: "myCashback"');
     expect(designFile).toContain('metricId: "totalWithdrawn"');
-    expect(designFile).toContain("Lifetime cashback confirmed");
+    // Reworded 2026-09-09: the total now also holds referral bonus cash and
+    // GoGoQuest prize money, so the hint names all three sources.
+    expect(designFile).toContain("purchase cashback, referral bonuses, and GoGoQuest prizes");
     expect(designFile).toContain("3,504.60");
     expect(designFile).toContain("633.60");
     expect(designFile).toContain("THB");
@@ -677,9 +679,9 @@ describe("Account hub route parity", () => {
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webReferralPage");
-    expect(designFile).toContain("Invite friends to GOGOCASH & get a 20 THB bonus!");
+    expect(designFile).toContain("Invite friends to GOGOCASH and earn cash when they shop.");
     expect(designFile).toContain(
-      "Share your link or referral code below and enjoy your bonus instantly"
+      "Share your link or referral code below."
     );
     expect(designFile).toContain("Refer & Earn");
     expect(designFile).toContain("For each friend that you invite");

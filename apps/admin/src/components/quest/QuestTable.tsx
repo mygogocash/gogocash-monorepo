@@ -97,6 +97,7 @@ import {
   saveQuestRewards,
   saveQuestTasks,
 } from "@/lib/query/questQueries";
+import QuestWinnerPayoutCell from "@/components/quest/QuestWinnerPayoutCell";
 import type { Offer, OffersQuery } from "@/types/api";
 import type { MembershipTier } from "@/types/adminModules";
 import type {
@@ -156,6 +157,7 @@ import {
   DEFAULT_REWARD_DELAY_DAYS,
   questWinnerGate,
   type QuestWinnerGate,
+  questHasReferralPurchaseTask,
 } from "./questWinnerGate";
 import { questStepStates, type QuestStepId } from "./questStepState";
 import { resolveQuestRewardModel } from "./questRewardModel";
@@ -388,7 +390,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   };
 }
 
-function makeTaskConfigDraft(
+/** Exported for the round-trip guard in QuestTable.referralCapRemoved.source.test.ts. */
+export function makeTaskConfigDraft(
   quest?: ResponseQuestDate | null,
 ): TaskConfigDraft {
   return {
@@ -413,7 +416,8 @@ function optionalPositiveInteger(value: string): number | null {
   return Number(value);
 }
 
-function buildTaskConfigPayload(
+/** Exported alongside makeTaskConfigDraft, for the same guard. */
+export function buildTaskConfigPayload(
   draft: TaskConfigDraft,
 ): Pick<QuestTaskConfigSavePayload, "audience" | "reward_caps"> {
   const tierIds = [...new Set(draft.tierIds.map((value) => value.trim()))]
@@ -442,9 +446,10 @@ function validateTaskConfig(draft: TaskConfigDraft): string | null {
   ) {
     return "Add at least one membership tier for the selected audience.";
   }
+  // `maxReferralsPerUser` is deliberately absent: the field is gone from the
+  // form, so a stored value is not something an admin could correct here.
   for (const [label, value] of [
     ["Max awards per user", draft.maxAwardsPerUser],
-    ["Max referrals per user", draft.maxReferralsPerUser],
   ] as const) {
     if (
       value.trim() &&
@@ -1039,6 +1044,7 @@ export default function QuestTable({
         rewardDistributionScheduledAt:
           selectedQuest?.reward_distribution_scheduled_at,
         rewardStatus: selectedQuest?.reward_status,
+        hasReferralPurchaseTask: questHasReferralPurchaseTask(selectedQuest),
       }),
     [selectedQuest],
   );
@@ -1976,6 +1982,8 @@ export default function QuestTable({
                       rewardDistributionScheduledAt:
                         quest.reward_distribution_scheduled_at,
                       rewardStatus: quest.reward_status,
+                      hasReferralPurchaseTask:
+                        questHasReferralPurchaseTask(quest),
                     });
                     return (
                       <TableRow key={quest._id}>
@@ -3466,6 +3474,10 @@ export default function QuestTable({
                   >
                     Max awards per user
                   </label>
+                  <p className="mb-1 text-xs text-gray-400 dark:text-gray-500">
+                    Does not apply to friend referral tasks — referral points
+                    have no cap.
+                  </p>
                   <Input
                     id="quest-task-max-awards"
                     name="quest-task-max-awards"
@@ -3478,29 +3490,6 @@ export default function QuestTable({
                       setTaskConfigDraft((current) => ({
                         ...current,
                         maxAwardsPerUser: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="quest-task-max-referrals"
-                    className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                  >
-                    Max referrals per user
-                  </label>
-                  <Input
-                    id="quest-task-max-referrals"
-                    name="quest-task-max-referrals"
-                    type="number"
-                    min="1"
-                    value={taskConfigDraft.maxReferralsPerUser}
-                    disabled={!canEditQuestEligibility}
-                    placeholder="No cap"
-                    onChange={(event) =>
-                      setTaskConfigDraft((current) => ({
-                        ...current,
-                        maxReferralsPerUser: event.target.value,
                       }))
                     }
                   />
@@ -4140,6 +4129,9 @@ export default function QuestTable({
                           Reward
                         </TableCell>
                         <TableCell isHeader className="px-4 py-3 text-right">
+                          Payout
+                        </TableCell>
+                        <TableCell isHeader className="px-4 py-3 text-right">
                           Bonuses
                         </TableCell>
                       </TableRow>
@@ -4206,6 +4198,25 @@ export default function QuestTable({
                                 row.reward ?? configuredReward.reward,
                                 row.currency ?? configuredReward.currency,
                               )}
+                            </TableCell>
+                            <TableCell className="px-4 py-3 text-right">
+                              <QuestWinnerPayoutCell
+                                questId={selectedQuest?._id ?? ""}
+                                row={{
+                                  ...row,
+                                  reward: row.reward ?? configuredReward.reward,
+                                  currency:
+                                    row.currency ?? configuredReward.currency,
+                                }}
+                                canPay={
+                                  winnerGate.open &&
+                                  role === "super_admin" &&
+                                  !isLatestAvailableLeaderboard
+                                }
+                                onPaid={() => {
+                                  void leaderboardQuery.refetch();
+                                }}
+                              />
                             </TableCell>
                             <TableCell className="px-4 py-3 text-right text-xs text-gray-500 dark:text-gray-400">
                               <div>
@@ -4384,16 +4395,9 @@ export default function QuestTable({
                           <p className="text-theme-xs text-gray-500 dark:text-gray-400">
                             {rewardDistributionDraft.mode === "manual" ? (
                               <>
-                                On — you hand these out yourself, any time, on
-                                the{" "}
-                                <Link
-                                  href="/reward"
-                                  className="text-brand-600 dark:text-brand-400 underline underline-offset-2"
-                                >
-                                  Create Reward
-                                </Link>{" "}
-                                page. Still add the ranks below so the prize
-                                ladder is recorded.
+                                On — you hand these out yourself from the
+                                Winners list after the round settles. Create
+                                Reward stays the backstop for a one-off grant.
                               </>
                             ) : (
                               "Off — the system pays the winners automatically at the scheduled time."

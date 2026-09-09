@@ -59,6 +59,7 @@ function row(
     icon: "go",
     key: `${overrides.questId}:${overrides.taskKey}`,
     points: "+10 Points",
+    pointsValue: 10,
     progressLabel: "",
     state: "not_started",
     stateLabel: "",

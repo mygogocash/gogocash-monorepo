@@ -42,6 +42,13 @@ const permissions = vi.hoisted(() => ({
   role: "super_admin",
 }));
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: { user: { id: "admin-1" } },
+    status: "authenticated",
+  }),
+}));
+
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     role: permissions.role,
@@ -185,6 +192,7 @@ vi.mock("@/lib/query/questQueries", () => ({
   fetchAdminQuests: questQueries.fetchAdminQuests,
   fetchQuestEffectiveTasks: questQueries.fetchQuestEffectiveTasks,
   fetchQuestLeaderboard: questQueries.fetchQuestLeaderboard,
+  distributeQuestRank: vi.fn(),
   fetchQuestManagementCapabilities:
     questQueries.fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary: questQueries.fetchQuestTaskDeeplinkSummary,
@@ -1273,7 +1281,10 @@ describe("QuestTable management tabs", () => {
       screen.getByRole("combobox", { name: "Quest audience" }),
     ).toBeDisabled();
     expect(screen.getByLabelText("Max awards per user")).toBeDisabled();
-    expect(screen.getByLabelText("Max referrals per user")).toBeDisabled();
+    // "Max referrals per user" was removed 2026-09-09: referral points carry no
+    // cap, so the engine never read it and the input only misled whoever typed
+    // in it. See QuestTable.referralCapRemoved.source.test.ts.
+    expect(screen.queryByLabelText("Max referrals per user")).toBeNull();
     // Task-row economics are now editable while the campaign runs. This is the
     // founder-facing change: repricing a brand mid-flight was the whole ask.
     expect(screen.getByRole("combobox", { name: "Task type" })).toBeEnabled();

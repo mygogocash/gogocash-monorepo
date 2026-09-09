@@ -1075,7 +1075,11 @@ export const webWalletCashbackSummary = {
       // wrapped to two lines while its partner "Total withdrawn" sat on one, and the
       // word repeated the card's own subject. Reads as a pair now.
       label: "Total earned",
-      hint: "Lifetime cashback confirmed from your GoGoCash purchases.",
+      // Widened 2026-09-09: the total stopped being purchase cashback alone the
+      // moment quest prizes and referral bonuses started paying into the wallet
+      // as real approved conversions. A customer reading the old hint could not
+      // reconcile this figure with what they had actually spent.
+      hint: "Everything you have earned — purchase cashback, referral bonuses, and GoGoQuest prizes.",
       amount: "3,504.60",
       currency: "THB",
       metricId: "totalEarned",
@@ -1311,7 +1315,10 @@ export const webReferralPage = {
   title: "Referral",
   hero: {
     imageAsset: "referral-hero-banner",
-    alt: "Invite friends to GOGOCASH & get a 20 THB bonus! Share your link or referral code below and enjoy your bonus instantly",
+    // Reworded 2026-09-09: the ฿20 bonus was deleted from the payout engine.
+    // This string is read aloud, so it was the only reward promise a
+    // screen-reader user received — and it was the promise we stopped keeping.
+    alt: "Invite friends to GOGOCASH and earn cash when they shop. Share your link or referral code below.",
   },
   earn: {
     title: "Refer & Earn",
@@ -1347,11 +1354,11 @@ export const webReferralPage = {
     title: "Share with Friends and Get Rewards",
     kicker: "Step-by-Step:",
     imageAsset: "referral-step-banner",
-    alt: "Step-by-Step: Share with Friends and Get Rewards. Copy your unique referral link. Share it with your friends via chat, email, or social media. You both earn 20 THB!",
+    alt: "Step-by-Step: Share with Friends and Get Rewards. Copy your unique referral link. Share it with your friends via chat, email, or social media. You earn cash each time they shop.",
     bullets: [
       "Copy your unique referral link.",
       "Share it with your friends via chat, email, or social media.",
-      "You both earn 20 THB!",
+      "You earn cash each time they shop.",
     ],
   },
   faq: {
@@ -1366,6 +1373,16 @@ export const webReferralPage = {
         question: "Refunds, Cancellations, & no-shows",
         answer:
           "If a referred friend's qualifying purchase is refunded or reversed, related referral rewards may be adjusted or removed according to the program rules.",
+      },
+      {
+        question: "When do I get paid?",
+        answer:
+          "Your cash bonus arrives after your friend's cashback is approved, never before — the shop confirms the purchase with us first, which usually takes a few weeks. Quest points are different: the sign-up half lands as soon as your friend creates an account.",
+      },
+      {
+        question: "How long does my friend have to shop?",
+        answer:
+          "Quest points give your friend 90 days from signing up to make their first purchase. The cash bonus has no deadline — it pays on each of their first 10 approved purchases, whenever those happen.",
       },
       {
         question: "Tracking Disclaimers",

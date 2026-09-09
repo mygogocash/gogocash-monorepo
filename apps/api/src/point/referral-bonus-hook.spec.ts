@@ -180,6 +180,115 @@ describe('buildReferralBonusHook notify', () => {
   });
 });
 
+describe('the bonus row records the friend purchase that earned it', () => {
+  /*
+   * The wallet shows this as the row's only reference. The bonus's own
+   * `conversion_id` is a negative deterministic hash — idempotency plumbing that
+   * matches nothing a member or an agent can look up — so without this the row
+   * has no traceable id at all.
+   *
+   * It must be a real field, not only the `adv_sub1` string: the conversion
+   * schema is strict, so an undeclared field is dropped silently on write and
+   * the app would render nothing while every app-side test stayed green.
+   */
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+
+  // The whole path is behind the kill switch; without this the hook returns
+  // `disabled` and never reaches the conversion write.
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  const conversionModel = () => ({ updateOne: jest.fn(async () => ({})) });
+
+  const depsWith = (conversions: { updateOne: jest.Mock }) => ({
+    userModel: {
+      findById: jest.fn(() => ({
+        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+      })),
+    } as never,
+    feeRateModel: {
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_percent: 10 }),
+      })),
+    } as never,
+    referralPayoutModel: {
+      updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+      countDocuments: jest.fn(async () => 0),
+    } as never,
+    conversionModel: conversions as never,
+  });
+
+  it('writes the source conversion id as a number the wallet can render', async () => {
+    const conversions = conversionModel();
+    const hook = buildReferralBonusHook(depsWith(conversions));
+
+    await hook({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 771733281,
+      sourcePayoutKey: 'legacy:purchase:conversion:771733281',
+    });
+
+    const [, update] = conversions.updateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $setOnInsert: Record<string, unknown> },
+    ];
+    expect(update.$setOnInsert.referral_bonus_source_conversion_id).toBe(
+      771733281,
+    );
+  });
+
+  it('keeps the older adv_sub1 form so rows already written still resolve', async () => {
+    const conversions = conversionModel();
+    const hook = buildReferralBonusHook(depsWith(conversions));
+
+    await hook({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 771733281,
+      sourcePayoutKey: 'legacy:purchase:conversion:771733281',
+    });
+
+    const [, update] = conversions.updateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $setOnInsert: Record<string, unknown> },
+    ];
+    expect(update.$setOnInsert.adv_sub1).toBe(
+      'referral_bonus:source_conversion:771733281',
+    );
+  });
+
+  it('never writes the friend identity onto the row', async () => {
+    // A transaction id is fine to show. A user id is not — see the masking rule
+    // the invited-friends list already enforces.
+    const conversions = conversionModel();
+    const hook = buildReferralBonusHook(depsWith(conversions));
+
+    await hook({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 771733281,
+      sourcePayoutKey: 'legacy:purchase:conversion:771733281',
+    });
+
+    const [, update] = conversions.updateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $setOnInsert: Record<string, unknown> },
+    ];
+    expect(JSON.stringify(update.$setOnInsert)).not.toContain(REFEREE);
+  });
+});
+
 describe('buildReferralBonusHook onAttributed', () => {
   const REFERRER = new Types.ObjectId();
   const REFEREE = new Types.ObjectId().toHexString();

@@ -5968,7 +5968,7 @@
       "file": "src/components/quest/QuestTable.tsx",
       "rule": "color",
       "token": "text-brand-600",
-      "count": 6
+      "count": 5
     },
     {
       "file": "src/components/quest/QuestTable.tsx",

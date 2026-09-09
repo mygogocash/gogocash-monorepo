@@ -94,6 +94,12 @@ async function creditReferrerCash(
         bonus_payout: 0,
         source: 'involve',
         adv_sub1: `referral_bonus:source_conversion:${credit.sourceConversionId}`,
+        // The friend's purchase that earned this bonus, as a number rather
+        // than a prefixed string. The wallet shows it as the row's only
+        // reference — the bonus's own conversion_id is an internal negative
+        // hash that matches nothing anyone can look up. adv_sub1 keeps the
+        // older form so rows written before this field still resolve.
+        referral_bonus_source_conversion_id: credit.sourceConversionId,
       },
     },
     { upsert: true },

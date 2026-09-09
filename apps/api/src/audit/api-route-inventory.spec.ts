@@ -362,18 +362,22 @@ describe('API route inventory', () => {
     // +0 controllers / +1 path / +1 total / +1 public 2026-09-08: GET
     // /robots.txt. Origin file so Cloudflare's managed `Allow: /` cannot leave
     // the API crawlable. No credentials, no data; Googlebot-specific Disallow.
+    // +0 controllers / +1 path / +1 total / +1 role_gated 2026-09-09:
+    // POST /withdraw/distribute-quest-rank at @Roles('superadmin'). Pays one
+    // settled winner rank through the same fee-exempt quest conversion as
+    // Create Reward, bound to the current leaderboard holder.
     // +1 controller / +3 paths / +3 total / +3 role_gated 2026-09-09:
     // AdminEmailsController GET /admin/emails/{members,catalog,ops-routing}
     // at @Roles('viewer') + notification:view. Members is access-logged;
     // catalog and ops-routing are read-only and never return the shared
     // mailbox address.
     expect(inventory.counts).toEqual({
-      total: 523,
+      total: 524,
       controllers: 80,
-      paths: 450,
+      paths: 451,
       public: 83,
       authenticated: 119,
-      role_gated: 314,
+      role_gated: 315,
       partner_scoped: 1,
       internal: 6,
     });
@@ -409,7 +413,13 @@ describe('API route inventory', () => {
 
   // #2464: Sponsor MVP-E ships admin CRUD + GET /go/:code only. Partner Connect
   // event ingest is MVP-S (#2467) — naming the absent route so a premature
-  // scaffold fails by path, not as `524 !== 523`.
+  // scaffold fails by path, not as `525 !== 524`.
+  it('classifies POST /withdraw/distribute-quest-rank as role-gated', () => {
+    expect(
+      findRoute(inventory, 'POST', '/withdraw/distribute-quest-rank'),
+    ).toMatchObject({ classification: 'role-gated' });
+  });
+
   it('never advertises Partner Connect event ingest before MVP-S (#2464/#2467)', () => {
     const partnerEvents = inventory.routes.filter(
       (route) =>

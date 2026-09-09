@@ -244,13 +244,16 @@ describe("mapListCheckToWalletTxRows", () => {
 
   it("maps a bank withdrawal to a negative withdraw row with a masked account", () => {
     const [row] = mapListCheckToWalletTxRows({ allConversions: [], withdrawList: [wd({})] });
+    // Restructured 2026-09-09: the destination left the headline for its own
+    // line, so the headline is one translatable word and "Bank transfer" — which
+    // said nothing the account line does not — is gone.
     expect(row).toMatchObject({
       kind: "withdraw",
       amount: "-500.00",
       status: "pending",
-      info: "Bank transfer",
+      info: "SCB · ***7890",
     });
-    expect(row.brand).toBe("Withdraw to SCB ***7890");
+    expect(row.brand).toBe("Withdraw");
   });
 
   it('treats method "bank_transfer" (real prod value) as a bank transfer', () => {
@@ -258,9 +261,9 @@ describe("mapListCheckToWalletTxRows", () => {
       allConversions: [],
       withdrawList: [wd({ method: "bank_transfer", bank_name: "Kasikornbank", account_number: "0009", amount_net: 80 })],
     });
-    expect(row.info).toBe("Bank transfer");
+    expect(row.info).toBe("Kasikornbank · ***0009");
     expect(row.amount).toBe("-80.00");
-    expect(row.brand).toBe("Withdraw to Kasikornbank ***0009");
+    expect(row.brand).toBe("Withdraw");
   });
 
   it("maps statuses: approved/paid→success, pending→pending, rejected→failed", () => {

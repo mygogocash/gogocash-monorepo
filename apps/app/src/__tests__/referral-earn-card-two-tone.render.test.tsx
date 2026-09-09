@@ -114,7 +114,11 @@ describe("Refer & Earn — two-tone card", () => {
     // 5.3:1 on the band, where the shared body colour (accentSoft #007D5E) is 1.3:1.
     expect(
       channels(
-        getComputedStyle(screen.getByText("For each friend that you invite")).color,
+        // The subtitle is derived from the live rewards now, not fixed copy —
+        // it stops mid-sentence otherwise. Same element, same style role.
+        getComputedStyle(
+          screen.getByText("Two ways to earn when a friend joins you."),
+        ).color,
       ),
     ).toBe("207,245,232");
   });
@@ -245,7 +249,12 @@ describe("Refer & Earn — two-tone card", () => {
     ]) {
       expect(screen.getByLabelText(label), `${label} survived the redesign`).toBeTruthy();
     }
-    expect(screen.getByText("For each friend that you invite")).toBeTruthy();
+    expect(
+      screen.getByText("Two ways to earn when a friend joins you."),
+    ).toBeTruthy();
+    // …and the two reward cards it now summarises.
+    expect(screen.getByText("Cash, every time they shop")).toBeTruthy();
+    expect(screen.getByText("200 points a friend")).toBeTruthy();
     expect(screen.getByText("Share your referral link")).toBeTruthy();
     expect(screen.getByText("Referral code")).toBeTruthy();
     expect(screen.getByText("Share referral link on social media")).toBeTruthy();

@@ -1581,6 +1581,17 @@ export class QuestTaskProgressService {
             ...(task.task_type === 'brand_purchase'
               ? { offer: customerOffer(task) }
               : {}),
+            // The app cannot describe a referral task without this. An
+            // `account_created` task pays its points whole; a
+            // `first_earning_conversion` task pays half on sign-up and the rest
+            // when the friend's first cashback is approved, and only that one
+            // has a purchase window to state. Told nothing, the app defaults to
+            // the wrong sentence and promises points it will not pay yet.
+            ...(task.task_type === 'friend_referral' &&
+            (task.completion_rule === 'account_created' ||
+              task.completion_rule === 'first_earning_conversion')
+              ? { completion_rule: task.completion_rule }
+              : {}),
             progress: {
               state,
               current,

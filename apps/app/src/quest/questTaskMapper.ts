@@ -19,6 +19,13 @@ export type QuestTaskProgressUnit =
 
 export type QuestTaskRow = {
   capLabel?: string;
+  /**
+   * The referral task's completion rule, when the server states a known one.
+   * Decides whether the points arrive whole or in two halves — see
+   * `buildReferralRewardCards`. Absent for every other task type, and for an
+   * unrecognised value: a server string must not become a rendered promise.
+   */
+  completionRule?: QuestTaskCompletionRule;
   capReached?: boolean;
   capReason?: "max_awards_per_user" | "max_referrals_per_user";
   current: number;
@@ -27,6 +34,8 @@ export type QuestTaskRow = {
   key: string;
   logoUri?: string;
   points: string;
+  /** The same points as a number — `points` is display text, not arithmetic. */
+  pointsValue: number;
   progressLabel: string;
   questId?: string;
   state: QuestTaskProgressState;
@@ -44,6 +53,7 @@ type CanonicalQuestProgress = {
 };
 
 type CanonicalQuestTask = {
+  completion_rule?: unknown;
   offer?: unknown;
   points?: unknown;
   progress?: unknown;
@@ -61,6 +71,17 @@ type CanonicalTaskProgress = {
   target?: unknown;
   unit?: unknown;
 };
+
+/** The only two rules the engine implements; anything else is not stated. */
+export type QuestTaskCompletionRule =
+  | "account_created"
+  | "first_earning_conversion";
+
+function readCompletionRule(value: unknown): QuestTaskCompletionRule | undefined {
+  return value === "account_created" || value === "first_earning_conversion"
+    ? value
+    : undefined;
+}
 
 const taskIconByType: Record<CanonicalQuestTaskType, QuestTaskIcon> = {
   brand_purchase: "go",
@@ -139,6 +160,7 @@ function mapQuestTask(
         })
       : undefined;
   const href = resolveProgressTaskHref(taskType, offerId);
+  const completionRule = readCompletionRule(task.completion_rule);
 
   return {
     ...(capReached
@@ -154,8 +176,16 @@ function mapQuestTask(
     icon: taskIconByType[taskType],
     key: `${questId}:${taskKey}`,
     ...(logoUri ? { logoUri } : {}),
+    ...(completionRule ? { completionRule } : {}),
     points: formatQuestPoints(points),
-    progressLabel: formatProgress(current, target, unit, locale),
+    pointsValue: points,
+    progressLabel: formatProgress(
+      current,
+      target,
+      unit,
+      locale,
+      completionRule,
+    ),
     questId,
     state,
     stateLabel: progressStateLabel(state, locale),
@@ -220,6 +250,7 @@ function formatProgress(
   target: number | null,
   unit: QuestTaskProgressUnit,
   locale: Locale,
+  completionRule?: QuestTaskCompletionRule,
 ): string {
   if (unit === "thb_minor") {
     const currentThb = formatNumber(current / 100, locale);
@@ -235,9 +266,17 @@ function formatProgress(
   // points carry no ceiling by design, so name the friends instead.
   if (unit === "referral" && target == null) {
     const count = formatNumber(current, locale);
-    return locale === "th"
-      ? `ชวนเพื่อนแล้ว ${count} คน`
-      : `${count} ${current === 1 ? "friend" : "friends"} invited`;
+    const invited =
+      locale === "th"
+        ? `ชวนเพื่อนแล้ว ${count} คน`
+        : `${count} ${current === 1 ? "friend" : "friends"} invited`;
+    // The points pill shows what the TASK is worth. On the two-stage rule a
+    // friend banks only half of that on sign-up, and nothing on the row said
+    // so — inviting two friends looked like twice the pill's number earned.
+    if (completionRule !== "first_earning_conversion") return invited;
+    if (locale === "th") return `${invited} · ครึ่งแรกเมื่อสมัคร ครึ่งหลังเมื่อซื้อ`;
+    if (locale === "vi") return `${invited} · một nửa khi đăng ký, một nửa khi mua`;
+    return `${invited} · half on sign-up, half when they buy`;
   }
 
   const targetText =

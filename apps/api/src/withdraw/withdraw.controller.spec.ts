@@ -76,6 +76,7 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     adminAddRewardConversionForQuest: jest.fn().mockResolvedValue({ ok: true }),
     createRewardList: jest.fn().mockResolvedValue({ created: 1 }),
     createConversionReward: jest.fn().mockResolvedValue({ created: true }),
+    distributeQuestRank: jest.fn().mockResolvedValue({ created: true }),
   } as jest.Mocked<Partial<WithdrawService>>;
 }
 
@@ -842,6 +843,41 @@ describe('WithdrawController', () => {
         expect(service.createConversionReward).not.toHaveBeenCalled();
       },
     );
+
+    it('distributeQuestRank > forwards the reviewed rank, command key, and actor', async () => {
+      const body = {
+        quest_id: '507f1f77bcf86cd799439011',
+        rank: 1,
+        user: '507f1f77bcf86cd799439012',
+        expected_amount: 1200,
+        expected_currency: 'THB',
+      };
+      const req = {
+        user: {
+          sub: 'admin-1',
+          email: 'operator@gogocash.co',
+          role: 'superadmin',
+        },
+      } as unknown as Request;
+
+      await controller.distributeQuestRank(
+        req,
+        body,
+        'legacy:quest:507f1f77bcf86cd799439011:rank:1:user:507f1f77bcf86cd799439012',
+        'admin-1',
+      );
+
+      expect(service.distributeQuestRank).toHaveBeenCalledWith(
+        body,
+        'legacy:quest:507f1f77bcf86cd799439011:rank:1:user:507f1f77bcf86cd799439012',
+        {
+          id: 'admin-1',
+          label: 'operator@gogocash.co',
+          role: 'superadmin',
+        },
+        HQ_ACCESS,
+      );
+    });
   });
 
   it('marks the native MyCashback eligibility POST as read-only for the session gate', () => {

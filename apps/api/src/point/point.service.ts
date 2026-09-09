@@ -91,7 +91,10 @@ import {
   legacyQuestPayoutConfigChecksum,
   legacySocialRewardAllowlist,
 } from 'src/tasks/legacy-reward-manifest';
-import { legacySocialPayoutKey } from 'src/tasks/legacy-reward-identity';
+import {
+  legacyRankPayoutKey,
+  legacySocialPayoutKey,
+} from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
@@ -2971,7 +2974,7 @@ export class PointService {
 
     // Worldwide ranks first. Country tokens only drop out-of-scope PII —
     // they must not re-rank. Minting still uses getQuestRankListOfPoint.
-    const data = leaderboard.map((row: Record<string, unknown>, index) => {
+    const ranked = leaderboard.map((row: Record<string, unknown>, index) => {
       const rank = index + 1;
       const reward = this.rewardForRank((quest as any).rewards, rank);
       return {
@@ -2986,6 +2989,25 @@ export class PointService {
         bonus_over_300_received: Number(row.bonus_over_300_received ?? 0),
         reward: reward.reward,
         currency: reward.currency,
+      };
+    });
+    const payouts = await this.questRankPayoutIndex(
+      String((quest as any)._id),
+      ranked,
+    );
+    const data = ranked.map((row) => {
+      if (row.reward <= 0) {
+        return {
+          ...row,
+          payout_status: 'not_funded' as const,
+          payout_conversion_id: null,
+        };
+      }
+      const paid = payouts.get(`${row.rank}:${row.user_id}`);
+      return {
+        ...row,
+        payout_status: paid ? ('paid' as const) : ('unpaid' as const),
+        payout_conversion_id: paid ?? null,
       };
     });
     const allowedUserIds = await this.userIdsInMarketScope(
@@ -3027,6 +3049,56 @@ export class PointService {
           ? data
           : data.filter((row) => allowedUserIds.has(row.user_id)),
     };
+  }
+
+  private async questRankPayoutIndex(
+    questId: string,
+    rows: Array<{ rank: number; user_id: string; reward: number }>,
+  ): Promise<Map<string, string>> {
+    const paid = new Map<string, string>();
+    const funded = rows.filter((row) => row.reward > 0 && row.user_id);
+    if (funded.length === 0) return paid;
+
+    const userObjectIds = funded
+      .map((row) => row.user_id)
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+    const conversions = (await this.conversionModel
+      .find({
+        offer_name: 'reward_conversion_quest',
+        quest_synthetic_reward: true,
+        conversion_status: 'approved',
+        $or: [
+          { adv_sub3: questId },
+          ...(userObjectIds.length > 0
+            ? [{ user_id: { $in: userObjectIds } }]
+            : []),
+        ],
+      })
+      .lean()) as unknown as Array<Record<string, unknown>>;
+
+    for (const row of funded) {
+      let payoutKey: string | null = null;
+      try {
+        payoutKey = legacyRankPayoutKey(questId, row.user_id, row.rank);
+      } catch {
+        payoutKey = null;
+      }
+      const match = conversions.find((conversion) => {
+        const userId = String(conversion.user_id ?? '');
+        const rank = String(conversion.adv_sub5 ?? '');
+        const quest = String(conversion.adv_sub3 ?? '');
+        const key = String(conversion.quest_payout_key ?? '');
+        if (payoutKey && key === payoutKey) return true;
+        return (
+          userId === row.user_id &&
+          quest === questId &&
+          rank === String(row.rank)
+        );
+      });
+      if (match?._id) paid.set(`${row.rank}:${row.user_id}`, String(match._id));
+    }
+    return paid;
   }
 
   async getQuestTaskDeeplinkSummary(

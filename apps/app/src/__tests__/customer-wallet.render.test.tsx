@@ -182,15 +182,16 @@ describe("CustomerWalletScreen (render)", () => {
 
   it("tabs are functional: switching to Earning filters out withdraw rows", () => {
     renderScreen();
-    // All tab at mount shows a withdraw row.
-    expect(screen.getByText("Withdraw to PromptPay")).toBeTruthy();
+    // The destination moved out of the headline into its own line, so a
+    // withdraw row is identified by that line rather than by "Withdraw to X".
+    expect(screen.getByText("PromptPay · ***5678")).toBeTruthy();
     // Activate the Earning tab → withdraw rows are filtered out, earn rows remain.
     fireEvent.click(screen.getByText("Earning Transactions"));
-    expect(screen.queryByText("Withdraw to PromptPay")).toBeNull();
+    expect(screen.queryByText("PromptPay · ***5678")).toBeNull();
     expect(screen.getByText("Glow Theory")).toBeTruthy();
     // Switch to Withdraw → only withdraw rows; the earn row is gone.
     fireEvent.click(screen.getByText("Withdraw Transactions"));
-    expect(screen.getByText("Withdraw to PromptPay")).toBeTruthy();
+    expect(screen.getByText("PromptPay · ***5678")).toBeTruthy();
     expect(screen.queryByText("Glow Theory")).toBeNull();
   });
 

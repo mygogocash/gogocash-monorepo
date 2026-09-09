@@ -1428,6 +1428,38 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
     return { service, userId, questId };
   };
 
+  it('tells the app which completion rule the task runs', async () => {
+    /*
+     * The customer app decides what to promise from this field: an
+     * `account_created` task pays its points whole, a `first_earning_conversion`
+     * task pays half on sign-up and half when the friend's first cashback is
+     * approved, and only the second has a 90-day window to state.
+     *
+     * Without it the app cannot tell the two apart and defaults to the wrong
+     * sentence — it reads "paid in full when they create an account" over a task
+     * that pays half of that, which is a promise we do not keep.
+     */
+    const { service, userId } = harness({ maxReferrals: null, rows: [] });
+
+    const [quest] = await service.getCustomerProgress(userId.toHexString(), at);
+
+    expect(quest.tasks[0]).toMatchObject({
+      task_type: 'friend_referral',
+      completion_rule: 'account_created',
+    });
+  });
+
+  it('does not put a completion rule on tasks that have none', async () => {
+    // Only friend_referral carries one; anything else would be inventing a rule.
+    const { service, userId } = harness({ maxReferrals: null, rows: [] });
+    const [quest] = await service.getCustomerProgress(userId.toHexString(), at);
+    for (const task of quest.tasks) {
+      if (task.task_type !== 'friend_referral') {
+        expect(task).not.toHaveProperty('completion_rule');
+      }
+    }
+  });
+
   it('stays in_progress after one awarded referral', async () => {
     const { service, userId } = harness({
       maxReferrals: 5,

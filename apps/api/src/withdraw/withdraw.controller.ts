@@ -53,6 +53,7 @@ import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
+import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.dto';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
@@ -588,6 +589,38 @@ export class WithdrawController {
     const actor = requireAdminActor(req);
     assertExpectedAdminActor(expectedAdminId, actor.id);
     return this.withdrawService.createConversionReward(
+      body,
+      idempotencyKey,
+      actor,
+      await this.resolveAccess(req),
+    );
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
+  @Post('distribute-quest-rank')
+  @ApiBody({ type: RequestDistributeQuestRank })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description:
+      'Stable command key; an identical retry returns the first reward conversion',
+  })
+  @ApiHeader({
+    name: 'X-Expected-Admin-Id',
+    required: true,
+    description:
+      'Admin identity bound to the reviewed command; must match the authenticated actor',
+  })
+  async distributeQuestRank(
+    @Req() req: Request,
+    @Body() body: RequestDistributeQuestRank,
+    @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers('x-expected-admin-id') expectedAdminId?: string,
+  ) {
+    const actor = requireAdminActor(req);
+    assertExpectedAdminActor(expectedAdminId, actor.id);
+    return this.withdrawService.distributeQuestRank(
       body,
       idempotencyKey,
       actor,

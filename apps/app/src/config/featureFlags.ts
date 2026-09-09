@@ -42,11 +42,20 @@ export function isSpendEnabled(): boolean {
 }
 
 /**
- * The ฿20 referral reward.
+ * The ฿20 referral reward — RETIRED 2026-09-09, and this flag now controls
+ * NOTHING.
  *
- * Founder call 2026-08-14: the payout is not live, so every claim of it is hidden — the
- * Step-by-Step section and the "Earn ฿20 for every friend who joins" pill. Inviting itself
- * still works; it is the reward that cannot be honoured yet.
+ * It used to hide the Step-by-Step section and the "Earn ฿20 for every friend
+ * who joins" pill. The reward itself was removed from the payout engine, so
+ * those claims were deleted rather than hidden and the flag lost its last
+ * consumer. Setting EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=0 hides nothing.
+ *
+ * The live switch is per-market `feature.referral` in Country OS, read by
+ * CustomerReferralScreen and CustomerFaqsScreen.
+ *
+ * Left in place because the name is still declared in .env.example, eas.json,
+ * both web Dockerfiles and scripts/railway-apply-secrets.sh; removing it is a
+ * deployment-config change and belongs in its own piece of work.
  */
 export function resolveReferralRewardEnabled(
   value: string | undefined,

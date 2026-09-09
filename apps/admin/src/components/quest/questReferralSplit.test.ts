@@ -32,7 +32,7 @@ describe("referralSplitNotice", () => {
       joined: 5,
       purchased: 5,
       message:
-        "Splits in half: 5 points when the friend joins, 5 more when their cashback is approved.",
+        "Splits in half: 5 points when the friend joins, 5 more when their cashback is approved. The friend has 90 days from signing up to buy.",
     });
   });
 

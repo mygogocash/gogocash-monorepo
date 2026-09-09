@@ -1,3 +1,4 @@
+import apiClient from "@/lib/api";
 import client from "@/lib/axios/client";
 import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import type {
@@ -95,6 +96,20 @@ export async function fetchQuestLeaderboard(
     `/point/admin-quest/${questId}/leaderboard`,
   );
   return data;
+}
+
+export async function distributeQuestRank(
+  body: {
+    quest_id: string;
+    rank: number;
+    user: string;
+    expected_amount: number;
+    expected_currency: string;
+  },
+  idempotencyKey: string,
+  expectedAdminId: string,
+): Promise<unknown> {
+  return apiClient.distributeQuestRank(body, idempotencyKey, expectedAdminId);
 }
 
 export async function fetchQuestEffectiveTasks(

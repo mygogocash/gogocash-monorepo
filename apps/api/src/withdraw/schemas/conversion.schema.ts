@@ -264,6 +264,20 @@ export class Conversion {
   @Prop({ type: String, required: false })
   referral_bonus_payout_key?: string;
 
+  /**
+   * The referred friend's purchase that earned this bonus.
+   *
+   * The bonus row's own `conversion_id` is a negative deterministic hash, which
+   * exists to keep the credit idempotent and matches nothing anyone can look
+   * up. This is the real, positive network conversion id, and it is what the
+   * wallet shows as the row's only reference — a transaction id, never a person.
+   *
+   * Declared because the schema is strict: without a @Prop the write is dropped
+   * silently and the field never reaches the database.
+   */
+  @Prop({ type: Number, required: false })
+  referral_bonus_source_conversion_id?: number;
+
   /** Durable authorization/state for the legacy purchase Point writer. */
   @Prop({
     type: String,
