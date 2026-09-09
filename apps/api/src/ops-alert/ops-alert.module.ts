@@ -13,7 +13,10 @@ import {
   Conversion,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
+import { WithdrawSlaReminderCron } from './withdraw-sla-reminder.cron';
+import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
 import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
@@ -86,6 +89,9 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       // and never writes one. Registering the schema here rather than
       // importing WithdrawModule keeps this module's surface to schemas.
       { name: Conversion.name, schema: ConversionSchema },
+      // Read-only for the bank-transfer SLA reminder. Companions stay on the
+      // same collection; the sweep never writes a withdraw row.
+      { name: Withdraw.name, schema: WithdrawSchema },
     ]),
   ],
   providers: [
@@ -96,6 +102,8 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     StuckMintReservationCron,
     OnHoldConversionDigestService,
     OnHoldConversionDigestCron,
+    WithdrawSlaReminderService,
+    WithdrawSlaReminderCron,
     SchedulerHeartbeatWriter,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,

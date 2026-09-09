@@ -25,7 +25,7 @@ function subscriberPayload() {
       original_app_user_id: appUserId,
       entitlements: {
         gogopass: {
-          expires_date: '2026-09-09T12:00:00.000Z',
+          expires_date: '2027-09-09T12:00:00.000Z',
           product_identifier: 'gogopass_monthly_thb',
         },
       },

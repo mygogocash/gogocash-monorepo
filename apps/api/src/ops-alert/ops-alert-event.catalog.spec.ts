@@ -345,6 +345,39 @@ describe('ops alert catalog', () => {
     expect(requestedAt?.value).toBe('01-09-2026 (14:22)');
   });
 
+  it('renders the SLA reminder with transfer facts and a deep link to that withdrawal', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.sla_due', {
+      amount: '327.19',
+      currency: 'THB',
+      method: 'bank_transfer',
+      reference: '6a9cf37806b605463f5437b1',
+      userRef: '1d2c38',
+      occurredAt: '2026-09-06T05:00:40.000Z',
+      dueAt: '09-09-2026',
+      count: '2 of 3',
+    });
+
+    expect(rendered.subject).toBe(
+      'Transfer now — 327.19 THB due within 3 bank days',
+    );
+    expect(rendered.lines[0]).toContain('nearly past 3 Thai bank working days');
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'To transfer',
+      'Requested at',
+      'Due by',
+      'Working days used',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(rendered.text).not.toMatch(/account/i);
+  });
+
   it('drops a CTA whose record id is missing rather than linking to nowhere', () => {
     const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
       amount: '1,500.00',
@@ -773,6 +806,7 @@ describe('ops alert catalog', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (
         key === 'ops.withdrawal.requested' ||
+        key === 'ops.withdrawal.sla_due' ||
         key === 'ops.offers.pending_review_batch' ||
         key === 'ops.affiliate.stuck_mint_reservations' ||
         key === 'ops.scheduler.heartbeat_conflict' ||
