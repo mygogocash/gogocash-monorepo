@@ -4,12 +4,11 @@ import { StyleSheet, Text, View } from "react-native";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
-import { isReferralRewardEnabled } from "@mobile/config/featureFlags";
+import { customerFaqGroups } from "@mobile/design/faqCatalog";
 import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
-import { customerFaqGroups } from "@mobile/design/faqCatalog";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
@@ -31,12 +30,11 @@ export function CustomerFaqsScreen() {
   const styles = useThemedStyles(createCustomerFaqsScreenStyles);
   const router = useRouter();
   const tc = useCopy();
+  // Same per-market switch the Referral screen reads: a market with referral
+  // hidden should not answer questions about a programme it does not run.
   const chrome = useSessionAppChrome();
   const groups = customerFaqGroups({
-    referralRewardEnabled: resolveMarketLiveFeature(
-      chrome.features.referral,
-      isReferralRewardEnabled(),
-    ),
+    referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
   });
 
   /*

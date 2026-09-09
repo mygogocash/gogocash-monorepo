@@ -1,0 +1,254 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildReferralRewardCards,
+  referralEarnSubtitle,
+  REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT,
+  REFERRAL_PURCHASE_WINDOW_DAYS,
+} from "@mobile/referral/referralRewardCards";
+import { translateCopy } from "@mobile/i18n/messages";
+import overlay from "@mobile/messages/mobile-overlay.th.json";
+
+/**
+ * The referral screen has two rewards to sell and they are not the same shape.
+ *
+ * Cash is always on: 10% of what the brand paid, out of GoGoCash's own fee, on
+ * a friend's first ten approved purchases. Quest points exist only while a
+ * referral quest is running, and split in half when the task asks for a
+ * purchase as well as a sign-up.
+ *
+ * Every line is returned as English + values rather than an interpolated
+ * string, because `tc()` looks a translation up BY the English text — baking a
+ * number in produces a key no catalogue has, and the line silently renders in
+ * English for every Thai reader.
+ */
+
+const referralTask = (over: Record<string, unknown> = {}) => ({
+  taskType: "friend_referral" as const,
+  pointsValue: 200,
+  completionRule: "first_earning_conversion" as const,
+  state: "in_progress",
+  ...over,
+});
+
+const cards = (input: Parameters<typeof buildReferralRewardCards>[0]) =>
+  buildReferralRewardCards(input);
+
+const find = (
+  list: ReturnType<typeof buildReferralRewardCards>,
+  kind: "cash" | "points",
+) => list.find((c) => c.kind === kind);
+
+describe("referral reward cards > the cash card", () => {
+  it("shows whenever the live percentage is payable", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(cash).toBeDefined();
+    expect(cash?.body.values).toMatchObject({ percent: 10 });
+  });
+
+  it("carries the percentage as a value, never baked into the English", () => {
+    const cash = find(cards({ bonusPercent: 12, questTasks: [] }), "cash");
+    // If "12" appeared in the text, the Thai lookup would miss and fall back.
+    expect(cash?.body.text).not.toMatch(/12/);
+    expect(cash?.body.text).toContain("{percent}");
+  });
+
+  it("names the ten-purchase ceiling the payout engine enforces", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT).toBe(10);
+    expect(cash?.fine?.values).toMatchObject({
+      limit: REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT,
+    });
+  });
+
+  it("says the friend keeps their own cashback", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(cash?.body.text).toMatch(/cashback stays exactly the same/i);
+  });
+
+  for (const bad of [null, 0, -5, 101, Number.NaN]) {
+    it(`stays off rather than promising a broken ${String(bad)}%`, () => {
+      expect(find(cards({ bonusPercent: bad, questTasks: [] }), "cash")).toBeUndefined();
+    });
+  }
+});
+
+describe("referral reward cards > the points card", () => {
+  it("stays off when no referral quest is running", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [] });
+    expect(find(list, "points")).toBeUndefined();
+  });
+
+  it("ignores quest tasks that are not referrals", () => {
+    const list = cards({
+      bonusPercent: 10,
+      questTasks: [referralTask({ taskType: "brand_purchase" })],
+    });
+    expect(find(list, "points")).toBeUndefined();
+  });
+
+  it("appears with the live task's own points when one is running", () => {
+    const points = find(
+      cards({ bonusPercent: 10, questTasks: [referralTask()] }),
+      "points",
+    );
+    expect(points?.title.values).toMatchObject({ points: 200 });
+  });
+
+  it("splits an account-plus-purchase task into its two halves", () => {
+    const points = find(
+      cards({ bonusPercent: 10, questTasks: [referralTask()] }),
+      "points",
+    );
+    // Mirrors referralStageAwardPoints in the API: the joined half floors.
+    expect(points?.body.values).toMatchObject({ joined: 100, purchased: 100 });
+  });
+
+  it("gives the odd point to the purchase half, exactly as the engine does", () => {
+    const points = find(
+      cards({ bonusPercent: 10, questTasks: [referralTask({ pointsValue: 201 })] }),
+      "points",
+    );
+    expect(points?.body.values).toMatchObject({ joined: 100, purchased: 101 });
+  });
+
+  it("names the 90-day window only when a purchase is required", () => {
+    const split = find(
+      cards({ bonusPercent: 10, questTasks: [referralTask()] }),
+      "points",
+    );
+    expect(REFERRAL_PURCHASE_WINDOW_DAYS).toBe(90);
+    expect(split?.fine?.values).toMatchObject({
+      days: REFERRAL_PURCHASE_WINDOW_DAYS,
+    });
+  });
+
+  it("drops the window on an account-only task, which has no purchase to time", () => {
+    const accountOnly = find(
+      cards({
+        bonusPercent: 10,
+        questTasks: [referralTask({ completionRule: "account_created" })],
+      }),
+      "points",
+    );
+    expect(accountOnly).toBeDefined();
+    expect(accountOnly?.fine).toBeNull();
+    expect(accountOnly?.body.text).toMatch(/paid in full/i);
+  });
+
+  it("stays off for a task worth no points", () => {
+    const list = cards({
+      bonusPercent: 10,
+      questTasks: [referralTask({ pointsValue: 0 })],
+    });
+    expect(find(list, "points")).toBeUndefined();
+  });
+});
+
+describe("referral reward cards > order and subtitle", () => {
+  it("puts cash first, because cash is the one that is always true", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [referralTask()] });
+    expect(list.map((c) => c.kind)).toEqual(["cash", "points"]);
+  });
+
+  it("promises two ways to earn when both are live", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [referralTask()] });
+    expect(referralEarnSubtitle(list)?.text).toBe(
+      "Two ways to earn when a friend joins you.",
+    );
+  });
+
+  it("promises only cash between quests", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [] });
+    expect(referralEarnSubtitle(list)?.text).toBe(
+      "Earn cash whenever a friend you invited shops.",
+    );
+  });
+
+  it("promises only points when the percentage has not arrived yet", () => {
+    // Reachable on any build where the quest rows resolve before the
+    // authenticated percentage GET does, and permanently if that GET fails —
+    // the hook swallows its errors and returns undefined.
+    const list = cards({ bonusPercent: undefined, questTasks: [referralTask()] });
+    expect(list.map((c) => c.kind)).toEqual(["points"]);
+    expect(referralEarnSubtitle(list).text).toBe(
+      "Earn quest points when a friend joins you.",
+    );
+  });
+
+  it("still says something complete when neither reward is live", () => {
+    // Never null: the screen's old fixed subtitle stopped mid-sentence at "For
+    // each friend that you invite", which is the defect this work removes.
+    const list = cards({ bonusPercent: null, questTasks: [] });
+    expect(list).toEqual([]);
+    expect(referralEarnSubtitle(list).text).toBe(
+      "Share your link and invite your friends.",
+    );
+  });
+});
+
+describe("referral reward cards > every line reaches Thai and Vietnamese", () => {
+  const everyLine = () => {
+    const list = cards({ bonusPercent: 10, questTasks: [referralTask()] });
+    const accountOnly = cards({
+      bonusPercent: 10,
+      questTasks: [referralTask({ completionRule: "account_created" })],
+    });
+    const lines = [...list, ...accountOnly].flatMap((c) =>
+      [c.tag, c.title, c.body, c.fine].filter(Boolean),
+    );
+    const subtitles = [
+      referralEarnSubtitle(list),
+      referralEarnSubtitle(cards({ bonusPercent: 10, questTasks: [] })),
+      referralEarnSubtitle(cards({ bonusPercent: null, questTasks: [referralTask()] })),
+      referralEarnSubtitle(cards({ bonusPercent: null, questTasks: [] })),
+    ];
+    return [...lines, ...subtitles].map((l) => l!.text);
+  };
+
+  for (const locale of ["th", "vi"] as const) {
+    it(`resolves every card line in ${locale}`, () => {
+      const untranslated = [...new Set(everyLine())].filter(
+        (text) => translateCopy(text, locale) === text,
+      );
+      expect(untranslated).toEqual([]);
+    });
+  }
+
+  it("resolves each line to ITS OWN entry, not a stranger's", () => {
+    // "Not English" is too weak a check. The lookup is by English value and the
+    // web catalogue wins ties, so a line whose English already exists elsewhere
+    // resolves to that entry's Thai — translated, confident, and about
+    // something else entirely. "Always on" was exactly that: already a PDPA
+    // badge. This pins each line to the Thai written for it.
+    const overlayTh = overlay as Record<string, string>;
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      ["Always earning", overlayTh.referralCardCashTag],
+      ["Cash, every time they shop", overlayTh.referralCardCashTitle],
+      ["Counts on their first {limit} approved purchases.", overlayTh.referralCardCashFine],
+      ["This quest only", overlayTh.referralCardPointsTag],
+      ["{points} points a friend", overlayTh.referralCardPointsTitle],
+      ["Paid in full when they create an account.", overlayTh.referralCardPointsFull],
+      ["They have {days} days from signing up to shop.", overlayTh.referralCardPointsWindow],
+      ["Two ways to earn when a friend joins you.", overlayTh.referralEarnSubtitleBoth],
+      ["Earn cash whenever a friend you invited shops.", overlayTh.referralEarnSubtitleCash],
+      // The three that were left on the weak check, including both sentences
+      // that carry a number — the ones where resolving to a stranger's entry
+      // would also drop the {placeholder} and lose the figure entirely.
+      [
+        "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+        overlayTh.referralCardCashBody,
+      ],
+      [
+        "{joined} when they create an account, {purchased} more when their first cashback is approved.",
+        overlayTh.referralCardPointsSplit,
+      ],
+      ["Earn quest points when a friend joins you.", overlayTh.referralEarnSubtitlePoints],
+      ["Share your link and invite your friends.", overlayTh.referralEarnSubtitleNone],
+    ];
+    for (const [english, mine] of expected) {
+      expect(mine, `no Thai written for "${english}"`).toBeTruthy();
+      expect(translateCopy(english, "th"), english).toBe(mine);
+    }
+  });
+});

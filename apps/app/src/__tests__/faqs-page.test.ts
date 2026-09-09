@@ -38,39 +38,46 @@ function screenCode(): string {
 }
 
 describe("FAQs page — the catalogue behind it", () => {
-  it("groups > given the reward is live > then all three sets are present, in page order", () => {
-    const groups = customerFaqGroups({ referralRewardEnabled: true });
+  it("groups > all three sets are present, in page order", () => {
+    const groups = customerFaqGroups();
 
     expect(groups.map((group) => group.heading)).toEqual([
       webMissingOrdersPage.faqTitle,
       webReferralPage.faq.title,
       "Billing & membership FAQ",
     ]);
-    expect(groups.flatMap((group) => group.items)).toHaveLength(11);
+    // Three referral answers were dropped with the ฿20 reward and two written to
+    // replace them, so the referral set is one shorter than the parity list.
+    expect(groups.flatMap((group) => group.items)).toHaveLength(10);
   });
 
   it("groups > carries the SAME item objects the three pages render", () => {
     // Identity, not deep equality: a copy would pass a value check and still drift the
     // moment one side is reworded.
-    const groups = customerFaqGroups({ referralRewardEnabled: true });
+    const groups = customerFaqGroups();
 
     expect(groups[0]!.items).toBe(webMissingOrdersPage.faqs);
-    expect(groups[1]!.items).toEqual(webReferralPage.faq.items);
     expect(groups[2]!.items).toBe(MEMBERSHIP_FAQ_ITEMS);
+    // The referral set is filtered, so it is a new array of the same objects.
+    for (const item of groups[1]!.items) {
+      expect(webReferralPage.faq.items).toContain(item);
+    }
   });
 
-  it("groups > given the ฿20 reward is flagged off > then the reward-promising referral answers stay hidden", () => {
-    // Same gate the Referral page runs. Without it this page re-promises, on a page of
-    // its own, the reward the flag exists to hide.
-    const referral = customerFaqGroups({ referralRewardEnabled: false })[1]!;
+  it("groups > never re-promises the deleted ฿20 reward on a page of its own", () => {
+    // This page renders the same referral answers the Referral screen does. Three
+    // of them presupposed a reward that no longer exists in any build.
+    const referral = customerFaqGroups()[1]!;
 
     expect(referral.items.map((item) => item.question)).toEqual([
+      "When do I get paid?",
+      "How long does my friend have to shop?",
       "Tracking Disclaimers",
     ]);
   });
 
   it("groups > every question and answer reaches Thai", () => {
-    const untranslated = customerFaqGroups({ referralRewardEnabled: true })
+    const untranslated = customerFaqGroups()
       .flatMap((group) => [group.heading, ...group.items.flatMap((i) => [i.question, i.answer])])
       .filter((english) => {
         const key = EN_VALUE_TO_KEY.get(english);

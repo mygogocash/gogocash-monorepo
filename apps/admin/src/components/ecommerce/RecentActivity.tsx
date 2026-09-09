@@ -21,6 +21,7 @@ import { canonicalWithdrawStatus } from "@gogocash/contracts";
 import type { DataConversion, DataWithdrawsList } from "@/types/api";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import { conversionDisplayName } from "@/lib/offerDisplay";
 import React, { useEffect, useState, startTransition } from "react";
 
 const LIMIT = 5;
@@ -239,7 +240,7 @@ export default function RecentActivity() {
                       Conversion
                     </TableCell>
                     <TableCell className="text-theme-sm py-3 font-medium text-gray-800 dark:text-white/90">
-                      {item.data.offer_name || "—"}
+                      {conversionDisplayName(item.data)}
                     </TableCell>
                     <TableCell className="text-theme-sm py-3 text-gray-600 dark:text-gray-400">
                       {item.data.payout} {item.data.currency} ·{" "}

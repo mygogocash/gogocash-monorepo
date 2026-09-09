@@ -54,6 +54,14 @@ export type QuestWinnerGateInput = {
   rewardDistributionDelayDays?: number;
   rewardDistributionScheduledAt?: Date | string | null;
   rewardStatus?: boolean;
+  /**
+   * Whether this quest ran an "account + purchase" friend referral task.
+   * Those pay their second half when the friend's cashback is approved, which
+   * can be months after the quest closed — and late referral points are
+   * allowed to join a closed quest's score. So the board can still move after
+   * this gate opens, and whoever announces the winners should know that.
+   */
+  hasReferralPurchaseTask?: boolean;
   now?: Date;
 };
 
@@ -73,6 +81,26 @@ function instantOf(value: Date | string | null | undefined): number | null {
   if (value == null) return null;
   const time = new Date(value).getTime();
   return Number.isFinite(time) ? time : null;
+}
+
+/**
+ * Whether a quest runs an "account + purchase" referral task — the one whose
+ * second half can land after the quest closes. Tolerates a partly-typed quest
+ * because these rows come from `.lean()` reads that do no casting.
+ */
+export function questHasReferralPurchaseTask(
+  quest: { tasks?: readonly unknown[] } | null | undefined,
+): boolean {
+  const tasks = quest?.tasks;
+  if (!Array.isArray(tasks)) return false;
+  return tasks.some((task) => {
+    if (typeof task !== "object" || task === null) return false;
+    const row = task as { task_type?: unknown; completion_rule?: unknown };
+    return (
+      row.task_type === "friend_referral" &&
+      row.completion_rule === "first_earning_conversion"
+    );
+  });
 }
 
 export function questWinnerGate(input: QuestWinnerGateInput): QuestWinnerGate {
@@ -143,6 +171,11 @@ export function questWinnerGate(input: QuestWinnerGateInput): QuestWinnerGate {
     open: true,
     opensAt: null,
     title: "Winners — final",
-    body: "Safe to announce. Contact details ready to copy.",
+    // Still open — this is a caveat, not a block. A referral purchase half can
+    // arrive up to the friend's 90-day window and is allowed to join a closed
+    // quest's score, so "final" is final for everything except that.
+    body: input.hasReferralPurchaseTask
+      ? "Safe to announce, with one exception: a referral second half can still land and move the order. The friend has 90 days to buy, and their cashback is approved weeks after that — so the window is longer than 90 days from the quest closing. Contact details ready to copy."
+      : "Safe to announce. Contact details ready to copy.",
   };
 }

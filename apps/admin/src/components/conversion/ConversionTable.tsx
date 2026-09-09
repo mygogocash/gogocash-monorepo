@@ -1,5 +1,6 @@
 "use client";
 
+import { conversionDisplayName } from "@/lib/offerDisplay";
 import React, { useState, useEffect, useRef } from "react";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import toast from "react-hot-toast";
@@ -358,7 +359,7 @@ export default function ConversionTable() {
                   <div className="flex justify-between gap-4">
                     <dt className="text-gray-500 dark:text-gray-400">Offer</dt>
                     <dd className="font-medium text-gray-900 dark:text-gray-100">
-                      {viewConversion.offer_name}
+                      {conversionDisplayName(viewConversion)}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
@@ -769,7 +770,7 @@ export default function ConversionTable() {
                 {lists?.data?.map((list) => (
                   <AdminListCard
                     key={list.conversion_id}
-                    title={`${list.offer_name} (${list.conversion_id})`}
+                    title={`${conversionDisplayName(list)} (${list.conversion_id})`}
                     status={
                       <span className="text-sm text-gray-800 dark:text-gray-200">
                         {conversionStatusLabel(list.conversion_status)}
@@ -858,7 +859,7 @@ export default function ConversionTable() {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                            {list.offer_name} ({list.conversion_id})
+                            {conversionDisplayName(list)} ({list.conversion_id})
                           </div>
                           <div className="text-xs text-gray-500 dark:text-gray-400">
                             <p>

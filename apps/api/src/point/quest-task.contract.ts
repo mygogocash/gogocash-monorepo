@@ -116,6 +116,13 @@ export type QuestTaskProgressResponse = {
     points: number;
     wording_en: string;
     wording_th: string;
+    /**
+     * friend_referral only. Whether the points land whole on sign-up, or split
+     * with the second half held until the friend's first cashback is approved.
+     * The customer app has no other way to tell those apart, and describes the
+     * wrong one when it is absent.
+     */
+    completion_rule?: 'account_created' | 'first_earning_conversion';
     offer?: {
       id: string;
       name: string;

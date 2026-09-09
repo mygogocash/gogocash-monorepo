@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import { webReferralPage } from "@mobile/design/webDesignParity";
+import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (rel: string) => readFileSync(resolve(here, "..", rel), "utf8");
+
+const screenSource = read("screens/CustomerReferralScreen.tsx");
+const paritySource = read("design/webDesignParity.ts");
+
+/**
+ * The ฿20 signup bonus was deleted from the payout engine. Four places on this
+ * screen still promised it, one of them only to a screen reader, and the screen
+ * had nothing else to offer in its place — its headline stops mid-sentence at
+ * "For each friend that you invite".
+ *
+ * What replaces it is two cards built from what is actually true right now:
+ * cash always, quest points only while a quest runs.
+ */
+
+describe("referral screen > the ฿20 promise is gone", () => {
+  it("no longer offers a ฿20 pill", () => {
+    expect(screenSource).not.toContain("Earn ฿20 for every friend who joins");
+  });
+
+  it("does not promise 20 THB in the hero read aloud to screen readers", () => {
+    expect(webReferralPage.hero.alt).not.toMatch(/20\s*THB/i);
+  });
+
+  it("does not promise 20 THB anywhere else in the referral parity copy", () => {
+    const referralBlock = paritySource.slice(
+      paritySource.indexOf("export const webReferralPage"),
+    );
+    const end = referralBlock.indexOf("\n} as const;");
+    expect(referralBlock.slice(0, end)).not.toMatch(/20\s*THB/i);
+  });
+
+  it("keeps no reward-flag branch on the screen — there is no flagged reward left", () => {
+    expect(screenSource).not.toContain("rewardEnabled");
+  });
+});
+
+describe("referral screen > it renders the two reward cards", () => {
+  it("builds them from the shared rule, not from copy pasted into the view", () => {
+    expect(screenSource).toContain("buildReferralRewardCards");
+  });
+
+  it("takes the subtitle from the same source, so it cannot contradict the cards", () => {
+    expect(screenSource).toContain("referralEarnSubtitle");
+  });
+
+  it("reads the live percentage rather than hardcoding one", () => {
+    expect(screenSource).toContain("useReferralBonusPercent");
+  });
+
+  it("reads live quest tasks, so the points card follows the running quest", () => {
+    expect(screenSource).toContain("useQuestTaskRows");
+  });
+
+  it("fills the numbers after translation, never before", () => {
+    // tc(text, values) — the placeholder is substituted post-lookup so Thai and
+    // Vietnamese can put the number where their grammar wants it.
+    expect(screenSource).toMatch(/tc\(card\.\w+\.text, card\.\w+\.values\)/);
+  });
+});
+
+describe("referral screen > the FAQs answer the rules we actually run", () => {
+  it("drops every answer that presupposes the deleted reward", () => {
+    const questions = referralFaqItems().map((item) => item.question);
+    expect(questions).not.toContain("Exclusions");
+    expect(questions).not.toContain("Refunds, Cancellations, & no-shows");
+    expect(questions).not.toContain("Other terms and conditions");
+  });
+
+  it("keeps the tracking answer, which was never about the reward", () => {
+    expect(referralFaqItems().map((i) => i.question)).toContain(
+      "Tracking Disclaimers",
+    );
+  });
+
+  it("answers the two questions the new rules actually raise", () => {
+    const questions = referralFaqItems().map((item) => item.question);
+    expect(questions).toContain("When do I get paid?");
+    expect(questions).toContain("How long does my friend have to shop?");
+  });
+
+  it("takes no argument any more — nothing is flag-gated here", () => {
+    expect(referralFaqItems).toHaveLength(0);
+  });
+});

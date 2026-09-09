@@ -47,9 +47,18 @@ import {
   webReferralPage,
 } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
-import { isReferralRewardEnabled } from "@mobile/config/featureFlags";
-import { resolveMarketLiveFeature, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
+import {
+  resolveMarketLiveFeature,
+  useSessionAppChrome,
+} from "@mobile/navigation/appChrome";
+import { useReferralBonusPercent } from "@mobile/api/referralBonus";
+import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
+import {
+  buildReferralRewardCards,
+  FIXTURE_REFERRAL_REWARD_INPUT,
+  referralEarnSubtitle,
+} from "@mobile/referral/referralRewardCards";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -71,11 +80,6 @@ function resolveReferralSocialIconColor(link: SocialLink, colors: ThemeColors): 
 
 export function CustomerReferralScreen() {
   const tc = useCopy();
-  const chrome = useSessionAppChrome();
-  const rewardEnabled = resolveMarketLiveFeature(
-    chrome.features.referral,
-    isReferralRewardEnabled(),
-  );
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
@@ -141,11 +145,11 @@ export function CustomerReferralScreen() {
         referralCode={inviteLink.referralCode}
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} />
-      {rewardEnabled ? <ReferralStepsSection /> : null}
+      <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}
       <ShortcutCardGroup cards={["withdraw"]} />
-      <ReferralFaqsSection rewardEnabled={rewardEnabled} />
+      <ReferralFaqsSection />
     </ProfileSubPageFrame>
   );
 }
@@ -231,11 +235,27 @@ function ReferralEarnCard({
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  // What this screen can honestly promise today: cash whenever the live
+  // percentage is payable, quest points only while a referral quest runs.
+  // The per-market kill switch an operator flips in Country OS. It used to be
+  // read alongside the ฿20 environment flag; that flag is gone, so the market
+  // state is the whole gate now. A market set to "hidden" promises nothing —
+  // the invite mechanics stay, only the rewards go quiet.
   const chrome = useSessionAppChrome();
-  const rewardEnabled = resolveMarketLiveFeature(
-    chrome.features.referral,
-    isReferralRewardEnabled(),
-  );
+  const referralLive = resolveMarketLiveFeature(chrome.features.referral, true);
+  const bonusPercent = useReferralBonusPercent();
+  const questTasks = useQuestTaskRows();
+  // Fixtures mode has neither input — the percentage needs an authenticated GET
+  // and the quest rows need a running quest — so the screen would review as its
+  // own empty state. Same branch the invite link already takes.
+  const rewardCards = referralLive
+    ? buildReferralRewardCards(
+        getMobileEnv().accountDataSource === "fixtures"
+          ? FIXTURE_REFERRAL_REWARD_INPUT
+          : { bonusPercent, questTasks: questTasks.rows },
+      )
+    : [];
+  const earnSubtitle = referralEarnSubtitle(rewardCards);
   // #2347 — each box owns its own confirmation. A shared `copied` flag made
   // tapping the code box flip the link row to "Copied!" while the pressed
   // row stayed unchanged.
@@ -265,21 +285,42 @@ function ReferralEarnCard({
           <Text numberOfLines={2} style={[styles.earnTitle, styles.earnBandTitle]}>
             {tc(webReferralPage.earn.title)}
           </Text>
+          {/* The subtitle is derived from the same cards below it, so the two can
+              never contradict each other — the old one stopped mid-sentence at
+              "For each friend that you invite" once its ฿20 pill was hidden. */}
           <Text numberOfLines={2} style={[styles.earnBodyText, styles.earnBandBody]}>
-            {tc(webReferralPage.earn.subtitle)}
+            {tc(earnSubtitle.text)}
           </Text>
-          {/* Hidden with the reward itself (founder call 2026-08-14): this pill is the
-              promise a member actually reads, so leaving it while hiding the how-to would
-              still tell them they earn ฿20 for inviting. */}
-          {rewardEnabled ? (
-            <View style={styles.rewardPill}>
-              <Text style={styles.rewardPillEmoji}>🎁</Text>
-              <Text style={styles.rewardPillText}>
-                {tc("Earn ฿20 for every friend who joins")}
-              </Text>
-            </View>
-          ) : null}
         </View>
+        {/* Where the ฿20 pill used to sit. One card a reward, on the same 16 inset
+            the heading uses, separated by the band's own rhythm. */}
+        {rewardCards.length > 0 ? (
+          <View
+            style={[
+              styles.rewardCards,
+              isDesktop ? styles.rewardCardsDesktop : null,
+            ]}
+          >
+            {rewardCards.map((card) => (
+              <View key={card.kind} style={styles.rewardCard}>
+                <View style={styles.rewardPill}>
+                  <Text style={styles.rewardPillText}>{tc(card.tag.text)}</Text>
+                </View>
+                <Text style={styles.rewardCardTitle}>
+                  {tc(card.title.text, card.title.values)}
+                </Text>
+                <Text style={styles.rewardCardBody}>
+                  {tc(card.body.text, card.body.values)}
+                </Text>
+                {card.fine ? (
+                  <Text style={styles.rewardCardFine}>
+                    {tc(card.fine.text, card.fine.values)}
+                  </Text>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ) : null}
         {/* The owner's one amendment to the previewed option: rounded on all four sides,
             so the copy area reads as a capsule floating on the band rather than a panel
             joined to it. It therefore sits INSIDE the band — the green wraps every corner.
@@ -647,15 +688,17 @@ function ReferralStepsSection() {
   );
 }
 
-function ReferralFaqsSection({ rewardEnabled }: { rewardEnabled: boolean }) {
+function ReferralFaqsSection() {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   return (
     <View style={styles.faqSection}>
       <Text style={styles.faqTitle}>{tc(webReferralPage.faq.title)}</Text>
-      {/* Three of the four answers presuppose a live reward; the shared module
-          keeps them out of flagged-off builds. Tracking Disclaimers always shows. */}
-      <CustomerFaqAccordion items={referralFaqItems(rewardEnabled)} />
+      {/* Three answers presupposed the deleted ฿20 reward; the shared module
+          drops them in every build, since there is no longer a state in which
+          they would be true. Two answers written for the rules we actually run
+          took their place, and Tracking Disclaimers always shows. */}
+      <CustomerFaqAccordion items={referralFaqItems()} />
     </View>
   );
 }
@@ -862,6 +905,48 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontSize: typography.caption,
   },
   // #1864 — the empty-invites card/typography moved to the shared CustomerRouteState.
+  /*
+   * The two reward cards, where the ฿20 pill used to be. Nothing here is a new
+   * token: the card takes the same 20 radius and 16 padding as `earnPanel`
+   * beside it, the stack takes the band's own 16 side inset, and the tag IS the
+   * old reward pill with words in it instead of a gift emoji.
+   */
+  rewardCards: {
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  /* Matches earnHeaderDesktop, so the cards line up with the heading above them
+     instead of overhanging it by 16 on each side. */
+  rewardCardsDesktop: {
+    paddingHorizontal: 32,
+  },
+  rewardCard: {
+    backgroundColor: colors.card,
+    borderRadius: EARN_PANEL_RADIUS,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  rewardCardTitle: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: typography.action,
+    fontWeight: typography.actionWeight,
+    lineHeight: typography.actionLineHeight,
+  },
+  rewardCardBody: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: typography.body,
+    fontWeight: typography.bodyWeight,
+    lineHeight: typography.bodyLineHeight,
+  },
+  rewardCardFine: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    fontWeight: typography.captionWeight,
+    lineHeight: typography.captionLineHeight,
+  },
   rewardPill: {
     alignItems: "center",
     alignSelf: "flex-start",
@@ -874,9 +959,6 @@ function createReferralScreenStyles(colors: ThemeColors) {
     marginTop: 2,
     paddingHorizontal: 14,
     paddingVertical: 8,
-  },
-  rewardPillEmoji: {
-    fontSize: 15,
   },
   rewardPillText: {
     color: pickThemed(colors, "#00875A", colors.accentSoft),

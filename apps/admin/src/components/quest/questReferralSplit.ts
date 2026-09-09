@@ -8,6 +8,13 @@
  * (`QUEST_REVISION_REFERRAL_SPLIT_UNEVEN`). Naming it here means the operator
  * finds out while typing instead of at publish.
  */
+/**
+ * How long the friend has to make the qualifying purchase. Mirrors
+ * `REFERRAL_PURCHASE_WINDOW_DAYS` in the API's quest-task-progress service,
+ * which is where it is enforced.
+ */
+const REFERRAL_PURCHASE_WINDOW_DAYS = 90;
+
 export type ReferralSplitNotice = {
   even: boolean;
   joined: number;
@@ -36,7 +43,7 @@ export function referralSplitNotice(
     joined,
     purchased,
     message: even
-      ? `Splits in half: ${joined} points when the friend joins, ${purchased} more when their cashback is approved.`
+      ? `Splits in half: ${joined} points when the friend joins, ${purchased} more when their cashback is approved. The friend has ${REFERRAL_PURCHASE_WINDOW_DAYS} days from signing up to buy.`
       : `${points} cannot split in half. Use an even number of points for this rule.`,
   };
 }
