@@ -580,16 +580,18 @@ const WALLET_HERO_NOTCH_PATH =
  * resolve against the parent — founder screenshots 2026-09-04 showed a vertical seam on the
  * right of the pocket. Numeric onLayout size is the same contract as MobileTabletHomeHeader.
  *
- * Light, owner call 2026-08-12 ("Option B · mint bezel"): the dark fade ends at #F7F8F7,
- * which is the light page background exactly, so the bottom of the card dissolved into the
- * page. The light one stops in mint and stays part of the card.
+ * Light, owner call 2026-08-12 ("Option B · mint bezel"): the fade stops in mint
+ * so the card does not dissolve into the page.
+ *
+ * Dark, night pocket 2026-09-09: charcoal/green ground, no white stop — the old
+ * fade ended on the light page grey and read as a flashlight on Dark.
  */
 const WALLET_HERO_PANEL_STOPS = {
   dark: [
-    ["0", "#A9DBC6"],
-    ["0.16", "#D3EAE0"],
-    ["0.45", "#EDF3EF"],
-    ["1", "#F7F8F7"],
+    ["0", "#1C3D32"],
+    ["0.22", "#1A2E28"],
+    ["0.55", "#1C2A25"],
+    ["1", "#1A1F1D"],
   ],
   light: [
     ["0", "#A9DBC6"],
@@ -802,8 +804,6 @@ function useAccountPageShellStyles() {
 
 
 export function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
-  // Frosted wallet glass stays light in every theme; body copy stays #3B3B3B.
-
   return StyleSheet.create({
   viewport: {
     alignItems: "center",
@@ -966,14 +966,10 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     width: "100%",
   },
   walletHeroCard: {
-    // Owner redesign 2026-08-12 (ENG.svg) set one fixed palette for both themes.
-    // Follow-up owner call the same day ("Option B · mint bezel"): the ENG.svg
-    // grey reads well on the dark page but has no edge on the light one — the
-    // page behind it is the light page grey, barely a step away, and the white
-    // ring is invisible on it. Light gets a mint bezel and a mint edge so it is
-    // one branded object; dark keeps the reference values untouched.
-    backgroundColor: pickThemed(colors, "#E3F4EC", webProfileWalletHeroSurface.outerColor),
-    borderColor: pickThemed(colors, "#BFE3D4", "rgba(255,255,255,0.85)"),
+    // Light: 2026-08-12 Option B mint bezel. Dark: night pocket on colors.card
+    // so the hero is not a grey/white flashlight on the dark page.
+    backgroundColor: pickThemed(colors, "#E3F4EC", colors.card),
+    borderColor: pickThemed(colors, "#BFE3D4", "rgba(255,255,255,0.14)"),
     borderRadius: 20,
     borderWidth: 1,
     boxShadow: pickThemed(
@@ -1061,7 +1057,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   walletHeroPanelBody: {
     alignItems: "center",
     // Base colour under the Svg fade — if the paint ever fails, the card is still a card.
-    backgroundColor: pickThemed(colors, "#E4F1EA", "#EDF3EF"),
+    backgroundColor: pickThemed(colors, "#E4F1EA", colors.panelRaised),
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
     borderTopLeftRadius: 20,
@@ -1074,7 +1070,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     position: "relative",
   },
   walletKicker: {
-    color: pickThemed(colors, "#2F4A41", "#3B3B3B"),
+    color: pickThemed(colors, "#2F4A41", colors.muted),
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "500",
@@ -1087,7 +1083,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     marginTop: 2,
   },
   walletAmount: {
-    color: pickThemed(colors, "#123B30", "#3B3B3B"),
+    color: pickThemed(colors, "#123B30", colors.ink),
     fontFamily: typography.family,
     fontSize: 34,
     fontWeight: "800",
@@ -1098,14 +1094,14 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     lineHeight: 38,
   },
   walletCurrency: {
-    color: pickThemed(colors, "#123B30", "#3B3B3B"),
+    color: pickThemed(colors, "#123B30", colors.ink),
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "800",
     paddingBottom: 5,
   },
   walletUpdated: {
-    color: pickThemed(colors, "rgba(47, 74, 65, 0.8)", "rgba(59,59,59,0.8)"),
+    color: pickThemed(colors, "rgba(47, 74, 65, 0.8)", "rgba(232,236,234,0.72)"),
     fontFamily: typography.family,
     fontSize: 11,
     fontWeight: "500",

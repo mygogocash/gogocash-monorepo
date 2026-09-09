@@ -49,7 +49,9 @@ describe("the wallet hero panel's fade", () => {
   });
 
   it("keeps a flat colour underneath, so a failed paint is never a blank card", () => {
-    expect(shell).toMatch(/backgroundColor: pickThemed\(colors, "#E4F1EA", "#EDF3EF"\)/);
+    expect(shell).toMatch(
+      /backgroundColor: pickThemed\(colors, "#E4F1EA", colors\.panelRaised\)/,
+    );
   });
 
   it("draws the fade BEHIND the notch, or the dip would be painted over", () => {

@@ -14,6 +14,30 @@ Do not add tri-state theming to admin as part of mobile work. Do not default to
 dark mode automatically — the visual direction is a deliberate choice, not a
 default.
 
+## Wallet hero
+
+Light keeps the 2026-08-12 mint bezel (Option B). Dark uses a **night pocket**:
+`colors.card` bezel, `panelRaised` panel, `ink` type. The green band, mint id,
+notch and Withdraw pill are the same in both themes. Do not restore the ENG.svg
+grey/`#F7F8F7` panel on Dark — it reads as a flashlight on the night page.
+
+### Acceptance (night pocket)
+
+Same `AccountWalletHeroCard` on Profile and phone Wallet.
+
+- **Dark:** bezel is `colors.card`, not `#E4E4E4`. Panel fade has no white /
+  `#F7F8F7` stop. Amount / kicker / Last Updated are `ink` / `muted`. Amount vs
+  darkest fade stop ≥ 4.5:1.
+- **Light:** mint Option B unchanged (`#E3F4EC` bezel, fade ends `#EDF6F1`,
+  amount `#123B30`).
+- **Both:** band `#00AA80`, id `#83F2D6`, notch path, 14pt inset, Withdraw
+  `#00CC99`.
+- **System:** follows OS; no separate wallet theme. Admin stays unthemed.
+  Appearance default is not Dark.
+
+Proof: `apps/app/src/__tests__/wallet-hero-light-mint.test.ts`. Device: Dark,
+Light, and System on Profile and Wallet.
+
 ## Account sub-page surfaces
 
 Account sub-pages (e.g. Consent Preferences at `/privacy-center`) use a

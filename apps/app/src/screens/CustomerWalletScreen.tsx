@@ -1330,7 +1330,11 @@ function createWalletScreenStyles(colors: ThemeColors) {
   metricCardFeatured: {
     backgroundColor: pickThemed(colors, "#F0FBF8", colors.primarySoft),
     borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.28)", colors.borderStrong),
-    boxShadow: "0 12px 28px rgba(0, 93, 70, 0.08)",
+    boxShadow: pickThemed(
+      colors,
+      "0 12px 28px rgba(0, 93, 70, 0.08)",
+      "0 12px 28px rgba(0, 0, 0, 0.28)",
+    ),
     flexShrink: 0,
     gap: spacing.md,
     minWidth: 0,
@@ -1589,7 +1593,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontWeight: "700",
   },
   txAmountEarn: {
-    color: "#00B14F",
+    color: pickThemed(colors, "#00B14F", "#4ADE80"),
   },
   txAmountWithdraw: {
     color: pickThemed(colors, "#C0392B", colors.danger),

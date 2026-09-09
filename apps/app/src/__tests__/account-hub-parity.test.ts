@@ -124,6 +124,8 @@ describe("Account hub route parity", () => {
     expect(walletFile).toContain("Status");
     expect(designFile).toContain("It's been a while since your last wallet visit.");
     expect(walletFile).toContain("AccountWalletHeroCard");
+    // AC-5: same hero as Profile. AC-6: earn green has a dark leg.
+    expect(walletFile).toContain('pickThemed(colors, "#00B14F", "#4ADE80")');
     // Support now sits AFTER the transactions list, not between the hero and it.
     expect(walletFile).toMatch(
       /<WalletTransactions[\s\S]*?<ContactSupportSection/,
@@ -419,12 +421,10 @@ describe("Account hub route parity", () => {
     expect(shellFile).toContain("profileContentMobile");
     expect(shellFile).toContain("profileContentDesktop");
     expect(shellFile).toContain("webProfileWalletHeroSurface.headerColor");
-    expect(shellFile).toContain("webProfileWalletHeroSurface.outerColor");
-    // ENG.svg ink still paints the panel copy on the dark card. Owner follow-up
-    // 2026-08-12 ("Option B · mint bezel") gave light its own deep green, so the
-    // reference value now sits behind pickThemed rather than being applied raw.
-    expect(shellFile).toContain('pickThemed(colors, "#123B30", "#3B3B3B")');
-    expect(shellFile).toContain('pickThemed(colors, "#2F4A41", "#3B3B3B")');
+    // Dark night pocket uses colors.card, not the ENG.svg grey bezel.
+    expect(shellFile).not.toContain("webProfileWalletHeroSurface.outerColor");
+    expect(shellFile).toContain('pickThemed(colors, "#123B30", colors.ink)');
+    expect(shellFile).toContain('pickThemed(colors, "#2F4A41", colors.muted)');
     expect(shellFile).not.toMatch(/walletKicker:\s*\{[^}]*color:\s*colors\.ink/);
     expect(shellFile).not.toContain('backgroundColor: "rgba(194, 232, 246, 0.88)"');
     expect(shellFile).not.toContain('backgroundColor: "rgba(112, 157, 255, 0.28)"');
