@@ -214,7 +214,9 @@ describe('the bonus row records the friend purchase that earned it', () => {
       })),
     } as never,
     feeRateModel: {
-      findOne: jest.fn(() => ({ lean: async () => ({ referral_bonus_percent: 10 }) })),
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_percent: 10 }),
+      })),
     } as never,
     referralPayoutModel: {
       updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
