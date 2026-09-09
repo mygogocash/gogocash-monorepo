@@ -728,7 +728,9 @@ export class NotificationCampaignService {
   private async countReachable(
     filter: Record<string, unknown>,
   ): Promise<{ push: number; email: number }> {
-    const preferenceLookup = (enabledField: 'push_enabled' | 'email_enabled') => ({
+    const preferenceLookup = (
+      enabledField: 'push_enabled' | 'email_enabled',
+    ) => ({
       $lookup: {
         from: 'notificationpreferences',
         let: { userId: '$_id' },

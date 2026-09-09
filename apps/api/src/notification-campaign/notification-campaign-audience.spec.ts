@@ -205,9 +205,9 @@ describe('normalizeCampaignChannels', () => {
   });
 
   it('keeps a stable push-then-email order and drops unknown values', () => {
-    expect(normalizeCampaignChannels(['email', 'push', 'email', 'fax'])).toEqual(
-      ['push', 'email'],
-    );
+    expect(
+      normalizeCampaignChannels(['email', 'push', 'email', 'fax']),
+    ).toEqual(['push', 'email']);
     expect(normalizeCampaignChannels(['email'])).toEqual(['email']);
   });
 });
@@ -215,10 +215,7 @@ describe('normalizeCampaignChannels', () => {
 describe('campaignEmailCopy', () => {
   it('uses English as the whole-message floor', () => {
     expect(
-      campaignEmailCopy(
-        { en: { title: 'Hi', body: 'There' } },
-        'th',
-      ),
+      campaignEmailCopy({ en: { title: 'Hi', body: 'There' } }, 'th'),
     ).toEqual({
       subject: 'Hi',
       lines: ['There'],

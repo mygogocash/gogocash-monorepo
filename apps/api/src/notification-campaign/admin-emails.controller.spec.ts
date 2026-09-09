@@ -40,8 +40,10 @@ describe('AdminEmailsController wiring', () => {
 
   it('gates the controller behind admin auth and roles', () => {
     expect(
-      (Reflect.getMetadata(GUARDS_METADATA, AdminEmailsController) as unknown[]) ??
-        [],
+      (Reflect.getMetadata(
+        GUARDS_METADATA,
+        AdminEmailsController,
+      ) as unknown[]) ?? [],
     ).toEqual(expect.arrayContaining([AuthAdminGuard, RolesGuard]));
   });
 
@@ -50,9 +52,9 @@ describe('AdminEmailsController wiring', () => {
     (method) => {
       expect(rolesOf(method)).toEqual(['viewer']);
       expect(permissionsOf(method)).toEqual(['notification:view']);
-      expect(Reflect.getMetadata(METHOD_METADATA, proto[method] as object)).toBe(
-        0,
-      );
+      expect(
+        Reflect.getMetadata(METHOD_METADATA, proto[method] as object),
+      ).toBe(0);
     },
   );
 });

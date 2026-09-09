@@ -439,7 +439,11 @@ export class CampaignOutboxConsumerService {
         ...emailDeliverableUserMatch(),
       })
       .select({ email: 1, locale: 1 })
-      .lean()) as Array<{ _id: Types.ObjectId; email?: string; locale?: string }>;
+      .lean()) as Array<{
+      _id: Types.ObjectId;
+      email?: string;
+      locale?: string;
+    }>;
     const out = new Map<string, { email: string; locale?: string }>();
     for (const row of rows ?? []) {
       const email = String(row.email ?? '').trim();

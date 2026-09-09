@@ -128,7 +128,9 @@ export class AdminEmailsService {
   }
 
   async opsRouting(): Promise<AdminOpsRoutingResponse> {
-    const shared = (this.config.get<string>('env.OPS_ALERT_EMAIL') ?? '').trim();
+    const shared = (
+      this.config.get<string>('env.OPS_ALERT_EMAIL') ?? ''
+    ).trim();
     const rows = (await this.adminModel
       .find({
         role: {

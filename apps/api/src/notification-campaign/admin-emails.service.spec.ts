@@ -1,11 +1,16 @@
 import { AdminEmailsService } from './admin-emails.service';
 
 describe('AdminEmailsService', () => {
-  function build(options: {
-    facet?: { total?: Array<{ count?: number }>; page?: Record<string, unknown>[] };
-    admins?: Array<{ email?: string; role?: string }>;
-    mailbox?: string;
-  } = {}) {
+  function build(
+    options: {
+      facet?: {
+        total?: Array<{ count?: number }>;
+        page?: Record<string, unknown>[];
+      };
+      admins?: Array<{ email?: string; role?: string }>;
+      mailbox?: string;
+    } = {},
+  ) {
     const aggregate = jest.fn().mockResolvedValue([
       options.facet ?? {
         total: [{ count: 1 }],
@@ -65,9 +70,9 @@ describe('AdminEmailsService', () => {
   it('exposes the transactional catalog including always-send security events', () => {
     const { service } = build();
     const catalog = service.catalog();
-    expect(catalog.events.some((event) => event.key === 'withdrawal.paid')).toBe(
-      true,
-    );
+    expect(
+      catalog.events.some((event) => event.key === 'withdrawal.paid'),
+    ).toBe(true);
     expect(
       catalog.events.find((event) => event.key === 'security.email_changed'),
     ).toMatchObject({ always_send: true, category: 'security' });

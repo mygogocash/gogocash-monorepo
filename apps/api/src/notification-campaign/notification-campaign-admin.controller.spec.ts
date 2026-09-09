@@ -128,11 +128,10 @@ describe('NotificationCampaignAdminController delegation', () => {
     await expect(
       controllerWith({ previewAudience }).preview(dto, 'TH'),
     ).resolves.toEqual({ recipient_count: 7, reachable_count: 2 });
-    expect(previewAudience).toHaveBeenCalledWith(
-      { countries: ['TH'] },
-      'TH',
-      { listEmails: false, emailsCursor: undefined },
-    );
+    expect(previewAudience).toHaveBeenCalledWith({ countries: ['TH'] }, 'TH', {
+      listEmails: false,
+      emailsCursor: undefined,
+    });
   });
 
   it('access-logs listed preview emails without putting addresses in metadata', async () => {
