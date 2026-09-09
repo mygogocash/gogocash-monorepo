@@ -1233,5 +1233,10 @@
   "referralStepEarnCash": "You earn cash each time they shop.",
   "referralStepsAlt": "Step-by-Step: Share with Friends and Get Rewards. Copy your unique referral link. Share it with your friends via chat, email, or social media. You earn cash each time they shop.",
   "referralHeroAlt": "Invite friends to GOGOCASH and earn cash when they shop. Share your link or referral code below.",
-  "referralEarnSubtitleNone": "Share your link and invite your friends."
+  "referralEarnSubtitleNone": "Share your link and invite your friends.",
+  "walletTxInfoReferralBonus": "From a friend's purchase",
+  "walletTxInfoQuestReward": "GoGoQuest reward",
+  "walletTxFriendConversionId": "Friend's Conversion ID",
+  "walletTxWithdrawHeadline": "Withdraw",
+  "walletTxQuestPrizeRound": "{month} · {rank}{suffix} place"
 }

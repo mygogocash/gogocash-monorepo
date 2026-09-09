@@ -356,15 +356,21 @@ const WALLET_TX_DAY_MS = 86400000;
 const WALLET_TX_BASE_TS = 1774656000000; // ~Mar 28, 2026 — anchor for the Date Range presets.
 
 const WALLET_TX_ROWS: readonly WalletTxRow[] = [
-  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", brandIsLabel: false, info: "Vitamin C Serum 30ml", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", brandIsLabel: false, info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", brandIsLabel: false, info: "Organic Rice 5kg", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", brandIsLabel: false, info: "Bangkok → Chiang Mai", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", brandIsLabel: false, info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", brandIsLabel: false, info: "Snack Box Assorted", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", brandIsLabel: false, info: "Rejected by bank", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", brandIsLabel: false, info: "Ceramic Vase Set", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", brandIsLabel: false, info: "Wireless Earbuds Pro", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", brandIsLabel: false, info: "Vitamin C Serum 30ml", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [{ title: "Conversion ID", value: "799865501" }], kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
+  /* The two payouts we mint ourselves. Without them the fixture wallet cannot
+     show the labels at all, and the change is unreviewable outside a backend
+     build. `brandIsLabel: true` is what mapConversion sets for these, and is
+     what makes them translate — a shop's own name never does. */
+  { id: "tx-10", ts: WALLET_TX_BASE_TS - 1 * WALLET_TX_DAY_MS, dateLabel: "Mar 27, 2026", brand: "Referral bonus", brandIsLabel: true, info: "From a friend's purchase", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [{ title: "Friend's Conversion ID", value: "771733281" }], kind: "earn", amount: "+10.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw", brandIsLabel: true, accountName: "Somchai Jaidee", info: "SCB · ***7890", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", brandIsLabel: false, info: "Organic Rice 5kg", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [{ title: "Conversion ID", value: "796470530" }, { title: "Order ID", value: "MSR358685" }], kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-11", ts: WALLET_TX_BASE_TS - 6 * WALLET_TX_DAY_MS, dateLabel: "Mar 22, 2026", brand: "GoGoQuest prize", brandIsLabel: true, info: "{month} · {rank}{suffix} place", infoValues: { month: "March 2026", rank: 1, suffix: "st" }, infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "earn", amount: "+1,200.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", brandIsLabel: false, info: "Bangkok → Chiang Mai", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [{ title: "Conversion ID", value: "771733281" }, { title: "Order ID", value: "SBV180774" }], kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw", brandIsLabel: true, accountName: "Somchai Jaidee", info: "PromptPay · ***5678", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", brandIsLabel: false, info: "Snack Box Assorted", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [{ title: "Conversion ID", value: "769382029" }], kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw", brandIsLabel: true, accountName: "Somchai Jaidee", info: "SCB · ***7890", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", brandIsLabel: false, info: "Ceramic Vase Set", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [{ title: "Conversion ID", value: "769382025" }], kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", brandIsLabel: false, info: "Wireless Earbuds Pro", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [{ title: "Conversion ID", value: "769382022" }], kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
 ];
 
 function WalletTxIdentifierSlots({
@@ -652,6 +658,13 @@ export function WalletTransactions({
                   {row.info ? (
                     <Text numberOfLines={1} style={styles.txInfo}>
                       {formatWalletTxInfo(row, tc)}
+                    </Text>
+                  ) : null}
+                  {/* Withdrawals only: whose account the money went to. A
+                      person's name, so never translated. */}
+                  {row.accountName ? (
+                    <Text numberOfLines={1} style={styles.txInfo}>
+                      {row.accountName}
                     </Text>
                   ) : null}
                   <WalletTxIdentifierSlots identifiers={row.identifiers} />

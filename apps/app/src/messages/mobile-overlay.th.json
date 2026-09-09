@@ -1233,5 +1233,10 @@
   "referralStepEarnCash": "คุณได้รับเงินสดทุกครั้งที่เพื่อนช้อป",
   "referralStepsAlt": "ทีละขั้นตอน: แชร์ให้เพื่อนแล้วรับรางวัล คัดลอกลิงก์แนะนำเฉพาะของคุณ แชร์ให้เพื่อนผ่านแชท อีเมล หรือโซเชียลมีเดีย คุณได้รับเงินสดทุกครั้งที่เพื่อนช้อป",
   "referralHeroAlt": "ชวนเพื่อนมาใช้ GOGOCASH แล้วรับเงินสดเมื่อเพื่อนช้อป แชร์ลิงก์หรือรหัสแนะนำของคุณด้านล่าง",
-  "referralEarnSubtitleNone": "แชร์ลิงก์ของคุณและชวนเพื่อนของคุณ"
+  "referralEarnSubtitleNone": "แชร์ลิงก์ของคุณและชวนเพื่อนของคุณ",
+  "walletTxInfoReferralBonus": "จากการซื้อของเพื่อน",
+  "walletTxInfoQuestReward": "รางวัลจาก GoGoQuest",
+  "walletTxFriendConversionId": "รหัสรายการของเพื่อน",
+  "walletTxWithdrawHeadline": "ถอนเงิน",
+  "walletTxQuestPrizeRound": "{month} · อันดับที่ {rank}"
 }

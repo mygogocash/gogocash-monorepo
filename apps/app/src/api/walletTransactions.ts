@@ -9,7 +9,7 @@ export type WalletTxStatus = "success" | "pending" | "failed";
 
 /** Labeled earn-row identifier (#1019) — title is English for `tc()`, value never translated. */
 export type WalletTxIdentifier = {
-  title: "Conversion ID" | "Order ID";
+  title: "Conversion ID" | "Order ID" | "Friend's Conversion ID";
   value: string;
 };
 
@@ -33,8 +33,18 @@ export type WalletTxRow = {
   infoIsStatusFallback: boolean;
   /** When true, render as `Order ID: ${info}` (label via `tc`, id untranslated). */
   infoIsOrderId: boolean;
+  /**
+   * Placeholder values for `info` when it is a template. Filled AFTER the
+   * translation lookup, so a translator decides where the numbers land.
+   */
+  infoValues?: Readonly<Record<string, string | number>>;
   /** Up to two copyable IDs (Conversion ID / Order ID). Empty when none. */
   identifiers: readonly WalletTxIdentifier[];
+  /**
+   * Withdrawals only: the name on the destination account. The member's own
+   * name on their own payout — never translated, and never set on an earn row.
+   */
+  accountName?: string;
   kind: WalletTxKind;
   amount: string;
   currency: string;
@@ -271,6 +281,22 @@ export function resolveConversionOrderId(
 export function resolveConversionIdentifiers(
   conversion: Record<string, unknown>,
 ): WalletTxIdentifier[] {
+  // A payout we minted carries a NEGATIVE conversion id — a deterministic hash
+  // (`legacySyntheticConversionId` returns `-(value || 1)`) that keeps the row
+  // idempotent across retries. It is an internal key: it matches nothing a
+  // member or an agent can look up, so showing it beside their money — with a
+  // copy button — offers a reference that leads nowhere.
+  //
+  // A referral bonus does have one useful reference though: the friend's
+  // purchase that earned it, which is a real positive conversion support can
+  // trace. It is a TRANSACTION id, not a person — no user id, no name.
+  const minted = payoutBrand(conversion);
+  if (minted) {
+    const source = referralBonusSourceConversionId(conversion);
+    return source
+      ? [{ title: "Friend's Conversion ID", value: source }]
+      : [];
+  }
   const identifiers: WalletTxIdentifier[] = [];
   const conversionId = idStr(conversion.conversion_id);
   if (conversionId) {
@@ -283,6 +309,58 @@ export function resolveConversionIdentifiers(
   return identifiers;
 }
 
+/** English ordinal suffix. 11-13 are the ones naive `% 10` gets wrong. */
+function ordinalSuffix(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return "th";
+  switch (n % 10) {
+    case 1:
+      return "st";
+    case 2:
+      return "nd";
+    case 3:
+      return "rd";
+    default:
+      return "th";
+  }
+}
+
+/**
+ * The quest round and the place a prize was won.
+ *
+ * The row already carries both: adv_sub1 holds the window as
+ * "YYYY-MM-DD - YYYY-MM-DD" and adv_sub5 the rank. Without them the line reads
+ * only "GoGoQuest reward", which does not say WHICH month's board paid — and a
+ * member can place on several.
+ *
+ * The month is taken from the window's START, so a quest closing on the 1st of
+ * the next month is still that month's board, and rendered in English like
+ * every other date on this screen.
+ */
+function questPrizeInfo(
+  conversion: Record<string, unknown>,
+): { text: string; values: Record<string, string | number> } | null {
+  const rank = Number(str(conversion.adv_sub5).trim());
+  if (!Number.isInteger(rank) || rank < 1) return null;
+  const start = /^(\d{4})-(\d{2})-\d{2}/.exec(str(conversion.adv_sub1).trim());
+  if (!start) return null;
+  const month = new Date(
+    Number(start[1]),
+    Number(start[2]) - 1,
+    1,
+  ).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  return {
+    text: "{month} · {rank}{suffix} place",
+    values: { month, rank, suffix: ordinalSuffix(rank) },
+  };
+}
+
+/** What a minted payout says where a shop's row shows the product. */
+const PAYOUT_INFO_BY_BRAND: Readonly<Record<string, string>> = {
+  "Referral bonus": "From a friend's purchase",
+  "GoGoQuest prize": "GoGoQuest reward",
+};
+
 export function resolveEarnInfo(
   conversion: Record<string, unknown>,
   status: WalletTxStatus,
@@ -290,7 +368,25 @@ export function resolveEarnInfo(
   info: string;
   infoIsOrderId: boolean;
   infoIsStatusFallback: boolean;
+  infoValues?: Record<string, string | number>;
 } {
+  // A minted payout has no product and no order, so it would otherwise fall all
+  // the way through to the generic status word — "Cashback" printed under
+  // "Referral bonus", which tells a member nothing and reads like a defect.
+  const mintedBrand = payoutBrand(conversion);
+  const minted = PAYOUT_INFO_BY_BRAND[mintedBrand];
+  if (minted) {
+    // A quest prize can say which board it came from and where the member
+    // placed; anything missing falls back to the plain label.
+    const prize =
+      mintedBrand === "GoGoQuest prize" ? questPrizeInfo(conversion) : null;
+    return {
+      info: prize ? prize.text : minted,
+      ...(prize ? { infoValues: prize.values } : {}),
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+    };
+  }
   const productTitle = resolveConversionProductTitle(conversion);
   if (productTitle) {
     return {
@@ -325,14 +421,19 @@ export function resolveEarnInfo(
 
 /** Render helper for the wallet info line — keeps Order ID label i18n-safe. */
 export function formatWalletTxInfo(
-  row: Pick<WalletTxRow, "info" | "infoIsOrderId" | "infoIsStatusFallback">,
-  tc: (english: string) => string,
+  row: Pick<
+    WalletTxRow,
+    "info" | "infoIsOrderId" | "infoIsStatusFallback" | "infoValues"
+  >,
+  tc: (english: string, values?: Readonly<Record<string, string | number>>) => string,
 ): string {
   if (!row.info) return "";
   if (row.infoIsOrderId) {
     return `${tc("Order ID")}: ${row.info}`;
   }
-  return row.infoIsStatusFallback ? tc(row.info) : row.info;
+  // Values are filled after the lookup, so a translator controls where the
+  // month and the rank land in their own word order.
+  return row.infoIsStatusFallback ? tc(row.info, row.infoValues) : row.info;
 }
 
 /**
@@ -357,6 +458,24 @@ function payoutBrand(c: Record<string, unknown>): string {
   return c.quest_synthetic_reward === true ? "GoGoQuest prize" : "";
 }
 
+/**
+ * The friend's purchase behind a referral bonus.
+ *
+ * Written explicitly as `referral_bonus_source_conversion_id`. Rows minted
+ * before that field existed carry it only inside adv_sub1, as
+ * `referral_bonus:source_conversion:<id>`, so read that as a fallback rather
+ * than leaving those rows without their one useful reference.
+ */
+function referralBonusSourceConversionId(
+  conversion: Record<string, unknown>,
+): string {
+  const explicit = idStr(conversion.referral_bonus_source_conversion_id);
+  if (explicit) return explicit;
+  const legacy = str(conversion.adv_sub1).trim();
+  const match = /^referral_bonus:source_conversion:(\d+)$/.exec(legacy);
+  return match ? match[1] : "";
+}
+
 /** Render helper for the wallet brand column — keeps merchant names literal. */
 export function formatWalletTxBrand(
   row: Pick<WalletTxRow, "brand" | "brandIsLabel">,
@@ -365,10 +484,6 @@ export function formatWalletTxBrand(
   return row.brandIsLabel ? tc(row.brand) : row.brand;
 }
 
-function last4(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  return digits ? ` ***${digits.slice(-4)}` : "";
-}
 
 function mapConversion(raw: unknown, i: number): WalletTxRow {
   const c = (raw ?? {}) as Record<string, unknown>;
@@ -394,6 +509,7 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
     id: `conv-${c.conversion_id ?? c._id ?? i}`,
     identifiers: resolveConversionIdentifiers(c),
     info: earnInfo.info,
+    ...(earnInfo.infoValues ? { infoValues: earnInfo.infoValues } : {}),
     infoIsOrderId: earnInfo.infoIsOrderId,
     infoIsStatusFallback: earnInfo.infoIsStatusFallback,
     kind: "earn",
@@ -406,11 +522,21 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
   };
 }
 
-function withdrawBrand(w: Record<string, unknown>): string {
-  const bank = str(w.bank_name);
-  if (bank) return `Withdraw to ${bank}${last4(str(w.account_number))}`;
-  const method = str(w.method);
-  return method ? `Withdraw to ${method}` : "Withdraw";
+/**
+ * Where the money went, for the line under a withdrawal's date.
+ *
+ * The destination used to sit in the headline ("Withdraw to SCB ***1234") with
+ * a redundant "Bank transfer" beneath it. It reads better as its own line, and
+ * it frees the headline to be a single translatable word.
+ *
+ * Returns "" when neither a bank nor a method is known, so the caller keeps the
+ * old translatable fallback rather than rendering an empty line.
+ */
+function withdrawDestination(w: Record<string, unknown>): string {
+  const label = str(w.bank_name).trim() || str(w.method).trim();
+  if (!label) return "";
+  const digits = str(w.account_number).replace(/\D/g, "");
+  return digits ? `${label} · ***${digits.slice(-4)}` : label;
 }
 
 function mapWithdraw(raw: unknown, i: number): WalletTxRow {
@@ -419,18 +545,24 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
   const ts = tsOf(w.createdAt ?? w.updatedAt);
   const amount = num(w.amount_net ?? w.amount_total);
   const isBank = /bank/i.test(str(w.method)) || !!str(w.bank_name);
+  const destination = withdrawDestination(w);
+  const accountName = str(w.account_name).trim();
   return {
     amount: formatSigned(amount, "-"),
-    brand: withdrawBrand(w),
-    // Carries an embedded bank name, so it stays literal as it always has.
-    brandIsLabel: false,
+    // One word now — the destination moved to its own line below, so this can
+    // finally be translated instead of carrying an embedded bank name.
+    brand: "Withdraw",
+    brandIsLabel: true,
+    ...(accountName ? { accountName } : {}),
     currency: str(w.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `wd-${w._id ?? i}`,
     identifiers: [],
-    info: isBank ? "Bank transfer" : "Crypto wallet",
+    // A bank name and an account number are data, not copy. Only the fallback,
+    // used when we know neither, is translatable.
+    info: destination || (isBank ? "Bank transfer" : "Crypto wallet"),
     infoIsOrderId: false,
-    infoIsStatusFallback: true,
+    infoIsStatusFallback: !destination,
     kind: "withdraw",
     status,
     statusLabel: isAwaitingPayoutDetailsStatus(str(w.status))

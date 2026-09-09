@@ -1145,5 +1145,10 @@
   "referralStepEarnCash": "Bạn nhận tiền mặt mỗi lần họ mua sắm.",
   "referralStepsAlt": "Từng bước: Chia sẻ với bạn bè và nhận thưởng. Sao chép liên kết giới thiệu riêng của bạn. Chia sẻ với bạn bè qua trò chuyện, email hoặc mạng xã hội. Bạn nhận tiền mặt mỗi lần họ mua sắm.",
   "referralHeroAlt": "Mời bạn bè đến GOGOCASH và nhận tiền mặt khi họ mua sắm. Chia sẻ liên kết hoặc mã giới thiệu của bạn bên dưới.",
-  "referralEarnSubtitleNone": "Chia sẻ liên kết của bạn và mời bạn bè."
+  "referralEarnSubtitleNone": "Chia sẻ liên kết của bạn và mời bạn bè.",
+  "walletTxInfoReferralBonus": "Từ đơn hàng của bạn bè",
+  "walletTxInfoQuestReward": "Phần thưởng GoGoQuest",
+  "walletTxFriendConversionId": "Mã giao dịch của bạn bè",
+  "walletTxWithdrawHeadline": "Rút tiền",
+  "walletTxQuestPrizeRound": "{month} · Hạng {rank}"
 }
