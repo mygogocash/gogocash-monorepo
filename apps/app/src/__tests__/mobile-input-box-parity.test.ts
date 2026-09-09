@@ -148,10 +148,6 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "The edit-a-row boxes added 2026-08-30 follow the GoGoSpend front page, which is itself unsigned-off — both move together when that surface is.",
   },
   {
-    file: "src/screens/CustomerCompareScreen.tsx",
-    why: "P0 paste boxes; founder has not signed off the Personal Information shape on this surface.",
-  },
-  {
     file: "src/screens/home/DesktopGoLinkBanner.tsx",
     why: "Desktop-only banner field; the default is a mobile call.",
   },

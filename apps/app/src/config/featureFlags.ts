@@ -253,9 +253,9 @@ export function isBiometricUnlockEnabled(): boolean {
 }
 
 /**
- * GoGoCompare (`/compare`). Fail-open like Spend: only the literal `"0"`
- * hides the JS. Country chrome and admin product-access decide who sees it.
- * COMPARE_ENABLED remains the API emergency brake.
+ * GoGoCompare shop cards (not the retired `/compare` page). Fail-open like Spend:
+ * only the literal `"0"` hides the JS. Country chrome and admin product-access
+ * decide who sees the shop cards. COMPARE_ENABLED remains the API emergency brake.
  */
 export function resolveCompareEnabled(value: string | undefined): boolean {
   return resolveFeatureEnabled(value);
@@ -350,7 +350,6 @@ const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
     chrome: "missing_order",
   },
   { href: "/spend", enabled: isSpendEnabled, chrome: "spend" },
-  { href: "/compare", enabled: isCompareEnabled, chrome: "compare" },
 ];
 
 export type ProfileProductAccessGate = {

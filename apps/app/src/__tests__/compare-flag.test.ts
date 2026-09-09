@@ -63,43 +63,25 @@ describe("Compare fail-open pins", () => {
     expect(runbook).toContain("`COMPARE_ENABLED`");
   });
 
-  it("hides the shop chip and /compare behind isCompareEnabled and chrome", () => {
+  it("gates shop compare cards behind isCompareEnabled and market chrome", () => {
     const shop = fs.readFileSync(
       path.join(mobileRoot, "src/screens/CustomerShopDetailScreen.tsx"),
       "utf8",
     );
-    const screen = fs.readFileSync(
-      path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
-      "utf8",
-    );
-    const kit = fs.readFileSync(
-      path.join(mobileRoot, "src/screens/CustomerCompareKitScreen.tsx"),
-      "utf8",
-    );
     expect(shop).toContain("isCompareEnabled()");
     expect(shop).toContain("useMarketCompareEnabled");
-    expect(shop).toContain("/compare?shop=");
-    expect(screen).toContain("isCompareEnabled()");
-    expect(screen).toContain("useMarketCompareEnabled");
-    expect(screen).toContain('Redirect href="/"');
-    expect(kit).toContain("isCompareEnabled()");
-    expect(kit).toContain('Redirect href="/"');
-  });
-
-  it("pins Shop Now to the ranked payload URL and the member region", () => {
-    const screen = fs.readFileSync(
-      path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
-      "utf8",
-    );
-    expect(screen).toContain("compareMintUrl(shopNowItem, rankedPayload)");
-    expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
-    expect(screen).toContain("useCatalogCountry()");
-    expect(screen).toContain("becameGuest");
-    expect(screen).not.toContain("ProfileSubPageFrame");
-    expect(screen).toContain("CustomerMobileBottomNav");
-    expect(screen).toContain("showTripKits");
-    expect(screen).toContain("rankGeneration");
-    expect(screen).toContain("silentEmpty: true");
-    expect(screen).toContain("region,");
+    expect(shop).toContain("CompareVsCard");
+    expect(shop).toContain("CompareShopSection");
+    expect(shop).not.toContain("/compare?shop=");
+    expect(
+      fs.existsSync(
+        path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
+      ),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(mobileRoot, "src/screens/CustomerCompareKitScreen.tsx"),
+      ),
+    ).toBe(false);
   });
 });

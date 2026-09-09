@@ -1,5 +1,4 @@
-import { Link } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import {
   formatCompareAsOf,
@@ -24,7 +23,6 @@ export function caveatCopy(
 export function CompareVsCard({
   gogoCashRate,
   shopback,
-  rankHref,
   expectedCbMinor,
   youPayMinor,
   shopbackExpectedCbMinor,
@@ -38,7 +36,6 @@ export function CompareVsCard({
     asOf: string;
     caveat: CompareCompetitorCaveat;
   } | null;
-  rankHref?: string;
   expectedCbMinor?: number | null;
   youPayMinor?: number | null;
   shopbackExpectedCbMinor?: number | null;
@@ -101,15 +98,6 @@ export function CompareVsCard({
           ) : null}
         </>
       ) : null}
-      {rankHref ? (
-        <Link asChild href={rankHref as never}>
-          <Pressable accessibilityRole="link" style={styles.rankButton}>
-            <Text style={styles.rankButtonText}>
-              {tc(compareCopy.rankThisShop)}
-            </Text>
-          </Pressable>
-        </Link>
-      ) : null}
     </View>
   );
 }
@@ -170,23 +158,6 @@ function createVsCardStyles(colors: ThemeColors) {
       color: colors.primary,
       fontFamily: typography.family,
       fontSize: 13,
-      fontWeight: "600",
-    },
-    rankButton: {
-      alignItems: "center",
-      alignSelf: "flex-start",
-      borderColor: colors.primary,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      marginTop: spacing.xs,
-      paddingHorizontal: spacing.lg,
-    },
-    rankButtonText: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: 15,
       fontWeight: "600",
     },
   });

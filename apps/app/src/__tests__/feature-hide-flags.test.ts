@@ -200,13 +200,26 @@ describe("filterHiddenProfileMenuItems", () => {
     expect(hrefs).toContain("/wallet");
   });
 
-  it('drops the GoGoCompare (/compare) row when COMPARE="0"', () => {
-    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
-    const hrefs = filterHiddenProfileMenuItems(profileHubMenuItems).map(
-      (i) => i.href,
-    );
+  it("never surfaces a GoGoCompare (/compare) profile menu row", () => {
+    // Page retired (Option A): no /compare hub entry remains in the menu source.
+    const hrefs = profileHubMenuItems.map((i) => i.href as string);
+    const labels = profileHubMenuItems.map((i) => i.label as string);
     expect(hrefs).not.toContain("/compare");
-    expect(hrefs).toContain("/wallet");
+    expect(labels).not.toContain("GoGoCompare");
+
+    delete process.env.EXPO_PUBLIC_ENABLE_COMPARE;
+    expect(
+      filterHiddenProfileMenuItems(profileHubMenuItems).map(
+        (i) => i.href as string,
+      ),
+    ).not.toContain("/compare");
+
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
+    const off = filterHiddenProfileMenuItems(profileHubMenuItems).map(
+      (i) => i.href as string,
+    );
+    expect(off).not.toContain("/compare");
+    expect(off).toContain("/wallet");
   });
 });
 

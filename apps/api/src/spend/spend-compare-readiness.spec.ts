@@ -28,10 +28,10 @@ describe('audit-spend-compare-readiness', () => {
     expect(result.receipt).toMatch(/Golden sum exact match/);
   });
 
-  it('verifies 8 locked trip kits integrity without scrapers', () => {
+  it('skips retired GoGoCompare kit catalog check', () => {
     const result = checkCompareKitsCatalog(kitsCatalogPath);
     expect(result.passed).toBe(true);
     expect(result.category).toBe('compare');
-    expect(result.receipt).toMatch(/All 8 locked kits present/);
+    expect(result.receipt).toMatch(/kit catalog check skipped|retired/i);
   });
 });

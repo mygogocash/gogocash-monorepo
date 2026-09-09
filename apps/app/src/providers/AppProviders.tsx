@@ -5,7 +5,6 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
-import { CompareSessionReset } from "@mobile/screens/compare/compareSessionReset";
 import {
   registerAnalyticsAdapter,
   unregisterAnalyticsAdapter,
@@ -138,7 +137,6 @@ export function AppProviders({ children }: PropsWithChildren) {
       <DeepLinkReplay />
       <RouteAnalyticsTracker />
       <AnalyticsIdentityBridge />
-      <CompareSessionReset />
       <ConsentAccountLinkBridge session={session} />
       {/* F5 — re-syncs the native GoGoTrack monitor with the fresh JWT when the
           customer has opted in, even if they never open the GoGoTrack tab. */}

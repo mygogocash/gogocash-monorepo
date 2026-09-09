@@ -223,7 +223,6 @@ ${PRIMARY_JOURNEY} ${GOLINK_ROLE} ${MISSING_ORDERS_ROLE} Do not send shoppers to
 - ${link("/discover", "Discover")}
 - ${link("/quest", "Quest")}
 - ${link("/golink", "GoGoLink")}: additional shopping entry
-- ${link("/compare", "Compare")}
 - ${link("/login", "Sign in")}
 
 ## Legal

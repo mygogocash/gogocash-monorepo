@@ -1053,7 +1053,6 @@ export function CustomerShopDetailScreen({
   });
   const compareDemoted =
     compareOutcome === "lose" || compareOutcome === "unknown";
-  const compareRankHref = `/compare?shop=${shop.id}`;
 
   if (merchantResource.status !== "ready") {
     return (
@@ -1074,7 +1073,7 @@ export function CustomerShopDetailScreen({
       <ShopHero
         compare={
           compareVisible && !compareDemoted
-            ? { rankHref: compareRankHref, shopback: shopbackView }
+            ? { shopback: shopbackView }
             : null
         }
         isDesktop={isDesktop}
@@ -1271,7 +1270,6 @@ type ShopbackRateView = {
 };
 
 type HeroCompare = {
-  rankHref: string;
   shopback: ShopbackRateView | null;
 };
 
@@ -1336,7 +1334,6 @@ function ShopHero({
       {compare ? (
         <CompareVsCard
           gogoCashRate={shop.cashback}
-          rankHref={compare.rankHref}
           shopback={compare.shopback}
         />
       ) : null}

@@ -39,7 +39,6 @@ const OTHER_FRAME_PAGES = [
   "src/screens/CustomerFaqsScreen.tsx",
   "src/screens/CustomerSpendScreen.tsx",
   "src/screens/CustomerSpendImportScreen.tsx",
-  "src/screens/CustomerCompareKitScreen.tsx",
   "src/screens/CustomerWalletCouponsScreen.tsx",
 ] as const;
 

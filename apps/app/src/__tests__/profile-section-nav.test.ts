@@ -30,7 +30,6 @@ describe("profile section nav", () => {
       "/membership",
       "/missing-orders",
       "/spend",
-      "/compare",
       "/favorite",
       "/quest/history",
       "/age-verification",

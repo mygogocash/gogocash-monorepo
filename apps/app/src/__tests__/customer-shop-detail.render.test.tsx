@@ -3149,7 +3149,6 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
 // Shopback lists more. Both flags must hold for either to render.
 describe("GoGoCompare placement on the shop page", () => {
   const SHOP_ID = "6a49f3e6ce2e0da81d6dc375";
-  const RANK_HREF = `/compare?shop=${SHOP_ID}`;
 
   function liveCompareOffer(input: {
     ours?: string;
@@ -3192,7 +3191,6 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(screen.queryByText("Compare prices across apps")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
     expect(screen.queryByTestId("shop-compare-section")).toBeNull();
-    expect(screen.queryByText("Rank this shop")).toBeNull();
     expect(screen.queryByText("GoGoCompare")).toBeNull();
   };
 
@@ -3222,7 +3220,6 @@ describe("GoGoCompare placement on the shop page", () => {
     renderScreen();
 
     expect(screen.queryByText("Compare prices across apps")).toBeNull();
-    expect(screen.queryByText("Rank this shop")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
 
     const section = screen.getByTestId("shop-compare-section");
@@ -3250,8 +3247,9 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(section.textContent).not.toContain("Shopback");
     expect(section.textContent).toContain("as of date 1/9");
     expect(section.textContent).toContain("in-app only");
-    // No call to action: the paste-and-rank form is a dead end from here.
+    // No call to action: the paste-and-rank page is retired.
     expect(screen.queryByRole("link", { name: /GoGoCompare/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Rank this shop/ })).toBeNull();
 
     // Its own section after the whole tracking strip, above the referral card.
     expect(precedes(screen.getByText("Cashback Tracking Period"), section)).toBe(
@@ -3328,9 +3326,7 @@ describe("GoGoCompare placement on the shop page", () => {
     // The hero card names the platform outright; only the demoted section hides it.
     expect(screen.getByText("Shopback")).toBeTruthy();
     expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "Rank this shop" }).getAttribute("href"),
-    ).toBe(RANK_HREF);
+    expect(screen.queryByRole("link", { name: /Rank this shop/ })).toBeNull();
     expect(screen.queryByTestId("shop-compare-section")).toBeNull();
 
     const tag = screen.getByTestId("shop-detail-best-rate-tag");
@@ -3356,7 +3352,7 @@ describe("GoGoCompare placement on the shop page", () => {
     renderScreen();
 
     expect(screen.getByText("Compare prices across apps")).toBeTruthy();
-    expect(screen.getByText("Rank this shop")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Rank this shop/ })).toBeNull();
     expect(screen.queryByText("Shopback")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
     expect(screen.queryByTestId("shop-compare-section")).toBeNull();

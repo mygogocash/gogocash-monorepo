@@ -126,8 +126,6 @@ describe("GoGoLink consent dead end (#1390)", () => {
    */
   it("GoGoLink click-out sites > given the current app > then only the known screens click out", () => {
     expect(goLinkClickOutSites()).toEqual([
-      "screens/CustomerCompareKitScreen.tsx",
-      "screens/CustomerCompareScreen.tsx",
       "screens/CustomerGoLinkScreen.tsx",
       "screens/CustomerHomeScreen.tsx",
     ]);

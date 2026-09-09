@@ -19,8 +19,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 /**
  * GoGoCompare on a shop where the other platform lists the higher rate: a
  * named section with both rates side by side and no call to action — the
- * paste-and-rank form is a dead end from a shop page. Shops we match or beat
- * keep the hero card and its "Rank this shop" button instead.
+ * paste-and-rank page is retired. Shops we match or beat keep the hero card.
  *
  * The competitor is "Other" until the member asks who it is. The rate is the
  * comparison, so it is never withheld; only the brand is. The eye toggles it

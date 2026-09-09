@@ -301,7 +301,6 @@ const PROFILE_HREF_FEATURE: ReadonlyArray<[string, AppChromeFeatureKey]> = [
   ["/membership", "gogopass"],
   ["/missing-orders", "missing_order"],
   ["/spend", "spend"],
-  ["/compare", "compare"],
   ["/quest/history", "quest"],
   ["/credit-score", "credit_score"],
   ["/golink", "golink"],

@@ -122,10 +122,6 @@ const CONTROL_OUTLINES: ReadonlyArray<{
     styles: ["selectBar"],
   },
   {
-    file: "src/screens/CustomerCompareScreen.tsx",
-    styles: ["inputBox"],
-  },
-  {
     file: "src/screens/CustomerAgeVerificationScreen.tsx",
     styles: ["input"],
   },
@@ -181,7 +177,6 @@ const PANEL_LINE_CONTROLS: ReadonlyArray<{
 
 const DECORATIVE_FRAMES: ReadonlyArray<{ file: string; style: string }> = [
   { file: "src/components/ProfileInfoPanel.tsx", style: "personalInfoPanel" },
-  { file: "src/screens/CustomerCompareScreen.tsx", style: "card" },
   { file: "src/screens/search/createSearchScreenStyles.ts", style: "header" },
 ];
 

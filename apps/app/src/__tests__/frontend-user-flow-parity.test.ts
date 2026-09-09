@@ -163,47 +163,6 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer opens a sponsored short link, signs in if needed, then resumes the tracked merchant hop.",
   },
   {
-    appFile: "app/compare.tsx",
-    landmarks: [
-      "Compare prices",
-      "Rank these options",
-      "Best net",
-      "compareShopNowItem",
-      "compareCopy.shopbackEst",
-    ],
-    routeId: "compare",
-    routeMarkers: ["CustomerCompareScreen"],
-    screenFiles: [
-      "src/screens/CustomerCompareScreen.tsx",
-      "src/screens/compareCopy.ts",
-      "src/screens/compare/CompareVsCard.tsx",
-    ],
-    userFlow:
-      "Customer pastes shop URLs and sticker prices, ranks net pay after cashback, and taps Shop Now on the winner.",
-  },
-  {
-    appFile: "app/compare/[kit].tsx",
-    landmarks: [
-      "compareCopy.shareKit",
-      "compareCopy.shareKitLocked",
-      "compareCopy.reminderAction",
-      "isCompareKitShareUnlocked",
-      "useFocusEffect",
-      "let cancelled = false",
-      "authReady",
-      "getCompareKit",
-    ],
-    routeId: "compareKit",
-    routeMarkers: ["CustomerCompareKitScreen"],
-    screenFiles: [
-      "src/screens/CustomerCompareKitScreen.tsx",
-      "src/screens/compare/kitCatalog.ts",
-      "src/screens/compareCopy.ts",
-    ],
-    userFlow:
-      "Customer opens a locked trip kit, follows leave-home to return-home, and taps Shop Now only when a tracked search URL can mint.",
-  },
-  {
     appFile: "app/privacy-notice.tsx",
     landmarks: [
       "currentPrivacyNoticeMarkdown",

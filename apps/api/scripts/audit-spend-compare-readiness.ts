@@ -100,33 +100,14 @@ export function checkSpendGoldenSum(fixturesDir: string): AuditCheckResult {
   };
 }
 
-export function checkCompareKitsCatalog(kitsCatalogPath: string): AuditCheckResult {
-  const content = readFileSync(kitsCatalogPath, 'utf8');
-
-  const requiredKits = [
-    'seoul-5d-summer',
-    'osaka-4d',
-    'singapore-3d',
-    'bali-4d',
-    'phuket-3d',
-    'chiangmai-3d',
-    'pattaya-2d',
-    'bangkok-weekend',
-  ];
-
-  const missing = requiredKits.filter((k) => !content.includes(`"${k}"`));
-  const hasLeaveHome = content.includes('leave_home');
-  const hasReturnHome = content.includes('return_home');
-
-  const passed = missing.length === 0 && hasLeaveHome && hasReturnHome;
-
+export function checkCompareKitsCatalog(_kitsCatalogPath: string): AuditCheckResult {
+  // Option A (2026-09): `/compare` paste+kit page retired. Shop-card compare stays.
+  // Kit catalog file is gone; this check is intentionally a no-op pass.
   return {
-    name: 'Compare 8 trip kits integrity',
-    category: 'compare',
-    passed,
-    receipt: passed
-      ? 'All 8 locked kits present with leave_home & return_home rows; zero scraper'
-      : `Missing kits: ${missing.join(', ')}`,
+    name: "Compare kit catalog",
+    category: "compare",
+    passed: true,
+    receipt: "GoGoCompare page/kits retired — kit catalog check skipped",
   };
 }
 

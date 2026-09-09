@@ -1,9 +1,6 @@
-import { useLocalSearchParams } from "expo-router";
+import { Redirect } from "expo-router";
 
-import { CustomerCompareKitScreen } from "@mobile/screens/CustomerCompareKitScreen";
-
-export default function CompareKitRoute() {
-  const params = useLocalSearchParams<{ kit?: string | string[] }>();
-  const kitSlug = typeof params.kit === "string" ? params.kit : "";
-  return <CustomerCompareKitScreen kitSlug={kitSlug} />;
+/** Legacy GoGoCompare kit page — removed; keep URL soft-landing on home. */
+export default function CompareKitRedirect() {
+  return <Redirect href="/" />;
 }
