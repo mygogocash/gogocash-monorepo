@@ -65,6 +65,8 @@ export default function AdminUsersTable() {
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState<string>("editor");
   const [inviteScopeKind, setInviteScopeKind] =
     useState<AdminGeoScopeKind>("hq");
@@ -214,6 +216,7 @@ export default function AdminUsersTable() {
       email: user.email ?? "",
     });
     setDeleteConfirmOpen(true);
+    setDeleteError(null);
     clearError();
   };
 
@@ -221,6 +224,7 @@ export default function AdminUsersTable() {
   const handleConfirmDelete = async () => {
     if (!userToDelete) return;
     setDeleteSubmitting(true);
+    setDeleteError(null);
     clearError();
     try {
       await deleteAdminUser(userToDelete._id);
@@ -228,6 +232,13 @@ export default function AdminUsersTable() {
       setUserToDelete(null);
       await fetchUsers();
     } catch (err) {
+      setDeleteError(
+        getApiErrorMessage(
+          err,
+          "We couldn't remove this admin. Please try again, or contact an administrator if it continues.",
+        ),
+      );
+      clearError();
       devError("Failed to delete user:", err);
     } finally {
       setDeleteSubmitting(false);
@@ -277,6 +288,7 @@ export default function AdminUsersTable() {
     setNewRegionIds(currentScope.regionIds ?? [SEA_ADMIN_REGION.slug]);
     setNewCountryCodes(currentScope.countryCodes ?? ["TH"]);
     setRoleModalOpen(true);
+    setRoleError(null);
     clearError();
   };
 
@@ -284,6 +296,7 @@ export default function AdminUsersTable() {
   const handleConfirmChangeRole = async () => {
     if (!userToChangeRole) return;
     setRoleSubmitting(true);
+    setRoleError(null);
     clearError();
     try {
       await updateAdminUser(userToChangeRole._id, {
@@ -294,6 +307,13 @@ export default function AdminUsersTable() {
       setUserToChangeRole(null);
       await fetchUsers();
     } catch (err) {
+      setRoleError(
+        getApiErrorMessage(
+          err,
+          "We couldn't update this admin's role. Please try again, or contact an administrator if it continues.",
+        ),
+      );
+      clearError();
       devError("Failed to change role:", err);
     } finally {
       setRoleSubmitting(false);
@@ -583,6 +603,14 @@ export default function AdminUsersTable() {
               </p>
             </div>
           )}
+          {deleteError && (
+            <p
+              role="alert"
+              className="text-head-sm mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
+            >
+              {deleteError}
+            </p>
+          )}
           <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -672,6 +700,14 @@ export default function AdminUsersTable() {
               onCountryCodesChange={setNewCountryCodes}
             />
           </div>
+          {roleError && (
+            <p
+              role="alert"
+              className="text-head-sm mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
+            >
+              {roleError}
+            </p>
+          )}
           <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button
               type="button"

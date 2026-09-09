@@ -352,6 +352,37 @@ function isSuperadminRole(role: unknown): boolean {
   );
 }
 
+function storedAdminRole(role: unknown): string | undefined {
+  return typeof role === 'string' && role.length > 0 ? role : undefined;
+}
+
+/**
+ * Optimistic identity for roster CAS. Legacy rows predate `role` (schema
+ * default `'viewer'`). A hydrated document would match `{ role: 'viewer' }`
+ * against a BSON doc with no role field and 409. Read lean, then match the
+ * stored value or its absence.
+ */
+function adminRosterIdentityFilter(
+  adminId: Types.ObjectId,
+  role: unknown,
+):
+  | { _id: Types.ObjectId; role: string }
+  | {
+      _id: Types.ObjectId;
+      $or: Array<
+        { role: { $exists: false } } | { role: null } | { role: string }
+      >;
+    } {
+  const stored = storedAdminRole(role);
+  if (stored) {
+    return { _id: adminId, role: stored };
+  }
+  return {
+    _id: adminId,
+    $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
+  };
+}
+
 function adminGeoScopesEqual(left: unknown, right: AdminGeoScope): boolean {
   const a = resolveAccessFromUser({ scope: left }, [SEA_ADMIN_REGION]).scope;
   return (
@@ -542,6 +573,7 @@ export class AdminService {
           .findById(adminId)
           .select('-password')
           .session(session)
+          .lean()
           .exec();
         if (!previous) {
           throw new NotFoundException('Admin user not found.');
@@ -550,7 +582,8 @@ export class AdminService {
           updateAdminDto.scope !== undefined
             ? requireInviteAdminGeoScope(updateAdminDto.scope)
             : undefined;
-        const roleUnchanged = String(previous.role) === role;
+        const previousRole = storedAdminRole(previous.role);
+        const roleUnchanged = previousRole === role;
         const scopeUnchanged =
           nextScope === undefined ||
           adminGeoScopesEqual(previous.scope, nextScope);
@@ -559,7 +592,7 @@ export class AdminService {
         }
         if (
           !roleUnchanged &&
-          isSuperadminRole(previous.role) &&
+          isSuperadminRole(previousRole) &&
           !isSuperadminRole(role)
         ) {
           await this.assertAnotherSuperadminExists(session);
@@ -571,7 +604,7 @@ export class AdminService {
 
         const updated = await this.userAdminModel
           .findOneAndUpdate(
-            { _id: adminId, role: previous.role },
+            adminRosterIdentityFilter(adminId, previousRole),
             mongoSetUpdate(patch),
             { returnDocument: 'after', session },
           )
@@ -594,10 +627,10 @@ export class AdminService {
             entity_id: String(updated._id),
             summary: roleUnchanged
               ? `Admin scope updated for ${updated.email}`
-              : `Admin role ${previous.role} → ${updated.role}`,
+              : `Admin role ${previousRole ?? 'unset'} → ${updated.role}`,
             metadata: {
               email: updated.email,
-              previous_role: previous.role,
+              previous_role: previousRole ?? null,
               role: updated.role,
               ...(nextScope !== undefined ? { scope: nextScope } : {}),
             },
@@ -1109,15 +1142,19 @@ export class AdminService {
         .findById(adminId)
         .select('-password')
         .session(session)
+        .lean()
         .exec();
       if (!existing) {
         throw new NotFoundException('Admin user not found.');
       }
-      if (isSuperadminRole(existing.role)) {
+      const existingRole = storedAdminRole(existing.role);
+      if (isSuperadminRole(existingRole)) {
         await this.assertAnotherSuperadminExists(session);
       }
       const deleted = await this.userAdminModel
-        .findOneAndDelete({ _id: adminId, role: existing.role }, { session })
+        .findOneAndDelete(adminRosterIdentityFilter(adminId, existingRole), {
+          session,
+        })
         .select('-password')
         .exec();
       if (!deleted) {

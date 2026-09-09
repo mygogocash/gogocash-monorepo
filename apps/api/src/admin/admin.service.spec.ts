@@ -2121,6 +2121,13 @@ describe('AdminService', () => {
       });
 
       expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
+      expect(userAdminModel.findOneAndDelete).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: expect.any(Types.ObjectId),
+          role: 'viewer',
+        }),
+        { session },
+      );
       expect(adminActivity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
           actor_id: 'root-1',
@@ -2129,6 +2136,72 @@ describe('AdminService', () => {
           entity_id: targetId,
         }),
         session,
+      );
+    });
+
+    it('deletes a legacy admin whose stored role is missing instead of matching the schema default', async () => {
+      const targetId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({
+          _id: targetId,
+          email: 'legacy@gogocash.co',
+        }),
+      );
+      userAdminModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: targetId,
+          email: 'legacy@gogocash.co',
+        }),
+      );
+
+      const result = await service.remove(targetId, {
+        id: 'root-1',
+        label: 'Root Admin',
+      });
+
+      expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
+      expect(userAdminModel.findOneAndDelete).toHaveBeenCalledWith(
+        {
+          _id: expect.any(Types.ObjectId),
+          $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
+        },
+        { session },
+      );
+      expect(userAdminModel.findOneAndDelete).not.toHaveBeenCalledWith(
+        expect.objectContaining({ role: 'viewer' }),
+        expect.anything(),
+      );
+    });
+
+    it('updates a legacy admin whose stored role is missing instead of matching the schema default', async () => {
+      const targetId = new Types.ObjectId().toString();
+      userAdminModel.findById.mockReturnValue(
+        makeQuery({
+          _id: targetId,
+          email: 'legacy@gogocash.co',
+        }),
+      );
+      userAdminModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: targetId,
+          role: 'editor',
+          email: 'legacy@gogocash.co',
+        }),
+      );
+
+      await service.update(
+        targetId,
+        { role: 'editor' },
+        { id: 'root-1', label: 'Root Admin' },
+      );
+
+      expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: expect.any(Types.ObjectId),
+          $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
+        },
+        expect.anything(),
+        { returnDocument: 'after', session },
       );
     });
 
