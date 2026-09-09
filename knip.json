@@ -70,6 +70,7 @@
     "@mui/material",
     "@mui/system",
     "cache-manager",
+    "csv-parse",
     "@swc/core"
   ],
   "ignoreIssues": {

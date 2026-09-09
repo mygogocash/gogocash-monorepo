@@ -17,6 +17,7 @@
 //   #82/#83/#84 undici < 6.28.0       (CVE-2026-16728/-16729/-15157)
 //   #87 re2      < 1.26.1             (GHSA-j4r3-hg7j-8chg / CVE-2026-71498)
 //   multer   < 2.3.0                  (CVE-2026-77078 / CVE-2026-82333)
+//   #99 csv-parse < 7.0.2             (GHSA-8cw4-87c7-c6xx / CVE-2026-85063)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -209,6 +210,30 @@ function lockEntriesFor(packageName) {
     .filter(([path]) => path === suffix || path.endsWith(`/${suffix}`))
     .map(([path, meta]) => ({ path, version: meta.version }));
 }
+
+test("lockfile > csv-parse > no copy below 7.0.2 (Dependabot #99)", () => {
+  const stale = lockEntriesFor("csv-parse").filter(
+    ({ version }) => compareVersions(version, "7.0.2") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "csv-parse below 7.0.2 (GHSA-8cw4-87c7-c6xx prototype replacement) — restore the override and regenerate package-lock.json (see Dependabot #99)",
+  );
+});
+
+test("manifest > csv-parse > override pins the patched floor", () => {
+  assert.equal(
+    manifest.overrides?.["csv-parse"],
+    "$csv-parse",
+    "csv-parse must be overridden from the root pin so firebase-tools cannot keep 5.6.0",
+  );
+  assert.equal(
+    manifest.devDependencies?.["csv-parse"],
+    "7.0.2",
+    "root csv-parse pin must stay on the GHSA-8cw4-87c7-c6xx patched release",
+  );
+});
 
 test("lockfile > postcss > every copy is >= 8.5.10 (Dependabot #24)", () => {
   const stale = lockEntriesFor("postcss").filter(
