@@ -118,13 +118,22 @@ describe("native firebase config > app.config.js", () => {
     // package.json even when the @react-native-firebase/app plugin is omitted.
     const config = loadConfig()({ config: {} });
 
-    expect(config.plugins).toContainEqual([
-      "expo-build-properties",
-      {
-        // Play launch 2026-07-11: target API pinned alongside the iOS flag.
-        android: { compileSdkVersion: 36, targetSdkVersion: 36 },
-        ios: { useFrameworks: "static" },
-      },
-    ]);
+    const buildProperties = config.plugins.find(
+      (plugin) =>
+        Array.isArray(plugin) && plugin[0] === "expo-build-properties",
+    ) as
+      | [
+          string,
+          {
+            android: Record<string, unknown>;
+            ios: { useFrameworks: string };
+          },
+        ]
+      | undefined;
+
+    expect(buildProperties?.[1].ios).toEqual({ useFrameworks: "static" });
+    expect(buildProperties?.[1].android.compileSdkVersion).toBe(36);
+    expect(buildProperties?.[1].android.targetSdkVersion).toBe(36);
+    expect(buildProperties?.[1].android.enableMinifyInReleaseBuilds).toBe(true);
   });
 });

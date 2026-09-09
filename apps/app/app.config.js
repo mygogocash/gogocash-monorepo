@@ -58,6 +58,14 @@ const nativeFirebaseEnabled = Boolean(
   googleServicesAndroid || googleServicesIos,
 );
 
+// Play Console 1.0.5: obfuscation 2% (floor 25%). Expo maps these flags to
+// minifyEnabled / shrinkResources + proguard-android-optimize.txt
+// (https://developer.android.com/topic/performance/app-optimization/enable-app-optimization#legacy-dsl-groovy).
+const extraAndroidProguardRules =
+  typeof __dirname === "string" && nodeFs?.existsSync(`${__dirname}/proguard-rules.extra.pro`)
+    ? nodeFs.readFileSync(`${__dirname}/proguard-rules.extra.pro`, "utf8")
+    : "";
+
 // Preserves the original app.config.ts semantics: use a global require if the
 // eval context provides one, else fall back to root-hoisted node_modules paths.
 /** @type {{ resolve: (specifier: string) => string }} */
@@ -436,7 +444,13 @@ const mobileExpoConfig = ({ config }) => ({
       {
         // Pin Play's target-API compliance explicitly (Play requires 35+;
         // SDK 57's template already targets 36 — this makes it auditable).
-        android: { compileSdkVersion: 36, targetSdkVersion: 36 },
+        android: {
+          compileSdkVersion: 36,
+          enableMinifyInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
+          extraProguardRules: extraAndroidProguardRules,
+          targetSdkVersion: 36,
+        },
         ios: { useFrameworks: "static" },
       },
     ],

@@ -48,6 +48,20 @@ after the quest window (§7 in [gogopass-launch](./gogopass-launch.md)); use
 keys (`appl_` / `goog_` / `rcb_`) come from EAS environment secrets — never
 inline them in `eas.json`.
 
+## Android R8 (Play obfuscation)
+
+Play Console flags production AABs with **obfuscation under 25%**. 1.0.5
+measured **2%** because Expo's Gradle template leaves
+`minifyEnabled` / `shrinkResources` off until
+`expo-build-properties` sets `enableMinifyInReleaseBuilds` and
+`enableShrinkResourcesInReleaseBuilds`. That is the Expo mapping of the
+[legacy Groovy DSL](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization#legacy-dsl-groovy)
+(`proguard-android-optimize.txt`). Extra keep rules live in
+`apps/app/proguard-rules.extra.pro`.
+
+This is a **native rebuild** (EAS AAB), not an OTA. Mapping files ship with the
+AAB so Play can retrace crashes.
+
 ## Android build perf (#1131)
 
 Every profile sets:
