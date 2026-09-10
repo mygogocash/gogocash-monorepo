@@ -287,16 +287,18 @@ describe("referral page ordering > the reward detail is optional, not mandatory"
 
   it("does not show the reward detail until it is asked for", () => {
     mount();
-    // The cash card's body carries the 10% rule. Present on the page at rest
+    // The cash card's body carries the full rule. Present on the page at rest
     // means the share control has been pushed down for copy nobody asked to read.
-    expect(screen.queryByText(/Their cashback stays exactly the same/i)).toBeNull();
+    expect(screen.queryByText(/Their own cashback is untouched/i)).toBeNull();
   });
 
   it("leads each reward with its number, not a sentence", () => {
     mount();
     // The figure is why anyone shares. It used to be the third line of a
     // paragraph; it is now the first thing on the row.
-    expect(screen.getByText("10%")).toBeTruthy();
+    // 15%: the review fixture tracks REFERRAL_BONUS_DEFAULT_PERCENT, so this
+    // screen never shows a reviewer a rate the engine would not pay.
+    expect(screen.getByText("15%")).toBeTruthy();
     expect(screen.getByText("200")).toBeTruthy();
   });
 

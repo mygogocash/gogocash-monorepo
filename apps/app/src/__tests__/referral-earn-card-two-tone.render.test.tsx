@@ -283,7 +283,7 @@ describe("Refer & Earn — two-tone card", () => {
      * The figures still have to be on screen at rest. They are the reason
      * anyone shares.
      */
-    expect(screen.getByText("10%"), "the cash figure").toBeTruthy();
+    expect(screen.getByText("15%"), "the cash figure").toBeTruthy();
     expect(screen.getByText("200"), "the points figure").toBeTruthy();
     expect(screen.getAllByRole("button", { name: /View more/i }).length).toBe(2);
     expect(screen.getByText("Share your referral link")).toBeTruthy();

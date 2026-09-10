@@ -80,7 +80,17 @@ export type CopyValues = Readonly<Record<string, string | number>>;
  * placeholder must be inserted, never re-substituted. An unsupplied key is left
  * as-is — a visible `{name}` is a bug report, `undefined` is a mystery.
  */
-function fillCopyValues(text: string, values: CopyValues): string {
+/**
+ * Substitute `{token}` values WITHOUT looking anything up.
+ *
+ * Public because some copy is already resolved before it reaches the screen —
+ * an operator's own referral wording, served per locale by the API. Sending
+ * that through `translateCopy` would search the catalogue for the sentence they
+ * typed, and a phrase that happens to collide with an entry written for
+ * something else renders that entry's translation instead: fluent, confident,
+ * and about a different subject.
+ */
+export function formatCopyValues(text: string, values: CopyValues): string {
   return text.replace(/\{([a-zA-Z0-9_]+)\}/g, (token, key: string) => {
     const value = values[key];
     return value === undefined ? token : String(value);
@@ -97,5 +107,5 @@ export function translateCopy(
 ): string {
   const id = EN_VALUE_TO_KEY.get(english);
   const resolved = id ? (MESSAGES[locale][id] ?? english) : english;
-  return values ? fillCopyValues(resolved, values) : resolved;
+  return values ? formatCopyValues(resolved, values) : resolved;
 }

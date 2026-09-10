@@ -49,7 +49,7 @@ import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { ListPagination } from "@mobile/components/ListPagination";
 import { useToast } from "@mobile/hooks/useToast";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { useActiveLocale, useCopy, useCopyLine } from "@mobile/i18n/useCopy";
 import {
   mobileShellLayout,
   webReferralPage,
@@ -60,7 +60,8 @@ import {
   resolveMarketLiveFeature,
   useSessionAppChrome,
 } from "@mobile/navigation/appChrome";
-import { useReferralBonusPercent } from "@mobile/api/referralBonus";
+import { useReferralProgramme } from "@mobile/api/referralProgramme";
+import { applyReferralCopyOverrides } from "@mobile/referral/referralRewardOverrides";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import {
   buildReferralRewardCards,
@@ -244,6 +245,11 @@ function ReferralEarnCard({
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  // Reward-row lines go through tcLine, not tc: a sentence an operator wrote in
+  // the admin Referral programme page arrives already in the reader's language
+  // and must not be looked up again.
+  const tcLine = useCopyLine();
+  const locale = useActiveLocale();
   // What this screen can honestly promise today: cash whenever the live
   // percentage is payable, quest points only while a referral quest runs.
   // The per-market kill switch an operator flips in Country OS. It used to be
@@ -252,18 +258,29 @@ function ReferralEarnCard({
   // the invite mechanics stay, only the rewards go quiet.
   const chrome = useSessionAppChrome();
   const referralLive = resolveMarketLiveFeature(chrome.features.referral, true);
-  const bonusPercent = useReferralBonusPercent();
+  const programme = useReferralProgramme();
   const questTasks = useQuestTaskRows();
   // Fixtures mode has neither input — the percentage needs an authenticated GET
   // and the quest rows need a running quest — so the screen would review as its
   // own empty state. Same branch the invite link already takes.
-  const rewardCards = referralLive
+  const builtCards = referralLive
     ? buildReferralRewardCards(
         getMobileEnv().accountDataSource === "fixtures"
           ? FIXTURE_REFERRAL_REWARD_INPUT
-          : { bonusPercent, questTasks: questTasks.rows },
+          : { bonusPercent: programme?.percent, questTasks: questTasks.rows },
       )
     : [];
+  /*
+   * The operator's own sentences, from the admin Referral programme page, laid
+   * over the ones that ship in the app. Nothing set — or no answer from the API
+   * at all — leaves the shipped copy exactly as it is, which is why this can
+   * ship before anyone has typed into that page.
+   */
+  const rewardCards = applyReferralCopyOverrides(
+    builtCards,
+    programme?.copy,
+    locale,
+  );
   const earnSubtitle = referralEarnSubtitle(rewardCards);
   // #2347 — each box owns its own confirmation. A shared `copied` flag made
   // tapping the code box flip the link row to "Copied!" while the pressed
@@ -332,24 +349,24 @@ function ReferralEarnCard({
                   <View style={styles.rewardRowLead}>
                     <Text style={styles.rewardRowValue}>{card.lead.value}</Text>
                     <Text style={styles.rewardRowLabel}>
-                      {tc(card.lead.label.text, card.lead.label.values)}
+                      {tcLine(card.lead.label)}
                     </Text>
                   </View>
                   {open ? (
                     <>
                       <View style={styles.rewardRowRule} />
                       <Text style={styles.rewardCardBody}>
-                        {tc(card.body.text, card.body.values)}
+                        {tcLine(card.body)}
                       </Text>
                       {card.fine ? (
                         <Text style={styles.rewardCardFine}>
-                          {tc(card.fine.text, card.fine.values)}
+                          {tcLine(card.fine)}
                         </Text>
                       ) : null}
                     </>
                   ) : null}
                   <View style={styles.rewardRowFoot}>
-                    <Text style={styles.rewardRowTag}>{tc(card.tag.text)}</Text>
+                    <Text style={styles.rewardRowTag}>{tcLine(card.tag)}</Text>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={{ expanded: open }}

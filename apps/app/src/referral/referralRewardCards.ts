@@ -17,7 +17,7 @@ import type { CopyValues } from "@mobile/i18n/messages";
  * interpolated string. `tc()` resolves a translation BY the English text, so
  * "200 points a friend" is a key no catalogue holds and would silently render
  * in English for every Thai reader; "{points} points a friend" is a key that
- * exists, and `fillCopyValues` puts the number in after the lookup — where the
+ * exists, and `formatCopyValues` puts the number in after the lookup — where the
  * translator, not us, decides where it lands.
  */
 
@@ -31,7 +31,17 @@ import type { CopyValues } from "@mobile/i18n/messages";
 export const REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT = 10;
 export const REFERRAL_PURCHASE_WINDOW_DAYS = 90;
 
-export type ReferralCopyLine = { text: string; values?: CopyValues };
+export type ReferralCopyLine = {
+  text: string;
+  values?: CopyValues;
+  /**
+   * Set only on a sentence an operator wrote in the admin Referral programme
+   * page. It arrives already in the reader's language, so the screen fills its
+   * numbers and renders it — no catalogue lookup, which would search for the
+   * English they typed and could find an entry written for something else.
+   */
+  verbatim?: true;
+};
 
 /**
  * The number that leads a reward row, and the sentence that explains it.

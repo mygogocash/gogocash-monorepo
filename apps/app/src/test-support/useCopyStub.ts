@@ -17,3 +17,25 @@ export function useCopy(): (
         })
       : english;
 }
+
+/**
+ * Same passthrough for a whole copy line.
+ *
+ * A `verbatim` line — one an operator wrote in the admin Referral programme
+ * page — takes the same path here, because the real hook's only difference is
+ * that it SKIPS the catalogue, and the catalogue is already stubbed out. Both
+ * end at "fill the numbers, render the words".
+ */
+export function useCopyLine(): (line: {
+  text: string;
+  values?: Readonly<Record<string, string | number>>;
+  verbatim?: true;
+}) => string {
+  const tc = useCopy();
+  return (line) => tc(line.text, line.values);
+}
+
+/** The render harness mounts no IntlProvider, so English is the only locale. */
+export function useActiveLocale(): "en" | "th" | "vi" {
+  return "en";
+}

@@ -55,7 +55,15 @@ describe("referral screen > it renders the two reward cards", () => {
   });
 
   it("reads the live percentage rather than hardcoding one", () => {
-    expect(screenSource).toContain("useReferralBonusPercent");
+    // One read for the whole offer: the percentage and the operator's own
+    // sentences arrive together, so the card can never show a rate from one
+    // moment beside wording from another.
+    expect(screenSource).toContain("useReferralProgramme");
+    expect(screenSource).toContain("programme?.percent");
+  });
+
+  it("lays the operator's admin wording over the copy that ships here", () => {
+    expect(screenSource).toContain("applyReferralCopyOverrides");
   });
 
   it("reads live quest tasks, so the points card follows the running quest", () => {
@@ -63,9 +71,18 @@ describe("referral screen > it renders the two reward cards", () => {
   });
 
   it("fills the numbers after translation, never before", () => {
-    // tc(text, values) — the placeholder is substituted post-lookup so Thai and
-    // Vietnamese can put the number where their grammar wants it.
-    expect(screenSource).toMatch(/tc\(card\.\w+\.text, card\.\w+\.values\)/);
+    /*
+     * Every reward line goes through tcLine, which fills `{placeholder}` after
+     * the lookup so Thai and Vietnamese can put the number where their grammar
+     * wants it — and skips the lookup entirely for a sentence an operator wrote,
+     * which is already in the reader's language and could otherwise collide
+     * with a catalogue entry written for something else.
+     *
+     * Passing `card.body.text` alone to tc() is the bug this pins: the values
+     * would be dropped and "{percent}" would render literally.
+     */
+    expect(screenSource).toMatch(/tcLine\(card\.\w+(\.\w+)?\)/);
+    expect(screenSource).not.toMatch(/tc\(card\.\w+\.text/);
   });
 });
 
