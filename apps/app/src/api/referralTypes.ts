@@ -25,6 +25,22 @@ export type ReferralPointRecord = {
    * making a working invite look identical to one nobody ever used.
    */
   type?: string;
+  /**
+   * True once this friend has an APPROVED, non-payout conversion — the answer
+   * to the invitation list's "Shopped with Us" tab.
+   *
+   * The client used to hardcode every live row as "account" because nothing in
+   * this payload said otherwise, which left that tab empty on real data for
+   * every member. Optional so a client running ahead of the server falls back
+   * to "Created Account" rather than inventing a purchase.
+   */
+  has_shopped?: boolean;
+  /** How many of this friend's purchases have paid the inviter. Max 10. */
+  bonus_conversion_count?: number;
+  /** What those purchases have paid the inviter, added up. */
+  bonus_earned?: number;
+  /** Currency of `bonus_earned`; empty until the first bonus is paid. */
+  bonus_currency?: string;
 };
 
 /** Narrow an unknown backend payload to the bare referral point list. */

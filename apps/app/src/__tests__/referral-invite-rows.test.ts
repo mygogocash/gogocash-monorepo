@@ -53,10 +53,12 @@ describe("the invitation list", () => {
   });
 
   it("leads each row with the invitee, not the reward", () => {
-    // Founder swapped these two against preview option B: the person is the headline and
-    // the points join the date on the line beneath.
+    // The person is still the headline. What sits beneath changed: the owner
+    // removed quest points from this row (2026-09-10), so the grey line is now
+    // the day they joined and the stage beneath it is the ten-purchase count.
     expect(code).toMatch(/styles\.inviteUser[\s\S]{0,120}row\.user/);
-    expect(code).toMatch(/styles\.inviteMeta[\s\S]{0,160}row\.point/);
+    expect(code).toMatch(/styles\.inviteMeta[\s\S]{0,160}Joined \{date\}/);
+    expect(code, "quest points left this row").not.toMatch(/row\.point\b/);
   });
 
   it("keeps the meta line uniform, per the founder's pick", () => {
@@ -71,14 +73,25 @@ describe("the invitation list", () => {
   it("uses the shared StatusPill rather than its own green tag", () => {
     expect(code).toContain("<StatusPill");
     expect(code).not.toContain("invitationStatusPill");
+    // The redesign nearly re-introduced the copy this guard exists to stop: a
+    // hand-rolled outline pill for "Not shopped". The shared control grew an
+    // `outline` tone instead.
+    expect(code).not.toContain("inviteNotShopped");
   });
 
-  it("gives a reversed reward its own tone", () => {
+  it("shows money the member actually kept, not a reward that was taken back", () => {
     /*
-     * The defect this fixes: every status rendered in the same green pill, so a reward that
-     * had been clawed back read as one the member kept.
+     * The original defect: every status rendered in the same green pill, so a
+     * points reward that had been clawed back read as one the member kept.
+     *
+     * Quest points left this row on 2026-09-10 and took the status word with
+     * them — "Reversed" described a points reversal and had nothing left to
+     * describe. The guard survives in the form that still matters: the row's
+     * number is CASH that was actually paid. The API sums the payout ledger, so
+     * a bonus that was never paid is simply not in the total.
      */
-    expect(code).toMatch(/"Reversed"[\s\S]{0,60}"failed"/);
+    expect(code).toContain("formatReferralEarned(row.bonusEarned");
+    expect(code, "no points figure on this row").not.toMatch(/row\.point\b/);
   });
 
   it("still filters by tab and still shows the empty state", () => {

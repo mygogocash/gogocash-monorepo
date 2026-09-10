@@ -14,6 +14,12 @@ import {
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { StatusPill } from "@mobile/components/StatusPill";
+import { ShoppingBag as ShoppingBagIcon } from "@mobile/theme/icons";
+import {
+  formatReferralEarned,
+  referralInviteProgress,
+} from "@mobile/referral/referralInviteRow";
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
 import {
@@ -37,7 +43,6 @@ import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
-import { StatusPill } from "@mobile/components/StatusPill";
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { ListPagination } from "@mobile/components/ListPagination";
 import { useToast } from "@mobile/hooks/useToast";
@@ -489,12 +494,18 @@ function SocialIconButton({
 // work, so the demo rows live here. Tab index → row category (null = show all rows).
 const REFERRAL_TAB_CATEGORIES = [null, "account", "shop"] as const;
 
-const REFERRAL_INVITE_ROWS = [
-  { date: "3/28/2026", user: "FriendInvite", point: "120 points", status: "Success", category: "account" },
-  { date: "3/24/2026", user: "NeighborJoin", point: "120 points", status: "Success", category: "account" },
-  { date: "3/19/2026", user: "ShopBuddy", point: "80 points", status: "Success", category: "shop" },
-  { date: "3/12/2026", user: "DealMate", point: "80 points", status: "Success", category: "shop" },
-] as const;
+/*
+ * Demo rows, one per state the real screen can be in: a friend who has only
+ * joined, one part-way through the ten purchases that pay their inviter, and one
+ * who has used all ten. Live rows get the same fields from the API
+ * (`has_shopped`, `bonus_conversion_count`, `bonus_earned`).
+ */
+const REFERRAL_INVITE_ROWS: readonly ReferralInviteRow[] = [
+  { date: "3/28/2026", user: "FriendInvite", point: "120 points", status: "Success", category: "account", bonusConversionCount: 0, bonusEarned: 0, bonusCurrency: "THB" },
+  { date: "3/24/2026", user: "NeighborJoin", point: "120 points", status: "Success", category: "account", bonusConversionCount: 0, bonusEarned: 0, bonusCurrency: "THB" },
+  { date: "3/19/2026", user: "ShopBuddy", point: "80 points", status: "Success", category: "shop", bonusConversionCount: 3, bonusEarned: 120, bonusCurrency: "THB" },
+  { date: "3/12/2026", user: "DealMate", point: "80 points", status: "Success", category: "shop", bonusConversionCount: 10, bonusEarned: 380, bonusCurrency: "THB" },
+];
 
 /**
  * Stable ids for the shared tab strip, in the same order as
@@ -558,6 +569,85 @@ function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] |
 }
 
 
+/**
+ * One friend, as two stages and a counter.
+ *
+ * The friend made an account, then the friend started buying — and the buying
+ * half is also a count, because the cash bonus pays on their first ten approved
+ * purchases and nothing after that. Ten dots, one filled per purchase that paid.
+ *
+ * No quest points and no status word: points are a separate system, and with the
+ * points gone the status had nothing left to describe.
+ */
+function ReferralInviteRow({ row }: { row: ReferralInviteRow }) {
+  const styles = useThemedStyles(createReferralScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const progress = referralInviteProgress(row);
+  // `tc` substitutes AFTER the lookup, so the number never lands inside the key.
+  const label = tc(progress.label.text, progress.label.values);
+
+  return (
+    <View style={styles.inviteRow}>
+      <View style={styles.inviteCopy}>
+        <Text numberOfLines={1} style={styles.inviteUser}>
+          {row.user}
+        </Text>
+        <Text numberOfLines={1} style={styles.inviteMeta}>
+          {tc("Joined {date}", { date: row.date })}
+        </Text>
+        <View style={styles.inviteProgress}>
+          {/* Bound once so the closure below keeps the narrowing. */}
+          {progress.dots !== null ? (() => {
+            const dots = progress.dots;
+            return (
+            <>
+              <View style={styles.inviteDots}>
+                {Array.from({ length: dots.total }, (_, index) => (
+                  <View
+                    key={index}
+                    style={[
+                      styles.inviteDot,
+                      index < dots.filled && styles.inviteDotFilled,
+                    ]}
+                  />
+                ))}
+              </View>
+              <Text style={styles.inviteProgressLabel}>{label}</Text>
+            </>
+          );})() : (
+            /* The SHARED pill, in its quiet tone — not a bespoke tag. A friend
+               who joined and has not shopped yet has done nothing wrong, so the
+               fill and the alarm colour both stay off. */
+            <StatusPill
+              icon={
+                <ShoppingBagIcon
+                  color={colors.muted}
+                  size={11}
+                  strokeWidth={typography.iconStrokeWidth}
+                />
+              }
+              label={label}
+              tone="outline"
+            />
+          )}
+        </View>
+      </View>
+      <View style={styles.inviteEarned}>
+        <Text
+          style={[
+            styles.inviteEarnedAmount,
+            row.bonusEarned <= 0 && styles.inviteEarnedZero,
+          ]}
+        >
+          {formatReferralEarned(row.bonusEarned, row.bonusCurrency)}
+        </Text>
+        <Text style={styles.inviteEarnedCaption}>{tc("earned")}</Text>
+      </View>
+    </View>
+  );
+}
+
 function ReferralInvitationTable({
   activeTab,
   liveRows,
@@ -590,11 +680,14 @@ function ReferralInvitationTable({
   /* Matched across every field the row actually shows: someone who can see "Success" or a
      date on screen may reasonably type either. */
   const query = search.trim().toLowerCase();
+  /*
+   * Matched across the fields the row actually SHOWS. The quest points and the
+   * status word left this row with the redesign, and searching text nobody can
+   * see is how a member ends up with a result they cannot explain.
+   */
   const rows = query
     ? byCategory.filter((row) =>
-        [row.user, row.date, row.point, row.status].some((field) =>
-          field.toLowerCase().includes(query),
-        ),
+        [row.user, row.date].some((field) => field.toLowerCase().includes(query)),
       )
     : byCategory;
   const { pageCount, pageRows, safePage } = paginateWalletTransactions(rows, page);
@@ -626,22 +719,7 @@ function ReferralInvitationTable({
         )
       ) : (
         pageRows.map((row) => (
-          <View key={`${row.date}-${row.user}`} style={styles.inviteRow}>
-            <View style={styles.inviteCopy}>
-              <Text numberOfLines={1} style={styles.inviteUser}>
-                {row.user}
-              </Text>
-              {/* One uniform grey line (founder call): the points take no separate
-                  emphasis, so nothing competes with the invitee above them. */}
-              <Text numberOfLines={1} style={styles.inviteMeta}>
-                {`${row.date} · ${row.point}`}
-              </Text>
-            </View>
-            <StatusPill
-              label={tc(row.status)}
-              tone={row.status === "Reversed" ? "failed" : "success"}
-            />
-          </View>
+          <ReferralInviteRow key={`${row.date}-${row.user}`} row={row} />
         ))
       )}
       {/* Hidden for a single page: a "Page 1 of 1" toolbar is noise, and the empty state
@@ -903,6 +981,46 @@ function createReferralScreenStyles(colors: ThemeColors) {
     color: colors.muted,
     fontFamily: typography.family,
     fontSize: typography.caption,
+  },
+  /*
+   * The two-stage row. Every value here is an existing token: the dot fill is
+   * the brand green, the empty dot and the pill outline are the palette's own
+   * line greys, and the caption sits at the same weight as the date above it.
+   */
+  inviteProgress: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 9,
+    marginTop: 6,
+  },
+  inviteDots: { alignItems: "center", flexDirection: "row", gap: 4 },
+  // 8x8 at radius 4 is a circle; React Native takes no percentage radius.
+  inviteDot: {
+    backgroundColor: colors.borderStrong,
+    borderRadius: 4,
+    height: 8,
+    width: 8,
+  },
+  inviteDotFilled: { backgroundColor: colors.primary },
+  inviteProgressLabel: {
+    color: colors.textSoft,
+    fontFamily: typography.family,
+    fontSize: 11.5,
+  },
+  inviteEarned: { alignItems: "flex-end" },
+  inviteEarnedAmount: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  // A friend who has earned nothing yet: the number stays, quietly.
+  inviteEarnedZero: { color: colors.textSoft, fontWeight: "500" },
+  inviteEarnedCaption: {
+    color: colors.textSoft,
+    fontFamily: typography.family,
+    fontSize: 11,
   },
   // #1864 — the empty-invites card/typography moved to the shared CustomerRouteState.
   /*

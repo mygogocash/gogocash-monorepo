@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -25,12 +26,31 @@ import { typography } from "@mobile/theme/tokens";
  * light fills are the wallet's original values, and dark reaches for the palette's own soft
  * tones so the tag stays legible on the dark card.
  */
-export type StatusPillTone = "success" | "pending" | "failed" | "info";
+/*
+ * `outline` is the quiet one, added for the referral invitation row (owner call
+ * 2026-09-10). A friend who joined and has not shopped yet is NOT a failure —
+ * they did exactly what was asked — so an alarm colour would be a lie, and a
+ * filled tag would compete with the green beside it. No fill, just the palette's
+ * own line grey.
+ */
+export type StatusPillTone =
+  | "success"
+  | "pending"
+  | "failed"
+  | "info"
+  | "outline";
 
 export function StatusPill({
+  icon,
   label,
   tone,
 }: {
+  /**
+   * Optional glyph before the label. The referral row marks a STAGE rather than
+   * a status — a shopping bag for "has this friend bought anything" — and a word
+   * alone reads as a state the member is in rather than one their friend is.
+   */
+  icon?: ReactNode;
   /** Already-translated status text. */
   label: string;
   tone: StatusPillTone;
@@ -38,7 +58,8 @@ export function StatusPill({
   const styles = useThemedStyles(createStatusPillStyles);
 
   return (
-    <View style={[styles.pill, styles[`${tone}Pill`]]}>
+    <View style={[styles.pill, styles[`${tone}Pill`], icon ? styles.withIcon : null]}>
+      {icon}
       <Text style={[styles.text, styles[`${tone}Text`]]}>{label}</Text>
     </View>
   );
@@ -50,6 +71,11 @@ function createStatusPillStyles(colors: ThemeColors) {
       borderRadius: 999,
       paddingHorizontal: 10,
       paddingVertical: 3,
+    },
+    withIcon: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 5,
     },
     text: {
       fontFamily: typography.family,
@@ -76,5 +102,12 @@ function createStatusPillStyles(colors: ThemeColors) {
       backgroundColor: pickThemed(colors, "#E8F1FE", "rgba(91, 155, 255, 0.16)"),
     },
     infoText: { color: colors.link },
+    // Border instead of fill: it has to read as incomplete without reading as wrong.
+    outlinePill: {
+      backgroundColor: "transparent",
+      borderColor: colors.panelLine,
+      borderWidth: 1,
+    },
+    outlineText: { color: colors.muted },
   });
 }

@@ -34,9 +34,11 @@ describe("the Invitation list gets a search bar", () => {
   });
 
   it("matches on every field a member can see in a row", () => {
-    // Searching "Success" or a date should work as readily as searching a name — the row
-    // shows all of them, so any of them is a reasonable thing to type.
-    for (const field of ["user", "date", "point", "status"]) {
+    // Searching a date should work as readily as searching a name. The list
+    // shrank on 2026-09-10: quest points and the status word left the row, and
+    // matching text nobody can see is how a member gets a result they cannot
+    // explain.
+    for (const field of ["user", "date"]) {
       expect(code, `search should cover row.${field}`).toMatch(
         new RegExp(`row\\.${field}[\\s\\S]{0,120}toLowerCase`),
       );

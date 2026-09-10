@@ -1150,5 +1150,10 @@
   "walletTxInfoQuestReward": "Phần thưởng GoGoQuest",
   "walletTxFriendConversionId": "Mã giao dịch của bạn bè",
   "walletTxWithdrawHeadline": "Rút tiền",
-  "walletTxQuestPrizeRound": "{month} · Hạng {rank}"
+  "walletTxQuestPrizeRound": "{month} · Hạng {rank}",
+  "referralInviteJoined": "Tham gia {date}",
+  "referralInviteNotShopped": "Chưa mua sắm",
+  "referralInviteCount": "{count} trên {limit}",
+  "referralInviteCompleted": "Hoàn tất",
+  "referralInviteEarned": "đã kiếm được"
 }

@@ -36,7 +36,17 @@ import {
 } from './dto/create-quest.dto';
 import { SocialReward } from './schemas/social-reward.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { ReferralPayout } from './schemas/referral-payout.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { approvedConversionStatusMongoMatchUserScoped } from 'src/common/conversion-status';
+import {
+  notASyntheticPayoutFilter,
+  REFERRAL_BONUS_OFFER_NAME,
+} from 'src/withdraw/synthetic-payout-conversion';
+import {
+  summariseReferralFriends,
+  type ReferralFriendSummary,
+} from './referral-invite-summary';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
 import { formatBangkokQuestDate } from './quest-range-containment';
@@ -208,6 +218,43 @@ type NormalizedQuestRewardDistribution = {
   reward_distribution_scheduled_at: Date | null;
 };
 
+/**
+ * The friend a referral row is about.
+ *
+ * `referral_id` arrives either populated (an object with `_id`) or as a bare id,
+ * depending on which half of the list the row came from. Read in one place so
+ * the credited rows, the synthetic joined rows and the per-friend summary all
+ * agree on what a friend's key is — they did not before, and a mismatch here
+ * silently drops a row's purchase data.
+ */
+interface ReferralPointish {
+  referral_id?: unknown;
+}
+
+/**
+ * A plain, spreadable view of a referral row.
+ *
+ * `credited` comes back hydrated from Mongoose, but the same shape arrives as a
+ * plain object from `.lean()` and from tests. Spreading a Mongoose document
+ * copies its internals rather than its fields, and calling `toObject()` on a
+ * plain object throws — so decide per row instead of assuming either.
+ */
+function plainRow(row: unknown): Record<string, unknown> {
+  const candidate = row as { toObject?: () => Record<string, unknown> };
+  return typeof candidate?.toObject === 'function'
+    ? candidate.toObject()
+    : { ...(row as Record<string, unknown>) };
+}
+
+function refereeIdOf(row: ReferralPointish): string {
+  const referred = row.referral_id;
+  const value =
+    referred && typeof referred === 'object' && '_id' in referred
+      ? (referred as { _id?: unknown })._id
+      : referred;
+  return value ? String(value) : '';
+}
+
 @Injectable()
 export class PointService {
   private readonly logger = new Logger(PointService.name);
@@ -228,6 +275,8 @@ export class PointService {
     private readonly questEconomicMutationPolicy: QuestEconomicMutationPolicy,
     // #1300 — forensic record for mid-campaign task economics edits.
     private readonly adminActivity: AdminActivityService,
+    @InjectModel(ReferralPayout.name)
+    private referralPayoutModel: Model<ReferralPayout>,
     @Optional()
     @Inject(QUEST_TASK_STATE_INSPECTOR)
     private readonly questTaskStateInspector?: QuestTaskStateInspector,
@@ -921,14 +970,7 @@ export class PointService {
      */
     const creditedRefereeIds = new Set(
       credited
-        .map((row) => {
-          const referred = (row as { referral_id?: unknown }).referral_id;
-          const value =
-            referred && typeof referred === 'object' && '_id' in referred
-              ? (referred as { _id?: unknown })._id
-              : referred;
-          return value ? String(value) : '';
-        })
+        .map((row) => refereeIdOf(row as unknown as ReferralPointish))
         .filter(Boolean),
     );
 
@@ -947,7 +989,124 @@ export class PointService {
         action: 'referral',
       }));
 
-    return [...credited, ...pending];
+    /*
+     * Which of these friends have actually SHOPPED, and what they have paid the
+     * inviter.
+     *
+     * The client used to answer the first question by hardcoding every live row
+     * as "account", so the invitation list's "Shopped with Us" tab was empty for
+     * every member, always. It could not do better: nothing in the payload above
+     * carries a purchase. The answer has to be made here.
+     */
+    const summaries = await this.summariseInvitedFriends(
+      user._id,
+      invited.map((row) => row._id as Types.ObjectId),
+    );
+    const decorate = <T>(
+      row: T,
+      refereeId: string,
+    ): T &
+      Partial<
+        Record<
+          'has_shopped' | 'bonus_conversion_count' | 'bonus_earned',
+          unknown
+        >
+      > => {
+      const summary = summaries.byFriend.get(refereeId);
+      return {
+        ...row,
+        has_shopped: summary?.hasShopped ?? false,
+        bonus_conversion_count: summary?.bonusConversionCount ?? 0,
+        bonus_earned: summary?.bonusEarned ?? 0,
+        bonus_currency: summaries.currency,
+      };
+    };
+
+    return [
+      ...credited.map((row) =>
+        decorate(
+          plainRow(row),
+          refereeIdOf(row as unknown as ReferralPointish),
+        ),
+      ),
+      ...pending.map((row) => decorate(row, refereeIdOf(row))),
+    ];
+  }
+
+  /**
+   * The two signals behind a friend's row, resolved in one place.
+   *
+   * They are deliberately separate queries because they answer different
+   * questions. An approved conversion means the friend shopped, whether or not
+   * it earned anything — a purchase made while the bonus was switched off, or
+   * their eleventh, pays nothing but is still shopping. A payout row is money
+   * the inviter was actually paid, which is what the row's dots and total count.
+   */
+  private async summariseInvitedFriends(
+    referrerId: Types.ObjectId,
+    friendIds: readonly Types.ObjectId[],
+  ): Promise<{
+    byFriend: ReadonlyMap<string, ReferralFriendSummary>;
+    currency: string;
+  }> {
+    if (friendIds.length === 0) {
+      return { byFriend: new Map(), currency: '' };
+    }
+
+    const [purchaserIds, payoutRows, latestBonus] = await Promise.all([
+      /*
+       * Scoped by the indexed `user_id`, so the tolerant user-scoped status
+       * match is the right one — a row stored as 'Paid' is displayed as settled
+       * cashback elsewhere and must count here too. `notASyntheticPayoutFilter`
+       * is load-bearing: a friend's OWN referral bonus and quest prize are
+       * conversions on their account but are not purchases, and without this a
+       * friend who never shopped would appear under "Shopped with Us".
+       */
+      this.conversionModel.distinct('user_id', {
+        user_id: { $in: friendIds },
+        conversion_status: approvedConversionStatusMongoMatchUserScoped(),
+        ...notASyntheticPayoutFilter,
+      }),
+      this.referralPayoutModel
+        .find(
+          { referrer_id: referrerId, referee_id: { $in: friendIds } },
+          'referee_id bonus_amount',
+        )
+        .lean(),
+      /*
+       * ReferralPayout records the amount but not the currency, so it comes from
+       * the money itself: the inviter's most recent referral-bonus conversion.
+       * One value for the whole list — a member trades in one market, and when
+       * they have no bonus yet every total is zero and the currency is unused.
+       */
+      this.conversionModel
+        .findOne(
+          { user_id: referrerId, offer_name: REFERRAL_BONUS_OFFER_NAME },
+          'currency',
+        )
+        .sort({ datetime_conversion: -1 })
+        .lean(),
+    ]);
+
+    return {
+      byFriend: summariseReferralFriends({
+        approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
+          String(id),
+        ),
+        payouts: (
+          payoutRows as unknown as {
+            referee_id?: unknown;
+            bonus_amount?: unknown;
+          }[]
+        ).map((row) => ({
+          refereeId: String(row.referee_id ?? ''),
+          bonusAmount: Number(row.bonus_amount ?? 0),
+        })),
+      }),
+      currency: String(
+        (latestBonus as { currency?: unknown } | null)?.currency ?? '',
+      ),
+    };
   }
 
   async getQuestRankList(

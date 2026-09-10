@@ -1,0 +1,184 @@
+import { Types } from 'mongoose';
+
+import { PointService } from './point.service';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
+
+/**
+ * The wiring test for `GET /point/referral-list`.
+ *
+ * `referral-invite-summary.spec.ts` proves the RULES. This proves the rules
+ * actually reach the response, which is the half that has broken before: a
+ * field can exist on a type, be written on some other path, and never be sent
+ * to the app — and the client then papers over the gap with a constant, which
+ * is exactly how the "Shopped with Us" tab came to be empty for every member.
+ */
+
+const REFERRER = new Types.ObjectId('507f1f77bcf86cd799439011');
+const SHOPPER = new Types.ObjectId('507f1f77bcf86cd799439012');
+const JOINER = new Types.ObjectId('507f1f77bcf86cd799439013');
+
+function makeService(opts: {
+  invited: { _id: Types.ObjectId; username: string }[];
+  approvedPurchaserIds?: Types.ObjectId[];
+  payouts?: { referee_id: Types.ObjectId; bonus_amount: number }[];
+  currency?: string;
+  captureDistinctFilter?: (filter: unknown) => void;
+}) {
+  const userModel = {
+    findOne: jest.fn().mockResolvedValue({ _id: REFERRER }),
+    find: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue(opts.invited),
+    }),
+  };
+  // No legacy credited rows: signing up has paid nothing since #2352, so a
+  // member onboarded today has only the synthetic "joined" half.
+  const pointModel = {
+    find: jest.fn().mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+    }),
+  };
+  const conversionModel = {
+    distinct: jest
+      .fn()
+      .mockImplementation((_field: string, filter: unknown) => {
+        opts.captureDistinctFilter?.(filter);
+        return Promise.resolve(opts.approvedPurchaserIds ?? []);
+      }),
+    findOne: jest.fn().mockReturnValue({
+      sort: jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            opts.currency ? { currency: opts.currency } : null,
+          ),
+      }),
+    }),
+  };
+  const referralPayoutModel = {
+    find: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue(opts.payouts ?? []),
+    }),
+  };
+
+  return new PointService(
+    userModel as never,
+    pointModel as never,
+    conversionModel as never,
+    {} as never,
+    { capture: jest.fn() } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { record: jest.fn() } as never,
+    referralPayoutModel as never,
+  );
+}
+
+const rowFor = (rows: unknown[], id: Types.ObjectId) =>
+  (rows as Record<string, any>[]).find(
+    (row) => String(row.referral_id?._id) === String(id),
+  ) as Record<string, any>;
+
+describe('getListReferral > given a friend who has shopped > then the row says so', () => {
+  it('marks the friend with an approved purchase, and not the one without', async () => {
+    const service = makeService({
+      invited: [
+        { _id: SHOPPER, username: 'ShopBuddy' },
+        { _id: JOINER, username: 'JustJoined' },
+      ],
+      approvedPurchaserIds: [SHOPPER],
+    });
+
+    const rows = await service.getListReferral(REFERRER.toHexString());
+
+    expect(rowFor(rows, SHOPPER).has_shopped).toBe(true);
+    expect(rowFor(rows, JOINER).has_shopped).toBe(false);
+  });
+
+  it('carries the purchase count and the money the inviter earned', async () => {
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      approvedPurchaserIds: [SHOPPER],
+      payouts: [
+        { referee_id: SHOPPER, bonus_amount: 10 },
+        { referee_id: SHOPPER, bonus_amount: 25.5 },
+        { referee_id: SHOPPER, bonus_amount: 4.5 },
+      ],
+      currency: 'THB',
+    });
+
+    const row = rowFor(
+      await service.getListReferral(REFERRER.toHexString()),
+      SHOPPER,
+    );
+
+    expect(row.bonus_conversion_count).toBe(3);
+    expect(row.bonus_earned).toBe(40);
+    expect(row.bonus_currency).toBe('THB');
+  });
+
+  it('reports zero rather than nothing for a friend who has only joined', async () => {
+    const service = makeService({
+      invited: [{ _id: JOINER, username: 'JustJoined' }],
+    });
+
+    const row = rowFor(
+      await service.getListReferral(REFERRER.toHexString()),
+      JOINER,
+    );
+
+    expect(row.has_shopped).toBe(false);
+    expect(row.bonus_conversion_count).toBe(0);
+    expect(row.bonus_earned).toBe(0);
+  });
+});
+
+describe('getListReferral > the purchase query > then payouts are excluded from it', () => {
+  it("does not count a friend's own referral bonus as shopping", async () => {
+    /*
+     * A friend's referral bonus and quest prize are real approved conversions on
+     * their account. Without this exclusion a friend who has never bought
+     * anything — but was themselves paid a bonus — lands in "Shopped with Us",
+     * which is the original bug with the sign flipped.
+     */
+    let filter: Record<string, any> | undefined;
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      captureDistinctFilter: (f) => {
+        filter = f as Record<string, any>;
+      },
+    });
+
+    await service.getListReferral(REFERRER.toHexString());
+
+    expect(filter?.offer_name?.$nin).toContain(REFERRAL_BONUS_OFFER_NAME);
+    expect(filter?.quest_synthetic_reward).toEqual({ $ne: true });
+  });
+
+  it('asks only about the friends this member actually invited', async () => {
+    let filter: Record<string, any> | undefined;
+    const service = makeService({
+      invited: [{ _id: SHOPPER, username: 'ShopBuddy' }],
+      captureDistinctFilter: (f) => {
+        filter = f as Record<string, any>;
+      },
+    });
+
+    await service.getListReferral(REFERRER.toHexString());
+
+    expect(filter?.user_id?.$in).toHaveLength(1);
+    expect(String(filter?.user_id?.$in?.[0])).toBe(SHOPPER.toHexString());
+  });
+
+  it('skips both queries entirely when nobody has been invited', async () => {
+    const service = makeService({ invited: [] });
+
+    const rows = await service.getListReferral(REFERRER.toHexString());
+
+    expect(rows).toEqual([]);
+  });
+});

@@ -1238,5 +1238,10 @@
   "walletTxInfoQuestReward": "GoGoQuest reward",
   "walletTxFriendConversionId": "Friend's Conversion ID",
   "walletTxWithdrawHeadline": "Withdraw",
-  "walletTxQuestPrizeRound": "{month} · {rank}{suffix} place"
+  "walletTxQuestPrizeRound": "{month} · {rank}{suffix} place",
+  "referralInviteJoined": "Joined {date}",
+  "referralInviteNotShopped": "Not shopped",
+  "referralInviteCount": "{count} of {limit}",
+  "referralInviteCompleted": "Completed",
+  "referralInviteEarned": "earned"
 }

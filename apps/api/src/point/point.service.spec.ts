@@ -8,6 +8,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
+import { ReferralPayout } from './schemas/referral-payout.schema';
 import { PointService } from './point.service';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
@@ -101,6 +102,7 @@ function buildPointService(
     {} as QuestMediaWriteService,
     {} as QuestEconomicMutationPolicy,
     adminActivityStub(),
+    {} as never,
     undefined,
   );
 }
@@ -165,7 +167,20 @@ describe('PointService', () => {
     pointModel = pointModelFn;
 
     userModel = { findOne: jest.fn(), find: jest.fn() };
-    conversionModel = { aggregate: jest.fn(), find: jest.fn() };
+    conversionModel = {
+      aggregate: jest.fn(),
+      find: jest.fn(),
+      // getListReferral asks which invited friends have an approved,
+      // non-payout conversion, and reads the bonus currency off the most
+      // recent bonus. Default to 'nobody has shopped' so the tests that do
+      // not care about purchases keep their old shape.
+      distinct: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockReturnValue({
+        sort: jest
+          .fn()
+          .mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+      }),
+    };
     offerModel = {
       find: jest.fn(),
       updateMany: jest.fn(),
@@ -228,6 +243,16 @@ describe('PointService', () => {
         { provide: QuestMediaWriteService, useValue: questMediaWrite },
         QuestEconomicMutationPolicy,
         { provide: AdminActivityService, useValue: adminActivityStub() },
+        {
+          provide: getModelToken(ReferralPayout.name),
+          // Read-only in this service: it only ever groups a member's own
+          // payout rows to answer 'has this friend shopped, and for how much'.
+          useValue: {
+            find: jest
+              .fn()
+              .mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+          },
+        },
         {
           provide: QUEST_TASK_STATE_INSPECTOR,
           useValue: questTaskStateInspector,
@@ -626,6 +651,7 @@ describe('PointService', () => {
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
         adminActivityStub(),
+        {} as never,
         undefined,
       );
 
@@ -685,6 +711,7 @@ describe('PointService', () => {
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
         undefined,
+        {} as never,
       );
 
       await expect(
@@ -823,7 +850,20 @@ describe('PointService', () => {
       pointModel.find.mockReturnValue(makeQuery(referrals));
       userModel.find.mockReturnValue({ lean: async () => [] });
 
-      await expect(service.getListReferral(id)).resolves.toEqual(referrals);
+      /*
+       * Every row now carries its friend's purchase summary. Zeroed here rather
+       * than absent: the client renders these next to a member's money, and an
+       * undefined would print as blank where a number belongs.
+       */
+      await expect(service.getListReferral(id)).resolves.toEqual([
+        {
+          ...referrals[0],
+          has_shopped: false,
+          bonus_conversion_count: 0,
+          bonus_earned: 0,
+          bonus_currency: '',
+        },
+      ]);
       expect(pointModel.find).toHaveBeenCalledWith({
         user_id: userObjId,
         action: 'referral',

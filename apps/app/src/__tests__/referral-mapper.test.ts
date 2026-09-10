@@ -44,6 +44,11 @@ describe("mapReferralPointsToInviteRows", () => {
         point: "120 points",
         status: "Success",
         user: "FriendInvite",
+        // Present and zeroed, not absent: this payload has no purchase data, and
+        // the row still has to render a number next to a member's money.
+        bonusConversionCount: 0,
+        bonusEarned: 0,
+        bonusCurrency: "",
       },
     ]);
     expect(JSON.stringify(rows)).not.toContain("leak@example.com");
@@ -113,5 +118,61 @@ describe("mapReferralPointsToInviteRows > a friend who joined", () => {
     // Even if a stray value arrives on a pending record, showing it would
     // promise points the ledger has not credited.
     expect(row.point).toBe("0 points");
+  });
+});
+
+/**
+ * The "Shopped with Us" tab.
+ *
+ * Every live row used to be hardcoded `category: "account"`, so that tab was
+ * empty on real data for every member, always — only the demo rows ever filled
+ * it. The client could not do better: nothing in the payload said whether a
+ * friend had bought anything. The API now answers it (`has_shopped`), and this
+ * is the half that puts the answer on screen.
+ */
+describe("referral invite rows > which tab a friend belongs in", () => {
+  const record = (over: Record<string, unknown> = {}) => ({
+    _id: "p1",
+    createdAt: "2026-03-28T00:00:00.000Z",
+    point: 0,
+    referral_id: { _id: "64f0c2a1b9e4d7c3a8f21b05", username: "ShopBuddy" },
+    type: "joined",
+    ...over,
+  });
+
+  it("puts a friend who has shopped under Shopped with Us", () => {
+    const [row] = mapReferralPointsToInviteRows([record({ has_shopped: true })]);
+    expect(row.category).toBe("shop");
+  });
+
+  it("keeps a friend who only signed up under Created Account", () => {
+    const [row] = mapReferralPointsToInviteRows([record({ has_shopped: false })]);
+    expect(row.category).toBe("account");
+  });
+
+  it("falls back to Created Account when the server says nothing", () => {
+    // A client running ahead of the server must not invent a purchase.
+    const [row] = mapReferralPointsToInviteRows([record()]);
+    expect(row.category).toBe("account");
+  });
+
+  it("carries the purchase count and the money earned onto the row", () => {
+    const [row] = mapReferralPointsToInviteRows([
+      record({
+        has_shopped: true,
+        bonus_conversion_count: 3,
+        bonus_earned: 120,
+        bonus_currency: "THB",
+      }),
+    ]);
+    expect(row.bonusConversionCount).toBe(3);
+    expect(row.bonusEarned).toBe(120);
+    expect(row.bonusCurrency).toBe("THB");
+  });
+
+  it("defaults the money to zero rather than undefined", () => {
+    const [row] = mapReferralPointsToInviteRows([record()]);
+    expect(row.bonusConversionCount).toBe(0);
+    expect(row.bonusEarned).toBe(0);
   });
 });

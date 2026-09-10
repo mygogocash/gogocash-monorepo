@@ -54,6 +54,7 @@ function makePointService(
     {} as never,
     {} as never,
     { record: jest.fn() } as never,
+    {} as never,
   );
 }
 

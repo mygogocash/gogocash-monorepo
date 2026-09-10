@@ -11,7 +11,25 @@ export type ReferralInviteRow = {
   point: string;
   status: string;
   user: string;
+  /** Purchases of theirs that paid the inviter. Drives the row's dots. */
+  bonusConversionCount: number;
+  /** What those purchases paid the inviter, added up. */
+  bonusEarned: number;
+  /** Currency of `bonusEarned`; empty until the first bonus is paid. */
+  bonusCurrency: string;
 };
+
+
+/** Money and counts render straight onto the screen, so a bad value reads as 0. */
+function nonNegative(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
+function str(value: string | undefined): string {
+  return typeof value === "string" ? value.trim() : "";
+}
 
 function maskReferredId(id: string | undefined): string {
   if (!id) {
@@ -70,8 +88,19 @@ export function mapReferralPointsToInviteRows(
   points: ReferralPointRecord[],
 ): ReferralInviteRow[] {
   return points.map((record) => ({
-    // Referral signup rewards are account-category in the invitation tabs.
-    category: "account" as const,
+    /*
+     * Which tab this friend belongs in. The server decides — it is the only
+     * side that can see whether the friend has an approved purchase.
+     *
+     * This was `"account"` for every live row, unconditionally, which is why
+     * "Shopped with Us" was empty on real data for every member. A missing
+     * field means an older server, and falls back to "account": never invent a
+     * purchase the server did not report.
+     */
+    category: record.has_shopped === true ? ("shop" as const) : ("account" as const),
+    bonusConversionCount: nonNegative(record.bonus_conversion_count),
+    bonusEarned: nonNegative(record.bonus_earned),
+    bonusCurrency: str(record.bonus_currency),
     date: formatRowDate(record.createdAt),
     /*
      * A "remove" record carries the point value that was TAKEN BACK, so echoing it would

@@ -719,10 +719,22 @@ describe("Account hub route parity", () => {
     expect(referralFile).not.toContain("ReferralInvitationTabs");
     expect(referralFile).toContain("ReferralInvitationTable");
 
-    // Web ReferralInvitationPanel renders a 4th Status column with a green Success pill.
+    /*
+     * Web's ReferralInvitationPanel still renders a Point column and a green
+     * Success pill. Mobile deliberately stopped mirroring that on 2026-09-10:
+     * the owner removed quest points from this row, and the status word went
+     * with them — it described a points reversal and had nothing left to
+     * describe once the points were gone.
+     *
+     * What mobile shows instead is the two stages of the invitation and the cash
+     * the member has earned from that friend. The web fixture is left asserted
+     * so the divergence is deliberate and visible, not silent drift.
+     */
     expect(designFile).toContain('"Point", "Status"');
     expect(designFile).toContain('status: "Success"');
-    expect(referralFile).toContain("{tc(row.status)}");
+    expect(referralFile).not.toContain("{tc(row.status)}");
+    expect(referralFile).toContain("referralInviteProgress");
+    expect(referralFile).toContain("formatReferralEarned");
     // The bespoke green tag became the shared StatusPill on 2026-08-14, which is what gives
     // a Reversed reward its own tone instead of rendering it green like a successful one.
     expect(referralFile).toContain("<StatusPill");

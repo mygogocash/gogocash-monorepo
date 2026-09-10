@@ -1238,5 +1238,10 @@
   "walletTxInfoQuestReward": "รางวัลจาก GoGoQuest",
   "walletTxFriendConversionId": "รหัสรายการของเพื่อน",
   "walletTxWithdrawHeadline": "ถอนเงิน",
-  "walletTxQuestPrizeRound": "{month} · อันดับที่ {rank}"
+  "walletTxQuestPrizeRound": "{month} · อันดับที่ {rank}",
+  "referralInviteJoined": "เข้าร่วม {date}",
+  "referralInviteNotShopped": "ยังไม่ได้ช้อป",
+  "referralInviteCount": "{count} จาก {limit}",
+  "referralInviteCompleted": "ครบแล้ว",
+  "referralInviteEarned": "ที่ได้รับ"
 }
