@@ -1243,5 +1243,9 @@
   "referralInviteNotShopped": "Not shopped",
   "referralInviteCount": "{count} of {limit}",
   "referralInviteCompleted": "Completed",
-  "referralInviteEarned": "earned"
+  "referralInviteEarned": "earned",
+  "referralLeadCashLabel": "of what the shop pays them, every time they shop",
+  "referralLeadPointsLabel": "quest points for every friend who joins",
+  "referralRowMore": "View more",
+  "referralRowLess": "Show less"
 }

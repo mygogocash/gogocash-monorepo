@@ -244,3 +244,71 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
     expect(referralSource).not.toContain("selected: index === 0");
   });
 });
+
+/**
+ * Page ordering, owner call 2026-09-10.
+ *
+ * The page explained itself twice — two reward cards near the top and a
+ * step-by-step block near the bottom — with the share control and the invite
+ * activity sandwiched between them. On a phone that pushed the share link, which
+ * is the page's entire job, off the first screen, and the invitation list two
+ * screens further down.
+ *
+ * Every major referral programme converges on the same shape: a one-line promise,
+ * the share control, then your progress; detail below, available and optional.
+ * The reward detail is now behind a disclosure rather than deleted — the numbers
+ * and the rules still matter, they just do not have to be read again on every
+ * visit.
+ */
+describe("referral page ordering > the reward detail is optional, not mandatory", () => {
+  const mount = () =>
+    render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(
+          ToastProvider,
+          null,
+          createElement(
+            FavoriteBrandsProvider,
+            null,
+            createElement(CustomerReferralScreen),
+          ),
+        ),
+      ),
+    );
+
+  it("keeps the one-line promise visible without opening anything", () => {
+    mount();
+    expect(
+      screen.getByText(/Two ways to earn when a friend joins you\./i),
+    ).toBeTruthy();
+  });
+
+  it("does not show the reward detail until it is asked for", () => {
+    mount();
+    // The cash card's body carries the 10% rule. Present on the page at rest
+    // means the share control has been pushed down for copy nobody asked to read.
+    expect(screen.queryByText(/Their cashback stays exactly the same/i)).toBeNull();
+  });
+
+  it("leads each reward with its number, not a sentence", () => {
+    mount();
+    // The figure is why anyone shares. It used to be the third line of a
+    // paragraph; it is now the first thing on the row.
+    expect(screen.getByText("10%")).toBeTruthy();
+    expect(screen.getByText("200")).toBeTruthy();
+  });
+
+  it("gives every reward row its own control, correctly announced", () => {
+    mount();
+    const toggles = screen.getAllByRole("button", { name: /View more/i });
+    expect(toggles.length).toBeGreaterThan(0);
+    for (const toggle of toggles) {
+      // A screen-reader user has to be able to tell open from closed. The FAQ
+      // accordion needed BOTH accessibilityState and an explicit aria-expanded —
+      // accessibilityState alone leaves the web attribute unset.
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    }
+  });
+});

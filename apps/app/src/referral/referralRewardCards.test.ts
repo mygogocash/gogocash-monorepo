@@ -252,3 +252,62 @@ describe("referral reward cards > every line reaches Thai and Vietnamese", () =>
     }
   });
 });
+
+/**
+ * Design C, owner call 2026-09-10: each reward becomes a row led by its own
+ * NUMBER, set large, because the number is the reason anyone shares. The
+ * sentence beside it explains what the number is; the full rule opens on a tap.
+ *
+ * The number is split OUT of the copy rather than formatted inside it. A figure
+ * baked into an English string is a key no catalogue has — `tc()` resolves by
+ * the English text — so "10% of what the shop pays" would render English to
+ * every Thai reader, and the percentage is live data besides.
+ */
+describe("referral reward cards > the number that leads the row", () => {
+  it("leads the cash row with the live percentage", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(cash?.lead.value).toBe("10%");
+  });
+
+  it("follows the live percentage rather than a hardcoded 10", () => {
+    const cash = find(cards({ bonusPercent: 12, questTasks: [] }), "cash");
+    expect(cash?.lead.value).toBe("12%");
+  });
+
+  it("leads the points row with the task's own points", () => {
+    const points = find(
+      cards({ bonusPercent: 10, questTasks: [referralTask({ pointsValue: 200 })] }),
+      "points",
+    );
+    expect(points?.lead.value).toBe("200");
+  });
+
+  it("keeps the number out of the sentence beside it", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [referralTask()] });
+    for (const card of list) {
+      expect(card.lead.label.text, card.kind).not.toMatch(/\d/);
+    }
+  });
+
+  it("still carries the full explanation for when the row is opened", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(cash?.body.text).toContain("{percent}");
+    expect(cash?.fine?.values).toMatchObject({ limit: 10 });
+  });
+
+  it("writes both lead sentences in Thai and Vietnamese, each to its own entry", () => {
+    const th = overlay as Record<string, string>;
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      [
+        "of what the shop pays them, every time they shop",
+        th.referralLeadCashLabel,
+      ],
+      ["quest points for every friend who joins", th.referralLeadPointsLabel],
+    ];
+    for (const [english, mine] of expected) {
+      expect(mine, `no Thai written for "${english}"`).toBeTruthy();
+      expect(translateCopy(english, "th"), english).toBe(mine);
+      expect(translateCopy(english, "vi")).not.toBe(english);
+    }
+  });
+});

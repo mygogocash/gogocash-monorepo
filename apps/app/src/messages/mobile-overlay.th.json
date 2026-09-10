@@ -1243,5 +1243,9 @@
   "referralInviteNotShopped": "ยังไม่ได้ช้อป",
   "referralInviteCount": "{count} จาก {limit}",
   "referralInviteCompleted": "ครบแล้ว",
-  "referralInviteEarned": "ที่ได้รับ"
+  "referralInviteEarned": "ที่ได้รับ",
+  "referralLeadCashLabel": "ของยอดที่ร้านจ่าย ทุกครั้งที่เพื่อนช้อป",
+  "referralLeadPointsLabel": "แต้มเควสต์ต่อเพื่อนหนึ่งคนที่สมัคร",
+  "referralRowMore": "ดูเพิ่มเติม",
+  "referralRowLess": "ย่อ"
 }

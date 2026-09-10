@@ -1,10 +1,12 @@
 import {
   Check as CheckIcon,
+  ChevronDown as ChevronDownIcon,
   Copy as ContentCopyIcon,
 } from "@mobile/theme/icons";
 import { useState } from "react";
 import {
   Linking,
+  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -31,6 +33,7 @@ import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import {
@@ -222,6 +225,7 @@ const EARN_PANEL_TEST_ID = "referral-earn-panel";
  */
 const EARN_PANEL_RADIUS = 20;
 
+
 function ReferralEarnCard({
   displayLink,
   inviteUrl,
@@ -264,6 +268,11 @@ function ReferralEarnCard({
   // #2347 — each box owns its own confirmation. A shared `copied` flag made
   // tapping the code box flip the link row to "Copied!" while the pressed
   // row stayed unchanged.
+  /*
+   * Which reward row is open, if any. One at a time: both open is two screens of
+   * copy again, which is the thing this replaced.
+   */
+  const [openReward, setOpenReward] = useState<"cash" | "points" | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<"link" | "code" | null>(
     null,
   );
@@ -297,33 +306,79 @@ function ReferralEarnCard({
             {tc(earnSubtitle.text)}
           </Text>
         </View>
-        {/* Where the ฿20 pill used to sit. One card a reward, on the same 16 inset
-            the heading uses, separated by the band's own rhythm. */}
+        {/*
+          * One row per reward, led by its NUMBER.
+          *
+          * These were two full cards of copy sitting between the promise and the
+          * share control, which pushed the link — this page's whole job — off the
+          * first screen of a phone. The card exists to answer one question, "what
+          * do I get", and a figure answers it faster than a sentence does.
+          *
+          * The rule and the full explanation are one tap away rather than deleted:
+          * the percentage, the ten-purchase ceiling and the 90-day window are what
+          * make the offer trustworthy. They are read once, not on every visit.
+          */}
         {rewardCards.length > 0 ? (
           <View
             style={[
-              styles.rewardCards,
+              styles.rewardRows,
               isDesktop ? styles.rewardCardsDesktop : null,
             ]}
           >
-            {rewardCards.map((card) => (
-              <View key={card.kind} style={styles.rewardCard}>
-                <View style={styles.rewardPill}>
-                  <Text style={styles.rewardPillText}>{tc(card.tag.text)}</Text>
+            {rewardCards.map((card) => {
+              const open = openReward === card.kind;
+              return (
+                <View key={card.kind} style={styles.rewardRow}>
+                  <View style={styles.rewardRowLead}>
+                    <Text style={styles.rewardRowValue}>{card.lead.value}</Text>
+                    <Text style={styles.rewardRowLabel}>
+                      {tc(card.lead.label.text, card.lead.label.values)}
+                    </Text>
+                  </View>
+                  {open ? (
+                    <>
+                      <View style={styles.rewardRowRule} />
+                      <Text style={styles.rewardCardBody}>
+                        {tc(card.body.text, card.body.values)}
+                      </Text>
+                      {card.fine ? (
+                        <Text style={styles.rewardCardFine}>
+                          {tc(card.fine.text, card.fine.values)}
+                        </Text>
+                      ) : null}
+                    </>
+                  ) : null}
+                  <View style={styles.rewardRowFoot}>
+                    <Text style={styles.rewardRowTag}>{tc(card.tag.text)}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: open }}
+                      /* accessibilityState alone leaves aria-expanded UNSET on
+                         web — the same gap the FAQ accordion documents. */
+                      aria-expanded={open}
+                      hitSlop={TAP_TARGET_HIT_SLOP}
+                      onPress={() =>
+                        setOpenReward(open ? null : card.kind)
+                      }
+                      style={styles.rewardRowMore}
+                    >
+                      <Text style={styles.rewardRowMoreText}>
+                        {tc(open ? "Show less" : "View more")}
+                      </Text>
+                      {/* Rotated by WRAPPING it: the glyph is an svg whose own
+                          `style` does not carry a transform reliably. */}
+                      <View style={open ? styles.rewardsChevronOpen : null}>
+                        <ChevronDownIcon
+                          color={colors.accentSoft}
+                          size={16}
+                          strokeWidth={typography.iconStrokeWidth}
+                        />
+                      </View>
+                    </Pressable>
+                  </View>
                 </View>
-                <Text style={styles.rewardCardTitle}>
-                  {tc(card.title.text, card.title.values)}
-                </Text>
-                <Text style={styles.rewardCardBody}>
-                  {tc(card.body.text, card.body.values)}
-                </Text>
-                {card.fine ? (
-                  <Text style={styles.rewardCardFine}>
-                    {tc(card.fine.text, card.fine.values)}
-                  </Text>
-                ) : null}
-              </View>
-            ))}
+              );
+            })}
           </View>
         ) : null}
         {/* The owner's one amendment to the previewed option: rounded on all four sides,
@@ -846,15 +901,27 @@ function createReferralScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 32,
   },
   earnTitle: sectionHeaderStyle(colors),
-  /* The heading colour ONLY. Kept off `earnTitle` so the locked section header stays the
-     one source of its size, weight and line height. #102217 is 1.9:1 on primaryDark. */
+  /*
+   * The heading and subtitle colour ONLY — kept off `earnTitle` so the locked
+   * section header stays the one source of its size, weight and line height.
+   *
+   * Both were light until 2026-09-10 and both failed badly on this band.
+   * Measured in the running app, because two comments in this file disagreed:
+   *
+   *   white               1.80:1   <- was the title
+   *   #CFF5E8             1.53:1   <- was the subtitle
+   *   onPrimaryDark       9.25:1   dark, and 5.60:1 on the light theme's band
+   *
+   * Large text needs 3:1. Hierarchy comes from size and weight, which is already
+   * 26/800 against 15/400 — it never needed to come from lightness.
+   */
   earnBandTitle: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
   },
-  /* Same, for the subtitle: 5.3:1 on primaryDark, where accentSoft is 1.3:1. */
   earnBandBody: {
-    color: "#CFF5E8",
+    color: colors.onPrimaryDark,
   },
+  rewardsChevronOpen: { transform: [{ rotate: "180deg" }] },
   /* Both of the card's body lines (founder call 2026-08-14): the subtitle and the social
      heading share ONE regular-weight style, so the pair cannot drift the way this card's
      four separate type sizes did. */
@@ -1043,6 +1110,85 @@ function createReferralScreenStyles(colors: ThemeColors) {
     borderRadius: EARN_PANEL_RADIUS,
     gap: spacing.sm,
     padding: spacing.md,
+  },
+  /*
+   * The number-led reward row. Same ground, radius and inset as the card it
+   * replaces — only the contents are re-ranked, so the band's rhythm is
+   * untouched.
+   */
+  rewardRows: {
+    gap: 12,
+    paddingHorizontal: spacing.md,
+  },
+  rewardRow: {
+    // The band's own tint, so the row belongs to it rather than sitting on it
+    // as a foreign near-black box. 7.17:1 for the number, 12.5:1 for the label.
+    backgroundColor: colors.panelRaised,
+    borderRadius: EARN_PANEL_RADIUS,
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+  },
+  /* Baseline, not centre: the figure is nearly twice the label's size, and
+     centring makes the sentence float above the number's midline. */
+  rewardRowLead: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  rewardRowValue: {
+    /*
+     * One green does not serve both grounds. `primary` is 7.17:1 on the dark
+     * row and 2.08:1 on the light theme's near-white one — and a 26px bold
+     * figure is large text, which still needs 3:1. The light theme takes the
+     * deep `accent` instead, at 7.14:1.
+     */
+    color: pickThemed(colors, colors.accent, colors.primary),
+    fontFamily: typography.family,
+    fontSize: 26,
+    fontWeight: "700",
+  },
+  rewardRowLabel: {
+    color: colors.ink,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: typography.label,
+    lineHeight: 19,
+    minWidth: 0,
+  },
+  /* Only drawn when the row is open, so a closed row stays a single object. */
+  rewardRowRule: {
+    backgroundColor: colors.border,
+    height: 1,
+    marginVertical: 2,
+  },
+  rewardRowFoot: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "space-between",
+  },
+  rewardRowTag: {
+    // 11.5px is small text and needs 4.5:1. `textSoft` gives 3.14:1 dark and
+    // 2.60:1 light; this pair gives 5.77:1 and 10.11:1.
+    color: pickThemed(colors, colors.ink, colors.muted),
+    flexShrink: 1,
+    fontFamily: typography.family,
+    fontSize: 11.5,
+    lineHeight: 16,
+    minWidth: 0,
+  },
+  rewardRowMore: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: 24,
+  },
+  rewardRowMoreText: {
+    color: colors.accentSoft,
+    fontFamily: typography.family,
+    fontSize: typography.label,
+    fontWeight: typography.labelWeight,
   },
   rewardCardTitle: {
     color: colors.ink,

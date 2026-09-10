@@ -1155,5 +1155,9 @@
   "referralInviteNotShopped": "Chưa mua sắm",
   "referralInviteCount": "{count} trên {limit}",
   "referralInviteCompleted": "Hoàn tất",
-  "referralInviteEarned": "đã kiếm được"
+  "referralInviteEarned": "đã kiếm được",
+  "referralLeadCashLabel": "trên số tiền cửa hàng trả, mỗi lần họ mua sắm",
+  "referralLeadPointsLabel": "điểm nhiệm vụ cho mỗi người bạn tham gia",
+  "referralRowMore": "Xem thêm",
+  "referralRowLess": "Thu gọn"
 }

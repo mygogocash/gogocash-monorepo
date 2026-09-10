@@ -131,11 +131,19 @@ describe("the card still does everything it did", () => {
     expect(code).toContain("hitSlop={8}");
   });
 
-  it("shows the reward cards where the flagged pill used to be", () => {
-    // The ฿20 pill was deleted with the reward itself on 2026-09-09. Its shape
-    // survives as the tag on each reward card — same pill, real promise.
-    expect(source).toContain("styles.rewardCards");
-    expect(source).toContain("styles.rewardPill");
+  it("shows the rewards where the flagged pill used to be", () => {
+    /*
+     * The ฿20 pill was deleted with the reward itself on 2026-09-09, and its
+     * shape survived as a tag on each reward card.
+     *
+     * On 2026-09-10 the cards became rows led by their number and the tag became
+     * a plain caption: the pill was 8pt of padding and a second green on a card
+     * that had to shrink so the share link could reach the first screen. What
+     * this guard actually protects is that the rewards are still rendered here
+     * and still come from live data rather than a flag.
+     */
+    expect(source).toContain("styles.rewardRows");
+    expect(source).toContain("styles.rewardRowValue");
     expect(source).not.toMatch(/rewardEnabled \?/);
   });
 

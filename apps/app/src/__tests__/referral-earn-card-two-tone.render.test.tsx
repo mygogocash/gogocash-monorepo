@@ -104,23 +104,44 @@ describe("Refer & Earn — two-tone card", () => {
     expect(style.overflowY).toBe("hidden");
   });
 
-  it("band > given the heading moved onto green > then it reads light, not dark", () => {
+  it("band > given the heading sits on green > then it reads DARK, and passes", () => {
     renderScreen();
 
-    // #102217 on #00AA80 is 1.9:1 — the locked section-header colour is unreadable here.
-    expect(channels(getComputedStyle(screen.getByText("Refer & Earn")).color)).toBe(
-      "255,255,255",
+    /*
+     * Reversed on 2026-09-10, after measuring instead of estimating.
+     *
+     * This assertion used to pin white, on the stated grounds that "#102217 on
+     * #00AA80 is 1.9:1". That figure is wrong — it measures 5.5:1. The colour
+     * that actually failed was the one it chose:
+     *
+     *   white     on #33D9AD (dark theme band)   1.80:1
+     *   #CFF5E8   on #33D9AD                     1.53:1
+     *   #04231B   on #33D9AD                     9.25:1
+     *   #04231B   on #00AA80 (light theme band)  5.60:1
+     *
+     * Large text needs 3:1, so both of the old values shipped under the floor —
+     * unreadable in sunlight and for anyone with low vision. `onPrimaryDark`
+     * exists for exactly this ground and its own comment already recorded the
+     * 9.25:1; the two comments disagreed and this one was the wrong half.
+     *
+     * Hierarchy comes from size and weight — 26/800 against 15/400 — not from
+     * lightness, so nothing is lost by making both lines dark.
+     */
+    const heading = channels(
+      getComputedStyle(screen.getByText("Refer & Earn")).color,
     );
-    // 5.3:1 on the band, where the shared body colour (accentSoft #007D5E) is 1.3:1.
-    expect(
-      channels(
-        // The subtitle is derived from the live rewards now, not fixed copy —
-        // it stops mid-sentence otherwise. Same element, same style role.
-        getComputedStyle(
-          screen.getByText("Two ways to earn when a friend joins you."),
-        ).color,
-      ),
-    ).toBe("207,245,232");
+    const subtitle = channels(
+      // The subtitle is derived from the live rewards now, not fixed copy —
+      // it stops mid-sentence otherwise. Same element, same style role.
+      getComputedStyle(
+        screen.getByText("Two ways to earn when a friend joins you."),
+      ).color,
+    );
+
+    expect(heading, "onPrimaryDark #04231B").toBe("4,35,27");
+    expect(subtitle, "onPrimaryDark #04231B").toBe("4,35,27");
+    expect(heading, "white was 1.80:1 on this band").not.toBe("255,255,255");
+    expect(subtitle, "#CFF5E8 was 1.53:1 on this band").not.toBe("207,245,232");
   });
 
   it("copy panel > given the band around it > then it spans the band's full width", () => {
@@ -252,9 +273,19 @@ describe("Refer & Earn — two-tone card", () => {
     expect(
       screen.getByText("Two ways to earn when a friend joins you."),
     ).toBeTruthy();
-    // …and the two reward cards it now summarises.
-    expect(screen.getByText("Cash, every time they shop")).toBeTruthy();
-    expect(screen.getByText("200 points a friend")).toBeTruthy();
+    /*
+     * …and the two rewards it summarises. They are rows led by their NUMBER
+     * since 2026-09-10: the long titles ("Cash, every time they shop") moved
+     * behind each row's own "View more", because two full cards of copy sat
+     * between the promise and the share control and pushed the link — this
+     * page's whole job — off the first screen of a phone.
+     *
+     * The figures still have to be on screen at rest. They are the reason
+     * anyone shares.
+     */
+    expect(screen.getByText("10%"), "the cash figure").toBeTruthy();
+    expect(screen.getByText("200"), "the points figure").toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /View more/i }).length).toBe(2);
     expect(screen.getByText("Share your referral link")).toBeTruthy();
     expect(screen.getByText("Referral code")).toBeTruthy();
     expect(screen.getByText("Share referral link on social media")).toBeTruthy();

@@ -139,3 +139,47 @@ describe("the point wording", () => {
     expect(code).not.toMatch(/\d+ pts/);
   });
 });
+
+/**
+ * Colour, owner call 2026-09-10 (option 1).
+ *
+ * Measured in the running app rather than taken from the stylesheet's comments,
+ * two of which contradict each other about this exact band:
+ *
+ *   white on the mint band            1.80:1   fails
+ *   #CFF5E8 subtitle on the same mint 1.53:1   fails
+ *   onPrimaryDark #04231B             9.25:1   passes
+ *
+ * The floor for large text is 3:1. Both band lines shipped under it — unreadable
+ * in sunlight and for anyone with low vision.
+ *
+ * The reward rows brought their own version of the same trap in LIGHT mode,
+ * where the row ground is near-white: the brand green measures 2.08:1 there. A
+ * figure set 26px bold is large text and still needs 3:1, so the number takes a
+ * themed pair rather than one green that only works on a dark ground.
+ */
+describe("the reward rows > colour that survives both themes", () => {
+  it("does not put white or the pale mint on the green band", () => {
+    const band = source.match(/\n(\s*)earnBandTitle: \{([\s\S]*?)\n\1\},/);
+    const body = source.match(/\n(\s*)earnBandBody: \{([\s\S]*?)\n\1\},/);
+    expect(band).toBeTruthy();
+    expect(body).toBeTruthy();
+    expect(band![2], "white on mint is 1.80:1").not.toContain("colors.white");
+    expect(body![2], "#CFF5E8 on mint is 1.53:1").not.toContain("#CFF5E8");
+    expect(band![2]).toContain("onPrimaryDark");
+    expect(body![2]).toContain("onPrimaryDark");
+  });
+
+  it("gives the row's number a colour for each theme, not one for the dark", () => {
+    // colors.primary alone is 2.08:1 on the light theme's near-white row.
+    const value = source.match(/\n(\s*)rewardRowValue: \{([\s\S]*?)\n\1\},/);
+    expect(value).toBeTruthy();
+    expect(value![2]).toContain("pickThemed");
+  });
+
+  it("keeps the row on the band's own tint rather than a foreign black", () => {
+    const row = source.match(/\n(\s*)rewardRow: \{([\s\S]*?)\n\1\},/);
+    expect(row).toBeTruthy();
+    expect(row![2]).toContain("colors.panelRaised");
+  });
+});
