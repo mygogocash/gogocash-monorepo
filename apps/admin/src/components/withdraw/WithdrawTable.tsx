@@ -37,6 +37,8 @@ import { canFetchForCountrySet } from "@/lib/rbac";
 import type { WithdrawRequestForm } from "./types";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
+
+import { buildWithdrawRowActions } from "./withdrawRowActions";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 
@@ -355,23 +357,11 @@ export default function WithdrawTable() {
 
   const withdrawRowActions = (list: DataWithdrawsList) => (
     <RowActionsMenu
-      actions={[
-        {
-          key: "open",
-          label:
-            list.status === "pending" ||
-            list.status === "awaiting_payout_details"
-              ? "Update"
-              : "View",
-          onSelect: () => openWithdrawRow(list),
-        },
-        {
-          key: "history",
-          label: "User withdrawal history",
-          onSelect: () =>
-            router.push(`/withdraw/${list.user_id?._id}?from=withdraw`),
-        },
-      ]}
+      actions={buildWithdrawRowActions({
+        status: list.status,
+        userId: list.user_id?._id,
+        onOpen: () => openWithdrawRow(list),
+      })}
     />
   );
 
