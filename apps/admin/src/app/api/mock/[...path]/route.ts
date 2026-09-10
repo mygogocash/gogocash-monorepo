@@ -67,6 +67,7 @@ export function generateStaticParams() {
   add("admin", "mycashback-claim", "request");
   add("admin", "mycashback-claim", "verify");
   add("admin", "update-fee-rate");
+  add("point", "admin-referral-programme");
   add("admin", "update-conversion", "600001");
   add("admin", "legal-documents");
   for (const slug of ["terms-of-service", "privacy-notice"]) {

@@ -2246,6 +2246,23 @@ function handleMockGET(
     return ok(mockFee);
   }
 
+  /*
+   * The referral card's wording. Mutable so the Referral programme page behaves
+   * here the way it does against the real API — an operator reviewing this
+   * screen locally has to be able to type, save, and see the preview follow.
+   *
+   * The mock deliberately does NOT re-implement the wording rules. Those are
+   * server-side truth, and a mock that accepted a sentence the real API refuses
+   * would make the guardrail look optional right up until staging.
+   */
+  if (joined === "point/admin-referral-programme") {
+    return ok({
+      referral_bonus_percent: mockReferralBonusPercent(),
+      copy: { ...mockReferralProgrammeCopy },
+      errors: [],
+    });
+  }
+
   if (joined === "admin/banner-home") {
     const market = (searchParams.get("market") ?? "").trim().toUpperCase();
     if (
@@ -5700,7 +5717,39 @@ async function handleMockPATCH(
     return ok(next);
   }
 
+  if (joined === "point/admin-referral-programme") {
+    for (const [field, value] of Object.entries(b)) {
+      if (typeof value !== "string") continue;
+      const text = value.trim();
+      if (text) mockReferralProgrammeCopy[field] = text;
+      else delete mockReferralProgrammeCopy[field];
+    }
+    return ok({
+      referral_bonus_percent: mockReferralBonusPercent(),
+      copy: { ...mockReferralProgrammeCopy },
+      errors: [],
+    });
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: PATCH /${joined}` });
+}
+
+/**
+ * Whatever an operator has typed into the Referral programme page in this
+ * process. Empty by default, which is the real starting state: nothing
+ * overridden, and the card showing the copy that ships in the app.
+ */
+const mockReferralProgrammeCopy: Record<string, string> = {};
+
+/**
+ * The rate the preview quotes. Read off the mock fee singleton when it carries
+ * one, so the page never shows a reviewer a friendlier number than the engine
+ * would pay; 15 is REFERRAL_BONUS_DEFAULT_PERCENT, the API's own fallback.
+ */
+function mockReferralBonusPercent(): number {
+  const value = (mockFee[0] as { referral_bonus_percent?: unknown } | undefined)
+    ?.referral_bonus_percent;
+  return typeof value === "number" && Number.isFinite(value) ? value : 15;
 }
 
 function handleMockDELETE(path: string[], joined: string): MockApiResult {

@@ -269,6 +269,15 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "fee:view",
       },
+      // Same permission as the percentage it describes: this page decides the
+      // sentence a member reads about their own payout, so it belongs behind
+      // the fee gate rather than beside general content editing.
+      {
+        name: "Referral programme",
+        path: "/referral-programme",
+        pro: false,
+        permission: "fee:view",
+      },
     ],
   },
   {

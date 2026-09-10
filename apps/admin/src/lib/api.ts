@@ -1140,6 +1140,25 @@ class ApiClient {
     });
   }
 
+  /**
+   * The referral card's wording. A PATCH rather than a PUT: the API judges the
+   * record the save would leave behind, so it accepts whatever subset arrives —
+   * though this screen always sends all eight boxes, which is what keeps a
+   * half-translated card impossible from here.
+   */
+  async saveReferralProgramme<T>(
+    copy: Record<string, string>,
+    token?: string,
+  ): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<T>("/point/admin-referral-programme", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(copy),
+    });
+  }
+
   async updateProfile(
     userData: { username: string },
     token?: string,

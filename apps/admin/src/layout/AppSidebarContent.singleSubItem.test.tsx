@@ -88,7 +88,6 @@ describe("sidebar > a menu with a single visible sub-item", () => {
     const expected: Array<[string, string]> = [
       ["Withdraw Management", "/withdraw"],
       ["Social Login", "/auth-providers"],
-      ["Fee", "/fee"],
     ];
 
     for (const [label, href] of expected) {
@@ -104,6 +103,21 @@ describe("sidebar > a menu with several visible sub-items", () => {
     renderSidebar();
 
     const entry = menuEntry("Users Management");
+
+    expect(within(entry).getByRole("button")).toBeTruthy();
+    // The toggle itself is a button; no top-level link replaces it.
+    expect(
+      within(entry).queryByRole("link", { name: "Users Management" }),
+    ).toBeNull();
+  });
+
+  it("opens Fee as a dropdown now that it holds two pages", () => {
+    // Fee was a single-item menu and collapsed to /fee. Referral programme
+    // joined it, so the collapse must stop applying — otherwise one of the two
+    // pages becomes unreachable from the sidebar.
+    renderSidebar();
+
+    const entry = menuEntry("Fee");
 
     expect(within(entry).getByRole("button")).toBeTruthy();
     // The toggle itself is a button; no top-level link replaces it.
