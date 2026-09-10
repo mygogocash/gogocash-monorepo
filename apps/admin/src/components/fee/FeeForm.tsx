@@ -213,7 +213,7 @@ export default function FeeForm() {
     global_withdraw_fee: 0,
     global_minimum_withdraw: 0,
     global_withdraw_currency: "THB",
-    referral_bonus_percent: 10,
+    referral_bonus_percent: 15,
   });
 
   const [presetValue, setPresetValue] = useState("");
@@ -263,7 +263,7 @@ export default function FeeForm() {
       global_withdraw_fee: withdrawalDefaults.fee,
       global_minimum_withdraw: withdrawalDefaults.minimum,
       global_withdraw_currency: withdrawalDefaults.currency,
-      referral_bonus_percent: res.referral_bonus_percent ?? 10,
+      referral_bonus_percent: res.referral_bonus_percent ?? 15,
     };
     setForms(loaded);
     // Baseline reflects the LOADED entity so Save stays disabled until edited.
@@ -514,14 +514,20 @@ export default function FeeForm() {
               </div>
             </div>
             <div>
-              <Label>Referral bonus %</Label>
+              <Label>Referral bonus % (of the friend&apos;s cashback)</Label>
               <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
-                The inviter&apos;s share of what the brand pays on a referred
-                friend&apos;s purchase — e.g. 10 for 10% of a 100 payout. It
-                comes out of GoGoCash&apos;s own fee, so the friend&apos;s
-                cashback is unchanged either way. Paid as cash on that
-                friend&apos;s first 10 approved conversions, and nothing after.
-                Payouts stay gated by REFERRAL_BONUS_ENABLED.
+                The inviter&apos;s share of the cashback their friend actually
+                receives — 15 means 15% of a 70 cashback, paying 10.50. It comes
+                out of GoGoCash&apos;s own fee, so the friend&apos;s cashback is
+                unchanged. Paid as cash on that friend&apos;s first 10 approved
+                conversions and nothing after, and still gated by
+                REFERRAL_BONUS_ENABLED.
+              </p>
+              <p className="text-head-sm mt-1 font-medium text-amber-600">
+                This number is quoted to members word for word on the referral
+                screen. Until 2026-09-10 it was a share of the brand&apos;s raw
+                payout instead, so a value left at the old 10 now means 10% of
+                the cashback — LESS than before the change, not more.
               </p>
               <div className="mt-2 flex max-w-md items-center gap-3">
                 <Input

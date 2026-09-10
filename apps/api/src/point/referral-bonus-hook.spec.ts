@@ -6,6 +6,12 @@ import {
 } from './referral-bonus-hook';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
+import type { ReferralBonusResult } from './referral-bonus-writer';
+import {
+  cappedConversionNet,
+  effectiveMaxCap,
+  resolveMaxCapEnforceFrom,
+} from 'src/withdraw/withdraw-conversion-cap';
 
 describe('resolveReferrerId', () => {
   it('maps the friend to their referrer via the User record', async () => {
@@ -503,5 +509,165 @@ describe('the referral bonus stops at one link (#2352)', () => {
     // And it carries none of the marks the purchase pipeline requires.
     expect(minted[0].legacy_point_reconciliation_status).toBeUndefined();
     expect(minted[0].legacy_point_payout_key).toBeUndefined();
+  });
+});
+
+/**
+ * MONEY (R0). The inviter's cut is a share of what the friend ACTUALLY
+ * RECEIVES, not of the brand's raw payout.
+ *
+ * The rule changed on 2026-09-10 so the promise on the referral screen could be
+ * worded honestly: raw payout is a figure no member ever sees, and against the
+ * amount a friend paid the old bonus was `percent x the brand's own rate` — a
+ * different number at every store, so no single figure could be printed.
+ *
+ * "What the friend actually receives" is not a second opinion about the money:
+ * it is the wallet's own number, fee first and then Max cap, cutoff and all.
+ * These tests import that formula and compare against it, so a change to the
+ * wallet's arithmetic breaks the bonus here rather than silently drifting from
+ * the number the friend can see on their screen.
+ */
+describe('the bonus is a share of what the friend actually receives', () => {
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+
+  /** After the Max cap disclosure cutoff, so the cap is live. */
+  const CAPPED_ERA = new Date('2026-09-01T00:00:00.000Z');
+  /** Before it — those rows never disclosed a cap, so they are grandfathered. */
+  const GRANDFATHERED = new Date('2026-07-01T00:00:00.000Z');
+
+  const deps = (fee: Record<string, unknown>) => ({
+    userModel: {
+      findById: jest.fn(() => ({
+        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+      })),
+    } as never,
+    feeRateModel: {
+      findOne: jest.fn(() => ({ lean: async () => fee })),
+    } as never,
+    referralPayoutModel: {
+      updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+      countDocuments: jest.fn(async () => 0),
+    } as never,
+    conversionModel: { updateOne: jest.fn(async () => ({})) } as never,
+  });
+
+  /**
+   * The result is a union and only the paid arm carries an amount, so an
+   * unpaid outcome must fail here rather than read as a missing bonus.
+   */
+  const paidBonus = (result: ReferralBonusResult): number => {
+    if (result.status !== 'paid') {
+      throw new Error(`expected a paid bonus, got ${result.status}`);
+    }
+    return result.bonus;
+  };
+
+  const pay = (
+    fee: Record<string, unknown>,
+    over: Record<string, unknown> = {},
+  ) =>
+    buildReferralBonusHook(deps(fee))({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 200,
+      sourceCurrency: 'THB',
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+      sourceDatetimeConversion: CAPPED_ERA,
+      ...over,
+    } as never);
+
+  it('pays on the cashback left after our fee, not on the brand payout', async () => {
+    // 200 raw, 30% fee -> the friend receives 140. 15% of that is 21.
+    // 15% of the raw 200 would be 30 — the number this rule replaces.
+    const result = await pay({ referral_bonus_percent: 15, system: 30 });
+    expect(result.status).toBe('paid');
+    expect(paidBonus(result)).toBe(21);
+  });
+
+  it('shrinks with the friend when Max cap takes the rest of their cashback', async () => {
+    /*
+     * The case that makes this rule cost real money. Capped at 50, the friend
+     * receives 50 instead of 140, so the inviter gets 15% of 50. Paying on raw
+     * here would hand the inviter 30 out of a 50 payout we collected a fee on.
+     */
+    const result = await pay({
+      referral_bonus_percent: 15,
+      system: 30,
+      max_cap: 50,
+    });
+    expect(paidBonus(result)).toBe(7); // floor(50 * 0.15)
+  });
+
+  it('ignores a cap the friend was never shown, exactly as the wallet does', async () => {
+    // Purchased before the disclosure cutoff: the wallet pays them the full 140,
+    // so the inviter's share is of 140 — not of a cap that row never had.
+    const result = await pay(
+      { referral_bonus_percent: 15, system: 30, max_cap: 50 },
+      { sourceDatetimeConversion: GRANDFATHERED },
+    );
+    expect(paidBonus(result)).toBe(21);
+  });
+
+  it("prefers the offer's own cap over the fee-wide one, as the wallet does", async () => {
+    // sourceMaxCap is the offer's; 100 caps the 140 down to 100 -> 15 of that.
+    const result = await pay(
+      { referral_bonus_percent: 15, system: 30, max_cap: 50 },
+      { sourceMaxCap: 100 },
+    );
+    expect(paidBonus(result)).toBe(15);
+  });
+
+  it('matches the wallet formula itself, not a copy of its answer', async () => {
+    /*
+     * The guard that survives a change to the cap rules. If cappedConversionNet
+     * or effectiveMaxCap is ever rewritten, this fails here instead of quietly
+     * paying inviters a share of a number their friend no longer receives.
+     */
+    const fee = { referral_bonus_percent: 15, system: 22.5, max_cap: 90 };
+    const walletNet = cappedConversionNet(
+      200,
+      22.5,
+      effectiveMaxCap({
+        datetimeConversion: CAPPED_ERA,
+        cutoff: resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+        offerMaxCap: null,
+        feeMaxCap: 90,
+      }),
+    );
+    const result = await pay(fee);
+    expect(paidBonus(result)).toBe(Math.floor((walletNet * 15) / 100));
+  });
+
+  it('treats a fresh database with no fee row as taking nothing', async () => {
+    // No singleton yet: no fee, no cap, so the friend receives the whole payout.
+    const result = await pay({});
+    expect(paidBonus(result)).toBe(
+      Math.floor((200 * REFERRAL_BONUS_DEFAULT_PERCENT) / 100),
+    );
+  });
+
+  it('records the cashback it paid on, so a payout can be re-checked later', async () => {
+    const d = deps({ referral_bonus_percent: 15, system: 30 });
+    await buildReferralBonusHook(d)({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 200,
+      sourceCurrency: 'THB',
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+      sourceDatetimeConversion: CAPPED_ERA,
+    } as never);
+    const audit = (d.referralPayoutModel as never as { updateOne: jest.Mock })
+      .updateOne.mock.calls[0][1];
+    expect(audit.$setOnInsert.source_net_cashback).toBe(140);
   });
 });

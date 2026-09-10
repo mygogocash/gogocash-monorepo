@@ -19,21 +19,37 @@ describe("FeeForm — referral bonus %", () => {
     );
   });
 
-  it("hydrates referral_bonus_percent from the API response (with a 10% fallback)", () => {
+  it("hydrates referral_bonus_percent from the API response, falling back to the engine's own default", () => {
+    // 15, matching REFERRAL_BONUS_DEFAULT_PERCENT in the API. The screen must
+    // never show a friendlier number than the one that would actually pay.
     expect(formSource).toMatch(
-      /referral_bonus_percent: res\.referral_bonus_percent \?\? 10/,
+      /referral_bonus_percent: res\.referral_bonus_percent \?\? 15/,
     );
   });
 
-  // The helper text is the only place an admin learns which money this moves.
-  // It said the share is a cut of the friend's cashback; it is not. The brand
-  // pays 100, the friend keeps their 70 either way, and the inviter's 10 comes
-  // out of GoGoCash's own 30. Getting this backwards means whoever sets the
-  // number is reasoning about the wrong pot.
+  /*
+   * The helper text is the only place an admin learns which money this moves,
+   * and the base changed on 2026-09-10.
+   *
+   * The number is now a share of the cashback the friend actually receives —
+   * the same figure the app quotes members — where it used to be a share of the
+   * brand's raw payout. The two are not close: on a 100 payout with a 30% fee
+   * the old 10 paid 10, the new 15 pays 10.50, and a 15 typed against the old
+   * reading would pay 15. Whoever sets this number has to know which pot it
+   * comes out of, and it is still GoGoCash's fee, never the friend's cashback.
+   */
   describe("its helper text describes the right pot of money", () => {
-    it("no longer calls the share a cut of the friend's cashback", () => {
-      expect(formSource).not.toContain("of a referred friend&apos;s approved");
-      expect(formSource).not.toContain("of a referred friend's approved");
+    it("says which figure the percentage is taken from", () => {
+      expect(formSource).toMatch(
+        /share\s+of\s+the\s+cashback\s+their\s+friend\s+actually/i,
+      );
+    });
+
+    it("warns that a stored value left at the old 10 now pays less", () => {
+      // The migration hazard: nothing rewrites a live singleton, so an
+      // untouched 10 silently becomes 10% of the net.
+      expect(formSource).toMatch(/old\s+10/i);
+      expect(formSource).toMatch(/LESS\s+than\s+before/);
     });
 
     it("says the share comes out of GoGoCash's own fee", () => {
@@ -43,12 +59,12 @@ describe("FeeForm — referral bonus %", () => {
     it("says the friend's cashback does not change", () => {
       // JSX wraps prose across lines, so match across whitespace.
       expect(formSource).toMatch(
-        /friend(&apos;|')s\s+cashback\s+(is unchanged|does not|never)/i,
+        /friend(&apos;|')s\s+cashback\s+(is\s+unchanged|does\s+not|never)/i,
       );
     });
 
     it("states the ten-conversion ceiling the payout engine enforces", () => {
-      expect(formSource).toMatch(/first 10 approved/i);
+      expect(formSource).toMatch(/first\s+10\s+approved/i);
     });
 
     it("still names the kill switch", () => {

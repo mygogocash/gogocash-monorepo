@@ -34,6 +34,16 @@ export class ReferralPayout {
   @Prop({ type: Number, required: true, min: 0 })
   source_amount: number;
 
+  /**
+   * What the friend actually received — after the system fee and the per-offer
+   * Max cap. The bonus is a percentage of THIS since 2026-09-10; `source_amount`
+   * above is the brand's raw payout and is kept for continuity with older rows.
+   *
+   * Optional so rows written before the change still validate.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  source_net_cashback?: number;
+
   /** Percentage applied (snapshot of FeeRate.referral_bonus_percent at payout). */
   @Prop({ type: Number, required: true, min: 0, max: 100 })
   percent: number;

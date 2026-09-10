@@ -1216,7 +1216,7 @@
   "walletTotalEarnedHint": "Everything you have earned — purchase cashback, referral bonuses, and GoGoQuest prizes.",
   "referralCardCashTag": "Always earning",
   "referralCardCashTitle": "Cash, every time they shop",
-  "referralCardCashBody": "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+  "referralCardCashBody": "When a friend you invited earns cashback, you get {percent}% of what they earned — as money in your wallet. Their own cashback is untouched; your share comes out of GoGoCash's fee.",
   "referralCardCashFine": "Counts on their first {limit} approved purchases.",
   "referralCardPointsTag": "This quest only",
   "referralCardPointsTitle": "{points} points a friend",
@@ -1244,7 +1244,7 @@
   "referralInviteCount": "{count} of {limit}",
   "referralInviteCompleted": "Completed",
   "referralInviteEarned": "earned",
-  "referralLeadCashLabel": "of what the shop pays them, every time they shop",
+  "referralLeadCashLabel": "of your friend's cashback, every time they shop",
   "referralLeadPointsLabel": "quest points for every friend who joins",
   "referralRowMore": "View more",
   "referralRowLess": "Show less"

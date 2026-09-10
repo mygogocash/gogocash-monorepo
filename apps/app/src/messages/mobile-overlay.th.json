@@ -1216,7 +1216,7 @@
   "walletTotalEarnedHint": "ทุกอย่างที่คุณได้รับ — เงินคืนจากการซื้อ โบนัสแนะนำเพื่อน และรางวัล GoGoQuest",
   "referralCardCashTag": "ได้ตลอด",
   "referralCardCashTitle": "รับเงินสดทุกครั้งที่เพื่อนช้อป",
-  "referralCardCashBody": "เมื่อเพื่อนที่คุณชวนได้รับเงินคืน คุณจะได้ {percent}% ของยอดที่ร้านจ่าย เป็นเงินสดเข้ากระเป๋าของคุณ โดยเงินคืนของเพื่อนเท่าเดิมทุกบาท",
+  "referralCardCashBody": "เมื่อเพื่อนที่คุณชวนได้รับเงินคืน คุณจะได้ {percent}% ของยอดที่เพื่อนได้รับ เป็นเงินเข้ากระเป๋าของคุณ เงินคืนของเพื่อนไม่ลดลง ส่วนของคุณมาจากค่าธรรมเนียมของ GoGoCash",
   "referralCardCashFine": "นับเฉพาะ {limit} คำสั่งซื้อแรกที่อนุมัติแล้วของเพื่อน",
   "referralCardPointsTag": "เฉพาะเควสต์นี้",
   "referralCardPointsTitle": "{points} คะแนนต่อเพื่อน 1 คน",
@@ -1244,7 +1244,7 @@
   "referralInviteCount": "{count} จาก {limit}",
   "referralInviteCompleted": "ครบแล้ว",
   "referralInviteEarned": "ที่ได้รับ",
-  "referralLeadCashLabel": "ของยอดที่ร้านจ่าย ทุกครั้งที่เพื่อนช้อป",
+  "referralLeadCashLabel": "ของเงินคืนที่เพื่อนได้รับ ทุกครั้งที่เพื่อนช้อป",
   "referralLeadPointsLabel": "แต้มเควสต์ต่อเพื่อนหนึ่งคนที่สมัคร",
   "referralRowMore": "ดูเพิ่มเติม",
   "referralRowLess": "ย่อ"

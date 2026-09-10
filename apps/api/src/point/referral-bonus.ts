@@ -18,7 +18,17 @@ export const REFERRAL_BONUS_ACTION = 'referral_bonus';
  * Mirrors the FeeRate.referral_bonus_percent schema default so a fresh DB and
  * the customer copy agree before an admin ever touches the Fee screen.
  */
-export const REFERRAL_BONUS_DEFAULT_PERCENT = 10;
+/*
+ * A share of the friend's CASHBACK, not of the brand's raw payout — the base
+ * changed on 2026-09-10 so the promise could be worded honestly, and the rate
+ * moved with it. 15% of a 70% net is 10.5% of raw, against the 10% it replaces.
+ *
+ * This is only the fallback for a fresh database. A live environment keeps
+ * whatever `FeeRate.referral_bonus_percent` already holds, so an operator has
+ * to set 15 there — otherwise a stored 10 now means 10% of the NET, which pays
+ * LESS than before the change.
+ */
+export const REFERRAL_BONUS_DEFAULT_PERCENT = 15;
 
 /**
  * Kill-switch. OPT-IN: only the literal string 'true' enables payouts, so a

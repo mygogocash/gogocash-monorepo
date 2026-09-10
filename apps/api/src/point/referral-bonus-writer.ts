@@ -11,13 +11,38 @@ import {
  *
  *   brand pays 100 raw cashback
  *     → the friend keeps 70, exactly as they would with no referral
- *     → GoGoCash keeps 20
- *     → the inviter receives 10
+ *     → the inviter receives 15% of that 70 = 10.5
+ *     → GoGoCash keeps the rest of its fee, 19.5
  *
- * So the bonus is a percentage of the BRAND's raw payout, and it comes out of
- * GoGoCash's own fee. It is emphatically not a cut of the friend's cashback:
- * taking 10% of the friend's 70 would pay 7, quietly leave GoGoCash 23, and
- * make the whole split not add up.
+ * The bonus is a percentage of WHAT THE FRIEND ACTUALLY RECEIVED, and it still
+ * comes out of GoGoCash's own fee — the friend's cashback is untouched.
+ *
+ * It used to be a percentage of the brand's raw payout. That was changed on
+ * 2026-09-10 because raw payout is a figure no member ever sees, so the promise
+ * could not be stated honestly. Against the two numbers a member CAN see, on
+ * one ฿1,000 order:
+ *
+ *                                brand at 5%   brand at 10%
+ *   friend's cashback                35             70
+ *   inviter's bonus (10% of raw)      5             10
+ *   as % of what the friend PAID     0.5%          1.0%    <- varies per store
+ *   as % of the friend's CASHBACK    ~14%          ~14%    <- constant
+ *
+ * "% of the amount paid" is `0.1 × the brand's rate`, so no single honest number
+ * can be printed: publish one and it over-promises on every lower-rate brand,
+ * and on a very low-rate brand you would owe more than you collected.
+ * Share-of-cashback is the only form that can be advertised, so it is the form
+ * the engine pays.
+ *
+ * The rate moved 10 → 15 with the base, which slightly INCREASES the uncapped
+ * cost (0.15 × 0.70 = 10.5% of raw, against 10%) — the answer to the old
+ * comment's worry that a net base "would silently underpay it".
+ *
+ * `sourceNetCashback` is what the friend can actually withdraw:
+ * `cappedConversionNet`, after the fee AND after the per-offer Max cap. Owner's
+ * call over the uncapped amount, so the advertised share is literally true on
+ * every conversion — including capped ones, where it pays the inviter less than
+ * the old rule did.
  *
  * It is paid as CASH into the inviter's wallet, alongside their own approved
  * cashback — not as points. Points are a quest score; they rank a member for a
@@ -46,9 +71,16 @@ export interface ReferralBonusInput {
   refereeUserId: string;
   /**
    * The BRAND's raw cashback on the friend's purchase, before GoGoCash's fee —
-   * a conversion's `payout`. The inviter's share is a percentage of this.
+   * a conversion's `payout`. No longer the base for the bonus; kept because the
+   * audit row records it, and a payout nobody can re-derive is not a trail.
    */
   sourceRawPayout: number;
+  /**
+   * What the friend can actually WITHDRAW — `cappedConversionNet`, after the
+   * system fee and after the per-offer Max cap. This is the base for the bonus,
+   * and the number the customer copy quotes a share of.
+   */
+  sourceNetCashback: number;
   /** Currency of that raw payout; the inviter is paid in the same one. */
   sourceCurrency: string;
   /** Network conversion id of the friend's qualifying purchase. */
@@ -128,7 +160,9 @@ export async function awardReferralBonusForConversion(
 
   const percent = await deps.feeRatePercentProvider();
   // Throws on a negative/NaN source — fail closed rather than pay a guess.
-  const bonus = calculateReferralBonusPoints(input.sourceRawPayout, percent);
+  // A friend who received nothing (fully capped, or a zero payout) earns their
+  // inviter nothing: a share of zero is zero, and this returns 'zero_bonus'.
+  const bonus = calculateReferralBonusPoints(input.sourceNetCashback, percent);
   if (bonus <= 0) return { status: 'zero_bonus' };
 
   const alreadyPaid = await deps.paidBonusCountForReferee(
@@ -165,7 +199,10 @@ export async function awardReferralBonusForConversion(
           referee_id: new Types.ObjectId(input.refereeUserId),
           source_conversion_id: input.sourceConversionId,
           source_payout_key: input.sourcePayoutKey,
+          // Unchanged meaning, so rows written before 2026-09-10 still read the
+          // same. The net sits beside it as the figure actually used.
           source_amount: input.sourceRawPayout,
+          source_net_cashback: input.sourceNetCashback,
           percent: clampedPercent,
           bonus_amount: bonus,
           idempotency_key: key,

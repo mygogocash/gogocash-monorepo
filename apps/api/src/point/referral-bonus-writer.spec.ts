@@ -34,29 +34,33 @@ function makeDeps(overrides: Record<string, any> = {}) {
 
 const baseInput = {
   refereeUserId: new Types.ObjectId().toHexString(),
-  // The brand's RAW cashback on the friend's purchase, before GoGoCash's fee.
+  // The brand's RAW cashback, before GoGoCash's fee. Recorded on the audit row;
+  // no longer the base for the bonus.
   sourceRawPayout: 100,
+  // What the friend can actually withdraw — after the fee and the Max cap. THIS
+  // is what the bonus is a share of since 2026-09-10.
+  sourceNetCashback: 70,
   sourceCurrency: 'THB',
   sourceConversionId: 44,
   sourcePayoutKey: 'legacy:purchase:conversion:involve:44:default',
 };
 
 describe('awardReferralBonusForConversion > the amount', () => {
-  it('given a 100 raw cashback at 10% > pays the inviter 10', async () => {
+  it('given a friend who received 70 at 10% > pays the inviter 7', async () => {
     const { deps, cashCalls, referrerId } = makeDeps();
 
     const result = await awardReferralBonusForConversion(baseInput, deps);
 
     expect(result.status).toBe('paid');
     if (result.status !== 'paid') throw new Error('expected paid');
-    // 10% of the BRAND's 100, not 10% of the friend's 70. The inviter's share
-    // comes out of GoGoCash's fee, so the friend nets exactly what they would
-    // have without a referral.
-    expect(result.bonus).toBe(10);
+    // A share of the friend's 70, not of the brand's 100. The friend still nets
+    // exactly what they would have without a referral — the inviter's share
+    // continues to come out of GoGoCash's own fee, not out of their cashback.
+    expect(result.bonus).toBe(7);
     expect(cashCalls).toHaveLength(1);
     expect(cashCalls[0]).toMatchObject({
       referrerUserId: referrerId.toHexString(),
-      amount: 10,
+      amount: 7,
       currency: 'THB',
       sourceConversionId: 44,
     });
@@ -72,7 +76,7 @@ describe('awardReferralBonusForConversion > the amount', () => {
   it('carries the friend’s currency through to the inviter', async () => {
     const { deps, cashCalls } = makeDeps();
     await awardReferralBonusForConversion(
-      { ...baseInput, sourceCurrency: 'USD', sourceRawPayout: 50 },
+      { ...baseInput, sourceCurrency: 'USD', sourceNetCashback: 50 },
       deps,
     );
     expect(cashCalls[0]).toMatchObject({ amount: 5, currency: 'USD' });
@@ -81,7 +85,7 @@ describe('awardReferralBonusForConversion > the amount', () => {
   it('rounds down rather than paying a fraction', async () => {
     const { deps } = makeDeps();
     const result = await awardReferralBonusForConversion(
-      { ...baseInput, sourceRawPayout: 99 },
+      { ...baseInput, sourceNetCashback: 99 },
       deps,
     );
     if (result.status !== 'paid') throw new Error('expected paid');
@@ -92,7 +96,7 @@ describe('awardReferralBonusForConversion > the amount', () => {
     const { deps } = makeDeps();
     await expect(
       awardReferralBonusForConversion(
-        { ...baseInput, sourceRawPayout: -100 },
+        { ...baseInput, sourceNetCashback: -100 },
         deps,
       ),
     ).rejects.toThrow();
@@ -101,7 +105,7 @@ describe('awardReferralBonusForConversion > the amount', () => {
   it('pays nothing when the percentage rounds the bonus to zero', async () => {
     const { deps, cashCalls } = makeDeps();
     const result = await awardReferralBonusForConversion(
-      { ...baseInput, sourceRawPayout: 5 },
+      { ...baseInput, sourceNetCashback: 5 },
       deps,
     );
     expect(result.status).toBe('zero_bonus');
@@ -220,5 +224,104 @@ describe('awardReferralBonusForConversion > when it pays nothing at all', () => 
     const result = await awardReferralBonusForConversion(baseInput, deps);
     expect(result.status).toBe('self_referral');
     expect(cashCalls).toHaveLength(0);
+  });
+});
+
+/**
+ * Owner call 2026-09-10: the bonus is quoted to members as a share of their
+ * FRIEND'S CASHBACK, and the rule changes to match.
+ *
+ * Why the wording had to change. The bonus was a percentage of the brand's RAW
+ * payout — a figure no member ever sees. Against the two numbers a member can
+ * see, on the same ฿1,000 order:
+ *
+ *                              brand at 5%   brand at 10%
+ *   friend's cashback              35             70
+ *   inviter's bonus (10% of raw)    5             10
+ *   as % of what the friend PAID   0.5%           1.0%     <- changes per store
+ *   as % of the friend's CASHBACK  ~14%           ~14%     <- constant
+ *
+ * "% of the amount paid" is `0.1 x the brand's rate`, so there is no single
+ * honest number to print: publish one and it over-promises on every low-rate
+ * brand. Share-of-cashback is the only form that can be advertised, so that is
+ * what the engine now pays.
+ *
+ * This REVERSES a deliberate earlier choice, recorded on `ReferralBonusHook`,
+ * to use raw "because using the friend's net would silently underpay it". That
+ * concern was real and is answered by the rate, not by the base: 15% of a 70%
+ * net is 10.5% of raw, slightly MORE than the 10% it replaces.
+ *
+ * The friend's cashback here is what they can actually withdraw —
+ * `cappedConversionNet`, after GoGoCash's fee AND after the per-offer Max cap.
+ * The owner chose that over the uncapped amount so the advertised number is
+ * literally true on every conversion, including capped ones, where it pays the
+ * inviter less than the old rule did.
+ */
+describe("awardReferralBonusForConversion > paid on the friend's cashback", () => {
+  it('pays a share of what the friend actually received, not of the raw payout', async () => {
+    /*
+     * The two bases must give DIFFERENT answers here or this test proves
+     * nothing. At the stub's 10%: raw 100 pays 10, net 70 pays 7. The first
+     * draft of this test used numbers where both floored to the same value and
+     * passed against the old implementation.
+     */
+    const { deps, cashCalls } = makeDeps();
+
+    await awardReferralBonusForConversion(
+      { ...baseInput, sourceRawPayout: 100, sourceNetCashback: 70 },
+      deps,
+    );
+
+    expect(cashCalls[0].amount).toBe(7);
+    expect(cashCalls[0].amount).not.toBe(10);
+  });
+
+  it('follows the cap down when the friend hit their Max cap', async () => {
+    /*
+     * The cap shrinks the friend's cashback but never touched the raw payout,
+     * so the OLD rule paid the inviter the same on a capped conversion as on an
+     * uncapped one — while the advertised share of cashback silently ballooned.
+     * On a 100 raw capped to 20, 10% of raw was 10: half of what the friend got.
+     */
+    const { deps, cashCalls } = makeDeps();
+
+    await awardReferralBonusForConversion(
+      { ...baseInput, sourceRawPayout: 100, sourceNetCashback: 20 },
+      deps,
+    );
+
+    // 10% of the 20 they received, not 10% of the 100 the brand paid.
+    expect(cashCalls[0].amount).toBe(2);
+  });
+
+  it('pays nothing when the friend received nothing', async () => {
+    const { deps, cashCalls } = makeDeps();
+
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceRawPayout: 100, sourceNetCashback: 0 },
+      deps,
+    );
+
+    expect(result.status).toBe('zero_bonus');
+    expect(cashCalls).toHaveLength(0);
+  });
+
+  it('records BOTH figures on the audit row', async () => {
+    // `source_amount` keeps its meaning — the brand's raw payout — so history
+    // written before this change still reads the same. The net is added beside
+    // it, because it is now the number the bonus was actually computed from and
+    // a payout nobody can re-derive is not an audit trail.
+    const { deps, auditRows } = makeDeps();
+
+    await awardReferralBonusForConversion(
+      { ...baseInput, sourceRawPayout: 100, sourceNetCashback: 70 },
+      deps,
+    );
+
+    const row = auditRows[0];
+    expect(row.source_amount).toBe(100);
+    expect(row.source_net_cashback).toBe(70);
+    // 10% of the 70 they received, at the stub's rate.
+    expect(row.bonus_amount).toBe(7);
   });
 });

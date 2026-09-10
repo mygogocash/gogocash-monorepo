@@ -75,11 +75,25 @@ export type ReferralBonusHook = (input: {
   refereeUserId: string;
   /**
    * The BRAND's raw cashback on this purchase — the conversion's `payout`,
-   * before GoGoCash's fee. Deliberately NOT the amount credited to the friend:
-   * the inviter's share comes out of GoGoCash's fee, so it is a percentage of
-   * the whole, and using the friend's net would silently underpay it.
+   * before GoGoCash's fee.
+   *
+   * This used to be the base for the bonus, on the reasoning that the inviter's
+   * share comes out of GoGoCash's fee so "using the friend's net would silently
+   * underpay it". Reversed on 2026-09-10: raw payout is a figure no member ever
+   * sees, so the promise could not be worded honestly. The bonus is now a share
+   * of what the friend actually received, and the rate rose 10 → 15 to answer
+   * that underpayment worry (0.15 x 0.70 = 10.5% of raw, against 10%).
+   *
+   * Still passed because the audit row records it.
    */
   sourceRawPayout: number;
+  /**
+   * This conversion's own Max cap, denormalised from the offer catalogue, and
+   * the moment it happened. The hook needs both to work out what the friend
+   * actually received: the cap only applies on or after the disclosure cutoff.
+   */
+  sourceMaxCap?: number | null;
+  sourceDatetimeConversion?: Date | string | number | null;
   sourceCurrency: string;
   sourceConversionId: number;
   sourcePayoutKey: string;
@@ -206,6 +220,11 @@ export async function awardReconciledPurchaseConversion(
       await dependencies.referralBonus({
         refereeUserId: userId,
         sourceRawPayout: Number(conversion.payout ?? 0),
+        sourceMaxCap: (conversion as { catalog_max_cap?: number | null })
+          .catalog_max_cap,
+        sourceDatetimeConversion: (
+          conversion as { datetime_conversion?: Date | string | null }
+        ).datetime_conversion,
         sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,

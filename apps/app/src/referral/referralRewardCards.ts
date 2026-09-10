@@ -114,13 +114,23 @@ function cashCard(percent: number): ReferralRewardCard {
     // PDPA badge, and the lookup is by English value — this tag would have
     // silently rendered that badge's Thai instead of its own.
     tag: { text: "Always earning" },
+    /*
+     * "of their cashback", never "of what the shop pays" and never a share of
+     * what the friend SPENT.
+     *
+     * The bonus used to be a percentage of the brand's raw payout, which no
+     * member ever sees. Against what a member CAN see it is `0.1 x the brand's
+     * rate` of the amount they paid — a different number at every store, so no
+     * single honest figure could be printed. As a share of the friend's cashback
+     * it is constant, which is why both the copy and the engine now use it.
+     */
     lead: {
       value: `${percent}%`,
-      label: { text: "of what the shop pays them, every time they shop" },
+      label: { text: "of your friend's cashback, every time they shop" },
     },
     title: { text: "Cash, every time they shop" },
     body: {
-      text: "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+      text: "When a friend you invited earns cashback, you get {percent}% of what they earned — as money in your wallet. Their own cashback is untouched; your share comes out of GoGoCash's fee.",
       values: { percent },
     },
     fine: {

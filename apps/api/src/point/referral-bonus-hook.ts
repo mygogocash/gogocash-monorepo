@@ -10,6 +10,11 @@ import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import {
+  cappedConversionNet,
+  effectiveMaxCap,
+  resolveMaxCapEnforceFrom,
+} from 'src/withdraw/withdraw-conversion-cap';
+import {
   awardReferralBonusForConversion,
   type ReferralBonusInput,
   type ReferralBonusResult,
@@ -133,6 +138,52 @@ export type ReferralBonusAnalyticsHook = (input: {
  * `awardReconciledPurchaseConversion`. Reading the kill-switch per-invocation
  * lets the flag flip without a redeploy.
  */
+/**
+ * What the purchase writer sends. The friend's actual cashback is NOT in here —
+ * only the raw payout and the two things needed to derive it — because working
+ * it out needs the fee singleton, and fee knowledge lives in this module.
+ */
+export type ReferralBonusHookInput = Omit<
+  ReferralBonusInput,
+  'sourceNetCashback'
+> & {
+  sourceMaxCap?: number | null;
+  sourceDatetimeConversion?: Date | string | number | null;
+};
+
+/**
+ * What the friend can actually withdraw from this conversion.
+ *
+ * The same formula the wallet and the withdrawal gate use — fee first, then the
+ * Max cap, and the cap only on or after the disclosure cutoff. Kept identical on
+ * purpose: the customer copy promises a share of the cashback a member can see,
+ * so a second formula here would make the promise wrong for anyone who checks.
+ */
+async function resolveFriendNetCashback(
+  feeRateModel: Pick<Model<FeeRate>, 'findOne'>,
+  input: ReferralBonusHookInput,
+): Promise<number> {
+  const fee = (await feeRateModel.findOne().lean()) as {
+    system?: unknown;
+    max_cap?: unknown;
+  } | null;
+  const systemPercent = Number.isFinite(Number(fee?.system))
+    ? Number(fee?.system)
+    : 0;
+  const feeMaxCap = Number.isFinite(Number(fee?.max_cap))
+    ? Number(fee?.max_cap)
+    : Number.POSITIVE_INFINITY;
+  const configuredCap =
+    typeof input.sourceMaxCap === 'number' ? input.sourceMaxCap : feeMaxCap;
+  const maxCap = effectiveMaxCap({
+    datetimeConversion: input.sourceDatetimeConversion,
+    cutoff: resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+    offerMaxCap: configuredCap,
+    feeMaxCap,
+  });
+  return cappedConversionNet(input.sourceRawPayout, systemPercent, maxCap);
+}
+
 export function buildReferralBonusHook(deps: {
   userModel: Pick<Model<User>, 'findById'>;
   feeRateModel: Pick<Model<FeeRate>, 'findOne'>;
@@ -143,25 +194,32 @@ export function buildReferralBonusHook(deps: {
   conversionModel: Pick<Model<Conversion>, 'updateOne'>;
   notify?: ReferralBonusNotifyHook;
   onAttributed?: ReferralBonusAnalyticsHook;
-}): (input: ReferralBonusInput) => Promise<ReferralBonusResult> {
-  return async (input: ReferralBonusInput) => {
-    const result = await awardReferralBonusForConversion(input, {
-      enabled: isReferralBonusEnabled(),
-      referrerLookup: (refereeId) =>
-        resolveReferrerId(deps.userModel, refereeId),
-      feeRatePercentProvider: () =>
-        resolveReferralBonusPercent(deps.feeRateModel),
-      // Excludes the conversion being paid right now, so its own retry is not
-      // mistaken for one conversion too many.
-      paidBonusCountForReferee: (refereeId, excludeConversionId) =>
-        deps.referralPayoutModel.countDocuments({
-          referee_id: new Types.ObjectId(refereeId),
-          source_conversion_id: { $ne: excludeConversionId },
-        }),
-      creditReferrerCash: (credit) =>
-        creditReferrerCash(deps.conversionModel, credit),
-      referralPayoutModel: deps.referralPayoutModel,
-    });
+}): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
+  return async (input: ReferralBonusHookInput) => {
+    const sourceNetCashback = await resolveFriendNetCashback(
+      deps.feeRateModel,
+      input,
+    );
+    const result = await awardReferralBonusForConversion(
+      { ...input, sourceNetCashback },
+      {
+        enabled: isReferralBonusEnabled(),
+        referrerLookup: (refereeId) =>
+          resolveReferrerId(deps.userModel, refereeId),
+        feeRatePercentProvider: () =>
+          resolveReferralBonusPercent(deps.feeRateModel),
+        // Excludes the conversion being paid right now, so its own retry is not
+        // mistaken for one conversion too many.
+        paidBonusCountForReferee: (refereeId, excludeConversionId) =>
+          deps.referralPayoutModel.countDocuments({
+            referee_id: new Types.ObjectId(refereeId),
+            source_conversion_id: { $ne: excludeConversionId },
+          }),
+        creditReferrerCash: (credit) =>
+          creditReferrerCash(deps.conversionModel, credit),
+        referralPayoutModel: deps.referralPayoutModel,
+      },
+    );
 
     // Swallowed on failure: the bonus is already credited and audited, so mail
     // must not turn a successful payout into a retried one.
