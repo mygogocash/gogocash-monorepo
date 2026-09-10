@@ -54,8 +54,9 @@ Some users total their spend and compute earnings in advance; a spend- or raw-ba
 percentage makes them expect roughly twenty times the real bonus, which lands as a
 payout dispute. The cashback anchor is the only framing they cannot mis-apply.
 
-## Open — founder decisions, unresolved 2026-09-10
+## Decisions
 
-- Whether an inviter receives **both** this cash bonus and the GoGoQuest +50 points
-  for one invite, or only one.
-- Which of B's conversions pay A — first order, a time window, or all future orders.
+- **Resolved 2026-09-10 — only the cash bonus.** For a referral the inviter receives only
+  this 15% cash bonus, not the GoGoQuest +50 points as well. This retires the +50-points
+  referral mission (which also paid the inviter); the friend's own cashback is unaffected.
+- **Open** — which of B's conversions pay A: first order, a time window, or all future orders.
