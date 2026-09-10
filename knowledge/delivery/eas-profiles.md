@@ -20,7 +20,7 @@ Android compute on Depot uses `eas build --local` — see
 | `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
 | `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
 | `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
-| `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
+| `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`. Overrides `resourceClass: medium` — Expo Free rejects `large` (Closed Alpha 1.0.8/108, 2026-09-10). |
 | `staging-gogopass`  | extends `closedtest`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` for post–quest sandbox / pilot devices    |
 | `production-gogopass` | extends `production`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after launch §6 sign-off            |
 | `production-push-internal` | extends `production`; `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=1`; isolated OTA channel. Android: EAS internal APK (dogfood). iOS store-signed TestFlight is **parked** until Identifiers can enable Push Notifications (company verification; same lock as SIWA). Store profiles stay `"0"`. Do not OTA this flag onto the production channel. |

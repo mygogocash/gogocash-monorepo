@@ -181,7 +181,8 @@
     },
     "production-closed": {
       "extends": "production",
-      "channel": "production-closed"
+      "channel": "production-closed",
+      "resourceClass": "medium"
     },
     "production-push-internal": {
       "extends": "production",

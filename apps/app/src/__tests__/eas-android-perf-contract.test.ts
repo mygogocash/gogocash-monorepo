@@ -44,7 +44,7 @@ describe("EAS Android perf contract (#1131)", () => {
     "production",
     "production-closed",
   ] as const;
-  const largeProfiles = ["beta", "production", "production-closed"] as const;
+  const largeProfiles = ["beta", "production"] as const;
 
   it("every profile enables EAS ccache + Gradle remote cache", () => {
     for (const name of profiles) {
@@ -88,6 +88,11 @@ describe("EAS Android perf contract (#1131)", () => {
     expect(resolveProfile("production-push-internal").resourceClass).toBe(
       "medium",
     );
+  });
+
+  it("production-closed overrides large → medium so Closed Alpha can build on Expo Free", () => {
+    expect(eas.build["production-closed"]?.resourceClass).toBe("medium");
+    expect(resolveProfile("production-closed").resourceClass).toBe("medium");
   });
 
   it("EAS pins Node 26 and upgrades npm before ci (devEngines)", () => {
