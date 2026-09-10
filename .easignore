@@ -29,6 +29,21 @@ build/
 web-build/
 apps/app/.bundle-measure/
 
+# Generated native projects. `apps/app/.gitignore` excludes these via anchored
+# `/ios/` and `/android/`, but eas-cli reads THIS file INSTEAD of .gitignore and
+# never consults nested .gitignore files, so without these two lines a local
+# `eas build -p ios` uploads apps/app/ios (668 MB, mostly Pods/) into the
+# archive. EAS then sees a native project, treats the app as bare, and SKIPS
+# prebuild — so config-plugin output silently never reaches the binary.
+# CI is unaffected (.depot/workflows/native-ios.yml checks out a clean tree);
+# this protects builds launched from a developer machine.
+#
+# Anchored to apps/app on purpose. A bare `ios/` would match at ANY depth and
+# swallow apps/app/modules/gototrack-live-activity/ios/*.swift — tracked source
+# the build needs — which is the same trap apps/app/.gitignore documents.
+apps/app/ios/
+apps/app/android/
+
 # turborepo
 .turbo/
 .e2e/

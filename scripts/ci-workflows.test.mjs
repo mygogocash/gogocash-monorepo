@@ -1917,6 +1917,38 @@ for (const [name, file] of [['restore-drill', DRILL]]) {
   });
 }
 
+test('.easignore excludes the generated native projects', () => {
+  // eas-cli: "if .easignore exists, .gitignore files are not used"
+  // (eas-cli/build/vcs/local.js). It never consults nested .gitignore files, so
+  // apps/app/.gitignore's anchored `/ios/` does NOT apply to the build archive.
+  // Without these entries a local `eas build -p ios` uploads apps/app/ios
+  // (~668 MB, mostly Pods/); EAS then sees a native project, treats the app as
+  // bare, and SKIPS prebuild — so config-plugin output silently never reaches
+  // the binary. That is a silent wrong-artifact ship, not a loud failure.
+  const easignore = read('.easignore');
+  const lines = easignore
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+
+  for (const entry of ['apps/app/ios/', 'apps/app/android/']) {
+    assert.ok(
+      lines.includes(entry),
+      `.easignore must exclude ${entry} or EAS skips prebuild on local builds`,
+    );
+  }
+
+  // Anchored, never bare. A bare `ios/` matches at ANY depth and would swallow
+  // apps/app/modules/*/ios/*.swift — tracked native sources the build needs.
+  // This is the same trap apps/app/.gitignore documents at length.
+  for (const bare of ['ios/', 'android/', 'ios', 'android']) {
+    assert.ok(
+      !lines.includes(bare),
+      `.easignore must not carry a bare "${bare}" rule: it would also exclude apps/app/modules/*/${bare.replace(/\/$/, '')}`,
+    );
+  }
+});
+
 test('production config never enables the native admin session', () => {
   // The native admin session is fail-closed in code: `isAdminNativeSessionEnabled`
   // requires ADMIN_NATIVE_SESSION_ENABLED to be exactly 'true' AND a valid
