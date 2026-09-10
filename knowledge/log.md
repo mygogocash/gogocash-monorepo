@@ -8,6 +8,8 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-10** — Added [referral-cash-bonus](./rewards/referral-cash-bonus.md): inviter earns 15% of the friend's cashback (raw split 70 / 19.5 / 10.5). Promote only as a share of the friend's cashback — never of spend, never a raw "10%", never the split. Two founder decisions left open (both-vs-one with the +50 points; which of the friend's orders pay).
+
 - **2026-09-09** — Added [missing-quest-reward](./rewards/missing-quest-reward.md):
   CS intake then admin audit for a claimed-missing GoGoQuest reward. No
   `POST /admin/ledger/adjust`. Points vs THB prize stay separate.

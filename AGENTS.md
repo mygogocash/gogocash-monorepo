@@ -40,6 +40,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
 - **Missing GoGoQuest reward** — CS intake then admin audit for a claimed-missing quest reward. No ad-hoc ledger writes. `knowledge/rewards/missing-quest-reward.md`
+- **Referral cash bonus** — An inviter earns 15% of their invited friend's cashback; promote only as a share of the friend's cashback, never of spend. `knowledge/rewards/referral-cash-bonus.md`
 - **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 
@@ -177,6 +178,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Missing GoGoQuest reward** — CS intake then admin audit for a claimed-missing quest reward. No ad-hoc ledger writes. `knowledge/rewards/missing-quest-reward.md`
 - **Quest media** — Quest hero and how-to art follows admin uploads, never bundled PNGs. `knowledge/rewards/quest-media.md`
 - **Quest month-rollover** — Pin CURRENT_QUEST_SCORE_SCOPE to the new month only after that quest exists, and never while the current window is still open. `knowledge/rewards/quest-month-rollover.md`
+- **Referral cash bonus** — An inviter earns 15% of their invited friend's cashback; promote only as a share of the friend's cashback, never of spend. `knowledge/rewards/referral-cash-bonus.md`
 - **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 

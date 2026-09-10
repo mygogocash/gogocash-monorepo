@@ -20,4 +20,5 @@ Crediting itself runs through the point pipeline — see
 - [missing-quest-reward](./missing-quest-reward.md) — CS intake then admin audit; no ad-hoc ledger writes
 - [quest-month-rollover](./quest-month-rollover.md) — pin score scope to the new month only after that quest exists; never while the current window is still open
 - [membership](./membership.md) — GoGoPass tiers and badge gating
+- [referral-cash-bonus](./referral-cash-bonus.md) — inviter earns 15% of the friend's cashback (raw split 70 / 19.5 / 10.5); promote only as a share of the friend's cashback, never of spend
 - [rewarded-ads](./rewarded-ads.md) — AdMob SSV mints `ad_reward` points; not withdrawable GGC
