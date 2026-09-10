@@ -17,7 +17,8 @@
   ],
   "kv_namespaces": [
     {
-      "binding": "OAUTH_KV"
+      "binding": "OAUTH_KV",
+      "id": "18640494718542419e66d6cb7bb1a31e"
     }
   ],
   "dev": {
