@@ -98,6 +98,7 @@ describe("native runtime roster", () => {
     { introducedIn: "1.0.5", pkg: "expo-notifications" },
     { introducedIn: "1.0.6", pkg: "react-native-google-mobile-ads" },
     { introducedIn: "1.0.8", pkg: "expo-tracking-transparency" },
+    { introducedIn: "1.0.9", pkg: "expo-widgets" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);
@@ -156,6 +157,14 @@ describe("native runtime roster", () => {
     ).toBe(true);
   });
 
+  it("roster > given the iOS Live Activity extension > then expo-widgets is accounted for", () => {
+    // expo-widgets adds a WidgetKit app-extension target AND an app-group
+    // entitlement to the main app. A 1.0.8 binary has neither, so OTA-ing this
+    // JS onto one would leave the click-out card silently dead.
+    expect(pkg.dependencies["expo-widgets"]).toBeDefined();
+    expect(NATIVE_RUNTIME.some((e) => e.pkg === "expo-widgets")).toBe(true);
+  });
+
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {
     expect(gte(configVersion, "0.4.0")).toBe(true);
   });
@@ -165,7 +174,7 @@ describe("native runtime roster", () => {
   // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
   // LINE SDK runtime and remains higher than that closed train.
   it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
-    expect(configVersion).toBe("1.0.8");
+    expect(configVersion).toBe("1.0.9");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

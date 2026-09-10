@@ -424,6 +424,55 @@ export interface AffiliateDeeplinkGeneratedProps extends ActivationDetailProps {
   journey_id?: string;
 }
 
+/**
+ * iOS Live Activity (click-out session card) telemetry.
+ *
+ * A separate namespace from `affiliate_*` on purpose: this is a presentation
+ * surface, not a step in the earning funnel, and folding it in would pollute
+ * the money-path funnel with events that have no revenue meaning. It is also
+ * not `gototrack_*`, which is the Android detection product.
+ *
+ * Correlate with the click-out it decorates via `journey_id`, which the bus
+ * attaches automatically.
+ */
+export interface LiveActivityStartedProps {
+  brand_id: string;
+  /** Which click-out surface produced the card. */
+  open_method: "inapp_browser" | "external" | "app_deeplink" | "web_same_tab";
+  /** Tracking window printed on the card, in days. */
+  tracking_days?: number;
+  locale?: string;
+}
+
+export interface LiveActivityEndedProps {
+  brand_id: string;
+  /**
+   * `app_foregrounded` is the ordinary path. `replaced_by_new_clickout` is the
+   * single-session invariant firing. `signed_out` clears a personal signal off
+   * the Lock Screen.
+   */
+  end_reason:
+    | "app_foregrounded"
+    | "replaced_by_new_clickout"
+    | "signed_out";
+}
+
+export interface LiveActivityBlockedProps {
+  brand_id: string;
+  /**
+   * Why no card appeared. `unsupported_surface` covers a click-out that never
+   * left the app; `not_ios` and `feature_disabled` are the platform and flag
+   * gates. Distinguishing them is what tells you whether low volume is a bug
+   * or the gates working.
+   */
+  blocked_reason:
+    | "not_ios"
+    | "feature_disabled"
+    | "unsupported_surface"
+    | "missing_brand"
+    | "start_failed";
+}
+
 export interface AffiliateLinkOpenedProps extends ActivationDetailProps {
   brand_id: string;
   /**
@@ -1037,6 +1086,9 @@ export interface EventPayloadMap {
   affiliate_deeplink_generated: AffiliateDeeplinkGeneratedProps;
   affiliate_link_opened: AffiliateLinkOpenedProps;
   affiliate_link_failed: AffiliateLinkFailedProps;
+  live_activity_started: LiveActivityStartedProps;
+  live_activity_ended: LiveActivityEndedProps;
+  live_activity_blocked: LiveActivityBlockedProps;
   cashback_activation_confirmed: CashbackActivationConfirmedProps;
   cashback_activation_abandoned: CashbackActivationAbandonedProps;
   store_return_detected: StoreReturnDetectedProps;
@@ -1212,6 +1264,9 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   cashback_activation_started: ["PH"],
   affiliate_deeplink_generated: ["PH"],
   affiliate_link_opened: ["PH", "GA"],
+  live_activity_started: ["PH"],
+  live_activity_ended: ["PH"],
+  live_activity_blocked: ["PH"],
   affiliate_link_failed: ["PH"],
   cashback_activation_confirmed: ["PH"],
   cashback_activation_abandoned: ["PH"],
@@ -1389,6 +1444,9 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "cashback_activation_abandoned",
   "affiliate_link_opened",
   "affiliate_link_failed",
+  "live_activity_started",
+  "live_activity_ended",
+  "live_activity_blocked",
   "withdraw_started",
   "withdraw_method_selected",
   "withdraw_form_error",
@@ -1771,6 +1829,27 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "Affiliate link generation/open failed",
+  },
+  live_activity_started: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "iOS Live Activity click-out card shown",
+  },
+  live_activity_ended: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "iOS Live Activity click-out card ended",
+  },
+  live_activity_blocked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "iOS Live Activity click-out card suppressed by a gate",
   },
   cashback_activation_confirmed: {
     source: "client",

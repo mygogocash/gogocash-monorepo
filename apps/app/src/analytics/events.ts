@@ -29,6 +29,7 @@ import {
   decideApiRequestFailedEmit,
   decideApiSlowResponseEmit,
 } from "@mobile/analytics/apiTelemetryBudget";
+import { notifyClickoutForLiveActivity } from "@mobile/liveactivity/notifyClickout";
 import {
   identifyClientUser,
   resetClientUser,
@@ -62,6 +63,11 @@ export const ANALYTICS_EVENTS = {
   affiliateDeeplinkGenerated: "affiliate_deeplink_generated",
   affiliateLinkOpened: "affiliate_link_opened",
   affiliateLinkFailed: "affiliate_link_failed",
+  // iOS Live Activity click-out card. Presentation telemetry, deliberately
+  // outside the affiliate_* funnel so it cannot dilute money-path metrics.
+  liveActivityStarted: "live_activity_started",
+  liveActivityEnded: "live_activity_ended",
+  liveActivityBlocked: "live_activity_blocked",
   // D9 — withdraw funnel (customer money action).
   withdrawStarted: "withdraw_started",
   withdrawMethodSelected: "withdraw_method_selected",
@@ -292,6 +298,20 @@ export function trackAffiliateLinkOpened(
       ...activationDetailProperties(args),
     }),
   );
+
+  // The one chokepoint for the iOS click-out Live Activity. This helper is
+  // called from exactly four places, all inside the `outcome.ok` branch of
+  // `openTrackedDestination`, so hooking here covers every affiliate surface
+  // and cannot fire over a failed mint. The callee is fail-closed (flag,
+  // platform, open method, blank brand) and never throws.
+  //
+  // Precedent for a side effect in this file: trackCashbackActivationStarted
+  // already calls startCashbackActivationJourney.
+  notifyClickoutForLiveActivity({
+    brandId: args.brandId,
+    brandName: args.brandName,
+    openMethod: args.openMethod,
+  });
 }
 
 export function trackAffiliateLinkFailed(

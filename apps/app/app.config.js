@@ -273,6 +273,16 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.9: adds the expo-widgets iOS Live Activity extension target
+  // (ExpoWidgetsTarget) plus the expo-widgets / @expo/ui native modules, and
+  // puts `com.apple.security.application-groups` on BOTH the app and the
+  // extension. 1.0.8 binaries contain no extension and no app group, so this
+  // JS must never OTA onto them: the click-out card would silently no-op and
+  // the group-scoped entitlement would be absent. runtimeVersion follows
+  // appVersion, which is what keeps the lineages apart. Requires a native
+  // rebuild AND the App Group + `co.gogocash.app.LiveActivity` App ID to exist
+  // in the Apple portal first — a profile issued before those capabilities
+  // fails to SIGN rather than reporting a missing capability.
   // 1.0.8: iOS AdMob rewarded SDK + ATT + SKAdNetwork (#2363 reversal). 1.0.7
   // iOS binaries exclude react-native-google-mobile-ads from autolinking and
   // have no GADApplicationIdentifier / ATT keys. runtimeVersion follows
@@ -306,7 +316,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.8",
+  version: "1.0.9",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -482,6 +492,32 @@ const mobileExpoConfig = ({ config }) => ({
     // into the IPA. Background silent pushes stay off (default).
     "expo-notifications",
     "expo-router",
+    // iOS Live Activity (click-out session card). Generates the
+    // ExpoWidgetsTarget app-extension at prebuild; a Live Activity's UI cannot
+    // live in an Expo local module, which autolinks as a pod inside the APP
+    // target.
+    //
+    // `widgets: []` is deliberate, not an oversight: the generated WidgetBundle
+    // always terminates with `WidgetLiveActivity()`, so a Live-Activity-only
+    // target needs no home-screen widget entry. Adding one without
+    // `supportedFamilies` generates an invalid target that fails to build.
+    //
+    // `enablePushNotifications` stays OFF. Updates are local-only (the app
+    // process starts/updates/ends the activity); turning it on would add an
+    // aps-environment entitlement we do not need and would have to justify in
+    // App Review.
+    //
+    // Both identifiers are explicit rather than defaulted so they are greppable
+    // and match the Apple Developer portal exactly. The group entitlement is
+    // written to BOTH the app and the extension, and cannot be opted out of.
+    [
+      "expo-widgets",
+      {
+        bundleIdentifier: "co.gogocash.app.LiveActivity",
+        groupIdentifier: "group.co.gogocash.app",
+        widgets: [],
+      },
+    ],
     "@sentry/react-native",
     "@react-native-community/datetimepicker",
     "expo-image",

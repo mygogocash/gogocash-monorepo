@@ -1159,5 +1159,12 @@
   "referralLeadCashLabel": "trên tiền hoàn lại của bạn bè, mỗi lần họ mua sắm",
   "referralLeadPointsLabel": "điểm nhiệm vụ cho mỗi người bạn tham gia",
   "referralRowMore": "Xem thêm",
-  "referralRowLess": "Thu gọn"
+  "referralRowLess": "Thu gọn",
+  "mobileLiveActivityLinkSaved": "Đã lưu liên kết hoàn tiền",
+  "mobileLiveActivityActiveBody": "Việc theo dõi có thể mất đến {window}. Bạn không cần giữ màn hình này.",
+  "mobileLiveActivityDoneHeadline": "Đã lưu liên kết hoàn tiền — bạn không cần làm gì thêm",
+  "mobileLiveActivityDoneBody": "Đóng biểu ngữ này không ảnh hưởng đến hoàn tiền của bạn. Việc theo dõi có thể mất đến {window}.",
+  "mobileLiveActivityRateUpTo": "Lên đến {rate}",
+  "mobileLiveActivityDayOne": "1 ngày",
+  "mobileLiveActivityDayMany": "{n} ngày"
 }

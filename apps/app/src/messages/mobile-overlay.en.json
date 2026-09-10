@@ -1247,5 +1247,12 @@
   "referralLeadCashLabel": "of your friend's cashback, every time they shop",
   "referralLeadPointsLabel": "quest points for every friend who joins",
   "referralRowMore": "View more",
-  "referralRowLess": "Show less"
+  "referralRowLess": "Show less",
+  "mobileLiveActivityLinkSaved": "Cashback link saved",
+  "mobileLiveActivityActiveBody": "Tracking can take up to {window}. Nothing to keep open.",
+  "mobileLiveActivityDoneHeadline": "Cashback link saved — nothing more to do",
+  "mobileLiveActivityDoneBody": "Closing this banner does not affect your cashback. Tracking can take up to {window}.",
+  "mobileLiveActivityRateUpTo": "Up to {rate}",
+  "mobileLiveActivityDayOne": "1 day",
+  "mobileLiveActivityDayMany": "{n} days"
 }

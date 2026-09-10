@@ -1247,5 +1247,12 @@
   "referralLeadCashLabel": "ของเงินคืนที่เพื่อนได้รับ ทุกครั้งที่เพื่อนช้อป",
   "referralLeadPointsLabel": "แต้มเควสต์ต่อเพื่อนหนึ่งคนที่สมัคร",
   "referralRowMore": "ดูเพิ่มเติม",
-  "referralRowLess": "ย่อ"
+  "referralRowLess": "ย่อ",
+  "mobileLiveActivityLinkSaved": "บันทึกลิงก์เงินคืนแล้ว",
+  "mobileLiveActivityActiveBody": "การติดตามอาจใช้เวลาถึง {window} ไม่ต้องเปิดหน้าจอค้างไว้",
+  "mobileLiveActivityDoneHeadline": "บันทึกลิงก์เงินคืนแล้ว — ไม่ต้องทำอะไรเพิ่ม",
+  "mobileLiveActivityDoneBody": "การปิดแบนเนอร์นี้ไม่มีผลต่อเงินคืนของคุณ การติดตามอาจใช้เวลาถึง {window}",
+  "mobileLiveActivityRateUpTo": "สูงสุด {rate}",
+  "mobileLiveActivityDayOne": "1 วัน",
+  "mobileLiveActivityDayMany": "{n} วัน"
 }

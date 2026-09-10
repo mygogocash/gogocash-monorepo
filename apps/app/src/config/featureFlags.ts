@@ -301,6 +301,47 @@ export function isPushNotificationsEnabled(): boolean {
   );
 }
 
+// ── iOS Live Activity (click-out session card) ──────────────────────────────
+// Fail-closed like push notifications above, INVERTING this file's default-ON
+// contract, for three compounding reasons:
+//
+//   1. Unlaunched, and native-only. The widget extension ships in the binary,
+//      so this cannot be walked back over the air (`runtimeVersion.policy:
+//      "appVersion"`) — an omitted var must not light it up.
+//   2. It paints a SYSTEM surface (Lock Screen / Dynamic Island) on every
+//      affiliate click-out, i.e. the money path. The blast radius of a
+//      mistakenly-enabled build is every earning journey, on other people's
+//      lock screens.
+//   3. Live Activities are a notification-class permission. Burning it wrongly
+//      trains customers to refuse the surface for good.
+//
+// `platformOS` is REQUIRED, not optional, for the reason spelled out on
+// `resolveGoGoTrackMode`: an optional parameter lets a new call site silently
+// re-expose the surface by forgetting it. The `Platform.OS` read lives in
+// `isIosLiveActivityEnabled` so the decision itself stays pure and assertable
+// per platform.
+//
+// This gates STARTING an activity, not the extension's existence. The target is
+// compiled into every iOS build regardless; with the flag off nothing ever
+// calls `start()`, so no card is created.
+export function resolveIosLiveActivityEnabled(
+  value: string | undefined,
+  platformOS: string,
+): boolean {
+  if (platformOS !== "ios") {
+    return false;
+  }
+
+  return value === "1";
+}
+
+export function isIosLiveActivityEnabled(): boolean {
+  return resolveIosLiveActivityEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY,
+    Platform.OS,
+  );
+}
+
 /**
  * Rewarded video ads (#2306 / #2311). Fail-open like GoGoPass: only the
  * literal `"0"` hides the JS surface. Unlaunched — pin `"0"` on every EAS

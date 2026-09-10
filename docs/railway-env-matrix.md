@@ -382,6 +382,15 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
+# iOS Live Activity click-out card (BUILD-TIME, fail-closed). ONLY the literal
+# "1" starts an activity; unset and every other value are off, and the resolver
+# also refuses any platform except iOS. There is no web surface at all — the
+# ARG exists on app-web solely because an EXPO_PUBLIC_* with no ARG is invisible
+# to Metro, which is how the beta GoGoPass leak happened. Leave it unset here;
+# setting it on app-web does nothing.
+# Native: the widget extension is compiled into the binary, so this flag cannot
+# be flipped on by an OTA update — it needs a store build. eas.json pins "0" on
+# every profile except `development`.
 # GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
 # country gate. Pin 0 on app-web only to hide the JS surface.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPEND=1' --service app-web

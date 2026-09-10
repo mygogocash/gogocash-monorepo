@@ -40,6 +40,7 @@ import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
 import { AccountResourceWarmup } from "@mobile/providers/AccountResourceWarmup";
 import { AppLifecycleTracker } from "@mobile/analytics/AppLifecycleTracker";
+import { ClickoutLiveActivityLifecycle } from "@mobile/liveactivity/ClickoutLiveActivityLifecycle";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
@@ -147,6 +148,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <AccountResourceWarmup />
       <PublicCatalogRefetchOnFocus />
       <AppLifecycleTracker />
+      <ClickoutLiveActivityLifecycle />
       <ToastProvider>
         <FavoriteBrandsProvider key={accountTreeKey}>
           {children}

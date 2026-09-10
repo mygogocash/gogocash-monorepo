@@ -35,6 +35,16 @@ export default defineConfig({
         "src/**/__tests__/**",
         "src/test-support/**",
         "src/**/*.d.ts",
+        // Compiles to SwiftUI and runs in the WidgetKit extension process, so
+        // it is not executable under vitest in either environment — counting
+        // it would just book permanent uncovered lines. Its contract is
+        // enforced by source-scan assertions in
+        // src/__tests__/clickout-live-activity-widget-contract.test.ts.
+        "src/liveactivity/*.widget.tsx",
+        // Static entry point for the widget; importing it pulls expo-widgets
+        // and @expo/ui into the Node graph, where they cannot load. The bridge
+        // that consumes it IS covered, via an injected fake factory.
+        "src/liveactivity/clickoutLiveActivityNative.ts",
       ],
       // Ratchet floors ~3 pts below the measured MERGED baseline
       // (stmts 73.8 / branch 65.8 / funcs 70.2 / lines 74.3, unit + render).

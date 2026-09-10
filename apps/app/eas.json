@@ -17,6 +17,7 @@
         "EXPO_PUBLIC_FRONTEND_URL": "http://localhost:8081",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "1",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
@@ -41,6 +42,7 @@
         "EXPO_PUBLIC_LINE_CHANNEL_ID": "2009098578",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
@@ -71,6 +73,7 @@
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ADMOB_ANDROID_APP_ID": "ca-app-pub-5764948750549562~7310824395",
         "EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID": "ca-app-pub-5764948750549562/6198877100",
@@ -108,6 +111,7 @@
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ADMOB_ANDROID_APP_ID": "ca-app-pub-5764948750549562~7310824395",
         "EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID": "ca-app-pub-5764948750549562/6198877100",
@@ -136,6 +140,7 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
@@ -166,6 +171,7 @@
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_ENABLE_WEBMCP": "0",
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "0",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0",
         "EXPO_PUBLIC_ENABLE_REWARDED_ADS": "0",
         "EXPO_PUBLIC_ADMOB_ANDROID_APP_ID": "ca-app-pub-5764948750549562~7310824395",
         "EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID": "ca-app-pub-5764948750549562/6198877100",
@@ -196,7 +202,8 @@
         "distribution": "store"
       },
       "env": {
-        "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1"
+        "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
       }
     },
     "production-gototrack": {
@@ -204,7 +211,8 @@
       "distribution": "internal",
       "channel": "production-gototrack",
       "env": {
-        "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1"
+        "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
       }
     },
     "production-gogopass": {
@@ -212,7 +220,8 @@
       "channel": "production-gogopass",
       "environment": "production",
       "env": {
-        "EXPO_PUBLIC_ENABLE_GOGOPASS": "1"
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
       }
     },
     "staging-gogopass": {
@@ -220,7 +229,8 @@
       "channel": "staging",
       "environment": "preview",
       "env": {
-        "EXPO_PUBLIC_ENABLE_GOGOPASS": "1"
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "1",
+        "EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY": "0"
       }
     }
   },
