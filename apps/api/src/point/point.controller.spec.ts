@@ -10,6 +10,7 @@ import { Types } from 'mongoose';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestRevisionService } from './quest-revision.service';
+import { ReferralProgrammeService } from './referral-programme.service';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -96,6 +97,7 @@ describe('PointController', () => {
         { provide: QuestMediaQaService, useValue: questMediaQaMock },
         { provide: QuestTaskCatalogService, useValue: questTaskCatalogMock },
         { provide: QuestRevisionService, useValue: questRevisionMock },
+        { provide: ReferralProgrammeService, useValue: {} },
       ],
     })
       // The guards have their own DB/JWT deps; the controller's behavior does not

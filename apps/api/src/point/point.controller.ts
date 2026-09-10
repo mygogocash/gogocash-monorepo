@@ -14,6 +14,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PointService } from './point.service';
+import { ReferralProgrammeService } from './referral-programme.service';
+import { SaveReferralProgrammeDto } from './dto/save-referral-programme.dto';
 import { AdminCreatePointDto, CreatePointDto } from './dto/create-point.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -71,6 +73,7 @@ export class PointController {
     private readonly questMediaQa: QuestMediaQaService,
     private readonly questTaskCatalog: QuestTaskCatalogService,
     private readonly questRevision: QuestRevisionService,
+    private readonly referralProgramme: ReferralProgrammeService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -665,5 +668,50 @@ export class PointController {
       endDate,
       await this.resolveAccess(req),
     );
+  }
+
+  /*
+   * The referral offer, read as one thing.
+   *
+   * Open, like the percentage endpoint it replaces the need for: the card is
+   * drawn before anyone signs in, and this returns only the offer a member is
+   * about to be shown. It carries the percentage AND the words together, so the
+   * card can never render a rate from one moment beside copy from another.
+   */
+  @Get('referral-programme')
+  async getReferralProgramme() {
+    return this.referralProgramme.getForApp();
+  }
+
+  /*
+   * What the admin page edits: the raw stored text plus whatever is currently
+   * wrong with it — including a sentence the app is refusing to serve, which is
+   * the only way an operator can see it to fix it.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Get('admin-referral-programme')
+  async getReferralProgrammeForAdmin() {
+    return this.referralProgramme.getForAdmin();
+  }
+
+  /*
+   * Superadmin, matching the percentage these sentences describe. The actor is
+   * resolved from the session rather than taken from the body: this text is
+   * quoted to members as the terms of a payout, so the one thing that must not
+   * be forgeable is who changed it.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiBody({ type: SaveReferralProgrammeDto })
+  @Roles('superadmin')
+  @Patch('admin-referral-programme')
+  async saveReferralProgramme(
+    @Body() dto: SaveReferralProgrammeDto,
+    @Req() req?: Request,
+  ) {
+    const actor = requireAdminActor(req ?? {});
+    return this.referralProgramme.save(dto, actor.label);
   }
 }

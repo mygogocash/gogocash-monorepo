@@ -37,9 +37,9 @@ export type ReferralCopyLine = { text: string; values?: CopyValues };
  * The number that leads a reward row, and the sentence that explains it.
  *
  * Split apart on purpose. `tc()` resolves a translation BY its English text, so
- * a figure baked into the string is a key no catalogue has — "10% of what the
- * shop pays" would render English to every Thai reader. The percentage is live
- * data besides, read off the fee singleton.
+ * a figure baked into the string is a key no catalogue has — "15% of your
+ * friend's cashback" would render English to every Thai reader. The percentage
+ * is live data besides, read off the fee singleton.
  */
 export type ReferralRewardLead = {
   /** Already formatted for display, e.g. "10%" or "200". Not translated. */
@@ -211,11 +211,14 @@ export function referralEarnSubtitle(
  * the quest rows come from a quest the fixture set does not run. Without this
  * the reviewer sees the empty state and cannot judge the thing being changed.
  *
- * A split task at 200 points, at the 10% the fee page ships with — the shape a
- * live campaign actually has.
+ * A split task at 200 points, at the 15% the fee page ships with — the shape a
+ * live campaign actually has. The percentage has to track
+ * REFERRAL_BONUS_DEFAULT_PERCENT: a reviewer judging this screen is judging the
+ * promise, and a fixture quoting a rate the engine no longer pays sends them to
+ * approve a sentence nobody will ever be shown.
  */
 export const FIXTURE_REFERRAL_REWARD_INPUT = {
-  bonusPercent: 10,
+  bonusPercent: 15,
   questTasks: [
     {
       taskType: "friend_referral",

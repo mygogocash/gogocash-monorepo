@@ -12,10 +12,10 @@ import overlay from "@mobile/messages/mobile-overlay.th.json";
 /**
  * The referral screen has two rewards to sell and they are not the same shape.
  *
- * Cash is always on: 10% of what the brand paid, out of GoGoCash's own fee, on
- * a friend's first ten approved purchases. Quest points exist only while a
- * referral quest is running, and split in half when the task asks for a
- * purchase as well as a sign-up.
+ * Cash is always on: a share of the cashback the friend actually receives, paid
+ * out of GoGoCash's own fee, on that friend's first ten approved purchases.
+ * Quest points exist only while a referral quest is running, and split in half
+ * when the task asks for a purchase as well as a sign-up.
  *
  * Every line is returned as English + values rather than an interpolated
  * string, because `tc()` looks a translation up BY the English text — baking a

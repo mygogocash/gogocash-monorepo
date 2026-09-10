@@ -375,13 +375,19 @@ describe('API route inventory', () => {
     // POST /admin/session/mcp/exchange (kill-switch 404 when off; Access JWT
     // exchange, same 401 for bad JWT vs unknown email) and
     // PATCH /admin/offer/:id/tracking (approver + brands:manage + @AdminMcpWrite).
+    // +0 controllers / +2 paths / +3 total / +1 public / +2 role_gated
+    // 2026-09-10: the referral programme. GET /point/referral-programme is
+    // public because the referral card renders before sign-in and returns only
+    // the offer a member is about to be shown; GET and PATCH
+    // /point/admin-referral-programme are @Roles('superadmin'), the same bar as
+    // the percentage those sentences describe.
     expect(inventory.counts).toEqual({
-      total: 526,
+      total: 529,
       controllers: 80,
-      paths: 453,
-      public: 84,
+      paths: 455,
+      public: 85,
       authenticated: 119,
-      role_gated: 316,
+      role_gated: 318,
       partner_scoped: 1,
       internal: 6,
     });

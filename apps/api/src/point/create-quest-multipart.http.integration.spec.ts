@@ -13,6 +13,7 @@ import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestRevisionService } from './quest-revision.service';
+import { ReferralProgrammeService } from './referral-programme.service';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { TasksService } from './tasksService';
 
@@ -47,6 +48,7 @@ describe('POST /point/create-quest multipart wiring (integration)', () => {
         { provide: QuestMediaQaService, useValue: {} },
         { provide: QuestTaskCatalogService, useValue: {} },
         { provide: QuestRevisionService, useValue: {} },
+        { provide: ReferralProgrammeService, useValue: {} },
       ],
     })
       // Nest instantiates every guard the controller references, not only the

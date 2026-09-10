@@ -26,6 +26,11 @@ import {
   ReferralPayout,
   ReferralPayoutSchema,
 } from './schemas/referral-payout.schema';
+import {
+  ReferralProgramme,
+  ReferralProgrammeSchema,
+} from './schemas/referral-programme.schema';
+import { ReferralProgrammeService } from './referral-programme.service';
 import { MediaModule } from 'src/media/media.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -103,6 +108,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
       { name: ReferralPayout.name, schema: ReferralPayoutSchema },
+      { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       {
         name: QuestMediaWriteCommand.name,
         schema: QuestMediaWriteCommandSchema,
@@ -127,6 +133,10 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     QuestRevisionPreflightService,
     QuestRevisionService,
     QuestTaskInsightsService,
+    // The referral card's words, editable by a superadmin. Registered here
+    // rather than in AdminModule because it reads the same referral rules the
+    // payout engine does, and those live in this module.
+    ReferralProgrammeService,
     RateLimitGuard,
     // FirebaseAuthGuard is required so OptionalFirebaseAuthGuard can compose it;
     // User + JwtService deps are already registered above.

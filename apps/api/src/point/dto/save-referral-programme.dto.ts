@@ -1,0 +1,72 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
+
+/**
+ * The eight boxes on the admin Referral programme page.
+ *
+ * Every field is optional and every field may be an empty string: the page
+ * sends all eight on every save, and an emptied pair is how an operator asks
+ * for the app's own words back.
+ *
+ * Shape only. What the sentences may SAY is decided by
+ * `validateReferralProgrammeCopy`, which the service runs against the record
+ * the save would leave behind — not against these boxes — so a partial write
+ * cannot slip a half-translated card past a per-field check.
+ */
+export class SaveReferralProgrammeDto {
+  @ApiPropertyOptional({ example: 'Always earning' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  cash_tag_en?: string;
+
+  @ApiPropertyOptional({ example: 'ได้ตลอด' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  cash_tag_th?: string;
+
+  @ApiPropertyOptional({
+    example: "of your friend's cashback, every time they shop",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  cash_lead_en?: string;
+
+  @ApiPropertyOptional({
+    example: 'ของเงินคืนที่เพื่อนได้รับ ทุกครั้งที่เพื่อนช้อป',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  cash_lead_th?: string;
+
+  @ApiPropertyOptional({
+    description: 'Must keep its {percent} slot — the number is never typed.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(600)
+  cash_body_en?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(600)
+  cash_body_th?: string;
+
+  @ApiPropertyOptional({
+    description: 'Must keep its {limit} slot — the number is never typed.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  cash_fine_en?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  cash_fine_th?: string;
+}
