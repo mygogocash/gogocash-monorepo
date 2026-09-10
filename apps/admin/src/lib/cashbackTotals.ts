@@ -88,3 +88,108 @@ export function ggcWithdrawableDisplay(state: GgcWithdrawableState): string {
   if (typeof net !== "number" || !Number.isFinite(net)) return "Unavailable";
   return `${net.toFixed(2)} THB`;
 }
+
+export interface McbWalletDetail {
+  totalMyCashbackTHB?: number | null;
+  availableTHB?: number | null;
+  withdrawnTHB?: number | null;
+  pendingTHB?: number | null;
+  myCashbackAccountUnlinked?: true;
+  myCashbackUserUnlinked?: true;
+}
+
+export interface McbWalletState {
+  detail?: McbWalletDetail | null;
+  isPending?: boolean;
+  isError?: boolean;
+}
+
+export interface McbWalletDisplay {
+  /** The headline figure or, when there is no honest figure, why not. */
+  headline: string;
+  /** True only when `headline` is a THB amount, so a caption can be shown. */
+  hasAmount: boolean;
+  /**
+   * What the headline MEANS. Sign-aware: a negative available balance is
+   * reachable and documented — a contested pre-#810 row is deducted in full
+   * from every linked member — and captioning that "left" would state the
+   * member has funds to draw when the ledger says the opposite.
+   */
+  caption: string;
+  /** Rows for the tile, in reading order. Empty when nothing may be shown. */
+  breakdown: { label: string; value: string }[];
+}
+
+/**
+ * The MyCashback Wallet tile: total held, what was paid out, what is on hold,
+ * and what is left — all four visible without opening anything.
+ *
+ * The tile used to publish `availableTHB` alone, and an operator could not tell
+ * a spent balance from a held one. On the row that prompted this, a member's
+ * tile fell from 565.09 to 165.09 the moment a withdrawal was requested: no
+ * money had moved, but the only number on screen had, and support read it as a
+ * payout already sent. `available` is `total - withdrawn - pending`, so all
+ * three parts belong on the tile for the headline to be accountable.
+ *
+ * The headline stays the SERVER's `availableTHB` and is never re-derived from
+ * the rounded rows: it is the same figure the payout cap and the customer app
+ * read, and a tile that quietly disagreed with them would be worse than a tile
+ * whose columns are off by a satang. Each of the four figures is rounded on its
+ * own, so an operator adding the rows can land 0.01 away from the headline when
+ * the underlying values carry more than two decimals.
+ *
+ * "Withdrawn" and "on hold" are kept apart deliberately. Collapsing them into
+ * one "withdrawn" line would have described this member's 400.00 THB hold as
+ * money that had left, which is the misread this replaces — and the Finance tab
+ * already separates "Requested Withdraw" from "Total Withdrawn" on the same
+ * record.
+ *
+ * NEVER FALLS BACK TO ZERO, for the reason `ggcWithdrawableDisplay` documents
+ * above: this is a figure an operator reads before releasing a payout, and
+ * "0.00 THB" asserts an empty wallet where the truth is that we did not get an
+ * answer. The unlinked and unclaimed branches keep their own words and emit no
+ * currency at all, because neither is a balance of zero.
+ *
+ * The three breakdown fields are additive and were released after the tile, so
+ * each row appears only when its number actually arrived. An admin build
+ * talking to an API that predates them shows exactly what it showed before
+ * rather than three confident zeroes.
+ */
+export function mcbWalletDisplay(state: McbWalletState): McbWalletDisplay {
+  const blank = (headline: string): McbWalletDisplay => ({
+    headline,
+    hasAmount: false,
+    caption: "",
+    breakdown: [],
+  });
+
+  if (state.isPending) return blank("…");
+  if (state.isError) return blank("Unavailable");
+
+  const detail = state.detail;
+  if (detail?.myCashbackAccountUnlinked) return blank("Unclaimed");
+  if (detail?.myCashbackUserUnlinked) return blank("Not linked");
+
+  const available = detail?.availableTHB;
+  if (typeof available !== "number" || !Number.isFinite(available)) {
+    return blank("Unavailable");
+  }
+
+  const row = (label: string, amount: number | null | undefined) =>
+    typeof amount === "number" && Number.isFinite(amount)
+      ? [{ label, value: `${amount.toFixed(2)} THB` }]
+      : [];
+
+  return {
+    // Kept alone in its own node: the amount is the tile's headline, and the
+    // caption that names it lives beside it rather than inside it.
+    headline: `${available.toFixed(2)} THB`,
+    hasAmount: true,
+    caption: available < 0 ? "over-drawn" : "left to withdraw",
+    breakdown: [
+      ...row("Total", detail?.totalMyCashbackTHB),
+      ...row("Withdrawn (paid)", detail?.withdrawnTHB),
+      ...row("On hold (pending)", detail?.pendingTHB),
+    ],
+  };
+}

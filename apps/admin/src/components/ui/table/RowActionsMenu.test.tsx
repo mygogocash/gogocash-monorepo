@@ -197,4 +197,51 @@ describe("RowActionsMenu", () => {
     await userEvent.click(trigger);
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  /**
+   * Half the tables that host this menu also make the whole row clickable, so
+   * the menu sits inside a click handler that means something else entirely. On
+   * the withdraw queue that handler opens the payout modal: pressing Actions
+   * opened the modal AND the menu at once, and because the menu is portalled at
+   * a z-index above every modal layer it then floated over the dimmed backdrop.
+   *
+   * The click must stop at the menu. It is pinned on the ROOT rather than the
+   * trigger because the portal is declared inside that root, so a menu-item
+   * click propagates up the React tree through it as well — a trigger-only
+   * guard fixes the press and leaves the choose broken.
+   *
+   * `AdminListCard` already does this for the mobile card path, which is why
+   * only the desktop tables were affected.
+   */
+  it("given a clickable row ancestor > then pressing the trigger does not fire it", async () => {
+    const onRowClick = vi.fn();
+    render(
+      // Stands in for the <tr onClick> every host table wraps this menu in.
+      <div onClick={onRowClick}>
+        <RowActionsMenu actions={actions} />
+      </div>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /actions/i }));
+
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  it("given a clickable row ancestor > then choosing an action does not fire it", async () => {
+    const onRowClick = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      // Stands in for the <tr onClick> every host table wraps this menu in.
+      <div onClick={onRowClick}>
+        <RowActionsMenu actions={[{ key: "edit", label: "Edit", onSelect }]} />
+      </div>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /actions/i }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
 });

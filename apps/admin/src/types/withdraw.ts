@@ -287,6 +287,21 @@ export interface ResMCBDetail {
   totalMyCashbackUSD: number;
   availableUSD: number;
   availableTHB: number;
+  /**
+   * The reserved total, split into money that LEFT and money still on hold, so
+   * the wallet tile can state all four figures without the operator opening a
+   * modal. `availableTHB = totalMyCashbackTHB - withdrawnTHB - pendingTHB`.
+   *
+   * OPTIONAL on purpose, even though the API always sends them. Admin and API
+   * deploy independently, so an admin build can be live against a server that
+   * predates these fields; `mcbWalletDisplay` omits a row it did not receive
+   * rather than printing a confident 0.00. Do not tighten to required without
+   * a deploy-order guarantee.
+   */
+  withdrawnTHB?: number;
+  withdrawnUSD?: number;
+  pendingTHB?: number;
+  pendingUSD?: number;
   conversionIdMyCashback: string[];
   /**
    * Present only when the subject of the page is a MyCashback account that no

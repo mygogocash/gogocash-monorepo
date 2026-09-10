@@ -60,9 +60,17 @@ export function AdminListCard({
           ) : null}
         </div>
         {actions ? (
+          /*
+            Both events, not just the click. `handleKeyDown` above fires the row
+            handler on Enter and Space from anywhere inside the card, so a
+            keyboard operator pressing the Actions trigger opened the row rather
+            than the menu — on the withdraw queue, the payout modal. The click
+            guard alone had hidden that for pointer users only.
+          */
           <div
             className="shrink-0"
             onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
           >
             {actions}
           </div>

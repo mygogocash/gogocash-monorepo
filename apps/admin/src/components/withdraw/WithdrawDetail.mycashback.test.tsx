@@ -228,4 +228,52 @@ describe("WithdrawDetail — MyCashback account summary", () => {
     });
     expect(screen.queryByText("Unclaimed")).not.toBeInTheDocument();
   });
+
+  /*
+   * The tile used to publish the available figure ALONE, and the total only
+   * behind a click. So when a member's MyCashback balance fell from 565.09 to
+   * 165.09 the moment a withdrawal was requested, the one number on screen had
+   * moved by 400 with nothing to explain it, and support read it as a payout
+   * that had already been sent. All four figures are on the tile now, and the
+   * two kinds of "gone" are named apart.
+   */
+  it("states total, paid, on hold and what is left on the tile itself, with no click", async () => {
+    openConversionsTab();
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 565.09,
+      totalMyCashbackUSD: 16.15,
+      availableUSD: 4.72,
+      availableTHB: 165.09,
+      withdrawnTHB: 0,
+      pendingTHB: 400,
+      conversionIdMyCashback: ["mcb-1"],
+    };
+
+    renderDetail();
+
+    const tile = await waitFor(() => screen.getByTitle("View MCB detail"));
+    await waitFor(() => expect(tile.textContent).toContain("565.09 THB"));
+
+    // Read off the tile, not out of a modal: nothing was clicked.
+    expect(tile.textContent).toContain("165.09 THB");
+    expect(tile.textContent).toContain("400.00 THB");
+    expect(tile.textContent).toContain("Total");
+    expect(tile.textContent).toContain("On hold (pending)");
+    // The hold is NOT reported as withdrawn. That conflation is the misread.
+    expect(tile.textContent).toContain("Withdrawn (paid)");
+    expect(tile.textContent).toContain("0.00 THB");
+    expect(tile.textContent).toContain("left to withdraw");
+  });
+
+  it("given a failed MyCashback read > then the tile says unavailable instead of zero", async () => {
+    // "0 THB" asserted an empty wallet to an operator about to refuse a payout.
+    openConversionsTab();
+    mocks.mcbDetail = {};
+
+    renderDetail();
+
+    const tile = await waitFor(() => screen.getByTitle("View MCB detail"));
+    await waitFor(() => expect(tile.textContent).toContain("Unavailable"));
+    expect(tile.textContent).not.toContain("THB");
+  });
 });

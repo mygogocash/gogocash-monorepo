@@ -54,4 +54,42 @@ describe("AdminListCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions" }));
     expect(onClick).not.toHaveBeenCalled();
   });
+
+  /**
+   * The keyboard twin of the case above, and it was live: the wrapper stopped
+   * `click` but the card's own `onKeyDown` still saw Enter and Space from
+   * inside the Actions slot, so a keyboard operator pressing Actions opened the
+   * row instead of the menu. On the withdraw queue that is the payout modal.
+   *
+   * The Actions child here deliberately does NOT stop the event itself — the
+   * sibling case above passes even with the card's guard deleted, because its
+   * stub does the stopping. This one has to fail if the card stops guarding.
+   */
+  it("given onClick > when Actions is activated by keyboard > then the card does not open", () => {
+    const onClick = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <AdminListCard
+        title="Ada User"
+        onClick={onClick}
+        actions={
+          <button type="button" onClick={onSelect}>
+            Actions
+          </button>
+        }
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Actions" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(onClick).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(trigger, { key: " " });
+    expect(onClick).not.toHaveBeenCalled();
+
+    // The card itself still opens from the keyboard — the guard is scoped to
+    // the Actions slot, not a blanket removal of keyboard access.
+    fireEvent.keyDown(screen.getByText("Ada User"), { key: "Enter" });
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
 });

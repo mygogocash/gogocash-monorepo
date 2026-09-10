@@ -39,6 +39,7 @@ import {
 } from "@/lib/withdrawRowDisplay";
 import {
   ggcWithdrawableDisplay,
+  mcbWalletDisplay,
   totalEarnedCashback,
 } from "@/lib/cashbackTotals";
 import NoData from "@/components/common/NoData";
@@ -256,7 +257,16 @@ const WithdrawDetail = () => {
       queryFn: () => fetcherPost(`/withdraw/list-check-admin/${id}`),
     });
 
-  const { data: MCBDetail, refetch: fetchMCBDetail } = useQuery<ResMCBDetail>({
+  // isPending/isError are read for the same reason the GoGoCash query below
+  // reads them: this tile is a figure an operator checks before releasing a
+  // payout, and it used to collapse both states to "0 THB" — asserting an
+  // empty MyCashback wallet where the truth was that we had no answer.
+  const {
+    data: MCBDetail,
+    refetch: fetchMCBDetail,
+    isPending: MCBDetailPending,
+    isError: MCBDetailError,
+  } = useQuery<ResMCBDetail>({
     queryKey: ["MCBDetail", id],
     queryFn: () => fetcherPost(`/withdraw/check-my-cashback-admin/${id}`),
   });
@@ -278,6 +288,15 @@ const WithdrawDetail = () => {
     queryKey: ["ggcWithdrawable", id],
     queryFn: () => fetcherPost(`/withdraw/check-admin/${id}`),
     retry: false,
+  });
+
+  // Total held, paid out, on hold, and left — resolved once so the tile below
+  // is markup only. The arithmetic and the never-render-a-fake-zero rule live
+  // in `mcbWalletDisplay`, where they are unit-tested.
+  const mcbWallet = mcbWalletDisplay({
+    detail: MCBDetail,
+    isPending: MCBDetailPending,
+    isError: MCBDetailError,
   });
 
   const routeUserId = typeof id === "string" ? id : "";
@@ -1512,12 +1531,37 @@ const WithdrawDetail = () => {
                     MyCashback Wallet
                   </div>
                   <p className="mt-1 text-base font-semibold text-blue-800 dark:text-blue-300">
-                    {MCBDetail?.myCashbackAccountUnlinked
-                      ? "Unclaimed"
-                      : MCBDetail?.myCashbackUserUnlinked
-                        ? "Not linked"
-                        : `${MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB`}
+                    {mcbWallet.headline}
                   </p>
+                  {/*
+                    The headline is what is LEFT. Saying so under it is the
+                    whole point of the breakdown: without a caption and the
+                    three parts, a member whose balance dropped 565.09 -> 165.09
+                    the moment they requested a withdrawal read as a wallet that
+                    had already been paid out.
+                  */}
+                  {mcbWallet.hasAmount && (
+                    <p className="text-brand-700 dark:text-brand-400 text-head-sm-desc font-medium">
+                      {mcbWallet.caption}
+                    </p>
+                  )}
+                  {mcbWallet.breakdown.length > 0 && (
+                    <div className="border-brand-200 dark:border-brand-500/25 mt-2 space-y-0.5 border-t pt-2">
+                      {mcbWallet.breakdown.map((line) => (
+                        <div
+                          key={line.label}
+                          className="text-head-sm-desc flex items-baseline justify-between gap-2"
+                        >
+                          <span className="text-brand-700 dark:text-brand-400">
+                            {line.label}
+                          </span>
+                          <span className="text-brand-900 dark:text-brand-300 font-medium">
+                            {line.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </button>
               </div>
               <CashbackApprovalNotice
@@ -2072,14 +2116,37 @@ const WithdrawDetail = () => {
             balance — nobody is authorised to draw against MyCashback for this
             member.
           </p>
+        ) : !mcbWallet.hasAmount ? (
+          /*
+            Routed through the same resolver as the tile so the two can never
+            contradict each other. These branches used to end in
+            `?? "0"`, so a tile reading "Unavailable" opened a modal
+            asserting a zero balance one click later — the more dangerous of
+            the two, because the modal is the surface an operator opens to
+            confirm what the tile said.
+          */
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            This member&apos;s MyCashback balance could not be read, so there is
+            no figure to show. Retry before acting on it — an empty wallet and a
+            failed read are not the same thing.
+          </p>
         ) : (
+          /*
+            One list, so "Available" reads as the last line of the same
+            breakdown the tile shows rather than as a separate claim.
+          */
           <>
-            <p className="text-sm text-gray-700 dark:text-gray-300">
-              Total {MCBDetail?.totalMyCashbackTHB?.toFixed(2) ?? "0"} THB
-            </p>
-            <p className="text-sm text-gray-700 dark:text-gray-300">
-              Available {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
-            </p>
+            {[
+              ...mcbWallet.breakdown,
+              { label: "Available", value: mcbWallet.headline },
+            ].map((line) => (
+              <p
+                key={line.label}
+                className="text-sm text-gray-700 dark:text-gray-300"
+              >
+                {line.label} {line.value}
+              </p>
+            ))}
           </>
         )}
       </Modal>

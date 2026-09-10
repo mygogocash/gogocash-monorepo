@@ -22,6 +22,14 @@ import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
  * Because it is `position: fixed`, it would drift away from its row on any
  * scroll or resize. It closes on both rather than trying to follow, which is
  * also what an operator expects from a menu they have scrolled away from.
+ *
+ * The click stops here. Half the tables that host this menu also make the whole
+ * row clickable — withdraw, users, coupons, conversions, offers, categories —
+ * so the menu lives inside a handler that means something else: on the withdraw
+ * queue that handler opens the payout modal, and pressing Actions opened the
+ * modal AND the menu at once, with the portalled menu, at a z-index above every
+ * modal layer, left floating over the dimmed backdrop. Guarding here rather
+ * than in each host is what stops the seventh table reintroducing it.
  */
 
 export type RowAction = {
@@ -107,7 +115,21 @@ export default function RowActionsMenu({
   if (visible.length === 0) return null;
 
   return (
-    <div ref={triggerRef} className="relative inline-block text-left">
+    <div
+      ref={triggerRef}
+      className="relative inline-block text-left"
+      /*
+       * Guarded on the ROOT, not on the trigger. The portal below is declared
+       * inside this element, so React routes a menu-ITEM click up this same
+       * tree — a trigger-only guard would fix the press and leave the choose
+       * firing the row handler underneath. The document-level outside-click
+       * listener is registered in the CAPTURE phase (see the effect above), so
+       * it still runs before this stops anything, and keyboard activation of
+       * the trigger dispatches a click too, so Enter and Space are covered by
+       * the same guard.
+       */
+      onClick={(event) => event.stopPropagation()}
+    >
       <button
         type="button"
         disabled={disabled}

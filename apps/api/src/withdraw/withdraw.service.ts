@@ -359,6 +359,30 @@ type MyCashbackBalanceSnapshot = {
   totalMyCashbackUSD: number;
   availableUSD: number;
   availableTHB: number;
+  /**
+   * The reserved figure, split so an operator can read the wallet without
+   * opening anything: total, what actually left, what is still on hold, and
+   * what is left. `available = total - withdrawn - pending`.
+   *
+   * The split exists because collapsing the two is a live misread. On the row
+   * that prompted this, a member's MyCashback tile fell from 565.09 to 165.09
+   * the moment a companion was booked, with nothing paid out — reporting that
+   * 400 as "withdrawn" would have told the operator money had gone when it was
+   * only held. The Finance tab already separates "Requested Withdraw" from
+   * "Total Withdrawn" for the same reason.
+   *
+   * Both are derived from the SAME in-memory reserved rows that produce
+   * `available`, so the four figures cannot disagree. `available` itself is
+   * deliberately NOT recomputed from these: it is a money field consumed by
+   * the customer app and by the companion payout cap, and re-associating the
+   * float sum could shift it by an epsilon.
+   */
+  /** Settled: the payout left GoGoCash (approved | paid | completed). */
+  withdrawnTHB: number;
+  withdrawnUSD: number;
+  /** Reserved but unsent (pending | awaiting_payout_details). */
+  pendingTHB: number;
+  pendingUSD: number;
   conversionIdMyCashback: Types.ObjectId[];
   /**
    * Set only when the subject is a `UserMyCashback` account that NO user holds
@@ -2811,6 +2835,14 @@ export class WithdrawService {
         totalMyCashbackUSD: 0,
         availableUSD: 0,
         availableTHB: 0,
+        // Zero rather than absent: no account is in scope, so nothing is held
+        // and nothing was paid. An absent number would make the tile render a
+        // dash where the honest answer is 0.00, and the unlinked/unclaimed
+        // flags below — not a missing field — are what say "nobody may draw".
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
         conversionIdMyCashback: [],
         // Present ONLY for an unclaimed account, so every existing response is
         // byte-identical and the flag can never be read as "balance is zero".
@@ -2926,11 +2958,59 @@ export class WithdrawService {
 
     const availableUSD = totalMyCashbackUSD - totalWithdrawnUSD;
     const availableTHB = totalMyCashbackTHB - totalWithdrawnTHB;
+
+    /**
+     * The reserved total above, split into money that LEFT and money still on
+     * hold, so the admin wallet tile can state all four figures without the
+     * operator opening anything.
+     *
+     * Partitioned over the SAME `withdrawListApproved` rows, not a second
+     * query. That query carries two clauses a re-query would be likely to drop
+     * — the `mycashback_voided_at: null` void guard, and the deliberate absence
+     * of a `user_id` filter — so re-deriving the set is how the parts come to
+     * disagree with the whole. `isSettledWithdrawStatus` /
+     * `isUnsentReservedWithdrawStatus` own the vocabulary; the status words are
+     * never re-spelled here.
+     *
+     * The currency branches are copied verbatim from the two reduces above,
+     * raw `===` comparison included. Normalising case in only the new figures
+     * would make withdrawn + pending disagree with the unchanged `available`
+     * for any legacy row whose stored currency is not byte-exactly 'THB'.
+     * `rateTHBtoUSD` is THB-per-USD despite the name: USD→THB multiplies,
+     * THB→USD divides.
+     */
+    const settledRows = withdrawListApproved.filter((w) =>
+      isSettledWithdrawStatus(w.status),
+    );
+    const unsentRows = withdrawListApproved.filter((w) =>
+      isUnsentReservedWithdrawStatus(w.status),
+    );
+    const sumUSD = (rows: typeof withdrawListApproved) =>
+      rows.reduce((sum, w) => {
+        if (w.currency === 'USD') {
+          return sum + (w.amount_net || 0);
+        } else {
+          return sum + (w.amount_net || 0) / rateTHBtoUSD;
+        }
+      }, 0);
+    const sumTHB = (rows: typeof withdrawListApproved) =>
+      rows.reduce((sum, w) => {
+        if (w.currency === 'THB') {
+          return sum + (w.amount_net || 0);
+        } else {
+          return sum + (w.amount_net || 0) * rateTHBtoUSD;
+        }
+      }, 0);
+
     const data = {
       totalMyCashbackTHB,
       totalMyCashbackUSD,
       availableUSD,
       availableTHB,
+      withdrawnTHB: sumTHB(settledRows),
+      withdrawnUSD: sumUSD(settledRows),
+      pendingTHB: sumTHB(unsentRows),
+      pendingUSD: sumUSD(unsentRows),
       conversionIdMyCashback: myCashbackDataList.map((item) => item?._id),
     };
     return data;

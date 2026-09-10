@@ -1316,10 +1316,20 @@ export const mockWithdrawDetail = {
   },
 };
 
+/**
+ * The four figures MUST reconcile: `available = total - withdrawn - pending`.
+ * A fixture where they do not would make the wallet tile look broken in mock
+ * mode and, worse, let a test pass against arithmetic the real API cannot
+ * produce. Kept at a 35 THB/USD implied rate to match the pre-existing pair.
+ */
 export const mockMCBDetail = {
-  totalMyCashbackTHB: 1500,
-  totalMyCashbackUSD: 42.86,
+  totalMyCashbackTHB: 2600,
+  totalMyCashbackUSD: 74.28,
   availableUSD: 42.86,
   availableTHB: 1500,
+  withdrawnTHB: 900,
+  withdrawnUSD: 25.71,
+  pendingTHB: 200,
+  pendingUSD: 5.71,
   conversionIdMyCashback: ["5001", "5002"],
 };

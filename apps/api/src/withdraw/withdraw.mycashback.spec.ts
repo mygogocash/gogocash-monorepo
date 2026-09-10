@@ -119,6 +119,10 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       totalMyCashbackUSD: 0,
       availableUSD: 0,
       availableTHB: 0,
+      withdrawnTHB: 0,
+      withdrawnUSD: 0,
+      pendingTHB: 0,
+      pendingUSD: 0,
       conversionIdMyCashback: [],
       // #1468 — this member holds no MyCashback link, so the zero above means
       // "nothing is linked", not "nothing is left". A fresh phone-OTP user is
@@ -572,6 +576,10 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
         totalMyCashbackUSD: 0,
         availableUSD: 0,
         availableTHB: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
         conversionIdMyCashback: [],
         myCashbackAccountUnlinked: true,
       });

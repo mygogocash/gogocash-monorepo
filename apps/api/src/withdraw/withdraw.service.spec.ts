@@ -4844,6 +4844,10 @@ describe('WithdrawService', () => {
         totalMyCashbackUSD: 0,
         availableUSD: 0,
         availableTHB: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
         conversionIdMyCashback: [],
         // #1468 — this fixture holds no mycashback_linked_ids, so the zero
         // above means "nothing is linked", not "nothing is left". The flag
@@ -4884,6 +4888,10 @@ describe('WithdrawService', () => {
           totalMyCashbackUSD: 0,
           availableUSD: 0,
           availableTHB: 0,
+          withdrawnTHB: 0,
+          withdrawnUSD: 0,
+          pendingTHB: 0,
+          pendingUSD: 0,
           conversionIdMyCashback: [],
         });
 
@@ -4922,6 +4930,10 @@ describe('WithdrawService', () => {
         conversionIdMyCashback: [],
         totalMyCashbackTHB: 0,
         totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
       });
 
       const result = await mocks.service.checkWithdraw(VALID_USER_ID);
@@ -4973,6 +4985,10 @@ describe('WithdrawService', () => {
         conversionIdMyCashback: [],
         totalMyCashbackTHB: 0,
         totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
       });
 
       const result = await mocks.service.checkWithdraw(VALID_USER_ID);
@@ -5072,6 +5088,10 @@ describe('WithdrawService', () => {
         conversionIdMyCashback: [],
         totalMyCashbackTHB: 0,
         totalMyCashbackUSD: 0,
+        withdrawnTHB: 0,
+        withdrawnUSD: 0,
+        pendingTHB: 0,
+        pendingUSD: 0,
       });
 
       const result = await mocks.service.checkWithdraw(VALID_USER_ID);
