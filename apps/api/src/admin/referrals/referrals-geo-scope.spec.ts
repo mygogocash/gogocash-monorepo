@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
@@ -46,6 +47,15 @@ function makeService(userModel: {
     {} as never,
     userModel as never,
     {} as never,
+    // The payout ledger and the reward settings: this file is about geo scope,
+    // so both answer with the quiet case (nobody has earned anything, the
+    // shipped limit) and leave the assertions to the scope tests.
+    { find: jest.fn().mockReturnValue(chain([])) } as never,
+    {
+      rewardSettings: jest
+        .fn()
+        .mockResolvedValue({ inviter_max_conversions: 10 }),
+    } as never,
     { append: jest.fn() } as never,
   );
 }
@@ -89,13 +99,45 @@ describe('ReferralsService leftover geo scope', () => {
     );
   });
 
+  /*
+   * The table prints every Earn figure in THB, and a referral bonus is paid in
+   * the friend's own conversion currency with no currency stored beside it. A
+   * page that reached another market would label dollars as baht and let an
+   * export add the two together, so the market clause is pinned here rather
+   * than left to a comment.
+   */
+  it('asks only for Thailand even for an admin who can see every market', async () => {
+    const list = chain([]);
+    const find = jest.fn().mockReturnValueOnce(list);
+    const countDocuments = jest.fn().mockReturnValue(chain(0));
+    const service = makeService({ countDocuments, find });
+
+    // HQ, deliberately: a country-scoped admin would put 'TH' in the filter by
+    // itself, so only an admin who can see everything proves the clause is the
+    // table's own and not a borrowed side effect of their assignment.
+    await service.findAll({ page: '1', limit: '20' }, HQ_ACCESS);
+
+    expect(find.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ market: 'TH' }),
+    );
+  });
+
   it('does not query referrals for an empty country assignment', async () => {
     const find = jest.fn();
     const service = makeService({ find });
 
     await expect(service.findAll({}, EMPTY_ACCESS)).resolves.toEqual({
       data: [],
-      meta: { limit: 20, page: 1, total: 0, totalPages: 0 },
+      // max_conversions rides on every page, empty ones included: the table
+      // prints it as the denominator under each count and would otherwise
+      // lose it exactly when an admin has no countries assigned.
+      meta: {
+        limit: 20,
+        max_conversions: 10,
+        page: 1,
+        total: 0,
+        totalPages: 0,
+      },
     });
     expect(find).not.toHaveBeenCalled();
   });

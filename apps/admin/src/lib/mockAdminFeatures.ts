@@ -267,41 +267,44 @@ let referralConfig = {
 
 type ReferralRow = {
   id: string;
-  referrerId: string;
-  referrerName: string;
-  referrerEmail: string;
-  refereeId: string;
-  refereeName: string;
-  refereeEmail: string;
-  date: string;
-  status: "pending" | "qualified" | "paid" | "rejected";
-  referrerRewardPaid: number;
-  refereeRewardPaid: number;
-  qualifyingTransactionId: string | null;
+  _id: string;
+  username: string;
+  referred_by: string;
+  referrer_username: string;
+  createdAt: string;
+  conversions: number;
+  earned: number;
 };
 
+/*
+ * Shaped exactly like `GET /admin/referrals`, snake_case and all. A mock that
+ * spoke the UI's own vocabulary is how this table came to render blank columns
+ * against the real API while looking perfect locally (#2604).
+ *
+ * One row is one invited FRIEND, so `_id` is the friend and `referred_by` the
+ * inviter. Earnings track the conversions: roughly 32 a purchase, and a friend
+ * who has bought nothing has earned nothing.
+ */
+/**
+ * The paying limit the table prints under each count. Mirrors the shipped
+ * default in the API's `referral-reward-settings.ts`; it is a fixed number here
+ * because the reward record lives in the other mock module and importing it
+ * back would close an import cycle.
+ */
+const MOCK_MAX_CONVERSIONS = 10;
+
 let referrals: ReferralRow[] = mockUsers.slice(0, 25).map((u, i) => {
-  const ref = mockUsers[i + 1] ?? mockUsers[0];
+  const inviter = mockUsers[i + 1] ?? mockUsers[0];
+  const conversions = i % 7 === 0 ? 0 : ((i * 3) % 11) + 1;
   return {
     id: `ref_${i + 1}`,
-    referrerId: u._id,
-    referrerName: u.username,
-    referrerEmail: u.email,
-    refereeId: ref._id,
-    refereeName: ref.username,
-    refereeEmail: ref.email,
-    date: new Date(Date.now() - i * 86400000 * 2).toISOString(),
-    status:
-      i % 4 === 0
-        ? "pending"
-        : i % 4 === 1
-          ? "qualified"
-          : i % 4 === 2
-            ? "paid"
-            : "rejected",
-    referrerRewardPaid: i % 4 === 2 ? 50 : 0,
-    refereeRewardPaid: i % 4 === 2 ? 30 : 0,
-    qualifyingTransactionId: i % 4 === 0 ? null : `tx_${1000 + i}`,
+    _id: u._id,
+    username: u.username,
+    referred_by: inviter._id,
+    referrer_username: inviter.username,
+    createdAt: new Date(Date.now() - i * 86400000 * 2).toISOString(),
+    conversions,
+    earned: conversions * 32,
   };
 });
 
@@ -898,58 +901,51 @@ export function tryMockAdminFeaturesRequest(
         const s = search.toLowerCase();
         rows = rows.filter(
           (r) =>
-            r.referrerName.toLowerCase().includes(s) ||
-            r.refereeName.toLowerCase().includes(s) ||
-            r.id.toLowerCase().includes(s),
+            r.referrer_username.toLowerCase().includes(s) ||
+            r.username.toLowerCase().includes(s),
         );
       }
-      const st = searchParams.get("status");
-      if (st) rows = rows.filter((r) => r.status === st);
-      return ok(paginate(rows, page, limit));
+      // `{ data, meta }`, because that is what the API sends. The paying limit
+      // rides along on every page — the table prints it under each count.
+      const paged = paginate(rows, page, limit);
+      return ok({
+        data: paged.data,
+        meta: {
+          total: paged.total,
+          page: paged.page,
+          limit: paged.limit,
+          totalPages: paged.totalPages,
+          max_conversions: MOCK_MAX_CONVERSIONS,
+        },
+      });
     }
     if (m === "GET" && path[3] === "tree" && path[2]) {
       const uid = path[2];
       const children = referrals
-        .filter((r) => r.referrerId === uid)
+        .filter((r) => r.referred_by === uid)
         .map((r) => ({
-          userId: r.refereeId,
-          name: r.refereeName,
-          referrals: referrals.filter((x) => x.referrerId === r.refereeId)
-            .length,
+          userId: r._id,
+          name: r.username,
+          referrals: referrals.filter((x) => x.referred_by === r._id).length,
         }));
       return ok({
         userId: uid,
         direct: children,
         summary: {
           totalReferred: children.length,
-          qualified: children.length,
-          rewardsPaid:
-            referrals.filter((r) => r.referrerId === uid && r.status === "paid")
-              .length * 50,
+          qualified: children.filter((c) => c.referrals > 0).length,
+          rewardsPaid: referrals
+            .filter((r) => r.referred_by === uid)
+            .reduce((sum, r) => sum + r.earned, 0),
         },
       });
     }
-    if (m === "PUT" && path[3] === "approve" && path[2]) {
-      const id = path[2];
-      referrals = referrals.map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              status: "paid" as const,
-              referrerRewardPaid: 50,
-              refereeRewardPaid: 30,
-            }
-          : r,
-      );
-      return ok({ success: true });
-    }
-    if (m === "PUT" && path[3] === "reject" && path[2]) {
-      const id = path[2];
-      referrals = referrals.map((r) =>
-        r.id === id ? { ...r, status: "rejected" as const } : r,
-      );
-      return ok({ success: true });
-    }
+    /*
+     * Approve and Reject are gone, here and on the screen. They wrote to a
+     * Point row with action 'referral' that nothing creates any more, and the
+     * ids they were handed were user ids, which could never match one. Keeping
+     * a mock for them would have gone on making dead buttons look alive.
+     */
     return null;
   }
 

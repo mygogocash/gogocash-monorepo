@@ -159,6 +159,10 @@ import {
   MissionOrderSchema,
 } from 'src/offer/schemas/missing-order.schema';
 import {
+  ReferralPayout,
+  ReferralPayoutSchema,
+} from 'src/point/schemas/referral-payout.schema';
+import {
   ReferralConfig,
   ReferralConfigSchema,
 } from './referrals/schemas/referral-config.schema';
@@ -290,6 +294,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: MissionOrder.name, schema: MissionOrderSchema },
       // Phase 3B
       { name: ReferralConfig.name, schema: ReferralConfigSchema },
+      // The Referrals table reads what an inviter was actually paid for one
+      // friend straight from the payout ledger.
+      { name: ReferralPayout.name, schema: ReferralPayoutSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },

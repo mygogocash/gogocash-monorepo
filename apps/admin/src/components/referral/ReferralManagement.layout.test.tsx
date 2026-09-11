@@ -1,16 +1,29 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/**
+ * The referrals table: its layout at both widths, and the four things each row
+ * is there to say.
+ *
+ * The columns are asserted here, not just the card/table switch, because this
+ * screen's whole history is of looking right while showing nothing real — it
+ * rendered a status, a payout and two action buttons that no part of the system
+ * ever produced (#2604). A layout-only test would pass through exactly that
+ * again.
+ */
+
 const api = vi.hoisted(() => ({
-  getReferralConfig: vi.fn(),
   getReferrals: vi.fn(),
   getReferralTree: vi.fn(),
-  putReferralApprove: vi.fn(),
-  putReferralConfig: vi.fn(),
-  putReferralReject: vi.fn(),
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
@@ -18,7 +31,7 @@ vi.mock("@/lib/api/adminModulesApi", () => api);
  * The Inviter reward section reads permissions, which reach next-auth's
  * useSession — and this harness mounts no SessionProvider. Stubbed to a
  * superadmin so the section renders; what it renders is covered by its own
- * test, not by this one, which is about the LIST's layout.
+ * test, not by this one, which is about the LIST.
  */
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
@@ -66,37 +79,30 @@ function setViewport(widthPx: number) {
   });
 }
 
-beforeEach(() => {
-  api.getReferralConfig.mockResolvedValue({
-    referrerRewardType: "fixed",
-    referrerRewardValue: 50,
-    refereeBonus: 20,
-    minTransactionAmount: 100,
-    rewardExpiryDays: 30,
-    maxReferralsPerUser: null,
-  });
-  api.getReferrals.mockResolvedValue({
-    data: [
-      {
-        id: "ref-1",
-        referrerId: "u-1",
-        referrerName: "Somchai",
-        referrerEmail: "somchai@example.com",
-        refereeId: "u-2",
-        refereeName: "Nok",
-        refereeEmail: "nok@example.com",
-        date: "2026-07-01T00:00:00.000Z",
-        status: "pending",
-        referrerRewardPaid: 0,
-        refereeRewardPaid: 0,
-        qualifyingTransactionId: null,
-      },
-    ],
+const NOK = {
+  id: "u-2",
+  inviterId: "u-1",
+  inviterName: "Somchai",
+  friendId: "u-2",
+  friendName: "Nok",
+  createdAt: "2026-07-01T00:00:00.000Z",
+  conversions: 3,
+  earned: 96,
+};
+
+function page(rows: (typeof NOK)[] = [NOK], maxConversions = 10) {
+  return {
+    data: rows,
     page: 1,
     totalPages: 1,
-    total: 1,
+    total: rows.length,
     limit: 10,
-  });
+    maxConversions,
+  };
+}
+
+beforeEach(() => {
+  api.getReferrals.mockResolvedValue(page());
 });
 
 afterEach(() => {
@@ -109,22 +115,101 @@ describe("ReferralManagement list layout", () => {
     setViewport(800);
     renderTable();
     expect(await screen.findByRole("article")).toBeInTheDocument();
-    expect(screen.getByText("Somchai")).toBeInTheDocument();
+    expect(screen.getByText("Nok")).toBeInTheDocument();
     expect(screen.queryByRole("columnheader")).not.toBeInTheDocument();
   });
 
-  it("given a desktop-width container > then the table is still shown", async () => {
+  it("given a desktop-width container > then the six columns are shown in order", async () => {
     setViewport(1280);
     renderTable();
     await waitFor(() => {
-      expect(
-        screen.getByRole("columnheader", { name: "Referrer" }),
-      ).toBeInTheDocument();
+      expect(screen.getAllByRole("columnheader")).toHaveLength(6);
     });
+    expect(
+      screen.getAllByRole("columnheader").map((th) => th.textContent),
+    ).toEqual([
+      "Inviter",
+      "Friend",
+      "Create Ac.",
+      "Conversions",
+      "Earn",
+      "Actions",
+    ]);
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
-  it("given a phone-width container > then the card Actions menu has View Tree, Approve, and Reject", async () => {
+  /*
+   * The id rather than the email: a member can sign up with a phone number and
+   * never have an email at all, so an email column would be blank for exactly
+   * the members this table exists to trace.
+   */
+  it("given a row > then both parties show a user ID with a copy button", async () => {
+    setViewport(1280);
+    renderTable();
+    expect(await screen.findByText("Somchai")).toBeInTheDocument();
+    expect(screen.getByText("ID: u-1")).toBeInTheDocument();
+    expect(screen.getByText("ID: u-2")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /copy inviter user id/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /copy friend user id/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("given a row > then Create Ac. reads Done with the sign-up date", async () => {
+    setViewport(1280);
+    renderTable();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("Done")).toBeInTheDocument();
+    expect(within(row).getByText("1 Jul 2026")).toBeInTheDocument();
+  });
+
+  /*
+   * The denominator comes from the Inviter reward section above, so an operator
+   * who lowers the paying limit sees this column follow.
+   */
+  it("given a paying limit of 10 > then the count is shown against it", async () => {
+    setViewport(1280);
+    renderTable();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("3")).toBeInTheDocument();
+    expect(within(row).getByText("of 10")).toBeInTheDocument();
+  });
+
+  it("given a paying limit of 0 > then the count says there is no limit", async () => {
+    api.getReferrals.mockResolvedValue(page([NOK], 0));
+    setViewport(1280);
+    renderTable();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("no limit")).toBeInTheDocument();
+    expect(within(row).queryByText("of 0")).not.toBeInTheDocument();
+  });
+
+  it("given money earned > then Earn shows the amount over its currency", async () => {
+    setViewport(1280);
+    renderTable();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("96")).toBeInTheDocument();
+    expect(within(row).getByText("THB")).toBeInTheDocument();
+  });
+
+  it("given a friend who has earned nothing > then Earn is a dash, not a zero", async () => {
+    api.getReferrals.mockResolvedValue(
+      page([{ ...NOK, conversions: 0, earned: 0 }]),
+    );
+    setViewport(1280);
+    renderTable();
+    const row = await screen.findByRole("row", { name: /Nok/ });
+    expect(within(row).getByText("—")).toBeInTheDocument();
+  });
+
+  /*
+   * Approve and Reject wrote to a Point row nothing creates any more, using an
+   * id that could never match one — two buttons that reported success and did
+   * nothing. They must not come back.
+   */
+  it("given the row Actions menu > then View Tree is the only action", async () => {
     const user = userEvent.setup();
     setViewport(800);
     renderTable();
@@ -132,23 +217,32 @@ describe("ReferralManagement list layout", () => {
     expect(
       screen.getByRole("menuitem", { name: "View Tree" }),
     ).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
     expect(
-      screen.getByRole("menuitem", { name: "Approve" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("menuitem", { name: "Approve" }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("menuitem", { name: "Reject" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("menuitem", { name: "Reject" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("given a phone-width container > when Approve is chosen > then the same approve call is made", async () => {
+  it("given View Tree is chosen > then the tree is fetched for the inviter", async () => {
     const user = userEvent.setup();
+    api.getReferralTree.mockResolvedValue({ userId: "u-1", direct: [] });
     setViewport(800);
     renderTable();
     await user.click(await screen.findByRole("button", { name: "Actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "Approve" }));
+    await user.click(screen.getByRole("menuitem", { name: "View Tree" }));
     await waitFor(() => {
-      expect(api.putReferralApprove).toHaveBeenCalled();
+      expect(api.getReferralTree).toHaveBeenCalledWith("u-1");
     });
-    expect(api.putReferralApprove.mock.calls[0]?.[0]).toBe("ref-1");
+  });
+
+  it("given no status filter exists > then the list is never asked for one", async () => {
+    setViewport(1280);
+    renderTable();
+    await screen.findByText("Somchai");
+    expect(api.getReferrals).toHaveBeenCalled();
+    expect(api.getReferrals.mock.calls[0]?.[0]).not.toHaveProperty("status");
   });
 });

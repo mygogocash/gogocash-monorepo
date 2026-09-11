@@ -15,7 +15,7 @@ import type {
   MembershipTier,
   MissingOrderClaim,
   Paginated,
-  Referral,
+  ReferralPage,
   ReferralConfig,
   ScoringConfig,
   SearchRule,
@@ -433,16 +433,65 @@ export async function putReferralConfig(body: Partial<ReferralConfig>) {
   return data;
 }
 
+/** One row exactly as `GET /admin/referrals` sends it. */
+interface ReferralRowResponse {
+  _id?: string;
+  username?: string;
+  referred_by?: string;
+  referrer_username?: string;
+  createdAt?: string;
+  conversions?: number;
+  earned?: number;
+}
+
+function num(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * A page of invited friends.
+ *
+ * The API answers `{ data, meta }` in snake_case; every table in this app reads
+ * a flat `Paginated`. Translating here is what lets the mock speak the API's own
+ * shape instead of the UI's — the divergence that let this screen pass locally
+ * while rendering blank columns against the real system (#2604).
+ */
 export async function getReferrals(params: {
   page?: number;
   limit?: number;
   search?: string;
-  status?: string;
-}) {
-  const { data } = await client.get<Paginated<Referral>>("/admin/referrals", {
-    params: qp(params),
-  });
-  return data;
+}): Promise<ReferralPage> {
+  const { data } = await client.get<{
+    data?: ReferralRowResponse[];
+    meta?: {
+      page?: number;
+      limit?: number;
+      total?: number;
+      totalPages?: number;
+      max_conversions?: number;
+    };
+  }>("/admin/referrals", { params: qp(params) });
+
+  const meta = data?.meta ?? {};
+  return {
+    data: (data?.data ?? []).map((row) => ({
+      id: row._id ?? "",
+      inviterId: row.referred_by ?? "",
+      inviterName: row.referrer_username ?? "",
+      friendId: row._id ?? "",
+      friendName: row.username ?? "",
+      createdAt: row.createdAt ?? "",
+      conversions: num(row.conversions),
+      earned: num(row.earned),
+    })),
+    page: meta.page ?? params.page ?? 1,
+    limit: meta.limit ?? params.limit ?? 10,
+    total: num(meta.total),
+    totalPages: meta.totalPages ?? 1,
+    // Falling back to the shipped limit rather than 0: a 0 would print
+    // "3 of 0" under every count, which reads as nobody being able to earn.
+    maxConversions: meta.max_conversions ?? 10,
+  };
 }
 
 export async function getReferralTree(userId: string) {

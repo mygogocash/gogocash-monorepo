@@ -89,20 +89,39 @@ export interface ReferralConfig {
   maxReferralsPerUser: number | null;
 }
 
+/**
+ * One invited friend, as the admin Referrals table reads them.
+ *
+ * Named for what the API actually sends. The shape this replaced described a
+ * referral record that does not exist: a status nobody sets, a reward for the
+ * friend that is never paid, and a qualifying transaction nothing writes. Not
+ * one of its field names matched the response, so every column rendered blank
+ * against the real API and looked correct only against the mock (#2604).
+ *
+ * There is no "invited but not signed up" row here, and there cannot be: the
+ * list is built from accounts, and we hold nothing about someone who opened an
+ * invite link and stopped.
+ */
 export interface Referral {
+  /** The friend's user id. One row is one friend, so this identifies the row. */
   id: string;
-  referrerId: string;
-  referrerName: string;
-  referrerEmail: string;
-  refereeId: string;
-  refereeName: string;
-  refereeEmail: string;
-  date: string;
-  status: "pending" | "qualified" | "paid" | "rejected";
-  referrerRewardPaid: number;
-  refereeRewardPaid: number;
-  qualifyingTransactionId: string | null;
+  inviterId: string;
+  inviterName: string;
+  friendId: string;
+  friendName: string;
+  /** When the friend's account was created, ISO-8601. */
+  createdAt: string;
+  /** Purchases by this friend that have paid the inviter. */
+  conversions: number;
+  /** Money credited to the inviter for them, in the market's own currency. */
+  earned: number;
 }
+
+/** A page of referrals, plus the paying limit the counts are read against. */
+export type ReferralPage = Paginated<Referral> & {
+  /** `inviter_max_conversions` — the "of 10" printed under each count. */
+  maxConversions: number;
+};
 
 // Missing Conversions contract lives in @gogocash/contracts (#19 P4-1);
 // re-exported here so existing "@/types/adminModules" import sites keep working.

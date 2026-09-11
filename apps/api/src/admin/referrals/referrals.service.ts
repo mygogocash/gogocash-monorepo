@@ -8,6 +8,9 @@ import {
 import { ReferralConfig } from './schemas/referral-config.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from 'src/point/schemas/point.schema';
+import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import { ReferralProgrammeService } from 'src/point/referral-programme.service';
+import { summariseFriendEarnings } from './referral-friend-earnings';
 import { UpdateReferralConfigDto } from './dto/referral.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -20,6 +23,12 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 
+/**
+ * The one market the Referrals table reads. Tied to the THB label the table
+ * prints beside every Earn figure: widen this and that label starts lying.
+ */
+const REFERRAL_LIST_MARKET = 'TH';
+
 @Injectable()
 export class ReferralsService {
   constructor(
@@ -29,6 +38,9 @@ export class ReferralsService {
     private readonly userModel: Model<User>,
     @InjectModel(Point.name)
     private readonly pointModel: Model<Point>,
+    @InjectModel(ReferralPayout.name)
+    private readonly referralPayoutModel: Model<ReferralPayout>,
+    private readonly referralProgramme: ReferralProgrammeService,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
@@ -88,12 +100,31 @@ export class ReferralsService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return {
         data: [],
-        meta: { total: 0, page, limit, totalPages: 0 },
+        meta: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+          max_conversions: (await this.referralProgramme.rewardSettings())
+            .inviter_max_conversions,
+        },
       };
     }
 
+    /*
+     * Thailand only, deliberately.
+     *
+     * The table prints Earn in THB, and a referral bonus is paid in the
+     * friend's own conversion currency — THB here, USD everywhere else, with no
+     * currency stored on the payout row to tell them apart. Listing other
+     * markets would put a THB label over dollars and let a CSV export add the
+     * two together. `mergeMarketScope` combines this with the admin's own
+     * country assignment rather than replacing it, so a Thailand-only admin is
+     * unaffected and an HQ admin is narrowed, never widened.
+     */
     const filter: Record<string, any> = {
       referred_by: { $exists: true, $nin: [null, ''] },
+      market: REFERRAL_LIST_MARKET,
     };
 
     if (query.search) {
@@ -136,10 +167,49 @@ export class ReferralsService {
 
     const referrerMap = new Map(referrers.map((r) => [r._id?.toString(), r]));
 
+    /*
+     * What each friend has earned their inviter, for this page only.
+     *
+     * One query for the whole page rather than one per row: at a hundred rows
+     * the per-row shape would be a hundred round trips behind a single screen,
+     * and `referee_id` is indexed, so an `$in` over the page is a single seek.
+     * Both numbers come from the payout ledger — see
+     * `summariseFriendEarnings` for why the count is payouts and not every
+     * approved purchase.
+     */
+    // Query on the ObjectIds themselves, summarise by their string form: the
+    // stored `referee_id` is an ObjectId, and a string `$in` that failed to
+    // cast would return no rows at all — a page of honest-looking zeros with
+    // nothing on screen to say the join missed.
+    const friendObjectIds = users
+      .map((u) => u._id)
+      .filter((id): id is NonNullable<typeof id> => Boolean(id));
+    const friendIds = friendObjectIds.map((id) => id.toString());
+
+    const [payouts, reward] = await Promise.all([
+      friendObjectIds.length
+        ? this.referralPayoutModel
+            .find(
+              { referee_id: { $in: friendObjectIds } },
+              'referee_id bonus_amount',
+            )
+            .lean()
+            .exec()
+        : Promise.resolve([]),
+      this.referralProgramme.rewardSettings(),
+    ]);
+
+    const earnings = summariseFriendEarnings(payouts, friendIds);
+
     const data = users.map((u) => {
       const referrer = referrerMap.get(u.referred_by ?? '');
+      const id = u._id?.toString();
+      const earned = (id ? earnings.get(id) : undefined) ?? {
+        conversions: 0,
+        earned: 0,
+      };
       return {
-        _id: u._id?.toString(),
+        _id: id,
         email: u.email ?? '',
         username: u.username ?? '',
         referred_by: u.referred_by ?? '',
@@ -147,6 +217,8 @@ export class ReferralsService {
         referrer_username: referrer?.username ?? '',
         referral_code: u.referral_code ?? '',
         createdAt: (u as any).createdAt,
+        conversions: earned.conversions,
+        earned: earned.earned,
       };
     });
 
@@ -157,6 +229,14 @@ export class ReferralsService {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+        /*
+         * The limit the table prints under each count ("3 of 10"). It belongs
+         * in the response because GET /admin/referrals is open to a viewer
+         * while the page that sets it is superadmin-only — a viewer fetching
+         * it themselves would get a 403 and the column would lose its
+         * denominator.
+         */
+        max_conversions: reward.inviter_max_conversions,
       },
     };
   }

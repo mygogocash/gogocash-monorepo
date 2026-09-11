@@ -5,6 +5,8 @@ import { ReferralsService } from './referrals.service';
 import { ReferralConfig } from './schemas/referral-config.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from 'src/point/schemas/point.schema';
+import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { Types } from 'mongoose';
 
@@ -64,6 +66,26 @@ describe('ReferralsService', () => {
         {
           provide: getModelToken(Point.name),
           useValue: pointModel,
+        },
+        // The Referrals list joins the payout ledger and prints the inviter
+        // reward limit. Neither is what this file tests, so both answer with
+        // the quiet case: nobody has been paid, and the shipped limit stands.
+        {
+          provide: getModelToken(ReferralPayout.name),
+          useValue: {
+            find: jest.fn().mockReturnValue({
+              lean: jest.fn().mockReturnThis(),
+              exec: jest.fn().mockResolvedValue([]),
+            }),
+          },
+        },
+        {
+          provide: ReferralProgrammeService,
+          useValue: {
+            rewardSettings: jest
+              .fn()
+              .mockResolvedValue({ inviter_max_conversions: 10 }),
+          },
         },
         {
           provide: AdminActivityService,
