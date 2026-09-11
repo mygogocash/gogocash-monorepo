@@ -1,5 +1,5 @@
 ---
-type: Concept
+type: Policy
 title: GoGoQuest Sponsor MVP-E shopper board
 description: Quest-board SponsoredMission cards reuse Week A mint path; badge gate blocks live without sponsored_badge_required.
 tags: [audience:public, cashback, rewards, sponsor]
