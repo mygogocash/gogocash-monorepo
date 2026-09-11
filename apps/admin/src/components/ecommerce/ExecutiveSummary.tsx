@@ -5,11 +5,34 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   BoxIconLine,
+  CheckCircleIcon,
   DollarLineIcon,
   GroupIcon,
+  PaperPlaneIcon,
+  TimeIcon,
   TrophyIcon,
   UserCircleIcon,
 } from "@/icons";
+
+/**
+ * One icon per summary tile, declared in one place so the set can be checked.
+ *
+ * These MUST stay distinct. Three of these tiles are money figures that shared
+ * `DollarLineIcon` and were told apart only by their tint — which is no
+ * distinction at all for a colourblind reader, and reads as "three dollar
+ * signs" to everyone else. The tint still carries meaning; the icon has to
+ * carry its own.
+ */
+export const SUMMARY_TILE_ICONS = {
+  gogocashUsers: GroupIcon,
+  mycashbackReach: UserCircleIcon,
+  conversionApproval: CheckCircleIcon,
+  questsLive: TrophyIcon,
+  conversions: BoxIconLine,
+  gmv: DollarLineIcon,
+  cashbackPayout: PaperPlaneIcon,
+  pendingWithdrawals: TimeIcon,
+} as const;
 import { formatDateTime } from "@/lib/dateFormat";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -137,7 +160,9 @@ export function ExecutiveSummary({
       label: "GoGoCash users",
       sublabel: `${insights.kpis.newUsersInPeriod} new in selected period`,
       value: k.gogocashUsers.toLocaleString(),
-      icon: <GroupIcon className="text-brand-600 dark:text-brand-400 size-6" />,
+      icon: (
+        <SUMMARY_TILE_ICONS.gogocashUsers className="text-brand-600 dark:text-brand-400 size-6" />
+      ),
       bgIcon: "bg-brand-100 dark:bg-brand-900/30",
       href: "/users",
     },
@@ -146,7 +171,7 @@ export function ExecutiveSummary({
       sublabel: "Separate legacy audience; not active GoGoCash users",
       value: k.mycashbackUsers.toLocaleString(),
       icon: (
-        <UserCircleIcon className="size-6 text-gray-800 dark:text-white/90" />
+        <SUMMARY_TILE_ICONS.mycashbackReach className="size-6 text-gray-800 dark:text-white/90" />
       ),
       bgIcon: "bg-gray-100 dark:bg-gray-800",
       href: "/users/mycashback",
@@ -158,7 +183,9 @@ export function ExecutiveSummary({
         insights.conversionHealth?.approvedRatePct != null
           ? `${insights.conversionHealth.approvedRatePct}%`
           : "Unavailable",
-      icon: <BoxIconLine className="size-6 text-gray-800 dark:text-white/90" />,
+      icon: (
+        <SUMMARY_TILE_ICONS.conversionApproval className="size-6 text-gray-800 dark:text-white/90" />
+      ),
       bgIcon: "bg-gray-100 dark:bg-gray-800",
       href: "/conversion",
     },
@@ -171,7 +198,7 @@ export function ExecutiveSummary({
       sublabel: `${insights.quests.scheduled} scheduled · ${insights.quests.ended} ended`,
       value: String(insights.quests.liveNow),
       icon: (
-        <TrophyIcon className="size-6 text-amber-600 dark:text-amber-400" />
+        <SUMMARY_TILE_ICONS.questsLive className="size-6 text-amber-600 dark:text-amber-400" />
       ),
       bgIcon: "bg-amber-50 dark:bg-amber-500/10",
       href: "/quest",
@@ -180,7 +207,9 @@ export function ExecutiveSummary({
       label: `Conversions (${insightRangeShortLabel(range)})`,
       sublabel: "Commercial conversions across currencies",
       value: k.conversionCount.toLocaleString(),
-      icon: <BoxIconLine className="size-6 text-gray-800 dark:text-white/90" />,
+      icon: (
+        <SUMMARY_TILE_ICONS.conversions className="size-6 text-gray-800 dark:text-white/90" />
+      ),
       bgIcon: "bg-gray-100 dark:bg-gray-800",
       href: "/conversion",
       delta: { current: k.conversionCount, prior: p?.conversionCount },
@@ -189,7 +218,7 @@ export function ExecutiveSummary({
       label: `GMV (${insightRangeShortLabel(range)})`,
       value: formatPayoutAmount(k.conversionTotalSaleAmount, insights.currency),
       icon: (
-        <DollarLineIcon className="size-6 text-gray-800 dark:text-white/90" />
+        <SUMMARY_TILE_ICONS.gmv className="size-6 text-gray-800 dark:text-white/90" />
       ),
       bgIcon: "bg-gray-100 dark:bg-gray-800",
       href: "/conversion",
@@ -202,7 +231,7 @@ export function ExecutiveSummary({
       label: `Cashback / payout (${insightRangeShortLabel(range)})`,
       value: formatPayoutAmount(k.conversionTotalPayout, insights.currency),
       icon: (
-        <DollarLineIcon className="text-success-600 dark:text-success-400 size-6" />
+        <SUMMARY_TILE_ICONS.cashbackPayout className="text-success-600 dark:text-success-400 size-6" />
       ),
       bgIcon: "bg-success-50 dark:bg-success-500/10",
       href: "/conversion",
@@ -216,7 +245,7 @@ export function ExecutiveSummary({
       sublabel: `${pending.count} requests · ${formatPayoutAmount(pending.total, insights.currency)}`,
       value: String(pending.count),
       icon: (
-        <DollarLineIcon className="text-warning-600 dark:text-warning-400 size-6" />
+        <SUMMARY_TILE_ICONS.pendingWithdrawals className="text-warning-600 dark:text-warning-400 size-6" />
       ),
       bgIcon: "bg-warning-50 dark:bg-warning-500/10",
       href: withdrawListHref("pending"),
