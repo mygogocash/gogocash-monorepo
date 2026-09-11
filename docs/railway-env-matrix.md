@@ -402,6 +402,10 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
 # docker-bake: app-web-preview = "1" (ChatGPT / Chrome smoke on
 # preview.gogocash.co). app-web + app-web-production stay "0". Unset must
 # not enable agent actions. Do not pin production to 1 until smoke passes.
+# GoGoQuest Sponsor MVP-E Quest-board cards (BUILD-TIME, fail-closed, #2465).
+# ONLY literal "1" shows SponsoredMission cards (sponsor_mvp_e_enabled).
+# Dockerfile ARG defaults 0; eas.json pins "0" on closedtest/beta/production.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=0' --service app-web
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```
