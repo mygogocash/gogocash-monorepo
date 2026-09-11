@@ -118,6 +118,28 @@ export const motion = {
     spring: cubicBezier(0.34, 1.56, 0.64, 1),
     standard: cubicBezier(0.4, 0, 0.2, 1),
   },
+  /*
+   * Physics for reanimated's `withSpring`, which cannot read the bezier
+   * easings above — a cubic-bezier has no damping to give it.
+   *
+   * `bouncy` is RATIONED to moments that are genuinely good news (a save
+   * landing, cashback arriving). Overshoot on an ordinary control is the
+   * clearest tell of an app imitating premium rather than being it, so the
+   * test beside this asserts the other two are critically damped or stiffer.
+   */
+  spring: {
+    /*
+     * Controls, chips, segments — arrives and stops.
+     *
+     * 38, not 26: critical damping for stiffness 340 is 2*sqrt(340) = 36.88,
+     * and anything below that overshoots. "Arrives and stops" has to mean it.
+     */
+    snappy: { damping: 38, stiffness: 340, mass: 1 },
+    /** Sheets, cards, layout — travels further, settles softly. */
+    gentle: { damping: 30, stiffness: 180, mass: 1 },
+    /** Celebratory only. Under-damped on purpose. */
+    bouncy: { damping: 14, stiffness: 260, mass: 1 },
+  },
   scale: {
     hover: 1.01,
     hoverLiftY: -2,
