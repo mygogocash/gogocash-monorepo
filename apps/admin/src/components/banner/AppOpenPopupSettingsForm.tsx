@@ -413,6 +413,7 @@ export default function AppOpenPopupSettingsForm({
             now,
             timezone,
           );
+          const artworkGuidanceId = `popup-artwork-guidance-${item.key}`;
           return (
             <div
               key={item.key}
@@ -452,6 +453,16 @@ export default function AppOpenPopupSettingsForm({
               </div>
 
               <div className="space-y-4">
+                <p
+                  id={artworkGuidanceId}
+                  className="text-head-sm-desc text-gray-600 dark:text-gray-400"
+                >
+                  The app draws its own close button over the top-right corner
+                  of the card. Keep that corner of the artwork clear — roughly
+                  13% of the image width in from the corner, or 145 px on a 1080
+                  px-wide file — and never paint a close button into the image
+                  itself.
+                </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {(
                     [
@@ -474,6 +485,7 @@ export default function AppOpenPopupSettingsForm({
                           id={inputId}
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
+                          aria-describedby={artworkGuidanceId}
                           disabled={busy || saving}
                           onChange={(e) =>
                             void handleImagePicked(item.key, field, e.target)
@@ -494,7 +506,7 @@ export default function AppOpenPopupSettingsForm({
                               alt={`${label} preview for popup ${index + 1}`}
                               width={320}
                               height={180}
-                              className="h-auto w-full max-w-[200px] rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                              className="h-auto w-full max-w-[200px] rounded-lg border border-gray-200 object-contain dark:border-gray-600"
                             />
                             <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
                               {url}

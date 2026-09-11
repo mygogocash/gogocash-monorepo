@@ -125,6 +125,23 @@ describe("AppOpenPopupSettingsForm > load", () => {
 });
 
 describe("AppOpenPopupSettingsForm > artwork upload", () => {
+  it("given the artwork fields render > then tells the operator to keep the close-button corner clear, and points both file inputs at that guidance", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    const guidance = await screen.findByText(/top-right corner/i);
+    expect(guidance.textContent).toMatch(/1080/);
+
+    for (const label of [/image \(desktop\)/i, /image \(mobile\)/i]) {
+      const input = screen.getByLabelText(label);
+      expect(input.getAttribute("aria-describedby")).toBe(guidance.id);
+    }
+    expect(guidance.id).not.toBe("");
+  });
+
   it("given a picked desktop image > then uploads it and sends the returned URL in the PUT payload", async () => {
     fetchMock.mockResolvedValue([popup()]);
     uploadMock.mockResolvedValue("https://cdn.example.com/popup/hero.png");
