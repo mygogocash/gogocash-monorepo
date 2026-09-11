@@ -200,6 +200,10 @@ describe("GoGoSpend summary card > the body is the View all target", () => {
   it("given the panel's own switch > then it reads Expense and Income", async () => {
     renderFrontPage();
 
+    // The panel moved into a sheet so the month's numbers own the first
+    // screen; the switch it holds is unchanged.
+    fireEvent.click(await screen.findByLabelText("Add a transaction"));
+
     expect(await screen.findByText("Expense")).toBeTruthy();
     expect(screen.getByText("Income")).toBeTruthy();
   });

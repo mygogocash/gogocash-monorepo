@@ -99,6 +99,13 @@ const FRAME_PAGES: ReadonlyArray<{
   // three FAQ groups are direct children, and take the locked 24 between them.
   { file: "src/screens/CustomerFaqsScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerSpendScreen.tsx", contentStyle: null },
+  /*
+   * GoGoSpend's one-off first look, which renders INSTEAD of the screen above
+   * until the phone has dismissed it once. It moved out of that file when the
+   * screen was split and brought its frame with it; it supplies no
+   * contentStyle, same as its parent.
+   */
+  { file: "src/spend/SpendIntroScreen.tsx", contentStyle: null },
   // Joined 2026-08-30 with the GoGoSpend front-page rebuild: the import
   // instructions that used to fill the front page moved to their own page,
   // and "View all" is the day-by-day list the front page links to.

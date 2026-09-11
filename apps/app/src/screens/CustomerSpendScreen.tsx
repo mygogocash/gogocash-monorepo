@@ -2,12 +2,15 @@ import { Redirect, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Linking,
+  Modal,
   Pressable,
+  ScrollView,
   Share,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IntlContext } from "react-intl";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -30,7 +33,7 @@ import Svg, {
 } from "react-native-svg";
 
 import { ApiError } from "@mobile/api/client";
-import { ChevronDown, Download } from "@mobile/theme/icons";
+import { ChevronDown, Download, Plus, X } from "@mobile/theme/icons";
 import { SpendNewCategorySheet } from "@mobile/components/SpendNewCategorySheet";
 import { SpendDatePicker } from "@mobile/components/SpendDatePicker";
 import {
@@ -75,6 +78,7 @@ import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { SpendIntro } from "@mobile/spend/SpendIntroScreen";
 import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import {
+  FAB_CLEARANCE,
   PANEL_BASE_GRADIENT_ID,
   PANEL_GLOW_GRADIENT_ID,
   PANEL_RADIUS,
@@ -106,6 +110,7 @@ type SlipSource = "photos" | "camera" | "files";
  */
 export function CustomerSpendScreen() {
   const styles = useThemedStyles(createSpendStyles);
+  const insets = useSafeAreaInsets();
   /*
    * The wash is drawn by Svg props, not styles, so it reads the theme directly
    * rather than coming out of the stylesheet.
@@ -197,6 +202,8 @@ export function CustomerSpendScreen() {
    * a design for; it belongs with the summary card's own redesign, not here.
    */
   const [monthUnreachable, setMonthUnreachable] = useState(false);
+  /** Whether the add sheet is up. Closed on arrival: the month leads. */
+  const [addOpen, setAddOpen] = useState(false);
   /*
    * Tracked apart from `lastMonth` for the same reason. Both a failed read and
    * a genuinely first month leave `lastMonth` null, and only one of them
@@ -327,6 +334,17 @@ export function CustomerSpendScreen() {
     [tc, txType],
   );
 
+  /*
+   * Closing drops whatever the sheet was saying, not what it was holding. A
+   * member who closes and reopens gets their half-typed amount back; a stale
+   * "Saved." or "Could not save that" from the last visit would be a lie about
+   * what just happened.
+   */
+  const closeAddSheet = useCallback(() => {
+    setAddOpen(false);
+    setMessage(null);
+  }, []);
+
   const onSwitchType = useCallback((next: SpendTxType) => {
     // Either segment answers the ring's question, including the one already on.
     setSlipHint((hint) => (hint?.ok ? null : hint));
@@ -433,6 +451,13 @@ export function CustomerSpendScreen() {
         text: txType === "expense" ? tc("Saved.") : tc("Money in saved."),
         tone: "good",
       });
+      /*
+       * Closes on success only. A failed save keeps the sheet up with the
+       * amount still in it, because closing would throw away what they typed
+       * AND hide the reason — the pairing that made Save look inert before
+       * `1be840dd`.
+       */
+      setAddOpen(false);
       void refresh();
     } catch {
       setMessage({ text: tc("Could not save that. Try again."), tone: "bad" });
@@ -573,12 +598,59 @@ export function CustomerSpendScreen() {
   }
 
   return (
+    <View style={styles.screenRoot}>
     <ProfileSubPageFrame
       keyboardAware
       stickyHeader={<SpendSectionTabs active="overview" />}
       title={tc("GoGoSpend")}
     >
-      {/* ── the add bar ─────────────────────────────────────────────── */}
+      {/*
+       * ── adding, on request ────────────────────────────────────────
+       *
+       * A sheet raised by the button below, not a panel that is always open.
+       *
+       * This REVERSES the owner call of 2026-08-30 — "adding comes first and
+       * stays open: no button to press before you can type" — approved on
+       * 2026-09-11 for one reason: the open panel filled the whole first
+       * screen, so the month's own numbers started below the fold on every
+       * phone. That is how the fabricated ฿0.00 those numbers used to show
+       * survived unnoticed. The page a member opens to see what their money
+       * did now shows it, and adding costs one tap.
+       *
+       * Same shape as `SpendNewCategorySheet`: an RN Modal with the safe-area
+       * inset, no bottom-sheet dependency anywhere in this app.
+       */}
+      {/*
+       * Mounted only while it is open, rather than left in the tree with
+       * `visible={false}`. On react-native-web a hidden Modal still renders
+       * its children, so the amount field stayed in the document — reachable
+       * by the keyboard and by any test asking whether the form was gone.
+       */}
+      {addOpen ? (
+      <Modal
+        animationType="slide"
+        onRequestClose={closeAddSheet}
+        transparent
+        visible
+      >
+        <View style={styles.sheetBackdrop}>
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+            <View style={styles.sheetHead}>
+              <Text style={styles.sheetTitle}>{tc("Add a transaction")}</Text>
+              <Pressable
+                accessibilityLabel={tc("Close")}
+                accessibilityRole="button"
+                onPress={closeAddSheet}
+                style={styles.sheetClose}
+              >
+                <X
+                  color={themeColors.muted}
+                  size={20}
+                  strokeWidth={typography.iconStrokeWidth}
+                />
+              </Pressable>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled">
       <View style={styles.addPanel}>
         {/*
          * Painted behind the content: RN has no CSS gradient, and an absolutely
@@ -885,6 +957,11 @@ export function CustomerSpendScreen() {
           </Text>
         ) : null}
       </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      ) : null}
 
       {/*
        * ── bring in your history ──────────────────────────────────────
@@ -1419,6 +1496,32 @@ export function CustomerSpendScreen() {
         />
       ) : null}
     </ProfileSubPageFrame>
+
+      {/*
+       * The way in to the sheet, and the trade the 2026-08-30 reversal makes:
+       * one tap before typing, in exchange for the whole first screen.
+       *
+       * OUTSIDE the frame, against a root box with a definite height. Inside
+       * it the button is absolute against the SCROLLING CONTENT, so on a short
+       * month it came to rest halfway up the screen, sitting on top of the
+       * card's own Try again button.
+       *
+       * Clear of the bottom nav rather than over it: the nav is the way out of
+       * GoGoSpend, and a button covering Home would cost more than it gave.
+       */}
+      <Pressable
+        accessibilityLabel={tc("Add a transaction")}
+        accessibilityRole="button"
+        onPress={() => setAddOpen(true)}
+        style={[styles.addFab, { bottom: insets.bottom + FAB_CLEARANCE }]}
+      >
+        <Plus
+          color={styles.addFabGlyph.color as string}
+          size={26}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+      </Pressable>
+    </View>
   );
 }
 

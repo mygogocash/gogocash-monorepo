@@ -70,3 +70,14 @@ export const ENTRY_GROUP_ROW_GAP = spacing.sm + 4;
  */
 export const ENTRY_GROUP_OUTER_GAP = spacing.sm;
 
+
+/**
+ * How far the add button floats above the bottom safe-area inset.
+ *
+ * Clear of the bottom nav rather than over it: the nav is the way out of
+ * GoGoSpend, and a button covering Home would cost more than it gave.
+ */
+export const FAB_CLEARANCE = 76;
+
+/** 56pt, the floor for a primary floating action — above the 44 minimum. */
+export const FAB_SIZE = 56;

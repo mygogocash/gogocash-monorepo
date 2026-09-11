@@ -10,6 +10,7 @@ import {
 import {
   AMOUNT_TYPE_LIFT,
   CONTROL_HEIGHT,
+  FAB_SIZE,
   EDIT_BUTTON_HEIGHT,
   ENTRY_GROUP_OUTER_GAP,
   ENTRY_GROUP_ROW_GAP,
@@ -734,6 +735,65 @@ export function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.title,
       fontWeight: typography.pageTitleWeight,
       lineHeight: typography.titleLineHeight,
+    },
+    /* ── the add sheet and the button that raises it ──────────────── */
+    /** A definite box for the floating button to anchor against. */
+    screenRoot: {
+      flex: 1,
+    },
+    addFab: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: FAB_SIZE / 2,
+      height: FAB_SIZE,
+      justifyContent: "center",
+      position: "absolute",
+      right: spacing.md,
+      width: FAB_SIZE,
+      /* Over the page's own cards, under the modal the sheet opens in. */
+      zIndex: 2,
+    },
+    /** Read for its colour by the glyph; never applied to a View. */
+    addFabGlyph: {
+      color: colors.onPrimary,
+    },
+    sheetBackdrop: {
+      backgroundColor: pickThemed(colors, "#00000099", "#00000066"),
+      flex: 1,
+      justifyContent: "flex-end",
+    },
+    sheet: {
+      backgroundColor: colors.card,
+      borderTopLeftRadius: radii.lg,
+      borderTopRightRadius: radii.lg,
+      gap: spacing.sm,
+      /*
+       * Room for the sheet to grow with its content, but never the whole
+       * screen: leaving the page visible behind it is what says this is a
+       * layer over the month rather than a page that replaced it.
+       */
+      maxHeight: "88%",
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.md,
+    },
+    sheetHead: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    sheetTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.title,
+      fontWeight: typography.pageTitleWeight,
+      lineHeight: typography.titleLineHeight,
+    },
+    sheetClose: {
+      alignItems: "center",
+      /** 44pt floor — every control a finger touches. */
+      height: CONTROL_HEIGHT,
+      justifyContent: "center",
+      width: CONTROL_HEIGHT,
     },
     cashbackCard: {
       gap: spacing.sm,

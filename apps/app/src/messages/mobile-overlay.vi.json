@@ -1181,5 +1181,6 @@
   "spendMonthUnreachableTitle": "Không tải được dữ liệu tháng này",
   "spendMonthUnreachableBody": "Dữ liệu của bạn vẫn an toàn. Đây là sự cố kết nối, không phải tháng trống.",
   "spendCashbackThisMonth": "Hoàn tiền tháng này",
-  "spendMissedOfferCount": "Giao dịch lẽ ra được hoàn tiền"
+  "spendMissedOfferCount": "Giao dịch lẽ ra được hoàn tiền",
+  "spendAddTransaction": "Thêm giao dịch"
 }

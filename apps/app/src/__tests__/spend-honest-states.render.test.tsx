@@ -163,7 +163,7 @@ describe("GoGoSpend summary > a failed read is not an empty month", () => {
 });
 
 describe("GoGoSpend save > the reason lands where the member is looking", () => {
-  it("given the save fails > then the message renders before the summary card", async () => {
+  it("given the save fails > then the message renders inside the sheet, beside Save", async () => {
     spendApi.fetchSpendSummary.mockImplementation(async (month: string) =>
       summaryFor(month),
     );
@@ -171,6 +171,7 @@ describe("GoGoSpend save > the reason lands where the member is looking", () => 
 
     renderFrontPage();
 
+    fireEvent.click(await screen.findByLabelText("Add a transaction"));
     const amount = await screen.findByLabelText("Amount in baht");
     fireEvent.change(amount, { target: { value: "1234.56" } });
     // A Pressable that has just become enabled drops a click sent in the same
@@ -181,16 +182,17 @@ describe("GoGoSpend save > the reason lands where the member is looking", () => 
     const message = await screen.findByText("Could not save that. Try again.");
 
     /*
-     * The whole defect. The string existing proves nothing: it existed on the
-     * simulator too, a full screen below the button that produced it. "View
-     * all" sits at the foot of the summary card, so the message has to come
-     * BEFORE it in document order to be anywhere near Save.
+     * The whole defect, and the assertion has got STRICTER since the panel
+     * became a sheet. The string existing proves nothing: it existed on the
+     * simulator too, a full screen below the button that produced it. It now
+     * has to share an ancestor with the Save button that set it, which is a
+     * containment claim rather than a document-order one — a message could
+     * satisfy "before the summary card" and still be nowhere near the button.
      */
-    const viewAll = screen.getByText("View all");
-    const messageComesFirst =
-      message.compareDocumentPosition(viewAll) &
-      Node.DOCUMENT_POSITION_FOLLOWING;
-    expect(messageComesFirst).toBeTruthy();
+    const save = screen.getByText("Save");
+    const sheet = save.closest('[class*="css-view"]')?.parentElement ?? null;
+    expect(sheet).not.toBeNull();
+    expect(sheet?.contains(message)).toBe(true);
   });
 
   it("given the save fails > then it does not read like a success", async () => {
@@ -201,6 +203,7 @@ describe("GoGoSpend save > the reason lands where the member is looking", () => 
 
     renderFrontPage();
 
+    fireEvent.click(await screen.findByLabelText("Add a transaction"));
     const amount = await screen.findByLabelText("Amount in baht");
     fireEvent.change(amount, { target: { value: "1234.56" } });
     await act(async () => {});

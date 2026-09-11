@@ -1269,5 +1269,6 @@
   "spendMonthUnreachableTitle": "โหลดข้อมูลเดือนนี้ไม่สำเร็จ",
   "spendMonthUnreachableBody": "ข้อมูลของคุณยังอยู่ครบ นี่เป็นปัญหาการเชื่อมต่อ ไม่ใช่เดือนที่ไม่มีรายการ",
   "spendCashbackThisMonth": "เงินคืนเดือนนี้",
-  "spendMissedOfferCount": "รายการที่น่าจะได้เงินคืน"
+  "spendMissedOfferCount": "รายการที่น่าจะได้เงินคืน",
+  "spendAddTransaction": "เพิ่มรายการ"
 }
