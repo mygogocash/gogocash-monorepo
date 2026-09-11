@@ -9,14 +9,12 @@ import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
-import {
-  pickThemed,
-  type ThemeColors,
-} from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { ChevronDown } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import {
+  addSpendTx,
   deleteSpendTx,
   fetchSpendCategories,
   fetchSpendMonths,
@@ -35,8 +33,10 @@ import {
   spendDayLabel,
   spendMonthLabel,
   spendRowSecondLine,
+  STARTER_EXPENSE_CATEGORIES,
   type SpendMoneyDirection,
 } from "@mobile/spend/spendFrontPage";
+import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
@@ -101,6 +101,22 @@ export function CustomerSpendAllScreen() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  /*
+   * Adding, from the page a member is already reading (owner call 2026-09-11).
+   * This page used to tell them "add something on the GoGoSpend page" — a full
+   * screen away, and back again to check it landed.
+   *
+   * Deliberately smaller than the front page's panel: amount, category, Save.
+   * Anything more (the date strip, a slip photo, money in) belongs to the panel
+   * that already does it well, and duplicating it here would fork two entry
+   * forms that have to stay in step.
+   */
+  const [adding, setAdding] = useState(false);
+  const [newAmount, setNewAmount] = useState("");
+  const [newCategory, setNewCategory] = useState<string>(
+    STARTER_EXPENSE_CATEGORIES[0],
+  );
 
   const refresh = useCallback(async () => {
     try {
@@ -183,6 +199,38 @@ export function CustomerSpendAllScreen() {
     [draftAmount, draftCategory, draftNote, refresh, tc],
   );
 
+  const onAdd = useCallback(async () => {
+    const baht = Number(newAmount.replace(/,/g, ""));
+    if (!Number.isFinite(baht) || baht <= 0) {
+      setMessage(tc("Type an amount first."));
+      return;
+    }
+    const named = newCategory.trim();
+    if (!named) {
+      setMessage(tc("Give the category a name."));
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      await addSpendTx({
+        amount_minor: Math.round(baht * 100),
+        type: "expense",
+        occurred_on: bangkokToday(),
+        category: named,
+      });
+      trackSpendTxAdded("manual");
+      setNewAmount("");
+      setAdding(false);
+      setMessage(tc("Saved."));
+      await refresh();
+    } catch {
+      setMessage(tc("Could not save that. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }, [newAmount, newCategory, refresh, tc]);
+
   /*
    * The conversion id is what support asks a member to quote, so the whole id
    * goes to the clipboard while the row only ever shows its last four.
@@ -231,6 +279,22 @@ export function CustomerSpendAllScreen() {
   );
 
   /*
+   * The member's own categories first, then any starter they have not used yet.
+   * Their own come first because a member who has named "Coffee" reaches for it
+   * far more often than for our "Household".
+   */
+  const addCategories = useMemo(() => {
+    const mine = ownCategories
+      .filter((row) => row.type !== "income")
+      .map((row) => row.name);
+    const seen = new Set(mine);
+    return [
+      ...mine,
+      ...STARTER_EXPENSE_CATEGORIES.filter((name) => !seen.has(name)),
+    ];
+  }, [ownCategories]);
+
+  /*
    * Only the months with something in them, newest first — plus the month being
    * shown, so the dropdown never renders empty while the list is in flight.
    */
@@ -264,119 +328,119 @@ export function CustomerSpendAllScreen() {
    */
   const filterSection = (
     <View style={styles.filterCard}>
-        {/* month */}
-        <View style={styles.monthSection}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
-            onPress={() => setMonthDropdownOpen((open) => !open)}
-            style={styles.monthDropdown}
-          >
-            <Text style={styles.monthDropdownLabel}>
-              {spendMonthLabel(selectedMonth, locale)}
-            </Text>
-            <ChevronDown
-              color={themeColors.muted}
-              size={18}
-              strokeWidth={typography.iconStrokeWidth}
-            />
-          </Pressable>
+      {/* month */}
+      <View style={styles.monthSection}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
+          onPress={() => setMonthDropdownOpen((open) => !open)}
+          style={styles.monthDropdown}
+        >
+          <Text style={styles.monthDropdownLabel}>
+            {spendMonthLabel(selectedMonth, locale)}
+          </Text>
+          <ChevronDown
+            color={themeColors.muted}
+            size={18}
+            strokeWidth={typography.iconStrokeWidth}
+          />
+        </Pressable>
 
-          {monthDropdownOpen ? (
-            <View style={styles.monthMenu}>
-              {dropdownMonths.map((m) => {
-                const isSelected = m.month === selectedMonth;
-                return (
-                  <Pressable
-                    key={m.month}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setSelectedMonth(m.month);
-                      setMonthDropdownOpen(false);
-                      setOpenId(null);
-                    }}
+        {monthDropdownOpen ? (
+          <View style={styles.monthMenu}>
+            {dropdownMonths.map((m) => {
+              const isSelected = m.month === selectedMonth;
+              return (
+                <Pressable
+                  key={m.month}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSelectedMonth(m.month);
+                    setMonthDropdownOpen(false);
+                    setOpenId(null);
+                  }}
+                  style={[
+                    styles.monthMenuItem,
+                    isSelected && styles.monthMenuItemActive,
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.monthMenuItem,
-                      isSelected && styles.monthMenuItemActive,
+                      styles.monthMenuItemText,
+                      isSelected && styles.monthMenuItemTextActive,
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.monthMenuItemText,
-                        isSelected && styles.monthMenuItemTextActive,
-                      ]}
-                    >
-                      {spendMonthLabel(m.month, locale)}
-                    </Text>
-                    <Text style={styles.monthMenuItemSub}>
-                      {formatCompactBaht(m.expense_minor)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-        </View>
-
-        {/* all / money in / money out */}
-        <View style={styles.segmentRow}>
-          {(
-            [
-              ["all", "All"],
-              ["in", "Money in"],
-              ["out", "Money out"],
-            ] as const
-          ).map(([value, label]) => (
-            <Pressable
-              key={value}
-              accessibilityRole="button"
-              onPress={() => {
-                setDirection(value);
-                setOpenId(null);
-              }}
-              style={[
-                styles.segmentButton,
-                direction === value && styles.segmentButtonActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segmentButtonLabel,
-                  direction === value && styles.segmentButtonLabelActive,
-                ]}
-              >
-                {tc(label)}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        {/* the three totals — always all three, whichever button is on */}
-        <View style={styles.framesRow}>
-          <View style={styles.frameCard}>
-            <Text style={styles.frameLabel}>{tc("Money in")}</Text>
-            <Text style={[styles.frameValue, styles.frameValuePos]}>
-              +{formatCompactBaht(came)}
-            </Text>
+                    {spendMonthLabel(m.month, locale)}
+                  </Text>
+                  <Text style={styles.monthMenuItemSub}>
+                    {formatCompactBaht(m.expense_minor)}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
-          <View style={styles.frameCard}>
-            <Text style={styles.frameLabel}>{tc("Money out")}</Text>
-            <Text style={styles.frameValue}>{formatCompactBaht(spent)}</Text>
-          </View>
-          <View style={styles.frameCard}>
-            <Text style={styles.frameLabel}>{tc("Left over")}</Text>
+        ) : null}
+      </View>
+
+      {/* all / money in / money out */}
+      <View style={styles.segmentRow}>
+        {(
+          [
+            ["all", "All"],
+            ["in", "Money in"],
+            ["out", "Money out"],
+          ] as const
+        ).map(([value, label]) => (
+          <Pressable
+            key={value}
+            accessibilityRole="button"
+            onPress={() => {
+              setDirection(value);
+              setOpenId(null);
+            }}
+            style={[
+              styles.segmentButton,
+              direction === value && styles.segmentButtonActive,
+            ]}
+          >
             <Text
               style={[
-                styles.frameValue,
-                came - spent >= 0 && styles.frameValuePos,
+                styles.segmentButtonLabel,
+                direction === value && styles.segmentButtonLabelActive,
               ]}
             >
-              {came - spent >= 0 ? "+" : "−"}
-              {formatCompactBaht(Math.abs(came - spent))}
+              {tc(label)}
             </Text>
-          </View>
+          </Pressable>
+        ))}
+      </View>
+
+      {/* the three totals — always all three, whichever button is on */}
+      <View style={styles.framesRow}>
+        <View style={styles.frameCard}>
+          <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+          <Text style={[styles.frameValue, styles.frameValuePos]}>
+            +{formatCompactBaht(came)}
+          </Text>
+        </View>
+        <View style={styles.frameCard}>
+          <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+          <Text style={styles.frameValue}>{formatCompactBaht(spent)}</Text>
+        </View>
+        <View style={styles.frameCard}>
+          <Text style={styles.frameLabel}>{tc("Left over")}</Text>
+          <Text
+            style={[
+              styles.frameValue,
+              came - spent >= 0 && styles.frameValuePos,
+            ]}
+          >
+            {came - spent >= 0 ? "+" : "−"}
+            {formatCompactBaht(Math.abs(came - spent))}
+          </Text>
         </View>
       </View>
+    </View>
   );
 
   return (
@@ -393,12 +457,89 @@ export function CustomerSpendAllScreen() {
       stickyHeader={filterSection}
       title={tc("GoGoSpend")}
     >
+      {/* ── add one from here ───────────────────────────────────────── */}
+      <View style={styles.addCard}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: adding }}
+          onPress={() => {
+            setMessage(null);
+            setAdding((open) => !open);
+          }}
+          style={styles.addToggle}
+        >
+          <Text style={styles.addToggleLabel}>
+            {adding ? tc("Cancel") : `＋ ${tc("Add expense")}`}
+          </Text>
+        </Pressable>
+
+        {adding ? (
+          <View style={styles.addBody}>
+            <View style={styles.amountRow}>
+              <Text style={styles.amountCurrency}>฿</Text>
+              <TextInput
+                value={newAmount}
+                onChangeText={setNewAmount}
+                inputMode="decimal"
+                placeholder="0"
+                placeholderTextColor={styles.placeholder.color}
+                style={styles.amountInput}
+                accessibilityLabel={tc("Amount in baht")}
+              />
+            </View>
+
+            <View style={styles.chipRow}>
+              {addCategories.map((name) => {
+                const look = spendCategoryLookFor(name, ownCategories);
+                const picked = newCategory === name;
+                return (
+                  <Pressable
+                    key={name}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: picked }}
+                    onPress={() => setNewCategory(name)}
+                    style={[
+                      styles.chip,
+                      look.hue ? { borderColor: look.hue } : null,
+                      picked && look.hue
+                        ? { backgroundColor: look.hue, borderColor: look.hue }
+                        : null,
+                      picked && !look.hue ? styles.chipOnNeutral : null,
+                    ]}
+                  >
+                    <Text style={styles.chipEmoji}>{look.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.chipLabel,
+                        picked && look.hue ? styles.chipLabelOn : null,
+                        picked && !look.hue ? styles.chipLabelOnNeutral : null,
+                      ]}
+                    >
+                      {tc(name)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => void onAdd()}
+              style={styles.primaryButton}
+            >
+              <Text style={styles.primaryLabel}>{tc("Save")}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+
       {/* ── the records ─────────────────────────────────────────────── */}
       {loaded && visibleRows.length === 0 ? (
         <Text style={styles.empty}>
           {tc(
             direction === "all"
-              ? "Nothing recorded yet. Add something on the GoGoSpend page."
+              ? "Nothing here yet. Add your first expense above."
               : "Nothing here this month.",
           )}
         </Text>
@@ -446,11 +587,11 @@ export function CustomerSpendAllScreen() {
                       {tc(row.category)}
                     </Text>
                     {/*
-                      * Shop · id on a row GoGoCash filled in; the member's own
-                      * note alone on anything else. Only the id is tappable —
-                      * a note that happens to read like one never becomes a
-                      * control.
-                      */}
+                     * Shop · id on a row GoGoCash filled in; the member's own
+                     * note alone on anything else. Only the id is tappable —
+                     * a note that happens to read like one never becomes a
+                     * control.
+                     */}
                     {line.lead || line.refMasked || line.note ? (
                       <View style={styles.rowSubLine}>
                         {line.lead ? (
@@ -586,6 +727,11 @@ export function CustomerSpendAllScreen() {
  * the row is actually about.
  */
 const CHIP_TINT = "1A";
+
+/** Today in Bangkok as `YYYY-MM-DD` — what a row added here is filed under. */
+function bangkokToday(): string {
+  return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 /** `offset` in whole months from the current Bangkok month. */
 function bangkokMonth(offset = 0): string {
@@ -863,6 +1009,110 @@ function createStyles(colors: ThemeColors) {
     },
     placeholder: {
       color: colors.placeholder,
+    },
+    /*
+     * ── adding from this page ──────────────────────────────────────
+     *
+     * A card that is one button until it is asked to be a form, so the page
+     * still opens as the list it is. The chip styles mirror the front panel's
+     * (same borders, same fill-on-pick) rather than being imported from it:
+     * that panel's stylesheet is built against its own gradient ground, and
+     * lifting it out mid-flight would touch the screen the owner signed off.
+     */
+    addCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.md,
+    },
+    addToggle: {
+      alignItems: "center",
+      borderColor: colors.primary,
+      borderRadius: radii.chip,
+      borderStyle: "dashed",
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: CONTROL_HEIGHT,
+    },
+    addToggleLabel: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.action,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.actionLineHeight,
+    },
+    addBody: {
+      gap: spacing.md,
+    },
+    amountRow: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: spacing.xs,
+      paddingBottom: spacing.xs,
+    },
+    amountCurrency: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.title,
+      fontWeight: typography.titleWeight,
+    },
+    amountInput: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: typography.headline,
+      fontWeight: typography.titleWeight,
+      // Without this the field keeps its intrinsic width and pushes the row
+      // past the card's right edge.
+      minWidth: 0,
+      paddingVertical: spacing.xs,
+    },
+    chipRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.xs,
+    },
+    chip: {
+      alignItems: "center",
+      borderColor: colors.borderStrong,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      height: 32,
+      justifyContent: "center",
+      paddingHorizontal: spacing.md,
+    },
+    /** A category the member invented has no hue, so a pick falls back to brand. */
+    chipOnNeutral: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    chipEmoji: {
+      fontSize: 14,
+    },
+    chipLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "500",
+    },
+    /*
+     * The hues are light pastels, so a picked chip takes the dark ink; a
+     * category the member invented is filled with brand green instead and takes
+     * the light one. Same two tokens the front panel's chips use.
+     */
+    chipLabelOn: {
+      color: colors.onPrimaryDark,
+      fontWeight: "700",
+    },
+    chipLabelOnNeutral: {
+      color: colors.onPrimary,
+      fontWeight: "700",
     },
     primaryButton: {
       alignItems: "center",

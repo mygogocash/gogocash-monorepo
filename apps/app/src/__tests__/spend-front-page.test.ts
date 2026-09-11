@@ -283,6 +283,16 @@ describe("GoGoSpend front-page copy", () => {
     // the add bar
     "Money out",
     "Money in",
+    // the add panel's own switch says what is being recorded, not which way
+    // the money moved (owner call 2026-09-11) — the filters above keep the
+    // in/out wording, which is why both pairs are pinned here
+    "Expense",
+    "Income",
+    // where a slip photo comes from
+    "Choose from photos",
+    "Take a photo",
+    "Browse files",
+    "Allow photo access to pick a slip.",
     "＋ New",
     "Name your own category",
     "Note (optional)",
@@ -309,6 +319,8 @@ describe("GoGoSpend front-page copy", () => {
     "Takes about a minute",
     // view all
     "Nothing recorded yet. Add something on the GoGoSpend page.",
+    "Nothing here yet. Add your first expense above.",
+    "Add expense",
     "from GoGoCash",
     "from a slip photo",
     "from Spendee",
@@ -376,10 +388,12 @@ describe("SPEND_BANKS", () => {
     ]);
   });
 
-  it("given a placeholder mark > then it reads on the white tile", () => {
-    // Relative luminance against white; anything above ~0.45 fails 4.5:1 for
-    // small text, which is how Krungsri's yellow and Krungthai's sky got
-    // darkened rather than used at brand strength.
+  it("given a placeholder mark > then white lettering reads on the tile", () => {
+    // The tile is filled with the hue and the mark sits on it in white, so the
+    // ratio that matters is hue-against-white — the same number as before the
+    // tile inverted, because contrast is symmetric. Anything paler than ~0.45
+    // luminance fails 4.5:1 for small text, which is how Krungsri's yellow and
+    // Krungthai's sky got darkened rather than used at brand strength.
     const tooPale = SPEND_BANKS.filter((bank) => {
       const [r, g, b] = [1, 3, 5].map((at) => {
         const channel = parseInt(bank.hue.slice(at, at + 2), 16) / 255;

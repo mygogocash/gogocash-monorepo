@@ -277,15 +277,15 @@ export function CustomerSpendImportScreen() {
               style={styles.bankColumn}
             >
               {/*
-               * A white tile at a fixed height, whatever fills it. The real
-               * logo art drops in here later without moving anything — that is
-               * the whole reason the slot is a plain white rectangle and not a
-               * styled badge.
+               * The bank's own colour fills the tile and the mark sits on it in
+               * white (owner call 2026-09-11). Five white squares with small
+               * coloured lettering read as a form to fill in; five coloured
+               * tiles read as the banks themselves, which is what a member is
+               * actually scanning for. The real logo art still drops straight
+               * in here — the slot keeps its square and its size.
                */}
-              <View style={styles.bankSlot}>
-                <Text style={[styles.bankCode, { color: bank.hue }]}>
-                  {bank.code}
-                </Text>
+              <View style={[styles.bankSlot, { backgroundColor: bank.hue }]}>
+                <Text style={styles.bankCode}>{bank.code}</Text>
               </View>
               <Text numberOfLines={1} style={styles.bankName}>
                 {tc(bank.name)}
@@ -708,9 +708,12 @@ function createStyles(colors: ThemeColors) {
       gap: 6,
     },
     /*
-     * White whatever the theme, because that is the ground every bank's real
-     * logo is drawn for. The hairline keeps it from vanishing into the light
-     * theme's pale mint card.
+     * The bank's colour is set per tile in the markup; everything shape-related
+     * lives here. No border: the fill already separates the tile from the card
+     * on both themes, and a hairline over a saturated ground only muddies it.
+     *
+     * `SPEND_BANKS` hues are pinned at 4.5:1 against white by
+     * `spend-front-page`, which is the contrast the white mark on them needs.
      */
     bankSlot: {
       alignItems: "center",
@@ -719,17 +722,15 @@ function createStyles(colors: ThemeColors) {
       // The height follows the column width, which is never below the 44 floor:
       // five columns of the narrowest phone still leave 49 each.
       aspectRatio: 1,
-      backgroundColor: "#FFFFFF",
-      borderColor: colors.border,
-      borderRadius: 12,
-      borderWidth: 1,
+      borderRadius: 14,
       justifyContent: "center",
     },
     bankCode: {
+      color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 11,
-      fontWeight: typography.actionWeight,
-      letterSpacing: 0.4,
+      fontSize: 13,
+      fontWeight: typography.titleWeight,
+      letterSpacing: 0.6,
     },
     /*
      * `colors.ink` reads as white on the dark theme, which is what the owner

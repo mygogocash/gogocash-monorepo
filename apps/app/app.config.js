@@ -445,6 +445,23 @@ const mobileExpoConfig = ({ config }) => ({
   },
   plugins: [
     "expo-document-picker",
+    /*
+     * The slip camera in GoGoSpend's add panel (2026-09-11). The strings are
+     * the iOS usage descriptions — App Review rejects a build that asks for the
+     * camera roll without saying why, and `microphonePermission: false` keeps
+     * RECORD_AUDIO off the Android manifest: this app never records video, and
+     * an unexplained microphone permission is its own Play review question.
+     */
+    [
+      "expo-image-picker",
+      {
+        cameraPermission:
+          "GoGoCash uses the camera so you can photograph a payment slip and let GoGoSpend read the amount.",
+        microphonePermission: false,
+        photosPermission:
+          "GoGoCash uses your photos so you can pick a payment slip and let GoGoSpend read the amount.",
+      },
+    ],
     // firebase-ios-sdk pods (pulled by autolinking from package.json even when
     // the RNFB plugin below is omitted) cannot integrate as static LIBRARIES —
     // their ObjC deps define no modules — so every iOS build needs static

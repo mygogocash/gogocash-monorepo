@@ -1,0 +1,193 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import { translateCopy } from "@mobile/i18n/messages";
+import { SPEND_BANKS } from "@mobile/spend/spendFrontPage";
+
+/*
+ * Owner's GoGoSpend pass, 2026-09-11. Five separate complaints from one walk
+ * through the pages, pinned together because each is a single decision that a
+ * later tidy-up would quietly undo:
+ *
+ * 1 · the slip camera could only reach the file browser, never the camera roll
+ * 2 · "View all" was a 15px link under a card full of numbers
+ * 3 · the records page could read spending but not record any
+ * 4 · the add panel said "Money out" where it means "Expense"
+ * 5 · the bank row was five white squares with small coloured lettering
+ */
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+function read(relativePath: string) {
+  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
+}
+
+const FRONT = "src/screens/CustomerSpendScreen.tsx";
+const ALL = "src/screens/CustomerSpendAllScreen.tsx";
+const IMPORT = "src/screens/CustomerSpendImportScreen.tsx";
+const PICKER = "src/spend/pickSpendImportFile.ts";
+
+describe("GoGoSpend slip photo — three sources, not just the file browser", () => {
+  const picker = read(PICKER);
+  const front = read(FRONT);
+
+  it("offers the camera roll and the camera itself", () => {
+    expect(picker).toContain("export async function pickSpendSlipFromPhotos");
+    expect(picker).toContain("export async function takeSpendSlipPhoto");
+    expect(picker).toContain("launchImageLibraryAsync");
+    expect(picker).toContain("launchCameraAsync");
+  });
+
+  it("loads the native module on demand so older binaries still read slips", () => {
+    /*
+     * `expo-image-picker` is native: this JS ships over the air, the module
+     * does not. A static import would make the whole screen fail to load on a
+     * binary built before the dependency landed.
+     */
+    expect(picker).toContain('await import("expo-image-picker")');
+    expect(picker).not.toMatch(/^import .* from "expo-image-picker"/m);
+    // The fallback is the file browser, not a dead end.
+    const fallback = picker.slice(picker.indexOf("fromImagePicker"));
+    expect(fallback).toContain("return pick([...SPEND_SLIP_MIME]");
+  });
+
+  it("asks before it reads, and says so when the answer is no", () => {
+    expect(picker).toContain("requestMediaLibraryPermissionsAsync");
+    expect(picker).toContain("requestCameraPermissionsAsync");
+    expect(picker).toContain('reason: "denied"');
+    expect(front).toContain('tc("Allow photo access to pick a slip.")');
+  });
+
+  it("puts photos first in the menu the camera button opens", () => {
+    const menu = front.slice(
+      front.indexOf("slipMenuOpen ? ("),
+      front.indexOf("styles.slipMenu}"),
+    );
+    expect(front.indexOf('["photos", "Choose from photos"]')).toBeLessThan(
+      front.indexOf('["files", "Browse files"]'),
+    );
+    expect(menu.length).toBeGreaterThan(0);
+  });
+});
+
+describe("GoGoSpend summary card — the whole body is View all", () => {
+  const front = read(FRONT);
+
+  it("wraps the frames, the chart and the list in one navigating Pressable", () => {
+    expect(front).toContain("styles.summaryBody");
+    const body = front.slice(
+      front.indexOf("style={styles.summaryBody}"),
+      front.indexOf("style={styles.viewAll}"),
+    );
+    expect(body).toContain("styles.framesRow");
+    expect(body).toContain("sliceGroups.map");
+  });
+
+  it("leaves the month dropdown and the direction filters outside it", () => {
+    /*
+     * On web a Pressable renders a <button>, and a button inside a button is
+     * invalid markup whose handlers both fire — picking "Money in" would also
+     * navigate to the records page.
+     */
+    const body = front.slice(
+      front.indexOf("style={styles.summaryBody}"),
+      front.indexOf("style={styles.viewAll}"),
+    );
+    expect(body).not.toContain("styles.monthDropdown");
+    expect(body).not.toContain("setSummaryFilter");
+    expect(body).not.toContain("styles.segmentButton");
+  });
+
+  it("keeps the View all line as the thing that says so", () => {
+    expect(front).toContain('tc("View all")');
+  });
+});
+
+describe("GoGoSpend records page — add one from here", () => {
+  const all = read(ALL);
+
+  it("saves a new expense on this page instead of sending the member away", () => {
+    expect(all).toContain("addSpendTx");
+    expect(all).toContain('type: "expense"');
+    expect(all).toContain("occurred_on: bangkokToday()");
+    expect(all).toContain('tc("Add expense")');
+    // The old empty state pointed at another screen; the CTA is here now.
+    expect(all).not.toContain("Add something on the GoGoSpend page");
+  });
+
+  it("offers the member's own categories before our starters", () => {
+    expect(all).toContain("STARTER_EXPENSE_CATEGORIES");
+    const block = all.slice(all.indexOf("const addCategories"));
+    expect(block.slice(0, 500)).toContain('row.type !== "income"');
+  });
+
+  it("refreshes the list after a save, so the new row is visible", () => {
+    const handler = all.slice(
+      all.indexOf("const onAdd"),
+      all.indexOf("/*\n   * The conversion id"),
+    );
+    expect(handler).toContain("await refresh()");
+    expect(handler).toContain("trackSpendTxAdded");
+  });
+});
+
+describe("GoGoSpend add panel — Expense and Income", () => {
+  const front = read(FRONT);
+
+  it("names what is being recorded on the panel's own switch", () => {
+    const panel = front.slice(
+      front.indexOf("<View style={styles.segment}>"),
+      front.indexOf("styles.entryDateRow"),
+    );
+    expect(panel).toContain('tc("Expense")');
+    expect(panel).toContain('tc("Income")');
+    expect(panel).not.toContain('tc("Money out")');
+    expect(panel).not.toContain('tc("Money in")');
+  });
+
+  it("leaves the summary filters reading in and out", () => {
+    // Two different questions: what am I recording, versus which way did the
+    // month's money move. Only the first one changed.
+    expect(front).toContain('tc("Money out")');
+    expect(front).toContain('tc("Money in")');
+  });
+
+  it.each(["th", "vi"] as const)(
+    "given locale %s > then the new CTA is translated",
+    (locale) => {
+      for (const english of ["Expense", "Income"]) {
+        expect(translateCopy(english, locale)).not.toBe(english);
+      }
+    },
+  );
+});
+
+describe("GoGoSpend bank row — the bank's own colour", () => {
+  const importScreen = read(IMPORT);
+
+  it("fills the tile with the hue and puts the mark on it in white", () => {
+    expect(importScreen).toContain("backgroundColor: bank.hue");
+    const slot = importScreen.slice(
+      importScreen.indexOf("bankSlot: {"),
+      importScreen.indexOf("bankName: {"),
+    );
+    expect(slot).not.toContain('backgroundColor: "#FFFFFF"');
+    expect(slot).toContain('color: "#FFFFFF"');
+  });
+
+  it("keeps every mark readable on its own tile", () => {
+    // White-on-hue needs the same 4.5:1 the old hue-on-white needed.
+    for (const bank of SPEND_BANKS) {
+      const [r, g, b] = [1, 3, 5].map((at) => {
+        const channel = parseInt(bank.hue.slice(at, at + 2), 16) / 255;
+        return channel <= 0.03928
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      expect(1.05 / (luminance + 0.05), bank.name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

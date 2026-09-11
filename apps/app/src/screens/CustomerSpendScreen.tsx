@@ -77,7 +77,11 @@ import {
   SPEND_INTRO_YEARLY_BAHT,
 } from "@mobile/spend/spendIntro";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { pickSpendSlipPhoto } from "@mobile/spend/pickSpendImportFile";
+import {
+  pickSpendSlipFromPhotos,
+  pickSpendSlipPhoto,
+  takeSpendSlipPhoto,
+} from "@mobile/spend/pickSpendImportFile";
 import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 
@@ -94,6 +98,9 @@ import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
  * The shape is grouping, not evenness: things that belong together sit at
  * PAIR, and the groups themselves are pushed apart at GROUP.
  */
+/** Where a slip photo can come from, in the order the menu offers them. */
+type SlipSource = "photos" | "camera" | "files";
+
 const INTRO_GROUP_GAP = 32;
 const INTRO_PAIR_GAP = 8;
 /**
@@ -140,7 +147,6 @@ const SAVE_BUTTON_HEIGHT = 38;
 
 /** How much bigger the typed amount runs than the headline scale. Owner's number. */
 const AMOUNT_TYPE_LIFT = 8;
-
 
 /**
  * 4 more than the panel's own `spacing.sm` rhythm (owner call 2026-08-30) — the
@@ -207,6 +213,8 @@ export function CustomerSpendScreen() {
     ok: boolean;
     text: string;
   } | null>(null);
+  /** Whether the "where is the slip" menu under the camera is showing. */
+  const [slipMenuOpen, setSlipMenuOpen] = useState(false);
   /*
    * The day the row will be filed under, `YYYY-MM-DD`. Filled in with today and
    * changeable, because a spend is often recorded after the fact (owner call
@@ -348,48 +356,71 @@ export function CustomerSpendScreen() {
     );
   }, []);
 
-  const onReadSlip = useCallback(async () => {
-    const picked = await pickSpendSlipPhoto();
-    if (!picked.ok) {
-      if (picked.reason === "too_large") {
-        setSlipHint({
-          ok: false,
-          text: tc(
-            "That file is over 12 MB. Split the export into 12-month chunks.",
-          ),
-        });
-      } else if (picked.reason === "unavailable") {
-        setSlipHint({
-          ok: false,
-          text: tc(
-            "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
-          ),
-        });
-      }
-      return;
-    }
-    setBusy(true);
-    setSlipHint(null);
-    try {
-      const read = await readSpendSlip(picked.blob, picked.filename);
-      const typed = slipAmountToInput(read.amount_minor);
-      if (typed === null) {
-        setSlipHint({
-          ok: false,
-          text: tc(spendImportUserMessage("BAD_AMOUNT")),
-        });
+  /**
+   * Read a slip, from wherever the member keeps it.
+   *
+   * Three sources rather than one (owner call 2026-09-11). This button used to
+   * be the file browser alone, which on a phone is the Files app — the slip a
+   * member had just screenshotted or photographed was in their camera roll,
+   * where this could not reach, so the camera glyph promised something it never
+   * did.
+   */
+  const onReadSlip = useCallback(
+    async (from: SlipSource) => {
+      setSlipMenuOpen(false);
+      const picked =
+        from === "photos"
+          ? await pickSpendSlipFromPhotos()
+          : from === "camera"
+            ? await takeSpendSlipPhoto()
+            : await pickSpendSlipPhoto();
+      if (!picked.ok) {
+        if (picked.reason === "denied") {
+          setSlipHint({
+            ok: false,
+            text: tc("Allow photo access to pick a slip."),
+          });
+        } else if (picked.reason === "too_large") {
+          setSlipHint({
+            ok: false,
+            text: tc(
+              "That file is over 12 MB. Split the export into 12-month chunks.",
+            ),
+          });
+        } else if (picked.reason === "unavailable") {
+          setSlipHint({
+            ok: false,
+            text: tc(
+              "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
+            ),
+          });
+        }
         return;
       }
-      setAmount(typed);
-      setEntryDate(read.occurred_on);
-      setSlipHint({ ok: true, text: tc("From your slip") });
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : undefined;
-      setSlipHint({ ok: false, text: tc(spendImportUserMessage(code)) });
-    } finally {
-      setBusy(false);
-    }
-  }, [tc]);
+      setBusy(true);
+      setSlipHint(null);
+      try {
+        const read = await readSpendSlip(picked.blob, picked.filename);
+        const typed = slipAmountToInput(read.amount_minor);
+        if (typed === null) {
+          setSlipHint({
+            ok: false,
+            text: tc(spendImportUserMessage("BAD_AMOUNT")),
+          });
+          return;
+        }
+        setAmount(typed);
+        setEntryDate(read.occurred_on);
+        setSlipHint({ ok: true, text: tc("From your slip") });
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : undefined;
+        setSlipHint({ ok: false, text: tc(spendImportUserMessage(code)) });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [tc],
+  );
 
   const onSave = useCallback(async () => {
     const baht = Number(amount.replace(/,/g, ""));
@@ -633,7 +664,7 @@ export function CustomerSpendScreen() {
                 txType === "expense" && styles.segmentLabelOn,
               ]}
             >
-              {tc("Money out")}
+              {tc("Expense")}
             </Text>
           </Pressable>
           <Pressable
@@ -663,7 +694,7 @@ export function CustomerSpendScreen() {
                 txType === "income" && styles.segmentLabelOn,
               ]}
             >
-              {tc("Money in")}
+              {tc("Income")}
             </Text>
           </Pressable>
         </View>
@@ -712,7 +743,8 @@ export function CustomerSpendScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={tc("Read slip photo")}
-              onPress={() => void onReadSlip()}
+              accessibilityState={{ expanded: slipMenuOpen }}
+              onPress={() => setSlipMenuOpen((open) => !open)}
               disabled={busy}
               style={[
                 styles.cameraButton,
@@ -734,6 +766,34 @@ export function CustomerSpendScreen() {
               </Svg>
             </Pressable>
           </View>
+          {/*
+           * Photos first, because that is where a slip already is: a member
+           * screenshots a transfer far more often than they photograph paper,
+           * and the files browser — the only source this button used to have —
+           * cannot see the camera roll at all.
+           */}
+          {slipMenuOpen ? (
+            <View style={styles.slipMenu}>
+              {(
+                [
+                  ["photos", "Choose from photos"],
+                  ["camera", "Take a photo"],
+                  ["files", "Browse files"],
+                ] as const
+              ).map(([source, label]) => (
+                <Pressable
+                  key={source}
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => void onReadSlip(source)}
+                  style={styles.slipMenuItem}
+                >
+                  <Text style={styles.slipMenuLabel}>{tc(label)}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
           {slipHint ? (
             <Text style={slipHint.ok ? styles.slipHint : styles.slipHintBad}>
               {slipHint.ok ? `✦ ${slipHint.text}` : slipHint.text}
@@ -962,233 +1022,263 @@ export function CustomerSpendScreen() {
           </Pressable>
         </View>
 
-        {/* 3 · frames */}
-        <View style={styles.framesRow}>
-          <View style={styles.frameCard}>
-            <Text style={styles.frameLabel}>{tc("Money in")}</Text>
-            <Text style={[styles.frameValue, styles.frameValuePos]}>
-              +{formatSummaryBaht(came)}
-            </Text>
-          </View>
-          <View style={styles.frameCard}>
-            <Text style={styles.frameLabel}>{tc("Money out")}</Text>
-            <Text style={styles.frameValue}>{formatSummaryBaht(spent)}</Text>
-          </View>
-          <View style={styles.frameCard}>
-            <Text style={styles.frameLabel}>{tc("Left over")}</Text>
-            <Text
-              style={[styles.frameValue, leftOver >= 0 && styles.frameValuePos]}
-            >
-              {leftOver >= 0
-                ? `+${formatSummaryBaht(leftOver)}`
-                : `-${formatSummaryBaht(Math.abs(leftOver))}`}
-            </Text>
-          </View>
-        </View>
-
-        {change === null ? (
-          <Text style={styles.step}>{tc("No last month to compare")}</Text>
-        ) : (
-          <Text style={change <= 0 ? styles.deltaDown : styles.deltaUp}>
-            {change <= 0 ? "▼" : "▲"} {Math.abs(change)}% {tc("vs last month")}
-          </Text>
-        )}
-
-        {/* 4 · the chart */}
-        <View style={styles.sectionLeadRow}>
-          <Text style={styles.sectionLeadText}>
-            {tc(
-              summaryFilter === "all"
-                ? "In and out"
-                : summaryFilter === "in"
-                  ? "Where it came from"
-                  : "Where it went",
-            )}
-          </Text>
-        </View>
-
         {/*
-         * All compares the two directions; a ring cannot, because its arcs
-         * would be parts of income-plus-spending, a total nobody tracks. The
-         * other two modes are one direction split by category, which is what a
-         * ring is actually for (owner call 2026-09-07, design A of two).
+         * The month's body, and one big target for View all.
+         *
+         * The frames, the chart and the category list are ONE Pressable
+         * (owner call 2026-09-11): a member after the detail aims at the
+         * numbers, not at a 15px link under them. The month dropdown and the
+         * All / in / out buttons stay OUTSIDE it — on web a Pressable renders
+         * a <button>, and a button inside a button is invalid markup that
+         * fires both handlers, so picking a filter would also navigate away.
          */}
-        {summaryFilter === "all" ? (
-          <View style={styles.duo}>
-            <View style={styles.duoRow}>
-              <View style={styles.duoHead}>
-                <Text style={styles.duoLabelIn}>{tc("Money in")}</Text>
-                <Text style={styles.duoValueIn}>
-                  {formatBaht(summary?.income_minor ?? 0)}
-                </Text>
-              </View>
-              <View style={styles.duoTrack}>
-                <View
-                  style={[
-                    styles.duoFillIn,
-                    { width: directionBars.inWidth as `${number}%` },
-                  ]}
-                />
-              </View>
-            </View>
-
-            <View style={styles.duoRow}>
-              <View style={styles.duoHead}>
-                <Text style={styles.duoLabelOut}>{tc("Money out")}</Text>
-                <Text style={styles.duoValueOut}>
-                  {formatBaht(summary?.expense_minor ?? 0)}
-                </Text>
-              </View>
-              <View style={styles.duoTrack}>
-                <View
-                  style={[
-                    styles.duoFillOut,
-                    { width: directionBars.outWidth as `${number}%` },
-                  ]}
-                />
-              </View>
-            </View>
-
-            <View style={styles.duoBalance}>
-              <Text style={styles.duoBalanceLabel}>
-                {tc(directionBars.short ? "Short by" : "Left over")}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tc("View all")}
+          onPress={() => router.push("/spend/all")}
+          style={styles.summaryBody}
+        >
+          {/* 3 · frames */}
+          <View style={styles.framesRow}>
+            <View style={styles.frameCard}>
+              <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+              <Text style={[styles.frameValue, styles.frameValuePos]}>
+                +{formatSummaryBaht(came)}
               </Text>
+            </View>
+            <View style={styles.frameCard}>
+              <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+              <Text style={styles.frameValue}>{formatSummaryBaht(spent)}</Text>
+            </View>
+            <View style={styles.frameCard}>
+              <Text style={styles.frameLabel}>{tc("Left over")}</Text>
               <Text
-                style={
-                  directionBars.short
-                    ? styles.duoBalanceShort
-                    : styles.duoBalanceLeft
-                }
+                style={[
+                  styles.frameValue,
+                  leftOver >= 0 && styles.frameValuePos,
+                ]}
               >
-                {directionBars.short ? "−" : "+"}
-                {formatBaht(Math.abs(directionBars.balance_minor))}
+                {leftOver >= 0
+                  ? `+${formatSummaryBaht(leftOver)}`
+                  : `-${formatSummaryBaht(Math.abs(leftOver))}`}
               </Text>
             </View>
           </View>
-        ) : (
-        <View style={styles.donutWrap}>
-          <View style={styles.donutRing}>
-            <Svg
-              accessibilityRole="image"
-              height="100%"
-              viewBox="0 0 118 118"
-              width="100%"
-            >
-              <G fill="none" transform="rotate(-90 59 59)">
-                <Circle
-                  cx={59}
-                  cy={59}
-                  r={SPEND_DONUT_RADIUS}
-                  stroke={themeColors.fieldMuted}
-                  strokeWidth={15}
-                />
-                {donutArcs.map((arc) => (
-                  <Circle
-                    key={arc.category}
-                    cx={59}
-                    cy={59}
-                    r={SPEND_DONUT_RADIUS}
-                    stroke={arc.colour}
-                    strokeDasharray={`${arc.length} ${SPEND_DONUT_CIRCUMFERENCE}`}
-                    strokeDashoffset={arc.offset}
-                    strokeWidth={15}
-                  />
-                ))}
-              </G>
-            </Svg>
+
+          {change === null ? (
+            <Text style={styles.step}>{tc("No last month to compare")}</Text>
+          ) : (
+            <Text style={change <= 0 ? styles.deltaDown : styles.deltaUp}>
+              {change <= 0 ? "▼" : "▲"} {Math.abs(change)}%{" "}
+              {tc("vs last month")}
+            </Text>
+          )}
+
+          {/* 4 · the chart */}
+          <View style={styles.sectionLeadRow}>
+            <Text style={styles.sectionLeadText}>
+              {tc(
+                summaryFilter === "all"
+                  ? "In and out"
+                  : summaryFilter === "in"
+                    ? "Where it came from"
+                    : "Where it went",
+              )}
+            </Text>
           </View>
 
-          <View style={styles.donutLegend}>
-            {donutArcs.length === 0 ? (
-              <Text style={styles.step}>
-                {tc(
-                  summaryFilter === "in"
-                    ? "No money in recorded"
-                    : "Nothing recorded yet",
-                )}
-              </Text>
-            ) : (
-              donutArcs.map((arc) => {
-                const look = spendCategoryLookFor(arc.category, ownCategories);
-                return (
-                  <View key={arc.category} style={styles.donutLegendRow}>
-                    <View
-                      style={[styles.donutDot, { backgroundColor: arc.colour }]}
+          {/*
+           * All compares the two directions; a ring cannot, because its arcs
+           * would be parts of income-plus-spending, a total nobody tracks. The
+           * other two modes are one direction split by category, which is what a
+           * ring is actually for (owner call 2026-09-07, design A of two).
+           */}
+          {summaryFilter === "all" ? (
+            <View style={styles.duo}>
+              <View style={styles.duoRow}>
+                <View style={styles.duoHead}>
+                  <Text style={styles.duoLabelIn}>{tc("Money in")}</Text>
+                  <Text style={styles.duoValueIn}>
+                    {formatBaht(summary?.income_minor ?? 0)}
+                  </Text>
+                </View>
+                <View style={styles.duoTrack}>
+                  <View
+                    style={[
+                      styles.duoFillIn,
+                      { width: directionBars.inWidth as `${number}%` },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.duoRow}>
+                <View style={styles.duoHead}>
+                  <Text style={styles.duoLabelOut}>{tc("Money out")}</Text>
+                  <Text style={styles.duoValueOut}>
+                    {formatBaht(summary?.expense_minor ?? 0)}
+                  </Text>
+                </View>
+                <View style={styles.duoTrack}>
+                  <View
+                    style={[
+                      styles.duoFillOut,
+                      { width: directionBars.outWidth as `${number}%` },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.duoBalance}>
+                <Text style={styles.duoBalanceLabel}>
+                  {tc(directionBars.short ? "Short by" : "Left over")}
+                </Text>
+                <Text
+                  style={
+                    directionBars.short
+                      ? styles.duoBalanceShort
+                      : styles.duoBalanceLeft
+                  }
+                >
+                  {directionBars.short ? "−" : "+"}
+                  {formatBaht(Math.abs(directionBars.balance_minor))}
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.donutWrap}>
+              <View style={styles.donutRing}>
+                <Svg
+                  accessibilityRole="image"
+                  height="100%"
+                  viewBox="0 0 118 118"
+                  width="100%"
+                >
+                  <G fill="none" transform="rotate(-90 59 59)">
+                    <Circle
+                      cx={59}
+                      cy={59}
+                      r={SPEND_DONUT_RADIUS}
+                      stroke={themeColors.fieldMuted}
+                      strokeWidth={15}
                     />
-                    <Text numberOfLines={1} style={styles.donutLegendText}>
-                      {look.emoji ? `${look.emoji} ` : ""}
-                      {tc(arc.category)}
-                    </Text>
+                    {donutArcs.map((arc) => (
+                      <Circle
+                        key={arc.category}
+                        cx={59}
+                        cy={59}
+                        r={SPEND_DONUT_RADIUS}
+                        stroke={arc.colour}
+                        strokeDasharray={`${arc.length} ${SPEND_DONUT_CIRCUMFERENCE}`}
+                        strokeDashoffset={arc.offset}
+                        strokeWidth={15}
+                      />
+                    ))}
+                  </G>
+                </Svg>
+              </View>
+
+              <View style={styles.donutLegend}>
+                {donutArcs.length === 0 ? (
+                  <Text style={styles.step}>
+                    {tc(
+                      summaryFilter === "in"
+                        ? "No money in recorded"
+                        : "Nothing recorded yet",
+                    )}
+                  </Text>
+                ) : (
+                  donutArcs.map((arc) => {
+                    const look = spendCategoryLookFor(
+                      arc.category,
+                      ownCategories,
+                    );
+                    return (
+                      <View key={arc.category} style={styles.donutLegendRow}>
+                        <View
+                          style={[
+                            styles.donutDot,
+                            { backgroundColor: arc.colour },
+                          ]}
+                        />
+                        <Text numberOfLines={1} style={styles.donutLegendText}>
+                          {look.emoji ? `${look.emoji} ` : ""}
+                          {tc(arc.category)}
+                        </Text>
+                      </View>
+                    );
+                  })
+                )}
+              </View>
+            </View>
+          )}
+
+          {/*
+           * 5 · list. Every category from both directions on All, grouped so a
+           * salary is never mistaken for a bill. Only All shows the headings —
+           * with one group there is nothing to tell apart.
+           */}
+          {sliceGroups.map((group) => (
+            <View key={group.direction} style={styles.groupWrap}>
+              {summaryFilter === "all" ? (
+                <View style={styles.groupHead}>
+                  <View
+                    style={
+                      group.direction === "in"
+                        ? styles.groupDotIn
+                        : styles.groupDotOut
+                    }
+                  />
+                  <Text style={styles.groupHeadLabel}>
+                    {tc(group.direction === "in" ? "Money in" : "Money out")}
+                  </Text>
+                </View>
+              ) : null}
+
+              {group.slices.map((slice) => {
+                const look = spendCategoryLookFor(
+                  slice.category,
+                  ownCategories,
+                );
+                const colour = colourForCategory(slice.category);
+                return (
+                  <View key={slice.category} style={styles.pieRow}>
+                    <View style={styles.pieHeader}>
+                      <Text style={styles.metric}>
+                        {look.emoji ? `${look.emoji} ` : ""}
+                        {tc(slice.category)}
+                      </Text>
+                      <Text style={styles.metric}>
+                        {formatBaht(slice.amount_minor)}
+                      </Text>
+                    </View>
+                    <View style={styles.pieTrack}>
+                      <View
+                        style={[
+                          styles.pieBar,
+                          {
+                            backgroundColor: colour,
+                            width: pieWidth(
+                              slice.amount_minor,
+                              group.total_minor,
+                            ),
+                          },
+                        ]}
+                      />
+                    </View>
                   </View>
                 );
-              })
-            )}
-          </View>
-        </View>
-        )}
+              })}
+            </View>
+          ))}
 
-        {/*
-         * 5 · list. Every category from both directions on All, grouped so a
-         * salary is never mistaken for a bill. Only All shows the headings —
-         * with one group there is nothing to tell apart.
-         */}
-        {sliceGroups.map((group) => (
-          <View key={group.direction} style={styles.groupWrap}>
-            {summaryFilter === "all" ? (
-              <View style={styles.groupHead}>
-                <View
-                  style={
-                    group.direction === "in"
-                      ? styles.groupDotIn
-                      : styles.groupDotOut
-                  }
-                />
-                <Text style={styles.groupHeadLabel}>
-                  {tc(group.direction === "in" ? "Money in" : "Money out")}
-                </Text>
-              </View>
-            ) : null}
-
-            {group.slices.map((slice) => {
-              const look = spendCategoryLookFor(slice.category, ownCategories);
-              const colour = colourForCategory(slice.category);
-              return (
-                <View key={slice.category} style={styles.pieRow}>
-                  <View style={styles.pieHeader}>
-                    <Text style={styles.metric}>
-                      {look.emoji ? `${look.emoji} ` : ""}
-                      {tc(slice.category)}
-                    </Text>
-                    <Text style={styles.metric}>
-                      {formatBaht(slice.amount_minor)}
-                    </Text>
-                  </View>
-                  <View style={styles.pieTrack}>
-                    <View
-                      style={[
-                        styles.pieBar,
-                        {
-                          backgroundColor: colour,
-                          width: pieWidth(
-                            slice.amount_minor,
-                            group.total_minor,
-                          ),
-                        },
-                      ]}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        ))}
-
-        {cashback > 0 ? (
-          <View style={styles.pieHeader}>
-            <Text style={styles.metric}>{tc("GoGoCash cashback")}</Text>
-            <Text style={styles.cashbackValue}>+{formatBaht(cashback)}</Text>
-          </View>
-        ) : null}
+          {cashback > 0 ? (
+            <View style={styles.pieHeader}>
+              <Text style={styles.metric}>{tc("GoGoCash cashback")}</Text>
+              <Text style={styles.cashbackValue}>+{formatBaht(cashback)}</Text>
+            </View>
+          ) : null}
+        </Pressable>
 
         <Pressable
           accessibilityRole="button"
@@ -1773,6 +1863,32 @@ function createSpendStyles(colors: ThemeColors) {
      * Same 38 height as Save, so the amount line ends on a control that lines
      * up with the panel's other edges instead of a stray icon.
      */
+    /*
+     * The slip source menu. Sits in the flow under the amount rather than
+     * floating: the panel is inside a scroll view, and an absolute menu here
+     * was clipped by the categories row below it.
+     */
+    slipMenu: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      overflow: "hidden",
+    },
+    slipMenuItem: {
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      justifyContent: "center",
+      minHeight: CONTROL_HEIGHT,
+      paddingHorizontal: spacing.md,
+    },
+    slipMenuLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
+    },
     cameraButton: {
       alignItems: "center",
       borderColor: colors.panelLine,
@@ -2108,6 +2224,14 @@ function createSpendStyles(colors: ThemeColors) {
     },
     summaryHeroCard: {
       borderColor: pickThemed(colors, "#3B4A44", colors.borderStrong),
+      gap: spacing.md,
+    },
+    /*
+     * The tappable body. It carries the card's own gap, because wrapping the
+     * rows in one view took them out of the card's flex gap and stacked the
+     * frames, the chart and the list flush against each other.
+     */
+    summaryBody: {
       gap: spacing.md,
     },
     monthSection: {
