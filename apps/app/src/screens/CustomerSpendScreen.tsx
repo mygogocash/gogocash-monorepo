@@ -1174,7 +1174,7 @@ export function CustomerSpendScreen() {
                 summaryFilter === "in" && styles.segmentButtonLabelActive,
               ]}
             >
-              {tc("Money in")}
+              {tc("Income")}
             </Text>
           </Pressable>
           <Pressable
@@ -1191,7 +1191,7 @@ export function CustomerSpendScreen() {
                 summaryFilter === "out" && styles.segmentButtonLabelActive,
               ]}
             >
-              {tc("Money out")}
+              {tc("Expense")}
             </Text>
           </Pressable>
         </View>
@@ -1215,13 +1215,13 @@ export function CustomerSpendScreen() {
           {/* 3 · frames */}
           <View style={styles.framesRow}>
             <View style={styles.frameCard}>
-              <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+              <Text style={styles.frameLabel}>{tc("Income")}</Text>
               <Text style={[styles.frameValue, styles.frameValuePos]}>
                 +{formatSummaryBaht(came)}
               </Text>
             </View>
             <View style={styles.frameCard}>
-              <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+              <Text style={styles.frameLabel}>{tc("Expense")}</Text>
               <Text style={styles.frameValue}>{formatSummaryBaht(spent)}</Text>
             </View>
             <View style={styles.frameCard}>
@@ -1277,7 +1277,7 @@ export function CustomerSpendScreen() {
             <View style={styles.duo}>
               <View style={styles.duoRow}>
                 <View style={styles.duoHead}>
-                  <Text style={styles.duoLabelIn}>{tc("Money in")}</Text>
+                  <Text style={styles.duoLabelIn}>{tc("Income")}</Text>
                   <Text style={styles.duoValueIn}>
                     {formatBaht(summary?.income_minor ?? 0)}
                   </Text>
@@ -1294,7 +1294,7 @@ export function CustomerSpendScreen() {
 
               <View style={styles.duoRow}>
                 <View style={styles.duoHead}>
-                  <Text style={styles.duoLabelOut}>{tc("Money out")}</Text>
+                  <Text style={styles.duoLabelOut}>{tc("Expense")}</Text>
                   <Text style={styles.duoValueOut}>
                     {formatBaht(summary?.expense_minor ?? 0)}
                   </Text>
@@ -1363,7 +1363,7 @@ export function CustomerSpendScreen() {
                   <Text style={styles.step}>
                     {tc(
                       summaryFilter === "in"
-                        ? "No money in recorded"
+                        ? "No income recorded"
                         : "Nothing recorded yet",
                     )}
                   </Text>
@@ -1410,7 +1410,7 @@ export function CustomerSpendScreen() {
                     }
                   />
                   <Text style={styles.groupHeadLabel}>
-                    {tc(group.direction === "in" ? "Money in" : "Money out")}
+                    {tc(group.direction === "in" ? "Income" : "Expense")}
                   </Text>
                 </View>
               ) : null}

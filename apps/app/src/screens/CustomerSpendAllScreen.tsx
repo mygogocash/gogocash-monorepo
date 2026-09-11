@@ -388,8 +388,8 @@ export function CustomerSpendAllScreen() {
         {(
           [
             ["all", "All"],
-            ["in", "Money in"],
-            ["out", "Money out"],
+            ["in", "Income"],
+            ["out", "Expense"],
           ] as const
         ).map(([value, label]) => (
           <Pressable
@@ -419,13 +419,13 @@ export function CustomerSpendAllScreen() {
       {/* the three totals — always all three, whichever button is on */}
       <View style={styles.framesRow}>
         <View style={styles.frameCard}>
-          <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+          <Text style={styles.frameLabel}>{tc("Income")}</Text>
           <Text style={[styles.frameValue, styles.frameValuePos]}>
             +{formatCompactBaht(came)}
           </Text>
         </View>
         <View style={styles.frameCard}>
-          <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+          <Text style={styles.frameLabel}>{tc("Expense")}</Text>
           <Text style={styles.frameValue}>{formatCompactBaht(spent)}</Text>
         </View>
         <View style={styles.frameCard}>
@@ -855,9 +855,27 @@ function createStyles(colors: ThemeColors) {
       minHeight: 40,
       paddingHorizontal: spacing.xs,
     },
+    /*
+     * A DEEP green, so the label on it can be white (owner call 2026-09-11).
+     *
+     * The selected pill was the brand mint carrying near-black ink. White on
+     * that mint measures 2.08:1, and the palette already records the same
+     * failure for the dark variant — "white was 1.80:1 and failed AA at every
+     * size" — so the label could not simply be recoloured. The fill had to move
+     * with it.
+     *
+     * Per theme, because one token cannot serve both. `accent` is #005D46 on
+     * light, where white reads 7.91:1 — but on dark `accent` is #5EEAD4, a
+     * LIGHT mint meant for text, where white would land near 1.6:1. The dark
+     * fill is chosen instead against two bars at once: white on it at 5.13:1,
+     * and the pill itself against the #1A1F1D card at 3.26:1, so the selected
+     * state is legible AND visibly a pill. Deeper greens carry white better but
+     * disappear into the card; `#0D3D32` reaches 12.13:1 on white and only
+     * 1.38:1 on the card.
+     */
     segmentButtonActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
+      backgroundColor: pickThemed(colors, colors.accent, "#007D5E"),
+      borderColor: pickThemed(colors, colors.accent, "#007D5E"),
     },
     segmentButtonLabel: {
       color: colors.muted,
@@ -867,7 +885,8 @@ function createStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     segmentButtonLabelActive: {
-      color: colors.onPrimaryDark,
+      /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
+      color: colors.white,
       fontWeight: typography.actionWeight,
     },
     framesRow: {

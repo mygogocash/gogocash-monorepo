@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /*
- * #2526 — on /spend/all the month dropdown, All / Money in / Money out, and
+ * #2526 — on /spend/all the month dropdown, All / Income / Expense, and
  * the three totals used to live in the scrolling children. Changing month
  * after reading a busy list meant a round trip to the top.
  *
@@ -83,8 +83,10 @@ describe("GoGoSpend records — sticky month and direction filters (#2526)", () 
   it("keeps the signed-off filter controls: month, direction, three totals", () => {
     expect(source).toContain("spendMonthLabel");
     expect(source).toContain('["all", "All"]');
-    expect(source).toContain('["in", "Money in"]');
-    expect(source).toContain('["out", "Money out"]');
+    // Renamed from "Money in" / "Money out" on the owner's call 2026-09-11 so
+    // the filters and the add panel share one vocabulary.
+    expect(source).toContain('["in", "Income"]');
+    expect(source).toContain('["out", "Expense"]');
     expect(source).toContain('tc("Left over")');
   });
 

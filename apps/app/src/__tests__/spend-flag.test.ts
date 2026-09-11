@@ -172,8 +172,8 @@ describe("GoGoSpend surfaces (wiring)", () => {
     expect(screen).toContain('<Redirect href="/profile" />');
     // The front page records money; every other way of getting it in moved to
     // `/spend/import` on 2026-08-30, so the migration copy is asserted there.
-    expect(screen).toContain("Money out");
-    expect(screen).toContain("Money in");
+    expect(screen).toContain("Expense");
+    expect(screen).toContain("Income");
     expect(screen).toContain("/spend/import");
     expect(screen).toContain("/spend/all");
 
