@@ -1,7 +1,10 @@
 import { View } from "react-native";
 
 import { SponsoredMissionCard } from "@mobile/components/SponsoredMissionCard";
-import { isSponsorMvpEEnabled } from "@mobile/config/featureFlags";
+import {
+  isSponsorKillAllEnabled,
+  isSponsorMvpEEnabled,
+} from "@mobile/config/featureFlags";
 import { useLiveSponsoredMissions } from "@mobile/quest/sponsoredMissionsResource";
 
 /**
@@ -10,7 +13,7 @@ import { useLiveSponsoredMissions } from "@mobile/quest/sponsoredMissionsResourc
  * quest_type "sponsor".
  */
 export function SponsoredMissionsSection() {
-  if (!isSponsorMvpEEnabled()) {
+  if (!isSponsorMvpEEnabled() || isSponsorKillAllEnabled()) {
     return null;
   }
 

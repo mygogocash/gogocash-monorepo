@@ -387,16 +387,18 @@ describe('API route inventory', () => {
     // from: whoever can see the total can see the lines that made it. Read
     // only; it credits nothing.
     // +1 controller / +1 path / +1 total / +1 public 2026-09-11:
-    // SponsorMissionsController GET /sponsor/missions/live (#2465) — public
+    // SponsorMissionsController GET /sponsor/missions/live (#2465)
+    // +0 controllers / +5 paths / +5 total / +5 role_gated 2026-09-11:
+    // #2466 month-close CSVs + CPA create/submit-signoff/signoff under /admin/sponsors. — public
     // Quest-board feed of live + badge-gated missions with /go codes only.
     // No destination_url; no Partner Connect events scaffold.
     expect(inventory.counts).toEqual({
-      total: 531,
+      total: 536,
       controllers: 81,
-      paths: 457,
+      paths: 462,
       public: 86,
       authenticated: 119,
-      role_gated: 319,
+      role_gated: 324,
       partner_scoped: 1,
       internal: 6,
     });
@@ -452,6 +454,35 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/sponsors/accounts'),
     ).toMatchObject({ classification: 'role-gated' });
+
+    expect(
+      findRoute(
+        inventory,
+        'GET',
+        '/admin/sponsors/campaigns/{id}/month-close.csv',
+      ),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(
+        inventory,
+        'GET',
+        '/admin/sponsors/campaigns/{id}/month-close-internal.csv',
+      ),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(inventory, 'POST', '/admin/sponsors/invoices/cpa'),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/sponsors/invoices/{id}/submit-signoff',
+      ),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(inventory, 'POST', '/admin/sponsors/invoices/{id}/signoff'),
+    ).toMatchObject({ classification: 'role-gated' });
+
     expect(findRoute(inventory, 'GET', '/sponsor/missions/live')).toMatchObject(
       {
         classification: 'public',

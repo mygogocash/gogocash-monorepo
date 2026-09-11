@@ -24,11 +24,20 @@ was [#2464](https://github.com/mygogocash/gogocash-monorepo/issues/2464).
 - Public feed `GET /sponsor/missions/live` returns only live + quest_board +
   badge-required + active link code. No PII. No Partner Connect events API.
 
+## Ops (#2466)
+
+- Kong month-close brand CSV is aggregates only; forbidden PII columns fail closed.
+- Wut sign-off (`pending_signoff` → `issued`) required before CPA invoice mark-paid.
+- `SPONSOR_KILL_ALL=1` / `EXPO_PUBLIC_ENABLE_SPONSOR_KILL_ALL=1` hides live cards and
+  blocks `/go` joins. Per-mission pause remains available.
+- `sponsor_homepage_cta` stays off; placement stays Quest board only.
+
 ## Forbidden
 
 - Homepage / wallet Sponsored modules in MVP.
 - Scaffolding `POST /v1/partner/events` (MVP-S #2467).
 - Conflating prize `quest_type: "sponsor"` with `SponsoredMission` CPA cards.
+- Partner CSV with phone / email / name / raw user id / `user_ref`.
 
 ## Source
 
