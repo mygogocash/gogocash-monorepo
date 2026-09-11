@@ -10,7 +10,10 @@ import {
   ControlSelect,
 } from "./Control";
 import { surface } from "./controlTokens";
-import { controlSystemViolations } from "../../../../scripts/control-system.mjs";
+import {
+  CONTROL_ROLE,
+  controlSystemViolations,
+} from "../../../../scripts/control-system.mjs";
 
 afterEach(cleanup);
 
@@ -91,6 +94,28 @@ describe("colour roles", () => {
     expect(cls).toContain("border-gray-300");
     expect(cls).toContain("dark:border-gray-600");
   });
+
+  /**
+   * A neutral-ramp hover needs its own dark twin. `hover:bg-gray-50` is a
+   * near-white fill: with no `dark:hover:` override it paints the control
+   * white in dark mode while the label stays `dark:text-gray-200`, so the
+   * text washes out the moment the pointer lands on it.
+   *
+   * `check-dark-pairs` cannot catch this — its scope is RESTING state only,
+   * and it deliberately ignores tokens behind an interaction variant. Brand
+   * ramps (brand/success/error/warning) are theme-neutral and are exempt for
+   * the same reason that gate exempts them.
+   */
+  it.each(Object.entries(CONTROL_ROLE as Record<string, string>))(
+    "given the %s role > then a neutral hover fill has a dark twin",
+    (_role, classes) => {
+      const neutralHover =
+        /(?:^|\s)hover:bg-(?:gray|slate|zinc|neutral|stone|white)/;
+      if (!neutralHover.test(classes)) return;
+
+      expect(classes).toMatch(/(?:^|\s)dark:hover:bg-/);
+    },
+  );
 
   it("given the ghost role > then it carries no fill and no border", () => {
     render(<ControlButton role="ghost">Inline</ControlButton>);

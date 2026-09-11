@@ -70,7 +70,7 @@ export const CONTROL_ROLE = {
   primary:
     "bg-brand-500 text-white hover:bg-brand-600 disabled:bg-brand-300 dark:disabled:bg-brand-800",
   secondary:
-    "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200",
+    "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/[0.06]",
   danger:
     "bg-error-500 text-white hover:bg-error-600 disabled:bg-error-300 dark:disabled:bg-error-800",
   ghost:
