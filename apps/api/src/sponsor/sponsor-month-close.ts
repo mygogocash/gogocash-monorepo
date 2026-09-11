@@ -22,7 +22,7 @@ export const SPONSOR_BRAND_CSV_COLUMNS = [
   'notes',
 ] as const;
 
-export const SPONSOR_INTERNAL_CSV_COLUMNS = [
+const SPONSOR_INTERNAL_CSV_COLUMNS = [
   ...SPONSOR_BRAND_CSV_COLUMNS,
   'billable_count',
   'sandbox_excluded_count',
@@ -209,7 +209,7 @@ function csvEscape(value: string | number): string {
   return raw;
 }
 
-export function renderSponsorCsv(
+function renderSponsorCsv(
   columns: readonly string[],
   rows: ReadonlyArray<Record<string, string | number>>,
 ): string {

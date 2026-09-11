@@ -30,11 +30,3 @@ export function isSponsorHomepageCtaEnabled(
 ): boolean {
   return value === '1';
 }
-
-export function assertSponsorNotKilled(): void {
-  if (isSponsorKillAllEnabled()) {
-    const error = new Error('Sponsor kill switch is active');
-    (error as Error & { code?: string }).code = 'SPONSOR_KILL_ALL';
-    throw error;
-  }
-}
