@@ -866,26 +866,22 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.xs,
     },
     /*
-     * A DEEP green, so the label on it can be white (owner call 2026-09-11).
+     * The BRAND green, one colour for every button in the app (owner call 2026-09-12).
      *
-     * The selected pill was the brand mint carrying near-black ink. White on
-     * that mint measures 2.08:1, and the palette already records the same
-     * failure for the dark variant — "white was 1.80:1 and failed AA at every
-     * size" — so the label could not simply be recoloured. The fill had to move
-     * with it.
+     * This pill briefly carried a deeper per-theme green (`accent` on light, #007D5E on
+     * dark) chosen on 2026-09-11 so a white label could clear 4.5:1. The owner replaced
+     * that with brand consistency: a GoGoSpend pill must not be a different green from
+     * every other button, even a more readable one.
      *
-     * Per theme, because one token cannot serve both. `accent` is #005D46 on
-     * light, where white reads 7.91:1 — but on dark `accent` is #5EEAD4, a
-     * LIGHT mint meant for text, where white would land near 1.6:1. The dark
-     * fill is chosen instead against two bars at once: white on it at 5.13:1,
-     * and the pill itself against the #1A1F1D card at 3.26:1, so the selected
-     * state is legible AND visibly a pill. Deeper greens carry white better but
-     * disappear into the card; `#0D3D32` reaches 12.13:1 on white and only
-     * 1.38:1 on the card.
+     * THE COST, recorded rather than hidden: white on #00CC99 is 2.08:1, under the 4.5:1
+     * normal-text bar. That is the same figure the app already accepts on ~100 other brand
+     * buttons — see `onPrimary` in `colorPalettes` — so this pill now fails exactly as they
+     * do rather than differently. `on-primary-label` pins the label token; the ratio is
+     * asserted as a measured fact in `quest-period-chip-contrast`.
      */
     segmentButtonActive: {
-      backgroundColor: pickThemed(colors, colors.accent, "#007D5E"),
-      borderColor: pickThemed(colors, colors.accent, "#007D5E"),
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
     },
     segmentButtonLabel: {
       color: colors.muted,
@@ -896,7 +892,7 @@ function createStyles(colors: ThemeColors) {
     },
     segmentButtonLabelActive: {
       /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
-      color: colors.white,
+      color: colors.onPrimary,
       fontWeight: typography.actionWeight,
     },
     framesRow: {

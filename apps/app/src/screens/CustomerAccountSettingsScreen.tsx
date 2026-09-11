@@ -1791,7 +1791,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     },
     pdpaPrimaryButton: {
       alignItems: "center",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
@@ -1800,7 +1800,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     pdpaPrimaryButtonText: {
-      color: colors.onPrimaryDark,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",

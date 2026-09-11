@@ -255,13 +255,13 @@ function createWalletCouponsStyles(colors: ThemeColors) {
     },
     primaryButton: {
       alignItems: "center",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.md,
       justifyContent: "center",
       minHeight: 48,
     },
     primaryButtonText: {
-      color: pickThemed(colors, "#FFFFFF", colors.white),
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 16,
       fontWeight: "700",

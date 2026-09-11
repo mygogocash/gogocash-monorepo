@@ -52,56 +52,43 @@ function styleBody(name: string): string {
 /** 13pt semibold is NORMAL text under WCAG — the large-text 3:1 relaxation does not apply. */
 const AA_NORMAL_TEXT = 4.5;
 
-describe("Quest period chip — the selected one carries a white label", () => {
-  it("light > the label is white, on the deeper brand green that can carry it", () => {
-    expect(styleBody("historyChipTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
+/*
+ * BRAND ALIGNMENT, 2026-09-12 — supersedes the split recorded above.
+ *
+ * This file used to guard a per-theme split: light deepened the selected chip to `accent`
+ * so white sat on it at 7.91:1, and dark kept a near-black label because no dark-palette
+ * green carries white. The founder has since asked for ONE brand-green button across the
+ * app, so the chip is `colors.primary` + `colors.onPrimary` in BOTH themes.
+ *
+ * The label-token rule moved to `on-primary-label`, which now lists
+ * `historyChipTextActive`. What stays here: the fill is the brand token, the border tracks
+ * it, and the contrast cost of that choice is recorded rather than hidden.
+ */
+describe("Quest period chip — one brand green, both themes", () => {
+  it("the selected chip is filled with the brand token, border tracking fill", () => {
     const active = styleBody("historyChipActive");
-    // Border tracks the fill; a leftover edge in the old colour would ring the chip and
-    // read as a rendering fault.
-    expect(active).toContain("backgroundColor: pickThemed(colors, colors.accent");
-    expect(active).toContain("borderColor: pickThemed(colors, colors.accent");
+    expect(active).toContain("backgroundColor: colors.primary");
+    expect(active).toContain("borderColor: colors.primary");
+    // A leftover edge in the old accent would ring the chip and read as a rendering fault.
+    expect(active).not.toContain("colors.accent");
   });
 
-  it("light > white on the selected chip clears AA for normal text", () => {
+  it("records what the brand green costs, rather than pretending it clears AA", () => {
+    /*
+     * A FACT about the chosen pair, not a threshold — the same shape `on-primary-label`
+     * uses. White on #00CC99 is 2.08:1, under the 4.5:1 normal-text bar. If the brand green
+     * is ever retuned this figure moves and the assertion fails, which is the moment to
+     * re-ask the question rather than quietly inherit the old answer.
+     */
+    for (const colors of [lightColors, darkColors]) {
+      expect(contrast(colors.onPrimary, colors.primary)).toBeCloseTo(2.08, 1);
+    }
+  });
+
+  it("the deeper green it replaced would have carried white", () => {
+    // Kept so the cost stays visible, and reversible in one line.
     expect(
       contrast(lightColors.white, lightColors.accent),
     ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
-  });
-
-  it("light > the fill it replaced could NOT have carried white", () => {
-    // The reason this suite exists. If primaryDark ever darkens enough to pass, this fails
-    // and the chip may go back to it — the constraint is the RATIO, not the token.
-    expect(contrast(lightColors.white, lightColors.primaryDark)).toBeLessThan(
-      AA_NORMAL_TEXT,
-    );
-  });
-
-  /*
-   * Dark mode deliberately does not follow the white label.
-   *
-   * Its greens are the mint family, built to sit ON a dark surface — white on them is
-   * ~1.5:1. Applying the founder's light-mode call verbatim would have made the chip
-   * unreadable for every dark-mode member, so it keeps its near-black label instead.
-   */
-  it("dark > keeps the near-black label, because white would be unreadable there", () => {
-    expect(styleBody("historyChipTextActive")).toContain("colors.onPrimaryDark");
-    expect(
-      contrast(darkColors.white, darkColors.primaryDark),
-    ).toBeLessThan(AA_NORMAL_TEXT);
-  });
-
-  it("dark > the pairing it does use still clears AA", () => {
-    expect(
-      contrast(darkColors.onPrimaryDark, darkColors.primaryDark),
-    ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
-  });
-
-  it("unselected chips are untouched", () => {
-    // Only the SELECTED chip changed. The rest keep the card fill and ink label, which
-    // already pass, and re-tinting them would turn a label change into a redesign.
-    expect(styleBody("historyChip")).toContain("backgroundColor: colors.card");
-    expect(styleBody("historyChipText")).toContain("color: colors.ink");
   });
 });

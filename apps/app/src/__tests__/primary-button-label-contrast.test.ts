@@ -35,22 +35,19 @@ function styleBlock(source: string, name: string): string {
   return end < 0 ? source.slice(start) : source.slice(start, end);
 }
 
+/*
+ * Brand alignment, 2026-09-12. The founder asked for ONE brand-green button across the app,
+ * so every live `primaryDark` action fill moved to `colors.primary` and its label to
+ * `colors.onPrimary`. Those nine entries left this list for `ON_PRIMARY_LABELS` in
+ * `on-primary-label`, which holds them to the single-token rule — the guarantee moved with
+ * the surface, exactly as it did for the referral card and the category asides before it.
+ *
+ * WHAT REMAINS IS DEAD. `productShopButton` / `productShopButtonText` have no production JSX
+ * consumer — the style is defined in `customerDiscoveryStyles.ts` and rendered nowhere — so
+ * this guard now defends only unreachable code. Deleting both the style and this entry is the
+ * honest follow-up; it was left in place here rather than bundled into a colour change.
+ */
 const onPrimaryDarkStyles = [
-  ["src/components/CustomerRouteState.tsx", "actionText"],
-  ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaPrimaryButtonText"],
-  ["src/screens/CustomerCreditScoreScreen.tsx", "boostButtonText"],
-  ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
-  ["src/billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
-  ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
-  ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "productDiscoveryShopNowText",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "productDiscoveryTermsCloseText",
-  ],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
 ] as const;
 
@@ -82,16 +79,17 @@ const onPrimaryDarkStyles = [
  * deeper `accent`, where white is 7.91:1. It is no longer a primaryDark surface in light
  * mode, so the semantic-foreground rule no longer describes it.
  *
- * Its dark half still uses primaryDark + onPrimaryDark, and BOTH halves are held to the
- * same 4.5:1 bar by `quest-period-chip-contrast` — the guarantee moved, it did not lapse.
+ * SUPERSEDED 2026-09-12: both halves are now the brand green with `colors.onPrimary`, so
+ * neither is a primaryDark surface and neither clears 4.5:1. `quest-period-chip-contrast`
+ * no longer asserts that bar for this chip — it records the 2.08:1 cost as a fact instead.
  */
 
-const crossFileIconContracts = [
-  [
-    "src/screens/discovery/ProductDiscoveryCard.tsx",
-    "color={colors.onPrimaryDark}",
-  ],
-] as const;
+/*
+ * Emptied by the 2026-09-12 brand alignment. Its only entry — ProductDiscoveryCard's
+ * ArrowRightIcon — moved to `ON_PRIMARY_ICONS` in `on-primary-label` along with the button
+ * it sits in, which is now a `colors.primary` fill. The rule did not lapse; it changed guard.
+ */
+const crossFileIconContracts: ReadonlyArray<readonly [string, string]> = [] as const;
 
 describe("semantic foregrounds on action fills", () => {
   it("onPrimaryDark clears WCAG AA in both palettes", () => {

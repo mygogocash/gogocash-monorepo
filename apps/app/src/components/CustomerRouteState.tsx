@@ -443,8 +443,8 @@ function createRouteStateStyles(colors: ThemeColors) {
   },
   actionButton: {
     alignItems: "center",
-    backgroundColor: colors.primaryDark,
-    borderColor: colors.primaryDark,
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
     borderRadius: radii.chip,
     borderWidth: 1,
     justifyContent: "center",
@@ -455,7 +455,7 @@ function createRouteStateStyles(colors: ThemeColors) {
     backgroundColor: colors.card,
   },
   actionText: {
-    color: colors.onPrimaryDark,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: typography.action,
     fontWeight: typography.actionWeight,

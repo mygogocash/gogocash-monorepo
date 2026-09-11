@@ -151,7 +151,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     productDiscoverySidebarButtonActive: {
-      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      backgroundColor: colors.primary,
     },
     productDiscoverySidebarIconCell: {
       alignItems: "center",
@@ -168,7 +168,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 20,
     },
     productDiscoverySidebarTextActive: {
-      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
+      color: colors.onPrimary,
       fontWeight: "500",
     },
     productDiscoveryFilterPanel: {
@@ -226,8 +226,8 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     productDiscoveryPillActive: {
-      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
-      borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
     },
     productDiscoveryCashbackPillActive: {
       backgroundColor: colors.primarySoft,
@@ -241,7 +241,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     productDiscoveryPillTextActive: {
-      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
+      color: colors.onPrimary,
     },
     productDiscoveryCashbackPillTextActive: {
       color: colors.primaryDark,
@@ -363,7 +363,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     },
     productDiscoveryShopNowButton: {
       alignItems: "center",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       flexDirection: "row",
       gap: spacing.xs,
@@ -376,7 +376,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     productDiscoveryShopNowText: {
-      color: colors.onPrimaryDark,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",
@@ -460,14 +460,14 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryTermsCloseButton: {
       alignItems: "center",
       alignSelf: "flex-end",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       minHeight: 38,
       justifyContent: "center",
       paddingHorizontal: spacing.lg,
     },
     productDiscoveryTermsCloseText: {
-      color: colors.onPrimaryDark,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",
@@ -623,7 +623,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     shopDirectoryCategoryButtonActive: {
-      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      backgroundColor: colors.primary,
     },
     shopDirectoryCategoryIconCell: {
       alignItems: "center",
@@ -639,7 +639,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 18,
     },
     shopDirectoryCategoryTextActive: {
-      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
+      color: colors.onPrimary,
       fontWeight: "500",
     },
     shopDirectoryMain: {
@@ -692,8 +692,8 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     shopDirectoryPillActive: {
-      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
-      borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
     },
     shopDirectoryPillText: {
       color: colors.ink,
@@ -715,7 +715,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 20,
     },
     directorySortPillTextActive: {
-      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
+      color: colors.onPrimary,
     },
     shopDirectorySortBlock: {
       gap: spacing.sm,
@@ -920,7 +920,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
     },
     shopDirectoryPageButtonTextActive: {
-      color: colors.white,
+      color: colors.onPrimary,
     },
     categoryDirectoryPage: {
       gap: spacing.lg,

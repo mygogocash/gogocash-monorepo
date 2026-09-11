@@ -896,7 +896,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   railLabelActive: {
     // Selected rail item: white text on the green pill, but normal weight (not bold) —
     // inherits railLabel's typography.bodyWeight.
-    color: colors.white,
+    color: colors.onPrimary,
   },
   railAccordion: {
     gap: spacing.sm,
@@ -926,7 +926,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   },
   railSubLabelActive: {
     // Selected sub-nav item: white text, normal weight (not bold).
-    color: colors.white,
+    color: colors.onPrimary,
   },
   profileContent: {
     flex: 1,
@@ -1129,7 +1129,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     paddingHorizontal: 26,
   },
   walletWithdrawText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "600",

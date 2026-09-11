@@ -2024,18 +2024,18 @@ function createQuestScreenStyles(colors: ThemeColors) {
     /**
      * Selected chip. Founder call 2026-08-14: a WHITE label.
      *
-     * White needed a darker fill to sit on — on the old primaryDark (#00AA80) it was
-     * 2.97:1, and a 13pt semibold label is normal text, which holds to 4.5:1. Light mode
-     * therefore deepens one step to the brand's own dark green, where white is 7.91:1.
+     * Superseded 2026-09-12: ONE brand green for every button. The chip briefly used a
+     * per-theme split — `accent` on light where white reads 7.91:1, near-black on dark
+     * where no green carries white — and the owner replaced it with the brand token in
+     * both themes, so the chip matches every other button rather than being more readable
+     * than them.
      *
-     * Dark mode does NOT follow. Its greens are the mint family (#33D9AD), built to sit ON
-     * a dark surface — white on them is ~1.5:1, unreadable. It keeps the near-black label
-     * it already had at 9.25:1, which is the correct pairing for that palette rather than
-     * the same one applied twice.
+     * THE COST: white on #00CC99 is 2.08:1, under the 4.5:1 bar for this 13pt semibold
+     * label. Recorded as a measured fact in `quest-period-chip-contrast`.
      */
     historyChipActive: {
-      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
-      borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
     },
     historyChipText: {
       color: colors.ink,
@@ -2044,7 +2044,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
     },
     historyChipTextActive: {
-      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
+      color: colors.onPrimary,
     },
     historyPickerSelected: {
       color: colors.muted,

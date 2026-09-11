@@ -1010,7 +1010,7 @@ function createGoGoTrackScreenStyles(colors: ThemeColors) {
       fontWeight: "800",
     },
     sectionNavLabelActive: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: "800",

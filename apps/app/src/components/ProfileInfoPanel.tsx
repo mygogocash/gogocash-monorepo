@@ -1766,7 +1766,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     borderWidth: 1,
   },
   saveBtnActive: {
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.primary,
   },
   /** Commit row at the foot of the section, right-aligned to the card edge. */
   editActionsRow: {
@@ -1811,7 +1811,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontWeight: "500",
   },
   saveBtnTextActive: {
-    color: colors.onPrimaryDark,
+    color: colors.onPrimary,
     fontWeight: "600",
   },
   formCard: {

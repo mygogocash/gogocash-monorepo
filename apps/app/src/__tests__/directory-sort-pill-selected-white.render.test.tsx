@@ -47,26 +47,26 @@ function mount() {
 }
 
 describe("DirectorySearchPanel selected sort pill", () => {
-  it("selected Sort by label is white on the accent fill", () => {
+  it("selected Sort by label is white on the brand-green fill", () => {
     mount();
 
     const selected = screen.getByRole("button", { name: "All" });
     const idle = screen.getByRole("button", { name: "Popular" });
     expect(cssRgb(getComputedStyle(selected).backgroundColor)).toEqual(
-      hexChannels(lightColors.accent),
+      hexChannels(lightColors.primary),
     );
     expect(
       cssRgb(getComputedStyle(selected.querySelector("div") ?? selected).color),
-    ).toEqual(hexChannels(lightColors.white));
+    ).toEqual(hexChannels(lightColors.onPrimary));
 
     fireEvent.click(idle);
     const nowSelected = screen.getByRole("button", { name: "Popular" });
     expect(cssRgb(getComputedStyle(nowSelected).backgroundColor)).toEqual(
-      hexChannels(lightColors.accent),
+      hexChannels(lightColors.primary),
     );
     const label = nowSelected.querySelector("div");
     expect(cssRgb(getComputedStyle(label ?? nowSelected).color)).toEqual(
-      hexChannels(lightColors.white),
+      hexChannels(lightColors.onPrimary),
     );
   });
 });
