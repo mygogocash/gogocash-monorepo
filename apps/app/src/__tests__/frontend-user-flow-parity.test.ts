@@ -632,8 +632,8 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     appFile: "app/spend.tsx",
     expectedLinks: ["/profile", "/spend/all", "/spend/import"],
     landmarks: [
-      "Money out",
-      "Money in",
+      "Expense",
+      "Income",
       "Where it went",
       "View all",
       "ProfileSubPageFrame",

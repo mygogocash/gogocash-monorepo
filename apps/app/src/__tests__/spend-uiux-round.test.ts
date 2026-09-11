@@ -148,11 +148,23 @@ describe("GoGoSpend add panel — Expense and Income", () => {
     expect(panel).not.toContain('tc("Money in")');
   });
 
-  it("leaves the summary filters reading in and out", () => {
-    // Two different questions: what am I recording, versus which way did the
-    // month's money move. Only the first one changed.
-    expect(front).toContain('tc("Money out")');
-    expect(front).toContain('tc("Money in")');
+  it("names the summary filters the same way as the panel", () => {
+    /*
+     * REVERSED on the owner's call 2026-09-11. #2628 renamed the panel's switch
+     * and deliberately left these alone, on the reasoning that they answer a
+     * different question — "what am I recording" versus "which way did the
+     * month's money move". The owner asked for one vocabulary across the whole
+     * surface instead: a member reading "Expense" on the switch and "Money out"
+     * on the filter has to work out that they mean the same thing.
+     *
+     * Both wordings were already translated, so nothing was orphaned by the
+     * rename — `Income` and `Expense` resolve through spendCtaIncome and
+     * spendCtaExpense, which have shipped since #2628.
+     */
+    expect(front).toContain('tc("Expense")');
+    expect(front).toContain('tc("Income")');
+    expect(front).not.toContain('tc("Money out")');
+    expect(front).not.toContain('tc("Money in")');
   });
 
   it.each(["th", "vi"] as const)(
@@ -166,7 +178,9 @@ describe("GoGoSpend add panel — Expense and Income", () => {
 });
 
 describe("GoGoSpend amount field — the digits are not clipped", () => {
-  const front = read(FRONT);
+  // The #2630 line-box pin reads the stylesheet, which moved to
+  // `spend/spendStyles.ts` when the screen was split.
+  const front = [read(FRONT), read("src/spend/spendStyles.ts")].join("\n");
 
   /*
    * Seen on the iPhone 17 Pro simulator 2026-09-11: at `headline + 8` with no

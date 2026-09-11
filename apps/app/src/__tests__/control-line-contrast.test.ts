@@ -169,7 +169,8 @@ const PANEL_LINE_CONTROLS: ReadonlyArray<{
   styles: readonly string[];
 }> = [
   {
-    file: "src/screens/CustomerSpendScreen.tsx",
+    // The spend stylesheet moved out of the screen when it was split.
+    file: "src/spend/spendStyles.ts",
     styles: ["input", "cameraButton", "segment"],
   },
   { file: "src/components/SpendDatePicker.tsx", styles: ["field"] },

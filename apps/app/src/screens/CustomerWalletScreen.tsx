@@ -43,6 +43,11 @@ import {
   walletMetricRowIsCramped,
 } from "@mobile/account/walletMetricRow";
 import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
+import {
+  resolveWalletBaseCurrency,
+  shouldShowWalletCurrencyConvertNotice,
+  walletCurrencyConvertNoticeCopy,
+} from "@mobile/account/walletCurrencyConvertNotice";
 import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
 import {
   isWithdrawableGoGoCashMetric,
@@ -295,6 +300,19 @@ export function CustomerWalletScreen() {
       )}
       <WalletCashbackSummary
         compact={!isDesktop}
+        currencyConvertNotice={
+          shouldShowWalletCurrencyConvertNotice({
+            baseCurrency: resolveWalletBaseCurrency(session?.region),
+            rows: txRows,
+            // Fixtures and the loading hold both leave liveMetrics null — the
+            // notice is a live-data statement, same gate as #1732.
+            summaryBlocking: liveMetrics == null,
+          })
+            ? walletCurrencyConvertNoticeCopy(
+                resolveWalletBaseCurrency(session?.region),
+              )
+            : null
+        }
         liveMetrics={liveMetrics}
         showWithdrawAction={isDesktop}
       />
@@ -726,10 +744,13 @@ const cashbackHelpLines = [
 
 function WalletCashbackSummary({
   compact,
+  currencyConvertNotice,
   liveMetrics,
   showWithdrawAction,
 }: {
   compact: boolean;
+  /** #2625 — pending foreign-currency earn explanation; null hides the banner. */
+  currencyConvertNotice: string | null;
   liveMetrics: WalletMetricView[] | null;
   showWithdrawAction: boolean;
 }) {
@@ -877,6 +898,19 @@ function WalletCashbackSummary({
             {tc(
               "Cashback from a MyCashback account only appears here once that account is linked to your GoGoCash account. Contact support and we'll check it for you."
             )}
+          </Text>
+        </View>
+      ) : null}
+      {/* #2625 — pending rows can still show the network currency (USD on a
+          Thailand wallet). Summaries FX into the country base; this banner is
+          the explanation until approval converts the row. */}
+      {currencyConvertNotice ? (
+        <View
+          style={styles.cashbackHelpPanel}
+          testID="wallet-currency-convert-notice"
+        >
+          <Text style={styles.cashbackHelpLine}>
+            {tc(currencyConvertNotice)}
           </Text>
         </View>
       ) : null}

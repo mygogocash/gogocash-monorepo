@@ -44,8 +44,12 @@ function makeService(offers: unknown[]) {
   const categoryModel = leanChain([]);
   const offerModel = leanChain(offers);
 
+  // `listTxs` now resolves each row's wallet name as well as its category, so
+  // the wallet model needs the same lean chain rather than an empty object.
+  const walletModel = leanChain([]);
+
   const service = new SpendService(
-    {} as never,
+    walletModel as never,
     categoryModel as never,
     txModel as never,
     undefined,

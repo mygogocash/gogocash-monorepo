@@ -19,6 +19,22 @@ export type SpendSummary = {
   pie_in?: Array<{ category: string; amount_minor: number }>;
   tx_count: number;
   successful_import_count: number;
+  /**
+   * Approved cashback GoGoCash mirrored into the diary this month, in satang.
+   * A slice of `income_minor`, not a second total beside it.
+   *
+   * Optional because a server that has not shipped this yet returns a summary
+   * without it, and a card that leaves the line out beats one that throws.
+   */
+  cashback_minor?: number;
+  /**
+   * How many of the month's purchases were at a brand that pays cashback.
+   *
+   * A count, never an amount. The offer match carries `{ href, offer_name }`
+   * and no rate at all, so there is no baht figure to be had — see
+   * `matchMissedCashback` in the API.
+   */
+  missed_offer_count?: number;
 };
 
 /** One row of the summary card's month dropdown. */
@@ -35,6 +51,14 @@ export type SpendTxRow = {
   type: SpendTxType;
   amount_minor: number;
   category: string;
+  /**
+   * Which of the member's wallets this came out of — "Cash" unless they have
+   * said otherwise, which is what `addTx` upserts.
+   *
+   * Optional because a server that has not shipped this yet returns rows
+   * without it; treat a missing value as Cash rather than as no wallet.
+   */
+  wallet?: string;
   merchant?: string;
   note?: string;
   /**

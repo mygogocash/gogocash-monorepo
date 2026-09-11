@@ -278,7 +278,17 @@ export class SpendService {
      */
     const pieMap = new Map<string, number>();
     const pieInMap = new Map<string, number>();
+    /*
+     * The cashback GoGoCash already paid this member, mirrored into the diary
+     * as income and marked `autolog`. It is a SLICE of `income_minor`, not a
+     * second total beside it — the Overview card leans on that, so double
+     * counting it here would make the card disagree with its own figures.
+     */
+    let cashback = 0;
     for (const row of txs) {
+      if (row.type === 'income' && row.source === 'autolog') {
+        cashback += row.amount_minor;
+      }
       const into =
         row.type === 'expense'
           ? pieMap
@@ -303,10 +313,30 @@ export class SpendService {
         category: nameById.get(id) ?? 'Other',
         amount_minor,
       }));
+    /*
+     * How many of the month's purchases were at a brand that pays cashback.
+     *
+     * A COUNT, and never a baht total. `matchMissedCashback` resolves a
+     * merchant to `{ href, offer_name }` — it knows a live offer exists for
+     * that shop and nothing at all about the rate it would have paid. Stating
+     * a figure here would mean inventing one, on the screen where a member
+     * checks what their money did.
+     */
+    const offersByMerchant = await this.matchMissedCashback(
+      txs.map((row) => row.merchant ?? ''),
+    );
+    const missedOfferCount = offersByMerchant.size
+      ? txs.filter((row) =>
+          offersByMerchant.has(normalizeMerchant(row.merchant ?? '')),
+        ).length
+      : 0;
+
     return {
       month: start.slice(0, 7),
       expense_minor: expense,
       income_minor: income,
+      cashback_minor: cashback,
+      missed_offer_count: missedOfferCount,
       pie: slices(pieMap),
       pie_in: slices(pieInMap),
       tx_count: txs.length,
@@ -369,6 +399,33 @@ export class SpendService {
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
     );
+    /*
+     * Which wallet each row came out of.
+     *
+     * Every row has carried a `wallet_id` since the diary shipped and `addTx`
+     * has always upserted one, but the list never resolved it, so the wallets
+     * a member's money actually moves through were invisible to the app. Same
+     * shape as the category lookup directly above: one read for the ids on the
+     * page, never one per row.
+     */
+    const walletIds = [
+      ...new Set(txs.map((row) => String(row.wallet_id))),
+      /*
+       * Validity-checked rather than trusted. `wallet_id` is required by the
+       * schema, so every row written through this service has one — but a
+       * single malformed id would otherwise throw out of `new ObjectId` and
+       * take the member's whole month of records down with it. A row we cannot
+       * place falls back to Cash below, which is what `addTx` defaults to.
+       */
+    ].filter((id) => Types.ObjectId.isValid(id));
+    const wallets = walletIds.length
+      ? await this.walletModel
+          .find({ _id: { $in: walletIds.map((id) => new Types.ObjectId(id)) } })
+          .lean()
+      : [];
+    const walletById = new Map(
+      wallets.map((row) => [String(row._id), row.name]),
+    );
     const cashbackByMerchant = await this.matchMissedCashback(
       txs.map((row) => row.merchant ?? ''),
     );
@@ -381,6 +438,7 @@ export class SpendService {
         type: row.type,
         amount_minor: row.amount_minor,
         category: nameById.get(String(row.category_id)) ?? 'Other',
+        wallet: walletById.get(String(row.wallet_id)) ?? 'Cash',
         merchant,
         note: row.note,
         external_ref: row.external_ref ?? '',
