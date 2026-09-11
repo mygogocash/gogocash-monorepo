@@ -60,7 +60,16 @@ function styleBody(source: string, name: string): string {
 /** A boundary that has to be seen — WCAG 1.4.11 non-text contrast. */
 const VISIBLE_EDGE = 3;
 
-const screen = read("src/screens/CustomerSpendScreen.tsx");
+/*
+ * The screen's markup and its stylesheet now live in two files — the styles
+ * moved to `spend/spendStyles.ts` when the 2,549-line screen was split. These
+ * assertions are about the spend screen as a whole, so they read both. Nothing
+ * about what they assert changed; only where the source sits.
+ */
+const screen = [
+  read("src/screens/CustomerSpendScreen.tsx"),
+  read("src/spend/spendStyles.ts"),
+].join("\n");
 const picker = read("src/components/SpendDatePicker.tsx");
 
 function mix(first: string, second: string, amount: number): string {

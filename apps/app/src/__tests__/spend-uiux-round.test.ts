@@ -166,7 +166,9 @@ describe("GoGoSpend add panel — Expense and Income", () => {
 });
 
 describe("GoGoSpend amount field — the digits are not clipped", () => {
-  const front = read(FRONT);
+  // The #2630 line-box pin reads the stylesheet, which moved to
+  // `spend/spendStyles.ts` when the screen was split.
+  const front = [read(FRONT), read("src/spend/spendStyles.ts")].join("\n");
 
   /*
    * Seen on the iPhone 17 Pro simulator 2026-09-11: at `headline + 8` with no
