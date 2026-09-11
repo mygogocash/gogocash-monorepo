@@ -9,8 +9,7 @@ import { SponsorService } from './sponsor.service';
  * Unguarded on purpose: the Quest board renders for guests, and the payload
  * is marketing creative + `/go/{code}` only — no destination_url, no PII.
  * Draft/paused/ended never appear. Shopper taps hop through CustomerSponsorGoScreen.
- *
- * Do **not** scaffold POST /v1/partner/events here (Pim lock — MVP-S #2467).
+ * Partner SaaS ingest is SponsorPartnerEventsController (`POST /v1/partner/events`).
  */
 @ApiTags('Sponsors (public)')
 @Controller('sponsor/missions')

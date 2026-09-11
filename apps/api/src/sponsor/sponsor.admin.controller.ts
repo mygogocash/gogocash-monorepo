@@ -46,7 +46,7 @@ import {
  * AuthAdminGuard + RolesGuard; support+ reads; approver+ writes.
  *
  * Live unpaid exception: superadmin only + audit via SponsorService.
- * Do **not** scaffold POST /v1/partner/events here.
+ * Partner events live on SponsorPartnerEventsController (`/v1/partner/events`).
  *
  * Importers: sponsor.module.ts controllers[]. Affected API: /admin/sponsors/*.
  * Data: Mongo sponsor_* collections via SponsorService (satang ints, YYYY-MM).

@@ -35,7 +35,7 @@ was [#2464](https://github.com/mygogocash/gogocash-monorepo/issues/2464).
 ## Forbidden
 
 - Homepage / wallet Sponsored modules in MVP.
-- Scaffolding `POST /v1/partner/events` (MVP-S #2467).
+- Portal / self-serve partner API keys (#2468) — concierge webhook is MVP-S (#2467).
 - Conflating prize `quest_type: "sponsor"` with `SponsoredMission` CPA cards.
 - Partner CSV with phone / email / name / raw user id / `user_ref`.
 

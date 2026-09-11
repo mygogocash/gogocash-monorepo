@@ -19,6 +19,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
+- **Sponsor MVP-S OpenQuok webhook** — Concierge POST /v1/partner/events with Bearer+HMAC and SY-7 click join for billable SaaS events. `knowledge/cashback/sponsor-mvp-s-openquok-webhook.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
@@ -68,6 +69,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
 - **GoGoQuest Sponsor MVP-E shopper board** — Quest-board SponsoredMission cards reuse Week A mint path; badge gate blocks live without sponsored_badge_required. `knowledge/cashback/sponsor-mvp-e-quest-board.md`
+- **Sponsor MVP-S OpenQuok webhook** — Concierge POST /v1/partner/events with Bearer+HMAC and SY-7 click join for billable SaaS events. `knowledge/cashback/sponsor-mvp-s-openquok-webhook.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **Catalog WebMCP** — Page site tools on customer web for catalog Shop Now. Not GoGoTrack MCP. `knowledge/cashback/webmcp.md`
 

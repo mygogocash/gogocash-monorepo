@@ -500,14 +500,18 @@ export {
   campaignStatusImpliesSlotPaid,
   canTransition,
   isEcomAttributionBillable,
+  isSaasAttributionBillable,
   mapWalletStatusToAttributionType,
+  saasEventRequiresSy7,
   satangToThb,
+  SAAS_ATTRIBUTION_EVENT_TYPES,
   thbToSatang,
 } from "./sponsor.ts";
 export type {
   AttributionEventType,
   EcomAttributionEventType,
   MissionLiveGateInput,
+  SaasAttributionEventType,
   SponsoredBadgeGateInput,
   SponsorAccountStatus,
   SponsorCampaignStatus,

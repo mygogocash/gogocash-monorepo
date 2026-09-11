@@ -14,7 +14,9 @@ import {
   campaignStatusImpliesSlotPaid,
   canTransition,
   isEcomAttributionBillable,
+  isSaasAttributionBillable,
   mapWalletStatusToAttributionType,
+  saasEventRequiresSy7,
   satangToThb,
   thbToSatang,
 } from './sponsor.contract';
@@ -167,6 +169,52 @@ describe('sponsor.contract ecom billable rules', () => {
         clickJoinedWithinWindow: true,
       }),
     ).toBe(false);
+  });
+});
+
+describe('sponsor.contract SaaS billable rules (SY-7 / #2467)', () => {
+  it('trial_started is never billable even with signature + click', () => {
+    expect(
+      isSaasAttributionBillable({
+        type: 'trial_started',
+        signatureValid: true,
+        clickJoinedWithinWindow: true,
+      }),
+    ).toBe(false);
+    expect(saasEventRequiresSy7('trial_started')).toBe(false);
+  });
+
+  it('activated/paid_converted billable only with signature + click join', () => {
+    expect(
+      isSaasAttributionBillable({
+        type: 'activated',
+        signatureValid: true,
+        clickJoinedWithinWindow: true,
+      }),
+    ).toBe(true);
+    expect(
+      isSaasAttributionBillable({
+        type: 'paid_converted',
+        signatureValid: true,
+        clickJoinedWithinWindow: true,
+      }),
+    ).toBe(true);
+    expect(
+      isSaasAttributionBillable({
+        type: 'activated',
+        signatureValid: true,
+        clickJoinedWithinWindow: false,
+      }),
+    ).toBe(false);
+    expect(
+      isSaasAttributionBillable({
+        type: 'activated',
+        signatureValid: false,
+        clickJoinedWithinWindow: true,
+      }),
+    ).toBe(false);
+    expect(saasEventRequiresSy7('activated')).toBe(true);
+    expect(saasEventRequiresSy7('paid_converted')).toBe(true);
   });
 });
 

@@ -39,17 +39,21 @@ import { SponsorAttributionModule } from './sponsor-attribution.module';
 import { SponsorGoController } from './sponsor-go.controller';
 import { SponsorGoService } from './sponsor-go.service';
 import { SponsorMissionsController } from './sponsor-missions.controller';
+import { SponsorPartnerEventsController } from './sponsor-partner-events.controller';
+import { SponsorPartnerEventsService } from './sponsor-partner-events.service';
 import { SponsorService } from './sponsor.service';
 
 /**
- * GoGoQuest Sponsor & Partner Connect — MVP-E (#2464 / #2465).
+ * GoGoQuest Sponsor & Partner Connect — MVP-E (#2464 / #2465) + MVP-S (#2467).
  *
- * Admin CRUD + GET /go/:code + public live Quest-board feed + confirmed-CPA.
- * Do **not** scaffold POST /v1/partner/events (Pim lock — MVP-S #2467).
+ * Admin CRUD + GET /go/:code + public live Quest-board feed + confirmed-CPA
+ * + concierge `POST /v1/partner/events` (OpenQuok HMAC + SY-7). Portal /
+ * self-serve partner keys remain #2468.
  *
  * Importers: app.module.ts. Involve imports SponsorAttributionModule only
  * (leaf — avoids Involve→Sponsor→Affiliate→Optimise TDZ cycle).
- * Affected API: /admin/sponsors/*, GET /go/:code, GET /sponsor/missions/live.
+ * Affected API: /admin/sponsors/*, GET /go/:code, GET /sponsor/missions/live,
+ * POST /v1/partner/events.
  */
 @Module({
   imports: [
@@ -73,10 +77,12 @@ import { SponsorService } from './sponsor.service';
     SponsorAdminController,
     SponsorGoController,
     SponsorMissionsController,
+    SponsorPartnerEventsController,
   ],
   providers: [
     SponsorService,
     SponsorGoService,
+    SponsorPartnerEventsService,
     JwtService,
     AuthAdminGuard,
     RolesGuard,
