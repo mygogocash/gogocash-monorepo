@@ -135,8 +135,11 @@ describe("no figure style sets a size above pageTitle without an explicit lineHe
     // Matches every top-level `name: { ... },` entry inside StyleSheet.create,
     // the same indentation-backreference shape spend-tabular-figures.test.ts
     // and spend-figures-stay-monochrome.test.ts already use for one style at
-    // a time — this walks all of them instead of a named subset.
-    const blockPattern = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},\n/g;
+    // a time — this walks all of them instead of a named subset. The trailing
+    // `\n` is a lookahead, not consumed: two adjacent blocks share the blank
+    // line between them, and consuming it would leave the next block with no
+    // leading `\n` of its own to match, silently skipping every other block.
+    const blockPattern = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
     let match: RegExpExecArray | null;
     let stylesWithLargeFontSize = 0;
 

@@ -50,7 +50,12 @@ describe("figures stay monochrome", () => {
 
   it.each(FIGURE_STYLES)("%s takes its colour from the allowed set", (name) => {
     const body = styleBody(styles, name);
-    const colour = /color:\s*([^,\n]+)/.exec(body);
+    // Captures to end of line, not to the first comma: `color:` is always a
+    // single-line assignment in this file, but the value itself is often a
+    // call with its own internal commas (`pickThemed(colors, a, b)`), and
+    // stopping at the first one used to truncate the capture to `pickThemed(colors`
+    // — silently hiding every argument after it, hex literals included.
+    const colour = /color:\s*(.+)/.exec(body);
     if (!colour) return; // a figure that inherits its colour is fine
     expect(ALLOWED.some((token) => colour[1].includes(token))).toBe(true);
     // `"pickThemed("` in ALLOWED only checks the call NAME — it whitelists the
