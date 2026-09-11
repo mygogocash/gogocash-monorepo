@@ -1,0 +1,195 @@
+import {
+  REFERRAL_REWARD_DEFAULTS,
+  applyInviterCap,
+  resolveInviterRewardSettings,
+  validateInviterRewardSettings,
+} from './referral-reward-settings';
+
+/**
+ * The three numbers behind the inviter's reward, now that an operator sets
+ * them: the rate, the ceiling on one payout, and how many of a friend's
+ * conversions pay at all.
+ *
+ * MONEY (R0). Every default here is the value a fresh environment starts
+ * with, so a wrong one does not misbehave loudly — it quietly pays the wrong
+ * amount from the first conversion onwards.
+ *
+ * The cap is the one with a trap. The owner's screen prints a plain `0`, so
+ * nothing on it says which way a zero reads. Read as a literal ceiling it caps
+ * every payout at nothing and the shipped default pays inviters zero; read as
+ * "no ceiling" the default behaves exactly like today. It has to be the
+ * second, and it has to be pinned here rather than left to whoever reads the
+ * field next.
+ */
+
+describe('inviter reward settings > the defaults a fresh install runs on', () => {
+  it('keeps paying what the engine pays today', () => {
+    expect(REFERRAL_REWARD_DEFAULTS).toEqual({
+      inviter_reward_percent: 15,
+      inviter_max_cap: 0,
+      inviter_max_conversions: 10,
+    });
+  });
+
+  it('treats the default cap as no ceiling, never as a ceiling of nothing', () => {
+    expect(applyInviterCap(21, REFERRAL_REWARD_DEFAULTS.inviter_max_cap)).toBe(
+      21,
+    );
+  });
+});
+
+describe('inviter reward settings > the cap', () => {
+  it('trims a payout down to the ceiling', () => {
+    expect(applyInviterCap(180, 100)).toBe(100);
+  });
+
+  it('leaves a payout under the ceiling alone', () => {
+    expect(applyInviterCap(42, 100)).toBe(42);
+  });
+
+  it('lets a payout exactly on the ceiling through', () => {
+    expect(applyInviterCap(100, 100)).toBe(100);
+  });
+
+  it('treats zero as no ceiling', () => {
+    expect(applyInviterCap(9999, 0)).toBe(9999);
+  });
+
+  it('treats a missing cap as no ceiling', () => {
+    expect(applyInviterCap(9999, undefined)).toBe(9999);
+    expect(applyInviterCap(9999, null)).toBe(9999);
+  });
+
+  it('refuses to invent money when the cap is nonsense', () => {
+    // A NaN cap must not become Infinity and must not become zero.
+    expect(applyInviterCap(50, Number.NaN)).toBe(50);
+  });
+
+  it('never returns more than it was given', () => {
+    expect(applyInviterCap(50, 500)).toBe(50);
+  });
+});
+
+describe('inviter reward settings > what an operator may save', () => {
+  const ok = {
+    inviter_reward_percent: 15,
+    inviter_max_cap: 0,
+    inviter_max_conversions: 10,
+  };
+
+  it('accepts the shipped values', () => {
+    expect(validateInviterRewardSettings(ok)).toEqual([]);
+  });
+
+  it('accepts a real cap', () => {
+    expect(
+      validateInviterRewardSettings({ ...ok, inviter_max_cap: 200 }),
+    ).toEqual([]);
+  });
+
+  it('refuses a rate over 100', () => {
+    const errors = validateInviterRewardSettings({
+      ...ok,
+      inviter_reward_percent: 120,
+    });
+    expect(errors[0].field).toBe('inviter_reward_percent');
+  });
+
+  it('refuses a rate of zero — it would advertise a bonus nobody earns', () => {
+    const errors = validateInviterRewardSettings({
+      ...ok,
+      inviter_reward_percent: 0,
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toMatch(/nobody earns|greater than 0/i);
+  });
+
+  it('refuses a negative cap', () => {
+    const errors = validateInviterRewardSettings({
+      ...ok,
+      inviter_max_cap: -1,
+    });
+    expect(errors[0].field).toBe('inviter_max_cap');
+  });
+
+  it('refuses zero conversions — the reward would never pay', () => {
+    const errors = validateInviterRewardSettings({
+      ...ok,
+      inviter_max_conversions: 0,
+    });
+    expect(errors[0].field).toBe('inviter_max_conversions');
+  });
+
+  it('refuses a fractional number of conversions', () => {
+    const errors = validateInviterRewardSettings({
+      ...ok,
+      inviter_max_conversions: 2.5,
+    });
+    expect(errors[0].field).toBe('inviter_max_conversions');
+  });
+
+  it('refuses text where a number belongs', () => {
+    const errors = validateInviterRewardSettings({
+      ...ok,
+      inviter_reward_percent: '15' as never,
+    });
+    expect(errors[0].field).toBe('inviter_reward_percent');
+  });
+
+  it('reports every bad field, not just the first', () => {
+    const errors = validateInviterRewardSettings({
+      inviter_reward_percent: 0,
+      inviter_max_cap: -5,
+      inviter_max_conversions: 0,
+    });
+    expect(errors.map((e) => e.field).sort()).toEqual([
+      'inviter_max_cap',
+      'inviter_max_conversions',
+      'inviter_reward_percent',
+    ]);
+  });
+});
+
+describe('inviter reward settings > reading a stored record', () => {
+  it('takes the operator values when they are there', () => {
+    expect(
+      resolveInviterRewardSettings({
+        inviter_reward_percent: 12,
+        inviter_max_cap: 250,
+        inviter_max_conversions: 5,
+      }),
+    ).toEqual({
+      inviter_reward_percent: 12,
+      inviter_max_cap: 250,
+      inviter_max_conversions: 5,
+    });
+  });
+
+  it('falls back per field, so a half-filled record still runs', () => {
+    expect(resolveInviterRewardSettings({ inviter_max_cap: 250 })).toEqual({
+      inviter_reward_percent: 15,
+      inviter_max_cap: 250,
+      inviter_max_conversions: 10,
+    });
+  });
+
+  it('falls back on an empty or missing record', () => {
+    expect(resolveInviterRewardSettings({})).toEqual(REFERRAL_REWARD_DEFAULTS);
+    expect(resolveInviterRewardSettings(null)).toEqual(
+      REFERRAL_REWARD_DEFAULTS,
+    );
+  });
+
+  it('ignores a stored value that would fail validation today', () => {
+    /*
+     * Rules tighten, and a row saved under an older one must not keep running.
+     * A stored 0% would otherwise advertise a bonus nobody earns.
+     */
+    expect(
+      resolveInviterRewardSettings({
+        inviter_reward_percent: 0,
+        inviter_max_conversions: -3,
+      }),
+    ).toEqual(REFERRAL_REWARD_DEFAULTS);
+  });
+});

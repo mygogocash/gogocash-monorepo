@@ -14,15 +14,30 @@ import {
   type ReferralProgrammeOverrides,
 } from './referral-programme-copy';
 import { ReferralProgramme } from './schemas/referral-programme.schema';
+import {
+  REFERRAL_REWARD_DEFAULTS,
+  resolveInviterRewardSettings,
+  validateInviterRewardSettings,
+  type InviterRewardSettings,
+} from './referral-reward-settings';
 
 export interface ReferralProgrammeForApp {
   referral_bonus_percent: number;
   copy: ReferralProgrammeOverrides;
 }
 
+/** The numeric fields an operator edits, as stored. */
+const REFERRAL_REWARD_FIELDS = [
+  'inviter_reward_percent',
+  'inviter_max_cap',
+  'inviter_max_conversions',
+] as const;
+
 export interface ReferralProgrammeForAdmin {
   referral_bonus_percent: number;
   copy: ReferralProgrammeCopy;
+  /** The three numbers, resolved — what the engine will actually run on. */
+  reward: InviterRewardSettings;
   /** Stored sentences the app is currently refusing to serve, and why. */
   errors: ReferralCopyError[];
 }
@@ -70,16 +85,59 @@ export class ReferralProgrammeService {
   }
 
   /**
+   * The three numbers as stored, before resolution. Separate from `stored()`
+   * because that one is about sentences.
+   */
+  private async storedReward(): Promise<Partial<InviterRewardSettings>> {
+    const row = (await this.programmeModel
+      .findOne()
+      .lean()) as unknown as Record<string, unknown> | null;
+    if (!row) return {};
+    const out: Partial<InviterRewardSettings> = {};
+    for (const field of REFERRAL_REWARD_FIELDS) {
+      const value = row[field];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        out[field] = value;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The settings the payout engine runs on.
+   *
+   * The rate falls back to the fee singleton before the built-in default, so
+   * an environment that set `FeeRate.referral_bonus_percent` and has not
+   * touched this page keeps paying exactly what it paid yesterday.
+   */
+  async rewardSettings(): Promise<InviterRewardSettings> {
+    const [stored, feePercent] = await Promise.all([
+      this.storedReward(),
+      this.percent(),
+    ]);
+    return resolveInviterRewardSettings({
+      inviter_reward_percent: stored.inviter_reward_percent ?? feePercent,
+      inviter_max_cap: stored.inviter_max_cap,
+      inviter_max_conversions: stored.inviter_max_conversions,
+    });
+  }
+
+  /**
    * What the customer app reads. Overrides only — every line also ships inside
    * the app, and anything withheld here simply leaves that sentence standing.
    */
   async getForApp(): Promise<ReferralProgrammeForApp> {
-    const [referral_bonus_percent, stored] = await Promise.all([
-      this.percent(),
+    const [reward, stored] = await Promise.all([
+      this.rewardSettings(),
       this.stored(),
     ]);
+    /*
+     * The card quotes the rate the ENGINE will pay, not the fee singleton it
+     * used to live on. Quoting the old field once this page is set would put a
+     * number on the referral screen that nobody is paying.
+     */
     return {
-      referral_bonus_percent,
+      referral_bonus_percent: reward.inviter_reward_percent,
       copy: resolveReferralProgrammeOverrides(stored),
     };
   }
@@ -92,13 +150,14 @@ export class ReferralProgrammeService {
    * they retype it, and it is rejected again for the same unseen reason.
    */
   async getForAdmin(): Promise<ReferralProgrammeForAdmin> {
-    const [referral_bonus_percent, copy] = await Promise.all([
-      this.percent(),
+    const [reward, copy] = await Promise.all([
+      this.rewardSettings(),
       this.stored(),
     ]);
     return {
-      referral_bonus_percent,
+      referral_bonus_percent: reward.inviter_reward_percent,
       copy,
+      reward,
       errors: validateReferralProgrammeCopy(copy),
     };
   }
@@ -111,7 +170,7 @@ export class ReferralProgrammeService {
    * time.
    */
   async save(
-    input: ReferralProgrammeCopy,
+    input: ReferralProgrammeCopy & Partial<InviterRewardSettings>,
     updatedBy: string,
   ): Promise<ReferralProgrammeForAdmin> {
     if (typeof updatedBy !== 'string' || !updatedBy.trim()) {
@@ -163,12 +222,43 @@ export class ReferralProgrammeService {
     }
 
     /*
+     * The numbers, judged the same way as the sentences: against the record the
+     * save would LEAVE, so a caller sending one field cannot land a combination
+     * nobody would have saved deliberately.
+     */
+    const currentReward = await this.storedReward();
+    const mergedReward: InviterRewardSettings = {
+      inviter_reward_percent:
+        typeof input.inviter_reward_percent === 'number'
+          ? input.inviter_reward_percent
+          : (currentReward.inviter_reward_percent ??
+            REFERRAL_REWARD_DEFAULTS.inviter_reward_percent),
+      inviter_max_cap:
+        typeof input.inviter_max_cap === 'number'
+          ? input.inviter_max_cap
+          : (currentReward.inviter_max_cap ??
+            REFERRAL_REWARD_DEFAULTS.inviter_max_cap),
+      inviter_max_conversions:
+        typeof input.inviter_max_conversions === 'number'
+          ? input.inviter_max_conversions
+          : (currentReward.inviter_max_conversions ??
+            REFERRAL_REWARD_DEFAULTS.inviter_max_conversions),
+    };
+    const rewardErrors = validateInviterRewardSettings(mergedReward);
+    if (rewardErrors.length) {
+      throw new BadRequestException({
+        message: 'The inviter reward was not saved.',
+        errors: rewardErrors,
+      });
+    }
+
+    /*
      * `$unset` rather than storing "": an emptied pair is how an operator asks
      * for the app's own words back, and a stored empty string would render as a
      * blank line on the card instead.
      */
     const update: Record<string, unknown> = {
-      $set: { ...trimmed, updated_by: updatedBy.trim() },
+      $set: { ...trimmed, ...mergedReward, updated_by: updatedBy.trim() },
     };
     if (cleared.length) {
       update.$unset = Object.fromEntries(cleared.map((f) => [f, '']));

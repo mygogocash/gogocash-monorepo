@@ -46,6 +46,27 @@ export class ReferralProgramme {
   @Prop({ type: String, required: false, maxlength: 300 })
   cash_fine_th?: string;
 
+  /*
+   * The inviter's reward, moved here from the fee singleton and the source on
+   * 2026-09-11 so it can be tuned without a release.
+   *
+   * All optional: an absent field falls back to REFERRAL_REWARD_DEFAULTS, which
+   * reproduce exactly what the engine paid before this record existed. That is
+   * what makes deploying it a no-op until somebody saves.
+   */
+
+  /** Share of the friend's cashback. Was FeeRate.referral_bonus_percent. */
+  @Prop({ type: Number, required: false, min: 0, max: 100 })
+  inviter_reward_percent?: number;
+
+  /** Ceiling on one payout. 0 means NO ceiling — see referral-reward-settings. */
+  @Prop({ type: Number, required: false, min: 0 })
+  inviter_max_cap?: number;
+
+  /** How many of one friend's approved conversions pay. Was a constant of 10. */
+  @Prop({ type: Number, required: false, min: 1 })
+  inviter_max_conversions?: number;
+
   /** Who last changed the words a member reads. Never blank on a real save. */
   @Prop({ type: String, required: false })
   updated_by?: string;

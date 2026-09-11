@@ -6262,7 +6262,7 @@
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 18
+      "count": 9
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
@@ -6274,25 +6274,19 @@
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "size",
       "token": "text-lg",
-      "count": 2
+      "count": 1
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 9
-    },
-    {
-      "file": "src/components/referral/ReferralManagement.tsx",
-      "rule": "size",
-      "token": "text-xl",
       "count": 3
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 13
+      "count": 10
     },
     {
       "file": "src/components/reward/CreateRewardForm.tsx",

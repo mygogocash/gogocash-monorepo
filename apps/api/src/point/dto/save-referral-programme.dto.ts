@@ -1,5 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 /**
  * The eight boxes on the admin Referral programme page.
@@ -69,4 +76,32 @@ export class SaveReferralProgrammeDto {
   @IsString()
   @MaxLength(300)
   cash_fine_th?: string;
+
+  /*
+   * The three numbers. Shape only — what they may BE is decided by
+   * `validateInviterRewardSettings`, which the service runs against the record
+   * the save would leave behind rather than against these fields.
+   */
+
+  @ApiPropertyOptional({
+    example: 15,
+    description: "Share of the friend's cashback.",
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  inviter_reward_percent?: number;
+
+  @ApiPropertyOptional({ example: 0, description: '0 means no ceiling.' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  inviter_max_cap?: number;
+
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  inviter_max_conversions?: number;
 }

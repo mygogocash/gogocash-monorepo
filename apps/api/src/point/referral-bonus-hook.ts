@@ -192,6 +192,19 @@ export function buildReferralBonusHook(deps: {
     'updateOne' | 'countDocuments'
   >;
   conversionModel: Pick<Model<Conversion>, 'updateOne'>;
+  /*
+   * The admin Referral programme settings: the rate, the per-payout ceiling
+   * and how many of a friend's conversions pay.
+   *
+   * Optional, so a composition without it keeps exactly what shipped — the fee
+   * singleton's rate, no ceiling, ten conversions. That is what makes this
+   * deployable before anybody opens the page.
+   */
+  rewardSettings?: () => Promise<{
+    inviter_reward_percent: number;
+    inviter_max_cap: number;
+    inviter_max_conversions: number;
+  }>;
   notify?: ReferralBonusNotifyHook;
   onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
@@ -206,8 +219,16 @@ export function buildReferralBonusHook(deps: {
         enabled: isReferralBonusEnabled(),
         referrerLookup: (refereeId) =>
           resolveReferrerId(deps.userModel, refereeId),
-        feeRatePercentProvider: () =>
-          resolveReferralBonusPercent(deps.feeRateModel),
+        feeRatePercentProvider: async () =>
+          deps.rewardSettings
+            ? (await deps.rewardSettings()).inviter_reward_percent
+            : resolveReferralBonusPercent(deps.feeRateModel),
+        maxCapProvider: deps.rewardSettings
+          ? async () => (await deps.rewardSettings!()).inviter_max_cap
+          : undefined,
+        maxConversionsProvider: deps.rewardSettings
+          ? async () => (await deps.rewardSettings!()).inviter_max_conversions
+          : undefined,
         // Excludes the conversion being paid right now, so its own retry is not
         // mistaken for one conversion too many.
         paidBonusCountForReferee: (refereeId, excludeConversionId) =>

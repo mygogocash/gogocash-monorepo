@@ -14,6 +14,33 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+/*
+ * The Inviter reward section reads permissions, which reach next-auth's
+ * useSession — and this harness mounts no SessionProvider. Stubbed to a
+ * superadmin so the section renders; what it renders is covered by its own
+ * test, not by this one, which is about the LIST's layout.
+ */
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    canAny: () => true,
+    ready: true,
+    role: "superadmin",
+    rolesLoaded: true,
+  }),
+}));
+vi.mock("@/lib/api", () => ({
+  default: {
+    get: async () => ({
+      reward: {
+        inviter_reward_percent: 15,
+        inviter_max_cap: 0,
+        inviter_max_conversions: 10,
+      },
+    }),
+    saveReferralProgramme: async () => ({}),
+  },
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));

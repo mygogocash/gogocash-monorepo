@@ -18,6 +18,7 @@ import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
 import { buildReferralBonusHook } from './referral-bonus-hook';
+import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -44,6 +45,13 @@ export class TasksService {
      */
     @Optional()
     private readonly flowHealth?: ScheduledFlowHealthService,
+    /*
+     * The admin Referral programme settings. @Optional() and LAST, so adding
+     * it shifts no existing positional argument and a composition that omits
+     * it keeps the shipped defaults rather than failing to boot.
+     */
+    @Optional()
+    private readonly referralProgramme?: ReferralProgrammeService,
   ) {}
   // @Cron('45 * * * * *')
   // @Cron(CronExpression.EVERY_MINUTE)
@@ -90,6 +98,12 @@ export class TasksService {
       feeRateModel: this.feeRateModel,
       referralPayoutModel: this.referralPayoutModel,
       conversionModel: this.conversionModel,
+      // The operator's rate, ceiling and conversion limit. @Optional() on the
+      // service so a composition that predates the admin page still boots and
+      // keeps paying the shipped defaults.
+      rewardSettings: this.referralProgramme
+        ? () => this.referralProgramme!.rewardSettings()
+        : undefined,
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });

@@ -3,6 +3,7 @@ import {
   calculateReferralBonusPoints,
   referralBonusPayoutKey,
 } from './referral-bonus';
+import { applyInviterCap } from './referral-reward-settings';
 
 /**
  * Referral bonus payout orchestration (MONEY / R0).
@@ -125,6 +126,18 @@ export interface ReferralBonusDeps {
   /** Credits the inviter's wallet with real cashback, idempotently. */
   creditReferrerCash: (credit: ReferrerCashCredit) => Promise<unknown>;
   referralPayoutModel: ReferralPayoutAuditModel;
+  /**
+   * Ceiling on this single payout, from the admin Referral programme page.
+   * Absent or 0 means no ceiling — see `referral-reward-settings.ts`, where
+   * that reading is settled and pinned, because the admin screen prints a bare
+   * `0` and says nothing about which way it goes.
+   */
+  maxCapProvider?: () => Promise<number>;
+  /**
+   * How many of one friend's conversions may pay. Absent keeps the ten this
+   * engine shipped with, so composing without it moves nobody's money.
+   */
+  maxConversionsProvider?: () => Promise<number>;
   now?: Date;
 }
 
@@ -162,14 +175,30 @@ export async function awardReferralBonusForConversion(
   // Throws on a negative/NaN source — fail closed rather than pay a guess.
   // A friend who received nothing (fully capped, or a zero payout) earns their
   // inviter nothing: a share of zero is zero, and this returns 'zero_bonus'.
-  const bonus = calculateReferralBonusPoints(input.sourceNetCashback, percent);
+  const uncapped = calculateReferralBonusPoints(
+    input.sourceNetCashback,
+    percent,
+  );
+  /*
+   * The ceiling is applied HERE, before the wallet credit and before the audit
+   * row, so both carry the figure that actually moved. A cap applied after the
+   * credit would make every capped payout look short by the difference to
+   * anyone reconciling the ledger later.
+   */
+  const bonus = applyInviterCap(
+    uncapped,
+    deps.maxCapProvider ? await deps.maxCapProvider() : 0,
+  );
   if (bonus <= 0) return { status: 'zero_bonus' };
 
   const alreadyPaid = await deps.paidBonusCountForReferee(
     input.refereeUserId,
     input.sourceConversionId,
   );
-  if (alreadyPaid >= REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND) {
+  const maxConversions = deps.maxConversionsProvider
+    ? await deps.maxConversionsProvider()
+    : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND;
+  if (alreadyPaid >= maxConversions) {
     return { status: 'friend_limit_reached' };
   }
 

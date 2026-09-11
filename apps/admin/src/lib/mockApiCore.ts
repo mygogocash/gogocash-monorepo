@@ -2257,8 +2257,10 @@ function handleMockGET(
    */
   if (joined === "point/admin-referral-programme") {
     return ok({
-      referral_bonus_percent: mockReferralBonusPercent(),
+      referral_bonus_percent:
+        mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
+      reward: { ...mockReferralReward },
       errors: [],
     });
   }
@@ -5719,14 +5721,20 @@ async function handleMockPATCH(
 
   if (joined === "point/admin-referral-programme") {
     for (const [field, value] of Object.entries(b)) {
+      if (typeof value === "number" && field.startsWith("inviter_")) {
+        mockReferralReward[field] = value;
+        continue;
+      }
       if (typeof value !== "string") continue;
       const text = value.trim();
       if (text) mockReferralProgrammeCopy[field] = text;
       else delete mockReferralProgrammeCopy[field];
     }
     return ok({
-      referral_bonus_percent: mockReferralBonusPercent(),
+      referral_bonus_percent:
+        mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
+      reward: { ...mockReferralReward },
       errors: [],
     });
   }
@@ -5740,6 +5748,16 @@ async function handleMockPATCH(
  * overridden, and the card showing the copy that ships in the app.
  */
 const mockReferralProgrammeCopy: Record<string, string> = {};
+
+/**
+ * The inviter reward numbers, in this process. Seeded with the shipped
+ * defaults so the section opens on the same values a fresh environment runs.
+ */
+const mockReferralReward: Record<string, number> = {
+  inviter_reward_percent: 15,
+  inviter_max_cap: 0,
+  inviter_max_conversions: 10,
+};
 
 /**
  * The rate the preview quotes. Read off the mock fee singleton when it carries

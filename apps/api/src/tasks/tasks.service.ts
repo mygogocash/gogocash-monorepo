@@ -1,4 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Model, QueryFilter, Types } from 'mongoose';
@@ -31,6 +35,7 @@ import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
 import { buildReferralBonusHook } from 'src/point/referral-bonus-hook';
+import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -68,6 +73,13 @@ export class TasksService {
     @InjectModel(QuestConversionTransition.name)
     private questConversionTransitionModel: Model<QuestConversionTransition>,
     private readonly questTaskTransactions: QuestTaskTransactionService,
+    /*
+     * The admin Referral programme settings. @Optional() and LAST, so adding
+     * it shifts no existing positional argument and a composition that omits
+     * it keeps the shipped defaults rather than failing to boot.
+     */
+    @Optional()
+    private readonly referralProgramme?: ReferralProgrammeService,
   ) {}
 
   private buildReferralBonusHook() {
@@ -76,6 +88,12 @@ export class TasksService {
       feeRateModel: this.feeRateModel,
       referralPayoutModel: this.referralPayoutModel,
       conversionModel: this.conversionModel,
+      // The operator's rate, ceiling and conversion limit. @Optional() on the
+      // service so a composition that predates the admin page still boots and
+      // keeps paying the shipped defaults.
+      rewardSettings: this.referralProgramme
+        ? () => this.referralProgramme!.rewardSettings()
+        : undefined,
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });

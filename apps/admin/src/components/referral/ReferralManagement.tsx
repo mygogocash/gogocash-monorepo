@@ -6,22 +6,18 @@ import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  getReferralConfig,
   getReferralTree,
   getReferrals,
   putReferralApprove,
-  putReferralConfig,
   putReferralReject,
 } from "@/lib/api/adminModulesApi";
-import type { Referral, ReferralConfig } from "@/types/adminModules";
-import SecondaryButton from "@/components/ui/button/SecondaryButton";
-import { formatMoney } from "@/lib/currencyFormat";
+import type { Referral } from "@/types/adminModules";
+import InviterRewardSection from "@/components/referral/InviterRewardSection";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import SearchBar from "@/components/ui/button/SearchBar";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import StatusTag from "@/components/ui/StatusTag";
 import { Modal } from "@/components/ui/modal";
-import Input from "@/components/form/input/InputField";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
@@ -36,136 +32,6 @@ const REFERRAL_STATUS_COLOR: Record<Referral["status"], string> = {
   paid: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
   rejected: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
 };
-
-function ReferralConfigForm({
-  initial,
-  onSave,
-}: {
-  initial: ReferralConfig;
-  onSave: (c: ReferralConfig) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(initial);
-
-  const cancel = () => {
-    setDraft(initial);
-    setEditing(false);
-  };
-  const save = () => {
-    onSave(draft);
-    setEditing(false);
-  };
-
-  return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-          Referral program
-        </h2>
-        {!editing ? (
-          <SecondaryButton onClick={() => setEditing(true)}>
-            Edit
-          </SecondaryButton>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <SecondaryButton onClick={cancel}>Cancel</SecondaryButton>
-            <SecondaryButton variant="blue" onClick={save}>
-              Save
-            </SecondaryButton>
-          </div>
-        )}
-      </div>
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Referrer reward{" "}
-            <span className="text-xs text-gray-400 dark:text-gray-500">
-              (Senders)
-            </span>
-          </p>
-          {editing ? (
-            <div className="mt-1 flex items-center gap-2">
-              <Input
-                type="number"
-                value={String(draft.referrerRewardValue)}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    referrerRewardValue: Number(e.target.value),
-                  })
-                }
-              />
-              <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
-                THB
-              </span>
-            </div>
-          ) : (
-            <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-              {formatMoney(initial.referrerRewardValue)}
-            </p>
-          )}
-        </div>
-        <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Referee bonus{" "}
-            <span className="text-xs text-gray-400 dark:text-gray-500">
-              (Receivers)
-            </span>
-          </p>
-          {editing ? (
-            <div className="mt-1 flex items-center gap-2">
-              <Input
-                type="number"
-                value={String(draft.refereeBonus)}
-                onChange={(e) =>
-                  setDraft({ ...draft, refereeBonus: Number(e.target.value) })
-                }
-              />
-              <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
-                THB
-              </span>
-            </div>
-          ) : (
-            <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-              {formatMoney(initial.refereeBonus)}
-            </p>
-          )}
-        </div>
-        <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Min transaction
-          </p>
-          {editing ? (
-            <div className="mt-1 flex items-center gap-2">
-              <Input
-                type="number"
-                value={String(draft.minTransactionAmount)}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    minTransactionAmount: Number(e.target.value),
-                  })
-                }
-              />
-              <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
-                THB
-              </span>
-            </div>
-          ) : (
-            <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-              {formatMoney(initial.minTransactionAmount)}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-        Reward expiry: {initial.rewardExpiryDays} days.
-      </p>
-    </section>
-  );
-}
 
 export default function ReferralManagement() {
   const cardList = useAdminCardList();
@@ -186,10 +52,6 @@ export default function ReferralManagement() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const cfgQ = useQuery({
-    queryKey: ["admin", "ref", "cfg"],
-    queryFn: getReferralConfig,
-  });
   const listQ = useQuery({
     queryKey: ["admin", "ref", "list", page, debouncedSearch, refStatus],
     queryFn: () =>
@@ -205,15 +67,6 @@ export default function ReferralManagement() {
     queryFn: () => getReferralTree(treeUser!),
     enabled: Boolean(treeUser),
   });
-
-  const saveCfg = useMutation({
-    mutationFn: putReferralConfig,
-    onSuccess: () => {
-      toast.success("Config saved");
-      void qc.invalidateQueries({ queryKey: ["admin", "ref", "cfg"] });
-    },
-  });
-  const saveReferralConfig = (c: ReferralConfig) => void saveCfg.mutateAsync(c);
 
   const approve = useMutation({
     mutationFn: putReferralApprove,
@@ -232,14 +85,13 @@ export default function ReferralManagement() {
 
   // Close the row Actions menu when clicking outside the open dropdown.
 
-  if (cfgQ.isLoading || listQ.isLoading) return <AdminTableSkeleton />;
+  if (listQ.isLoading) return <AdminTableSkeleton />;
 
-  if (cfgQ.isError || listQ.isError) {
+  if (listQ.isError) {
     return (
       <AdminQueryError
         title="Could not load referrals"
         onRetry={() => {
-          void cfgQ.refetch();
           void listQ.refetch();
         }}
       />
@@ -302,13 +154,8 @@ export default function ReferralManagement() {
 
   return (
     <div className="space-y-8">
-      {cfgQ.data && (
-        <ReferralConfigForm
-          key={cfgQ.dataUpdatedAt}
-          initial={cfgQ.data}
-          onSave={saveReferralConfig}
-        />
-      )}
+      {/* Owns its own load and save; it is not gated on the list query. */}
+      <InviterRewardSection />
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <div className="flex flex-wrap items-center justify-between gap-4">
