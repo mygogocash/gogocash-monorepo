@@ -44,9 +44,7 @@ export const SPONSOR_PARTNER_BEARER_TOKEN_SANDBOX_ENV =
 export const SPONSOR_PARTNER_HMAC_SECRET_SANDBOX_ENV =
   'SPONSOR_PARTNER_HMAC_SECRET_SANDBOX';
 
-function isSponsorMvpSEnabled(
-  env: NodeJS.Dict<string> = process.env,
-): boolean {
+function isSponsorMvpSEnabled(env: NodeJS.Dict<string> = process.env): boolean {
   return env[SPONSOR_MVP_S_ENABLED_ENV] === '1';
 }
 
