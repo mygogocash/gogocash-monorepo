@@ -331,6 +331,8 @@ jobs:
       - run: npm run test:dependency-hygiene
       - run: npm run test:check-links
       - run: npm run check:links
+      - run: npm run test:hidden-code
+      - run: npm run check:hidden-code
 
   secrets:
     name: secret scan · gitleaks (clean tree)

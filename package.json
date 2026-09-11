@@ -89,6 +89,8 @@
     "knowledge:generate": "node scripts/knowledge/generate.mjs",
     "knowledge:check": "node scripts/knowledge/generate.mjs --check",
     "check:links": "node scripts/check-markdown-links.mjs",
+    "check:hidden-code": "node scripts/check-hidden-code.mjs",
+    "test:hidden-code": "node --test scripts/check-hidden-code.test.mjs",
     "test:check-links": "node --test scripts/check-markdown-links.test.mjs",
     "promote:preview": "bash scripts/promote.sh preview",
     "promote:production": "bash scripts/promote.sh production",

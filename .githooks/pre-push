@@ -232,6 +232,7 @@ fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
   run 'repo · delivery guards' npm run test:delivery-scripts
+  run 'repo · hidden code'     npm run check:hidden-code
 fi
 
 if [ "$KNOWLEDGE" = 1 ]; then
