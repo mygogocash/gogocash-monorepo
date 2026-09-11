@@ -3735,6 +3735,15 @@ export const profileHubMenuItems = [
     activePrefix: "/referral",
   },
   { label: "My Wallet", href: "/wallet", activePrefix: "/wallet" },
+  /*
+   * #2302. Sits under My Wallet because it answers the question the wallet
+   * raises ("what happened while I was gone?") without repeating the wallet's
+   * baht history. One entry here is all three account surfaces: the phone
+   * Profile hub, the desktop rail, and the desktop header popover all render
+   * this same list — which is exactly the ticket's "same route in the desktop
+   * account sidebar", with no second declaration to drift.
+   */
+  { label: "Activity", href: "/activity", activePrefix: "/activity" },
   { label: "GoGoTrack", href: "/gototrack", activePrefix: "/gototrack" },
   { label: "GoGoPass", href: "/membership", activePrefix: "/membership" },
   {

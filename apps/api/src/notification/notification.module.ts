@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { EmailModule } from 'src/email/email.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { NotificationActivityService } from './notification-activity.service';
 import { NotificationController } from './notification.controller';
 import { NotificationPreferenceService } from './notification-preference.service';
 import { NotificationService } from './notification.service';
@@ -50,6 +51,9 @@ import {
   providers: [
     NotificationService,
     NotificationPreferenceService,
+    // Read side of the same ledger NotificationService writes. Not exported:
+    // only this module's controller serves the member's Activity list.
+    NotificationActivityService,
     PushDeviceService,
     ExpoPushAdapter,
     ExpoReceiptReconcilerService,

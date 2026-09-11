@@ -13,6 +13,7 @@ const mobileRoot = path.resolve(testDir, "../..");
 
 const expoRouteFiles: Record<MobileRouteId, string> = {
   accountSetup: "app/account-setup.tsx",
+  activity: "app/activity.tsx",
   ageVerification: "app/age-verification.tsx",
   authCallback: "app/auth/callback.tsx",
   billing: "app/billing.tsx",

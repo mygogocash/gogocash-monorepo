@@ -2,6 +2,7 @@ import { type ComponentType } from "react";
 
 import {
   BadgeCheck as BadgeCheckIcon,
+  Bell as ActivityIcon,
   BookOpen as BookOpenIcon,
   CircleHelp as HelpIcon,
   FileQuestion as MissingOrdersIcon,
@@ -25,6 +26,7 @@ export type ProfileMenuIcon = ComponentType<{ color?: string; size?: number; str
 // the web sidebar (SubProfile)/popover (ProfileHeaderPopperContent). Keyed by the
 // canonical English label from profileHubMenuItems.
 const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
+  Activity: ActivityIcon,
   "Age Verification": BadgeCheckIcon,
   "Connect with GoGoCash": GlobeIcon,
   // Founder call 2026-08-14: sliders, not a shield. It shared the shield with Privacy

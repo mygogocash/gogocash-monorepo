@@ -15,7 +15,69 @@ export type NotificationDeliveryDocument =
  * The claim is deliberately never released on provider failure: for money
  * notifications a duplicate email is worse than a missing one, so a failed send
  * is recorded as `failed` and left claimed rather than re-queued.
+ *
+ * One channel here does not send anything. `in_app` rows back the member's
+ * Activity screen: same per-occurrence claim, same fence, but no provider, no
+ * cost, and no opt-in — so they are written whatever the member's email and push
+ * preferences say, and they are `sent` the moment they exist. They are also the
+ * only rows that carry `vars`, because a list has to re-render the sentence the
+ * email said, months later, in whatever language the member is reading today.
  */
+/**
+ * The render inputs for one occurrence — a stored copy of `NotificationEventVars`.
+ *
+ * Every field is an explicit `@Prop` rather than a loose `type: Object`, so
+ * Mongoose strips anything a future caller adds that this list does not name.
+ * That is the point: these values are replayed into the copy catalog and shown
+ * back to the member, so the set of things that can reach a member's screen is
+ * fixed here rather than by whatever a call site happens to pass.
+ *
+ * Each is a PRE-FORMATTED string owned by the caller that owns the money — the
+ * same contract `NotificationEventVars` states. Nothing here is re-rounded,
+ * re-symbolled or translated on the way back out.
+ */
+@Schema({ _id: false })
+export class NotificationDeliveryVars {
+  @Prop({ type: String, required: false })
+  amount?: string;
+
+  @Prop({ type: String, required: false })
+  currency?: string;
+
+  @Prop({ type: String, required: false })
+  merchant?: string;
+
+  @Prop({ type: String, required: false })
+  method?: string;
+
+  @Prop({ type: String, required: false })
+  reference?: string;
+
+  @Prop({ type: String, required: false })
+  points?: string;
+
+  @Prop({ type: String, required: false })
+  questName?: string;
+
+  /**
+   * Member-facing wording only. `withdraw.service.ts` is explicit that the
+   * internal `flag_reason` must never be passed here — "on_chain_record_failed"
+   * is an operator string, and storing it would put it on the member's screen.
+   */
+  @Prop({ type: String, required: false })
+  reason?: string;
+
+  @Prop({ type: String, required: false })
+  occurredAt?: string;
+
+  @Prop({ type: String, required: false })
+  detail?: string;
+}
+
+export const NotificationDeliveryVarsSchema = SchemaFactory.createForClass(
+  NotificationDeliveryVars,
+);
+
 @Schema({ timestamps: true, collection: 'notificationdeliveries' })
 export class NotificationDelivery {
   @Prop({ type: Types.ObjectId, required: true, ref: 'User' })
@@ -39,6 +101,17 @@ export class NotificationDelivery {
 
   @Prop({ type: Date, required: false })
   sent_at?: Date;
+
+  /**
+   * Set on `in_app` rows so the Activity screen can re-render the copy.
+   *
+   * Optional, and permanently so: rows written before this field existed have no
+   * `vars`, and the copy catalog already renders every event from an empty vars
+   * object without throwing ("your balance", "a partner store"). A legacy row
+   * therefore degrades to a vaguer sentence rather than to a blank one.
+   */
+  @Prop({ type: NotificationDeliveryVarsSchema, required: false })
+  vars?: NotificationDeliveryVars;
 }
 
 export const NotificationDeliverySchema =
@@ -56,3 +129,13 @@ NotificationDeliverySchema.index(
 );
 
 NotificationDeliverySchema.index({ user_id: 1, createdAt: -1 });
+
+/**
+ * The Activity read: one member's `in_app` rows, newest first.
+ *
+ * Distinct from the index above because the channel has to be IN the index —
+ * `in_app` is a minority of a member's rows once email and push are both on, and
+ * a channel filter applied after an index scan would read every row the member
+ * has ever been sent to return one page of the ones they can see.
+ */
+NotificationDeliverySchema.index({ user_id: 1, channel: 1, createdAt: -1 });

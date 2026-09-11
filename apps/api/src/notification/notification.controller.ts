@@ -1,4 +1,5 @@
 import type {
+  NotificationActivityListResponse,
   RegisterPushDeviceResponse,
   UnregisterPushDeviceResponse,
 } from '@gogocash/contracts';
@@ -9,6 +10,7 @@ import {
   Get,
   Patch,
   Post,
+  Query,
   Req,
   UnauthorizedException,
   UseGuards,
@@ -19,9 +21,11 @@ import type { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { ListNotificationActivityQueryDto } from './dto/list-notification-activity-query.dto';
 import { RegisterPushDeviceDto } from './dto/register-push-device.dto';
 import { UnregisterPushDeviceDto } from './dto/unregister-push-device.dto';
 import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
+import { NotificationActivityService } from './notification-activity.service';
 import {
   NotificationPreferenceService,
   type NotificationPreferenceState,
@@ -35,7 +39,30 @@ export class NotificationController {
   constructor(
     private readonly preferences: NotificationPreferenceService,
     private readonly devices: PushDeviceService,
+    private readonly activity: NotificationActivityService,
   ) {}
+
+  /**
+   * This member's own money and account events, newest first.
+   *
+   * Same guard pair and same `requireSubject` as the preference routes: the
+   * subject comes from the verified token and from nowhere else, so there is no
+   * id in the query for one member to swap for another's.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('activity')
+  listActivity(
+    @Req() req: Request,
+    @Query() query: ListNotificationActivityQueryDto,
+  ): Promise<NotificationActivityListResponse> {
+    return this.activity.list(this.requireSubject(req), {
+      limit: query.limit,
+      locale: query.locale,
+      page: query.page,
+    });
+  }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')

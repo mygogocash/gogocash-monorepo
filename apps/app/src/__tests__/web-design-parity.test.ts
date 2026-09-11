@@ -972,6 +972,7 @@ describe("GoGoCash web design parity", () => {
         activePrefix: "/referral",
       },
       { label: "My Wallet", href: "/wallet", activePrefix: "/wallet" },
+      { label: "Activity", href: "/activity", activePrefix: "/activity" },
       { label: "GoGoTrack", href: "/gototrack", activePrefix: "/gototrack" },
       { label: "GoGoPass", href: "/membership", activePrefix: "/membership" },
       {

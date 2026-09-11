@@ -1266,5 +1266,12 @@
   "walletCurrencyFaqQ": "Why do I see more than one currency in my wallet?",
   "walletCurrencyFaqA": "Your payout currency follows your country: Thailand pays in THB; everywhere else pays in USD. Cashback recorded in another currency auto-converts to your payout currency once the conversion is approved, at the exchange rate then in effect.",
   "walletCurrencyConvertNoticeThb": "Cashback will auto-convert to THB for you once the conversion is approved, at the present exchange rate.",
-  "walletCurrencyConvertNoticeUsd": "Cashback will auto-convert to USD for you once the conversion is approved, at the present exchange rate."
+  "walletCurrencyConvertNoticeUsd": "Cashback will auto-convert to USD for you once the conversion is approved, at the present exchange rate.",
+  "activityEmptyTitle": "Nothing yet.",
+  "activityEmptyBody": "Shop with cashback on to see activity here.",
+  "activityMissingOrderLink": "Missing an order?",
+  "activityErrorTitle": "We could not load your activity.",
+  "activityErrorBody": "Check your connection and try again.",
+  "activityPages": "Activity pages",
+  "activityPageSummary": "Page {page} of {pageCount} · {total} updates"
 }

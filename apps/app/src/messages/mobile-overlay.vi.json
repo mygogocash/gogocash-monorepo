@@ -1178,5 +1178,12 @@
   "walletCurrencyFaqQ": "Tại sao ví của tôi hiện nhiều loại tiền?",
   "walletCurrencyFaqA": "Loại tiền thanh toán theo quốc gia của bạn: Thái Lan nhận THB; các nước khác nhận USD. Hoàn tiền ghi nhận bằng loại tiền khác sẽ được tự động quy đổi sang loại tiền thanh toán của bạn khi giao dịch được duyệt, theo tỷ giá tại thời điểm đó.",
   "walletCurrencyConvertNoticeThb": "Hoàn tiền sẽ được tự động quy đổi sang THB cho bạn khi giao dịch được duyệt, theo tỷ giá hiện tại.",
-  "walletCurrencyConvertNoticeUsd": "Hoàn tiền sẽ được tự động quy đổi sang USD cho bạn khi giao dịch được duyệt, theo tỷ giá hiện tại."
+  "walletCurrencyConvertNoticeUsd": "Hoàn tiền sẽ được tự động quy đổi sang USD cho bạn khi giao dịch được duyệt, theo tỷ giá hiện tại.",
+  "activityEmptyTitle": "Chưa có gì",
+  "activityEmptyBody": "Mua sắm khi đã bật hoàn tiền để thấy hoạt động ở đây.",
+  "activityMissingOrderLink": "Thiếu đơn hàng?",
+  "activityErrorTitle": "Chúng tôi không tải được hoạt động của bạn.",
+  "activityErrorBody": "Kiểm tra kết nối và thử lại.",
+  "activityPages": "Trang hoạt động",
+  "activityPageSummary": "Trang {page} / {pageCount} · {total} cập nhật"
 }
