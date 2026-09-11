@@ -201,7 +201,15 @@ export function CustomerSpendScreen() {
   );
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  /*
+   * The panel's one feedback line. `tone` exists because success and failure
+   * used to render in the same `colors.ink` and were indistinguishable even
+   * when they were on screen at all.
+   */
+  const [message, setMessage] = useState<{
+    text: string;
+    tone: "good" | "bad";
+  } | null>(null);
   /*
    * What the last slip photo did, shown as one line under the amount. `ok`
    * also drives the ring on the money out / in switch: the reader fills in
@@ -239,6 +247,30 @@ export function CustomerSpendScreen() {
 
   const [summary, setSummary] = useState<SpendSummary | null>(null);
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
+  /*
+   * This month's own read did not come back — which is NOT a quiet synonym for
+   * an empty month.
+   *
+   * Seen on the simulator 2026-09-11: every spend read returned 428 and the
+   * card rendered ฿0.00, "No last month to compare" and "Nothing recorded
+   * yet". `summary` was null because the read threw, and every
+   * `summary?.<field> ?? 0` downstream turned that into a confident zero. On
+   * the one screen in this app that is about a member's money, a request we
+   * could not complete must never be drawn as a month they did not spend in.
+   *
+   * Still fabricated: the first paint of every visit, where `summary` is null
+   * because nothing has been asked for yet and the card draws zeroes for that
+   * moment too. Suppressing those needs a loading state the card does not have
+   * a design for; it belongs with the summary card's own redesign, not here.
+   */
+  const [monthUnreachable, setMonthUnreachable] = useState(false);
+  /*
+   * Tracked apart from `lastMonth` for the same reason. Both a failed read and
+   * a genuinely first month leave `lastMonth` null, and only one of them
+   * entitles the card to say "No last month to compare" — which is a claim
+   * about what last month held, not about our own connection.
+   */
+  const [lastMonthFailed, setLastMonthFailed] = useState(false);
   const [txs, setTxs] = useState<SpendTxRow[]>([]);
   /*
    * The member's own categories. Empty until the fetch lands, which is exactly
@@ -264,24 +296,41 @@ export function CustomerSpendScreen() {
   }, []);
 
   const refresh = useCallback(async () => {
+    /*
+     * This month is the one read the card cannot draw without, so it is
+     * awaited on its own and its failure is a state rather than a silence.
+     * The others still fail quiet — a chip row of starters is a far better
+     * outcome than a page that will not draw because one list did not arrive
+     * — but a failure is now RECORDED rather than flattened into an empty
+     * success, because "we did not get last month" and "last month was empty"
+     * are different sentences and the card says one of them out loud.
+     */
+    let thisMonth: SpendSummary | null;
     try {
-      const [thisMonth, previous, monthList, rows, mine] = await Promise.all([
-        fetchSpendSummary(selectedMonth),
-        fetchSpendSummary(previousMonth(selectedMonth)).catch(() => null),
-        fetchSpendMonths().catch(() => [] as SpendMonthRow[]),
-        fetchSpendTxs(selectedMonth).catch(() => [] as SpendTxRow[]),
-        // Fails quiet: a chip row of starters is a far better outcome than a
-        // page that will not draw because one list did not arrive.
-        fetchSpendCategories().catch(() => [] as SpendCategoryRow[]),
-      ]);
-      setSummary(thisMonth);
-      setLastMonth(previous);
-      setMonths(monthList);
-      setTxs(rows);
-      setOwnCategories(mine);
+      thisMonth = await fetchSpendSummary(selectedMonth);
     } catch {
-      // Allowlist 404 or a session gap: leave the add panel usable.
+      // The add panel stays usable: that was always the right call here, and
+      // the only thing wrong with it was the fabricated zeroes beside it.
+      setMonthUnreachable(true);
+      return;
     }
+
+    const [previous, monthList, rows, mine] = await Promise.all([
+      fetchSpendSummary(previousMonth(selectedMonth))
+        .then((row) => ({ reached: true, row }))
+        .catch(() => ({ reached: false, row: null as SpendSummary | null })),
+      fetchSpendMonths().catch(() => [] as SpendMonthRow[]),
+      fetchSpendTxs(selectedMonth).catch(() => [] as SpendTxRow[]),
+      fetchSpendCategories().catch(() => [] as SpendCategoryRow[]),
+    ]);
+
+    setSummary(thisMonth);
+    setLastMonth(previous.row);
+    setLastMonthFailed(!previous.reached);
+    setMonths(monthList);
+    setTxs(rows);
+    setOwnCategories(mine);
+    setMonthUnreachable(false);
   }, [selectedMonth]);
 
   useEffect(() => {
@@ -337,7 +386,7 @@ export function CustomerSpendScreen() {
         setCategory(made.name);
         setNamingCategory(false);
       } catch {
-        setMessage(tc("Could not add that category. Try again."));
+        setMessage({ text: tc("Could not add that category. Try again."), tone: "bad" });
       } finally {
         setBusy(false);
       }
@@ -425,12 +474,12 @@ export function CustomerSpendScreen() {
   const onSave = useCallback(async () => {
     const baht = Number(amount.replace(/,/g, ""));
     if (!Number.isFinite(baht) || baht <= 0) {
-      setMessage(tc("Type an amount first."));
+      setMessage({ text: tc("Type an amount first."), tone: "bad" });
       return;
     }
     const named = category.trim();
     if (!named) {
-      setMessage(tc("Give the category a name."));
+      setMessage({ text: tc("Give the category a name."), tone: "bad" });
       return;
     }
     setBusy(true);
@@ -447,10 +496,13 @@ export function CustomerSpendScreen() {
       setAmount("");
       setNote("");
       setSlipHint(null);
-      setMessage(txType === "expense" ? tc("Saved.") : tc("Money in saved."));
+      setMessage({
+        text: txType === "expense" ? tc("Saved.") : tc("Money in saved."),
+        tone: "good",
+      });
       void refresh();
     } catch {
-      setMessage(tc("Could not save that. Try again."));
+      setMessage({ text: tc("Could not save that. Try again."), tone: "bad" });
     } finally {
       setBusy(false);
     }
@@ -471,7 +523,7 @@ export function CustomerSpendScreen() {
     } catch {
       const url = `https://line.me/R/share?text=${encodeURIComponent(messageText)}`;
       await Linking.openURL(url).catch(() => {
-        setMessage(tc("Could not open LINE to share this month."));
+        setMessage({ text: tc("Could not open LINE to share this month."), tone: "bad" });
       });
     }
   }, [summary, tc]);
@@ -863,6 +915,29 @@ export function CustomerSpendScreen() {
         >
           <Text style={styles.saveLabel}>{tc("Save")}</Text>
         </Pressable>
+
+        {/*
+         * Directly under the button that sets it.
+         *
+         * This line used to render at the very foot of the page, AFTER the
+         * whole summary card, while Save sits at the top of the panel — so on
+         * a phone both "Saved." and "Could not save that. Try again." landed a
+         * full screen below the member's thumb. Save read as a button that did
+         * nothing, which is exactly how a 428 on `POST /spend/txs` looked on
+         * the simulator on 2026-09-11.
+         */}
+        {message ? (
+          <Text
+            accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+            style={[
+              styles.message,
+              message.tone === "bad" && styles.messageBad,
+            ]}
+            testID={`spend-message-${message.tone}`}
+          >
+            {message.text}
+          </Text>
+        ) : null}
       </View>
 
       {/*
@@ -913,6 +988,30 @@ export function CustomerSpendScreen() {
       </Pressable>
 
       {/* ── summary card ─────────────────────────────────────────────── */}
+      {monthUnreachable ? (
+        /*
+         * No figures at all. Absent beats wrong here: a member whose month did
+         * not arrive is better served by "we could not load it" than by a
+         * ฿0.00 that says their records are gone.
+         */
+        <View style={[styles.card, styles.summaryHeroCard]}>
+          <Text style={styles.loadFailedTitle}>
+            {tc("We could not load this month")}
+          </Text>
+          <Text style={styles.step}>
+            {tc(
+              "Your records are safe. This is a connection problem, not an empty month.",
+            )}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void refresh()}
+            style={styles.saveButton}
+          >
+            <Text style={styles.saveLabel}>{tc("Try again")}</Text>
+          </Pressable>
+        </View>
+      ) : (
       <View style={[styles.card, styles.summaryHeroCard]}>
         {/* 1 · month dropdown */}
         <View style={styles.monthSection}>
@@ -1066,7 +1165,13 @@ export function CustomerSpendScreen() {
           </View>
 
           {change === null ? (
-            <Text style={styles.step}>{tc("No last month to compare")}</Text>
+            /*
+             * Silence when the read failed. We do not know what last month
+             * held, and "No last month to compare" asserts that we do.
+             */
+            lastMonthFailed ? null : (
+              <Text style={styles.step}>{tc("No last month to compare")}</Text>
+            )
           ) : (
             <Text style={change <= 0 ? styles.deltaDown : styles.deltaUp}>
               {change <= 0 ? "▼" : "▲"} {Math.abs(change)}%{" "}
@@ -1305,8 +1410,8 @@ export function CustomerSpendScreen() {
           </Text>
         )}
       </View>
+      )}
 
-      {message ? <Text style={styles.message}>{message}</Text> : null}
 
       {/*
        * A sheet, not rows in the panel (owner call 2026-08-31, design A). The
@@ -2231,6 +2336,24 @@ function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.body,
       fontWeight: typography.bodyWeight,
       lineHeight: typography.bodyLineHeight,
+      paddingTop: spacing.xs,
+    },
+    /** Failure has to look unlike success; both were `colors.ink` before. */
+    messageBad: {
+      color: colors.danger,
+    },
+    loadFailedTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      /*
+       * `title`, not `headline`: there is no `headlineLineHeight` token, and a
+       * 28px headline with a 28px line box is the clipping bug #2630 fixed in
+       * the amount field. The title pair is the largest scale that ships with
+       * a line height measured for it.
+       */
+      fontSize: typography.title,
+      fontWeight: typography.pageTitleWeight,
+      lineHeight: typography.titleLineHeight,
     },
     summaryHeroCard: {
       borderColor: pickThemed(colors, "#3B4A44", colors.borderStrong),
