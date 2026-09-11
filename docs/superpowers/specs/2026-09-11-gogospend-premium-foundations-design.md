@@ -63,15 +63,28 @@ guessing the scale, then repainting 30 screens twice.
 | Ten category hues + the reserved-mint rule | `spendFrontPage.ts` `CATEGORY_LOOKS` | spend chips, donut |
 | `fontVariant: ["tabular-nums"]` | — | `CustomerSpendAllScreen`, 2 MyCashback screens |
 
-### The shipped bug this uncovered
+### The shipped bug this uncovered — and the claim it corrected
 
-**All ten category hues are theme-agnostic single values chosen against a white card.** On the
-dark ground (`#0F1110`) they are the brightest objects on screen — `#F2CE5C` Fun and `#F2CE5C`
-Bonus especially. That is the opposite of premium, and it is wrong *today*, independent of any
-redesign.
+This spec first asserted that the category hues, chosen against a white card, **broke on the
+dark ground**. Measuring them showed that was backwards, and the corrected finding is recorded
+here rather than quietly replaced, because the wrong version was approved in conversation.
 
-It should ship on its own, ahead of this spec, the way the honest-states fix did. It is
-carried here because the category triple below is its fix, but it must not wait for the rest.
+| | Measured |
+| --- | --- |
+| Border on the dark card | 6.70:1 – 10.94:1 — **never a failure**, well past the 3:1 a UI boundary needs |
+| Picked-chip label on its fill | 6.68:1 worst case against a 4.5:1 bar — **already handled deliberately**; `chipLabelOn` uses `onPrimaryDark` in both themes |
+| **Border on the light card** | **1.53:1 – 2.49:1 — every hue below 3:1** |
+
+The real defect is the **light** theme. An unpicked chip's 1px border is invisible on white —
+Fun and Bonus at 1.53:1 — on the one control in GoGoSpend that never got the treatment
+`panelLine` (3.00:1) and `controlLine` (3.76:1) were each tuned to.
+
+Shipped separately and ahead of this spec, as PR #2634, which also brings the dark borders
+down from 6.7–10.9:1 to about 5.1:1 — that half is **taste, not contrast**: they were the
+brightest objects on a near-black screen rather than illegible.
+
+What remains for this spec is unchanged: each hue is still a single value doing two jobs, and
+the triple below is still the fix for that.
 
 ---
 
@@ -228,8 +241,8 @@ Stated limits, not papered over:
 Everything here is additive, so there is no flag and nothing to stage: a token nothing reads
 changes nothing. GoGoSpend adopts them in piece 2 and is the only screen affected until piece 3.
 
-**The dark category hues should not wait.** That is a live defect on the shipped app, its fix is
-the triple above, and it is independently shippable ahead of everything else in this spec.
+**The chip border contrast did not wait** — it shipped as PR #2634 ahead of this spec, since it
+is a live accessibility defect on the light theme and its fix needed none of the tokens here.
 
 ## Open questions
 
