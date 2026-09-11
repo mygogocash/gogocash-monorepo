@@ -101,6 +101,29 @@ export function validateInviterRewardSettings(
 }
 
 /**
+ * Everything wrong with a PARTIAL draft — only the fields it actually carries.
+ *
+ * A record may legitimately hold one number and not the others: the rate falls
+ * back to the fee singleton, the other two to the shipped defaults. Judging an
+ * absent field would refuse a save that set only the cap, so absence is not a
+ * problem to report here; it is answered by the fallback chain instead.
+ */
+export function validateInviterRewardPatch(
+  patch: Partial<InviterRewardSettings>,
+): InviterRewardError[] {
+  const present = new Set(
+    (Object.keys(patch) as (keyof InviterRewardSettings)[]).filter(
+      (field) => patch[field] !== undefined,
+    ),
+  );
+  const filled: InviterRewardSettings = { ...REFERRAL_REWARD_DEFAULTS };
+  for (const field of present) filled[field] = patch[field] as number;
+  return validateInviterRewardSettings(filled).filter((error) =>
+    present.has(error.field as keyof InviterRewardSettings),
+  );
+}
+
+/**
  * The settings the engine should run on, from whatever is stored.
  *
  * Field by field, and re-validated: a record half-filled by a partial write
@@ -111,32 +134,33 @@ export function validateInviterRewardSettings(
 export function resolveInviterRewardSettings(
   stored: Partial<InviterRewardSettings> | null | undefined,
 ): InviterRewardSettings {
-  const merged: InviterRewardSettings = {
-    inviter_reward_percent: isNumber(stored?.inviter_reward_percent)
-      ? (stored as InviterRewardSettings).inviter_reward_percent
-      : REFERRAL_REWARD_DEFAULTS.inviter_reward_percent,
-    inviter_max_cap: isNumber(stored?.inviter_max_cap)
-      ? (stored as InviterRewardSettings).inviter_max_cap
-      : REFERRAL_REWARD_DEFAULTS.inviter_max_cap,
-    inviter_max_conversions: isNumber(stored?.inviter_max_conversions)
-      ? (stored as InviterRewardSettings).inviter_max_conversions
-      : REFERRAL_REWARD_DEFAULTS.inviter_max_conversions,
-  };
-
-  const bad = new Set(
-    validateInviterRewardSettings(merged).map((error) => error.field),
-  );
-  if (!bad.size) return merged;
+  /*
+   * ZERO IS AN ANSWER, NOT A FAULT. An environment switches the bonus off by
+   * putting 0 on the fee row, and that predates this record entirely. Read as
+   * invalid it would fall back to the shipped 15% — so simply deploying this
+   * would start paying a bonus somebody had deliberately stopped.
+   *
+   * An operator still cannot TYPE a zero: `validateInviterRewardSettings`
+   * keeps refusing it, because in a text box a zero is far more likely to be a
+   * slip than a decision. Reading and writing are judged differently on
+   * purpose; this is the reading side.
+   */
+  const percent = stored?.inviter_reward_percent;
+  const cap = stored?.inviter_max_cap;
+  const conversions = stored?.inviter_max_conversions;
 
   return {
-    inviter_reward_percent: bad.has('inviter_reward_percent')
-      ? REFERRAL_REWARD_DEFAULTS.inviter_reward_percent
-      : merged.inviter_reward_percent,
-    inviter_max_cap: bad.has('inviter_max_cap')
-      ? REFERRAL_REWARD_DEFAULTS.inviter_max_cap
-      : merged.inviter_max_cap,
-    inviter_max_conversions: bad.has('inviter_max_conversions')
-      ? REFERRAL_REWARD_DEFAULTS.inviter_max_conversions
-      : merged.inviter_max_conversions,
+    inviter_reward_percent:
+      isNumber(percent) && percent >= 0 && percent <= 100
+        ? percent
+        : REFERRAL_REWARD_DEFAULTS.inviter_reward_percent,
+    inviter_max_cap:
+      isNumber(cap) && cap >= 0
+        ? cap
+        : REFERRAL_REWARD_DEFAULTS.inviter_max_cap,
+    inviter_max_conversions:
+      isNumber(conversions) && Number.isInteger(conversions) && conversions >= 1
+        ? conversions
+        : REFERRAL_REWARD_DEFAULTS.inviter_max_conversions,
   };
 }

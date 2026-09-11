@@ -15,9 +15,8 @@ import {
 } from './referral-programme-copy';
 import { ReferralProgramme } from './schemas/referral-programme.schema';
 import {
-  REFERRAL_REWARD_DEFAULTS,
   resolveInviterRewardSettings,
-  validateInviterRewardSettings,
+  validateInviterRewardPatch,
   type InviterRewardSettings,
 } from './referral-reward-settings';
 
@@ -226,25 +225,31 @@ export class ReferralProgrammeService {
      * save would LEAVE, so a caller sending one field cannot land a combination
      * nobody would have saved deliberately.
      */
+    /*
+     * ONLY NUMBERS SOMEBODY ACTUALLY SET.
+     *
+     * This endpoint serves two admin pages, and one of them — the Referral
+     * programme wording page — sends sentences and no numbers at all. Writing
+     * the whole triple regardless made that page a money-mutating call: on a
+     * record holding only copy, fixing one sentence stamped the built-in 15%
+     * over a fee row that said 10, and from then on the record shadowed the Fee
+     * screen entirely.
+     *
+     * So a field absent from BOTH the request and the record stays absent, and
+     * the engine goes on resolving it the way it did before this record
+     * existed. That is also what keeps "introducing the record changes nobody's
+     * payout" true after the first wording save, not just on day one.
+     */
     const currentReward = await this.storedReward();
-    const mergedReward: InviterRewardSettings = {
-      inviter_reward_percent:
-        typeof input.inviter_reward_percent === 'number'
-          ? input.inviter_reward_percent
-          : (currentReward.inviter_reward_percent ??
-            REFERRAL_REWARD_DEFAULTS.inviter_reward_percent),
-      inviter_max_cap:
-        typeof input.inviter_max_cap === 'number'
-          ? input.inviter_max_cap
-          : (currentReward.inviter_max_cap ??
-            REFERRAL_REWARD_DEFAULTS.inviter_max_cap),
-      inviter_max_conversions:
-        typeof input.inviter_max_conversions === 'number'
-          ? input.inviter_max_conversions
-          : (currentReward.inviter_max_conversions ??
-            REFERRAL_REWARD_DEFAULTS.inviter_max_conversions),
-    };
-    const rewardErrors = validateInviterRewardSettings(mergedReward);
+    const mergedReward: Partial<InviterRewardSettings> = { ...currentReward };
+    for (const field of REFERRAL_REWARD_FIELDS) {
+      const value = input[field];
+      if (typeof value === 'number') mergedReward[field] = value;
+    }
+    // Judged on the record the save would LEAVE, but only over the fields it
+    // would actually hold — an absent one is answered by the fallback chain,
+    // not by a rejection.
+    const rewardErrors = validateInviterRewardPatch(mergedReward);
     if (rewardErrors.length) {
       throw new BadRequestException({
         message: 'The inviter reward was not saved.',

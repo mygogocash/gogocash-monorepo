@@ -276,3 +276,65 @@ describe('ReferralProgrammeService > a partial save cannot strand a language', (
     expect(prog.__updateOne).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * MONEY (R0). The same endpoint takes the card's wording and the inviter's
+ * three numbers, and two different admin pages call it — one of them sends only
+ * sentences. A save from the wording page must not be able to move a payout.
+ */
+/** Exactly what the wording page sends: sentences, no numbers. */
+const WORDING_ONLY = {
+  cash_lead_en: 'of the cashback your friend receives',
+  cash_lead_th: 'ของเงินคืนที่เพื่อนได้รับ',
+};
+
+describe('ReferralProgrammeService > a save that carries no numbers', () => {
+  it('leaves the inviter numbers absent, so the engine keeps reading the fee row', async () => {
+    const prog = programmeModel(null);
+    const service = build(feeRateModel(10), prog);
+
+    await service.save(WORDING_ONLY, 'admin@gogocash.co');
+
+    const written = prog.__updateOne.mock.calls[0]?.[1]?.$set ?? {};
+    expect(written).not.toHaveProperty('inviter_reward_percent');
+    expect(written).not.toHaveProperty('inviter_max_cap');
+    expect(written).not.toHaveProperty('inviter_max_conversions');
+  });
+
+  it('does not change what the engine pays', async () => {
+    const prog = programmeModel(null);
+    const service = build(feeRateModel(10), prog);
+
+    await service.save(WORDING_ONLY, 'admin@gogocash.co');
+
+    // The record it would leave behind, read back the way the engine reads it.
+    const after = programmeModel(
+      prog.__updateOne.mock.calls[0]?.[1]?.$set ?? {},
+    );
+    const engine = build(feeRateModel(10), after);
+    await expect(engine.rewardSettings()).resolves.toMatchObject({
+      inviter_reward_percent: 10,
+    });
+  });
+
+  it('keeps a number the operator did set, while leaving the others absent', async () => {
+    const prog = programmeModel(null);
+    const service = build(feeRateModel(10), prog);
+
+    await service.save({ inviter_max_cap: 50 }, 'admin@gogocash.co');
+
+    const written = prog.__updateOne.mock.calls[0]?.[1]?.$set ?? {};
+    expect(written).toMatchObject({ inviter_max_cap: 50 });
+    expect(written).not.toHaveProperty('inviter_reward_percent');
+  });
+
+  it('still refuses a number the operator got wrong', async () => {
+    const prog = programmeModel(null);
+    const service = build(feeRateModel(10), prog);
+
+    await expect(
+      service.save({ inviter_max_conversions: 0 }, 'admin@gogocash.co'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prog.__updateOne).not.toHaveBeenCalled();
+  });
+});

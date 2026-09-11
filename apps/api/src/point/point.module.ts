@@ -144,6 +144,14 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     OptionalFirebaseAuthGuard,
     AuthAdminGuard,
   ],
-  exports: [PointService],
+  /*
+   * ReferralProgrammeService is exported, not just provided: the admin
+   * Referrals table and the TasksModule payout path both live outside this
+   * module and both need the inviter reward settings. Without the export
+   * Nest cannot resolve it there, and an @Optional() injection point turns
+   * that into a silent undefined — the settings would simply stop applying
+   * on those paths, paying the old rate with nothing on screen to say so.
+   */
+  exports: [PointService, ReferralProgrammeService],
 })
 export class PointModule {}

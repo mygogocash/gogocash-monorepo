@@ -183,13 +183,35 @@ describe('inviter reward settings > reading a stored record', () => {
   it('ignores a stored value that would fail validation today', () => {
     /*
      * Rules tighten, and a row saved under an older one must not keep running.
-     * A stored 0% would otherwise advertise a bonus nobody earns.
+     * A rate above 100 would pay out more than the fee it comes from.
      */
     expect(
       resolveInviterRewardSettings({
-        inviter_reward_percent: 0,
+        inviter_reward_percent: 150,
         inviter_max_conversions: -3,
       }),
     ).toEqual(REFERRAL_REWARD_DEFAULTS);
+  });
+
+  /*
+   * A rate of zero is a real answer, not a broken one: it is how an environment
+   * switches the bonus off from the fee row, and it predates this record. Read
+   * as invalid it falls back to the shipped 15% — so deploying this would start
+   * paying a bonus somebody had deliberately stopped. An operator still cannot
+   * TYPE a zero; validateInviterRewardSettings keeps refusing that, because
+   * there a zero is far more likely to be a slip than a decision.
+   */
+  it('keeps a rate of zero, rather than resurrecting the bonus at the default', () => {
+    expect(
+      resolveInviterRewardSettings({ inviter_reward_percent: 0 }),
+    ).toMatchObject({ inviter_reward_percent: 0 });
+  });
+
+  it('still falls back on a negative rate, which is nobody decision', () => {
+    expect(
+      resolveInviterRewardSettings({ inviter_reward_percent: -5 }),
+    ).toMatchObject({
+      inviter_reward_percent: REFERRAL_REWARD_DEFAULTS.inviter_reward_percent,
+    });
   });
 });
