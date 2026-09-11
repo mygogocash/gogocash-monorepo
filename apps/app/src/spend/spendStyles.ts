@@ -329,6 +329,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.title,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.titleWeight,
     },
     amountInput: {
@@ -341,6 +342,7 @@ export function createSpendStyles(colors: ThemeColors) {
       // +8 on the headline scale (owner call 2026-08-30) — the typed number is
       // the one thing on this panel that should be unmissable.
       fontSize: typography.headline + AMOUNT_TYPE_LIFT,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.pageTitleWeight,
       /*
        * Both of these are load-bearing on iOS (seen on the simulator
@@ -427,6 +429,7 @@ export function createSpendStyles(colors: ThemeColors) {
       flexShrink: 0,
       fontFamily: typography.family,
       fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.captionWeight,
     },
     chipRow: {
@@ -649,6 +652,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.primary,
       fontFamily: typography.family,
       fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.labelWeight,
       lineHeight: typography.captionLineHeight,
     },
@@ -656,6 +660,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.danger,
       fontFamily: typography.family,
       fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.labelWeight,
       lineHeight: typography.captionLineHeight,
     },
@@ -663,6 +668,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.ink,
       fontFamily: typography.family,
       fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.bodyWeight,
       lineHeight: typography.bodyLineHeight,
     },
@@ -670,6 +676,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.primary,
       fontFamily: typography.family,
       fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },
@@ -1004,6 +1011,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
       lineHeight: typography.captionLineHeight,
     },
@@ -1017,6 +1025,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.danger,
       fontFamily: typography.family,
       fontSize: typography.caption,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
       lineHeight: typography.captionLineHeight,
     },
