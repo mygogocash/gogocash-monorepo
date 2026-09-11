@@ -96,3 +96,41 @@ export function leastDarkeningWhere(
   }
   return rgb.map((channel) => channel * low);
 }
+
+/**
+ * The least lightening of `rgb` for which `enough` holds. `leastDarkeningWhere`'s
+ * counterpart: same bisection, same predicate-as-argument contract, same 24
+ * steps — every channel scales toward 255 instead of toward 0.
+ *
+ * `enough` must hold for light colours and fail for dark ones — the mirror
+ * image of `leastDarkeningWhere`'s contract, because this exists for the
+ * caller `leastDarkeningWhere` cannot serve: text that must get LIGHTER, not
+ * darker, to clear a bar on a dark surface.
+ *
+ * `mid` is parameterised the same way `leastDarkeningWhere` parameterises its
+ * scale factor — 1 is untouched, 0 is the extreme (there, black; here, white)
+ * — so `enough` keeps the exact same "true near 0, false near 1" shape in
+ * both functions and this loop body is identical to its sibling's.
+ *
+ * toHex FLOORS. That is the safe side when darkening against a light surface
+ * (floor only darkens further, which only raises contrast there) but the
+ * UNSAFE side here: flooring a lightened channel pulls it slightly back
+ * toward the original colour, which slightly LOWERS contrast against a dark
+ * surface — the exact shape of bug that put Money Lover's green at 4.493
+ * against a 4.5 bar. A caller targeting a bar with this function must check
+ * `enough` against the floored candidate it will actually emit, not the
+ * pre-floor value this function searches over.
+ */
+export function leastLighteningWhere(
+  rgb: readonly number[],
+  enough: (candidate: readonly number[]) => boolean,
+): number[] {
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 24; step += 1) {
+    const mid = (low + high) / 2;
+    if (enough(rgb.map((channel) => 255 - (255 - channel) * mid))) low = mid;
+    else high = mid;
+  }
+  return rgb.map((channel) => 255 - (255 - channel) * low);
+}

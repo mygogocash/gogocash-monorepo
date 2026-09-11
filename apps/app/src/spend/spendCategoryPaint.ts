@@ -25,6 +25,7 @@
 import {
   contrastAgainst,
   leastDarkeningWhere,
+  leastLighteningWhere,
   luminanceOf,
   parseHex,
   toHex,
@@ -52,24 +53,29 @@ const DARK_CARD = [26, 31, 29]; // #1A1F1D
  * hue-vs-tint contrast at this weight is 2.8053:1 (#9B7EDB), so every hue's
  * `onTint` always needs deriving; none is already readable unaided.
  *
- * Dark is measured for margin, not for "clears the bar": `spendCategoryLine`
- * runs its own dark-side target 70% past its 3.05:1 floor (`DARK_TARGET =
- * 5.2`) precisely so nothing lives on the wire, and this does the same for a
- * 4.5:1 text floor. Sweeping the weight against all thirteen hues, the worst
- * case is #9B7EDB every time; it clears 5.0:1 only once the weight shrinks to
- * ~0.02, where the tint sits 2-4 RGB units from the plain card (`#1A1F1D`) in
- * every hue — e.g. #9B7EDB's tint is `#1C2020`. No weight gives both a 5.0:1
- * margin and a tint a viewer would call "visibly this category's colour"; the
- * near-black card leaves no room for both at once. This picks the margin: at
- * 0.02 the worst case is 5.0131:1 (#9B7EDB). Once a screen actually paints
- * `tint` in dark mode, that trade is worth revisiting with something to look
- * at rather than only numbers.
+ * Dark stays a visible wash rather than chasing a margin by shrinking toward
+ * the plain card — a tint that has been thinned down to 2-4 RGB units from
+ * `#1A1F1D` is not a surface, it is the card with a rounding error, and
+ * `tint` exists to be a surface. The margin for `onTint` against a visible
+ * tint is earned below by lightening the few hues that need it, not by
+ * erasing the tint.
  */
 const LIGHT_HUE_WEIGHT = 0.15;
-const DARK_HUE_WEIGHT = 0.02;
+const DARK_HUE_WEIGHT = 0.06;
 
 /** WCAG 1.4.3 AA. `onTint` carries a label, so 4.5:1 rather than a border's 3:1. */
-const TEXT_MINIMUM = 4.5;
+const LIGHT_TEXT_MINIMUM = 4.5;
+
+/**
+ * The dark-theme bar is set past the AA floor on purpose, the same move
+ * `spendCategoryLine`'s `DARK_TARGET` makes (there, 5.2 against a 3.05 floor)
+ * so nothing lands right on the wire. Measured against a 0.06-weight tint,
+ * eleven of the thirteen documented hues already clear this without moving;
+ * only #4E93D9 (raw 4.82) and #9B7EDB (raw 4.75) need lightening, and the
+ * worst case after lightening is #4E93D9 at 5.0038:1 — see the test file for
+ * the full sweep.
+ */
+const DARK_TEXT_MINIMUM = 5.0;
 
 function mixToward(rgb: readonly number[], card: readonly number[], hueWeight: number): number[] {
   return rgb.map((channel, index) => card[index] + (channel - card[index]) * hueWeight);
@@ -93,13 +99,35 @@ export function spendCategoryPaint(hue: string, isDark: boolean): SpendCategoryP
   // consumer will paint, so `onTint` must be derived against the exact same
   // luminance a caller (or this file's test) would measure back from it.
   const tintLuminance = luminanceOf(parseHex(tint)!);
+  const textMinimum = isDark ? DARK_TEXT_MINIMUM : LIGHT_TEXT_MINIMUM;
 
-  // The hue is already legible on its own tint: dark-theme tints stay close to
-  // the near-black card, so the (much lighter) pastel hue already clears the
-  // bar without moving at all — exactly the effect `spendCategoryLine`
-  // documents at 6.7:1-10.9:1 for the raw hues against that same card.
-  if (contrastAgainst(rgb, tintLuminance) >= TEXT_MINIMUM) {
+  // The hue is already legible on its own tint for most hues in both themes:
+  // on light, this essentially never fires (see the weight comment above);
+  // on dark, it fires for eleven of the thirteen documented hues, because a
+  // pastel is already far lighter than a tint that is still mostly the
+  // near-black card — the effect `spendCategoryLine` documents at
+  // 6.7:1-10.9:1 for the raw hues against that same card.
+  if (contrastAgainst(rgb, tintLuminance) >= textMinimum) {
     return { hue, tint, onTint: hue };
+  }
+
+  if (isDark) {
+    // On a dark tint the text needs to get LIGHTER to pull away from it —
+    // `leastDarkeningWhere` only ever darkens, which would push the hue
+    // toward the tint here, not away from it. `leastLighteningWhere` is that
+    // missing direction. Its `enough` predicate checks the FLOORED emitted
+    // candidate, not the pre-floor one the search bisects over: toHex's floor
+    // is safe when darkening against a light surface but pulls a lightened
+    // channel back toward the original colour, which can silently drop
+    // contrast below the bar it was just measured to clear — the same class
+    // of miss `colourDarkening.ts` documents for Money Lover's green.
+    const onTint = toHex(
+      leastLighteningWhere(rgb, (candidate) => {
+        const floored = parseHex(toHex(candidate))!;
+        return contrastAgainst(floored, tintLuminance) >= textMinimum;
+      }),
+    );
+    return { hue, tint, onTint };
   }
 
   // Otherwise darken the hue, the same move `brandMarkFill` makes against a
@@ -107,7 +135,7 @@ export function spendCategoryPaint(hue: string, isDark: boolean): SpendCategoryP
   const onTint = toHex(
     leastDarkeningWhere(
       rgb,
-      (candidate) => contrastAgainst(candidate, tintLuminance) >= TEXT_MINIMUM,
+      (candidate) => contrastAgainst(candidate, tintLuminance) >= textMinimum,
     ),
   );
   return { hue, tint, onTint };
