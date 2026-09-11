@@ -381,13 +381,18 @@ describe('API route inventory', () => {
     // the offer a member is about to be shown; GET and PATCH
     // /point/admin-referral-programme are @Roles('superadmin'), the same bar as
     // the percentage those sentences describe.
+    // +0 controllers / +1 path / +1 total / +1 role_gated
+    // 2026-09-11: GET /admin/referrals/:friendId/receipt — why one referral
+    // paid what it paid. @Roles('viewer'), the same bar as the list it opens
+    // from: whoever can see the total can see the lines that made it. Read
+    // only; it credits nothing.
     expect(inventory.counts).toEqual({
-      total: 529,
+      total: 530,
       controllers: 80,
-      paths: 455,
+      paths: 456,
       public: 85,
       authenticated: 119,
-      role_gated: 318,
+      role_gated: 319,
       partner_scoped: 1,
       internal: 6,
     });
