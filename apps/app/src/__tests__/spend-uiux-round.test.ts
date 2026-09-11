@@ -164,6 +164,28 @@ describe("GoGoSpend add panel — Expense and Income", () => {
   );
 });
 
+describe("GoGoSpend amount field — the digits are not clipped", () => {
+  const front = read(FRONT);
+
+  /*
+   * Seen on the iPhone 17 Pro simulator 2026-09-11: at `headline + 8` with no
+   * line box of its own, the field clipped the TOP of its own digits — the
+   * grey placeholder nought came out as a bare "u". Only a device shows this;
+   * happy-dom lays text out with no font metrics at all, so no mounted test
+   * can catch a regression here. Hence a style pin.
+   */
+  it("gives the amount input a line box that clears its type", () => {
+    const style = front.slice(
+      front.indexOf("    amountInput: {"),
+      front.indexOf("slipMenu: {"),
+    );
+    expect(style).toContain("lineHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT");
+    expect(style).toContain("paddingVertical: 0");
+    // The line box has to be at least as tall as the glyphs in it.
+    expect(style).toContain("fontSize: typography.headline + AMOUNT_TYPE_LIFT");
+  });
+});
+
 describe("GoGoSpend bank row — the bank's own colour", () => {
   const importScreen = read(IMPORT);
 

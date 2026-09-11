@@ -1856,6 +1856,16 @@ function createSpendStyles(colors: ThemeColors) {
       // the one thing on this panel that should be unmissable.
       fontSize: typography.headline + AMOUNT_TYPE_LIFT,
       fontWeight: typography.pageTitleWeight,
+      /*
+       * Both of these are load-bearing on iOS (seen on the simulator
+       * 2026-09-11): at 36px with no explicit line box, the field clipped the
+       * top of its own digits — the grey placeholder nought rendered as a bare
+       * "u" and a typed 8 lost its upper loop. The line box has to be told to
+       * clear the type, and the default vertical padding then has to come off
+       * or the taller box pushes the baseline into the divider below.
+       */
+      lineHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT,
+      paddingVertical: 0,
       // Raised with the type: the 44 floor no longer clears a 36px line.
       minHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT,
     },
