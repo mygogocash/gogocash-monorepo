@@ -8,6 +8,7 @@ describe('SponsorService (admin CRUD gates)', () => {
     campaignStatus?: string;
     slotException?: boolean;
     missionStatus?: string;
+    badgeRequired?: boolean;
   }) {
     const campaignId = new Types.ObjectId();
     const missionId = new Types.ObjectId();
@@ -23,6 +24,7 @@ describe('SponsorService (admin CRUD gates)', () => {
       _id: missionId,
       campaign_id: campaignId,
       status: overrides?.missionStatus ?? 'approved',
+      sponsored_badge_required: overrides?.badgeRequired ?? true,
       save: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -126,6 +128,26 @@ describe('SponsorService (admin CRUD gates)', () => {
         actor_id: 'admin1',
       }),
     );
+  });
+
+  it('live with sponsored_badge_required false → 409 MISSION_BADGE_REQUIRED', async () => {
+    const { service } = build({
+      campaignStatus: 'paid',
+      missionStatus: 'approved',
+      badgeRequired: false,
+    });
+    try {
+      await service.transitionMission(
+        new Types.ObjectId().toHexString(),
+        'live',
+      );
+      fail('expected ConflictException');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        code: 'MISSION_BADGE_REQUIRED',
+      });
+    }
   });
 
   it('listEvents strips user_id_internal and user_ref', async () => {

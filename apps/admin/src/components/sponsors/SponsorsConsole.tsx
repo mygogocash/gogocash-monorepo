@@ -352,6 +352,7 @@ function MissionsTable({
           <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
             <th className="px-3 py-2 font-medium">Title</th>
             <th className="px-3 py-2 font-medium">Status</th>
+            <th className="px-3 py-2 font-medium">Badge</th>
             <th className="px-3 py-2 font-medium">Actions</th>
           </tr>
         </thead>
@@ -363,6 +364,15 @@ function MissionsTable({
             >
               <td className="px-3 py-2">{r.title_th || r.title_en || r._id}</td>
               <td className="px-3 py-2">{r.status}</td>
+              <td className="px-3 py-2">
+                {r.sponsored_badge_required === false ? (
+                  <span className="text-amber-700 dark:text-amber-600">
+                    required=false (blocks live)
+                  </span>
+                ) : (
+                  "required"
+                )}
+              </td>
               <td className="space-x-2 px-3 py-2">
                 {canManage && r.status === "draft" ? (
                   <button
@@ -379,7 +389,12 @@ function MissionsTable({
                   <>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || r.sponsored_badge_required === false}
+                      title={
+                        r.sponsored_badge_required === false
+                          ? "Sponsored badge requirement must be true before go-live (#2465)"
+                          : undefined
+                      }
                       onClick={() => onLive(r._id)}
                       className="text-brand-700 text-head-sm-desc dark:text-brand-400 font-medium hover:underline disabled:opacity-50"
                     >
@@ -387,7 +402,7 @@ function MissionsTable({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || r.sponsored_badge_required === false}
                       onClick={() => {
                         if (
                           window.confirm(

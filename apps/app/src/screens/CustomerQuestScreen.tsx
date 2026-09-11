@@ -41,6 +41,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
+import { SponsoredMissionsSection } from "@mobile/components/SponsoredMissionsSection";
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
@@ -461,6 +462,7 @@ function CustomerQuestMainScreen({
           ) : null}
         </View>
       )}
+      <SponsoredMissionsSection />
       <ExploreOtherShopsSection contentWidth={contentWidth} />
     </AccountPageShell>
   );

@@ -31,6 +31,7 @@ and order-ID claim backstop ([order-id-claim](./order-id-claim.md)).
 - [gogocompare](./gogocompare.md) — paste shop URLs, rank by จ่ายสุทธิ vs Shopback admin rates, mint via GoLink
 - [webmcp](./webmcp.md) — catalog site tools on customer web; not GoGoTrack MCP
 - [sponsor-subid-map](./sponsor-subid-map.md) — sponsored `/go` click_id overlay; never overwrite mint identity slots
+- [sponsor-mvp-e-quest-board](./sponsor-mvp-e-quest-board.md) — Quest-board SponsoredMission cards + badge live gate (#2465)
 
 Wallet / withdrawable nets (fee + Max-cap gate) live in
 [conversion-net](../ledger/conversion-net.md), not here.

@@ -163,11 +163,27 @@ export class SponsorLiveGateError extends Error {
   }
 }
 
+export class SponsorBadgeGateError extends Error {
+  readonly code = 'MISSION_BADGE_REQUIRED';
+
+  constructor(
+    message = 'Sponsored mission cannot go live without Sponsored badge requirement',
+  ) {
+    super(message);
+    this.name = 'SponsorBadgeGateError';
+  }
+}
+
 export type MissionLiveGateInput = {
   /** Campaign has completed PromptPay / mark-slot-paid (status paid or beyond). */
   campaignSlotPaid: boolean;
   /** PRD: SponsorCampaign.slot_exception_unpaid_live — Kunanon/Wut only. */
   slotExceptionUnpaidLive: boolean;
+};
+
+export type SponsoredBadgeGateInput = {
+  /** PRD AD-8 / #2465 — must be true before publish. */
+  sponsoredBadgeRequired: boolean;
 };
 
 /**
@@ -177,6 +193,16 @@ export type MissionLiveGateInput = {
 export function assertMissionLiveGate(input: MissionLiveGateInput): void {
   if (input.campaignSlotPaid || input.slotExceptionUnpaidLive) return;
   throw new SponsorLiveGateError();
+}
+
+/**
+ * Mission → live is refused unless the Sponsored badge requirement is
+ * satisfiable (Art-owned chrome). Data path defaults the flag true; flipping
+ * it off blocks publish (#2465).
+ */
+export function assertSponsoredBadgeGate(input: SponsoredBadgeGateInput): void {
+  if (input.sponsoredBadgeRequired === true) return;
+  throw new SponsorBadgeGateError();
 }
 
 export function campaignStatusImpliesSlotPaid(

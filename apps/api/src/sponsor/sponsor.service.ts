@@ -16,6 +16,7 @@ import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 
 import {
   assertMissionLiveGate,
+  assertSponsoredBadgeGate,
   campaignStatusImpliesSlotPaid,
   canTransition,
   SPONSOR_ACCOUNT_TRANSITIONS,
@@ -24,6 +25,7 @@ import {
   SPONSOR_ENTITY_REG,
   SPONSOR_INVOICE_TRANSITIONS,
   SPONSORED_MISSION_TRANSITIONS,
+  SponsorBadgeGateError,
   SponsorLiveGateError,
   type SponsorAccountStatus,
   type SponsorCampaignStatus,
@@ -367,7 +369,81 @@ export class SponsorService {
   }
 
   /**
-   * Transition mission status. Live requires paid slot or exception.
+   * Public Quest-board feed (#2465). Only `live` + `quest_board` missions with
+   * an active link and badge requirement satisfied. Strips destination_url so
+   * shoppers must hop through `/go/{code}` (Week A mint path).
+   */
+  async listLiveBoardMissions(): Promise<
+    Array<{
+      id: string;
+      title_th: string;
+      title_en?: string;
+      cta_label_th: string;
+      creative_url: string;
+      multiplier: number;
+      link_code: string;
+      placement: 'quest_board';
+    }>
+  > {
+    const missions = await this.missionModel
+      .find({
+        status: 'live',
+        placement: 'quest_board',
+        sponsored_badge_required: true,
+      })
+      .sort({ updatedAt: -1 })
+      .exec();
+
+    if (missions.length === 0) return [];
+
+    const missionIds = missions.map((m) => m._id);
+    const links = await this.linkModel
+      .find({
+        mission_id: { $in: missionIds },
+        is_active: true,
+      })
+      .exec();
+
+    const linkByMission = new Map<string, string>();
+    for (const link of links) {
+      const key = String(link.mission_id);
+      if (!linkByMission.has(key)) {
+        linkByMission.set(key, link.code);
+      }
+    }
+
+    const rows: Array<{
+      id: string;
+      title_th: string;
+      title_en?: string;
+      cta_label_th: string;
+      creative_url: string;
+      multiplier: number;
+      link_code: string;
+      placement: 'quest_board';
+    }> = [];
+
+    for (const mission of missions) {
+      const linkCode = linkByMission.get(String(mission._id));
+      if (!linkCode) continue;
+      rows.push({
+        id: String(mission._id),
+        title_th: mission.title_th,
+        title_en: mission.title_en,
+        cta_label_th: mission.cta_label_th,
+        creative_url: mission.creative_url,
+        multiplier: mission.multiplier,
+        link_code: linkCode,
+        placement: 'quest_board',
+      });
+    }
+
+    return rows;
+  }
+
+  /**
+   * Transition mission status. Live requires paid slot or exception, and
+   * Sponsored badge requirement (#2465 AD-8).
    * `exception: true` sets campaign.slot_exception_unpaid_live (superadmin
    * only — enforced at controller) and writes an audit line.
    */
@@ -388,6 +464,20 @@ export class SponsorService {
     }
 
     if (to === 'live') {
+      try {
+        assertSponsoredBadgeGate({
+          sponsoredBadgeRequired: mission.sponsored_badge_required === true,
+        });
+      } catch (error) {
+        if (error instanceof SponsorBadgeGateError) {
+          throw new ConflictException({
+            code: error.code,
+            message: error.message,
+          });
+        }
+        throw error;
+      }
+
       const campaign = await this.requireCampaign(String(mission.campaign_id));
       const exception =
         opts?.exception === true ||

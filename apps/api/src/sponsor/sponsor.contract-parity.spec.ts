@@ -54,6 +54,13 @@ describe('sponsor contract parity', () => {
       }),
     ).toThrow(apiContract.SponsorLiveGateError);
 
+    expect(() =>
+      contracts.assertSponsoredBadgeGate({ sponsoredBadgeRequired: false }),
+    ).toThrow(contracts.SponsorBadgeGateError);
+    expect(() =>
+      apiContract.assertSponsoredBadgeGate({ sponsoredBadgeRequired: false }),
+    ).toThrow(apiContract.SponsorBadgeGateError);
+
     expect(contracts.mapWalletStatusToAttributionType('approved')).toBe(
       apiContract.mapWalletStatusToAttributionType('approved'),
     );
