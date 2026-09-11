@@ -246,7 +246,7 @@ export default function InviterRewardSection() {
         </div>
 
         <div className={tileClass}>
-          <p className={labelClass}>Earn from friend conversion(s)</p>
+          <p className={labelClass}>Earned conversion(s)</p>
           {editing ? (
             <div className="mt-1 flex items-center gap-2">
               <Input
@@ -262,9 +262,7 @@ export default function InviterRewardSection() {
           ) : (
             <p className={valueClass}>{saved.inviter_max_conversions}</p>
           )}
-          <p className={footClass}>
-            Friend first set of approved conversion(s)
-          </p>
+          <p className={footClass}>First approved conversion(s)</p>
         </div>
       </div>
     </section>
