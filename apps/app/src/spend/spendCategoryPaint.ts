@@ -47,15 +47,26 @@ const DARK_CARD = [26, 31, 29]; // #1A1F1D
  * wash toward white can carry a generous helping of hue and still read as a
  * pale surface, but the same helping toward near-black would make the tint
  * itself glow. Light keeps enough hue that twelve categories stay tellable
- * apart on a white card (largest raw hue-vs-tint contrast 2.97:1, so `onTint`
- * always needs deriving). Dark is measured, not guessed: the lowest of every
- * hue this file has to cover — the eight shipped chips and the twelve custom
- * colours `SPEND_CATEGORY_HUES` offers — is 9B7EDB, which clears 4.5:1
- * against a tint this weight at 4.75:1. That is real margin over the bar
- * without flattening the tint back into the plain card.
+ * apart on a white card — measured across the eight shipped chips and the
+ * twelve custom colours `SPEND_CATEGORY_HUES` offers, the LARGEST raw
+ * hue-vs-tint contrast at this weight is 2.8053:1 (#9B7EDB), so every hue's
+ * `onTint` always needs deriving; none is already readable unaided.
+ *
+ * Dark is measured for margin, not for "clears the bar": `spendCategoryLine`
+ * runs its own dark-side target 70% past its 3.05:1 floor (`DARK_TARGET =
+ * 5.2`) precisely so nothing lives on the wire, and this does the same for a
+ * 4.5:1 text floor. Sweeping the weight against all thirteen hues, the worst
+ * case is #9B7EDB every time; it clears 5.0:1 only once the weight shrinks to
+ * ~0.02, where the tint sits 2-4 RGB units from the plain card (`#1A1F1D`) in
+ * every hue — e.g. #9B7EDB's tint is `#1C2020`. No weight gives both a 5.0:1
+ * margin and a tint a viewer would call "visibly this category's colour"; the
+ * near-black card leaves no room for both at once. This picks the margin: at
+ * 0.02 the worst case is 5.0131:1 (#9B7EDB). Once a screen actually paints
+ * `tint` in dark mode, that trade is worth revisiting with something to look
+ * at rather than only numbers.
  */
 const LIGHT_HUE_WEIGHT = 0.15;
-const DARK_HUE_WEIGHT = 0.06;
+const DARK_HUE_WEIGHT = 0.02;
 
 /** WCAG 1.4.3 AA. `onTint` carries a label, so 4.5:1 rather than a border's 3:1. */
 const TEXT_MINIMUM = 4.5;
