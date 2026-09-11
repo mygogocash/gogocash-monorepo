@@ -1,0 +1,43 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "gogocash-admin": {
+      "type": "local",
+      "command": [
+        "sh",
+        "-c",
+        "npm run -w @gogocash/admin-mcp build >/dev/null 2>&1 && exec node packages/admin-mcp/dist/stdio.js"
+      ],
+      "environment": {
+        "GOGOCASH_API_URL": "https://api-preview.gogocash.co",
+        "GOGOCASH_ACCESS_JWT": "{env:GOGOCASH_ACCESS_JWT}"
+      },
+      "enabled": true
+    },
+    "gototrack": {
+      "type": "local",
+      "command": [
+        "sh",
+        "-c",
+        "npm run -w @gogocash/gototrack-mcp build >/dev/null 2>&1 && exec node packages/gototrack-mcp/dist/index.js"
+      ],
+      "environment": {
+        "POSTHOG_PROJECT_TOKEN": "{env:POSTHOG_PROJECT_TOKEN}"
+      },
+      "enabled": true
+    },
+    "mongodb-local": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "mongodb-mcp-server@2.0.0",
+        "--readOnly"
+      ],
+      "environment": {
+        "MDB_MCP_CONNECTION_STRING": "mongodb://localhost:27017/gogocash"
+      },
+      "enabled": true
+    }
+  }
+}
