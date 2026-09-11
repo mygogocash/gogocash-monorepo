@@ -140,6 +140,25 @@ export const motion = {
     /** Celebratory only. Under-damped on purpose. */
     bouncy: { damping: 14, stiffness: 260, mass: 1 },
   },
+  /*
+   * WHICH verb a moment gets. `lib/haptics` has had the four verbs since the
+   * bottom nav shipped; what it never had was a policy, and a policy is the
+   * difference between tactile and irritating.
+   *
+   * `"none"` is a real answer and the most important one here. Silence by
+   * default, feedback only where something COMMITTED — a phone that buzzes on
+   * every touch feels cheap, not expensive.
+   */
+  haptic: {
+    segmentChange: "selection",
+    sheetOpen: "impact",
+    primaryPress: "impact",
+    saveLanded: "success",
+    saveFailed: "error",
+    scroll: "none",
+    navigate: "none",
+    listPage: "none",
+  },
   scale: {
     hover: 1.01,
     hoverLiftY: -2,
