@@ -116,7 +116,10 @@ describe('SponsorPartnerEventsService (#2467)', () => {
     // First findOne (idempotency) returns null via .exec(); click find uses sort chain.
     eventFindOne.mockImplementation((query: Record<string, unknown>) => {
       const typeFilter = query?.type as { $in?: unknown } | string | undefined;
-      if (query?.idempotency_key || (typeof typeFilter === 'object' && typeFilter?.$in)) {
+      if (
+        query?.idempotency_key ||
+        (typeof typeFilter === 'object' && typeFilter?.$in)
+      ) {
         return null;
       }
       if (query?.type === 'click') {
@@ -144,7 +147,10 @@ describe('SponsorPartnerEventsService (#2467)', () => {
   function mockClickless() {
     eventFindOne.mockImplementation((query: Record<string, unknown>) => {
       const typeFilter = query?.type as { $in?: unknown } | string | undefined;
-      if (query?.idempotency_key || (typeof typeFilter === 'object' && typeFilter?.$in)) {
+      if (
+        query?.idempotency_key ||
+        (typeof typeFilter === 'object' && typeFilter?.$in)
+      ) {
         return null;
       }
       return {

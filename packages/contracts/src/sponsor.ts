@@ -42,7 +42,8 @@ export const SPONSORED_MISSION_STATUSES = [
   "paused",
   "ended",
 ] as const;
-export type SponsoredMissionStatus = (typeof SPONSORED_MISSION_STATUSES)[number];
+export type SponsoredMissionStatus =
+  (typeof SPONSORED_MISSION_STATUSES)[number];
 
 export const SPONSOR_LINK_DESTINATION_KINDS = [
   "affiliate_wrap",
@@ -280,7 +281,9 @@ export function isSaasAttributionBillable(input: {
   if (input.type !== "activated" && input.type !== "paid_converted") {
     return false;
   }
-  return input.signatureValid === true && input.clickJoinedWithinWindow === true;
+  return (
+    input.signatureValid === true && input.clickJoinedWithinWindow === true
+  );
 }
 
 export function saasEventRequiresSy7(type: AttributionEventType): boolean {

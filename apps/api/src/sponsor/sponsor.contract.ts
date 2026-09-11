@@ -281,7 +281,9 @@ export function isSaasAttributionBillable(input: {
   if (input.type !== 'activated' && input.type !== 'paid_converted') {
     return false;
   }
-  return input.signatureValid === true && input.clickJoinedWithinWindow === true;
+  return (
+    input.signatureValid === true && input.clickJoinedWithinWindow === true
+  );
 }
 
 export function saasEventRequiresSy7(type: AttributionEventType): boolean {

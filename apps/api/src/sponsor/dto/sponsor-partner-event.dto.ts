@@ -70,7 +70,8 @@ export class SponsorPartnerEventDto {
   click_id?: string;
 
   @ApiPropertyOptional({
-    description: 'Optional opaque hash; internal use only — never on partner CSV',
+    description:
+      'Optional opaque hash; internal use only — never on partner CSV',
   })
   @IsOptional()
   @IsString()

@@ -59,7 +59,10 @@ function secureStringEqual(expected: string, actual: string): boolean {
   return timingSafeEqual(expectedDigest, actualDigest);
 }
 
-function bearerTokenEquals(expectedToken: string, authorization: string): boolean {
+function bearerTokenEquals(
+  expectedToken: string,
+  authorization: string,
+): boolean {
   const expected = `Bearer ${expectedToken.trim()}`;
   return secureStringEqual(expected, authorization.trim());
 }
@@ -141,7 +144,10 @@ export class SponsorPartnerEventsService {
     }
 
     const missionId = asObjectId(dto.mission_id, 'mission_id');
-    const campaignId = asObjectId(dto.sponsor_campaign_id, 'sponsor_campaign_id');
+    const campaignId = asObjectId(
+      dto.sponsor_campaign_id,
+      'sponsor_campaign_id',
+    );
     const eventType = dto.event as SaasAttributionEventType;
 
     const clickJoin = await this.findClickJoin({
@@ -233,7 +239,8 @@ export class SponsorPartnerEventsService {
       throw new UnauthorizedException({ error: 'unauthorized' });
     }
 
-    const liveToken = process.env[SPONSOR_PARTNER_BEARER_TOKEN_ENV]?.trim() ?? '';
+    const liveToken =
+      process.env[SPONSOR_PARTNER_BEARER_TOKEN_ENV]?.trim() ?? '';
     const liveSecret =
       process.env[SPONSOR_PARTNER_HMAC_SECRET_ENV]?.trim() ?? '';
     const sandboxToken =
@@ -241,7 +248,11 @@ export class SponsorPartnerEventsService {
     const sandboxSecret =
       process.env[SPONSOR_PARTNER_HMAC_SECRET_SANDBOX_ENV]?.trim() ?? '';
 
-    if (liveToken && liveSecret && bearerTokenEquals(liveToken, authorization)) {
+    if (
+      liveToken &&
+      liveSecret &&
+      bearerTokenEquals(liveToken, authorization)
+    ) {
       return { hmacSecret: liveSecret, sandbox: false };
     }
     if (
@@ -256,7 +267,11 @@ export class SponsorPartnerEventsService {
   }
 
   private parsePayload(payload: unknown): SponsorPartnerEventDto {
-    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    if (
+      payload === null ||
+      typeof payload !== 'object' ||
+      Array.isArray(payload)
+    ) {
       throw new BadRequestException({ error: 'invalid_payload' });
     }
     const allowed = new Set([
@@ -272,7 +287,10 @@ export class SponsorPartnerEventsService {
     ]);
     for (const key of Object.keys(payload as Record<string, unknown>)) {
       if (!allowed.has(key)) {
-        throw new BadRequestException({ error: 'unexpected_field', field: key });
+        throw new BadRequestException({
+          error: 'unexpected_field',
+          field: key,
+        });
       }
     }
 
@@ -300,7 +318,9 @@ export class SponsorPartnerEventsService {
         BODY_SHA256_META_KEY
       ] === 'string'
         ? String(
-            (existing.meta_json as Record<string, unknown>)[BODY_SHA256_META_KEY],
+            (existing.meta_json as Record<string, unknown>)[
+              BODY_SHA256_META_KEY
+            ],
           )
         : '';
     if (!prior || prior !== bodyHash) {
