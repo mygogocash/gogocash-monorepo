@@ -171,7 +171,10 @@ export default function InviterRewardSection() {
   return (
     <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        {/* Shrinks rather than wrapping: without it the description's own width
+            pushes Cancel/Save onto a second line, and the button moves the
+            moment an operator enters edit mode. */}
+        <div className="min-w-0 flex-1">
           <h2 className="text-head-md font-semibold text-gray-900 dark:text-white">
             Inviter reward
           </h2>
