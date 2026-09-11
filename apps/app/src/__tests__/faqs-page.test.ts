@@ -48,7 +48,8 @@ describe("FAQs page — the catalogue behind it", () => {
     ]);
     // Three referral answers were dropped with the ฿20 reward and two written to
     // replace them, so the referral set is one shorter than the parity list.
-    expect(groups.flatMap((group) => group.items)).toHaveLength(10);
+    // +1 for #2625 wallet currency conversion FAQ on the cashback help set.
+    expect(groups.flatMap((group) => group.items)).toHaveLength(11);
   });
 
   it("groups > carries the SAME item objects the three pages render", () => {

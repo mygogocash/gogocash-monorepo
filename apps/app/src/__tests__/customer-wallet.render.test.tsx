@@ -446,15 +446,19 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
   });
 
   /*
+   * #2624 — MyCashback is shown only after registration is proven (`=== true`).
    * A 0.00 row for a product the member never signed up for is noise. Driven by
    * the API's registration response, never by the amount: the balance cannot tell
-   * "not linked" from "linked and empty", and an unknown read hides the relationship
-   * until the backend proves registration.
+   * "not linked" from "linked and empty", and an unknown read (`null`) hides the
+   * relationship until the backend proves registration.
    */
-  it("hides the MyCashback row only for members with no linked account", () => {
+  it("hides the MyCashback row until the backend proves registration", () => {
     expect(walletSource).toContain("useMyCashbackAccountLinked");
     expect(walletSource).toContain(
-      'metric.metricId !== "myCashback" || myCashbackLinked',
+      'metric.metricId !== "myCashback" || myCashbackLinked === true',
+    );
+    expect(walletSource).not.toMatch(
+      /phoneMetricCellLinked|phoneMetricLabelLinked|phoneMetricValueLinked/,
     );
   });
 

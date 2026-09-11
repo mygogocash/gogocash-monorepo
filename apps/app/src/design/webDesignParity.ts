@@ -4089,6 +4089,13 @@ export const webMissingOrdersPage = {
       answer:
         "Transfers can be delayed if the merchant is still validating the order, if the return window applies, or if additional verification is required.",
     },
+    // #2625 — same English as walletCurrencyConvertNotice / faqCatalog so tc()
+    // and the FAQs page stay one source of truth for the conversion rule.
+    {
+      question: "Why do I see more than one currency in my wallet?",
+      answer:
+        "Your payout currency follows your country: Thailand pays in THB; everywhere else pays in USD. Cashback recorded in another currency auto-converts to your payout currency once the conversion is approved, at the exchange rate then in effect.",
+    },
   ],
 } as const;
 
