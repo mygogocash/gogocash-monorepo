@@ -108,8 +108,13 @@ In `apps/app/src/theme/motion.ts`, inside the `motion` object after `easing`:
    * test beside this asserts the other two are critically damped or stiffer.
    */
   spring: {
-    /** Controls, chips, segments — arrives and stops. */
-    snappy: { damping: 26, stiffness: 340, mass: 1 },
+    /*
+     * Controls, chips, segments — arrives and stops.
+     *
+     * 38, not 26: critical damping for stiffness 340 is 2*sqrt(340) = 36.88,
+     * and anything below that overshoots. "Arrives and stops" has to mean it.
+     */
+    snappy: { damping: 38, stiffness: 340, mass: 1 },
     /** Sheets, cards, layout — travels further, settles softly. */
     gentle: { damping: 30, stiffness: 180, mass: 1 },
     /** Celebratory only. Under-damped on purpose. */
@@ -678,10 +683,17 @@ const FIGURE_STYLES = [
   "duoValueOut",
 ] as const;
 
-/** The only colours a figure may take. Semantic, never categorical. */
+/**
+ * The only colours a figure may take. SEMANTIC, never categorical.
+ *
+ * `primary` and `primaryDark` are here because green-means-positive is a
+ * meaning, not a decoration — `deltaDown` and `cashbackValue` already carry it.
+ * What the rule bars is a CATEGORY hue or a gradient reaching a figure.
+ */
 const ALLOWED = [
   "colors.ink",
   "colors.muted",
+  "colors.primary",
   "colors.primaryDark",
   "colors.danger",
   "colors.textSoft",
