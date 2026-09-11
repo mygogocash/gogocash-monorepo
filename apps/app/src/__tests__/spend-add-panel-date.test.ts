@@ -96,7 +96,13 @@ describe("GoGoSpend date picker — the field and the calendar", () => {
 
   it("given the field > then it spells the whole day out beside the calendar mark", () => {
     expect(picker).toContain("spendFullDateLabel(value, locale)");
-    expect(picker).toContain("📅");
+    /*
+     * The mark was the calendar emoji until 2026-09-11, when the simulator
+     * showed what Apple actually draws for it: a page torn off at JUL 17,
+     * contradicting the date spelled out beside it. Now the app's own icon —
+     * see `spend-uiux-round`, which pins that it stays an icon.
+     */
+    expect(picker).toContain("<CalendarDays");
   });
 
   it("given the panel opening > then the calendar is folded away", () => {

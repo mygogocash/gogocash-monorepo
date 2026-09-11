@@ -11,6 +11,7 @@ import {
 } from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
+import { CalendarDays } from "@mobile/theme/icons";
 import {
   spendCalendarMonthLabel,
   spendCalendarWeeks,
@@ -109,7 +110,9 @@ export function SpendDatePicker({
   const stepMonth = useCallback((by: number) => {
     setVisibleMonth((current) => {
       const [year, mon] = current.split("-").map(Number);
-      return new Date(Date.UTC(year, mon - 1 + by, 1)).toISOString().slice(0, 7);
+      return new Date(Date.UTC(year, mon - 1 + by, 1))
+        .toISOString()
+        .slice(0, 7);
     });
   }, []);
 
@@ -173,7 +176,17 @@ export function SpendDatePicker({
         <Text style={styles.fieldValue}>
           {spendFullDateLabel(value, locale)}
         </Text>
-        <Text style={styles.fieldGlyph}>📅</Text>
+        {/*
+         * The app's own calendar icon, not the calendar emoji this used to be
+         * (seen on the simulator 2026-09-11). Apple draws that emoji as a page
+         * torn off at JUL 17 — a second, wrong date sat in the field beside the
+         * real one, and it read as a rendering fault rather than a button.
+         */}
+        <CalendarDays
+          color={styles.fieldGlyph.color as string}
+          size={18}
+          strokeWidth={typography.iconStrokeWidth}
+        />
       </Pressable>
 
       {calendarOpen && placement ? (
@@ -387,9 +400,9 @@ function createStyles(colors: ThemeColors) {
       fontSize: typography.body,
       fontWeight: typography.actionWeight,
     },
+    /* Only the colour is read now — the icon carries its own size. */
     fieldGlyph: {
-      fontFamily: typography.family,
-      fontSize: 17,
+      color: colors.muted,
     },
     modalRoot: {
       flex: 1,
