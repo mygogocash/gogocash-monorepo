@@ -1,0 +1,152 @@
+// @vitest-environment happy-dom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ReferralReceipt } from "@/types/adminModules";
+
+vi.mock("react-hot-toast", () => ({
+  default: { error: vi.fn(), success: vi.fn() },
+}));
+
+import ReferralReceiptPanel from "./ReferralReceiptPanel";
+
+/**
+ * The panel exists to answer one question — why does the table say this friend
+ * earned that much — so the assertions are about the arithmetic being legible,
+ * not about the layout. A total that disagrees with its own lines would send an
+ * operator hunting a fault in the payout engine that was really here.
+ */
+
+const RECEIPT: ReferralReceipt = {
+  inviter: { id: "u-1", name: "napat_w" },
+  friend: {
+    id: "u-2",
+    name: "ploy_srisai",
+    createdAt: "2026-09-09T00:00:00.000Z",
+  },
+  maxConversions: 10,
+  lines: [
+    {
+      conversion_id: "4419023",
+      paid_at: "2026-09-08T02:00:00.000Z",
+      friend_received: 280,
+      percent: 15,
+      bonus: 42,
+    },
+    {
+      conversion_id: "4371640",
+      paid_at: "2026-08-27T02:00:00.000Z",
+      friend_received: 76,
+      percent: 15,
+      bonus: 11,
+    },
+  ],
+  totals: { conversions: 2, friendReceived: 356, earned: 53 },
+};
+
+function renderPanel(over: Partial<ReferralReceipt> = {}) {
+  return render(<ReferralReceiptPanel receipt={{ ...RECEIPT, ...over }} />);
+}
+
+afterEach(cleanup);
+
+describe("ReferralReceiptPanel", () => {
+  it("given a receipt > then the five columns are shown in order", () => {
+    renderPanel();
+    expect(
+      screen.getAllByRole("columnheader").map((th) => th.textContent),
+    ).toEqual(["Paid", "Conversion ID", "Friend received", "Bonus %", "Bonus"]);
+  });
+
+  it("given a line > then the conversion ID can be copied", () => {
+    renderPanel();
+    expect(screen.getByText("4419023")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: /copy conversion id/i }),
+    ).toHaveLength(2);
+  });
+
+  it("given a line > then the rate sits in its own column, apart from the money", () => {
+    renderPanel();
+    const row = screen.getByRole("row", { name: /4419023/ });
+    const cells = within(row).getAllByRole("cell");
+    expect(cells[3].textContent).toBe("15%");
+    expect(cells[4].textContent).toContain("42");
+  });
+
+  it("given money > then every amount carries its currency", () => {
+    renderPanel();
+    // Two lines and the footer each print the friend's cashback and the bonus,
+    // and the three header tiles print two more.
+    expect(screen.getAllByText("THB").length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("given the footer > then it repeats the totals the table row shows", () => {
+    renderPanel();
+    const foot = screen.getByText("2 conversions").closest("tr");
+    expect(foot).not.toBeNull();
+    expect(within(foot!).getByText("356")).toBeInTheDocument();
+    expect(within(foot!).getByText("53")).toBeInTheDocument();
+  });
+
+  /*
+   * 76 at 15% is 11.4 and pays 11. Without the note, lines that each lost a
+   * fraction read as an arithmetic error on a screen about money.
+   */
+  it("given a bonus that lost a fraction > then the rounding is stated", () => {
+    renderPanel();
+    expect(screen.getByText(/rounded down, never up/i)).toBeInTheDocument();
+  });
+
+  it("given nothing was rounded > then the note is not shown", () => {
+    renderPanel({
+      lines: [RECEIPT.lines[0]],
+      totals: { conversions: 1, friendReceived: 280, earned: 42 },
+    });
+    expect(screen.queryByText(/rounded down, never up/i)).toBeNull();
+  });
+
+  /*
+   * A payout written before the friend's cashback was recorded has no figure to
+   * show. A dash, never a zero — "0" reads as a friend who received nothing.
+   */
+  it("given a payout with no cashback recorded > then it shows a dash, not a zero", () => {
+    renderPanel({
+      lines: [{ ...RECEIPT.lines[0], friend_received: null }],
+      totals: { conversions: 1, friendReceived: 0, earned: 42 },
+    });
+    const row = screen.getByRole("row", { name: /4419023/ });
+    expect(within(row).getByText("—")).toBeInTheDocument();
+  });
+
+  it("given no conversions have paid > then it says so instead of showing an empty table", () => {
+    renderPanel({
+      lines: [],
+      totals: { conversions: 0, friendReceived: 0, earned: 0 },
+    });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getByText(/has not made a purchase that paid the inviter yet/i),
+    ).toBeInTheDocument();
+  });
+
+  it("given a paying limit > then the count is shown against it", () => {
+    renderPanel();
+    expect(screen.getByText("of 10")).toBeInTheDocument();
+  });
+
+  it("given no paying limit > then it says so rather than printing of 0", () => {
+    renderPanel({ maxConversions: 0 });
+    expect(screen.getByText("no limit")).toBeInTheDocument();
+    expect(screen.queryByText("of 0")).toBeNull();
+  });
+
+  it("given the header > then both names and the friend ID are shown", () => {
+    renderPanel();
+    expect(screen.getByText("napat_w")).toBeInTheDocument();
+    expect(screen.getByText("ploy_srisai")).toBeInTheDocument();
+    expect(screen.getByText("Friend ID: u-2")).toBeInTheDocument();
+    // en-GB abbreviates September to "Sept", not "Sep".
+    expect(screen.getByText("Joined 9 Sept 2026")).toBeInTheDocument();
+  });
+});

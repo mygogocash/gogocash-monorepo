@@ -55,6 +55,20 @@ export class ReferralsController {
     return this.referralsService.findAll(query, await this.resolveAccess(req));
   }
 
+  /*
+   * The receipt behind one row: why this friend earned their inviter what the
+   * table says. Read-only, so `viewer` — the same bar as the list it opens
+   * from; an operator who can see the total can see the lines that made it.
+   */
+  @Roles('viewer')
+  @Get('referrals/:friendId/receipt')
+  async getReceipt(@Param('friendId') friendId: string, @Req() req?: Request) {
+    return this.referralsService.getReceipt(
+      friendId,
+      await this.resolveAccess(req),
+    );
+  }
+
   @Roles('viewer')
   @Get('referrals/:userId/tree')
   async getTree(@Param('userId') userId: string, @Req() req?: Request) {

@@ -6220,13 +6220,13 @@
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 2
+      "count": 1
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 8
+      "count": 7
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
@@ -6238,13 +6238,37 @@
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 3
+      "count": 1
     },
     {
       "file": "src/components/referral/ReferralManagement.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 8
+      "count": 7
+    },
+    {
+      "file": "src/components/referral/ReferralReceiptPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-200",
+      "count": 1
+    },
+    {
+      "file": "src/components/referral/ReferralReceiptPanel.tsx",
+      "rule": "color",
+      "token": "text-gray-500",
+      "count": 1
+    },
+    {
+      "file": "src/components/referral/ReferralReceiptPanel.tsx",
+      "rule": "size",
+      "token": "text-sm",
+      "count": 1
+    },
+    {
+      "file": "src/components/referral/ReferralReceiptPanel.tsx",
+      "rule": "size",
+      "token": "text-xs",
+      "count": 1
     },
     {
       "file": "src/components/reward/CreateRewardForm.tsx",

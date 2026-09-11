@@ -16,6 +16,7 @@ import type {
   MissingOrderClaim,
   Paginated,
   ReferralPage,
+  ReferralReceipt,
   ReferralConfig,
   ScoringConfig,
   SearchRule,
@@ -491,6 +492,65 @@ export async function getReferrals(params: {
     // Falling back to the shipped limit rather than 0: a 0 would print
     // "3 of 0" under every count, which reads as nobody being able to earn.
     maxConversions: meta.max_conversions ?? 10,
+  };
+}
+
+/**
+ * The receipt behind one referral row.
+ *
+ * Translated here for the same reason the list is: the API answers snake_case
+ * and every screen in this app reads camelCase. Numbers are defended because a
+ * missing figure must print as a dash, never as a zero somebody could read as
+ * "this friend earned nothing".
+ */
+export async function getReferralReceipt(
+  friendId: string,
+): Promise<ReferralReceipt> {
+  const { data } = await client.get<{
+    inviter?: { _id?: string; username?: string };
+    friend?: { _id?: string; username?: string; createdAt?: string };
+    max_conversions?: number;
+    lines?: {
+      conversion_id?: string;
+      paid_at?: string | null;
+      friend_received?: number | null;
+      percent?: number;
+      bonus?: number;
+    }[];
+    totals?: {
+      conversions?: number;
+      friend_received?: number;
+      earned?: number;
+    };
+  }>(`/admin/referrals/${encodeURIComponent(friendId)}/receipt`);
+
+  return {
+    inviter: {
+      id: data?.inviter?._id ?? "",
+      name: data?.inviter?.username ?? "",
+    },
+    friend: {
+      id: data?.friend?._id ?? "",
+      name: data?.friend?.username ?? "",
+      createdAt: data?.friend?.createdAt ?? "",
+    },
+    maxConversions: num(data?.max_conversions),
+    lines: (data?.lines ?? []).map((line) => ({
+      conversion_id: line.conversion_id ?? "",
+      paid_at: line.paid_at ?? null,
+      friend_received:
+        typeof line.friend_received === "number" &&
+        Number.isFinite(line.friend_received)
+          ? line.friend_received
+          : null,
+      percent: num(line.percent),
+      bonus: num(line.bonus),
+    })),
+    totals: {
+      conversions: num(data?.totals?.conversions),
+      friendReceived: num(data?.totals?.friend_received),
+      earned: num(data?.totals?.earned),
+    },
   };
 }
 

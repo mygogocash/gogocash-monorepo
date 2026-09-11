@@ -919,6 +919,50 @@ export function tryMockAdminFeaturesRequest(
         },
       });
     }
+    if (m === "GET" && path[3] === "receipt" && path[2]) {
+      const friend = referrals.find((r) => r._id === path[2]);
+      if (!friend) return jsonErr(404, { message: "User not found" });
+      const inviter = referrals.find((r) => r._id === friend.referred_by);
+      /*
+       * Lines that add up to the row's own figures, because the real thing
+       * does: both come from the same payout records. A mock that invented
+       * them would make a drifting total look normal.
+       */
+      /*
+       * 214 at 15% is 32.1, which the engine floors to 32 — so the rounding
+       * note the panel shows is true of this data too. A figure that rounded
+       * UP here would have the mock contradicting the note beside it.
+       *
+       * Newest first, like the API, and counting back from today rather than
+       * forward from the join date: conversions dated in the future made the
+       * ordering look broken when it was the data that was wrong.
+       */
+      const lines = Array.from({ length: friend.conversions }, (_, i) => ({
+        conversion_id: String(4419023 - i * 1731),
+        paid_at: new Date(Date.now() - (i + 1) * 86400000 * 3).toISOString(),
+        friend_received: 214,
+        percent: 15,
+        bonus: 32,
+      }));
+      return ok({
+        inviter: {
+          _id: friend.referred_by,
+          username: inviter?.username ?? friend.referrer_username,
+        },
+        friend: {
+          _id: friend._id,
+          username: friend.username,
+          createdAt: friend.createdAt,
+        },
+        max_conversions: MOCK_MAX_CONVERSIONS,
+        lines,
+        totals: {
+          conversions: lines.length,
+          friend_received: lines.length * 214,
+          earned: friend.earned,
+        },
+      });
+    }
     if (m === "GET" && path[3] === "tree" && path[2]) {
       const uid = path[2];
       const children = referrals

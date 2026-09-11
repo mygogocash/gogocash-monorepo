@@ -5,10 +5,11 @@ import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useQuery } from "@tanstack/react-query";
-import { getReferralTree, getReferrals } from "@/lib/api/adminModulesApi";
+import { getReferralReceipt, getReferrals } from "@/lib/api/adminModulesApi";
 import type { Referral } from "@/types/adminModules";
 import CopyButton from "@/components/ui/CopyButton";
 import InviterRewardSection from "@/components/referral/InviterRewardSection";
+import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import SearchBar from "@/components/ui/button/SearchBar";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
@@ -98,7 +99,8 @@ function Party({ name, id, who }: { name: string; id: string; who: string }) {
 export default function ReferralManagement() {
   const cardList = useAdminCardList();
   const [page, setPage] = useState(1);
-  const [treeUser, setTreeUser] = useState<string | null>(null);
+  // The friend whose receipt is open. One row is one friend, so this is the row.
+  const [openFriend, setOpenFriend] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
@@ -119,10 +121,10 @@ export default function ReferralManagement() {
         search: debouncedSearch,
       }),
   });
-  const treeQ = useQuery({
-    queryKey: ["admin", "ref", "tree", treeUser],
-    queryFn: () => getReferralTree(treeUser!),
-    enabled: Boolean(treeUser),
+  const receiptQ = useQuery({
+    queryKey: ["admin", "ref", "receipt", openFriend],
+    queryFn: () => getReferralReceipt(openFriend!),
+    enabled: Boolean(openFriend),
   });
 
   if (listQ.isLoading) return <AdminTableSkeleton />;
@@ -172,9 +174,12 @@ export default function ReferralManagement() {
     <RowActionsMenu
       actions={[
         {
-          key: "tree",
-          label: "View Tree",
-          onSelect: () => setTreeUser(r.inviterId),
+          key: "receipt",
+          label: "View",
+          // The FRIEND, not the inviter: one row is one friend, and the old
+          // action opened on the inviter — so clicking a row about one person
+          // showed you somebody else's.
+          onSelect: () => setOpenFriend(r.friendId),
         },
       ]}
     />
@@ -351,21 +356,20 @@ export default function ReferralManagement() {
       </section>
 
       <Modal
-        isOpen={Boolean(treeUser)}
-        onClose={() => setTreeUser(null)}
-        className="max-w-md p-6"
+        isOpen={Boolean(openFriend)}
+        onClose={() => setOpenFriend(null)}
+        className="max-w-2xl p-6"
       >
-        {treeQ.data ? (
-          <div className="text-sm text-gray-800 dark:text-gray-200">
-            <h4 className="font-semibold text-gray-900 dark:text-white">
-              Referral tree
-            </h4>
-            <pre className="mt-3 max-h-64 overflow-auto rounded bg-gray-50 p-3 text-xs dark:bg-gray-900">
-              {JSON.stringify(treeQ.data, null, 2)}
-            </pre>
-          </div>
+        {receiptQ.isError ? (
+          <p className="text-head-sm text-red-600 dark:text-red-500">
+            Could not load this referral&apos;s conversions.
+          </p>
+        ) : receiptQ.data ? (
+          <ReferralReceiptPanel receipt={receiptQ.data} />
         ) : (
-          <p className="text-sm text-gray-500">Loading…</p>
+          <p className="text-head-sm text-gray-600 dark:text-gray-400">
+            Loading…
+          </p>
         )}
       </Modal>
     </div>

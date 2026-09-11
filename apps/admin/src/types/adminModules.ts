@@ -117,6 +117,26 @@ export interface Referral {
   earned: number;
 }
 
+/** One conversion that paid the inviter, as the receipt panel prints it. */
+export interface ReferralReceiptLine {
+  conversion_id: string;
+  /** When the bonus was credited, ISO-8601. Null when the record has no date. */
+  paid_at: string | null;
+  /** What the friend received. Null on payouts written before it was recorded. */
+  friend_received: number | null;
+  percent: number;
+  bonus: number;
+}
+
+/** Why one friend earned their inviter what the Referrals table says. */
+export interface ReferralReceipt {
+  inviter: { id: string; name: string };
+  friend: { id: string; name: string; createdAt: string };
+  maxConversions: number;
+  lines: ReferralReceiptLine[];
+  totals: { conversions: number; friendReceived: number; earned: number };
+}
+
 /** A page of referrals, plus the paying limit the counts are read against. */
 export type ReferralPage = Paginated<Referral> & {
   /** `inviter_max_conversions` — the "of 10" printed under each count. */

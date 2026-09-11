@@ -11,6 +11,7 @@ import { Point } from 'src/point/schemas/point.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { summariseFriendEarnings } from './referral-friend-earnings';
+import { buildReferralReceipt } from './referral-receipt';
 import { UpdateReferralConfigDto } from './dto/referral.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -238,6 +239,61 @@ export class ReferralsService {
          */
         max_conversions: reward.inviter_max_conversions,
       },
+    };
+  }
+
+  /**
+   * Why one friend earned their inviter what the table says.
+   *
+   * Scoped like every other read here: an admin who cannot see this friend
+   * cannot see their payouts either. The paying limit rides along so the panel
+   * can print "5 of 10" without a second call to a superadmin-only endpoint.
+   */
+  async getReceipt(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const friendObjectId = requireObjectId(friendId, 'friend id');
+
+    const friend = await this.userModel.findById(friendObjectId).lean().exec();
+    if (!friend) {
+      throw new NotFoundException(`User ${friendId} not found`);
+    }
+    assertInScope(marketCodesOf(friend), access.countrySet);
+
+    const inviterId = (friend as { referred_by?: string }).referred_by ?? '';
+    const [inviter, payouts, reward] = await Promise.all([
+      inviterId
+        ? this.userModel
+            .findById(inviterId)
+            .select('username')
+            .lean()
+            .exec()
+            .catch(() => null)
+        : Promise.resolve(null),
+      this.referralPayoutModel
+        .find(
+          { referee_id: friendObjectId },
+          'source_conversion_id source_net_cashback percent bonus_amount createdAt',
+        )
+        .lean()
+        .exec(),
+      this.referralProgramme.rewardSettings(),
+    ]);
+
+    const receipt = buildReferralReceipt(
+      payouts as unknown as Record<string, unknown>[],
+    );
+
+    return {
+      inviter: {
+        _id: inviterId,
+        username: (inviter as { username?: string } | null)?.username ?? '',
+      },
+      friend: {
+        _id: friend._id?.toString(),
+        username: (friend as { username?: string }).username ?? '',
+        createdAt: (friend as { createdAt?: unknown }).createdAt,
+      },
+      max_conversions: reward.inviter_max_conversions,
+      ...receipt,
     };
   }
 

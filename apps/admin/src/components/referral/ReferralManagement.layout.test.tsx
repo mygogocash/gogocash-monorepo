@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   getReferrals: vi.fn(),
-  getReferralTree: vi.fn(),
+  getReferralReceipt: vi.fn(),
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
@@ -209,14 +209,12 @@ describe("ReferralManagement list layout", () => {
    * id that could never match one — two buttons that reported success and did
    * nothing. They must not come back.
    */
-  it("given the row Actions menu > then View Tree is the only action", async () => {
+  it("given the row Actions menu > then View is the only action", async () => {
     const user = userEvent.setup();
     setViewport(800);
     renderTable();
     await user.click(await screen.findByRole("button", { name: "Actions" }));
-    expect(
-      screen.getByRole("menuitem", { name: "View Tree" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "View" })).toBeInTheDocument();
     expect(screen.getAllByRole("menuitem")).toHaveLength(1);
     expect(
       screen.queryByRole("menuitem", { name: "Approve" }),
@@ -226,15 +224,25 @@ describe("ReferralManagement list layout", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("given View Tree is chosen > then the tree is fetched for the inviter", async () => {
+  /*
+   * The FRIEND, not the inviter. The action this replaced opened on the
+   * inviter, so clicking a row about one person showed you somebody else's.
+   */
+  it("given View is chosen > then the receipt is fetched for the friend", async () => {
     const user = userEvent.setup();
-    api.getReferralTree.mockResolvedValue({ userId: "u-1", direct: [] });
+    api.getReferralReceipt.mockResolvedValue({
+      inviter: { id: "u-1", name: "Somchai" },
+      friend: { id: "u-2", name: "Nok", createdAt: "2026-07-01T00:00:00.000Z" },
+      maxConversions: 10,
+      lines: [],
+      totals: { conversions: 0, friendReceived: 0, earned: 0 },
+    });
     setViewport(800);
     renderTable();
     await user.click(await screen.findByRole("button", { name: "Actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "View Tree" }));
+    await user.click(screen.getByRole("menuitem", { name: "View" }));
     await waitFor(() => {
-      expect(api.getReferralTree).toHaveBeenCalledWith("u-1");
+      expect(api.getReferralReceipt).toHaveBeenCalledWith("u-2");
     });
   });
 
