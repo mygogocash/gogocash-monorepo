@@ -19,6 +19,18 @@ In backend mode the summary shell waits for list-check before painting metrics
 `netAmountTHB` — that flicker was #1196. After withdraw, invalidate all three
 wallet money keys (`invalidateCustomerWalletQueries`).
 
+## MyCashback frame (#2624)
+
+Show the MyCashback wallet frame **only** when
+`useMyCashbackAccountLinked()` is `true` (backend proved
+`User.mycashback_linked_ids` is non-empty via `check-my-cashback`). Hide it while
+the read is in flight (`null`) and when `myCashbackUserUnlinked` is set. The
+amount cannot answer registration — linked-zero and unlinked both look empty.
+
+Style the frame like Pending (plain fill/border/type). Do **not** restore
+`phoneMetricCellLinked` / green primary tint — that advertised the GoGoCash ↔
+MyCashback relationship after registration was deliberately closed.
+
 ## The empty-vs-zero trap
 
 A **successful** response with `data: []` is a **zero-balance wallet**, not an
