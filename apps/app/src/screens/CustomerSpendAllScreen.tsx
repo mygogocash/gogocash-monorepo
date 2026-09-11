@@ -36,6 +36,7 @@ import {
   STARTER_EXPENSE_CATEGORIES,
   type SpendMoneyDirection,
 } from "@mobile/spend/spendFrontPage";
+import { spendCategoryLine } from "@mobile/spend/spendCategoryLine";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 
@@ -500,7 +501,16 @@ export function CustomerSpendAllScreen() {
                     onPress={() => setNewCategory(name)}
                     style={[
                       styles.chip,
-                      look.hue ? { borderColor: look.hue } : null,
+                      /*
+                      * The BORDER is not the hue. Every pastel measures under
+                      * 2.5:1 on the white card, where 3:1 is what a UI boundary
+                      * needs — see spendCategoryLine. The fill below keeps the
+                      * hue untouched, because a picked chip puts near-black ink
+                      * on it and the pastels are light on purpose.
+                      */
+                      look.hue
+                        ? { borderColor: spendCategoryLine(look.hue, themeColors.isDark) }
+                        : null,
                       picked && look.hue
                         ? { backgroundColor: look.hue, borderColor: look.hue }
                         : null,

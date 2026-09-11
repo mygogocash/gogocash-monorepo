@@ -62,6 +62,7 @@ import {
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
 } from "@mobile/spend/spendFrontPage";
+import { spendCategoryLine } from "@mobile/spend/spendCategoryLine";
 import { spendImportUserMessage } from "@mobile/spend/spendImportCopy";
 import {
   formatIntroBaht,
@@ -814,7 +815,16 @@ export function CustomerSpendScreen() {
                   }}
                   style={[
                     styles.chip,
-                    look.hue ? { borderColor: look.hue } : null,
+                    /*
+                    * The BORDER is not the hue. Every pastel measures under
+                    * 2.5:1 on the white card, where 3:1 is what a UI boundary
+                    * needs — see spendCategoryLine. The fill below keeps the
+                    * hue untouched, because a picked chip puts near-black ink
+                    * on it and the pastels are light on purpose.
+                    */
+                    look.hue
+                      ? { borderColor: spendCategoryLine(look.hue, themeColors.isDark) }
+                      : null,
                     // Owner call 2026-08-30: a chosen chip is filled with its own
                     // colour at full strength — the earlier 15% tint read as
                     // "sort of selected".
