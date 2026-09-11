@@ -163,6 +163,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: SPEND_INTRO_FRAME.figure,
       fontFamily: typography.family,
       fontSize: INTRO_FIGURE_SIZE,
+      fontVariant: ["tabular-nums"],
       fontWeight: "700",
       lineHeight: INTRO_FIGURE_LINE,
     },

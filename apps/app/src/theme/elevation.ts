@@ -12,6 +12,19 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 export type ElevationLevel = "ground" | "card" | "raised" | "floating";
 
 /*
+ * Relationship to `shadows` in theme/tokens.ts, so the two are never mistaken
+ * for duplicates by accident: that token predates this module and is NOT
+ * superseded by it. `shadows.card` / `shadows.cardCss` remain the app-wide
+ * card shadow already used in ~20 files; this module is a separate,
+ * GoGoSpend-only depth ladder (ground/card/raised/floating) for the premium
+ * direction, and neither file's values change the other's. Whether GoGoSpend
+ * screens should eventually draw from `elevationFor`/`elevationCss` INSTEAD
+ * of `shadows.card` is a real question piece 2 or later can pick up once
+ * there is a call site to look at — it was an omission here, not a decision,
+ * and this comment exists so it is not silently rediscovered as one.
+ */
+
+/*
  * Deliberately narrower than `Pick<ViewStyle, ...>`: RN types these fields as
  * `AnimatableNumericValue` (`number | Animated.AnimatedNode`) so a shadow can
  * be driven by a native driver, but every value this module produces is a
@@ -103,6 +116,32 @@ export function elevationFor(colors: ThemeColors, level: ElevationLevel) {
   return { shadowColor: SHADOW_COLOR, ...spec } satisfies ViewStyle;
 }
 
+/**
+ * The `boxShadow` counterpart to `elevationFor`, for the same level and
+ * theme. react-native-web 0.21 deprecates the per-prop `shadowOffset` /
+ * `shadowOpacity` / `shadowRadius` form `elevationFor` returns and warns once
+ * per prop (see web-style-deprecation-parity.test.ts); `shadows.cardCss` in
+ * tokens.ts already ships this same pairing for the app-wide card shadow, so
+ * this gives piece 2 the identical web-safe option for the GoGoSpend ladder.
+ *
+ * `ground` returns `"none"` rather than `""`: an explicit CSS keyword reads
+ * correctly wherever a caller drops it straight into a `boxShadow` style,
+ * where an empty string could be mistaken for "unset" and silently merged
+ * with something else.
+ */
+export function elevationCss(
+  colors: ThemeColors,
+  level: ElevationLevel,
+): string {
+  if (level === "ground") return "none";
+  const { shadowOffset, shadowOpacity, shadowRadius } = pickThemed(
+    colors,
+    LIGHT_SHADOWS,
+    DARK_SHADOWS,
+  )[level];
+  return `${shadowOffset.width}px ${shadowOffset.height}px ${shadowRadius}px rgba(0, 0, 0, ${shadowOpacity})`;
+}
+
 /** `card` colours are `#RRGGBB` in both palettes — see colorPalettes.ts. */
 function hexToRgba(hex: string, alpha: number): string {
   const normalized = hex.replace("#", "");
@@ -116,20 +155,36 @@ function hexToRgba(hex: string, alpha: number): string {
 const GLASS_FALLBACK_ALPHA = 0.7;
 
 /**
- * The 18px blur the approved GoGoSpend design calls for (matches the bottom
- * nav's BlurView, see CustomerMobileBottomNav.tsx). `backgroundColor` is the
- * opaque colour a screen paints BEHIND that blur, or instead of it on a
- * platform/path where blur isn't available — piece 2 wires an actual
- * `BlurView` up to these two values, this task only produces the data.
+ * Native `expo-blur` `BlurView` takes `intensity` on a 0-100 scale, matching
+ * the bottom nav's own native BlurView — `intensity={90}`,
+ * CustomerMobileBottomNav.tsx:465.
  */
-const GLASS_BLUR_AMOUNT = 18;
+const GLASS_BLUR_INTENSITY = 90;
 
+/**
+ * Web has no `intensity` prop: the bottom nav drives `backdrop-filter`
+ * directly there instead, at `blur(18px)` — CustomerMobileBottomNav.tsx:925
+ * (`bottomNavBlurWeb: { backdropFilter: "blur(18px) saturate(150%)", ... }`).
+ * `intensity` and a CSS blur radius in px are different units measuring
+ * different things, so these are two independent values pinned to two
+ * different lines of that file, never one value read two ways.
+ */
+const GLASS_BLUR_CSS_PX = 18;
+
+/**
+ * The opaque colour a screen paints BEHIND a blur, or instead of it on a
+ * platform/path where blur isn't available, plus both blur values a real
+ * `BlurView` (native) or `backdrop-filter` (web) would need — piece 2 wires
+ * an actual blur up to these three values, this task only produces the data.
+ */
 export function materialGlass(colors: ThemeColors): {
   backgroundColor: string;
-  blurAmount: number;
+  blurIntensity: number;
+  blurCssPx: number;
 } {
   return {
     backgroundColor: hexToRgba(colors.card, GLASS_FALLBACK_ALPHA),
-    blurAmount: GLASS_BLUR_AMOUNT,
+    blurIntensity: GLASS_BLUR_INTENSITY,
+    blurCssPx: GLASS_BLUR_CSS_PX,
   };
 }

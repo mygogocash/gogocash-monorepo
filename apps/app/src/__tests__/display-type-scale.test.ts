@@ -1,6 +1,19 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { typography } from "@mobile/theme/tokens";
+import {
+  AMOUNT_TYPE_LIFT,
+  INTRO_FIGURE_SIZE,
+  INTRO_HEADLINE_SIZE,
+} from "@mobile/spend/spendLayout";
+import {
+  SPEND_INTRO_CAPTION_LIFT,
+  SPEND_INTRO_CUP_LOOK,
+} from "@mobile/spend/spendIntro";
 
 /*
  * The shipped scale stops at `pageTitle` 32/40, which is a HEADING size.
@@ -21,12 +34,15 @@ describe("the display scale", () => {
     expect(typography[step].size).toBeGreaterThan(typography.pageTitle);
   });
 
-  it.each(DISPLAY_STEPS)("%s carries a Thai leading above its Latin one", (step) => {
-    const { line, lineTh } = typography[step];
-    expect(lineTh).toBeGreaterThan(line);
-    // Anuphan needs roughly 1.12x; below 1.08 the marks start to clip.
-    expect(lineTh / line).toBeGreaterThanOrEqual(1.08);
-  });
+  it.each(DISPLAY_STEPS)(
+    "%s carries a Thai leading above its Latin one",
+    (step) => {
+      const { line, lineTh } = typography[step];
+      expect(lineTh).toBeGreaterThan(line);
+      // Anuphan needs roughly 1.12x; below 1.08 the marks start to clip.
+      expect(lineTh / line).toBeGreaterThanOrEqual(1.08);
+    },
+  );
 
   it.each(DISPLAY_STEPS)("%s gives its type room to breathe", (step) => {
     const { size, line } = typography[step];
@@ -41,5 +57,107 @@ describe("the display scale", () => {
     expect(typography.title).toBe(20);
     expect(typography.titleLineHeight).toBe(28);
     expect(typography.body).toBe(15);
+  });
+});
+
+/*
+ * The spec's Testing table asks for both halves of the same rule: every
+ * display token carries a Thai leading (above), AND no figure style anywhere
+ * in GoGoSpend sets a size above `pageTitle` without an explicit line height
+ * of its own — the exact shape of the #2630 clipping bug, one scale step up.
+ * Only the first half shipped; this is the second.
+ *
+ * This is a SOURCE assertion over spendStyles.ts, not a render assertion —
+ * happy-dom has no font metrics, so a render test cannot see a clipped
+ * ascender either. `fontSize` in that file is sometimes a numeric literal
+ * (`14`) and sometimes an imported token (`INTRO_FIGURE_SIZE`,
+ * `typography.headline + AMOUNT_TYPE_LIFT`) — a purely textual guard cannot
+ * tell "58" from a token that HAPPENS to be 58 without resolving the token.
+ * This guard resolves every identifier it finds against the SAME modules
+ * spendStyles.ts itself imports them from (rather than a hand-typed number
+ * that could drift from the source of truth), so it sees through the token
+ * indirection instead of only matching literals. An identifier it does not
+ * recognise fails LOUDLY (a strict `throw`, not a silent skip) naming the
+ * exact expression, so a future style added with a genuinely unresolvable
+ * fontSize cannot slip past this guard unnoticed the way the missing half of
+ * this rule did.
+ */
+describe("no figure style sets a size above pageTitle without an explicit lineHeight", () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const spendStylesSource = fs.readFileSync(
+    path.resolve(testDir, "../spend/spendStyles.ts"),
+    "utf8",
+  );
+
+  /** Every identifier `spendStyles.ts` uses inside a `fontSize:` expression. */
+  const KNOWN_VALUES: Record<string, number> = {
+    "typography.title": typography.title,
+    "typography.caption": typography.caption,
+    "typography.label": typography.label,
+    "typography.action": typography.action,
+    "typography.headline": typography.headline,
+    "typography.body": typography.body,
+    INTRO_FIGURE_SIZE,
+    INTRO_HEADLINE_SIZE,
+    AMOUNT_TYPE_LIFT,
+    SPEND_INTRO_CAPTION_LIFT,
+    "SPEND_INTRO_CUP_LOOK.fontSize": SPEND_INTRO_CUP_LOOK.fontSize,
+  };
+
+  /** Resolves a `fontSize:` right-hand side like `typography.headline + AMOUNT_TYPE_LIFT`. */
+  function resolveFontSize(expr: string): number {
+    const terms = expr.trim().split(/\s*([+-])\s*/);
+    let total: number | undefined;
+    let op = "+";
+    for (const term of terms) {
+      if (term === "+" || term === "-") {
+        op = term;
+        continue;
+      }
+      const value = term in KNOWN_VALUES ? KNOWN_VALUES[term] : Number(term);
+      if (!Number.isFinite(value)) {
+        throw new Error(
+          `display-type-scale guard cannot resolve fontSize expression "${expr}" ` +
+            `(unknown term "${term}") — add it to KNOWN_VALUES so this guard can see it`,
+        );
+      }
+      total =
+        total === undefined
+          ? value
+          : op === "+"
+            ? total + value
+            : total - value;
+    }
+    return total!;
+  }
+
+  it("holds for every style block spendStyles.ts defines", () => {
+    // Matches every top-level `name: { ... },` entry inside StyleSheet.create,
+    // the same indentation-backreference shape spend-tabular-figures.test.ts
+    // and spend-figures-stay-monochrome.test.ts already use for one style at
+    // a time — this walks all of them instead of a named subset.
+    const blockPattern = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},\n/g;
+    let match: RegExpExecArray | null;
+    let stylesWithLargeFontSize = 0;
+
+    while ((match = blockPattern.exec(spendStylesSource))) {
+      const [, , name, body] = match;
+      const fontSizeMatch = /fontSize:\s*([^,\n]+),/.exec(body);
+      if (!fontSizeMatch) continue;
+
+      const size = resolveFontSize(fontSizeMatch[1]);
+      if (size <= typography.pageTitle) continue;
+
+      stylesWithLargeFontSize += 1;
+      expect(
+        body,
+        `${name} sets fontSize ${size} (above pageTitle ${typography.pageTitle}) but has no explicit lineHeight`,
+      ).toMatch(/lineHeight:/);
+    }
+
+    // A guard that silently matched nothing would pass for the wrong reason.
+    // `introSumBig` (INTRO_FIGURE_SIZE, 58) is always in this file, so this
+    // can never legitimately read 0.
+    expect(stylesWithLargeFontSize).toBeGreaterThan(0);
   });
 });

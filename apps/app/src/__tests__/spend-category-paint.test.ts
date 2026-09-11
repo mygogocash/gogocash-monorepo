@@ -17,7 +17,7 @@ import { spendCategoryPaint } from "@mobile/spend/spendCategoryPaint";
  * against it.
  *
  * This is the test the shipped dark-hue confusion would have failed: it
- * computes contrast for all twelve hues in BOTH themes rather than trusting a
+ * computes contrast for all thirteen hues in BOTH themes rather than trusting a
  * colour chosen against one card.
  */
 const TEXT_MINIMUM = 4.5;
@@ -60,5 +60,11 @@ describe("spendCategoryPaint", () => {
     const paint = spendCategoryPaint("not-a-colour", false);
     expect(paint.hue).toBe("not-a-colour");
     expect(paint.tint).toBe("not-a-colour");
+    // Regression guard: `onTint` must degrade to the input too, the same
+    // `spendCategoryLine` returns its own input untouched. `onTint` equal to
+    // anything OTHER than the input (e.g. left undefined, or silently equal
+    // to some other field by accident) would be text painted the exact
+    // colour of its own surface — invisible, not just unreadable.
+    expect(paint.onTint).toBe("not-a-colour");
   });
 });
