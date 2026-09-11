@@ -4,6 +4,7 @@ import { IntlContext } from "react-intl";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -454,7 +455,18 @@ export function CustomerSpendAllScreen() {
     <ProfileSubPageFrame
       onBackPress={goBackToSpend}
       onRefresh={refresh}
-      stickyHeader={filterSection}
+      /*
+       * Strip above the filters, both inside the one sticky slot the frame
+       * offers. The filters were already pinned here (#2526) and must stay
+       * pinned — scrolling a month's list with its month selector off screen
+       * is what that ticket fixed.
+       */
+      stickyHeader={
+        <>
+          <SpendSectionTabs active="records" />
+          {filterSection}
+        </>
+      }
       title={tc("GoGoSpend")}
     >
       {/* ── add one from here ───────────────────────────────────────── */}

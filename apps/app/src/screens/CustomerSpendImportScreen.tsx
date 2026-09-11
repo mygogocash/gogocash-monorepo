@@ -7,6 +7,7 @@ import { ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -243,7 +244,11 @@ export function CustomerSpendImportScreen() {
      * The route keeps "More ways to add" as its own title for the desktop
      * sidebar and the web page name.
      */
-    <ProfileSubPageFrame onBackPress={goBackToSpend} title={tc("GoGoSpend")}>
+    <ProfileSubPageFrame
+      onBackPress={goBackToSpend}
+      stickyHeader={<SpendSectionTabs active="import" />}
+      title={tc("GoGoSpend")}
+    >
       {/*
        * ── link a bank ──────────────────────────────────────────────
        *

@@ -73,6 +73,7 @@ import {
 import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { SpendIntro } from "@mobile/spend/SpendIntroScreen";
+import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import {
   PANEL_BASE_GRADIENT_ID,
   PANEL_GLOW_GRADIENT_ID,
@@ -563,7 +564,11 @@ export function CustomerSpendScreen() {
   }
 
   return (
-    <ProfileSubPageFrame keyboardAware title={tc("GoGoSpend")}>
+    <ProfileSubPageFrame
+      keyboardAware
+      stickyHeader={<SpendSectionTabs active="overview" />}
+      title={tc("GoGoSpend")}
+    >
       {/* ── the add bar ─────────────────────────────────────────────── */}
       <View style={styles.addPanel}>
         {/*

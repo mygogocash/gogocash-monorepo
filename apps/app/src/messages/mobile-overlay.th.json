@@ -1262,5 +1262,10 @@
   "mobileLiveActivityDoneBody": "การปิดแบนเนอร์นี้ไม่มีผลต่อเงินคืนของคุณ การติดตามอาจใช้เวลาถึง {window}",
   "mobileLiveActivityRateUpTo": "สูงสุด {rate}",
   "mobileLiveActivityDayOne": "1 วัน",
-  "mobileLiveActivityDayMany": "{n} วัน"
+  "mobileLiveActivityDayMany": "{n} วัน",
+  "spendSectionOverview": "ภาพรวม",
+  "spendSectionRecords": "รายการ",
+  "spendSectionAdd": "เพิ่ม",
+  "spendMonthUnreachableTitle": "โหลดข้อมูลเดือนนี้ไม่สำเร็จ",
+  "spendMonthUnreachableBody": "ข้อมูลของคุณยังอยู่ครบ นี่เป็นปัญหาการเชื่อมต่อ ไม่ใช่เดือนที่ไม่มีรายการ"
 }

@@ -1262,5 +1262,10 @@
   "mobileLiveActivityDoneBody": "Closing this banner does not affect your cashback. Tracking can take up to {window}.",
   "mobileLiveActivityRateUpTo": "Up to {rate}",
   "mobileLiveActivityDayOne": "1 day",
-  "mobileLiveActivityDayMany": "{n} days"
+  "mobileLiveActivityDayMany": "{n} days",
+  "spendSectionOverview": "Overview",
+  "spendSectionRecords": "Records",
+  "spendSectionAdd": "Add",
+  "spendMonthUnreachableTitle": "We could not load this month",
+  "spendMonthUnreachableBody": "Your records are safe. This is a connection problem, not an empty month."
 }
