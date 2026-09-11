@@ -735,6 +735,17 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.pageTitleWeight,
       lineHeight: typography.titleLineHeight,
     },
+    cashbackCard: {
+      gap: spacing.sm,
+    },
+    cashbackRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+      justifyContent: "space-between",
+      /** 44pt floor: the offers row is a control (UI_DESIGN_SYSTEM §1). */
+      minHeight: CONTROL_HEIGHT,
+    },
     summaryHeroCard: {
       borderColor: pickThemed(colors, "#3B4A44", colors.borderStrong),
       gap: spacing.md,

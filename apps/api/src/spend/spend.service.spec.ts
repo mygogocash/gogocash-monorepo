@@ -168,6 +168,14 @@ function makeService(): {
         return row;
       },
     ),
+    // `listTxs` resolves each row's wallet_id to its name, the same way it
+    // already resolves category_id.
+    find: jest.fn((filter: { _id?: { $in: Types.ObjectId[] } }) => ({
+      lean: async () => {
+        const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
+        return wallets.filter((row) => ids.has(String(row._id)));
+      },
+    })),
   };
   const categoryModel = {
     findOneAndUpdate: jest.fn(

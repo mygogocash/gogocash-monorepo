@@ -399,6 +399,33 @@ export class SpendService {
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
     );
+    /*
+     * Which wallet each row came out of.
+     *
+     * Every row has carried a `wallet_id` since the diary shipped and `addTx`
+     * has always upserted one, but the list never resolved it, so the wallets
+     * a member's money actually moves through were invisible to the app. Same
+     * shape as the category lookup directly above: one read for the ids on the
+     * page, never one per row.
+     */
+    const walletIds = [
+      ...new Set(txs.map((row) => String(row.wallet_id))),
+      /*
+       * Validity-checked rather than trusted. `wallet_id` is required by the
+       * schema, so every row written through this service has one — but a
+       * single malformed id would otherwise throw out of `new ObjectId` and
+       * take the member's whole month of records down with it. A row we cannot
+       * place falls back to Cash below, which is what `addTx` defaults to.
+       */
+    ].filter((id) => Types.ObjectId.isValid(id));
+    const wallets = walletIds.length
+      ? await this.walletModel
+          .find({ _id: { $in: walletIds.map((id) => new Types.ObjectId(id)) } })
+          .lean()
+      : [];
+    const walletById = new Map(
+      wallets.map((row) => [String(row._id), row.name]),
+    );
     const cashbackByMerchant = await this.matchMissedCashback(
       txs.map((row) => row.merchant ?? ''),
     );
@@ -411,6 +438,7 @@ export class SpendService {
         type: row.type,
         amount_minor: row.amount_minor,
         category: nameById.get(String(row.category_id)) ?? 'Other',
+        wallet: walletById.get(String(row.wallet_id)) ?? 'Cash',
         merchant,
         note: row.note,
         external_ref: row.external_ref ?? '',

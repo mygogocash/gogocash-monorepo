@@ -51,6 +51,14 @@ export type SpendTxRow = {
   type: SpendTxType;
   amount_minor: number;
   category: string;
+  /**
+   * Which of the member's wallets this came out of — "Cash" unless they have
+   * said otherwise, which is what `addTx` upserts.
+   *
+   * Optional because a server that has not shipped this yet returns rows
+   * without it; treat a missing value as Cash rather than as no wallet.
+   */
+  wallet?: string;
   merchant?: string;
   note?: string;
   /**

@@ -1267,5 +1267,7 @@
   "spendSectionRecords": "Records",
   "spendSectionAdd": "Add",
   "spendMonthUnreachableTitle": "We could not load this month",
-  "spendMonthUnreachableBody": "Your records are safe. This is a connection problem, not an empty month."
+  "spendMonthUnreachableBody": "Your records are safe. This is a connection problem, not an empty month.",
+  "spendCashbackThisMonth": "Cashback this month",
+  "spendMissedOfferCount": "Purchases that could have earned cashback"
 }

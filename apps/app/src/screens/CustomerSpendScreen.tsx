@@ -475,9 +475,18 @@ export function CustomerSpendScreen() {
   const came = summary?.income_minor ?? 0;
   const leftOver = came - spent;
   const change = monthOverMonthPercent(spent, lastMonth?.expense_minor ?? 0);
-  const cashback = txs
-    .filter((row) => row.source === "autolog" && row.type === "income")
-    .reduce((total, row) => total + row.amount_minor, 0);
+  /*
+   * The server totals this in the pass it already makes over the month, which
+   * keeps the figure right when the transaction list is capped at 200 rows.
+   * The reduce stays as the fallback for an app talking to an API that has not
+   * shipped the field, where the visible rows are all we have.
+   */
+  const cashback =
+    summary?.cashback_minor ??
+    txs
+      .filter((row) => row.source === "autolog" && row.type === "income")
+      .reduce((total, row) => total + row.amount_minor, 0);
+  const missedOffers = summary?.missed_offer_count ?? 0;
 
   const activeSlices = useMemo(() => {
     if (!summary) return [];
@@ -924,6 +933,58 @@ export function CustomerSpendScreen() {
         </View>
       </Pressable>
 
+      {/*
+       * ── what the month paid back ──────────────────────────────────
+       *
+       * Second position, behind the month's own figures (owner call
+       * 2026-09-11). It used to be one line at the foot of the category list,
+       * below the fold on every phone — the only thing on this page no other
+       * spend tracker can show, filed where nobody would find it.
+       *
+       * ITS TWO HALVES ARE DIFFERENT KINDS OF NUMBER. Earned is money
+       * GoGoCash already paid, mirrored into the diary as autolog income.
+       * Opportunities is a COUNT of purchases at brands that pay cashback, and
+       * never a baht total: the offer match carries `{ href, offer_name }` and
+       * no rate whatsoever, so a figure there could only be invented — on the
+       * screen a member opens to find out what their money actually did.
+       *
+       * Absent when there is nothing to say. A card that renders "฿0 back" and
+       * "0 purchases" every month teaches people to stop reading it.
+       */}
+      {cashback > 0 || missedOffers > 0 ? (
+        <View
+          style={[styles.card, styles.cashbackCard]}
+          testID="spend-cashback-card"
+        >
+          {cashback > 0 ? (
+            <View style={styles.cashbackRow}>
+              <Text style={styles.metric}>{tc("Cashback this month")}</Text>
+              <Text style={styles.cashbackValue}>{formatBaht(cashback)}</Text>
+            </View>
+          ) : null}
+          {missedOffers > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              /*
+               * The records list, not the brand catalogue. The count comes
+               * from the month's own rows, and each of those carries the
+               * offer it matched — so this opens the page that can actually
+               * show WHICH purchases they were, rather than a shop wall the
+               * member then has to search.
+               */
+              onPress={() => router.push("/spend/all")}
+              style={styles.cashbackRow}
+              testID="spend-missed-offers"
+            >
+              <Text style={styles.step}>
+                {tc("Purchases that could have earned cashback")}
+              </Text>
+              <Text style={styles.metric}>{missedOffers}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
       {/* ── summary card ─────────────────────────────────────────────── */}
       {monthUnreachable ? (
         /*
@@ -1314,12 +1375,6 @@ export function CustomerSpendScreen() {
             </View>
           ))}
 
-          {cashback > 0 ? (
-            <View style={styles.pieHeader}>
-              <Text style={styles.metric}>{tc("GoGoCash cashback")}</Text>
-              <Text style={styles.cashbackValue}>+{formatBaht(cashback)}</Text>
-            </View>
-          ) : null}
         </Pressable>
 
         <Pressable

@@ -17,6 +17,8 @@ const SPEND_SECTION_COPY = [
   "Add",
   "We could not load this month",
   "Your records are safe. This is a connection problem, not an empty month.",
+  "Cashback this month",
+  "Purchases that could have earned cashback",
 ] as const;
 
 describe("GoGoSpend section copy is translated, not just written", () => {
