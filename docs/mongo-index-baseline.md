@@ -40,6 +40,17 @@ query plan, or "missing" index, read the live indexes.
 | `datetime_conversion_1` | `{ datetime_conversion: 1 }` | — |
 | `conversion_id_1` | `{ conversion_id: 1 }` | UNIQUE |
 | `offer_id_1` | `{ offer_id: 1 }` | — |
+| `uniq_conversion_reward_idempotency_key` | `{ reward_idempotency_key: 1 }` | UNIQUE, partial (string `> ''`) — **created 2026-09-11**, see below |
+
+**`uniq_conversion_reward_idempotency_key` was created on 2026-09-11** by
+`npm run migrate:reward-conversion-idempotency-index -w apps/api -- --apply ...`
+run from a `railway ssh` shell on `gogocash-api` against
+`mongodb.railway.internal:27017/gogocash`. The audit found zero duplicate
+`reward_idempotency_key` values, and the script re-read `listIndexes` after
+creating it (`action: "created", ready: true`). Only then was
+`REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY=true` set on the production
+`gogocash-api` service, which is what re-enables admin reward grants and quest
+rank payouts. Preview has NOT been attested or flagged.
 
 **NO compound `(user_id, conversion_status)` index exists in production**,
 despite the declaration in
