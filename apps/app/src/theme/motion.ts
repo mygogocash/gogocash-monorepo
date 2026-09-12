@@ -119,8 +119,15 @@ export const motion = {
     standard: cubicBezier(0.4, 0, 0.2, 1),
   },
   /*
-   * Physics for reanimated's `withSpring`, which cannot read the bezier
-   * easings above — a cubic-bezier has no damping to give it.
+   * Physics for a spring driver: these three fields are exactly what RN's
+   * own `Animated.spring` reads, no separate physics engine required. The
+   * bezier easings above cannot drive a spring: a cubic-bezier has no
+   * damping to give it.
+   *
+   * GoGoSpend drives these through `Animated.spring`
+   * (`theme/animatedMotion.ts`'s `runSpringTransform`); the spend screens
+   * have no reanimated, and a second animation system in one screen is worse
+   * than a slightly less ergonomic API.
    *
    * `bouncy` is RATIONED to moments that are genuinely good news (a save
    * landing, cashback arriving). Overshoot on an ordinary control is the
