@@ -13,6 +13,7 @@ import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { ChevronDown } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import {
   addSpendTx,
@@ -851,54 +852,7 @@ function createStyles(colors: ThemeColors) {
       fontVariant: ["tabular-nums"],
       lineHeight: typography.captionLineHeight,
     },
-    segmentRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    segmentButton: {
-      alignItems: "center",
-      borderColor: colors.border,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 40,
-      paddingHorizontal: spacing.xs,
-    },
-    /*
-     * The BRAND green, one colour for every button in the app (owner call 2026-09-12).
-     *
-     * This pill briefly carried a deeper per-theme green (`accent` on light, #007D5E on
-     * dark) chosen on 2026-09-11 so a white label could clear 4.5:1. The owner replaced
-     * that with brand consistency: a GoGoSpend pill must not be a different green from
-     * every other button, even a more readable one.
-     *
-     * THE COST, recorded rather than hidden: white on #00CC99 is 2.08:1, under the 4.5:1
-     * normal-text bar. That is the same figure the app already accepts on ~100 other brand
-     * buttons — see `onPrimary` in `colorPalettes` — so this pill now fails exactly as they
-     * do rather than differently. `on-primary-label` pins the label token; the ratio is
-     * asserted as a measured fact in `quest-period-chip-contrast`.
-     */
-    segmentButtonActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    segmentButtonLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 12.5,
-      fontWeight: typography.captionWeight,
-      lineHeight: 16,
-    },
-    segmentButtonLabelActive: {
-      /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
-      color: colors.onPrimary,
-      fontWeight: typography.actionWeight,
-    },
-    framesRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
+    ...createSpendSharedControlStyles(colors),
     frameCard: {
       backgroundColor: colors.fieldMuted,
       borderColor: colors.border,

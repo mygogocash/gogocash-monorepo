@@ -1,0 +1,82 @@
+import type { TextStyle, ViewStyle } from "react-native";
+
+import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
+
+/**
+ * The controls BOTH GoGoSpend tabs render, declared once.
+ *
+ * Overview (`CustomerSpendScreen` via `spendStyles.ts`) and Records
+ * (`CustomerSpendAllScreen`, which keeps its own stylesheet) each draw the
+ * All / Income / Expense segment and the three totals above their list. The
+ * rules were two byte-identical copies, comment included, and the owner's
+ * 2026-09-12 brand-green call had to be typed into both.
+ *
+ * ONLY THESE SIX MOVED. The two stylesheets share 34 key NAMES, and seven of
+ * them — `amountCurrency`, `amountInput`, `amountRow`, `chip`, `input`,
+ * `monthDropdown`, `primaryButton` — have DIFFERENT bodies. That is why the
+ * records page must not simply import `createSpendStyles`: it would repaint
+ * seven controls with the front page's versions and no test would notice.
+ *
+ * Returns plain objects, not `StyleSheet.create` output, so both callers can
+ * spread it into their own `StyleSheet.create`.
+ */
+export function createSpendSharedControlStyles(colors: ThemeColors): {
+  segmentRow: ViewStyle;
+  segmentButton: ViewStyle;
+  segmentButtonActive: ViewStyle;
+  segmentButtonLabel: TextStyle;
+  segmentButtonLabelActive: TextStyle;
+  framesRow: ViewStyle;
+} {
+  return {
+    segmentRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    segmentButton: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.xs,
+    },
+    /*
+     * The BRAND green, one colour for every button in the app (owner call 2026-09-12).
+     *
+     * This pill briefly carried a deeper per-theme green (`accent` on light, #007D5E on
+     * dark) chosen on 2026-09-11 so a white label could clear 4.5:1. The owner replaced
+     * that with brand consistency: a GoGoSpend pill must not be a different green from
+     * every other button, even a more readable one.
+     *
+     * THE COST, recorded rather than hidden: white on #00CC99 is 2.08:1, under the 4.5:1
+     * normal-text bar. That is the same figure the app already accepts on ~100 other brand
+     * buttons — see `onPrimary` in `colorPalettes` — so this pill now fails exactly as they
+     * do rather than differently. `on-primary-label` pins the label token; the ratio is
+     * asserted as a measured fact in `quest-period-chip-contrast`.
+     */
+    segmentButtonActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    segmentButtonLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12.5,
+      fontWeight: typography.captionWeight,
+      lineHeight: 16,
+    },
+    segmentButtonLabelActive: {
+      /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
+      color: colors.onPrimary,
+      fontWeight: typography.actionWeight,
+    },
+    framesRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+  };
+}

@@ -104,7 +104,6 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerMoneyActionScreen.tsx", "payoutSaveBtnText"],
   ["screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
   ["screens/CustomerQuestScreen.tsx", "historyChipTextActive"],
-  ["screens/CustomerSpendAllScreen.tsx", "segmentButtonLabelActive"],
   ["screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
   ["screens/CustomerWalletCouponsScreen.tsx", "primaryButtonText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "directorySortPillTextActive"],
@@ -114,7 +113,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryTermsCloseText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryCategoryTextActive"],
   ["screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryPageButtonTextActive"],
-  ["spend/spendStyles.ts", "segmentButtonLabelActive"],
+  ["spend/spendSharedControlStyles.ts", "segmentButtonLabelActive"],
   ["webmcp/ActivateConfirmSheet.tsx", "confirmLabel"],
 ];
 
