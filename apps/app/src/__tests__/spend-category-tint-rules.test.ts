@@ -29,6 +29,13 @@ import { spendCategoryPaint } from "@mobile/spend/spendCategoryPaint";
  * border. That border was tuned in PR #2634 to clear 3:1 against the CARD; put a
  * tint under it and the surface gets darker while the border does not, so the
  * ratio falls straight through the bar. Measured below.
+ *
+ * COMPUTED, NOT RENDERED. happy-dom has no font metrics and paints no shadow,
+ * so nothing mounted in this suite could ever prove a contrast ratio as it
+ * will actually look on a device. Every ratio below is computed straight from
+ * the colour modules' own arithmetic — `contrastAgainst`/`luminanceOf` on the
+ * hex a module actually emits — which is the only honest measurement this
+ * environment can make.
  */
 const EVERY_HUE = [
   ...new Set([...CATEGORY_HUES_IN_USE, ...SPEND_CATEGORY_HUES]),
@@ -44,7 +51,8 @@ const UI_MINIMUM = 3.05;
 /**
  * A tint under this is the card with a rounding error; over it, a colour block.
  * The measured spread across all thirteen hues is 1.0428 (#D6EE8A on white) to
- * 1.1734 (#4E93D9 on white, #D6EE8A on the dark card), so both ends have room.
+ * 1.1734 (#4E93D9 on white); the dark card's own high end is a separate figure,
+ * 1.1517 (#D6EE8A on the dark card), so both ends have room in both themes.
  */
 const TINT_VISIBLE = 1.04;
 const TINT_QUIET = 1.2;
