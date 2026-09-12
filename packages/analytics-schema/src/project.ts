@@ -10,7 +10,9 @@
  */
 
 import { ACTIVATION_DETAIL_PAYLOAD_KEYS } from "./activation-detail.ts";
-import { EVENT_METADATA } from "./index.ts";
+// From `metadata.ts`, not the barrel: `index.ts` re-exports this module, so
+// importing EVENT_METADATA from there closed a require cycle.
+import { EVENT_METADATA } from "./metadata.ts";
 import type { EventName } from "./index.ts";
 
 export type ProjectionSide = "client" | "server";
