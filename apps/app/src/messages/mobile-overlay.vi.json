@@ -1193,5 +1193,14 @@
   "activityErrorTitle": "Chúng tôi không tải được hoạt động của bạn.",
   "activityErrorBody": "Kiểm tra kết nối và thử lại.",
   "activityPages": "Trang hoạt động",
-  "activityPageSummary": "Trang {page} / {pageCount} · {total} cập nhật"
+  "activityPageSummary": "Trang {page} / {pageCount} · {total} cập nhật",
+  "systemConsentPushPrimerTitle": "Bật thông báo?",
+  "systemConsentPushPrimerBody": "GoGoCash dùng thông báo để báo khi hoàn tiền và phần thưởng được cập nhật. Bạn có thể đổi bất cứ lúc nào.",
+  "systemConsentPushDeniedTitle": "Thông báo đang bị chặn",
+  "systemConsentPushDeniedBody": "Bật thông báo cho GoGoCash trong cài đặt thiết bị để nhận cập nhật hoàn tiền và phần thưởng.",
+  "systemConsentMediaPrimerTitle": "Cho phép máy ảnh hoặc ảnh?",
+  "systemConsentMediaPrimerBody": "GoGoSpend chỉ cần máy ảnh hoặc ảnh để đọc số tiền trên biên lai thanh toán.",
+  "systemConsentMediaDeniedTitle": "Chưa mở quyền máy ảnh hoặc ảnh",
+  "systemConsentMediaDeniedBody": "Cho phép máy ảnh hoặc ảnh cho GoGoCash trong cài đặt thiết bị để chụp hoặc chọn biên lai thanh toán.",
+  "systemConsentAttWatchOneLiner": "Bạn có thể thấy lời nhắc theo dõi để đo kết quả quảng cáo thưởng này. Từ chối bất cứ lúc nào — quảng cáo vẫn phát."
 }

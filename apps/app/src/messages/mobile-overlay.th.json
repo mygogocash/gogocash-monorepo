@@ -1281,5 +1281,14 @@
   "activityErrorTitle": "เราโหลดกิจกรรมของคุณไม่สำเร็จ",
   "activityErrorBody": "ตรวจสอบการเชื่อมต่อแล้วลองใหม่อีกครั้ง",
   "activityPages": "หน้ารายการกิจกรรม",
-  "activityPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ"
+  "activityPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",
+  "systemConsentPushPrimerTitle": "เปิดการแจ้งเตือนไหม?",
+  "systemConsentPushPrimerBody": "GoGoCash ใช้การแจ้งเตือนเพื่อบอกเมื่อแคชแบ็กและรางวัลมีการอัปเดต คุณเปลี่ยนได้ทุกเมื่อ",
+  "systemConsentPushDeniedTitle": "การแจ้งเตือนถูกบล็อกอยู่",
+  "systemConsentPushDeniedBody": "เปิดการแจ้งเตือนให้ GoGoCash ในการตั้งค่าอุปกรณ์ เพื่อรับอัปเดตแคชแบ็กและรางวัล",
+  "systemConsentMediaPrimerTitle": "อนุญาตกล้องหรือรูปภาพไหม?",
+  "systemConsentMediaPrimerBody": "GoGoSpend ต้องการเข้าถึงกล้องหรือรูปภาพเฉพาะเพื่ออ่านยอดจากสลิปชำระเงิน",
+  "systemConsentMediaDeniedTitle": "ยังไม่เปิดสิทธิ์กล้องหรือรูปภาพ",
+  "systemConsentMediaDeniedBody": "อนุญาตกล้องหรือรูปภาพให้ GoGoCash ในการตั้งค่าอุปกรณ์ เพื่อถ่ายหรือเลือกสลิปชำระเงิน",
+  "systemConsentAttWatchOneLiner": "คุณอาจเห็นคำขอติดตามเพื่อวัดผลโฆษณารางวัลนี้ ปฏิเสธได้ทุกเมื่อ — โฆษณายังเล่นได้"
 }

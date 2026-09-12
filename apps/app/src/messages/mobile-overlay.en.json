@@ -1281,5 +1281,14 @@
   "activityErrorTitle": "We could not load your activity.",
   "activityErrorBody": "Check your connection and try again.",
   "activityPages": "Activity pages",
-  "activityPageSummary": "Page {page} of {pageCount} · {total} updates"
+  "activityPageSummary": "Page {page} of {pageCount} · {total} updates",
+  "systemConsentPushPrimerTitle": "Turn on notifications?",
+  "systemConsentPushPrimerBody": "GoGoCash uses notifications to tell you when cashback and rewards update. You can change this anytime.",
+  "systemConsentPushDeniedTitle": "Notifications are blocked",
+  "systemConsentPushDeniedBody": "Turn on notifications for GoGoCash in your device settings to get cashback and reward updates.",
+  "systemConsentMediaPrimerTitle": "Allow camera or photos?",
+  "systemConsentMediaPrimerBody": "GoGoSpend needs camera or photo access only to read a payment slip amount.",
+  "systemConsentMediaDeniedTitle": "Camera or photo access is off",
+  "systemConsentMediaDeniedBody": "Allow camera or photos for GoGoCash in your device settings to photograph or pick a payment slip.",
+  "systemConsentAttWatchOneLiner": "You may see a tracking prompt so this rewarded ad can measure results. Decline anytime — ads still play."
 }
