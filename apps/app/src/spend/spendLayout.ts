@@ -33,6 +33,7 @@ export const INTRO_SUM_HEIGHT = 214;
 export const INTRO_FIGURE_SIZE = 58;
 export const INTRO_FIGURE_LINE = 61;
 
+/** Gradient ids are module constants — see the Quest card for why. */
 export const PANEL_BASE_GRADIENT_ID = "spendPanelBase";
 
 /** Shared by the panel's own corner and the gradient painted inside it. */

@@ -86,20 +86,6 @@ import {
 } from "@mobile/spend/spendLayout";
 import { createSpendStyles } from "@mobile/spend/spendStyles";
 
-/** Gradient ids are module constants — see the Quest card for why. */
-/* ── the first look's rhythm ─────────────────────────────────────── */
-/**
- * The intro's own spacing (owner call 2026-08-30, previewed as "A · Pairs").
- *
- * It owns these because its content sits in ONE wrapper inside the frame — see
- * `introPage`. The frame's shared 24 is deliberately left alone: it is the
- * locked rhythm for every profile sub-page and `subpage-content-rhythm` pins
- * that this screen passes no `contentStyle`.
- *
- * The shape is grouping, not evenness: things that belong together sit at
- * PAIR, and the groups themselves are pushed apart at GROUP.
- */
-/** Where a slip photo can come from, in the order the menu offers them. */
 type SlipSource = "photos" | "camera" | "files";
 
 /**

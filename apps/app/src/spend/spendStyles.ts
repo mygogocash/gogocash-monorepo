@@ -353,10 +353,6 @@ export function createSpendStyles(colors: ThemeColors) {
       minHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT,
     },
     /*
-     * Same 38 height as Save, so the amount line ends on a control that lines
-     * up with the panel's other edges instead of a stray icon.
-     */
-    /*
      * The slip source menu. Sits in the flow under the amount rather than
      * floating: the panel is inside a scroll view, and an absolute menu here
      * was clipped by the categories row below it.
@@ -382,6 +378,10 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },
+    /*
+     * Same 38 height as Save, so the amount line ends on a control that lines
+     * up with the panel's other edges instead of a stray icon.
+     */
     cameraButton: {
       alignItems: "center",
       borderColor: colors.panelLine,
