@@ -215,7 +215,12 @@ describe("display-size type in the app", () => {
     "..",
   );
   /** A named object-literal entry, of any shape. */
-  const STYLE_BLOCK = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
+  /*
+   * `[ \t]*` for the indent: `\s` matches a newline, so a blank line above a
+   * style landed in the capture and the `\1` backreference then looked for a
+   * closing line that does not exist — dropping the block in silence.
+   */
+  const STYLE_BLOCK = /\n([ \t]*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
 
   /**
    * Spellings this scan cannot turn into a number. Recorded rather than

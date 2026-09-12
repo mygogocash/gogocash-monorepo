@@ -98,7 +98,14 @@ export function styleBlocks(source: string): Map<string, string> {
    * them. Nested literals still match this pattern in their own right and are
    * still removed by the shallowest-indent filter below.
    */
-  const opening = /\n(\s*)(\w+): \{/g;
+  /*
+   * `[ \t]*`, not `\s*`: `\s` matches a newline, so a blank line above a style
+   * was read as part of its indentation and the style measured one level
+   * deeper than its siblings — which the shallowest-indent filter below then
+   * discarded as if it were a nested literal. PayoutMethodCard lost `seal` and
+   * `topRow` that way.
+   */
+  const opening = /\n([ \t]*)(\w+): \{/g;
   const found: Array<{ indent: number; name: string; body: string }> = [];
   let match: RegExpExecArray | null;
   while ((match = opening.exec(source))) {

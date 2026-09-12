@@ -62,6 +62,34 @@ describe("the style block scanner", () => {
     expect(blocks.get("shadowed")).toContain("elevation: 3");
   });
 
+  it("keeps a style that has a blank line above it", () => {
+    /*
+     * The indent was captured with `\s*`, and `\s` matches a newline — so a
+     * blank line above a style was read as part of its indentation and the
+     * style measured one deeper than its siblings. The shallowest-indent
+     * filter then dropped it as if it were a nested literal.
+     *
+     * PayoutMethodCard lost `seal` and `topRow` to exactly this: both sit
+     * under a blank line, both are ordinary top-level styles.
+     */
+    const source = [
+      "const styles = StyleSheet.create({",
+      "  first: {",
+      "    flex: 1,",
+      "  },",
+      "",
+      "  afterBlankLine: {",
+      "    flex: 2,",
+      "  },",
+      "});",
+      "",
+    ].join("\n");
+    expect([...styleBlocks(source).keys()]).toEqual([
+      "first",
+      "afterBlankLine",
+    ]);
+  });
+
   it("returns every style the real screens declare", () => {
     // The three files the hole was measured on. Counting declarations directly
     // keeps this honest: the scanner cannot vouch for itself.
@@ -69,6 +97,8 @@ describe("the style block scanner", () => {
       ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaDangerButton"],
       ["src/screens/CustomerMoneyActionScreen.tsx", "radioOuter"],
       ["src/screens/CustomerMissingOrdersScreen.tsx", "formPanel"],
+      ["src/components/PayoutMethodCard.tsx", "seal"],
+      ["src/components/PayoutMethodCard.tsx", "topRow"],
     ] as const) {
       const source = fs.readFileSync(path.join(mobileRoot, file), "utf8");
       expect(
