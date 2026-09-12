@@ -1290,5 +1290,17 @@
   "systemConsentMediaPrimerBody": "GoGoSpend ต้องการเข้าถึงกล้องหรือรูปภาพเฉพาะเพื่ออ่านยอดจากสลิปชำระเงิน",
   "systemConsentMediaDeniedTitle": "ยังไม่เปิดสิทธิ์กล้องหรือรูปภาพ",
   "systemConsentMediaDeniedBody": "อนุญาตกล้องหรือรูปภาพให้ GoGoCash ในการตั้งค่าอุปกรณ์ เพื่อถ่ายหรือเลือกสลิปชำระเงิน",
-  "systemConsentAttWatchOneLiner": "คุณอาจเห็นคำขอติดตามเพื่อวัดผลโฆษณารางวัลนี้ ปฏิเสธได้ทุกเมื่อ — โฆษณายังเล่นได้"
+  "systemConsentAttWatchOneLiner": "คุณอาจเห็นคำขอติดตามเพื่อวัดผลโฆษณารางวัลนี้ ปฏิเสธได้ทุกเมื่อ — โฆษณายังเล่นได้",
+  "systemConsentChecklistSectionTitle": "สิทธิ์บนอุปกรณ์",
+  "systemConsentChecklistSectionHint": "นี่คือสิทธิ์ระบบบนอุปกรณ์นี้ GoGoCash จะไม่ขอใหม่จากรายการนี้ — เปิดการตั้งค่าเพื่อเปลี่ยนสิทธิ์",
+  "systemConsentChecklistNotificationsLabel": "การแจ้งเตือน",
+  "systemConsentChecklistMediaLabel": "กล้องและรูปภาพ",
+  "systemConsentChecklistUsageAccessLabel": "การเข้าถึงการใช้งาน",
+  "systemConsentChecklistTrackingLabel": "การติดตามแอป",
+  "systemConsentChecklistStatusGranted": "อนุญาตแล้ว",
+  "systemConsentChecklistStatusDenied": "ปิดอยู่",
+  "systemConsentChecklistStatusUndetermined": "ยังไม่ได้ถาม",
+  "systemConsentChecklistStatusUnavailable": "ใช้ไม่ได้ที่นี่",
+  "systemConsentChecklistStatusSupportedBuilds": "มีในบิลด์ที่รองรับ — บิลด์ Play นี้ใช้ GoGoLink แทน",
+  "systemConsentChecklistTrackingHint": "ใช้เฉพาะวัดผลโฆษณารางวัลตอนกดดู ไม่จำเป็นสำหรับแคชแบ็ก"
 }

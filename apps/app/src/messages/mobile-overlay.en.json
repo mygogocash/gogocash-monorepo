@@ -1290,5 +1290,17 @@
   "systemConsentMediaPrimerBody": "GoGoSpend needs camera or photo access only to read a payment slip amount.",
   "systemConsentMediaDeniedTitle": "Camera or photo access is off",
   "systemConsentMediaDeniedBody": "Allow camera or photos for GoGoCash in your device settings to photograph or pick a payment slip.",
-  "systemConsentAttWatchOneLiner": "You may see a tracking prompt so this rewarded ad can measure results. Decline anytime — ads still play."
+  "systemConsentAttWatchOneLiner": "You may see a tracking prompt so this rewarded ad can measure results. Decline anytime — ads still play.",
+  "systemConsentChecklistSectionTitle": "Device permissions",
+  "systemConsentChecklistSectionHint": "These are system permissions on this device. GoGoCash does not ask again from this list — open settings to change a grant.",
+  "systemConsentChecklistNotificationsLabel": "Notifications",
+  "systemConsentChecklistMediaLabel": "Camera & photos",
+  "systemConsentChecklistUsageAccessLabel": "Usage access",
+  "systemConsentChecklistTrackingLabel": "App tracking",
+  "systemConsentChecklistStatusGranted": "Allowed",
+  "systemConsentChecklistStatusDenied": "Off",
+  "systemConsentChecklistStatusUndetermined": "Not asked yet",
+  "systemConsentChecklistStatusUnavailable": "Not available here",
+  "systemConsentChecklistStatusSupportedBuilds": "Available on supported builds — this Play build uses GoGoLink instead.",
+  "systemConsentChecklistTrackingHint": "Only used for rewarded ads measurement on Watch. Not required for cashback."
 }

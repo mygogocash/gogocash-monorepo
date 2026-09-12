@@ -65,6 +65,7 @@ import {
   resolveGoGoTrackSettingRows,
   type GoGoTrackSettingRowField,
 } from "@mobile/gototrack/settingRows";
+import { SYSTEM_CONSENT_SHARED_COPY } from "@mobile/consent/systemConsentCopy";
 
 export type GoGoTrackFlowMode =
   "hub" | "merchant" | "onboarding" | "permissions" | "settings";
@@ -449,7 +450,14 @@ function PermissionsContent({ detector }: { detector: GoGoTrackDetector }) {
     <>
       <GoGoTrackPermissionDisclosure />
       <GoGoTrackPermissionGrantSection detector={detector} />
-      <PrimaryLink href="/gototrack/settings" label="Open settings" />
+      {/*
+       * #2652 — same CTA language as push denied recovery / T7 shared chrome
+       * (`SYSTEM_CONSENT_SHARED_COPY.openSettings`).
+       */}
+      <PrimaryLink
+        href="/gototrack/settings"
+        label={SYSTEM_CONSENT_SHARED_COPY.openSettings}
+      />
     </>
   );
 }

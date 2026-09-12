@@ -1202,5 +1202,17 @@
   "systemConsentMediaPrimerBody": "GoGoSpend chỉ cần máy ảnh hoặc ảnh để đọc số tiền trên biên lai thanh toán.",
   "systemConsentMediaDeniedTitle": "Chưa mở quyền máy ảnh hoặc ảnh",
   "systemConsentMediaDeniedBody": "Cho phép máy ảnh hoặc ảnh cho GoGoCash trong cài đặt thiết bị để chụp hoặc chọn biên lai thanh toán.",
-  "systemConsentAttWatchOneLiner": "Bạn có thể thấy lời nhắc theo dõi để đo kết quả quảng cáo thưởng này. Từ chối bất cứ lúc nào — quảng cáo vẫn phát."
+  "systemConsentAttWatchOneLiner": "Bạn có thể thấy lời nhắc theo dõi để đo kết quả quảng cáo thưởng này. Từ chối bất cứ lúc nào — quảng cáo vẫn phát.",
+  "systemConsentChecklistSectionTitle": "Quyền trên thiết bị",
+  "systemConsentChecklistSectionHint": "Đây là quyền hệ thống trên thiết bị này. GoGoCash không hỏi lại từ danh sách này — mở cài đặt để đổi quyền.",
+  "systemConsentChecklistNotificationsLabel": "Thông báo",
+  "systemConsentChecklistMediaLabel": "Máy ảnh & ảnh",
+  "systemConsentChecklistUsageAccessLabel": "Quyền truy cập sử dụng",
+  "systemConsentChecklistTrackingLabel": "Theo dõi ứng dụng",
+  "systemConsentChecklistStatusGranted": "Đã cho phép",
+  "systemConsentChecklistStatusDenied": "Đang tắt",
+  "systemConsentChecklistStatusUndetermined": "Chưa được hỏi",
+  "systemConsentChecklistStatusUnavailable": "Không dùng được ở đây",
+  "systemConsentChecklistStatusSupportedBuilds": "Có trên bản dựng được hỗ trợ — bản Play này dùng GoGoLink thay thế.",
+  "systemConsentChecklistTrackingHint": "Chỉ dùng để đo quảng cáo thưởng khi xem. Không bắt buộc cho hoàn tiền."
 }

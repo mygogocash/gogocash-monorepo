@@ -56,6 +56,18 @@ vi.mock("@mobile/lib/openAppSettings", () => ({
   openAppSettings,
 }));
 
+const peekOsGrantStatuses = vi.hoisted(() =>
+  vi.fn(async () => ({
+    notifications: null,
+    media: null,
+    usageAccess: null,
+    tracking: null,
+  })),
+);
+vi.mock("@mobile/consent/peekOsGrantStatuses", () => ({
+  peekOsGrantStatuses,
+}));
+
 const trackPushPermissionRequested = vi.hoisted(() => vi.fn());
 const trackPushPermissionGranted = vi.hoisted(() => vi.fn());
 const trackPushPermissionDenied = vi.hoisted(() => vi.fn());
@@ -230,6 +242,13 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     openAppSettings.mockResolvedValue({
       ok: true,
       method: "linking_open_settings",
+    });
+    peekOsGrantStatuses.mockReset();
+    peekOsGrantStatuses.mockResolvedValue({
+      notifications: null,
+      media: null,
+      usageAccess: null,
+      tracking: null,
     });
     trackPushPermissionRequested.mockReset();
     trackPushPermissionGranted.mockReset();

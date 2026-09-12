@@ -36,6 +36,7 @@ import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSe
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { OsGrantChecklistSection } from "@mobile/components/OsGrantChecklistSection";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
@@ -178,6 +179,12 @@ export function CustomerAccountSettingsScreen() {
        */}
       <SignOutEverywhereSection />
       <NotificationSection />
+      {/*
+       * #2652 — read-only OS grant checklist (same section as Privacy Center).
+       * Placed after Notifications so push toggle + device status stay adjacent;
+       * does not request permissions — status + Open Settings recovery only.
+       */}
+      <OsGrantChecklistSection />
       <CommunitySection />
       <PdpaDataRightsSection />
       {/* Owner placement 2026-08-15. Last on purpose: the terms are what the settings
