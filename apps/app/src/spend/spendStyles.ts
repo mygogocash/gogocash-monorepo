@@ -813,7 +813,7 @@ export function createSpendStyles(colors: ThemeColors) {
       borderBottomWidth: 1,
       flexDirection: "row",
       justifyContent: "space-between",
-      minHeight: 40,
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
     },
     monthMenuItemActive: {

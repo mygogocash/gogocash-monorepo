@@ -2,6 +2,7 @@ import type { TextStyle, ViewStyle } from "react-native";
 
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { CONTROL_HEIGHT } from "@mobile/spend/spendLayout";
 
 /**
  * The controls BOTH GoGoSpend tabs render, declared once.
@@ -36,6 +37,16 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
       flexDirection: "row",
       gap: spacing.sm,
     },
+    /*
+     * Shared by both tabs, so this floor is fixed for the Overview segment
+     * (`CustomerSpendScreen`) and the Records segment (`CustomerSpendAllScreen`)
+     * at once. Full-width flex, one of three in a row — nothing else on either
+     * tab competes for the extra 4pt, so it is raised outright rather than
+     * bought back with hitSlop the way the (compact, wrapping) category chip
+     * is. See `tapTarget.ts` / #1749: the painted box is what react-native-web
+     * actually honours, so 44 painted clears both the 24pt web floor and the
+     * 44pt native one with nothing left to add.
+     */
     segmentButton: {
       alignItems: "center",
       borderColor: colors.border,
@@ -43,7 +54,7 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
       borderWidth: 1,
       flex: 1,
       justifyContent: "center",
-      minHeight: 40,
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.xs,
     },
     /*

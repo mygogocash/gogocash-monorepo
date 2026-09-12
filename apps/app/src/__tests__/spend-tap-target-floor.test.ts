@@ -28,14 +28,12 @@ import {
  *     only) and it cannot become a Pressable — the row around it already is
  *     one, and nesting buttons broke web hydration. So the painted box is the
  *     whole lever, and 24 is what it can honestly reach.
- *
- * segmentButton is NOT pinned here. The brief that drove this task assumed it
- * was still a local style in this screen, but `refactor(spend): one
- * declaration for the controls both tabs draw` (db201daa, already landed)
- * moved it into `spend/spendSharedControlStyles.ts`, shared with
- * CustomerSpendScreen.tsx's Overview tab — a file outside this task's owned
- * paths (and one another agent has open right now). Raising it there is a
- * separate, cross-screen change; see the task report for task 26.
+ *   · segmentButton painted 40 with no slop — declared once, in
+ *     `spend/spendSharedControlStyles.ts`, and spread into BOTH tabs'
+ *     stylesheets. Full-width flex, one of three in a row, so nothing else
+ *     competes for the extra 4pt: raised outright, the same treatment as
+ *     monthMenuItem and row, not bought back with hitSlop the way the
+ *     compact, wrapping category chip is.
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -43,17 +41,23 @@ const all = fs.readFileSync(
   path.join(mobileRoot, "src/screens/CustomerSpendAllScreen.tsx"),
   "utf8",
 );
+/** The module both tabs spread into their own stylesheet; segmentButton lives here. */
+const sharedControls = fs.readFileSync(
+  path.join(mobileRoot, "src/spend/spendSharedControlStyles.ts"),
+  "utf8",
+);
 
-function styleBlock(name: string) {
-  const opensAt = all.indexOf(`    ${name}: {`);
+function blockIn(source: string, name: string) {
+  const opensAt = source.indexOf(`    ${name}: {`);
   expect(opensAt, `${name} is missing`).toBeGreaterThan(-1);
-  return all.slice(opensAt, all.indexOf("\n    },", opensAt));
+  return source.slice(opensAt, source.indexOf("\n    },", opensAt));
 }
 
-/**
- * Every control local to this screen whose painted box must clear the button
- * floor outright. (`segmentButton` lives elsewhere now — see above.)
- */
+function styleBlock(name: string) {
+  return blockIn(all, name);
+}
+
+/** Every control local to this screen whose painted box must clear the button floor outright. */
 const PAINTS_THE_FLOOR = [
   "addToggle",
   "deleteButton",
@@ -85,6 +89,19 @@ describe("GoGoSpend records > the 44pt floor is not aspirational", () => {
     expect((CONTROL_HEIGHT_FROM_SOURCE() - 32) / 2).toBe(6);
   });
 
+  it("raises segmentButton in the file BOTH tabs share", () => {
+    /*
+     * spend/spendSharedControlStyles.ts, not this screen: segmentButton is
+     * declared once and spread into both CustomerSpendScreen's Overview
+     * stylesheet and this screen's Records one. Fixing it here is not a
+     * records-tab-only change — it raises the floor on both tabs' segment
+     * control at once.
+     */
+    expect(blockIn(sharedControls, "segmentButton")).toContain(
+      "minHeight: CONTROL_HEIGHT,",
+    );
+  });
+
   it("gives the copy-id target the painted minimum, the only lever it has", () => {
     const ref = styleBlock("rowRef");
     expect(ref).toContain("lineHeight: MINIMUM_TAP_TARGET,");
@@ -104,18 +121,33 @@ describe("GoGoSpend records > the 44pt floor is not aspirational", () => {
      * ENDS in "height", e.g. `lineHeight: 14,` on an unrelated caption style.
      * (An unanchored `/height: (\d+),/` over-matches those and turns this
      * into a false alarm on text that was never a control.)
+     *
+     * Scans both this screen AND the shared control module: segmentButton's
+     * fix landed there, not here, and a regression there would be invisible
+     * if this guard only ever read `all`.
      */
-    const heightLiterals = [...all.matchAll(/^\s*(?:min)?[Hh]eight: (\d+),/gm)];
+    const pattern = /^\s*(?:min)?[Hh]eight: (\d+),/gm;
+    const heightLiterals = [
+      ...all.matchAll(pattern),
+      ...sharedControls.matchAll(pattern),
+    ];
     /*
-     * Floor of 1, not 0: after the fixes above, `rowChip`'s `height: 42,` (the
-     * emoji tile, explicitly excluded below — it is decorative, not a
-     * control) is the ONLY literal numeric height/minHeight left in this
-     * file; everything else now names CONTROL_HEIGHT or CHIP_HEIGHT instead
-     * of a bare number. Without this floor, a regex that quietly stopped
-     * matching anything (a rename, a reformat, the last literal migrating to
-     * a constant) would make the loop below run zero times and pass over zero
-     * subjects — proving nothing while looking green, the same trap the
-     * figure-scanner floors in `spend-figure-scanner.test.ts` guard against.
+     * FLOOR IS 1, not 0, and here is the exact count it is defending: after
+     * every fix above, the ONLY literal numeric height/minHeight left across
+     * BOTH scanned files is `rowChip`'s `height: 42,` in this screen — the
+     * emoji tile, explicitly excluded below because it is decorative, not a
+     * control. Every real control now names CONTROL_HEIGHT or CHIP_HEIGHT
+     * instead of a bare number, on both files, so the honest count of
+     * "literals nothing has migrated off yet" is exactly one.
+     *
+     * Without this floor, a regex that quietly stopped matching anything (a
+     * rename, a reformat, that last literal migrating to a constant too)
+     * would make the loop below run zero times and pass over zero subjects —
+     * proving nothing while looking green. Do not lower this to 0 to make a
+     * future change easier: 0 is exactly the state that turns this test into
+     * a no-op, which is the failure mode the floor exists to catch. The same
+     * trap the figure-scanner floors in `spend-figure-scanner.test.ts` guard
+     * against.
      */
     expect(heightLiterals.length).toBeGreaterThanOrEqual(1);
     for (const [raw, value] of heightLiterals) {
