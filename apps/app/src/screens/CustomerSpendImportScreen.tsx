@@ -396,11 +396,15 @@ export function CustomerSpendImportScreen() {
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
       {/*
-       * `!jobId` alongside `stalledJobId`: a second guard, not a substitute
-       * for clearing `stalledJobId` above. That clear is what stops the id
-       * from outliving this import; this is what stops the control from ever
-       * reading as "ask again" while a poll is already live and doing exactly
-       * that on its own.
+       * `!jobId` is inert today: every setter of `jobId` or `stalledJobId`
+       * already nulls the other in the same handler, so the two can never
+       * both be truthy at a settled render. The clear in `onNativePick`
+       * above is what actually closes the hijack this guards against.
+       *
+       * Kept anyway, because that invariant is emergent, not enforced — a
+       * future handler that sets `jobId` without also clearing
+       * `stalledJobId` (the exact bug just fixed) would make this the only
+       * thing standing between the member and the same hijack again.
        */}
       {stalledJobId && !jobId ? (
         <Pressable
