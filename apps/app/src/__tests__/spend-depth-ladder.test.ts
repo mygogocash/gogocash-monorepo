@@ -79,11 +79,12 @@ describe("the add button is the one floating surface on the overview", () => {
  * A container/panel style — `addPanel` in spendStyles.ts, say — is a
  * SURFACE, not a figure, so it never enters this derivation: it is not
  * applied to a rendered baht amount, does not declare tabular digits, and no
- * other sheet declares a style by that name (D1/D2/D3 all miss it). That
- * means `addPanel`'s existing deprecated per-prop shadow
- * (`elevation`/`shadowColor`/`shadowOffset`/`shadowOpacity`/`shadowRadius`)
- * is invisible to this guard, deliberately — it is Task 15's ("one shadow
- * API in the spend stylesheet") to fix, not a hole in this one.
+ * other sheet declares a style by that name (D1/D2/D3 all miss it). Task 15
+ * ("one shadow API in the spend stylesheet") converted `addPanel` off the
+ * deprecated per-prop form (`elevation`/`shadowColor`/`shadowOffset`/
+ * `shadowOpacity`/`shadowRadius`) onto `elevationCss(colors, "floating")`;
+ * the "one shadow API" describe block below guards that directly, so this
+ * derivation staying figure-only is a scope boundary, not a gap left behind.
  */
 const everyFigure = [...scan].flatMap(([sheet, found]) =>
   [...found.all].sort().map((name) => [sheet, name] as const),
@@ -180,5 +181,37 @@ describe("the add sheet is a material, not a flat card behind a scrim", () => {
     expect(body).toContain("WebkitBackdropFilter");
     // Style, not the deprecated prop — web-style-deprecation-parity guards it.
     expect(body).toContain('pointerEvents: "none"');
+  });
+});
+
+describe("one shadow API in the spend stylesheet", () => {
+  /*
+   * react-native-web 0.21 deprecates the per-prop shadow* form and warns once
+   * per prop — the whole point of web-style-deprecation-parity.test.ts. It is
+   * also precisely the shape `elevationFor` returns, which is why these
+   * screens read `elevationCss` (theme/elevation.ts:132) instead, and why
+   * `elevationFor` has no consumer on any of the three tabs.
+   */
+  it("keeps no per-prop RN shadow anywhere in spendStyles.ts", () => {
+    expect(spendStyles).not.toMatch(/\bshadowColor:/);
+    expect(spendStyles).not.toMatch(/\bshadowOffset:/);
+    expect(spendStyles).not.toMatch(/\bshadowOpacity:/);
+    expect(spendStyles).not.toMatch(/\bshadowRadius:/);
+    expect(spendStyles).not.toMatch(/^\s*elevation: \d/m);
+  });
+
+  it("puts the add panel on the same floating rung as the sheet", () => {
+    expect(levelOf(spendStyles, "addPanel")).toBe("floating");
+  });
+
+  it("leaves historyCard's borrowed banner shadow alone", () => {
+    /*
+     * Already the right API, and its numbers are FavoriteBrandsHero's — a
+     * green-tinted shadow the ladder does not model. Converting it would
+     * break a deliberate copy to satisfy a tidiness the rule never asked for.
+     */
+    expect(styleBody(spendStyles, "historyCard")).toContain(
+      'boxShadow: "0 4px 16px rgba(16, 53, 34, 0.10)"',
+    );
   });
 });

@@ -56,13 +56,21 @@ export function createSpendStyles(colors: ThemeColors) {
       borderColor: pickThemed(colors, colors.borderStrong, "#34544A"),
       borderRadius: PANEL_RADIUS,
       borderWidth: 1,
-      elevation: 10,
+      /*
+       * Was `elevation: 10` plus four `shadow*` props: five keys that
+       * react-native-web 0.21 deprecates and warns on once per prop, and the
+       * second shadow API in this one file — the other surfaces here all use
+       * the CSS string. `floating` is the rung this panel always meant.
+       *
+       * The numbers move, deliberately. 0.34 opacity at radius 24 was one
+       * hand-tuned pair used unchanged on a #FFFFFF ground and a #1A1F1D one;
+       * it cannot have been right on both. Light gets softer, dark gets
+       * darker and tighter, which is the whole reason the ladder is
+       * theme-aware (theme/elevation.ts:48-98).
+       */
+      boxShadow: elevationCss(colors, "floating"),
       gap: spacing.sm,
       padding: spacing.md,
-      shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 12 },
-      shadowOpacity: 0.34,
-      shadowRadius: 24,
     },
     card: {
       backgroundColor: colors.card,
