@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-12** — [system-consent](./compliance/system-consent.md) Phase 0
+  **Option A lock** (#2647): founder Qs answered (Settings-only push;
+  document-picker enough when Spend media denied; supported-builds Usage
+  Access copy; no extra ATT market dark; shared pattern + per-feature
+  primers). Residuals parked as needs-product.
+
 - **2026-09-12** — Added [system-consent](./compliance/system-consent.md):
   mobile OS permission matrix (JIT primer + Open Settings for push and Spend
   media; ATT on Watch only; PDPA orthogonal; Usage Access store-stripped).

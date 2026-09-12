@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Mobile system consent (OS permissions)
-description: JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play.
+description: Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play.
 tags: [audience:internal, compliance, mobile]
 timestamp: 2026-09-12T00:00:00Z
 ---
@@ -12,9 +12,10 @@ OS permission grants on `@gogocash/mobile` (`apps/app`). **Not** the in-app
 [PDPA consent banner](./pdpa-consent.md) and **not** money-path withdraw
 confirm.
 
-Epic #2646. Behaviour locked by T2–T4 + T7 (#2649 / #2650 / #2651 / #2654).
-This concept is the knowledge source of truth for the matrix — no code change
-belongs here.
+Epic #2646. **Phase 0 #2647 locked to Option A** (JIT asks + primers + Open
+Settings) — matches shipped T2–T7 (#2649 / #2650 / #2651 / #2652 / #2653 /
+#2654). This concept is the knowledge source of truth for the matrix — no code
+change belongs here.
 
 ## Contract
 
@@ -108,9 +109,38 @@ iOS: GoGoTrack surface hidden; no Usage Access analogue. Details:
 - [device-acceptance](../gototrack/device-acceptance.md) — cannot grant Usage Access remotely
 - [app-store-review](../delivery/app-store-review.md) — cookie vs ATT rejection history
 
-## Open (Phase 0 #2647)
+## Phase 0 lock — Option A (#2647)
 
-Founder answers still open on epic #2646 / #2647 (push contextual moment,
-Spend media required vs files-only, store-stripped Usage Access copy, ATT
-market dark flags, shared vs per-feature primer chrome). Shipping UX above
-matches closed T2–T4/T7; update this matrix when Phase 0 lands.
+**Decided 2026-09-12** (founder “ok continue”): ship **Option A** from the
+mobile system-consent plan — contextual JIT ask → short primer when denial is
+costly → OS dialog → denied recovery with Open Settings. GoGoTrack Usage Access
+remains the gold reference. Options B (onboarding cluster) and C (settings-only
+soft asks) are **rejected**.
+
+### Founder questions → locked defaults
+
+| # | Question | Lock |
+| --- | --- | --- |
+| 1 | Push: Settings-toggle-only forever, or also one cashback-relevant moment (still not cold start)? | **Settings-toggle-only.** Ask from Account Settings with primer + Open Settings (#2650). Not cold start. |
+| 2 | GoGoSpend camera/photos required for MVP markets, or document-picker enough when media denied? | **Document-picker is enough** when media is denied. Camera/photos stay an enhanced slip path with primer + Open Settings (#2651); CSV/XLS/file pick stays available. |
+| 3 | Store Play strips Usage Access — “supported builds” copy vs hide entry? | **Show supported-builds copy**; hide Settings deep-link (`supported_builds` checklist status). Hub uses store-safe GoGoLink posture. Shipped #2652 / GoGoTrack strip UX. |
+| 4 | Any market where ATT must stay dark even after rewarded-ads flag on? | **No extra per-market ATT dark.** ATT follows Watch / `EXPO_PUBLIC_ENABLE_REWARDED_ADS` only — never cold start, never inside PDPA. |
+| 5 | One shared `PermissionPrimer` component vs per-feature sheets? | **Shared pattern + shared copy/helper**, per-feature sheets OK (`PushPermissionPrimer`, `SpendMediaPermissionPrimer`, `systemConsentCopy`, `openAppSettings`). Do not force one mega component. |
+
+### Primer tone + binary gate (also locked)
+
+- Primer copy: short **why**, EN + TH (+ VI) via `tc()`; **no** “cookies” on
+  native; PDPA banner stays a separate layer.
+- Any **new** Info.plist / Play declaration / Usage Access / FGS string →
+  **store binary (not OTA)**. See [ota-vs-native](../delivery/ota-vs-native.md).
+
+### Residual — needs product (parked, not blockers)
+
+| Item | Owner | Note |
+| --- | --- | --- |
+| One cashback-relevant push ask (still not cold start) | Product | Only if Settings-toggle conversion is proven too low; new Gate 1. |
+| Per-market ATT stay-dark after ads flag on | Product | None named at lock; would need flag/matrix + App Review note. |
+| Biometric unlock polish | Product | Already settings-gated; Face ID string declared — out of Phase 0–3 MVP. |
+
+Do not reopen Option B/C without a new Gate 1. Money-path confirm / withdraw
+step-up remains a **separate** spec (not this epic).
