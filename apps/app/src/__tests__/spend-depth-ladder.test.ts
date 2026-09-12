@@ -133,10 +133,39 @@ describe("the add sheet is a material, not a flat card behind a scrim", () => {
   });
 
   it("leaves the scrim light enough for the glass to have something to do", () => {
+    /*
+     * A `not.toContain` on the two OLD literals (`#00000099` / `#00000066`)
+     * would pass for `#000000EE` just as happily as for the real fix — it
+     * forbids two specific strings, not the property (low opacity) they
+     * happened to violate. This parses the alpha `pickThemed` actually reads
+     * and pins a CEILING instead, so any hex string that pushes past it
+     * fails, not just the two this task already knows about.
+     */
     const body = styleBody(spendStyles, "sheetBackdrop");
-    for (const opaque of ["#00000099", "#00000066"]) {
-      expect(body).not.toContain(opaque);
+    const match = /pickThemed\(colors, "(#[0-9a-fA-F]{8})", "(#[0-9a-fA-F]{8})"\)/.exec(
+      body,
+    );
+    if (!match) {
+      throw new Error("sheetBackdrop reads no pickThemed(light, dark) scrim pair");
     }
+    const [, light, dark] = match;
+    /** The `AA` alpha byte of an `#RRGGBBAA` literal, e.g. 89 for `#00000059`. */
+    const alphaOf = (hex: string) => parseInt(hex.slice(-2), 16);
+    /*
+     * 0x59 (89/255 ≈ 35%) is the alpha THIS TASK shipped for the light
+     * scrim — the heavier of the two values below, exactly as `#00000099`
+     * was the heavier of the pair it replaced. Any hex string alpha above it
+     * is a step back toward the opaque scrim that left nothing behind the
+     * sheet for the blur or the `floating` shadow to draw against, no
+     * matter which literal produces it.
+     */
+    const SCRIM_ALPHA_CEILING = 0x59;
+    expect(alphaOf(light), `light scrim ${light}`).toBeLessThanOrEqual(
+      SCRIM_ALPHA_CEILING,
+    );
+    expect(alphaOf(dark), `dark scrim ${dark}`).toBeLessThanOrEqual(
+      SCRIM_ALPHA_CEILING,
+    );
   });
 
   it("drives web frost with backdrop-filter, not expo-blur's web build", () => {
