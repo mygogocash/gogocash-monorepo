@@ -58,6 +58,16 @@ export const SPONSOR_REQUIRED_INDEXES: readonly RequiredSponsorIndex[] = [
     key: { user_id_internal: 1, mission_id: 1, occurred_at: -1 },
   },
   {
+    collection: ATTRIBUTION_EVENT_COLLECTION,
+    name: 'uniq_attribution_saas_idempotency',
+    key: { idempotency_key: 1 },
+    unique: true,
+    partialFilterExpression: {
+      type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+      idempotency_key: { $type: 'string' },
+    },
+  },
+  {
     collection: SPONSOR_INVOICE_COLLECTION,
     name: 'sponsor_invoice_campaign_kind',
     key: { campaign_id: 1, kind: 1 },

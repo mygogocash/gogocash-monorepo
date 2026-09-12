@@ -41,6 +41,12 @@ const ALLOWED_NON_CLASS_BODIES: ReadonlyArray<{
     reason:
       'LINE/Messenger provider JSON; HMAC verified on rawBody before persist',
   },
+  {
+    file: 'sponsor/sponsor-partner-events.controller.ts',
+    snippet: '@Body() payload: unknown',
+    reason:
+      'OpenQuok partner JSON; Bearer + HMAC verified on rawBody before persist (#2467)',
+  },
 ];
 
 const BODY_LINE =

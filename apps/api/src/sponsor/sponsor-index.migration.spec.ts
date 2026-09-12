@@ -5,7 +5,7 @@ import {
 import { migrateSponsorIndexes } from './sponsor-index.migration';
 
 describe('sponsor index contract', () => {
-  it('pins the exact MVP-E money-path index names', () => {
+  it('pins the exact MVP-E + MVP-S money-path index names', () => {
     expect(
       SPONSOR_REQUIRED_INDEXES.map(
         ({ collection, name }) => `${collection}.${name}`,
@@ -15,6 +15,7 @@ describe('sponsor index contract', () => {
       'attribution_events.uniq_attribution_conversion_confirm',
       'attribution_events.attribution_click_id_1',
       'attribution_events.attribution_user_mission_occurred',
+      'attribution_events.uniq_attribution_saas_idempotency',
       'sponsor_invoices.sponsor_invoice_campaign_kind',
     ]);
   });
@@ -32,6 +33,36 @@ describe('sponsor index contract', () => {
           partialFilterExpression: {
             type: 'confirm',
             conversion_id: { $type: 'string' },
+          },
+        },
+        required,
+      ),
+    ).toBe(true);
+    expect(
+      sponsorIndexMatches(
+        {
+          name: required.name,
+          key: { ...required.key },
+          unique: true,
+        },
+        required,
+      ),
+    ).toBe(false);
+  });
+
+  it('requires partial filter on SaaS idempotency uniqueness (#2467)', () => {
+    const required = SPONSOR_REQUIRED_INDEXES.find(
+      ({ name }) => name === 'uniq_attribution_saas_idempotency',
+    )!;
+    expect(
+      sponsorIndexMatches(
+        {
+          name: required.name,
+          key: { ...required.key },
+          unique: true,
+          partialFilterExpression: {
+            type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+            idempotency_key: { $type: 'string' },
           },
         },
         required,
@@ -138,6 +169,18 @@ describe('sponsor index migration', () => {
         partialFilterExpression: {
           type: 'confirm',
           conversion_id: { $type: 'string' },
+        },
+      },
+    );
+    expect(createIndex).toHaveBeenCalledWith(
+      'attribution_events',
+      { idempotency_key: 1 },
+      {
+        name: 'uniq_attribution_saas_idempotency',
+        unique: true,
+        partialFilterExpression: {
+          type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+          idempotency_key: { $type: 'string' },
         },
       },
     );

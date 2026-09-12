@@ -292,6 +292,24 @@ export function isSponsorMvpEEnabled(): boolean {
   );
 }
 
+// ── Sponsor kill-all (#2466) ────────────────────────────────────────────────
+// Fail-closed activation: ONLY literal "1" kills Sponsored cards. Unset means
+// not killed. Product flag sponsor_kill_all. Homepage Sponsored CTA stays off.
+export function resolveSponsorKillAllEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isSponsorKillAllEnabled(): boolean {
+  return resolveSponsorKillAllEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_SPONSOR_KILL_ALL,
+  );
+}
+
+/** Product flag sponsor_homepage_cta — MVP hard-off. */
+export function isSponsorHomepageCtaEnabled(): boolean {
+  return false;
+}
+
 // ── Push notifications (device registration) ────────────────────────────────
 // Fail-closed like WebMCP above, and INVERTING this file's default-ON contract,
 // because the failure mode runs the other way round. The default-ON rule exists

@@ -18,7 +18,9 @@ const defaultProfile = "development";
 const defaultPlatform = "android";
 const defaultAuthTokenEnv = "GOGOTRACK_AUTH_TOKEN";
 const defaultSource = "github";
-const defaultApiUrl = "https://api-staging.gogocash.co";
+// api-preview, not api-staging: the latter has no bound Railway service and
+// returns an edge 404. Matches gototrack-preflight.mjs, which moved 2026-09-07.
+const defaultApiUrl = "https://api-preview.gogocash.co";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const repositoryPackageManager = JSON.parse(
   readFileSync(resolve(repoRoot, "package.json"), "utf8"),

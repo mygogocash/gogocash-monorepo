@@ -1,0 +1,79 @@
+name: Staging smoke
+
+# External health + cross-env API-host guard for Railway staging custom domains.
+# Replaces the retired GitHub Actions staging-smoke.yml (see
+# docs/GITHUB-ACTIONS-RETIREMENT.md). Does NOT deploy. Native Depot CI only.
+
+on:
+  schedule:
+    - cron: "0 2,14 * * *" # twice daily — catches drift without spamming Involve
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-smoke
+  cancel-in-progress: true
+
+env:
+  API_URL: https://api-staging.gogocash.co
+  ADMIN_URL: https://admin-staging.gogocash.co
+  APP_WEB_URL: https://app-staging.gogocash.co
+
+jobs:
+  smoke:
+    name: HTTP smoke
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: API health
+        run: curl -fsS --max-time 30 "${API_URL}/health" >/dev/null
+
+      - name: GoGoTrack merchant catalog (401 tolerated — route requires auth)
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+            "${API_URL}/gototrack/merchants")
+          case "$code" in
+            200) echo "GoGoTrack merchants reachable (200)" ;;
+            401) echo "GoGoTrack merchants requires authentication as expected (401) — treating as healthy" ;;
+            *) echo "::error::GoGoTrack merchants returned unexpected HTTP $code"; exit 1 ;;
+          esac
+
+      - name: Admin (expect redirect or 200)
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${ADMIN_URL}/")
+          case "$code" in
+            2*|3*) echo "Admin reachable ($code)" ;;
+            *) echo "::error::Admin returned HTTP $code"; exit 1 ;;
+          esac
+
+      - name: Customer web
+        run: curl -fsS --max-time 30 "${APP_WEB_URL}/" >/dev/null
+
+      - name: Involve postback (token optional)
+        env:
+          INVOLVE_POSTBACK_TEST_TOKEN: ${{ secrets.INVOLVE_POSTBACK_TEST_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INVOLVE_POSTBACK_TEST_TOKEN:-}" ]; then
+            echo "Skipping Involve postback smoke — set Depot secret INVOLVE_POSTBACK_TEST_TOKEN to enable."
+            exit 0
+          fi
+          url="${API_URL}/involve/postback?token=${INVOLVE_POSTBACK_TEST_TOKEN}&conversion_id=ci_smoke&offer_id=ci&offer_name=ci&datetime_conversion=ci&sale_amount_local=0&payout_local=0&conversion_currency=THB&aff_sub=ci&status=pending"
+          body=$(curl -fsS --max-time 30 "$url")
+          echo "$body" | grep -q 'OK' || {
+            echo "::error::Unexpected postback body: $body"; exit 1
+          }
+
+      # Foreign-host fail-closed: staging fronts must not inline production API.
+      - name: Cross-env acceptance (railway-acceptance.sh)
+        env:
+          FOREIGN_API_HOSTS: api.gogocash.co
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
+        run: bash scripts/railway-acceptance.sh

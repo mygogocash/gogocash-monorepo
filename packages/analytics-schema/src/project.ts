@@ -10,7 +10,9 @@
  */
 
 import { ACTIVATION_DETAIL_PAYLOAD_KEYS } from "./activation-detail.ts";
-import { EVENT_METADATA } from "./index.ts";
+// From `metadata.ts`, not the barrel: `index.ts` re-exports this module, so
+// importing EVENT_METADATA from there closed a require cycle.
+import { EVENT_METADATA } from "./metadata.ts";
 import type { EventName } from "./index.ts";
 
 export type ProjectionSide = "client" | "server";
@@ -221,6 +223,14 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   push_permission_requested: ["prompt_context", "is_reprompt"],
   push_permission_granted: ["prompt_context", "is_reprompt"],
   push_permission_denied: ["prompt_context", "is_reprompt"],
+  system_permission_outcome: [
+    "permission",
+    "outcome",
+    "prompt_context",
+    "is_reprompt",
+    "open_settings_result",
+    "open_settings_method",
+  ],
   push_received: ["campaign_id", "notification_type", "hours_since_sent"],
   push_opened: ["campaign_id", "notification_type", "hours_since_sent"],
   referral_link_shared: ["share_channel", "source_section"],

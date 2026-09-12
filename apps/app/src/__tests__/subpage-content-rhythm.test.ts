@@ -69,6 +69,9 @@ const FRAME_PAGES: ReadonlyArray<{
   },
   { file: "src/screens/CustomerWithdrawMethodScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerMissingOrdersScreen.tsx", contentStyle: null },
+  // #2302. Passes no contentStyle: the list, the pager and the helper link all
+  // sit on the frame's own 24/16 rhythm, which is the preferred state.
+  { file: "src/screens/CustomerActivityScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerWalletScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerMoneyActionScreen.tsx", contentStyle: null },
   // Keeps a contentStyle for its desktop reading width only — no spacing in it.

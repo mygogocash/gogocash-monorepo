@@ -263,6 +263,21 @@ export type {
   UserLocale,
 } from "./user-locale.ts";
 export {
+  NOTIFICATION_ACTIVITY_CATEGORIES,
+  NOTIFICATION_ACTIVITY_CHANNEL,
+  NOTIFICATION_ACTIVITY_EVENT_KEYS,
+  NOTIFICATION_ACTIVITY_PATHS,
+  isNotificationActivityEventKey,
+  resolveNotificationActivityPath,
+} from "./notification-activity.ts";
+export type {
+  NotificationActivityCategory,
+  NotificationActivityEventKey,
+  NotificationActivityItem,
+  NotificationActivityListResponse,
+  NotificationActivityPath,
+} from "./notification-activity.ts";
+export {
   PUSH_DEVICE_PLATFORMS,
   PUSH_TRANSPORTS,
 } from "./push-notifications.ts";
@@ -485,14 +500,18 @@ export {
   campaignStatusImpliesSlotPaid,
   canTransition,
   isEcomAttributionBillable,
+  isSaasAttributionBillable,
   mapWalletStatusToAttributionType,
+  saasEventRequiresSy7,
   satangToThb,
+  SAAS_ATTRIBUTION_EVENT_TYPES,
   thbToSatang,
 } from "./sponsor.ts";
 export type {
   AttributionEventType,
   EcomAttributionEventType,
   MissionLiveGateInput,
+  SaasAttributionEventType,
   SponsoredBadgeGateInput,
   SponsorAccountStatus,
   SponsorCampaignStatus,

@@ -112,3 +112,9 @@ production is past the ads API. Mint stays fail-closed until then.
 `REWARDED_ADS_ENABLED` is fail-closed exact `"1"`, same idiom as
 `COMPARE_ENABLED`. Leave unset until Play "Contains ads: Yes" (#2308). Customer
 `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is a separate fail-open pin (#2311).
+
+## Related
+
+[system-consent](../compliance/system-consent.md) — ATT is AdMob Watch only
+(not cold start, not PDPA); optional Watch one-liner copy lives in
+`systemConsentCopy` (T7).

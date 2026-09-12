@@ -8,6 +8,7 @@ vi.mock("@mobile/gototrack/telemetry", () => ({
   trackGoGoTrackPermissionRequested: vi.fn(),
   trackGoGoTrackPermissionGranted: vi.fn(),
   trackGoGoTrackPermissionDenied: vi.fn(),
+  trackGoGoTrackOpenSettings: vi.fn(),
   trackGoGoTrackActivationCompleted: vi.fn(),
 }));
 
@@ -98,6 +99,8 @@ describe("GoGoTrack session controller", () => {
   });
 
   it("requestPermission > then opens the usage access settings screen", async () => {
+    const { trackGoGoTrackOpenSettings, trackGoGoTrackPermissionRequested } =
+      await import("@mobile/gototrack/telemetry");
     const detector = createDetector();
     const session = createGoGoTrackSession({
       isMerchantPackage: () => true, api: { detect: vi.fn() }, detector });
@@ -105,6 +108,13 @@ describe("GoGoTrack session controller", () => {
     await session.requestPermission();
 
     expect(detector.openUsageAccessSettings).toHaveBeenCalledOnce();
+    expect(trackGoGoTrackPermissionRequested).toHaveBeenCalledWith({
+      permissionType: "usage_access",
+    });
+    expect(trackGoGoTrackOpenSettings).toHaveBeenCalledWith({
+      permissionType: "usage_access",
+      outcome: "opened",
+    });
   });
 
   it("activate > given a matched lastMatch > then calls api.activate and returns the deeplink", async () => {

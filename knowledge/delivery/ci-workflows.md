@@ -31,6 +31,8 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). Uploads the APK/AAB as an artifact — `--local` writes to the sandbox, so without that step the binary dies with the runner. |
 | `.github/workflows/native-ios-macos.yml` | manual | **The iOS lane.** `eas build --local` on `depot-macos-26`. The ONLY active file in `.github/workflows` — Depot CI has no macOS sandboxes, so macOS is only available on Depot's GitHub Actions runner product. Burns no private-repo Actions minutes. See [depot](../../docs/depot.md). |
 | `native-ios.yml` | manual | **Fallback only.** EAS **cloud** iOS build on `depot-ubuntu-24.04-4` — submits to Expo's fleet rather than compiling locally. Kept as the escape hatch when the macOS lane is broken, but it spends Expo cloud quota (15 builds/month, 45-min timeout on Free). A run here means the primary lane needs fixing. |
+| `production-smoke.yml` | twice daily + push → `production` + manual | Live prod uptime + cross-env API-host guard via `scripts/railway-acceptance.sh`. Replaces the retired Actions cron on Depot runners. |
+| `staging-smoke.yml` | twice daily + manual | Staging custom-domain health + foreign-host guard. Optional Involve postback (`INVOLVE_POSTBACK_TEST_TOKEN`). |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain

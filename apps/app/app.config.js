@@ -79,7 +79,10 @@ const requireShim = globalThis.require ?? {
 // and disabled live login ("Coming soon").
 const envDefaults = {
   accountDataSource: "backend",
-  apiUrl: "https://api-staging.gogocash.co",
+  // api-preview, not api-staging: the latter has no bound Railway service and
+  // returns an edge 404 (2026-09-07, still true 2026-09-12). Preview is the
+  // live non-production lane. Keep in sync with src/config/mobileAppConfig.ts.
+  apiUrl: "https://api-preview.gogocash.co",
   appEnv: "staging",
   frontendUrl: "https://app-staging.gogocash.co",
 };

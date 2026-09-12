@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { OsGrantChecklistSection } from "@mobile/components/OsGrantChecklistSection";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { LEGAL_GROUP_LABEL } from "@mobile/legal/legalNavigation";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -162,6 +163,12 @@ export function CustomerPrivacyCenterScreen() {
         </View>
       </View>
       <RequiredConsentCard />
+      {/*
+       * OS grants sit AFTER PDPA Consent Preferences on purpose (#2652):
+       * in-app PDPA toggles and system permission status are separate layers.
+       * Read-only checklist — never requests a new OS grant from this screen.
+       */}
+      <OsGrantChecklistSection />
     </ProfileSubPageFrame>
   );
 }

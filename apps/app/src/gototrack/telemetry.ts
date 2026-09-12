@@ -2,6 +2,7 @@ import { activationDetailProperties } from "@gogocash/analytics-schema";
 
 import { presentGoGoTrackPostActivationSurvey } from "@mobile/analytics/presentGoGoTrackPostActivationSurvey";
 import { trackClientEvent } from "@mobile/analytics/bus";
+import { trackSystemPermissionOutcome } from "@mobile/consent/systemPermissionTelemetry";
 
 /**
  * GoGoTrack telemetry — the DRY chokepoint every mobile call site imports.
@@ -15,6 +16,15 @@ import { trackClientEvent } from "@mobile/analytics/bus";
  */
 
 type PermissionType = "usage_access" | "notification_listener" | "notifications";
+
+function mapUsageAccessPermission(
+  permissionType: PermissionType,
+): "usage_access" | "notifications" | null {
+  if (permissionType === "usage_access") return "usage_access";
+  if (permissionType === "notifications") return "notifications";
+  // notification_listener is not implemented / not in the T6 matrix
+  return null;
+}
 
 export function trackGoGoTrackPermissionRequested(input: {
   permissionType: PermissionType;
@@ -32,6 +42,14 @@ export function trackGoGoTrackPermissionGranted(input: {
   trackClientEvent("gototrack_permission_granted", {
     permission_type: input.permissionType,
   });
+  const permission = mapUsageAccessPermission(input.permissionType);
+  if (permission) {
+    trackSystemPermissionOutcome({
+      permission,
+      outcome: "grant",
+      promptContext: "gototrack",
+    });
+  }
 }
 
 export function trackGoGoTrackPermissionDenied(input: {
@@ -39,6 +57,34 @@ export function trackGoGoTrackPermissionDenied(input: {
 }): void {
   trackClientEvent("gototrack_permission_denied", {
     permission_type: input.permissionType,
+  });
+  const permission = mapUsageAccessPermission(input.permissionType);
+  if (permission) {
+    trackSystemPermissionOutcome({
+      permission,
+      outcome: "deny",
+      promptContext: "gototrack",
+    });
+  }
+}
+
+/**
+ * Usage Access hand-off opens the system settings list (not Linking.openSettings).
+ * Emit the shared open_settings outcome so dashboards can align with push/spend.
+ */
+export function trackGoGoTrackOpenSettings(input?: {
+  permissionType?: PermissionType;
+  outcome?: "opened" | "failed" | "unsupported";
+}): void {
+  const permissionType = input?.permissionType ?? "usage_access";
+  const permission = mapUsageAccessPermission(permissionType);
+  if (!permission) return;
+  trackSystemPermissionOutcome({
+    permission,
+    outcome: "open_settings",
+    promptContext: "gototrack",
+    openSettingsResult: input?.outcome ?? "opened",
+    openSettingsMethod: "usage_access_settings",
   });
 }
 

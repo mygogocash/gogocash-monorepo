@@ -1,5 +1,9 @@
 import { isPushNotificationsEnabled } from "@mobile/config/featureFlags";
 import type { PushRegistrationOutcome } from "@mobile/push/pushOptIn";
+import {
+  mapWebNotificationPermissionToPeek,
+  type PeekPushPermissionStatus,
+} from "@mobile/push/peekPushPermission";
 import { unregisterPushDevice } from "@mobile/push/pushDeviceRegistry";
 import {
   enableWebPushNotifications,
@@ -7,6 +11,21 @@ import {
   refreshWebPushRegistration,
   resolveCurrentWebPushDevice,
 } from "@mobile/push/webPush";
+
+/**
+ * Read browser notification permission without prompting (#2650).
+ * Same contract as the native peek — drives primer vs Open Settings.
+ */
+export async function peekCurrentPlatformPushPermissionStatus(): Promise<PeekPushPermissionStatus> {
+  if (!isPushNotificationsEnabled()) {
+    return "disabled";
+  }
+  const environment = readWebPushEnvironment();
+  if (!environment?.serviceWorker || !environment.hasPushManager) {
+    return "unsupported";
+  }
+  return mapWebNotificationPermissionToPeek(environment.permission);
+}
 
 export async function requestCurrentPlatformPushRegistration(
   locale: string,

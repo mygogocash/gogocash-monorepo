@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { NotificationActivityService } from './notification-activity.service';
 import { NotificationController } from './notification.controller';
 import type { NotificationPreferenceService } from './notification-preference.service';
 import type { PushDeviceService } from './push-device.service';
@@ -22,6 +23,7 @@ describe('NotificationController', () => {
     registerDevice: jest.Mock;
     unregisterDevice: jest.Mock;
   };
+  let activity: { list: jest.Mock };
   let controller: NotificationController;
 
   beforeEach(() => {
@@ -35,9 +37,19 @@ describe('NotificationController', () => {
         .mockResolvedValue({ registered: true, device_id: 'device-1' }),
       unregisterDevice: jest.fn().mockResolvedValue({ unregistered: true }),
     };
+    activity = {
+      list: jest.fn().mockResolvedValue({
+        page: 1,
+        limit: 20,
+        total: 0,
+        totalPages: 0,
+        data: [],
+      }),
+    };
     controller = new NotificationController(
       preferences as unknown as NotificationPreferenceService,
       devices as unknown as PushDeviceService,
+      activity as unknown as NotificationActivityService,
     );
   });
 
@@ -48,6 +60,20 @@ describe('NotificationController', () => {
     expect(preferences.getPreferences).toHaveBeenCalledWith(
       '64b7f0c2a1b2c3d4e5f60718',
     );
+  });
+
+  it('GET activity > given a query id > then the token subject wins (no IDOR)', async () => {
+    await controller.listActivity(
+      authedRequest('64b7f0c2a1b2c3d4e5f60718'),
+      // A hostile client may send anything; the DTO carries paging only, and
+      // the subject is taken from the verified token.
+      { page: 2, limit: 10, userId: '64b7f0c2a1b2c3d4e5f60799' } as never,
+    );
+    expect(activity.list).toHaveBeenCalledWith('64b7f0c2a1b2c3d4e5f60718', {
+      limit: 10,
+      locale: undefined,
+      page: 2,
+    });
   });
 
   it('PATCH preferences > given a body id > then the token subject wins (no IDOR)', async () => {

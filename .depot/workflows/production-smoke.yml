@@ -1,0 +1,71 @@
+name: Production smoke
+
+# External uptime + cross-env API-host guard for the live customer stack.
+# Replaces the retired GitHub Actions production-smoke.yml (see
+# docs/GITHUB-ACTIONS-RETIREMENT.md). Native Depot CI only — no Actions minutes.
+#
+# Schedule fires from the default branch (main). Push on production catches a
+# promote that Railway serves from a cached cross-env image within a minute
+# instead of waiting up to 12h for the next cron.
+
+on:
+  schedule:
+    - cron: "0 2,14 * * *" # 02:00 & 14:00 UTC — twice daily
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Ping production
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Hard check — customer web must never be down. app.gogocash.co answers
+      # 2xx/3xx (locale/login redirect); only page on 4xx/5xx or connection fail.
+      - name: Customer web (app.gogocash.co) reachable
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            --retry 3 --retry-delay 5 --max-time 30 \
+            https://app.gogocash.co/)
+          echo "app.gogocash.co -> HTTP $code"
+          case "$code" in
+            2*|3*) echo "OK" ;;
+            *) echo "::error::Customer web returned HTTP $code (expected 2xx/3xx)"; exit 1 ;;
+          esac
+
+      # Hard API health — Railway cutover complete; api.gogocash.co must answer 200.
+      - name: API health (api.gogocash.co/health)
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            --retry 3 --retry-delay 5 --max-time 30 \
+            https://api.gogocash.co/health)
+          echo "api.gogocash.co/health -> HTTP $code"
+          test "$code" = "200" || {
+            echo "::error::API health returned HTTP $code (expected 200)"; exit 1
+          }
+
+      # Read-only acceptance + foreign-host fail-closed guard (#646).
+      # FOREIGN_API_HOSTS names the staging API so a production front that still
+      # inlines api-staging fails the job.
+      - name: Cross-env acceptance (railway-acceptance.sh)
+        env:
+          API_URL: https://api.gogocash.co
+          ADMIN_URL: https://admin.gogocash.co
+          APP_WEB_URL: https://app.gogocash.co
+          FOREIGN_API_HOSTS: api-staging.gogocash.co
+          # Access applications on admin.gogocash.co enforce at the edge.
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
+        run: bash scripts/railway-acceptance.sh

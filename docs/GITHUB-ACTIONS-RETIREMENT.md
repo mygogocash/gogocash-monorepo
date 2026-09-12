@@ -74,12 +74,17 @@ port this too, or the first real restore is also the first test.
 
 | Workflow                           | Schedule       | What it did                                                                                                                                              |
 | ---------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `production-smoke.yml`             | `0 2,14 * * *` | Production health checks, twice daily. Nothing now tells you prod is down.                                                                               |
-| `staging-smoke.yml`                | `0 2,14 * * *` | Staging health checks. Needs `INVOLVE_POSTBACK_TEST_TOKEN`.                                                                                              |
 | `staging-firebase-token-login.yml` | `0 3 * * 1`    | Weekly auth smoke. Needs `QA_FIREBASE_SERVICE_ACCOUNT`, `QA_FIREBASE_UID`, `QA_FIREBASE_WEB_API_KEY`.                                                    |
 | `e2e-weekly.yml`                   | `0 4 * * 1`    | Weekly full-stack Playwright run.                                                                                                                        |
 | `secret-scan.yml`                  | `15 2 * * 1`   | Weekly gitleaks over full history. **Partly replaced** — `.githooks/pre-commit` is now blocking, but it only scans staged changes, not history.          |
 | `codeql.yml`                       | `30 1 * * 0`   | Weekly CodeQL. Note it had already been failing on _"Advanced Security must be enabled for this repository"_, so this was not providing coverage anyway. |
+
+## Restored on native Depot CI
+
+| Retired Actions workflow | Depot replacement | Notes |
+| --- | --- | --- |
+| `production-smoke.yml` (`0 2,14 * * *`) | `.depot/workflows/production-smoke.yml` | Twice-daily + push → `production` + manual. Canonical hosts + `railway-acceptance.sh`. |
+| `staging-smoke.yml` (`0 2,14 * * *`) | `.depot/workflows/staging-smoke.yml` | Twice-daily + manual. Optional `INVOLVE_POSTBACK_TEST_TOKEN`. |
 
 ## Deploy and release paths removed
 

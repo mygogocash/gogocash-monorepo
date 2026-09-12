@@ -36,8 +36,13 @@ describe('sponsor contract parity', () => {
     expect([...contracts.ECOM_ATTRIBUTION_EVENT_TYPES]).toEqual([
       ...apiContract.ECOM_ATTRIBUTION_EVENT_TYPES,
     ]);
+    expect([...contracts.SAAS_ATTRIBUTION_EVENT_TYPES]).toEqual([
+      ...apiContract.SAAS_ATTRIBUTION_EVENT_TYPES,
+    ]);
     const ecomType: apiContract.EcomAttributionEventType = 'confirm';
     expect(ecomType).toBe('confirm');
+    const saasType: apiContract.SaasAttributionEventType = 'activated';
+    expect(saasType).toBe('activated');
   });
 
   it('agrees on live gate + wallet status mapping', () => {
@@ -77,6 +82,25 @@ describe('sponsor contract parity', () => {
         type: 'confirm',
         clickJoinedWithinWindow: true,
       }),
+    );
+    expect(
+      contracts.isSaasAttributionBillable({
+        type: 'activated',
+        signatureValid: true,
+        clickJoinedWithinWindow: true,
+      }),
+    ).toBe(
+      apiContract.isSaasAttributionBillable({
+        type: 'activated',
+        signatureValid: true,
+        clickJoinedWithinWindow: true,
+      }),
+    );
+    expect(contracts.saasEventRequiresSy7('trial_started')).toBe(
+      apiContract.saasEventRequiresSy7('trial_started'),
+    );
+    expect(contracts.saasEventRequiresSy7('activated')).toBe(
+      apiContract.saasEventRequiresSy7('activated'),
     );
   });
 

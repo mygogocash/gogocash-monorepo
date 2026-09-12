@@ -36,6 +36,11 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
 # Rewarded-ad SSV mint (#2312). Fail-closed. Do not set 1 until Play ads Yes.
 # railway variables --set 'REWARDED_ADS_ENABLED=1' --service gogocash-api
+# GoGoQuest Sponsor MVP-S OpenQuok webhook (#2467). Fail-closed; both must be 1.
+# railway variables --set 'SPONSOR_MVP_S_ENABLED=1' --service gogocash-api
+# railway variables --set 'SPONSOR_PARTNER_EVENTS_API=1' --service gogocash-api
+# railway variables --set 'SPONSOR_PARTNER_BEARER_TOKEN=<SET_ME>' --service gogocash-api
+# railway variables --set 'SPONSOR_PARTNER_HMAC_SECRET=<SET_ME: openssl rand -hex 32>' --service gogocash-api
 
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api

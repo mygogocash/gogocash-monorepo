@@ -76,7 +76,7 @@ export type SponsorPlacement = (typeof SPONSOR_PLACEMENTS)[number];
 
 /**
  * AttributionEvent.type — ecom MVP-E uses click/track/confirm/reject.
- * SaaS types are reserved vocabulary; do not ingest via MVP-E routes.
+ * SaaS types are ingested via POST /v1/partner/events (MVP-S #2467).
  */
 export const ATTRIBUTION_EVENT_TYPES = [
   'click',
@@ -97,6 +97,14 @@ export const ECOM_ATTRIBUTION_EVENT_TYPES = [
 ] as const;
 export type EcomAttributionEventType =
   (typeof ECOM_ATTRIBUTION_EVENT_TYPES)[number];
+
+export const SAAS_ATTRIBUTION_EVENT_TYPES = [
+  'trial_started',
+  'activated',
+  'paid_converted',
+] as const;
+export type SaasAttributionEventType =
+  (typeof SAAS_ATTRIBUTION_EVENT_TYPES)[number];
 
 export const DEFAULT_SPONSOR_ATTR_WINDOW_DAYS = 7;
 
@@ -258,6 +266,28 @@ export function isEcomAttributionBillable(input: {
   clickJoinedWithinWindow: boolean;
 }): boolean {
   return input.type === 'confirm' && input.clickJoinedWithinWindow;
+}
+
+/**
+ * SaaS CPA billable only on activated/paid_converted with valid signature
+ * and SY-7 click join. trial_started is funnel-only (never billable).
+ */
+export function isSaasAttributionBillable(input: {
+  type: AttributionEventType;
+  signatureValid: boolean;
+  clickJoinedWithinWindow: boolean;
+}): boolean {
+  if (input.type === 'trial_started') return false;
+  if (input.type !== 'activated' && input.type !== 'paid_converted') {
+    return false;
+  }
+  return (
+    input.signatureValid === true && input.clickJoinedWithinWindow === true
+  );
+}
+
+export function saasEventRequiresSy7(type: AttributionEventType): boolean {
+  return type === 'activated' || type === 'paid_converted';
 }
 
 /** THB major units → satang (integer). Rejects non-finite / negative. */

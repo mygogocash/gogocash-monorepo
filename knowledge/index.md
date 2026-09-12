@@ -43,7 +43,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [admin](./admin/index.md) — admin conventions, Fee Structure, mock-mode trap
 - [content](./content/index.md) — media, banners, curated rails (Learn CMS retired)
 - [rewards](./rewards/index.md) — quests, task engine, missing-quest-reward CS SOP, membership tiers, rewarded-ad SSV mint
-- [compliance](./compliance/index.md) — PDPA consent and data rights
+- [compliance](./compliance/index.md) — PDPA consent, OS system consent, and data rights
 - [testing](./testing/index.md) — E2E harness, local stack, CodeQL
 - [platform](./platform/index.md) — Mongo ops, workspaces, toolchain, PostHog + GA4 telemetry
 - [practice](./practice/index.md) — how agents work here (the CTO mandate)

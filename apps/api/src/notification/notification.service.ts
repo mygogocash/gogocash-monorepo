@@ -5,7 +5,10 @@ import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
-import { normalizeUserLocale } from '@gogocash/contracts';
+import {
+  NOTIFICATION_ACTIVITY_CHANNEL,
+  normalizeUserLocale,
+} from '@gogocash/contracts';
 import {
   NOTIFICATION_EVENT_CATALOG,
   type NotificationEventKey,
@@ -63,6 +66,13 @@ function isDuplicateKeyError(err: unknown): boolean {
  *  3. AT MOST ONCE per occurrence. The delivery ledger row is claimed before the
  *     provider call and never released, so a duplicate email is structurally
  *     impossible even under concurrent cron passes.
+ *
+ * The in-app channel is governed by (1) and (3) but deliberately NOT by (2).
+ * Nothing is sent, so there is no consent to fail closed on: the row is the
+ * member's own record of their own money, readable only by them behind their own
+ * token. Gating it on `email_enabled` would mean a member who turned emails off
+ * also lost the in-app history of their own withdrawals — which is the exact
+ * member the Activity screen exists for.
  */
 @Injectable()
 export class NotificationService {
@@ -91,6 +101,10 @@ export class NotificationService {
   async dispatch(
     input: NotificationDispatchInput,
   ): Promise<NotificationDispatchResult> {
+    // FIRST, and before every consent gate: the member's own record of the
+    // occurrence must exist even when we are not allowed to contact them about
+    // it. Like push, it cannot change the email result and cannot throw.
+    await this.runActivityChannel(input);
     const email = await this.runEmailChannel(input);
     // Push runs AFTER email and cannot change its result. The two channels have
     // separate ledger claims, separate opt-ins, and separate failure handling,
@@ -114,6 +128,68 @@ export class NotificationService {
         }`,
       );
       return { status: 'failed' };
+    }
+  }
+
+  private async runActivityChannel(
+    input: NotificationDispatchInput,
+  ): Promise<void> {
+    try {
+      await this.dispatchActivity(input);
+    } catch (err) {
+      // Same contract as push: a ledger write must never roll back the money
+      // transition that caused it. A missing Activity row is a missing list
+      // entry; a thrown error here would be a failed withdrawal.
+      this.logger.error(
+        `In-app channel failed for event ${input.event}: ${
+          err instanceof Error ? err.name : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * The in-app channel: the row the member's Activity screen reads.
+   *
+   * Keeps only the gates that are about IDENTITY — an unknown event has no copy,
+   * a missing occurrence id has no idempotency fence, a non-ObjectId subject has
+   * no owner. It deliberately drops every gate that is about CONSENT
+   * (`email_verified`, `email_enabled`, `push_enabled`, the rollout allowlist),
+   * because nothing is sent and there is nobody to consent to.
+   *
+   * Written `sent` on insert rather than `claimed`: with no provider to call,
+   * the row IS the delivery, and leaving it `claimed` would invent a pending
+   * state that nothing will ever resolve.
+   */
+  private async dispatchActivity(
+    input: NotificationDispatchInput,
+  ): Promise<void> {
+    const definition = NOTIFICATION_EVENT_CATALOG[input.event];
+    if (!definition) return;
+
+    const occurrenceId = input.occurrenceId?.trim() ?? '';
+    if (!occurrenceId) return;
+
+    const userId = String(input.userId ?? '').trim();
+    if (!EXACT_OBJECT_ID_HEX.test(userId)) return;
+
+    try {
+      await this.deliveryModel.create({
+        user_id: new Types.ObjectId(userId),
+        event_key: input.event,
+        channel: NOTIFICATION_ACTIVITY_CHANNEL,
+        idempotency_key: `${input.event}:${NOTIFICATION_ACTIVITY_CHANNEL}:${occurrenceId}`,
+        status: 'sent',
+        sent_at: new Date(),
+        // Stored so the list can re-render this sentence later, in whatever
+        // language the member is reading then. Mongoose strips anything the
+        // subdocument does not declare.
+        vars: input.vars ?? {},
+      });
+    } catch (err) {
+      // A retried occurrence loses the insert. The member already has the row.
+      if (isDuplicateKeyError(err)) return;
+      throw err;
     }
   }
 

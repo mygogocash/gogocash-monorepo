@@ -356,9 +356,8 @@ describe('API route inventory', () => {
     // +2 controllers / +15 paths / +19 total / +1 public / +18 role_gated 2026-09-07:
     // GoGoQuest Sponsor MVP-E (#2464). SponsorAdminController
     // (/admin/sponsors/* — support+/approver+ role-gated) and SponsorGoController
-    // (GET /go/{code} — OptionalFirebaseAuth + rate-limit → public). Partner
-    // Connect POST /v1/partner/events is deliberately NOT registered (MVP-S
-    // #2467); named fence below.
+    // (GET /go/{code} — OptionalFirebaseAuth + rate-limit → public).
+    // Partner Connect POST /v1/partner/events lands later as MVP-S (#2467).
     // +0 controllers / +1 path / +1 total / +1 public 2026-09-08: GET
     // /robots.txt. Origin file so Cloudflare's managed `Allow: /` cannot leave
     // the API crawlable. No credentials, no data; Googlebot-specific Disallow.
@@ -390,13 +389,25 @@ describe('API route inventory', () => {
     // SponsorMissionsController GET /sponsor/missions/live (#2465) — public
     // Quest-board feed of live + badge-gated missions with /go codes only.
     // No destination_url; no Partner Connect events scaffold.
+    // +0 controllers / +5 paths / +5 total / +5 role_gated 2026-09-11:
+    // #2466 month-close CSVs + CPA create/submit-signoff/signoff under /admin/sponsors.
+    // +0 controllers / +1 path / +1 total / +1 authenticated
+    // 2026-09-11: GET /notifications/activity (#2302) — the member's own money
+    // and account events. Same guard pair as the preference routes it sits
+    // beside; the subject comes from the token, never from the query.
+    // +1 controller / +1 path / +1 total / +1 public 2026-09-11:
+    // SponsorPartnerEventsController POST /v1/partner/events (#2467) —
+    // OpenQuok HMAC webhook (Bearer + X-Gogo-Signature), classified public
+    // like RevenueCat / LINE / Messenger webhooks (self-auth on the service).
     expect(inventory.counts).toEqual({
-      total: 531,
-      controllers: 81,
-      paths: 457,
-      public: 86,
-      authenticated: 119,
-      role_gated: 319,
+      // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
+      // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
+      total: 538,
+      controllers: 82,
+      paths: 464,
+      public: 87,
+      authenticated: 120,
+      role_gated: 324,
       partner_scoped: 1,
       internal: 6,
     });
@@ -430,21 +441,20 @@ describe('API route inventory', () => {
     }
   });
 
-  // #2464 / #2465: Sponsor MVP-E ships admin CRUD + GET /go/:code + public
-  // live Quest-board feed. Partner Connect event ingest is MVP-S (#2467) —
-  // naming the absent route so a premature scaffold fails by path.
+  // #2464 / #2465 / #2467: Sponsor MVP-E board + MVP-S OpenQuok webhook.
   it('classifies POST /withdraw/distribute-quest-rank as role-gated', () => {
     expect(
       findRoute(inventory, 'POST', '/withdraw/distribute-quest-rank'),
     ).toMatchObject({ classification: 'role-gated' });
   });
 
-  it('never advertises Partner Connect event ingest before MVP-S (#2464/#2467)', () => {
-    const partnerEvents = inventory.routes.filter(
-      (route) =>
-        route.path === '/v1/partner/events' || route.path === '/partner/events',
-    );
-    expect(partnerEvents).toEqual([]);
+  it('classifies Sponsor Partner Connect + Quest-board routes (#2464/#2465/#2467)', () => {
+    expect(findRoute(inventory, 'POST', '/v1/partner/events')).toMatchObject({
+      classification: 'public',
+    });
+    expect(
+      inventory.routes.filter((route) => route.path === '/partner/events'),
+    ).toEqual([]);
 
     expect(findRoute(inventory, 'GET', '/go/{code}')).toMatchObject({
       classification: 'public',
@@ -452,6 +462,35 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/sponsors/accounts'),
     ).toMatchObject({ classification: 'role-gated' });
+
+    expect(
+      findRoute(
+        inventory,
+        'GET',
+        '/admin/sponsors/campaigns/{id}/month-close.csv',
+      ),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(
+        inventory,
+        'GET',
+        '/admin/sponsors/campaigns/{id}/month-close-internal.csv',
+      ),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(inventory, 'POST', '/admin/sponsors/invoices/cpa'),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/sponsors/invoices/{id}/submit-signoff',
+      ),
+    ).toMatchObject({ classification: 'role-gated' });
+    expect(
+      findRoute(inventory, 'POST', '/admin/sponsors/invoices/{id}/signoff'),
+    ).toMatchObject({ classification: 'role-gated' });
+
     expect(findRoute(inventory, 'GET', '/sponsor/missions/live')).toMatchObject(
       {
         classification: 'public',

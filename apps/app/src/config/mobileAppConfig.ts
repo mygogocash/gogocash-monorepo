@@ -26,7 +26,13 @@ export const envDefaults = {
   // failure), never to silent fiction. Fixtures remain available by setting the
   // variable explicitly.
   accountDataSource: "backend",
-  apiUrl: "https://api-staging.gogocash.co",
+  /*
+   * api-preview, not api-staging: api-staging.gogocash.co has no bound Railway
+   * service and returns an edge 404 (seen 2026-09-07, still true 2026-09-12), so
+   * every build falling back to this default was talking to nothing. Preview is
+   * the live non-production lane — the move gototrack-preflight.mjs already made.
+   */
+  apiUrl: "https://api-preview.gogocash.co",
   appEnv: "staging",
   frontendUrl: "https://app-staging.gogocash.co",
 } as const;

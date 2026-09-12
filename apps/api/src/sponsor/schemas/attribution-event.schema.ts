@@ -126,3 +126,16 @@ AttributionEventSchema.index(
   { user_id_internal: 1, mission_id: 1, occurred_at: -1 },
   { name: 'attribution_user_mission_occurred' },
 );
+
+// One SaaS partner-event row per idempotency_key (OpenQuok / MVP-S #2467).
+AttributionEventSchema.index(
+  { idempotency_key: 1 },
+  {
+    unique: true,
+    name: 'uniq_attribution_saas_idempotency',
+    partialFilterExpression: {
+      type: { $in: ['trial_started', 'activated', 'paid_converted'] },
+      idempotency_key: { $type: 'string' },
+    },
+  },
+);

@@ -629,6 +629,25 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer reviews missing-order guidance, disabled submit state, and claim examples.",
   },
   {
+    appFile: "app/activity.tsx",
+    // The list's own destinations, plus the helper link under it. The security
+    // rows open /language (Account Settings) and referral rows open /referral;
+    // the API decides which, from the shared contract, so the SCREEN only ever
+    // spells out the one link it owns.
+    expectedLinks: ["/missing-orders"],
+    landmarks: [
+      "ProfileSubPageFrame",
+      "CustomerRouteState",
+      "ListPagination",
+      "Nothing yet.",
+    ],
+    routeId: "activity",
+    routeMarkers: ["CustomerActivityScreen"],
+    screenFiles: ["src/screens/CustomerActivityScreen.tsx"],
+    userFlow:
+      "Customer reviews their own cashback, withdrawal, reward, and security updates and opens the page each one is about.",
+  },
+  {
     appFile: "app/spend.tsx",
     expectedLinks: ["/profile", "/spend/all", "/spend/import"],
     landmarks: [

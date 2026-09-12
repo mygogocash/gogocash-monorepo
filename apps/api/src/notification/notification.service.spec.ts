@@ -11,6 +11,23 @@ import { NotificationPreference } from './schemas/notification-preference.schema
 
 const USER_ID = new Types.ObjectId().toHexString();
 
+/**
+ * The claim payloads written for ONE channel.
+ *
+ * Every dispatch now writes an `in_app` row before the outbound channels run,
+ * so a bare `toHaveBeenCalledTimes` no longer says WHICH channel claimed —
+ * which is what these assertions always meant. Reading per channel also makes
+ * the in-app row's independence from the email gates directly assertable.
+ */
+function claimsFor(
+  create: jest.Mock,
+  channel: string,
+): Record<string, unknown>[] {
+  return create.mock.calls
+    .map((call) => call[0] as Record<string, unknown>)
+    .filter((payload) => payload?.channel === channel);
+}
+
 interface Harness {
   service: NotificationService;
   userModel: { findById: jest.Mock };
@@ -98,13 +115,25 @@ describe('NotificationService.dispatch', () => {
     expect(payload.text).toContain('25.00 USDT');
     expect(payload.html).toContain('25.00 USDT');
     // The claim is written before the provider call, keyed on the occurrence.
-    expect(h.deliveryModel.create).toHaveBeenCalledTimes(1);
-    expect(h.deliveryModel.create.mock.calls[0][0]).toMatchObject({
+    const emailClaims = claimsFor(h.deliveryModel.create, 'email');
+    expect(emailClaims).toHaveLength(1);
+    expect(emailClaims[0]).toMatchObject({
       event_key: 'withdrawal.paid',
       channel: 'email',
       idempotency_key: 'withdrawal.paid:email:withdraw-1',
       status: 'claimed',
     });
+    // The member's own record of the same occurrence, written alongside it and
+    // carrying the vars the list will re-render from.
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toEqual([
+      expect.objectContaining({
+        event_key: 'withdrawal.paid',
+        channel: 'in_app',
+        idempotency_key: 'withdrawal.paid:in_app:withdraw-1',
+        status: 'sent',
+        vars: { amount: '25.00', currency: 'USDT', method: 'minipay_manual' },
+      }),
+    ]);
     expect(h.deliveryModel.updateOne).toHaveBeenCalledWith(
       { idempotency_key: 'withdrawal.paid:email:withdraw-1' },
       {
@@ -127,7 +156,11 @@ describe('NotificationService.dispatch', () => {
 
     expect(result.status).toBe('skipped_opted_out');
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
-    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+    // ...but the member still gets their own record. This is the case the
+    // Activity screen exists for: email opt-in defaults to false, so a list
+    // built on outbound rows alone would be empty for almost everyone.
+    expect(claimsFor(h.deliveryModel.create, 'in_app')).toHaveLength(1);
   });
 
   it('given the member opted out > then it sends nothing', async () => {
@@ -208,11 +241,25 @@ describe('NotificationService.dispatch', () => {
 
   it('given the same occurrence twice > then the duplicate-key claim suppresses the second email', async () => {
     const h = await buildHarness();
-    h.deliveryModel.create
-      .mockResolvedValueOnce([{ _id: new Types.ObjectId() }])
-      .mockRejectedValueOnce(
-        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
-      );
+    // Model the unique index itself rather than a call ordinal: the second
+    // insert of a given idempotency key loses, whichever channel writes it.
+    // `persisted` is therefore the rows that actually EXIST, which is what the
+    // at-most-once claim is about — `create.mock.calls` counts attempts, and a
+    // rejected attempt is the fence working, not a duplicate.
+    const persisted: { channel: string; idempotency_key: string }[] = [];
+    h.deliveryModel.create.mockImplementation(
+      async (doc: { channel: string; idempotency_key: string }) => {
+        if (
+          persisted.some((row) => row.idempotency_key === doc.idempotency_key)
+        ) {
+          throw Object.assign(new Error('E11000 duplicate key'), {
+            code: 11000,
+          });
+        }
+        persisted.push(doc);
+        return [{ _id: new Types.ObjectId() }];
+      },
+    );
 
     const first = await h.service.dispatch({
       userId: USER_ID,
@@ -228,6 +275,13 @@ describe('NotificationService.dispatch', () => {
     expect(first.status).toBe('sent');
     expect(second.status).toBe('skipped_duplicate');
     expect(h.emailService.sendEmail).toHaveBeenCalledTimes(1);
+    // And the member's Activity list gets ONE row for the occurrence, not two:
+    // the second in-app insert lost the same E11000 race the email claim did.
+    expect(persisted.filter((row) => row.channel === 'in_app')).toEqual(
+      [{ idempotency_key: 'withdrawal.approved:in_app:withdraw-7' }].map(
+        expect.objectContaining,
+      ),
+    );
   });
 
   it('given a security event and an opted-out member > then it still sends', async () => {

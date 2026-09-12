@@ -1,5 +1,7 @@
 import { trackClientEvent } from "@mobile/analytics/bus";
-import { ANALYTICS_EVENTS } from "@mobile/analytics/events";
+// From `eventNames`, not `events`: importing the tracker here closes a
+// require cycle (events -> notifyClickout -> here -> events).
+import { ANALYTICS_EVENTS } from "@mobile/analytics/eventNames";
 
 /**
  * Telemetry chokepoint for the click-out Live Activity.

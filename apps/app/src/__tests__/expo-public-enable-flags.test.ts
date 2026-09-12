@@ -34,6 +34,8 @@ const FAIL_CLOSED = new Set([
   "EXPO_PUBLIC_ENABLE_BIOMETRIC_UNLOCK",
   "EXPO_PUBLIC_ENABLE_WEBMCP",
   "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E",
+  // Kill activation is fail-closed (`=== "1"`); unset means not killed (#2466).
+  "EXPO_PUBLIC_ENABLE_SPONSOR_KILL_ALL",
 ]);
 
 const WEB_DOCKERFILES = [

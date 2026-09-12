@@ -35,6 +35,7 @@ const PROFILE_SECTION_PREFIXES = [
   "/method",
   "/membership",
   "/missing-orders",
+  "/activity",
   "/spend",
   "/favorite",
   "/quest/history",

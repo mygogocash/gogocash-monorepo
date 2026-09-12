@@ -63,6 +63,14 @@ Only Android has background detection; the rest rely on agent hints or manual
 selection. The `ios` value stays valid on the API — it is the mobile *surface*
 that is hidden, not the contract.
 
+## Store vs internal Usage Access
+
+Store Play profiles pin `EXPO_PUBLIC_ENABLE_GOTOTRACK=0` and
+`withGototrackUsageAccess` **force-strips** `PACKAGE_USAGE_STATS` + special-use
+FGS from the merged manifest. Internal / non-store builds with GoGoTrack on keep
+Usage Access and use the primer + Open Settings path as the system-consent gold
+reference. Full matrix: [system-consent](../compliance/system-consent.md).
+
 ## Source
 
 `AGENTS.md` → Learned Workspace Facts (GoGoTrack section);
