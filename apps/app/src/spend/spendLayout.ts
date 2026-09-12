@@ -10,9 +10,9 @@ import { spacing, typography } from "@mobile/theme/tokens";
 export const INTRO_GROUP_GAP = 32;
 export const INTRO_PAIR_GAP = 8;
 /**
- * 8px down from `typography.headline` (owner call 2026-08-30). Below the
- * figure's 58 by a wide margin, which is the point — the eye is meant to land
- * on the number first and only then read the sentence.
+ * 8px down from `typography.headline` (owner call 2026-08-30). Below
+ * `typography.displayLg.size` by a wide margin, which is the point — the eye
+ * is meant to land on the number first and only then read the sentence.
  */
 export const INTRO_HEADLINE_SIZE = typography.headline - 8;
 export const INTRO_HEADLINE_LINE = 26;
