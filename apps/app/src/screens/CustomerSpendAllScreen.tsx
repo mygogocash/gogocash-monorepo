@@ -53,18 +53,6 @@ import { useSpringPop } from "@mobile/theme/useSpringPop";
 const CONTROL_HEIGHT = 44;
 
 /**
- * A control that will not answer has to say so before the tap, not after.
- *
- * Save, Save changes and Delete all take `disabled={busy}` and nothing in the
- * styles responded, so a save in flight left three live-looking buttons that
- * swallowed every tap.
- */
-const DISABLED_OPACITY = 0.4;
-
-/** Touch feedback. A bare Pressable gives none on native. */
-const PRESSED_OPACITY = 0.7;
-
-/**
  * The category chip keeps its compact painted box and buys the floor back.
  *
  * The chips wrap, so a 44pt painted height would turn a two-row grid into a
@@ -412,10 +400,7 @@ export function CustomerSpendAllScreen() {
             configureStageChange(reducedMotion);
             setMonthDropdownOpen((open) => !open);
           }}
-          style={({ pressed }) => [
-            styles.monthDropdown,
-            pressed && styles.controlPressed,
-          ]}
+          style={styles.monthDropdown}
         >
           <Text style={styles.monthDropdownLabel}>
             {spendMonthLabel(selectedMonth, locale)}
@@ -442,10 +427,9 @@ export function CustomerSpendAllScreen() {
                     setMonthDropdownOpen(false);
                     setOpenId(null);
                   }}
-                  style={({ pressed }) => [
+                  style={[
                     styles.monthMenuItem,
                     isSelected && styles.monthMenuItemActive,
-                    pressed && styles.controlPressed,
                   ]}
                 >
                   <Text
@@ -598,10 +582,7 @@ export function CustomerSpendAllScreen() {
             configureStageChange(reducedMotion);
             setAdding((open) => !open);
           }}
-          style={({ pressed }) => [
-            styles.addToggle,
-            pressed && styles.controlPressed,
-          ]}
+          style={styles.addToggle}
         >
           <Text style={styles.addToggleLabel}>
             {adding ? tc("Cancel") : `＋ ${tc("Add expense")}`}
@@ -675,11 +656,7 @@ export function CustomerSpendAllScreen() {
               accessibilityRole="button"
               disabled={busy}
               onPress={() => void onAdd()}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                busy && styles.controlDisabled,
-                pressed && !busy && styles.controlPressed,
-              ]}
+              style={styles.primaryButton}
             >
               <Text style={styles.primaryLabel}>{tc("Save")}</Text>
             </Pressable>
@@ -716,10 +693,7 @@ export function CustomerSpendAllScreen() {
                   accessibilityState={{ expanded: open }}
                   accessibilityLabel={`${tc(row.category)} ${formatBaht(row.amount_minor)}`}
                   onPress={() => onOpen(row)}
-                  style={({ pressed }) => [
-                    styles.row,
-                    pressed && styles.controlPressed,
-                  ]}
+                  style={styles.row}
                 >
                   {/*
                    * Where the product photo sits in the apps the owner sent
@@ -840,11 +814,7 @@ export function CustomerSpendAllScreen() {
                       accessibilityRole="button"
                       onPress={() => void onSave(row)}
                       disabled={busy}
-                      style={({ pressed }) => [
-                        styles.primaryButton,
-                        busy && styles.controlDisabled,
-                        pressed && !busy && styles.controlPressed,
-                      ]}
+                      style={styles.primaryButton}
                     >
                       <Text style={styles.primaryLabel}>
                         {tc("Save changes")}
@@ -857,11 +827,7 @@ export function CustomerSpendAllScreen() {
                         else setConfirmingDelete(true);
                       }}
                       disabled={busy}
-                      style={({ pressed }) => [
-                        styles.deleteButton,
-                        busy && styles.controlDisabled,
-                        pressed && !busy && styles.controlPressed,
-                      ]}
+                      style={styles.deleteButton}
                     >
                       <Text style={styles.deleteLabel}>
                         {confirmingDelete
@@ -1225,8 +1191,6 @@ function createStyles(colors: ThemeColors) {
       color: colors.onPrimary,
       fontWeight: "700",
     },
-    controlDisabled: { opacity: DISABLED_OPACITY },
-    controlPressed: { opacity: PRESSED_OPACITY },
     primaryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
