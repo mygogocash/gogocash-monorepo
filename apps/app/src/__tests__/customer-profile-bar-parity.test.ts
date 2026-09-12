@@ -31,8 +31,14 @@ describe("Expo ProfileBar pixel parity", () => {
     expect(profileBar).toContain("paddingHorizontal: 8");
     // Border keeps its light literal but adapts in dark via pickThemed.
     expect(profileBar).toContain('"rgba(195, 209, 196, 0.75)"');
-    // --gc-shadow-soft: 0 4px 10px rgba(0, 0, 0, 0.1)
-    expect(profileBar).toContain('boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)"');
+    /*
+     * --gc-shadow-soft: 0 4px 10px rgba(0, 0, 0, 0.1) — which is the `raised`
+     * level character for character, so the token emits the web value exactly
+     * and light parity is unchanged. Dark now adapts, on the same reasoning as
+     * the border two lines above: a light shadow reused on a dark surface is
+     * not parity, it is no shadow.
+     */
+    expect(profileBar).toContain('elevationCss(colors, "raised")');
     // The 180deg fade is svg-painted now (native parity); same colours, same order.
     expect(profileBar).toContain('["0", "rgba(255, 255, 255, 0.96)"]');
     expect(profileBar).toContain('["1", "rgba(247, 250, 244, 0.92)"]');

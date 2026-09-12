@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from "react-native";
+import { elevationCss } from "@mobile/theme/elevation";
 import Svg, { Path } from "react-native-svg";
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -112,7 +113,12 @@ function createProfileBarStyles(colors: ThemeColors) {
     borderRadius: 999,
     overflow: "hidden",
     borderWidth: 1,
-    boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)",
+    /*
+     * `raised`, spelled out before. The literal is that level character for
+     * character, so this restated a token rather than choosing a look — and a
+     * light value used unchanged on dark is no shadow at all there.
+     */
+    boxShadow: elevationCss(colors, "raised"),
     flexDirection: "row",
     gap: 10,
     height: 48,
