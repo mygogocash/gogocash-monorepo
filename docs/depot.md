@@ -7,7 +7,8 @@ no active `.github/workflows/*.yml` (retired under `_retired/`).
 
 | Surface | Where | What you get |
 | --- | --- | --- |
-| Native Depot CI | `.depot/workflows/*` | PR gate, DevSecOps, bake, image publish, pre-deploy verify, backup break-glass |
+| Native Depot CI | `.depot/workflows/*` | PR gate, DevSecOps, bake, image publish, pre-deploy verify, scheduled prod/staging smoke, backup break-glass |
+| Scheduled smoke | `.depot/workflows/production-smoke.yml`, `staging-smoke.yml` | Twice-daily external uptime + cross-env API-host guard (restored from retired Actions crons) |
 | Native Android (EAS local) | `.depot/workflows/native-android.yml` | Manual `eas build --local` on `depot-ubuntu-24.04-8` (#1131). Credentials stay on EAS. |
 | Native iOS (**primary**) | `.github/workflows/native-ios-macos.yml` | `eas build --local` on `depot-macos-26` (Xcode pinned). Compute is Depot's, billed to the subscription. **Use this lane.** |
 | Native iOS (fallback) | `.depot/workflows/native-ios.yml` | Manual EAS **cloud** build on `depot-ubuntu-24.04-4`. Not `--local`: an iOS build needs macOS/Xcode, so the runner submits and Expo's fleet compiles. **Kept deliberately** as the escape hatch when the macOS lane is broken — but it spends Expo cloud quota, which on Free is 15 builds/month with a 45-minute timeout. Every run here is a signal the primary lane needs fixing. |

@@ -151,6 +151,8 @@ const NATIVE_ANDROID = '.depot/workflows/native-android.yml';
 const NATIVE_IOS = '.depot/workflows/native-ios.yml';
 const AUTOMERGE = '.depot/workflows/automerge.yml';
 const PROMOTE = '.depot/workflows/promote.yml';
+const PRODUCTION_SMOKE = '.depot/workflows/production-smoke.yml';
+const STAGING_SMOKE = '.depot/workflows/staging-smoke.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -174,6 +176,8 @@ const ACTIVE_DEPOT = [
   NATIVE_IOS,
   AUTOMERGE,
   PROMOTE,
+  PRODUCTION_SMOKE,
+  STAGING_SMOKE,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -821,6 +825,8 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     NATIVE_ANDROID,
     AUTOMERGE,
     PROMOTE,
+    PRODUCTION_SMOKE,
+    STAGING_SMOKE,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -1158,6 +1164,60 @@ test('pre-deploy preview lane waits on dedicated -preview Railway services', () 
 
 test('Railway stays the sole backup producer — Depot dump workflow is retired', () => {
   assert.equal(exists(BACKUP), false, `${BACKUP} must not imply an external runner can reach private Railway Mongo`);
+});
+
+test('production smoke is scheduled twice daily and reuses railway-acceptance.sh', () => {
+  const w = read(PRODUCTION_SMOKE);
+  assert.match(w, /schedule:/, 'production smoke must stay scheduled');
+  assert.match(w, /cron:\s*["']0 2,14 \* \* \*["']/, 'production smoke runs at 02:00 and 14:00 UTC');
+  assert.match(w, /branches:\s*\[[^\]]*production/, 'production push must re-smoke after promote');
+  assert.match(w, /workflow_dispatch:/, 'production smoke must support manual runs');
+  assert.match(w, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
+  assert.match(w, /API_URL:\s*https:\/\/api\.gogocash\.co/);
+  assert.match(w, /ADMIN_URL:\s*https:\/\/admin\.gogocash\.co/);
+  assert.match(w, /APP_WEB_URL:\s*https:\/\/app\.gogocash\.co/);
+  assert.match(w, /FOREIGN_API_HOSTS:\s*api-staging\.gogocash\.co/);
+  assert.match(
+    w,
+    /CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}/,
+    'admin hosts are Access-enforced; production smoke needs the service-token client id',
+  );
+  assert.match(
+    w,
+    /CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}/,
+    'admin hosts are Access-enforced; production smoke needs the service-token secret',
+  );
+  assert.match(w, /api\.gogocash\.co\/health/, 'API health must be a hard check after cutover');
+  assert.doesNotMatch(w, /ubuntu-latest/, 'production smoke must not use GitHub-hosted runners');
+});
+
+test('staging smoke is scheduled twice daily and guards against production API hosts', () => {
+  const w = read(STAGING_SMOKE);
+  assert.match(w, /schedule:/, 'staging smoke must stay scheduled');
+  assert.match(w, /cron:\s*["']0 2,14 \* \* \*["']/, 'staging smoke runs at 02:00 and 14:00 UTC');
+  assert.match(w, /workflow_dispatch:/, 'staging smoke must support manual runs');
+  assert.match(w, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
+  assert.match(w, /API_URL:\s*https:\/\/api-staging\.gogocash\.co/);
+  assert.match(w, /ADMIN_URL:\s*https:\/\/admin-staging\.gogocash\.co/);
+  assert.match(w, /APP_WEB_URL:\s*https:\/\/app-staging\.gogocash\.co/);
+  assert.match(w, /FOREIGN_API_HOSTS:\s*api\.gogocash\.co/);
+  assert.match(w, /gototrack\/merchants/, 'staging smoke probes the GoGoTrack merchant catalog');
+  assert.match(
+    w,
+    /INVOLVE_POSTBACK_TEST_TOKEN:\s*\$\{\{\s*secrets\.INVOLVE_POSTBACK_TEST_TOKEN\s*\}\}/,
+    'Involve postback probe must stay optional via Depot secret',
+  );
+  assert.match(
+    w,
+    /CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}/,
+    'admin hosts are Access-enforced; staging smoke needs the service-token client id',
+  );
+  assert.match(
+    w,
+    /CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}/,
+    'admin hosts are Access-enforced; staging smoke needs the service-token secret',
+  );
+  assert.doesNotMatch(w, /ubuntu-latest/, 'staging smoke must not use GitHub-hosted runners');
 });
 
 test('restore drill is scheduled and accepts an exact manual archive key', () => {
