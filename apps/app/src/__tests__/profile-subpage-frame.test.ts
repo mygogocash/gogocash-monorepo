@@ -88,8 +88,12 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(frameFile).toMatch(
       /const PROFILE_CONTENT_BOTTOM_GAP\s*=\s*mobileShellLayout\.bottomNavClearance\s*\+\s*18/,
     );
+    // The clearance is room for the bottom nav, and the nav is phone-only, so
+    // it is now gated on width — it was applied on desktop too, where it put
+    // 126pt of dead space inside every card. Still LAST, so no page can drop
+    // it; only the width decides. `subpage-content-rhythm` owns the rule.
     expect(frameFile).toMatch(
-      /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
+      /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*isDesktop \? null : styles\.contentBottomClearance\s*,?\s*\]/,
     );
   });
 

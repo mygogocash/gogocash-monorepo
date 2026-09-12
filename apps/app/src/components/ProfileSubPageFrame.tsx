@@ -145,10 +145,19 @@ export function ProfileSubPageFrame({
    * by accident. Founder call 2026-08-14 — one rhythm, Personal Information's; pinned by
    * `subpage-content-rhythm`.
    */
+  /*
+   * The clearance is for the bottom nav, so it stops where the nav does. The
+   * shell below renders that nav on phone only, and this padding used to be
+   * applied on every width — so each desktop page carried 126pt of dead space
+   * inside its card, under the last card and above nothing. AccountPageShell
+   * already gates the identical formula on whether the nav is shown; this is
+   * the frame catching up to its own shell. A page still cannot drop it: only
+   * the width decides.
+   */
   const content: StyleProp<ViewStyle> = [
     styles.defaultContent,
     contentStyle,
-    styles.contentBottomClearance,
+    isDesktop ? null : styles.contentBottomClearance,
   ];
   /*
    * Phone-only pin. Desktop keeps the block inside the rail card so it does

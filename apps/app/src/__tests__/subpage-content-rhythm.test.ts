@@ -178,9 +178,27 @@ describe("Sub-page content rhythm — one spacing for every page on the locked l
     // why six pages each restated spacing. Order matters: rhythm first so a page's own
     // entry can still add non-spacing properties, clearance last so no page can drop it.
     expect(frameFile).toMatch(
-      /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
+      /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*isDesktop \? null : styles\.contentBottomClearance\s*,?\s*\]/,
     );
     expect(frameFile).not.toContain("contentStyle ?? styles.defaultContent");
+  });
+
+  it("the bottom clearance is for the bottom nav, so it stops where the nav does", () => {
+    /*
+     * The clearance is `bottomNavClearance + 18` — room for the floating nav.
+     * It was applied on every width, and the nav only exists on phone: the
+     * frame's own shell renders it when `!isDesktop`. So every desktop page
+     * carried 126pt of dead space inside its card, below the last card and
+     * above nothing.
+     *
+     * AccountPageShell already gates the identical formula on whether the nav
+     * is actually shown; this is the frame catching up to its own shell. A page
+     * still cannot drop the clearance — only the width decides.
+     */
+    const frameFile = read(FRAME_FILE);
+    expect(frameFile).toMatch(
+      /isDesktop \? null : styles\.contentBottomClearance/,
+    );
   });
 
   it.each(FRAME_PAGES)(
