@@ -211,6 +211,12 @@ describe("customer web CSP", () => {
         "https://oauth.telegram.org",
         "https://cloudflareinsights.com",
         "https://pagead2.googlesyndication.com",
+        // AdSense's invalid-traffic endpoint. Pinned because the browser
+        // blocked it in production until it was listed: pagead2 was allowed
+        // but the sodar/getconfig call it makes was not, so every page load
+        // logged a CSP violation.
+        "https://ep1.adtrafficquality.google",
+        "https://ep2.adtrafficquality.google",
       ]),
     );
     expect(directives.get("img-src")).toEqual(
