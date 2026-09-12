@@ -37,18 +37,24 @@ function styleBlock(source: string, name: string): string {
 
 /*
  * Brand alignment, 2026-09-12. The founder asked for ONE brand-green button across the app,
- * so every live `primaryDark` action fill moved to `colors.primary` and its label to
- * `colors.onPrimary`. Those nine entries left this list for `ON_PRIMARY_LABELS` in
+ * so every live `primaryDark` ACTION fill moved to `colors.primary` and its label to
+ * `colors.onPrimary`. Nine entries left this list for `ON_PRIMARY_LABELS` in
  * `on-primary-label`, which holds them to the single-token rule — the guarantee moved with
- * the surface, exactly as it did for the referral card and the category asides before it.
+ * the surface, exactly as it did for the category asides before them.
  *
- * WHAT REMAINS IS DEAD. `productShopButton` / `productShopButtonText` have no production JSX
- * consumer — the style is defined in `customerDiscoveryStyles.ts` and rendered nowhere — so
- * this guard now defends only unreachable code. Deleting both the style and this entry is the
- * honest follow-up; it was left in place here rather than bundled into a colour change.
+ * `productShopButton` / `productShopButtonText` were deleted the same day: no production JSX
+ * ever rendered them, so this guard had been defending unreachable code. `knip` could not see
+ * it — a StyleSheet key is not an export.
+ *
+ * WHAT IS LEFT IS THE ONE SURFACE THE RULE STILL DESCRIBES. `earnBand` is not a button, so it
+ * kept its `primaryDark` fill when the buttons left, and its two labels are the only text in
+ * the app still sitting on that fill. Their pairing was measured in the running app on
+ * 2026-09-10 — 9.25:1 dark, 5.60:1 light, against white's 1.80:1 — so this is exactly the
+ * case the semantic-foreground rule exists to hold.
  */
 const onPrimaryDarkStyles = [
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
+  ["src/screens/CustomerReferralScreen.tsx", "earnBandTitle"],
+  ["src/screens/CustomerReferralScreen.tsx", "earnBandBody"],
 ] as const;
 
 /*

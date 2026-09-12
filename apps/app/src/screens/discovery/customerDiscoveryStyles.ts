@@ -1418,22 +1418,6 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       fontSize: 24,
       lineHeight: 26,
     },
-    productShopButton: {
-      alignItems: "center",
-      backgroundColor: colors.primaryDark,
-      borderRadius: radii.chip,
-      flexDirection: "row",
-      gap: spacing.xs,
-      justifyContent: "center",
-      marginTop: "auto",
-      minHeight: 40,
-    },
-    productShopButtonText: {
-      color: colors.onPrimaryDark,
-      fontFamily: typography.family,
-      fontSize: 14,
-      fontWeight: "600",
-    },
     productTermsText: {
       color: colors.muted,
       fontFamily: typography.family,
