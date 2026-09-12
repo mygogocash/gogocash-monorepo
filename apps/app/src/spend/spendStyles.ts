@@ -1,6 +1,7 @@
 import { StyleSheet } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss } from "@mobile/theme/elevation";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import {
@@ -712,6 +713,17 @@ export function createSpendStyles(colors: ThemeColors) {
       alignItems: "center",
       backgroundColor: colors.primary,
       borderRadius: FAB_SIZE / 2,
+      /*
+       * `floating` — the top of theme/elevation.ts's ladder, and the only
+       * surface on this page that earns it. The button is absolute over a
+       * scrolling list of cards and had no depth at all: on the light theme
+       * its edge against a pale card was the only thing saying it was in
+       * front, and a card scrolling under it read as a collision.
+       *
+       * `zIndex` alone cannot say this. It settles paint order; it draws
+       * nothing.
+       */
+      boxShadow: elevationCss(colors, "floating"),
       height: FAB_SIZE,
       justifyContent: "center",
       position: "absolute",
