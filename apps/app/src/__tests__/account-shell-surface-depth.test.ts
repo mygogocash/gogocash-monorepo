@@ -26,6 +26,10 @@ const SHELL = "src/components/AccountPageShell.tsx";
 const source = fs.readFileSync(path.join(mobileRoot, SHELL), "utf8");
 const styles = styleBlocks(source);
 
+/** These bodies carry prose that names tokens they are not using. */
+const withoutComments = (body: string) =>
+  body.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+
 describe("the account shell's surfaces", () => {
   it("declares the two profile surfaces this pins", () => {
     // Without this a rename turns both assertions below into silent passes.
@@ -33,10 +37,23 @@ describe("the account shell's surfaces", () => {
     expect(styles.has("profileSurfaceDesktop")).toBe(true);
   });
 
-  it("takes the mobile surface's depth from the elevation scale", () => {
-    const body = styles.get("profileSurfaceMobile") as string;
-    expect(body).toContain("elevationCss(");
-    expect(body).not.toMatch(/boxShadow:\s*"/);
+  it("gives the mobile surface no depth of its own", () => {
+    /*
+     * Founder call 2026-09-13. This surface is the shell's answer to the
+     * frame's content sheet, and that sheet is raised by its 34pt radius
+     * against the page wash with no shadow. Flat wins: only what sits ON the
+     * surface lifts.
+     *
+     * It was a hand-typed literal, then `elevationCss(colors, "raised")` once
+     * #2673 found the literal was that level spelled out, and is now nothing.
+     *
+     * Comments stripped before asserting — the body explains that history and
+     * so NAMES both the literal and the token it no longer uses. Matching the
+     * raw body made this test pass on its own prose.
+     */
+    const body = withoutComments(styles.get("profileSurfaceMobile") as string);
+    expect(body).not.toMatch(/boxShadow/);
+    expect(body).toContain("backgroundColor: surfaces.profileSurfaceMobile");
   });
 
   it("records the one remaining hand-typed shadow, so a new one cannot slip in", () => {

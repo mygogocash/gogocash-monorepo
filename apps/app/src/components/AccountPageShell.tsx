@@ -70,7 +70,6 @@ import {
   webWalletSummaryMetrics,
 } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
-import { elevationCss } from "@mobile/theme/elevation";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
@@ -859,16 +858,18 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     width: "100%",
   },
   profileSurfaceMobile: {
-    backgroundColor: surfaces.profileSurfaceMobile,
     /*
-     * This was `"0 4px 10px rgba(0, 0, 0, 0.1)"` typed out — which is exactly
-     * the `raised` level in CSS form, so the shell had reinvented a token
-     * living one directory away. The literal's real cost was dark mode: it was
-     * used in both themes, and dark `raised` is offset-y 3 / radius 7 /
-     * opacity 0.38, because a faint black shadow on a dark surface is no
-     * shadow at all. On dark this surface read flat.
+     * Flat, founder call 2026-09-13. This is the shell's answer to the frame's
+     * content sheet, and that sheet is raised by its 34pt radius against the
+     * page wash with no shadow at all. The two now agree: the surface is the
+     * ground, and only what sits ON it lifts — which keeps every rung of the
+     * elevation ladder spent on content rather than on the page itself.
+     *
+     * It was a hand-typed `"0 4px 10px rgba(0, 0, 0, 0.1)"`, then
+     * `elevationCss(colors, "raised")` once #2673 found that literal was the
+     * `raised` level spelled out. The depth is gone rather than re-tokenised.
      */
-    boxShadow: elevationCss(colors, "raised"),
+    backgroundColor: surfaces.profileSurfaceMobile,
     padding: 8,
   },
   profileSurfaceDesktop: {

@@ -400,7 +400,20 @@ function createProfileSubPageFrameStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     topBarTitle: {
-      color: colors.accent,
+      /*
+       * Monochrome, founder call 2026-09-13. The page name reads as content,
+       * not as chrome, and the back row stops being the one place a colour is
+       * spent on a title across 21 screens.
+       *
+       * Asked for as "white". The bar is transparent, so this text sits on the
+       * page wash — white is 18.95:1 on dark but 1.13:1 on light, i.e. white
+       * only works on one theme. `colors.ink` is white where white can be
+       * white: #E8ECEA on dark (15.90:1), #3B3B3B on light (9.92:1).
+       *
+       * The chevron keeps `colors.accent`: the affordance stays coloured, the
+       * name does not.
+       */
+      color: colors.ink,
       fontFamily: typography.family,
       fontSize: 18,
       fontWeight: "600",
