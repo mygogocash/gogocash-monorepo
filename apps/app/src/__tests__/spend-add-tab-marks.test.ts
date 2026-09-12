@@ -1,0 +1,124 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import { SPEND_IMPORT_APPS } from "@mobile/spend/spendImportApps";
+
+/*
+ * The add tab draws a brand monogram in three places: the shelf, the bank
+ * row, and the select's option list. The first two were brought onto one
+ * treatment on 2026-09-11; the third was missed, and kept the white box with
+ * coloured lettering that `shelfSlot`'s own comment records as a mistake — at
+ * `fontSize: 8`, the smallest type on the whole GoGoSpend surface.
+ *
+ * happy-dom has no font metrics, so no mounted test can prove a glyph fits its
+ * box. These read the source, the same way the #2630 amount-field pins do
+ * elsewhere in this suite (spend-tabular-figures.test.ts, display-type-scale.test.ts).
+ */
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+function read(relativePath: string) {
+  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
+}
+
+/** One entry of a `StyleSheet.create` object, by name. */
+function styleBlock(source: string, name: string) {
+  const opensAt = source.indexOf(`    ${name}: {`);
+  expect(opensAt, `${name} is missing`).toBeGreaterThan(-1);
+  const closesAt = source.indexOf("\n    },", opensAt);
+  return source.slice(opensAt, closesAt);
+}
+
+const IMPORT = "src/screens/CustomerSpendImportScreen.tsx";
+const importScreen = read(IMPORT);
+
+/** The smallest type anywhere on GoGoSpend. Below this nothing is readable. */
+const TYPE_FLOOR = 11;
+
+describe("GoGoSpend add tab > one brand mark, drawn one way", () => {
+  it("fills the option tile with the brand, like the shelf and the bank row", () => {
+    const slot = styleBlock(importScreen, "selectOptionSlot");
+    // The exact treatment `shelfSlot`'s comment records as removed.
+    expect(slot).not.toContain('backgroundColor: "#FFFFFF"');
+    expect(slot).not.toContain("borderColor: colors.border");
+    expect(importScreen).toContain(
+      "styles.selectOptionSlot,\n                    { backgroundColor: brandMarkFill(app.hue) },",
+    );
+  });
+
+  it("puts the mark on it in white, not in the brand's own hue", () => {
+    expect(styleBlock(importScreen, "selectOptionCode")).toContain(
+      'color: "#FFFFFF"',
+    );
+    expect(importScreen).not.toContain("{ color: app.hue }");
+  });
+
+  it("draws no type below the floor the rest of GoGoSpend keeps", () => {
+    for (const [, size] of importScreen.matchAll(/fontSize: (\d+(?:\.\d+)?)/g)) {
+      expect(Number(size), `fontSize: ${size}`).toBeGreaterThanOrEqual(
+        TYPE_FLOOR,
+      );
+    }
+  });
+
+  it("gives the tile room for the four letters it has to hold", () => {
+    // MEOW, SPND, MNYL — four glyphs, not the banks' three.
+    for (const app of SPEND_IMPORT_APPS) {
+      expect(app.code.length, app.name).toBe(4);
+    }
+    expect(importScreen).toContain("const SELECT_OPTION_SLOT = 36;");
+    expect(styleBlock(importScreen, "selectOptionSlot")).toContain(
+      "height: SELECT_OPTION_SLOT,",
+    );
+  });
+
+  it("rounds every brand tile by the same number", () => {
+    /*
+     * `shelfMore` shipped at 12 while `shelfSlot` beside it shipped at 14, at
+     * the identical 67pt — visible drift in a single row. `bankSlot` is a
+     * different size (it stretches to a fifth of the card) but the same
+     * treatment, so it takes the same corner.
+     */
+    expect(importScreen).toContain("const BRAND_SLOT_RADIUS = 14;");
+    for (const name of ["shelfSlot", "shelfMore", "bankSlot"]) {
+      expect(styleBlock(importScreen, name), name).toContain(
+        "borderRadius: BRAND_SLOT_RADIUS,",
+      );
+    }
+  });
+
+  it("leaves no bare corner number behind to drift again", () => {
+    // Every borderRadius in the file now names a token — BRAND_SLOT_RADIUS or
+    // a `radii.*` entry — so no numeric literal should remain at all. This
+    // asserts the count directly (not a loop that a zero-match run would
+    // silently walk past) so an unrelated future `borderRadius: <n>` is what
+    // makes it fail, not a coincidence of what happens to exist today.
+    const literalRadii = [
+      ...importScreen.matchAll(/borderRadius: (\d+(?:\.\d+)?),/g),
+    ].map(([line]) => line);
+    expect(literalRadii).toEqual([]);
+  });
+});
+
+describe("GoGoSpend add tab > the select bar tells the truth about itself", () => {
+  it("carries one frame, because a value is always chosen", () => {
+    // `appId` is seeded with the first app and can never be emptied, so the
+    // "chosen" variant was applied on every render and the base border colour
+    // underneath it was never once drawn.
+    expect(importScreen).not.toContain("selectBarChosen");
+    expect(importScreen).toContain("style={styles.selectBar}");
+    const bar = styleBlock(importScreen, "selectBar");
+    expect(bar).toContain("borderColor: colors.primary,");
+    expect(bar).not.toContain("colors.controlLine");
+  });
+
+  it("does not describe a transition it cannot make", () => {
+    expect(importScreen).not.toContain("turns green once something is chosen");
+  });
+
+  it("still seeds a default, which is the reason the frame is green", () => {
+    expect(importScreen).toContain("useState(SPEND_IMPORT_APPS[0].id)");
+  });
+});

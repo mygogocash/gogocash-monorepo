@@ -47,6 +47,26 @@ const CONTROL_HEIGHT = 44;
 /** The bank row's tile, to the point: the shelf and it are the same size. */
 const SHELF_SLOT = 67;
 
+/**
+ * The same tile, shrunk to sit in a list row.
+ *
+ * 36 is set by what it has to hold, not by taste: the app codes are four
+ * glyphs (`MEOW`, `SPND`, `MNYL`), which at `typography.caption` with 0.3
+ * tracking measure roughly 31pt. 36 leaves that a couple of points either
+ * side. happy-dom has no font metrics, so only a device can confirm it — the
+ * same limit `amountInput` records for #2630.
+ */
+const SELECT_OPTION_SLOT = 36;
+
+/**
+ * The corner every brand tile takes — shelf, counter, bank.
+ *
+ * They are three sizes (67, 67, and a fifth of the card) but one treatment,
+ * and the counter had quietly shipped at 12 next to the shelf's 14 at exactly
+ * the same 67pt. One number, so the next tile cannot drift off on its own.
+ */
+const BRAND_SLOT_RADIUS = 14;
+
 /** The breathing room above the bank row and below it. */
 const BANK_ROW_SEAM = spacing.xs + 2;
 
@@ -426,10 +446,18 @@ export function CustomerSpendImportScreen() {
  * (owner call 2026-08-30).
  *
  * The select mirrors `MoneyActionSelect` on Add withdrawal method: same bar,
- * same 1.5pt frame that turns green once something is chosen, same list opening
- * in place rather than over the page. It is copied rather than imported because
- * that one is private to its screen; pulling it out into a shared component
- * would edit the withdraw flow, which is a separate change to ask for.
+ * same 1.5pt frame, same list opening in place rather than over the page. It
+ * is copied rather than imported because that one is private to its screen;
+ * pulling it out into a shared component would edit the withdraw flow, which
+ * is a separate change to ask for.
+ *
+ * One thing is deliberately NOT copied. `MoneyActionSelect` takes a nullable
+ * value and greens its frame when one arrives; here `appId` is seeded with the
+ * first app and has no way back to empty, because the card below draws that
+ * app's steps and would otherwise open blank. So the frame is green from the
+ * first paint — the state it reports, "something is chosen", is simply always
+ * true. It was written as a conditional that could never be false, over a base
+ * border colour that was never once drawn.
  */
 function ImportPicker({
   busy,
@@ -489,7 +517,7 @@ function ImportPicker({
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((isOpen) => !isOpen)}
-          style={[styles.selectBar, styles.selectBarChosen]}
+          style={styles.selectBar}
         >
           <Text numberOfLines={1} style={styles.selectValue}>
             {tc(chosen.name)}
@@ -512,10 +540,13 @@ function ImportPicker({
                   app.id === chosen.id ? styles.selectOptionPicked : null,
                 ]}
               >
-                <View style={styles.selectOptionSlot}>
-                  <Text style={[styles.selectOptionCode, { color: app.hue }]}>
-                    {app.code}
-                  </Text>
+                <View
+                  style={[
+                    styles.selectOptionSlot,
+                    { backgroundColor: brandMarkFill(app.hue) },
+                  ]}
+                >
+                  <Text style={styles.selectOptionCode}>{app.code}</Text>
                 </View>
                 <Text style={styles.selectOptionLabel}>{tc(app.name)}</Text>
               </Pressable>
@@ -605,7 +636,7 @@ function createStyles(colors: ThemeColors) {
      */
     shelfSlot: {
       alignItems: "center",
-      borderRadius: 14,
+      borderRadius: BRAND_SLOT_RADIUS,
       height: SHELF_SLOT,
       justifyContent: "center",
       width: SHELF_SLOT,
@@ -636,7 +667,7 @@ function createStyles(colors: ThemeColors) {
         colors.accentSoft,
         colors.primarySoft,
       ),
-      borderRadius: 12,
+      borderRadius: BRAND_SLOT_RADIUS,
       height: SHELF_SLOT,
       justifyContent: "center",
       width: SHELF_SLOT,
@@ -654,7 +685,10 @@ function createStyles(colors: ThemeColors) {
     },
     selectBar: {
       alignItems: "center",
-      borderColor: colors.controlLine,
+      // Green from the first paint — see the ImportPicker note. This was the
+      // theme's `controlLine` border token under a "chosen" variant that
+      // always applied.
+      borderColor: colors.primary,
       borderRadius: radii.md,
       borderWidth: 1.5,
       flexDirection: "row",
@@ -662,9 +696,6 @@ function createStyles(colors: ThemeColors) {
       minHeight: CONTROL_HEIGHT,
       overflow: "hidden",
       paddingHorizontal: spacing.md,
-    },
-    selectBarChosen: {
-      borderColor: colors.primary,
     },
     selectValue: {
       color: colors.ink,
@@ -686,25 +717,39 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.sm,
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
-      paddingVertical: 10,
+      // 36pt tile + 6 either side = 48, clear of the 44 floor.
+      paddingVertical: spacing.xs,
     },
     selectOptionPicked: {
       backgroundColor: colors.primarySoft,
     },
+    /*
+     * The shelf tile at list size — the same decision, not a second one.
+     *
+     * It was the white box with a coloured mark and a hairline that the
+     * `shelfSlot` note above records as removed, and it kept that literal
+     * `"#FFFFFF"` too: on the dark theme the menu drew three stark white
+     * squares. The fill is set per row in the markup because it depends on the
+     * brand, and `brandMarkFill` darkens only the two hues that cannot carry
+     * white.
+     */
     selectOptionSlot: {
       alignItems: "center",
-      backgroundColor: "#FFFFFF",
-      borderColor: colors.border,
-      borderRadius: 6,
-      borderWidth: 1,
-      height: 24,
+      borderRadius: radii.sm,
+      height: SELECT_OPTION_SLOT,
       justifyContent: "center",
-      width: 24,
+      width: SELECT_OPTION_SLOT,
     },
+    /*
+     * `shelfCode` at list size. It was 8pt — the smallest type in the entire
+     * app, and the same four letters this file draws at 13 twice elsewhere.
+     */
     selectOptionCode: {
+      color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 8,
+      fontSize: typography.caption,
       fontWeight: typography.actionWeight,
+      letterSpacing: 0.3,
     },
     selectOptionLabel: {
       color: colors.ink,
@@ -812,7 +857,7 @@ function createStyles(colors: ThemeColors) {
       // The height follows the column width, which is never below the 44 floor:
       // five columns of the narrowest phone still leave 49 each.
       aspectRatio: 1,
-      borderRadius: 14,
+      borderRadius: BRAND_SLOT_RADIUS,
       justifyContent: "center",
     },
     bankCode: {

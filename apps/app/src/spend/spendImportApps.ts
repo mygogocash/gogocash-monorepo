@@ -6,8 +6,11 @@
 export type SpendImportApp = {
   id: string;
   /**
-   * Four-letter stand-in drawn on the white tile until the real logo art lands.
-   * Deliberately not a lookalike — nobody should mistake it for the app's mark.
+   * Four-letter stand-in on the brand-filled tile, until the real logo art
+   * lands. Deliberately not a lookalike — nobody should mistake it for the
+   * app's mark. (The shelf and the bank row left "the white tile" behind on
+   * 2026-09-11; the select's option tile carried it a day longer, until this
+   * fix brought all three onto the one treatment this doc now describes.)
    */
   code: string;
   /** English name; `tc()` resolves Thai and Vietnamese from it. */
