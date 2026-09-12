@@ -48,6 +48,20 @@ describe("an unavailable legal document", () => {
     expect(await screen.findByText("Document unavailable")).toBeTruthy();
   });
 
+  it("gives the reader a way back, which this page never had", async () => {
+    /*
+     * The document page hand-rolled its own chrome and included no back row at
+     * all — the only affordance was the bottom nav, which goes somewhere else
+     * entirely. On the frame it gets the same back row its three legal
+     * siblings have.
+     */
+    render(
+      createElement(CustomerLegalDocumentScreen, { slug: "terms-of-service" }),
+    );
+    const back = await screen.findByRole("button", { name: /^Back:/ });
+    expect(back).toBeTruthy();
+  });
+
   it("keeps the member inside the app instead of stranding them", async () => {
     render(
       createElement(CustomerLegalDocumentScreen, { slug: "program-rules" }),

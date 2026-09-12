@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { spacing } from "@mobile/theme/tokens";
 
+import { styleBlocks } from "../test-support/spendFigureStyles";
+
 /*
  * Founder call 2026-08-14: every page on the locked sub-page layout uses ONE rhythm —
  * Personal Information's. 24 between cards, 16 around the edge.
@@ -58,6 +60,17 @@ const FRAME_PAGES: ReadonlyArray<{
   contentStyle: string | null;
 }> = [
   { file: "src/screens/CustomerProfileDetailScreen.tsx", contentStyle: null },
+  /*
+   * Joined 2026-09-13, adopting the frame in place of hand-rolled chrome. It
+   * had no back row at all — the only affordance was the bottom nav, which
+   * goes somewhere else — and it declared its own viewport, scroller, footer
+   * slot and nav. Keeps a contentStyle for the 800px reading width a legal
+   * document needs on desktop; no spacing in it.
+   */
+  {
+    file: "src/screens/CustomerLegalDocumentScreen.tsx",
+    contentStyle: "reading",
+  },
   {
     file: "src/screens/CustomerProfileLinkEmailScreen.tsx",
     contentStyle: null,
@@ -117,15 +130,22 @@ const FRAME_PAGES: ReadonlyArray<{
   { file: "src/screens/CustomerWalletCouponsScreen.tsx", contentStyle: null },
 ];
 
-/** Pull one `StyleSheet.create` entry's body, comments stripped. */
+/**
+ * Pull one `StyleSheet.create` entry's body, comments stripped.
+ *
+ * Delegates the FINDING to the shared scanner, which closes a block on its
+ * brace rather than on a newline. The local regex this replaced needed
+ * `\n<indent>},` to terminate, which a single-line entry — `reading: {
+ * maxWidth: 800 },` — never produces: it ran on and swallowed the style after
+ * it, then reported that style's spacing as this one's. The same hole was
+ * fixed in `styleBlocks` itself; this was a third copy of it.
+ */
 function styleBody(source: string, name: string): string {
-  const match = source.match(
-    new RegExp(`\\n\\s{2,6}${name}: \\{([\\s\\S]*?)\\n\\s{2,6}\\},`),
-  );
-  if (!match) {
+  const body = styleBlocks(source).get(name);
+  if (body === undefined) {
     throw new Error(`style "${name}" not found`);
   }
-  return match[1]
+  return body
     .split("\n")
     .map((line) => line.trim())
     .filter(
