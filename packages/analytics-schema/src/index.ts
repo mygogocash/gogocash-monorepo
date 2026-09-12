@@ -875,6 +875,34 @@ export interface PushPermissionProps {
   is_reprompt?: boolean;
 }
 
+/**
+ * Cross-surface OS permission funnel (#2653 / epic #2646).
+ * `platform` rides on GlobalSuperProperties — do not duplicate here.
+ * Prefer this for grant/deny/open_settings dashboards; legacy
+ * `push_permission_*` / `gototrack_permission_*` stay for existing insights.
+ */
+export type SystemPermissionKind =
+  | "notifications"
+  | "camera"
+  | "photos"
+  | "usage_access";
+
+export type SystemPermissionOutcomeValue =
+  | "grant"
+  | "deny"
+  | "open_settings";
+
+export interface SystemPermissionOutcomeProps {
+  permission: SystemPermissionKind;
+  outcome: SystemPermissionOutcomeValue;
+  prompt_context?: string;
+  is_reprompt?: boolean;
+  /** Present when outcome === open_settings */
+  open_settings_result?: "opened" | "failed" | "unsupported";
+  /** openAppSettings method id — enum-like, never a URL or package path blob */
+  open_settings_method?: string;
+}
+
 export interface PushEventProps {
   campaign_id?: string;
   notification_type?: string;
@@ -1154,6 +1182,7 @@ export interface EventPayloadMap {
   push_permission_requested: PushPermissionProps;
   push_permission_granted: PushPermissionProps;
   push_permission_denied: PushPermissionProps;
+  system_permission_outcome: SystemPermissionOutcomeProps;
   push_received: PushEventProps;
   push_opened: PushEventProps;
   referral_link_shared: ReferralSharedProps;
@@ -1320,6 +1349,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   push_permission_requested: ["PH"],
   push_permission_granted: ["PH"],
   push_permission_denied: ["PH"],
+  system_permission_outcome: ["PH"],
   push_received: ["PH"],
   push_opened: ["PH"],
   referral_link_shared: ["PH", "GA"],

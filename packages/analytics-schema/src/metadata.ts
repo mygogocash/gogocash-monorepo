@@ -128,6 +128,11 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "gototrack_prompt_shown",
   "gototrack_prompt_accepted",
   "gototrack_disabled",
+  // apps/app/src/push/pushPermissionTelemetry.ts + consent/systemPermissionTelemetry.ts (#2653)
+  "push_permission_requested",
+  "push_permission_granted",
+  "push_permission_denied",
+  "system_permission_outcome",
   // apps/app/src/quest/questTaskTelemetry.ts
   "quest_task_viewed",
   "leaderboard_viewed",
@@ -907,6 +912,14 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "Push permission denied",
+  },
+  system_permission_outcome: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "OS permission grant, deny, or open_settings across push / camera / photos / usage_access",
   },
   push_received: {
     source: "client",

@@ -15,6 +15,7 @@ import {
   trackGoGoTrackPermissionDenied,
   trackGoGoTrackPermissionGranted,
   trackGoGoTrackPermissionRequested,
+  trackGoGoTrackOpenSettings,
 } from "./telemetry";
 
 export type GoGoTrackMatch = {
@@ -131,6 +132,12 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
       // app, we still know they tapped 'ask'.
       trackGoGoTrackPermissionRequested({ permissionType: "usage_access" });
       await options.detector.openUsageAccessSettings();
+      // T6 (#2653): align Usage Access settings hand-off with push/spend
+      // open_settings funnel (native intent; treat successful await as opened).
+      trackGoGoTrackOpenSettings({
+        permissionType: "usage_access",
+        outcome: "opened",
+      });
     },
 
     async start(): Promise<GoGoTrackStartResult> {

@@ -72,6 +72,7 @@ describe("spend media permission cold-start + wiring contract (#2651)", () => {
     expect(front).toContain("spendMediaPermissionCopy.openSettings");
     expect(front).toContain('AppState.addEventListener("change"');
     expect(front).toContain("trackSpendMediaOpenSettings");
+    expect(front).toContain("source: slipMediaDeniedSource");
     // Files path stays available when media is denied.
     expect(front).toContain('from === "files"');
     expect(front).toContain("pickSpendSlipPhoto");

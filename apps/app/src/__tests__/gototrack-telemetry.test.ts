@@ -44,32 +44,72 @@ describe("gototrack/telemetry", () => {
     );
   });
 
-  it("trackGoGoTrackPermissionGranted > emits gototrack_permission_granted with permission_type", async () => {
+  it("trackGoGoTrackPermissionGranted > emits gototrack_permission_granted + system_permission_outcome", async () => {
     const { trackGoGoTrackPermissionGranted } = await import(
       "@mobile/gototrack/telemetry"
     );
 
     trackGoGoTrackPermissionGranted({ permissionType: "usage_access" });
 
-    expect(trackClientEvent).toHaveBeenCalledOnce();
-    expect(trackClientEvent).toHaveBeenCalledWith(
+    expect(trackClientEvent).toHaveBeenCalledTimes(2);
+    expect(trackClientEvent).toHaveBeenNthCalledWith(
+      1,
       "gototrack_permission_granted",
       { permission_type: "usage_access" },
     );
+    expect(trackClientEvent).toHaveBeenNthCalledWith(
+      2,
+      "system_permission_outcome",
+      {
+        permission: "usage_access",
+        outcome: "grant",
+        prompt_context: "gototrack",
+      },
+    );
   });
 
-  it("trackGoGoTrackPermissionDenied > emits gototrack_permission_denied with permission_type", async () => {
+  it("trackGoGoTrackPermissionDenied > emits gototrack_permission_denied + system_permission_outcome", async () => {
     const { trackGoGoTrackPermissionDenied } = await import(
       "@mobile/gototrack/telemetry"
     );
 
     trackGoGoTrackPermissionDenied({ permissionType: "usage_access" });
 
-    expect(trackClientEvent).toHaveBeenCalledOnce();
-    expect(trackClientEvent).toHaveBeenCalledWith(
+    expect(trackClientEvent).toHaveBeenCalledTimes(2);
+    expect(trackClientEvent).toHaveBeenNthCalledWith(
+      1,
       "gototrack_permission_denied",
       { permission_type: "usage_access" },
     );
+    expect(trackClientEvent).toHaveBeenNthCalledWith(
+      2,
+      "system_permission_outcome",
+      {
+        permission: "usage_access",
+        outcome: "deny",
+        prompt_context: "gototrack",
+      },
+    );
+  });
+
+  it("trackGoGoTrackOpenSettings > emits system_permission_outcome open_settings", async () => {
+    const { trackGoGoTrackOpenSettings } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    trackGoGoTrackOpenSettings({
+      permissionType: "usage_access",
+      outcome: "opened",
+    });
+
+    expect(trackClientEvent).toHaveBeenCalledOnce();
+    expect(trackClientEvent).toHaveBeenCalledWith("system_permission_outcome", {
+      permission: "usage_access",
+      outcome: "open_settings",
+      prompt_context: "gototrack",
+      open_settings_result: "opened",
+      open_settings_method: "usage_access_settings",
+    });
   });
 
   it("trackGoGoTrackPromptShown > emits gototrack_prompt_shown with merchant_id + trigger_source", async () => {

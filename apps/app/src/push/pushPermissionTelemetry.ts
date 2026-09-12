@@ -1,14 +1,18 @@
 import { trackClientEvent } from "@mobile/analytics/bus";
+import {
+  trackSystemPermissionOutcome,
+  type SystemPermissionOpenSettingsResult,
+} from "@mobile/consent/systemPermissionTelemetry";
 
 /**
- * Push OS-permission telemetry (#2650 hooks for T6 #2653).
+ * Push OS-permission telemetry (#2650 hooks + T6 #2653).
  *
- * Emits existing schema events (`push_permission_*`). `open_settings` is not
- * in analytics-schema yet — `trackPushOpenSettings` is the call-site hook T6
- * fills in without rewriting Account Settings.
+ * Emits legacy `push_permission_*` (existing insights) plus the cross-surface
+ * `system_permission_outcome` for grant / deny / open_settings.
  */
 
 const PROMPT_CONTEXT = "account_settings";
+const PERMISSION = "notifications" as const;
 
 export function trackPushPermissionRequested(input?: {
   isReprompt?: boolean;
@@ -30,6 +34,14 @@ export function trackPushPermissionGranted(input?: {
       ? { is_reprompt: input.isReprompt }
       : {}),
   });
+  trackSystemPermissionOutcome({
+    permission: PERMISSION,
+    outcome: "grant",
+    promptContext: PROMPT_CONTEXT,
+    ...(input?.isReprompt !== undefined
+      ? { isReprompt: input.isReprompt }
+      : {}),
+  });
 }
 
 export function trackPushPermissionDenied(input?: {
@@ -41,18 +53,32 @@ export function trackPushPermissionDenied(input?: {
       ? { is_reprompt: input.isReprompt }
       : {}),
   });
+  trackSystemPermissionOutcome({
+    permission: PERMISSION,
+    outcome: "deny",
+    promptContext: PROMPT_CONTEXT,
+    ...(input?.isReprompt !== undefined
+      ? { isReprompt: input.isReprompt }
+      : {}),
+  });
 }
 
-export type PushOpenSettingsOutcome = "opened" | "failed" | "unsupported";
+export type PushOpenSettingsOutcome = SystemPermissionOpenSettingsResult;
 
 /**
  * Call when the member taps Open Settings after a push deny.
- * No-op until T6 lands a schema event (e.g. `push_open_settings`).
  */
-export function trackPushOpenSettings(_input: {
+export function trackPushOpenSettings(input: {
   outcome: PushOpenSettingsOutcome;
   method?: string;
 }): void {
-  // T6 (#2653): replace with trackClientEvent once analytics-schema adds it.
-  void _input;
+  trackSystemPermissionOutcome({
+    permission: PERMISSION,
+    outcome: "open_settings",
+    promptContext: PROMPT_CONTEXT,
+    openSettingsResult: input.outcome,
+    ...(input.method !== undefined
+      ? { openSettingsMethod: input.method }
+      : {}),
+  });
 }

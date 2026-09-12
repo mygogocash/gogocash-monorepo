@@ -552,8 +552,11 @@ export function CustomerSpendScreen() {
           ? "unsupported"
           : "failed",
       ...(result.ok ? { method: result.method } : {}),
+      ...(slipMediaDeniedSource
+        ? { source: slipMediaDeniedSource }
+        : {}),
     });
-  }, []);
+  }, [slipMediaDeniedSource]);
 
   // After Open Settings, re-peek when the app returns — clear denied UI only
   // when the *denied* source flips on (photos ≠ camera OS grants).
