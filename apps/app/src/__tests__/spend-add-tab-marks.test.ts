@@ -108,7 +108,20 @@ describe("GoGoSpend add tab > the select bar tells the truth about itself", () =
     // "chosen" variant was applied on every render and the base border colour
     // underneath it was never once drawn.
     expect(importScreen).not.toContain("selectBarChosen");
-    expect(importScreen).toContain("style={styles.selectBar}");
+    // The invariant, not the markup: `styles.selectBar` is applied as a bare,
+    // unconditional entry — never behind its own `chosen ? … : …` or
+    // `chosen && …` gate. Isolating just the one JSX line that uses it (as
+    // opposed to the `selectBar: {` style-block definition) and checking it
+    // verbatim, rather than pinning the whole `style={...}` prop's exact
+    // text, means a legitimate neighbour in that prop — `pressed &&
+    // styles.controlPressed`, added when this Pressable gained a pressed
+    // state — does not trip this, while a reintroduced conditional wrapped
+    // around `styles.selectBar` ITSELF still would.
+    const selectBarUsages = importScreen
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /^styles\.selectBar\b/.test(line));
+    expect(selectBarUsages).toEqual(["styles.selectBar,"]);
     const bar = styleBlock(importScreen, "selectBar");
     expect(bar).toContain("borderColor: colors.primary,");
     expect(bar).not.toContain("colors.controlLine");
