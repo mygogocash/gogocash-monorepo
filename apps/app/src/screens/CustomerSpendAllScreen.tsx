@@ -1031,6 +1031,9 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.title,
+      // Matches the add sheet's own amountCurrency, which has had this since
+      // it shipped — the two copies of this style had drifted apart.
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.titleWeight,
     },
     amountInput: {
@@ -1038,6 +1041,7 @@ function createStyles(colors: ThemeColors) {
       flex: 1,
       fontFamily: typography.family,
       fontSize: typography.headline,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.titleWeight,
       // Without this the field keeps its intrinsic width and pushes the row
       // past the card's right edge.

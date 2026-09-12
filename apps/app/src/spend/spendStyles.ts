@@ -968,17 +968,27 @@ export function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.caption,
       lineHeight: typography.captionLineHeight,
     },
+    /*
+     * The month's answer, so it gets what every other amount on this card
+     * already has: tabular digits, so it lines up under the two bar totals it
+     * is the difference of, and a line box of its own — the #2630 clipping
+     * class, which happy-dom cannot see.
+     */
     duoBalanceLeft: {
       color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
     },
     duoBalanceShort: {
       color: colors.danger,
       fontFamily: typography.family,
       fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
     },
     /** One direction's categories, headed only when both are on screen. */
     groupWrap: {
