@@ -35,15 +35,30 @@ const scan = scanSpendFigures(sources);
  * A floor per sheet, not one number for all four: the shared control module
  * declares eight controls and the front page declares over a hundred, so a
  * single threshold is either useless on one end or a false alarm on the other.
- * Each floor sits well under today's count (131 / 8 / 51 / 41) — low enough to
- * survive ordinary pruning, high enough that a parse that quietly stopped
- * reading, which is this scanner's real failure mode, cannot slip under it.
+ *
+ * `blocks` floors the PARSE. `all` and `money` floor the DERIVATION, which is a
+ * separate failure: every other assertion in this file names a specific style,
+ * so a regression that still returns the pinned names while quietly dropping
+ * the unpinned ones passes all of them. A JSX shape this scanner cannot read —
+ * a fragment-wrapped child, a template-literal attribute — would take
+ * `spendStyles.money` from ten to four, and the guard fed by it would then
+ * check four figures instead of ten while staying green. That is the failure
+ * this whole module exists to end, relocated one level down.
+ *
+ * Today: 131/15/10, 8/0/0, 51/8/5, 41/0/0. Each floor is about three quarters
+ * of that, nudged to a round number, so that NO floor tolerates more than a
+ * 30% collapse (the worst is money on the front page, 7 of 10) while ordinary
+ * pruning — the previous task deleted thirteen style keys — stays green.
+ *
+ * The two zeroes are facts, not blanks: neither sheet declares a figure today.
+ * What keeps them honest is the disk walk above, which fails if either stops
+ * being scanned at all.
  */
-const MIN_BLOCKS: Record<string, number> = {
-  "src/spend/spendStyles.ts": 100,
-  "src/spend/spendSharedControlStyles.ts": 6,
-  "src/screens/CustomerSpendAllScreen.tsx": 40,
-  "src/screens/CustomerSpendImportScreen.tsx": 30,
+const FLOORS: Record<string, { blocks: number; all: number; money: number }> = {
+  "src/spend/spendStyles.ts": { blocks: 100, all: 11, money: 7 },
+  "src/spend/spendSharedControlStyles.ts": { blocks: 6, all: 0, money: 0 },
+  "src/screens/CustomerSpendAllScreen.tsx": { blocks: 40, all: 6, money: 4 },
+  "src/screens/CustomerSpendImportScreen.tsx": { blocks: 30, all: 0, money: 0 },
 };
 
 /** Every spend source on disk: all of `src/spend`, plus the Spend screens. */
@@ -58,6 +73,22 @@ function spendFilesOnDisk(): string[] {
       found.push(`${dir}/${entry}`);
     }
   }
+  return found.sort();
+}
+
+/** Every `.ts`/`.tsx` under `src`, so nothing can hide one directory over. */
+function everySourceFile(): string[] {
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(path.join(mobileRoot, dir), {
+      withFileTypes: true,
+    })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(rel);
+      else if (/\.tsx?$/.test(entry.name)) found.push(rel);
+    }
+  };
+  walk("src");
   return found.sort();
 }
 
@@ -90,16 +121,47 @@ describe("the two lists cannot go stale the way the old one did", () => {
     );
   });
 
+  /*
+   * The walk above only looks in `src/spend` and at `src/screens/*Spend*`. A
+   * spend figure rendered from a shared component one directory over would be
+   * unscanned AND unflagged — route 1 again, moved into the directory pair. So
+   * the blind spot announces itself: this searches ALL of `src` for anything
+   * that reaches a spend stylesheet and fails if it lies outside the two lists.
+   *
+   * Reading every source costs about 13MB per run, which is why it checks for
+   * REACHING a sheet rather than re-deriving figures repo-wide. `src/__tests__`
+   * and `src/test-support` are excluded: they read the sheets in order to guard
+   * them (spend-shared-controls.test.ts asserts on the literal text
+   * `...createSpendSharedControlStyles(colors),`), which is not rendering.
+   */
+  it("leaves no spend stylesheet reader outside the two walked directories", () => {
+    const REACHES_A_SHEET =
+      /from "[^"]*spend\/(?:spendStyles|spendSharedControlStyles)"|createSpend(?:Styles|SharedControlStyles)\(/;
+    const known = new Set<string>([
+      ...SPEND_STYLE_SHEETS,
+      ...SPEND_STYLE_CONSUMERS.map(([consumer]) => consumer),
+    ]);
+    const everySource = everySourceFile();
+    // The walk itself must not be the silent one.
+    expect(everySource).toEqual(expect.arrayContaining([...known]));
+    const strays = everySource.filter(
+      (file) =>
+        !known.has(file) &&
+        !file.startsWith("src/__tests__/") &&
+        !file.startsWith("src/test-support/") &&
+        REACHES_A_SHEET.test(read(file)),
+    );
+    expect(strays).toEqual([]);
+  });
+
   it("pairs every consumer with a sheet that is itself scanned", () => {
     for (const [consumer, sheet] of SPEND_STYLE_CONSUMERS) {
       expect(SPEND_STYLE_SHEETS, consumer).toContain(sheet);
     }
   });
 
-  it("keeps a block floor for every sheet it scans", () => {
-    expect(Object.keys(MIN_BLOCKS).sort()).toEqual(
-      [...SPEND_STYLE_SHEETS].sort(),
-    );
+  it("keeps floors for every sheet it scans", () => {
+    expect(Object.keys(FLOORS).sort()).toEqual([...SPEND_STYLE_SHEETS].sort());
   });
 });
 
@@ -109,7 +171,21 @@ describe("the scanner reads the real tree", () => {
       // A scanner that silently read nothing would make every downstream
       // guard pass for the wrong reason.
       expect(styleBlocks(sources[sheet]).size, sheet).toBeGreaterThanOrEqual(
-        MIN_BLOCKS[sheet],
+        FLOORS[sheet].blocks,
+      );
+    }
+  });
+
+  it("derives as many figure styles as it does today", () => {
+    // The size check the pinned names cannot make: they would all still pass
+    // while the rest of the set quietly emptied out underneath them.
+    for (const sheet of SPEND_STYLE_SHEETS) {
+      const found = scan.get(sheet)!;
+      expect(found.all.size, `${sheet} all`).toBeGreaterThanOrEqual(
+        FLOORS[sheet].all,
+      );
+      expect(found.money.size, `${sheet} money`).toBeGreaterThanOrEqual(
+        FLOORS[sheet].money,
       );
     }
   });
