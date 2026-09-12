@@ -331,7 +331,7 @@ export function createSpendStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       // Without this the field keeps its intrinsic width and shoves the
-      // currency mark off the panel's right edge.
+      // trailing camera button off the panel's right edge.
       minWidth: 0,
       fontFamily: typography.family,
       // +8 on the headline scale (owner call 2026-08-30) — the typed number is
