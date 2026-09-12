@@ -68,6 +68,7 @@ vi.mock("@mobile/spend/spendResource", () => spendApi);
 vi.mock("@mobile/spend/spendTelemetry", () => ({ trackSpendTxAdded: vi.fn() }));
 
 import { CustomerSpendScreen } from "@mobile/screens/CustomerSpendScreen";
+import { CustomerSpendAllScreen } from "@mobile/screens/CustomerSpendAllScreen";
 import {
   SPEND_INTRO_STORAGE_KEY,
   setSpendIntroStoreForTests,
@@ -250,5 +251,114 @@ describe("GoGoSpend overview > moments the policy silences", () => {
       expect(router.push).toHaveBeenCalledWith("/spend/all");
     });
     expect(fired()).toEqual([]);
+  });
+});
+
+function renderRecords() {
+  return render(
+    createElement(
+      ThemeProvider,
+      {},
+      createElement(LocaleProvider, {}, createElement(CustomerSpendAllScreen)),
+    ),
+  );
+}
+
+describe("GoGoSpend records > moments that fire", () => {
+  it("given the add panel is opened > then it rises on an impact", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+
+    expect(fired()).toEqual(["impact"]);
+  });
+
+  it("given the add panel is cancelled > then nothing fires", async () => {
+    /*
+     * Closing is not a commit. The policy names `sheetOpen`, not "sheetToggle",
+     * and abandoning a half-typed expense is not a moment to celebrate.
+     */
+    renderRecords();
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+    await act(async () => {});
+    haptics.impact.mockClear();
+
+    fireEvent.click(await screen.findByText("Cancel"));
+
+    expect(fired()).toEqual([]);
+  });
+
+  it("given the direction filter changes > then it fires selection", async () => {
+    renderRecords();
+
+    /*
+     * Plain "Expense" text is ambiguous on this screen: the totals row prints
+     * the bare word too (CustomerSpendAllScreen.tsx's framesRow), and that
+     * frame is not a control. Scoped to the accessible button name, which
+     * only the segment button carries — the frame's label sits in a plain
+     * `View`/`Text` pair with no button role at all.
+     */
+    fireEvent.click(await screen.findByRole("button", { name: "Expense" }));
+
+    expect(fired()).toEqual(["selection"]);
+  });
+
+  it("given a category chip is picked > then it fires selection", async () => {
+    renderRecords();
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+    await act(async () => {});
+    haptics.impact.mockClear();
+
+    fireEvent.click(await screen.findByText("Travel"));
+
+    expect(fired()).toEqual(["selection"]);
+  });
+
+  it("given a save lands > then it fires success, and a failure fires error", async () => {
+    renderRecords();
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+    const amount = await screen.findByLabelText("Amount in baht");
+    fireEvent.change(amount, { target: { value: "240.50" } });
+    await act(async () => {});
+    haptics.impact.mockClear();
+    fireEvent.click(await screen.findByText("Save"));
+
+    await waitFor(() => {
+      expect(haptics.success).toHaveBeenCalledTimes(1);
+    });
+    expect(haptics.error).not.toHaveBeenCalled();
+  });
+
+  it("given a rejected save > then it fires error only", async () => {
+    renderRecords();
+    spendApi.addSpendTx.mockRejectedValue(new Error("428"));
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+    const amount = await screen.findByLabelText("Amount in baht");
+    fireEvent.change(amount, { target: { value: "10" } });
+    await act(async () => {});
+    haptics.impact.mockClear();
+    fireEvent.click(await screen.findByText("Save"));
+
+    await waitFor(() => {
+      expect(haptics.error).toHaveBeenCalledTimes(1);
+    });
+    expect(haptics.success).not.toHaveBeenCalled();
+  });
+
+  it("given an amount that is not a number > then nothing fires before the write", async () => {
+    /*
+     * `onAdd` returns early on a bad amount. A member who typed nothing has
+     * committed nothing, so the buzz belongs after the guards, not before.
+     */
+    renderRecords();
+    fireEvent.click(await screen.findByText("＋ Add expense"));
+    await act(async () => {});
+    haptics.impact.mockClear();
+
+    fireEvent.click(await screen.findByText("Save"));
+
+    expect(await screen.findByText("Type an amount first.")).toBeTruthy();
+    expect(fired()).toEqual([]);
+    expect(spendApi.addSpendTx).not.toHaveBeenCalled();
   });
 });

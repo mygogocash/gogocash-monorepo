@@ -1,7 +1,7 @@
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { IntlContext } from "react-intl";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
@@ -42,6 +42,12 @@ import {
 import { spendCategoryLine } from "@mobile/spend/spendCategoryLine";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { AnimatedPressable } from "@mobile/theme/animatedMotion";
+import { motion } from "@mobile/theme/motion";
+import { configureStageChange } from "@mobile/theme/stageChange";
+import { useSpringPop } from "@mobile/theme/useSpringPop";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
@@ -133,6 +139,12 @@ export function CustomerSpendAllScreen() {
     tone: "good" | "bad";
     at: "add" | "row" | "page";
   } | null>(null);
+  /*
+   * A counter, not the message text: two saves in a row produce the same
+   * "Saved." string, and a pop that fires only when the words change would
+   * skip the second one.
+   */
+  const [savedCount, setSavedCount] = useState(0);
 
   /*
    * Adding, from the page a member is already reading (owner call 2026-09-11).
@@ -149,6 +161,19 @@ export function CustomerSpendAllScreen() {
   const [newCategory, setNewCategory] = useState<string>(
     STARTER_EXPENSE_CATEGORIES[0],
   );
+
+  const reducedMotion = useReducedMotion();
+  const directionPop = useSpringPop(direction);
+  const categoryPop = useSpringPop(newCategory);
+  /*
+   * The one earned overshoot on these three tabs.
+   *
+   * The bouncy spring preset (motion.ts's spring table) is rationed by its
+   * own doc comment to moments that are genuinely good news — "a save
+   * landing" is the example it gives. Every other control here arrives and
+   * stops.
+   */
+  const savedPop = useSpringPop(savedCount, motion.spring.bouncy);
 
   const refresh = useCallback(async () => {
     try {
@@ -221,9 +246,12 @@ export function CustomerSpendAllScreen() {
         await updateSpendTx(row.id, patch);
         setOpenId(null);
         setMessage({ text: tc("Changed."), tone: "good", at: "page" });
+        setSavedCount((count) => count + 1);
+        playHaptic("saveLanded");
         await refresh();
       } catch {
         setMessage({ text: tc("Could not change that. Try again."), tone: "bad", at: "row" });
+        playHaptic("saveFailed");
       } finally {
         setBusy(false);
       }
@@ -255,9 +283,12 @@ export function CustomerSpendAllScreen() {
       setNewAmount("");
       setAdding(false);
       setMessage({ text: tc("Saved."), tone: "good", at: "page" });
+      setSavedCount((count) => count + 1);
+      playHaptic("saveLanded");
       await refresh();
     } catch {
       setMessage({ text: tc("Could not save that. Try again."), tone: "bad", at: "add" });
+      playHaptic("saveFailed");
     } finally {
       setBusy(false);
     }
@@ -365,7 +396,10 @@ export function CustomerSpendAllScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
-          onPress={() => setMonthDropdownOpen((open) => !open)}
+          onPress={() => {
+            configureStageChange(reducedMotion);
+            setMonthDropdownOpen((open) => !open);
+          }}
           style={styles.monthDropdown}
         >
           <Text style={styles.monthDropdownLabel}>
@@ -387,6 +421,8 @@ export function CustomerSpendAllScreen() {
                   key={m.month}
                   accessibilityRole="button"
                   onPress={() => {
+                    playHaptic("segmentChange");
+                    configureStageChange(reducedMotion);
                     setSelectedMonth(m.month);
                     setMonthDropdownOpen(false);
                     setOpenId(null);
@@ -423,16 +459,19 @@ export function CustomerSpendAllScreen() {
             ["out", "Expense"],
           ] as const
         ).map(([value, label]) => (
-          <Pressable
+          <AnimatedPressable
             key={value}
             accessibilityRole="button"
             onPress={() => {
+              playHaptic("segmentChange");
+              configureStageChange(reducedMotion);
               setDirection(value);
               setOpenId(null);
             }}
             style={[
               styles.segmentButton,
               direction === value && styles.segmentButtonActive,
+              direction === value ? directionPop : null,
             ]}
           >
             <Text
@@ -443,7 +482,7 @@ export function CustomerSpendAllScreen() {
             >
               {tc(label)}
             </Text>
-          </Pressable>
+          </AnimatedPressable>
         ))}
       </View>
 
@@ -470,8 +509,31 @@ export function CustomerSpendAllScreen() {
     </View>
   );
 
-  const messageNode = (where: "add" | "row" | "page") =>
-    message && message.at === where ? (
+  const messageNode = (where: "add" | "row" | "page") => {
+    if (!message || message.at !== where) return null;
+    /*
+     * Only the page-level slot ever carries a landed save: onAdd and onSave
+     * both close their own control on success and hand the line off here, so
+     * this is the one messageNode call that can ever show "Saved."/"Changed."
+     * The add/row slots only ever show a validation or failure line, and a
+     * bounce on bad news is not the one earned overshoot.
+     */
+    if (where === "page") {
+      return (
+        <Animated.Text
+          accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+          style={[
+            styles.message,
+            message.tone === "bad" && styles.messageBad,
+            savedPop,
+          ]}
+          testID={`spend-message-${message.tone}`}
+        >
+          {message.text}
+        </Animated.Text>
+      );
+    }
+    return (
       <Text
         accessibilityRole={message.tone === "bad" ? "alert" : undefined}
         style={[styles.message, message.tone === "bad" && styles.messageBad]}
@@ -479,7 +541,8 @@ export function CustomerSpendAllScreen() {
       >
         {message.text}
       </Text>
-    ) : null;
+    );
+  };
 
   return (
     /*
@@ -513,6 +576,10 @@ export function CustomerSpendAllScreen() {
           accessibilityState={{ expanded: adding }}
           onPress={() => {
             setMessage(null);
+            // Opening raises a form; closing abandons one. Only the first is
+            // a commitment, so only the first gets a verb.
+            if (!adding) playHaptic("sheetOpen");
+            configureStageChange(reducedMotion);
             setAdding((open) => !open);
           }}
           style={styles.addToggle}
@@ -542,12 +609,15 @@ export function CustomerSpendAllScreen() {
                 const look = spendCategoryLookFor(name, ownCategories);
                 const picked = newCategory === name;
                 return (
-                  <Pressable
+                  <AnimatedPressable
                     key={name}
                     accessibilityRole="button"
                     accessibilityState={{ selected: picked }}
                     hitSlop={CHIP_HIT_SLOP}
-                    onPress={() => setNewCategory(name)}
+                    onPress={() => {
+                      playHaptic("segmentChange");
+                      setNewCategory(name);
+                    }}
                     style={[
                       styles.chip,
                       /*
@@ -564,6 +634,7 @@ export function CustomerSpendAllScreen() {
                         ? { backgroundColor: look.hue, borderColor: look.hue }
                         : null,
                       picked && !look.hue ? styles.chipOnNeutral : null,
+                      picked ? categoryPop : null,
                     ]}
                   >
                     <Text style={styles.chipEmoji}>{look.emoji}</Text>
@@ -576,7 +647,7 @@ export function CustomerSpendAllScreen() {
                     >
                       {tc(name)}
                     </Text>
-                  </Pressable>
+                  </AnimatedPressable>
                 );
               })}
             </View>
