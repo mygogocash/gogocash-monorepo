@@ -84,8 +84,15 @@ import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { translateCopy } from "@mobile/i18n/messages";
 
+/**
+ * The poll's own two numbers, mirrored here (not imported: the screen does
+ * not export them) so a tick-boundary test can name exactly what it means.
+ */
+const POLL_TICK_MS = 1500;
+const POLL_TICKS = 20;
+
 /** 20 ticks at 1.5s — the whole fast poll, in one advance. */
-const WHOLE_POLL_MS = 20 * 1500;
+const WHOLE_POLL_MS = POLL_TICKS * POLL_TICK_MS;
 
 function renderImportPage() {
   return render(
@@ -179,4 +186,48 @@ describe("GoGoSpend import > the poll's timeout is not a dead end", () => {
       expect(translateCopy("Check again", locale)).not.toBe("Check again");
     },
   );
+
+  it("given 19 of the 20 ticks > then the resume control has not appeared yet", async () => {
+    renderImportPage();
+    fireEvent.click(await screen.findByText("Upload your file"));
+    await act(async () => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync((POLL_TICKS - 1) * POLL_TICK_MS);
+    });
+
+    expect(screen.queryByText(SPEND_IMPORT_STILL_RUNNING)).toBeNull();
+    expect(screen.queryByText("Check again")).toBeNull();
+
+    // The 20th tick, and only the 20th, is what surfaces it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_TICK_MS);
+    });
+    expect(screen.getByText("Check again")).toBeTruthy();
+  });
+
+  it("given a fresh import starts after a timeout > then the stale resume control cannot redirect it", async () => {
+    await importUntilTimeout();
+    // job-1 timed out: stalledJobId now points at it, and "Check again" is
+    // the only thing on screen that can act on that id.
+
+    spendApi.enqueueSpendImport.mockResolvedValueOnce({
+      job_id: "job-2",
+      status: "queued",
+    });
+    fireEvent.click(screen.getByText("Upload your file"));
+    await act(async () => {});
+
+    // job-2 is now the live poll target. A control that still offered to
+    // recheck job-1 would, if tapped, hand job-1's id back to `setJobId` and
+    // silently steal the effect away from the import that is actually
+    // running — orphaning job-2 with nothing left polling it. The control
+    // must not survive to do that.
+    expect(screen.queryByText("Check again")).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_TICK_MS);
+    });
+    // And the poll that IS running is job-2's, not a resurrected job-1.
+    expect(spendApi.fetchSpendImportJob).toHaveBeenLastCalledWith("job-2");
+  });
 });

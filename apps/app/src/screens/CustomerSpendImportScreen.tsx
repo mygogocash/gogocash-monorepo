@@ -229,6 +229,16 @@ export function CustomerSpendImportScreen() {
     try {
       trackSpendImportStarted("unknown");
       const result = await enqueueSpendImport(picked.blob, picked.filename);
+      /*
+       * A fresh import supersedes whatever the last one left behind.
+       *
+       * Without this, a stale `stalledJobId` from a PRIOR timed-out job
+       * survives this new job's whole run: its "Check again" stays gated
+       * only on `stalledJobId` being set, so it keeps rendering right through
+       * this poll, and a tap on it hands the OLD id back to `setJobId` —
+       * hijacking the effect away from the import that is actually running.
+       */
+      setStalledJobId(null);
       setJobId(result.job_id);
       setMessage(tc("Import queued. Stay on this page while we read it."));
     } catch (error) {
@@ -385,9 +395,17 @@ export function CustomerSpendImportScreen() {
       </View>
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
-      {stalledJobId ? (
+      {/*
+       * `!jobId` alongside `stalledJobId`: a second guard, not a substitute
+       * for clearing `stalledJobId` above. That clear is what stops the id
+       * from outliving this import; this is what stops the control from ever
+       * reading as "ask again" while a poll is already live and doing exactly
+       * that on its own.
+       */}
+      {stalledJobId && !jobId ? (
         <Pressable
           accessibilityRole="button"
+          disabled={busy}
           onPress={onCheckAgain}
           style={styles.secondaryButton}
         >
