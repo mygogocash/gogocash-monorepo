@@ -15,8 +15,6 @@ import {
   EDIT_BUTTON_HEIGHT,
   ENTRY_GROUP_OUTER_GAP,
   ENTRY_GROUP_ROW_GAP,
-  INTRO_FIGURE_LINE,
-  INTRO_FIGURE_SIZE,
   INTRO_GROUP_GAP,
   INTRO_HEADLINE_LINE,
   INTRO_HEADLINE_SIZE,
@@ -156,10 +154,20 @@ export function createSpendStyles(colors: ThemeColors) {
     introSumBig: {
       color: SPEND_INTRO_FRAME.figure,
       fontFamily: typography.family,
-      fontSize: INTRO_FIGURE_SIZE,
+      fontSize: typography.displayLg.size,
       fontVariant: ["tabular-nums"],
       fontWeight: "700",
-      lineHeight: INTRO_FIGURE_LINE,
+      /*
+       * The THAI leading, unconditionally. 58/61 was a ratio of 1.05, under
+       * the 1.08 Anuphan floor display-type-scale.test.ts enforces on every
+       * display token — the marks Anuphan carries above and below the line had
+       * 3px to live in. A slightly loose Latin line is the cost; a clipped
+       * Thai mark is not a cost, it is a bug, and happy-dom cannot see either.
+       *
+       * Not read per-locale: these styles are memoized per THEME, so a
+       * locale-sensitive leading would go stale on a language switch.
+       */
+      lineHeight: typography.displayLg.lineTh,
     },
     introHeadline: {
       color: colors.ink,

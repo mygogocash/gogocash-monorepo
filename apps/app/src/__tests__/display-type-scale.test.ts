@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { typography } from "@mobile/theme/tokens";
 import {
   AMOUNT_TYPE_LIFT,
-  INTRO_FIGURE_SIZE,
   INTRO_HEADLINE_SIZE,
 } from "@mobile/spend/spendLayout";
 import {
@@ -70,9 +69,9 @@ describe("the display scale", () => {
  * This is a SOURCE assertion over spendStyles.ts, not a render assertion —
  * happy-dom has no font metrics, so a render test cannot see a clipped
  * ascender either. `fontSize` in that file is sometimes a numeric literal
- * (`14`) and sometimes an imported token (`INTRO_FIGURE_SIZE`,
+ * (`14`) and sometimes an imported or dotted token (`typography.displayLg.size`,
  * `typography.headline + AMOUNT_TYPE_LIFT`) — a purely textual guard cannot
- * tell "58" from a token that HAPPENS to be 58 without resolving the token.
+ * tell "56" from a token that HAPPENS to be 56 without resolving the token.
  * This guard resolves every identifier it finds against the SAME modules
  * spendStyles.ts itself imports them from (rather than a hand-typed number
  * that could drift from the source of truth), so it sees through the token
@@ -97,7 +96,7 @@ describe("no figure style sets a size above pageTitle without an explicit lineHe
     "typography.action": typography.action,
     "typography.headline": typography.headline,
     "typography.body": typography.body,
-    INTRO_FIGURE_SIZE,
+    "typography.displayLg.size": typography.displayLg.size,
     INTRO_HEADLINE_SIZE,
     AMOUNT_TYPE_LIFT,
     SPEND_INTRO_CAPTION_LIFT,
@@ -159,8 +158,29 @@ describe("no figure style sets a size above pageTitle without an explicit lineHe
     }
 
     // A guard that silently matched nothing would pass for the wrong reason.
-    // `introSumBig` (INTRO_FIGURE_SIZE, 58) is always in this file, so this
-    // can never legitimately read 0.
+    // `introSumBig` (typography.displayLg.size, 56) is always in this file, so
+    // this can never legitimately read 0.
     expect(stylesWithLargeFontSize).toBeGreaterThan(0);
+  });
+
+  it("the intro figure takes its leading from the display scale", () => {
+    // 58/61 is a ratio of 1.05 — below the 1.08 Anuphan floor this same file
+    // enforces on every display token. The hero figure of the first-look
+    // screen was the one place that floor was not actually applied.
+    const body = /\n(\s*)introSumBig: \{([\s\S]*?)\n\1\},/.exec(
+      spendStylesSource,
+    )?.[2];
+    expect(body, "introSumBig is missing from spendStyles").toBeDefined();
+    expect(body).toContain("fontSize: typography.displayLg.size");
+    expect(body).toContain("lineHeight: typography.displayLg.lineTh");
+  });
+
+  it("leaves no orphaned intro figure tokens behind", () => {
+    const layout = fs.readFileSync(
+      path.resolve(testDir, "../spend/spendLayout.ts"),
+      "utf8",
+    );
+    expect(layout).not.toContain("INTRO_FIGURE_SIZE");
+    expect(layout).not.toContain("INTRO_FIGURE_LINE");
   });
 });
