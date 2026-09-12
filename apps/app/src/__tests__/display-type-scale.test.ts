@@ -192,16 +192,46 @@ describe("no figure style sets a size above pageTitle without an explicit lineHe
  * without touching the display tokens, so every assertion above stayed green
  * while the exact #2630 failure sat one scale step larger in production.
  *
- * So this scans CONSUMERS, derived from the tree rather than from a list. A
- * screen written tomorrow is covered the day it is written.
+ * So this scans CONSUMERS, derived from the tree rather than from a list.
+ *
+ * Two corrections since the first version, both found by review:
+ *
+ * 1. It filtered blocks to the SHALLOWEST indentation in each file, copied
+ *    from a helper that scans one stylesheet at a time. Applied file-wide that
+ *    silently dropped every style of any sheet built inside a factory, because
+ *    a shallower sibling literal set the floor — 151 blocks across 15 files,
+ *    including all 46 on CustomerGoGoTrackScreen. The filter existed to reject
+ *    nested literals like `shadowOffset: { width, height }`; a block without a
+ *    `fontSize` is rejected anyway, so it is simply gone.
+ *
+ * 2. It resolved only integer literals and `typography.display*.size`, and
+ *    skipped anything else IN SILENCE — decimals, scale names, computed sizes.
+ *    Unresolved spellings are now recorded, and a new one fails here rather
+ *    than disappearing.
  */
 describe("display-size type in the app", () => {
   const SRC_ROOT = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "..",
   );
-  /** Top-level entries of a StyleSheet-shaped object literal. */
+  /** A named object-literal entry, of any shape. */
   const STYLE_BLOCK = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
+
+  /**
+   * Spellings this scan cannot turn into a number. Recorded rather than
+   * skipped: every one is far below the display floor today, and a NEW
+   * spelling fails this test so somebody decides deliberately.
+   */
+  const UNRESOLVED_SPELLINGS = new Set([
+    "scaled(10.5)",
+    "scaled(19)",
+    "scaled(10)",
+    "scaled(9.5)",
+    "SPEND_INTRO_CUP_LOOK.fontSize",
+    "typography.caption + SPEND_INTRO_CAPTION_LIFT",
+    "INTRO_HEADLINE_SIZE",
+    "typography.headline + AMOUNT_TYPE_LIFT",
+  ]);
 
   function sourceFiles(dir: string): string[] {
     const out: string[] = [];
@@ -218,45 +248,60 @@ describe("display-size type in the app", () => {
     return out;
   }
 
+  const scale = typography as unknown as Record<string, unknown>;
+
+  /** Pixels, or null when the expression is not a number this can read. */
+  function resolveSize(expression: string): number | null {
+    if (/^[\d.]+$/.test(expression)) return Number(expression);
+    const step = /^typography\.(\w+)\.size$/.exec(expression);
+    if (step) {
+      const entry = scale[step[1]];
+      if (typeof entry === "object" && entry !== null) {
+        const size = (entry as { size?: unknown }).size;
+        if (typeof size === "number") return size;
+      }
+      return null;
+    }
+    const named = /^typography\.(\w+)$/.exec(expression);
+    if (named && typeof scale[named[1]] === "number") {
+      return scale[named[1]] as number;
+    }
+    return null;
+  }
+
   const offenders: string[] = [];
+  const unresolved = new Set<string>();
+  const scannedFiles = new Set<string>();
+  let scanned = 0;
+
   for (const file of sourceFiles(SRC_ROOT)) {
     const source = fs.readFileSync(file, "utf8");
-    const found: Array<{ indent: number; name: string; body: string }> = [];
     let match: RegExpExecArray | null;
     STYLE_BLOCK.lastIndex = 0;
     while ((match = STYLE_BLOCK.exec(source))) {
-      found.push({
-        indent: match[1].length,
-        name: match[2],
-        body: match[3],
-      });
-    }
-    if (found.length === 0) continue;
-    const top = Math.min(...found.map((entry) => entry.indent));
-    for (const entry of found) {
-      if (entry.indent !== top) continue;
-      const literal = /fontSize:\s*(\d+)/.exec(entry.body);
-      const token = /fontSize:\s*typography\.(display\w*)\.size/.exec(
-        entry.body,
-      );
-      const size = token
-        ? typography[token[1] as (typeof DISPLAY_STEPS)[number]].size
-        : literal
-          ? Number(literal[1])
-          : null;
-      if (size === null || size < typography.display.size) continue;
+      const name = match[2];
+      const body = match[3];
+      const declared = /fontSize:\s*([^,\n]+)/.exec(body);
+      if (!declared) continue;
+      scanned += 1;
+      scannedFiles.add(path.relative(SRC_ROOT, file));
 
-      const thaiToken = /lineHeight:\s*typography\.\w+\.lineTh/.test(
-        entry.body,
-      );
-      if (thaiToken) continue;
-      const lineHeight = /lineHeight:\s*(\d+)/.exec(entry.body);
+      const expression = declared[1].trim();
+      const size = resolveSize(expression);
+      if (size === null) {
+        unresolved.add(expression);
+        continue;
+      }
+      if (size < typography.display.size) continue;
+
       const rel = path.relative(SRC_ROOT, file);
+      if (/lineHeight:\s*typography\.\w+\.lineTh/.test(body)) continue;
+      const lineHeight = /lineHeight:\s*([\d.]+)/.exec(body);
       if (!lineHeight) {
-        offenders.push(`${rel} → ${entry.name} (${size}px, no lineHeight)`);
+        offenders.push(`${rel} → ${name} (${size}px, no lineHeight)`);
       } else if (Number(lineHeight[1]) / size < 1.08) {
         offenders.push(
-          `${rel} → ${entry.name} (${size}px / ${lineHeight[1]}px, ratio ${(
+          `${rel} → ${name} (${size}px / ${lineHeight[1]}px, ratio ${(
             Number(lineHeight[1]) / size
           ).toFixed(2)})`,
         );
@@ -264,9 +309,34 @@ describe("display-size type in the app", () => {
     }
   }
 
-  it("scans a real tree", () => {
-    // Without this the assertion below passes when the walk finds nothing.
-    expect(sourceFiles(SRC_ROOT).length).toBeGreaterThan(100);
+  it("scans the styles, not just the files", () => {
+    // The first version asserted the file WALK found >100 files, which stays
+    // true even if the block scan matches nothing and `offenders` is trivially
+    // empty. Count what actually reached the rule.
+    expect(scanned).toBeGreaterThan(300);
+  });
+
+  it("reaches stylesheets built inside a factory", () => {
+    /*
+     * These three return StyleSheet.create from a factory AND declare a
+     * shallower sibling literal, so the old shallowest-indent filter set the
+     * floor above every one of their style blocks and dropped the lot —
+     * 46, 38 and 39 respectively. Asserted against the scan this suite
+     * actually runs, not against a fresh regex, or it proves nothing.
+     */
+    for (const file of [
+      "screens/CustomerGoGoTrackScreen.tsx",
+      "screens/CustomerSubscriptionScreen.tsx",
+      "components/shop/ShopCouponDeals.tsx",
+    ]) {
+      expect(scannedFiles.has(file), `${file} never reached the rule`).toBe(
+        true,
+      );
+    }
+  });
+
+  it("can read every font size it meets, or says which it cannot", () => {
+    expect([...unresolved].sort()).toEqual([...UNRESOLVED_SPELLINGS].sort());
   });
 
   it("gives every display-size style a Thai line box", () => {
