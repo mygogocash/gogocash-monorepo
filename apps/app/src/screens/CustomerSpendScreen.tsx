@@ -1098,7 +1098,10 @@ export function CustomerSpendScreen() {
                   accessibilityLabel={tc(spendMediaPermissionCopy.openSettings)}
                   accessibilityRole="button"
                   onPress={() => void openSpendMediaSettings()}
-                  style={styles.slipOpenSettingsButton}
+                  style={({ pressed }) => [
+                    styles.slipOpenSettingsButton,
+                    pressed && styles.controlPressed,
+                  ]}
                 >
                   <Text style={styles.slipOpenSettingsText}>
                     {tc(spendMediaPermissionCopy.openSettings)}
