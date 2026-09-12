@@ -38,6 +38,17 @@ import {
 } from './sponsor.contract';
 import { resolveSubidMap } from './sponsor-subid-map';
 import {
+  isSponsorKillAllEnabled,
+  isSponsorQuestBoardPlacementEnabled,
+} from './sponsor-flags';
+import {
+  renderBrandMonthCloseCsv,
+  renderInternalMonthCloseCsv,
+  SponsorCsvPiiError,
+  type MonthCloseCampaignTerms,
+  type MonthCloseEventRow,
+} from './sponsor-month-close';
+import {
   AttributionEvent,
   type AttributionEventDocument,
 } from './schemas/attribution-event.schema';
@@ -130,6 +141,13 @@ export type CreateSlotInvoiceInput = {
   vat_satang?: number;
   prepared_by: string;
   promptpay_ref?: string;
+};
+
+export type CreateCpaInvoiceInput = {
+  campaign_id: string;
+  amount_satang: number;
+  vat_satang?: number;
+  prepared_by: string;
 };
 
 function asObjectId(id: string, label: string): Types.ObjectId {
@@ -385,6 +403,10 @@ export class SponsorService {
       placement: 'quest_board';
     }>
   > {
+    if (isSponsorKillAllEnabled() || !isSponsorQuestBoardPlacementEnabled()) {
+      return [];
+    }
+
     const missions = await this.missionModel
       .find({
         status: 'live',
@@ -588,11 +610,11 @@ export class SponsorService {
     );
     if (!invoice) throw new NotFoundException('Sponsor invoice not found');
 
-    if (invoice.kind === 'cpa') {
+    if (invoice.kind === 'cpa' && invoice.status !== 'issued') {
       throw new ConflictException({
-        code: 'CPA_INVOICE_LOCKED_UNTIL_2466',
+        code: 'CPA_INVOICE_REQUIRES_ISSUED',
         message:
-          'CPA invoice mark-paid / issued is owned by #2466 (PromptPay CSV + Wut signoff)',
+          'CPA invoice must be Wut-signed (issued) before mark-paid (#2466)',
       });
     }
 
@@ -616,6 +638,170 @@ export class SponsorService {
       await campaign.save();
     }
     return invoice;
+  }
+
+  /**
+   * Kong brand month-close CSV (#2466). Aggregates only; PII columns fail closed.
+   */
+  async buildBrandMonthCloseCsv(campaignId: string): Promise<string> {
+    const { terms, events } = await this.loadMonthCloseSource(campaignId);
+    try {
+      return renderBrandMonthCloseCsv(terms, events);
+    } catch (error) {
+      if (error instanceof SponsorCsvPiiError) {
+        throw new ConflictException({
+          code: error.code,
+          message: error.message,
+          columns: error.columns,
+        });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Internal Kong→Wut month-close CSV (#2466). Still aggregates; never PII.
+   */
+  async buildInternalMonthCloseCsv(campaignId: string): Promise<string> {
+    const { terms, events } = await this.loadMonthCloseSource(campaignId);
+    try {
+      return renderInternalMonthCloseCsv(terms, events);
+    } catch (error) {
+      if (error instanceof SponsorCsvPiiError) {
+        throw new ConflictException({
+          code: error.code,
+          message: error.message,
+          columns: error.columns,
+        });
+      }
+      throw error;
+    }
+  }
+
+  async createCpaInvoice(
+    input: CreateCpaInvoiceInput,
+  ): Promise<SponsorInvoiceDocument> {
+    const campaign = await this.requireCampaign(input.campaign_id);
+    if (!Number.isInteger(input.amount_satang) || input.amount_satang < 0) {
+      throw new BadRequestException(
+        'amount_satang must be a non-negative integer',
+      );
+    }
+    return this.invoiceModel.create({
+      campaign_id: campaign._id,
+      kind: 'cpa' satisfies SponsorInvoiceKind,
+      amount_satang: input.amount_satang,
+      vat_satang: input.vat_satang,
+      currency: 'THB',
+      status: 'draft',
+      prepared_by: input.prepared_by.trim(),
+      entity_legal_name: SPONSOR_ENTITY_LEGAL_NAME,
+      entity_reg: SPONSOR_ENTITY_REG,
+    });
+  }
+
+  /**
+   * Kong submits CPA draft → pending_signoff and attaches month-close CSV paths.
+   */
+  async submitInvoiceForSignoff(id: string): Promise<SponsorInvoiceDocument> {
+    const invoice = await this.invoiceModel.findById(
+      asObjectId(id, 'invoice_id'),
+    );
+    if (!invoice) throw new NotFoundException('Sponsor invoice not found');
+    if (invoice.kind !== 'cpa') {
+      throw new BadRequestException('Only CPA invoices require Wut sign-off');
+    }
+    if (
+      !canTransition(
+        SPONSOR_INVOICE_TRANSITIONS,
+        invoice.status,
+        'pending_signoff',
+      )
+    ) {
+      throw new ConflictException({
+        code: 'INVALID_INVOICE_TRANSITION',
+        message: `Cannot submit invoice ${invoice.status} → pending_signoff`,
+      });
+    }
+
+    const campaignId = String(invoice.campaign_id);
+    await this.buildBrandMonthCloseCsv(campaignId);
+    await this.buildInternalMonthCloseCsv(campaignId);
+    invoice.csv_brand_path = `sponsor/month-close/${campaignId}/brand.csv`;
+    invoice.csv_internal_path = `sponsor/month-close/${campaignId}/internal.csv`;
+    invoice.status = 'pending_signoff';
+    await invoice.save();
+    return invoice;
+  }
+
+  /**
+   * Wut sign-off: pending_signoff → issued. Superadmin-only at controller.
+   */
+  async signOffInvoice(
+    id: string,
+    actor: AdminActor,
+  ): Promise<SponsorInvoiceDocument> {
+    const invoice = await this.invoiceModel.findById(
+      asObjectId(id, 'invoice_id'),
+    );
+    if (!invoice) throw new NotFoundException('Sponsor invoice not found');
+    if (invoice.kind !== 'cpa') {
+      throw new BadRequestException('Only CPA invoices use Wut sign-off');
+    }
+    if (!canTransition(SPONSOR_INVOICE_TRANSITIONS, invoice.status, 'issued')) {
+      throw new ConflictException({
+        code: 'INVALID_INVOICE_TRANSITION',
+        message: `Cannot sign off invoice ${invoice.status} → issued`,
+      });
+    }
+    if (!invoice.csv_brand_path || !invoice.csv_internal_path) {
+      throw new ConflictException({
+        code: 'CPA_INVOICE_CSV_REQUIRED',
+        message: 'Kong must submit month-close CSV before Wut sign-off',
+      });
+    }
+
+    invoice.status = 'issued';
+    invoice.signed_off_by = actor.id;
+    invoice.signed_off_at = new Date();
+    await invoice.save();
+    return invoice;
+  }
+
+  private async loadMonthCloseSource(campaignId: string): Promise<{
+    terms: MonthCloseCampaignTerms;
+    events: MonthCloseEventRow[];
+  }> {
+    const campaign = await this.requireCampaign(campaignId);
+    const cpaType =
+      campaign.cpa_type === 'percent_gmv' ? 'percent_gmv' : 'fixed_thb';
+    const terms: MonthCloseCampaignTerms = {
+      month: campaign.month,
+      quest_id: campaign.quest_id,
+      campaign_id: String(campaign._id),
+      cpa_type: cpaType,
+      cpa_value_satang: campaign.cpa_value_satang,
+      cpa_percent_bps: campaign.cpa_percent_bps,
+      slot_fee_satang: campaign.slot_fee_satang,
+    };
+
+    const raw = await this.eventModel
+      .find({ sponsor_campaign_id: campaign._id })
+      .lean()
+      .exec();
+
+    const events: MonthCloseEventRow[] = raw.map((row) => ({
+      type: String(row.type),
+      mission_id: String(row.mission_id),
+      quest_id: String(row.quest_id ?? campaign.quest_id),
+      sponsor_campaign_id: String(row.sponsor_campaign_id ?? campaign._id),
+      gmv_satang:
+        typeof row.gmv_satang === 'number' ? row.gmv_satang : undefined,
+      billable: row.billable === true,
+      sandbox: row.sandbox === true,
+    }));
+
+    return { terms, events };
   }
 
   /**

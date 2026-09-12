@@ -159,12 +159,12 @@ describe('SponsorService (admin CRUD gates)', () => {
     expect(rows[0].click_id).toBe('clk_1');
   });
 
-  it('CPA invoice mark-paid → 409 CPA_INVOICE_LOCKED_UNTIL_2466', async () => {
+  it('CPA invoice mark-paid before issued → 409 CPA_INVOICE_REQUIRES_ISSUED', async () => {
     const { service, invoiceModel } = build();
     invoiceModel.findById = jest.fn().mockResolvedValue({
       _id: new Types.ObjectId(),
       kind: 'cpa',
-      status: 'issued',
+      status: 'pending_signoff',
     });
     try {
       await service.markInvoicePaid(new Types.ObjectId().toHexString());
@@ -172,8 +172,23 @@ describe('SponsorService (admin CRUD gates)', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ConflictException);
       expect((error as ConflictException).getResponse()).toMatchObject({
-        code: 'CPA_INVOICE_LOCKED_UNTIL_2466',
+        code: 'CPA_INVOICE_REQUIRES_ISSUED',
       });
     }
+  });
+
+  it('CPA invoice mark-paid when issued → paid', async () => {
+    const { service, invoiceModel } = build();
+    const invoice = {
+      _id: new Types.ObjectId(),
+      kind: 'cpa',
+      status: 'issued',
+      campaign_id: new Types.ObjectId(),
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    invoiceModel.findById = jest.fn().mockResolvedValue(invoice);
+    const result = await service.markInvoicePaid(String(invoice._id));
+    expect(result.status).toBe('paid');
+    expect(invoice.save).toHaveBeenCalled();
   });
 });

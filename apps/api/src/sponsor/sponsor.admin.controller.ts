@@ -8,9 +8,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -28,6 +29,7 @@ import { roleHasAccess } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { SponsorMissionLiveDto } from './dto/sponsor-mission-live.dto';
 import {
   SponsorService,
+  type CreateCpaInvoiceInput,
   type CreateSlotInvoiceInput,
   type CreateSponsorAccountInput,
   type CreateSponsorCampaignInput,
@@ -217,9 +219,73 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({
-    summary: 'Mark slot invoice paid. CPA → 409 CPA_INVOICE_LOCKED_UNTIL_2466.',
+    summary:
+      'Mark invoice paid. Slot any payable status; CPA only after issued (Wut sign-off).',
   })
   markInvoicePaid(@Param('id') id: string) {
     return this.sponsors.markInvoicePaid(id);
+  }
+
+  @Get('campaigns/:id/month-close.csv')
+  @Roles('support')
+  @ApiOperation({
+    summary: 'Kong brand month-close CSV (aggregates only; PII fail-closed).',
+  })
+  async brandMonthCloseCsv(
+    @Param('id') id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const csv = await this.sponsors.buildBrandMonthCloseCsv(id);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="sponsor-month-close-${id}.csv"`,
+    );
+    res.send(csv);
+  }
+
+  @Get('campaigns/:id/month-close-internal.csv')
+  @Roles('support')
+  @ApiOperation({ summary: 'Internal Kong→Wut month-close CSV (aggregates).' })
+  async internalMonthCloseCsv(
+    @Param('id') id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const csv = await this.sponsors.buildInternalMonthCloseCsv(id);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="sponsor-month-close-internal-${id}.csv"`,
+    );
+    res.send(csv);
+  }
+
+  @Post('invoices/cpa')
+  @Roles('approver')
+  @RequirePermission('sponsor:manage')
+  @ApiOperation({ summary: 'Create a CPA invoice draft (#2466).' })
+  createCpaInvoice(@Body() body: CreateCpaInvoiceInput) {
+    return this.sponsors.createCpaInvoice(body);
+  }
+
+  @Post('invoices/:id/submit-signoff')
+  @Roles('approver')
+  @RequirePermission('sponsor:manage')
+  @ApiOperation({
+    summary: 'Kong submits CPA draft → pending_signoff with month-close CSVs.',
+  })
+  submitInvoiceForSignoff(@Param('id') id: string) {
+    return this.sponsors.submitInvoiceForSignoff(id);
+  }
+
+  @Post('invoices/:id/signoff')
+  @Roles('superadmin')
+  @RequirePermission('sponsor:manage')
+  @ApiOperation({
+    summary: 'Wut sign-off: pending_signoff → issued (superadmin).',
+  })
+  signOffInvoice(@Param('id') id: string, @Req() req: Request) {
+    const actor = requireAdminActor(req);
+    return this.sponsors.signOffInvoice(id, actor);
   }
 }

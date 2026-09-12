@@ -35,6 +35,7 @@ import {
   SubidOverlayError,
   type SponsorSubidMap,
 } from './sponsor-subid-map';
+import { isSponsorKillAllEnabled } from './sponsor-flags';
 
 function newClickId(): string {
   return `clk_${randomBytes(12).toString('base64url')}`;
@@ -75,6 +76,12 @@ export class SponsorGoService {
     code: string,
     userId: string,
   ): Promise<SponsorGoRedirectResult> {
+    if (isSponsorKillAllEnabled()) {
+      throw new GoneException({
+        code: 'SPONSOR_KILL_ALL',
+        message: 'Sponsor inventory is globally paused',
+      });
+    }
     const link = await this.linkModel.findOne({ code, is_active: true }).exec();
     if (!link) {
       throw new NotFoundException('Sponsor link not found or revoked');
