@@ -1704,7 +1704,6 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
-      opacity: 0.58,
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
       width: "100%",
