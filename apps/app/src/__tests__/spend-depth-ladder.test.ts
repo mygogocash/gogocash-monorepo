@@ -74,6 +74,15 @@ describe("the add button is the one floating surface on the overview", () => {
  * monochrome.test.ts already found more than 15 figures across more than one
  * sheet with this exact scan, so a derivation that quietly matched zero here
  * would be a regression in the scanner, not a passing guard.
+ *
+ * A container/panel style — `addPanel` in spendStyles.ts, say — is a
+ * SURFACE, not a figure, so it never enters this derivation: it is not
+ * applied to a rendered baht amount, does not declare tabular digits, and no
+ * other sheet declares a style by that name (D1/D2/D3 all miss it). That
+ * means `addPanel`'s existing deprecated per-prop shadow
+ * (`elevation`/`shadowColor`/`shadowOffset`/`shadowOpacity`/`shadowRadius`)
+ * is invisible to this guard, deliberately — it is Task 15's ("one shadow
+ * API in the spend stylesheet") to fix, not a hole in this one.
  */
 const everyFigure = [...scan].flatMap(([sheet, found]) =>
   [...found.all].sort().map((name) => [sheet, name] as const),
