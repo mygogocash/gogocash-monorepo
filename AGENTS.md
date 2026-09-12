@@ -82,6 +82,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
 - **PDPA consent banner** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. `knowledge/compliance/pdpa-consent.md`
 - **Phase 1 channels** — LINE OA + Facebook + X + Discord + Telegram + Product Hunt. LINE OA HITL is CS-only. Promo OUT until Krit writes the LINE PDPA pack. `knowledge/compliance/phase-1-channels.md`
+- **Mobile system consent (OS permissions)** — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play. `knowledge/compliance/system-consent.md`
 
 ## content
 

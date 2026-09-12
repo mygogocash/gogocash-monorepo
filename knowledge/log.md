@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-12** — Added [system-consent](./compliance/system-consent.md):
+  mobile OS permission matrix (JIT primer + Open Settings for push and Spend
+  media; ATT on Watch only; PDPA orthogonal; Usage Access store-stripped).
+  Epic #2646 / T1 #2648. Matches shipped #2649 / #2650 / #2651 / #2654.
+
 - **2026-09-10** — Added [referral-cash-bonus](./rewards/referral-cash-bonus.md): inviter earns 15% of the friend's cashback (raw split 70 / 19.5 / 10.5). Promote only as a share of the friend's cashback — never of spend, never a raw "10%", never the split. Two founder decisions left open (both-vs-one with the +50 points; which of the friend's orders pay).
 
 - **2026-09-09** — Added [missing-quest-reward](./rewards/missing-quest-reward.md):

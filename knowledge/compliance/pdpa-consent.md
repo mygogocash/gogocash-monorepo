@@ -46,3 +46,7 @@ inferred historical backfill.
 ## Related
 
 [data-rights](./data-rights.md) — the accept action's audit trail is still incomplete.
+
+[system-consent](./system-consent.md) — OS permissions (push, camera/photos, ATT,
+Usage Access). Orthogonal layer: never mix PDPA banner copy with system dialogs;
+native must never say “cookies.”
