@@ -65,9 +65,9 @@ describe("the shared spend controls have one declaration", () => {
  */
 const KNOWN_REMAINING_DUPLICATES: ReadonlyMap<string, string> = new Map([
   // `frameValue` is read out of spendStyles.ts by name in
-  // test-support/spendFigureStyles.ts (FIGURE_STYLES), which two guards share.
-  // Moving the frame tiles means teaching that helper about a second source
-  // first — a separate change from this one.
+  // test-support/spendFigureStyles.ts (scanSpendFigures), which the figure
+  // guards share. Moving the frame tiles means teaching that helper about a
+  // second source first — a separate change from this one.
   ["frameCard", "frame tiles move with frameValue; see spendFigureStyles.ts"],
   ["frameLabel", "frame tiles move with frameValue; see spendFigureStyles.ts"],
   ["frameValue", "read by name out of spendStyles.ts by spendFigureStyles.ts"],

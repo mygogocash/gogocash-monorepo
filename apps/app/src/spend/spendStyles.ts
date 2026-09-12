@@ -330,8 +330,8 @@ export function createSpendStyles(colors: ThemeColors) {
     amountInput: {
       color: colors.ink,
       flex: 1,
-      // Without this the field keeps its intrinsic width and shoves the hint
-      // beside it off the panel's right edge.
+      // Without this the field keeps its intrinsic width and shoves the
+      // currency mark off the panel's right edge.
       minWidth: 0,
       fontFamily: typography.family,
       // +8 on the headline scale (owner call 2026-08-30) — the typed number is
@@ -412,16 +412,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.caption,
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
-    },
-    amountHint: {
-      color: colors.textSoft,
-      // The input beside it is flex:1, so without this the hint is squeezed to
-      // one word per line.
-      flexShrink: 0,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontVariant: ["tabular-nums"],
-      fontWeight: typography.captionWeight,
     },
     chipRow: {
       flexDirection: "row",

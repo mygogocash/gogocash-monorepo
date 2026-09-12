@@ -290,38 +290,3 @@ export function scanSpendFigures(
   }
   return scans;
 }
-
-/*
- * ---------------------------------------------------------------------------
- * LEGACY. The hand-kept list itself, and the single-file reader it came with.
- *
- * Kept only so spend-tabular-figures.test.ts and
- * spend-figures-stay-monochrome.test.ts keep compiling and passing while they
- * still read it. They are the two guards the scanner above is meant to replace;
- * moving them onto `scanSpendFigures` widens what they assert over files and
- * names that do not satisfy them yet, which is adoption work, not this change.
- * Both of these go when the last reader does — nothing new may use them.
- * ---------------------------------------------------------------------------
- */
-
-/** @deprecated Derive the set with `scanSpendFigures` instead. */
-export const FIGURE_STYLES = [
-  "amountCurrency",
-  "amountInput",
-  "amountHint",
-  "deltaDown",
-  "deltaUp",
-  "metric",
-  "cashbackValue",
-  "frameValue",
-  "duoValueIn",
-  "duoValueOut",
-] as const;
-
-/** @deprecated Reads one sheet of four. Use `readSpendSources`. */
-export function readSpendStylesSource(mobileRoot: string): string {
-  return fs.readFileSync(
-    path.join(mobileRoot, "src/spend/spendStyles.ts"),
-    "utf8",
-  );
-}

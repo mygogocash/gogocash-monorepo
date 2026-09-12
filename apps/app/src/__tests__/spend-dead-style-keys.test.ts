@@ -10,6 +10,11 @@ import { describe, expect, it } from "vitest";
  * neighbours describe a day-by-day diary header the records list does not
  * draw. A stylesheet that still carries them reads as if it does.
  *
+ * A fourteenth follows the same shape from a different direction: `amountHint`
+ * sat in the hand-kept FIGURE_STYLES list with two tests defending it and zero
+ * consumers anywhere. A style nothing renders is a style nobody checks against
+ * a screen, and a guard pointed at one spends its evidence on nothing.
+ *
  * Removed, and pinned removed: a dead block is cheap to re-add by copying a
  * neighbour and expensive to notice.
  */
@@ -25,6 +30,7 @@ const REMOVED: ReadonlyArray<readonly [string, string]> = [
   ["spend/spendStyles.ts", "summaryOut"],
   ["spend/spendStyles.ts", "summaryIn"],
   ["spend/spendStyles.ts", "bigNumber"],
+  ["spend/spendStyles.ts", "amountHint"],
   ["screens/CustomerSpendAllScreen.tsx", "dayHeader"],
   ["screens/CustomerSpendAllScreen.tsx", "dayDate"],
   ["screens/CustomerSpendAllScreen.tsx", "dayTotals"],
