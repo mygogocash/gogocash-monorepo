@@ -99,7 +99,7 @@ describe("OsGrantChecklistSection (render) (#2652)", () => {
     expect(screen.getByText("Device permissions")).toBeTruthy();
     expect(screen.getByText("Notifications")).toBeTruthy();
     expect(screen.getByText("Camera & photos")).toBeTruthy();
-    expect(screen.getByText("Off")).toBeTruthy();
+    expect(screen.getByText("Turned off")).toBeTruthy();
     expect(screen.getByText("Allowed")).toBeTruthy();
     expect(
       screen.getByTestId("os-grant-open-settings-notifications"),

@@ -20,7 +20,7 @@ export const SYSTEM_CONSENT_CHECKLIST_COPY = {
   usageAccessLabel: "Usage access",
   trackingLabel: "App tracking",
   statusGranted: "Allowed",
-  statusDenied: "Off",
+  statusDenied: "Turned off",
   statusUndetermined: "Not asked yet",
   statusUnavailable: "Not available here",
   statusSupportedBuilds:

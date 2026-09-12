@@ -1298,7 +1298,7 @@
   "systemConsentChecklistUsageAccessLabel": "Usage access",
   "systemConsentChecklistTrackingLabel": "App tracking",
   "systemConsentChecklistStatusGranted": "Allowed",
-  "systemConsentChecklistStatusDenied": "Off",
+  "systemConsentChecklistStatusDenied": "Turned off",
   "systemConsentChecklistStatusUndetermined": "Not asked yet",
   "systemConsentChecklistStatusUnavailable": "Not available here",
   "systemConsentChecklistStatusSupportedBuilds": "Available on supported builds — this Play build uses GoGoLink instead.",

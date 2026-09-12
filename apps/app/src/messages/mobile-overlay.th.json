@@ -1298,7 +1298,7 @@
   "systemConsentChecklistUsageAccessLabel": "การเข้าถึงการใช้งาน",
   "systemConsentChecklistTrackingLabel": "การติดตามแอป",
   "systemConsentChecklistStatusGranted": "อนุญาตแล้ว",
-  "systemConsentChecklistStatusDenied": "ปิดอยู่",
+  "systemConsentChecklistStatusDenied": "ปิดอยู่แล้ว",
   "systemConsentChecklistStatusUndetermined": "ยังไม่ได้ถาม",
   "systemConsentChecklistStatusUnavailable": "ใช้ไม่ได้ที่นี่",
   "systemConsentChecklistStatusSupportedBuilds": "มีในบิลด์ที่รองรับ — บิลด์ Play นี้ใช้ GoGoLink แทน",
