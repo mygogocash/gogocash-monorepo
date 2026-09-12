@@ -423,6 +423,33 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
+    /** Denied camera/photos recovery (#2651) — title + body + Open Settings. */
+    slipMediaDenied: {
+      gap: spacing.xs,
+    },
+    slipMediaDeniedTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+      lineHeight: typography.captionLineHeight,
+    },
+    slipOpenSettingsButton: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      borderColor: colors.borderStrong,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 36,
+      paddingHorizontal: spacing.sm,
+    },
+    slipOpenSettingsText: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+    },
     amountHint: {
       color: colors.textSoft,
       // The input beside it is flex:1, so without this the hint is squeezed to

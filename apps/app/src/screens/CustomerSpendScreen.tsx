@@ -1,8 +1,17 @@
 import { Redirect, useRouter } from "expo-router";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AppState,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -14,9 +23,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { IntlContext } from "react-intl";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { SpendMediaPermissionPrimer } from "@mobile/components/SpendMediaPermissionPrimer";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { typography } from "@mobile/theme/tokens";
@@ -74,6 +85,14 @@ import {
   pickSpendSlipPhoto,
   takeSpendSlipPhoto,
 } from "@mobile/spend/pickSpendImportFile";
+import { peekSpendMediaPermissionStatus } from "@mobile/spend/peekSpendMediaPermissionStatus";
+import { spendMediaPermissionCopy } from "@mobile/spend/spendMediaPermissionCopy";
+import {
+  trackSpendMediaOpenSettings,
+  trackSpendMediaPermissionDenied,
+  trackSpendMediaPermissionGranted,
+  trackSpendMediaPermissionRequested,
+} from "@mobile/spend/spendMediaPermissionTelemetry";
 import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { SpendIntro } from "@mobile/spend/SpendIntroScreen";
@@ -160,6 +179,21 @@ export function CustomerSpendScreen() {
     ok: boolean;
     text: string;
   } | null>(null);
+  /**
+   * Camera/photos OS deny recovery (#2651). When set, show denied copy +
+   * Open Settings (native) under the amount row — not the old inline hint only.
+   * Value is the denied source so AppState resume only clears when *that*
+   * grant flips on (photos vs camera are separate OS permissions).
+   */
+  const [slipMediaDeniedSource, setSlipMediaDeniedSource] = useState<
+    "photos" | "camera" | null
+  >(null);
+  /** Primer before first camera/photos OS sheet — never cold start. */
+  const [showMediaPrimer, setShowMediaPrimer] = useState(false);
+  const [pendingMediaSource, setPendingMediaSource] = useState<
+    "photos" | "camera" | null
+  >(null);
+  const mediaPickInFlightRef = useRef(false);
   /** Whether the "where is the slip" menu under the camera is showing. */
   const [slipMenuOpen, setSlipMenuOpen] = useState(false);
   /*
@@ -365,10 +399,27 @@ export function CustomerSpendScreen() {
    * member had just screenshotted or photographed was in their camera roll,
    * where this could not reach, so the camera glyph promised something it never
    * did.
+   *
+   * Photos / camera (#2651): peek → undetermined primer → OS sheet; denied →
+   * Open Settings. Files stays document-picker and works when media is denied.
    */
-  const onReadSlip = useCallback(
-    async (from: SlipSource) => {
-      setSlipMenuOpen(false);
+  const surfaceMediaDenied = useCallback(
+    (source: "photos" | "camera", isReprompt: boolean) => {
+      trackSpendMediaPermissionDenied({ source, isReprompt });
+      setSlipMediaDeniedSource(source);
+      setSlipHint({
+        ok: false,
+        text: tc(spendMediaPermissionCopy.deniedBody),
+      });
+    },
+    [tc],
+  );
+
+  const completeSlipPick = useCallback(
+    async (
+      from: SlipSource,
+      denyReprompt: boolean = true,
+    ): Promise<"ok" | "denied" | "other"> => {
       const picked =
         from === "photos"
           ? await pickSpendSlipFromPhotos()
@@ -377,11 +428,13 @@ export function CustomerSpendScreen() {
             : await pickSpendSlipPhoto();
       if (!picked.ok) {
         if (picked.reason === "denied") {
-          setSlipHint({
-            ok: false,
-            text: tc("Allow photo access to pick a slip."),
-          });
-        } else if (picked.reason === "too_large") {
+          surfaceMediaDenied(
+            from === "camera" ? "camera" : "photos",
+            denyReprompt,
+          );
+          return "denied";
+        }
+        if (picked.reason === "too_large") {
           setSlipHint({
             ok: false,
             text: tc(
@@ -396,8 +449,9 @@ export function CustomerSpendScreen() {
             ),
           });
         }
-        return;
+        return "other";
       }
+      setSlipMediaDeniedSource(null);
       setBusy(true);
       setSlipHint(null);
       try {
@@ -408,20 +462,118 @@ export function CustomerSpendScreen() {
             ok: false,
             text: tc(spendImportUserMessage("BAD_AMOUNT")),
           });
-          return;
+          return "other";
         }
         setAmount(typed);
         setEntryDate(read.occurred_on);
         setSlipHint({ ok: true, text: tc("From your slip") });
+        return "ok";
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;
         setSlipHint({ ok: false, text: tc(spendImportUserMessage(code)) });
+        return "other";
       } finally {
         setBusy(false);
       }
     },
-    [tc],
+    [surfaceMediaDenied, tc],
   );
+
+  const runMediaSlipPick = useCallback(
+    async (from: "photos" | "camera", fromPrimer: boolean) => {
+      if (mediaPickInFlightRef.current) return;
+      mediaPickInFlightRef.current = true;
+      if (fromPrimer) {
+        trackSpendMediaPermissionRequested({ source: from });
+      }
+      try {
+        const outcome = await completeSlipPick(from, !fromPrimer);
+        if (fromPrimer) {
+          if (outcome === "ok") {
+            trackSpendMediaPermissionGranted({ source: from });
+          }
+          // denied is already tracked inside surfaceMediaDenied
+        }
+      } finally {
+        mediaPickInFlightRef.current = false;
+      }
+    },
+    [completeSlipPick],
+  );
+
+  const onReadSlip = useCallback(
+    async (from: SlipSource) => {
+      setSlipMenuOpen(false);
+      if (from === "files") {
+        // Document-picker path — leave media denied recovery up if the member
+        // cancels/fails files; only a successful pick clears the banner.
+        await completeSlipPick("files");
+        return;
+      }
+      if (showMediaPrimer || mediaPickInFlightRef.current) return;
+
+      const permission = await peekSpendMediaPermissionStatus(
+        from === "camera" ? "camera" : "library",
+      );
+      if (permission === "undetermined") {
+        setPendingMediaSource(from);
+        setShowMediaPrimer(true);
+        return;
+      }
+      if (permission === "denied") {
+        surfaceMediaDenied(from, true);
+        return;
+      }
+      // granted | unavailable — proceed (unavailable falls back to files).
+      await runMediaSlipPick(from, false);
+    },
+    [completeSlipPick, runMediaSlipPick, showMediaPrimer, surfaceMediaDenied],
+  );
+
+  const confirmMediaPrimer = useCallback(() => {
+    if (mediaPickInFlightRef.current || !pendingMediaSource) return;
+    const source = pendingMediaSource;
+    setShowMediaPrimer(false);
+    setPendingMediaSource(null);
+    void runMediaSlipPick(source, true);
+  }, [pendingMediaSource, runMediaSlipPick]);
+
+  const dismissMediaPrimer = useCallback(() => {
+    setShowMediaPrimer(false);
+    setPendingMediaSource(null);
+  }, []);
+
+  const openSpendMediaSettings = useCallback(async () => {
+    const result = await openAppSettings();
+    trackSpendMediaOpenSettings({
+      outcome: result.ok
+        ? "opened"
+        : result.reason === "unsupported_platform"
+          ? "unsupported"
+          : "failed",
+      ...(result.ok ? { method: result.method } : {}),
+    });
+  }, []);
+
+  // After Open Settings, re-peek when the app returns — clear denied UI only
+  // when the *denied* source flips on (photos ≠ camera OS grants).
+  useEffect(() => {
+    if (!slipMediaDeniedSource) return;
+    const deniedSource = slipMediaDeniedSource;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active") return;
+      void (async () => {
+        const permission = await peekSpendMediaPermissionStatus(
+          deniedSource === "camera" ? "camera" : "library",
+        );
+        if (permission === "granted") {
+          setSlipMediaDeniedSource(null);
+          setSlipHint(null);
+        }
+      })();
+    });
+    return () => subscription.remove();
+  }, [slipMediaDeniedSource]);
 
   const onSave = useCallback(async () => {
     const baht = Number(amount.replace(/,/g, ""));
@@ -600,6 +752,12 @@ export function CustomerSpendScreen() {
 
   return (
     <View style={styles.screenRoot}>
+    {showMediaPrimer ? (
+      <SpendMediaPermissionPrimer
+        onCancel={dismissMediaPrimer}
+        onContinue={confirmMediaPrimer}
+      />
+    ) : null}
     <ProfileSubPageFrame
       keyboardAware
       stickyHeader={<SpendSectionTabs active="overview" />}
@@ -865,7 +1023,28 @@ export function CustomerSpendScreen() {
             </View>
           ) : null}
 
-          {slipHint ? (
+          {slipMediaDeniedSource ? (
+            <View style={styles.slipMediaDenied}>
+              <Text style={styles.slipMediaDeniedTitle}>
+                {tc(spendMediaPermissionCopy.deniedTitle)}
+              </Text>
+              <Text style={styles.slipHintBad}>
+                {tc(spendMediaPermissionCopy.deniedBody)}
+              </Text>
+              {Platform.OS === "web" ? null : (
+                <Pressable
+                  accessibilityLabel={tc(spendMediaPermissionCopy.openSettings)}
+                  accessibilityRole="button"
+                  onPress={() => void openSpendMediaSettings()}
+                  style={styles.slipOpenSettingsButton}
+                >
+                  <Text style={styles.slipOpenSettingsText}>
+                    {tc(spendMediaPermissionCopy.openSettings)}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ) : slipHint ? (
             <Text style={slipHint.ok ? styles.slipHint : styles.slipHintBad}>
               {slipHint.ok ? `✦ ${slipHint.text}` : slipHint.text}
             </Text>

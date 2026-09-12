@@ -54,11 +54,16 @@ describe("GoGoSpend slip photo — three sources, not just the file browser", ()
     expect(fallback).toContain("return pick([...SPEND_SLIP_MIME]");
   });
 
-  it("asks before it reads, and says so when the answer is no", () => {
+  it("asks before it reads, and recovers via Open Settings when denied (#2651)", () => {
     expect(picker).toContain("requestMediaLibraryPermissionsAsync");
     expect(picker).toContain("requestCameraPermissionsAsync");
     expect(picker).toContain('reason: "denied"');
-    expect(front).toContain('tc("Allow photo access to pick a slip.")');
+    // Old inline-only deny hint is gone — denied recovery uses T7 media copy +
+    // Open Settings (see Spend screen + spendMediaPermissionCopy).
+    expect(front).not.toContain('tc("Allow photo access to pick a slip.")');
+    expect(front).toContain("spendMediaPermissionCopy.deniedBody");
+    expect(front).toContain("openAppSettings()");
+    expect(front).toContain("SpendMediaPermissionPrimer");
   });
 
   it("puts photos first in the menu the camera button opens", () => {
