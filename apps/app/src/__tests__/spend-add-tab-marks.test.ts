@@ -31,6 +31,22 @@ function styleBlock(source: string, name: string) {
   return source.slice(opensAt, closesAt);
 }
 
+/**
+ * The one JSX `style={[...]}` array that carries `token` as an entry —
+ * as opposed to `styleBlock`, which reads a *definition* out of
+ * `StyleSheet.create`, this reads the *usage* site, whatever else shares
+ * that array with it, in whatever order, wrapped however it is wrapped.
+ */
+function styleArrayContaining(source: string, token: string) {
+  const at = source.indexOf(token);
+  expect(at, `${token} is missing`).toBeGreaterThan(-1);
+  const opensAt = source.lastIndexOf("style={[", at);
+  expect(opensAt, `no enclosing style={[ before ${token}`).toBeGreaterThan(-1);
+  const closesAt = source.indexOf("]}", at);
+  expect(closesAt, `no closing ]} after ${token}`).toBeGreaterThan(-1);
+  return source.slice(opensAt, closesAt).replace(/\s+/g, " ");
+}
+
 const IMPORT = "src/screens/CustomerSpendImportScreen.tsx";
 const importScreen = read(IMPORT);
 
@@ -43,8 +59,20 @@ describe("GoGoSpend add tab > one brand mark, drawn one way", () => {
     // The exact treatment `shelfSlot`'s comment records as removed.
     expect(slot).not.toContain('backgroundColor: "#FFFFFF"');
     expect(slot).not.toContain("borderColor: colors.border");
-    expect(importScreen).toContain(
-      "styles.selectOptionSlot,\n                    { backgroundColor: brandMarkFill(app.hue) },",
+    // The property, not the markup: the option tile's own style array carries
+    // a fill computed from `brandMarkFill(app.hue)`, not a hardcoded colour.
+    // Reads the usage site's style array as a whole (via `styleArrayContaining`,
+    // whitespace-collapsed) rather than pinning two lines of JSX verbatim, so
+    // reindentation, line rewrapping, or an unrelated prop landing on that
+    // `View` — the kind of edit Tasks 13/14 are about to make to this same
+    // screen — does not trip this the way the literal match on the select
+    // bar's `style` prop just did.
+    const optionTileStyle = styleArrayContaining(
+      importScreen,
+      "styles.selectOptionSlot",
+    );
+    expect(optionTileStyle).toContain(
+      "backgroundColor: brandMarkFill(app.hue)",
     );
   });
 
