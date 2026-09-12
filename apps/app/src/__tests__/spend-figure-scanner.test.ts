@@ -133,6 +133,13 @@ describe("the two lists cannot go stale the way the old one did", () => {
    * and `src/test-support` are excluded: they read the sheets in order to guard
    * them (spend-shared-controls.test.ts asserts on the literal text
    * `...createSpendSharedControlStyles(colors),`), which is not rendering.
+   *
+   * WHAT THIS STILL CANNOT SEE: a baht figure painted somewhere else from a
+   * style of its own — a hard-coded `color` and `fontSize` on a `<Text>`, or a
+   * sheet copied rather than imported — is invisible here and to every other
+   * guard in this file. Reach-detection finds files that borrow a spend
+   * stylesheet; a figure that borrows nothing leaves nothing to detect. Closing
+   * that needs the derivation run repo-wide, not this search widened.
    */
   it("leaves no spend stylesheet reader outside the two walked directories", () => {
     const REACHES_A_SHEET =
