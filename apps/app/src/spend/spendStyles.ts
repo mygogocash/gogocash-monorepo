@@ -80,13 +80,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.titleWeight,
       lineHeight: typography.titleLineHeight,
     },
-    cardLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
-    },
     /* ── the first look ──────────────────────────────────────────── */
     /** The intro's whole rhythm. See INTRO_GROUP_GAP for why it lives here. */
     introPage: {
@@ -403,10 +396,6 @@ export function createSpendStyles(colors: ThemeColors) {
       backgroundColor: colors.primarySoft,
       borderColor: colors.primary,
     },
-    /** Colour only — react-native-svg needs it as a prop, not a style. */
-    cameraGlyph: {
-      color: colors.primary,
-    },
     slipHint: {
       color: colors.primary,
       fontFamily: typography.family,
@@ -628,27 +617,6 @@ export function createSpendStyles(colors: ThemeColors) {
       height: 76,
       justifyContent: "center",
       width: 76,
-    },
-    summaryTop: {
-      alignItems: "flex-end",
-      flexDirection: "row",
-      gap: spacing.sm,
-      justifyContent: "space-between",
-    },
-    summaryOut: {
-      flex: 1,
-      gap: 2,
-    },
-    summaryIn: {
-      alignItems: "flex-end",
-      gap: 2,
-    },
-    bigNumber: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.headline,
-      fontWeight: typography.pageTitleWeight,
-      lineHeight: typography.pageTitleLineHeight,
     },
     deltaDown: {
       color: colors.primary,

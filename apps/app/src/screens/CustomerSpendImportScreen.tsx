@@ -509,13 +509,6 @@ function ImportPicker({
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    lead: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
-    },
     /* Eight 67pt squares is the shelf's whole width — see `spendImportShelf`. */
     shelf: {
       flexDirection: "row",

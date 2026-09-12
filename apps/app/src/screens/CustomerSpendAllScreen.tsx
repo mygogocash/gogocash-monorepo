@@ -969,39 +969,6 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.sm,
       padding: spacing.md,
     },
-    dayHeader: {
-      alignItems: "center",
-      borderBottomColor: colors.border,
-      borderBottomWidth: 1,
-      flexDirection: "row",
-      justifyContent: "space-between",
-      paddingBottom: spacing.xs,
-    },
-    dayDate: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.label,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.labelLineHeight,
-    },
-    dayTotals: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    dayOut: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
-    },
-    dayIn: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
-    },
     rowBlock: {
       gap: spacing.sm,
     },
@@ -1168,13 +1135,6 @@ function createStyles(colors: ThemeColors) {
     rowMain: {
       flex: 1,
       gap: 2,
-    },
-    rowTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.bodyLineHeight,
     },
     rowSub: {
       color: colors.muted,
