@@ -29,6 +29,10 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "..", "..");
 const sources = readSpendSources(mobileRoot);
 const spendStyles = sources["src/spend/spendStyles.ts"];
+// Both already loaded by readSpendSources: they are SPEND_STYLE_SHEETS entries,
+// each keeping its own stylesheet rather than importing spendStyles.
+const allScreen = sources["src/screens/CustomerSpendAllScreen.tsx"];
+const importScreen = sources["src/screens/CustomerSpendImportScreen.tsx"];
 const scan = scanSpendFigures(sources);
 
 /** The level a style block names, e.g. `floating` from `elevationCss(colors, "floating")`. */
@@ -212,6 +216,40 @@ describe("one shadow API in the spend stylesheet", () => {
      */
     expect(styleBody(spendStyles, "historyCard")).toContain(
       'boxShadow: "0 4px 16px rgba(16, 53, 34, 0.10)"',
+    );
+  });
+});
+
+describe("menus read as a layer over the block that opened them", () => {
+  /*
+   * None of these four float — slipMenu says so in its own comment, and both
+   * monthMenus follow their dropdown in the flow. `raised` is still the right
+   * level: it is what distinguishes a menu that OPENED from the card it
+   * opened inside, which a 1px border on a near-identical fill does not.
+   */
+  it.each([
+    ["slipMenu", () => spendStyles],
+    ["monthMenu", () => spendStyles],
+  ] as const)("%s on ภาพรวม takes raised", (name, source) => {
+    expect(levelOf(source(), name)).toBe("raised");
+  });
+
+  it("monthMenu on รายการ takes raised", () => {
+    expect(levelOf(allScreen, "monthMenu")).toBe("raised");
+  });
+
+  it("selectMenu on เพิ่ม takes raised", () => {
+    expect(levelOf(importScreen, "selectMenu")).toBe("raised");
+  });
+
+  it("selectMenu also gains the ground its shadow needs", () => {
+    /*
+     * Survey gap: selectMenu (CustomerSpendImportScreen.tsx) has NO
+     * backgroundColor at all — border and overflow only. A shadow around a
+     * transparent box draws a halo with the page showing through the middle.
+     */
+    expect(styleBody(importScreen, "selectMenu")).toContain(
+      "backgroundColor: colors.card",
     );
   });
 });

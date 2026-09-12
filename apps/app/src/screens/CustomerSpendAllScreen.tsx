@@ -11,6 +11,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss } from "@mobile/theme/elevation";
 import { ChevronDown } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { MINIMUM_TAP_TARGET } from "@mobile/theme/tapTarget";
@@ -995,6 +996,8 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: 10,
       borderWidth: 1,
+      /* Same level as slipMenu — one treatment for one idea across the tabs. */
+      boxShadow: elevationCss(colors, "raised"),
       marginTop: spacing.xs,
       overflow: "hidden",
     },

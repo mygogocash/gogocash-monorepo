@@ -13,6 +13,7 @@ import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss } from "@mobile/theme/elevation";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { ApiError } from "@mobile/api/client";
@@ -738,9 +739,17 @@ function createStyles(colors: ThemeColors) {
       fontSize: 15,
     },
     selectMenu: {
+      /*
+       * It had no fill at all — border and clip only — so it took the page's
+       * ground and a shadow would have drawn a halo with the page showing
+       * through the middle of it. `colors.card` is what every other menu on
+       * these three tabs stands on.
+       */
+      backgroundColor: colors.card,
       borderColor: colors.border,
       borderRadius: radii.md,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "raised"),
       overflow: "hidden",
     },
     selectOption: {

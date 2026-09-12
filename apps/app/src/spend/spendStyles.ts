@@ -379,6 +379,13 @@ export function createSpendStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: 12,
       borderWidth: 1,
+      /*
+       * `raised`, not `floating`: the comment above is right that this sits in
+       * the flow rather than over anything. What the depth buys is that an
+       * OPEN menu stops looking like one more bordered row in the panel it
+       * opened inside.
+       */
+      boxShadow: elevationCss(colors, "raised"),
       overflow: "hidden",
     },
     slipMenuItem: {
@@ -879,6 +886,8 @@ export function createSpendStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: 10,
       borderWidth: 1,
+      /* Same level as slipMenu — one treatment for one idea across the tabs. */
+      boxShadow: elevationCss(colors, "raised"),
       marginTop: spacing.xs,
       overflow: "hidden",
     },
