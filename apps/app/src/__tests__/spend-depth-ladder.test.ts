@@ -253,3 +253,48 @@ describe("menus read as a layer over the block that opened them", () => {
     );
   });
 });
+
+describe("resting cards sit on the ladder, nested tiles do not", () => {
+  it.each(["card"] as const)("%s on ภาพรวม takes the card level", (name) => {
+    expect(levelOf(spendStyles, name)).toBe("card");
+  });
+
+  it.each(["filterCard", "card", "addCard"] as const)(
+    "%s on รายการ takes the card level",
+    (name) => {
+      expect(levelOf(allScreen, name)).toBe("card");
+    },
+  );
+
+  it.each(["offerCard", "card"] as const)(
+    "%s on เพิ่ม takes the card level",
+    (name) => {
+      expect(levelOf(importScreen, name)).toBe("card");
+    },
+  );
+
+  it("cashbackCard and summaryHeroCard add no depth of their own", () => {
+    /*
+     * Survey correction: neither is a surface. cashbackCard is `{ gap }` and
+     * summaryHeroCard is `{ borderColor, gap }` — both are applied as
+     * [styles.card, styles.<mod>] (CustomerSpendScreen.tsx:1074, 1113, 1131)
+     * and inherit fill, border, radius AND now depth from `card`. A shadow
+     * here would stack a second one on the same box.
+     */
+    for (const name of ["cashbackCard", "summaryHeroCard"]) {
+      expect(styleBody(spendStyles, name)).not.toContain("boxShadow");
+    }
+  });
+
+  it("does not raise a tile nested inside a card, or a list row", () => {
+    /*
+     * frameCard (CustomerSpendAllScreen.tsx) holds `frameValue`, a figure,
+     * and sits INSIDE filterCard. A card-within-a-card with its own shadow
+     * reads as a rendering fault. rowDivider is a hairline, not a surface.
+     */
+    for (const name of ["frameCard", "rowDivider", "rowBlock"]) {
+      expect(styleBody(allScreen, name)).not.toContain("boxShadow");
+    }
+    expect(styleBody(importScreen, "bankSlot")).not.toContain("boxShadow");
+  });
+});

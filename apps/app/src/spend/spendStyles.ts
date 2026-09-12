@@ -72,11 +72,19 @@ export function createSpendStyles(colors: ThemeColors) {
       gap: spacing.sm,
       padding: spacing.md,
     },
+    /*
+     * `card` — the ladder's resting rung, one step off the page and no more.
+     * This block is also the base for `cashbackCard` and `summaryHeroCard`,
+     * which are gap/border modifiers applied beside it rather than surfaces of
+     * their own, so all three lift together from here. Do not add a second
+     * shadow to either of them.
+     */
     card: {
       backgroundColor: colors.card,
       borderColor: colors.border,
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.sm,
       padding: spacing.md,
     },
