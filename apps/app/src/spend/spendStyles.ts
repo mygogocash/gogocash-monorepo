@@ -619,7 +619,9 @@ export function createSpendStyles(colors: ThemeColors) {
       width: 76,
     },
     deltaDown: {
-      color: colors.primary,
+      // #00CC99 is ~2:1 on this card. accentSoft (#007D5E, ~5.1:1) is the
+      // legible brand green and the pair duoValueIn / duoFillIn already use.
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontVariant: ["tabular-nums"],
@@ -643,7 +645,9 @@ export function createSpendStyles(colors: ThemeColors) {
       lineHeight: typography.bodyLineHeight,
     },
     cashbackValue: {
-      color: colors.primary,
+      // #00CC99 is ~2:1 on this card. accentSoft (#007D5E, ~5.1:1) is the
+      // legible brand green and the pair duoValueIn / duoFillIn already use.
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.body,
       fontVariant: ["tabular-nums"],

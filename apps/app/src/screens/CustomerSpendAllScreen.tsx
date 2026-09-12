@@ -931,7 +931,9 @@ function createStyles(colors: ThemeColors) {
      * it reads as a control beside text that is not one.
      */
     rowRef: {
-      color: colors.primary,
+      // The masked reference reads as a control, so it keeps a brand colour —
+      // but the light arm has to be the legible one.
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontVariant: ["tabular-nums"],

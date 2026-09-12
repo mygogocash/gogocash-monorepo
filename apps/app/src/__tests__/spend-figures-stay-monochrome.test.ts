@@ -74,6 +74,41 @@ const everyFigure = [...scan].flatMap(([sheet, found]) =>
   [...found.all].sort().map((name) => [sheet, name] as const),
 );
 
+/**
+ * The ONE figure allowed a colour outside the set, by name and with a reason.
+ *
+ * `introSumBig` is the first-look illustration's headline figure: ฿60 × 365,
+ * a number nobody owns, painted on its own dark brown gradient frame
+ * (#2F1F14 → #3E2A1B) where SPEND_INTRO_FRAME.figure reads at high contrast.
+ * SPEND_INTRO_FRAME's own comment records why it is deliberately NOT the brand
+ * green — "that belongs to the button alone". The monochrome rule protects a
+ * member's own money from reading as a promo; this figure IS the promo.
+ *
+ * Pinned by count, not just by name: a second entry is a rule being eroded,
+ * and has to be argued for rather than appended to.
+ */
+const COLOUR_EXCEPTIONS = new Map<string, string>([
+  [
+    "src/spend/spendStyles.ts::introSumBig",
+    "first-look illustration figure on its own dark frame, not a member's money",
+  ],
+]);
+
+describe("the monochrome rule has exactly one exception", () => {
+  it("and it is the intro illustration's figure", () => {
+    expect([...COLOUR_EXCEPTIONS.keys()]).toEqual([
+      "src/spend/spendStyles.ts::introSumBig",
+    ]);
+  });
+
+  it("still points at a style that exists", () => {
+    for (const key of COLOUR_EXCEPTIONS.keys()) {
+      const [sheet, name] = key.split("::");
+      expect(styleBlocks(sources[sheet]).has(name), key).toBe(true);
+    }
+  });
+});
+
 describe("figures stay monochrome, in every spend file", () => {
   it("has figures to check in more than one sheet", () => {
     // A derivation that quietly matched nothing would pass for the wrong reason.
@@ -91,6 +126,12 @@ describe("figures stay monochrome, in every spend file", () => {
   it.each(everyFigure)("%s / %s takes an allowed colour", (sheet, name) => {
     const body = styleBlocks(sources[sheet]).get(name)!;
     const offender = colourViolation(figureColour(body));
+    const excused = COLOUR_EXCEPTIONS.get(`${sheet}::${name}`);
+    if (excused) {
+      // An excused style must still BE the thing that was excused.
+      expect(offender, `${sheet} ${name} no longer needs its exception`).not.toBeNull();
+      return;
+    }
     expect(
       offender,
       `${sheet} ${name}: "${offender}" is not a colour a figure may take`,
