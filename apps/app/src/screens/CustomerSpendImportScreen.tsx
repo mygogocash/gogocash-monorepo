@@ -82,9 +82,11 @@ const IMPORT_POLL_TICKS = 20;
 /**
  * A control that will not answer has to say so before the tap, not after.
  *
- * Every action on this page takes `disabled={busy}` and, until now, nothing in
- * the styles responded: through a whole in-flight import the upload button and
- * the five bank tiles looked live and ate the taps.
+ * Four of this page's actions — the upload button, the cashback button, the
+ * "Check again" resume button and each bank tile — take `disabled={busy}`,
+ * and until now nothing in the styles responded: through a whole in-flight
+ * import the upload button and the five bank tiles looked live and ate the
+ * taps.
  */
 const DISABLED_OPACITY = 0.4;
 

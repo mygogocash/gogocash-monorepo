@@ -6,12 +6,14 @@ import { describe, expect, it } from "vitest";
 /*
  * Nothing on the two GoGoSpend sub-tabs answered a finger.
  *
- * Six Pressables took `disabled={busy}` and not one had a style that responded
- * to it: during an in-flight import the upload button, the cashback button and
- * all five bank tiles looked fully live and silently swallowed every tap. No
- * Pressable on either screen had a pressed state either — on native a bare
- * Pressable gives none by default — so the month menu, the filters, the chips
- * and the record rows were equally inert.
+ * Seven Pressables across the two screens took `disabled={busy}` and not one
+ * had a style that responded to it: the add tab's bank tiles, cashback
+ * button, "Check again" resume button and upload button, and the records
+ * tab's Save, Save changes and Delete buttons, all looked fully live and
+ * silently swallowed every tap during a busy state. No Pressable on either
+ * screen had a pressed state either — on native a bare Pressable gives none
+ * by default — so the month menu, the filters, the chips and the record rows
+ * were equally inert.
  *
  * react-native-web compiles styles into injected CSS classes, so asserting a
  * computed opacity in happy-dom would test RNW rather than this change. Read
@@ -70,8 +72,10 @@ describe.each(Object.entries(SCREENS))(
        * deliberately excluded: `Animated.createAnimatedComponent` cannot read
        * a function style and mis-renders if given one (see
        * `AnimatedPressableProps` in `theme/animatedMotion.ts`, which makes the
-       * function arm a compile error). Those two keep their array style and
-       * gain no pressed state in this change — see the task report.
+       * function arm a compile error). Those two still gain a pressed state —
+       * `onPressIn`/`onPressOut` driving local state folded into the array
+       * style they already use — checked separately below, since they take a
+       * different form than every other Pressable on these screens.
        */
       const staticStyles = [
         ...source.matchAll(/style=\{styles\.[A-Za-z]+\}/g),
@@ -103,3 +107,29 @@ describe.each(Object.entries(SCREENS))(
     });
   },
 );
+
+/*
+ * The two `AnimatedPressable` controls — the records screen's segment button
+ * and category chip — cannot take the `({ pressed }) => [...]` form the rest
+ * of this file requires: `Animated.createAnimatedComponent` cannot read a
+ * function style and mis-renders if given one. Their pressed state has to
+ * come from `onPressIn`/`onPressOut` driving local state that gets folded
+ * into the array style they already use, so this checks that shape
+ * specifically rather than reusing the plain-Pressable assertions above.
+ */
+it("records screen: the two AnimatedPressables get a pressed state without a function style", () => {
+  const source = read("src/screens/CustomerSpendAllScreen.tsx");
+  const animatedPressables = source.split("<AnimatedPressable").slice(1);
+  // Exactly the segment button and the category chip today; if this ever
+  // hit zero the loop below would pass over nothing and prove nothing.
+  expect(animatedPressables.length).toBeGreaterThan(0);
+  for (const block of animatedPressables) {
+    const head = block.slice(0, jsxOpenTagEnd(block));
+    // The banned form must never reappear here.
+    expect(head, head.trim()).not.toContain("style={({ pressed })");
+    expect(head, head.trim()).toContain("onPressIn=");
+    expect(head, head.trim()).toContain("onPressOut=");
+  }
+  expect(source).toContain("pressedSegment === value && styles.controlPressed");
+  expect(source).toContain("pressedChip === name && styles.controlPressed");
+});

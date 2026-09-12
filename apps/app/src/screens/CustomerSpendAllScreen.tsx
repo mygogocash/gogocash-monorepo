@@ -174,6 +174,21 @@ export function CustomerSpendAllScreen() {
     STARTER_EXPENSE_CATEGORIES[0],
   );
 
+  /*
+   * Pressed feedback for the two `AnimatedPressable` controls below.
+   *
+   * `directionPop`/`categoryPop` only fire on an actual selection CHANGE —
+   * `useSpringPop` is gated in a `useEffect` on the token changing — so
+   * pressing an already-selected segment or chip triggers no animation at
+   * all, and neither spring distinguishes "finger down" from "finger up"
+   * even when it does fire. `AnimatedPressable` cannot take a function
+   * style, so this tracks press state by hand and folds it into the array
+   * style both controls already use.
+   */
+  const [pressedSegment, setPressedSegment] =
+    useState<SpendMoneyDirection | null>(null);
+  const [pressedChip, setPressedChip] = useState<string | null>(null);
+
   const reducedMotion = useReducedMotion();
   const directionPop = useSpringPop(direction);
   const categoryPop = useSpringPop(newCategory);
@@ -484,10 +499,13 @@ export function CustomerSpendAllScreen() {
               setDirection(value);
               setOpenId(null);
             }}
+            onPressIn={() => setPressedSegment(value)}
+            onPressOut={() => setPressedSegment(null)}
             style={[
               styles.segmentButton,
               direction === value && styles.segmentButtonActive,
               direction === value ? directionPop : null,
+              pressedSegment === value && styles.controlPressed,
             ]}
           >
             <Text
@@ -637,6 +655,8 @@ export function CustomerSpendAllScreen() {
                       playHaptic("segmentChange");
                       setNewCategory(name);
                     }}
+                    onPressIn={() => setPressedChip(name)}
+                    onPressOut={() => setPressedChip(null)}
                     style={[
                       styles.chip,
                       /*
@@ -654,6 +674,7 @@ export function CustomerSpendAllScreen() {
                         : null,
                       picked && !look.hue ? styles.chipOnNeutral : null,
                       picked ? categoryPop : null,
+                      pressedChip === name && styles.controlPressed,
                     ]}
                   >
                     <Text style={styles.chipEmoji}>{look.emoji}</Text>
