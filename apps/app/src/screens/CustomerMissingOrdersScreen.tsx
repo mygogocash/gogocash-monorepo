@@ -580,6 +580,14 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   };
 
   const handleSubmit = () => {
+    /*
+     * A claim is a money-RECOVERY request: a second one opens a duplicate case
+     * against the same order. Disabling the controls below is the visible half
+     * of that, but a disabled control is a race, not a lock — the tap that
+     * lands in the same frame as the state update still arrives. This is the
+     * lock.
+     */
+    if (submitting) return;
     if (env.accountDataSource !== "backend" && !hasAttachment) {
       setSubmitError(attachmentRequiredMessage);
       haptics.error();
@@ -846,9 +854,13 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
             {submitRetryAvailable ? (
               <Pressable
                 accessibilityRole="button"
+                disabled={submitting}
                 hitSlop={TAP_TARGET_HIT_SLOP}
                 onPress={handleSubmit}
-                style={styles.submitRetryButton}
+                style={[
+                  styles.submitRetryButton,
+                  submitting ? styles.submitRetryButtonDisabled : null,
+                ]}
               >
                 <Text style={styles.submitRetryText}>{tc("Try again")}</Text>
               </Pressable>
@@ -904,11 +916,13 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
           style={[styles.formFooter, isDesktop ? styles.formFooterDesktop : null]}
         >
           <MotionPressable
+            disabled={submitting}
             onPress={handleSubmit}
             pressScale={0.98}
             style={[
               styles.submitButton,
               isDesktop ? styles.submitButtonDesktop : null,
+              submitting ? styles.submitButtonDisabled : null,
             ]}
           >
             <Text style={styles.submitButtonText}>
@@ -2177,6 +2191,9 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       justifyContent: "center",
       minHeight: MINIMUM_TAP_TARGET,
     },
+    submitRetryButtonDisabled: {
+      opacity: 0.58,
+    },
     submitRetryText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
@@ -2242,6 +2259,9 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     },
     submitButtonDesktop: {
       minWidth: 200,
+    },
+    submitButtonDisabled: {
+      opacity: 0.58,
     },
     submitButtonText: {
       color: colors.onPrimary,

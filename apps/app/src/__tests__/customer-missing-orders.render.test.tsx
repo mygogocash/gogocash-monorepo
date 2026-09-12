@@ -297,6 +297,57 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull();
   });
 
+  /*
+   * A claim is a money-RECOVERY request, so a second one is not a harmless
+   * repeat — it opens a duplicate case against the same order.
+   *
+   * `handleSubmit` set `submitting` but never READ it, and the submit control
+   * only swapped its LABEL to "Loading…" while keeping `onPress` live and
+   * taking no `disabled`. A double tap therefore ran the whole submit twice.
+   *
+   * This is a SOURCE signal, not an interaction: reaching the in-flight window
+   * through the UI needs the backend merchant catalog to reach "ready" under a
+   * mocked client, which nothing in this suite currently achieves — no test
+   * here selects a backend brand. The two controls are found by following
+   * `handleSubmit` through the JSX rather than from a list, so a third one
+   * added tomorrow is covered the day it is written.
+   */
+  describe("double-submit guard", () => {
+    function controlsCalling(handler: string): string[] {
+      // Each JSX element that wires onPress to the handler, captured from the
+      // element's opening tag so its other props can be inspected.
+      const out: string[] = [];
+      const opening = /<(\w+)([^>]*?)\/?>/g;
+      let match: RegExpExecArray | null;
+      while ((match = opening.exec(missingOrdersSource))) {
+        if (new RegExp(`onPress=\\{${handler}\\}`).test(match[2])) {
+          out.push(match[0]);
+        }
+      }
+      return out;
+    }
+
+    it("finds the controls that submit", () => {
+      // Without this the assertion below passes when the scan finds nothing.
+      expect(controlsCalling("handleSubmit").length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("refuses a second run while one is in flight", () => {
+      const body = missingOrdersSource.slice(
+        missingOrdersSource.indexOf("const handleSubmit = ()"),
+        missingOrdersSource.indexOf("setSubmitting(true)"),
+      );
+      expect(body).toMatch(/if\s*\(submitting\)[\s\S]{0,40}return;/);
+    });
+
+    it("disables every control that submits, while one is in flight", () => {
+      const undisabled = controlsCalling("handleSubmit").filter(
+        (tag) => !/disabled=\{[^}]*submitting/.test(tag),
+      );
+      expect(undisabled).toEqual([]);
+    });
+  });
+
   it("backend catalog error exposes exact detail and retries instead of falling back to fixtures", async () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     const client = backendClient({
