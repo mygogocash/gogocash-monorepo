@@ -117,10 +117,33 @@ const CONTROL_OUTLINES: ReadonlyArray<{
     file: "src/screens/CustomerSpendAllScreen.tsx",
     styles: ["input"],
   },
-  {
-    file: "src/screens/CustomerSpendImportScreen.tsx",
-    styles: ["selectBar"],
-  },
+  /*
+   * `src/screens/CustomerSpendImportScreen.tsx` > `selectBar` is deliberately
+   * NOT listed here (removed 2026-09-12, alongside the fix that made this
+   * true at the source too). That control is permanently in its chosen
+   * state — the add tab always has an app selected, with no way back to
+   * "nothing chosen" — so its border draws `colors.primary` directly and
+   * unconditionally. It is not a `controlLine` control at all, and never
+   * behaved like one at render time.
+   *
+   * This entry used to be here, and used to pass — but only because it read
+   * the base `selectBar` style's source text, which still named
+   * `colors.controlLine`, while a second style applied on every render
+   * (`selectBarChosen`, `borderColor: colors.primary`) silently painted over
+   * it. The guard was checking the wrong layer: green for a control whose
+   * actual rendered border was already brand green.
+   *
+   * Not a verdict on the colour itself: `colors.primary` (#00CC99) against
+   * the light theme's `card` (#FFFFFF) measures 2.08:1 here, under this
+   * file's own VISIBLE_EDGE = 3 (8.03:1 on the dark `card`). That figure is
+   * pre-existing and unchanged by this removal — the rendered border was
+   * always `colors.primary` — and changing brand colour is an owner call,
+   * not something this test decides.
+   *
+   * `CustomerMoneyActionScreen.tsx`'s own `selectBar`, listed below, is a
+   * different control on a different screen and is unaffected: it still
+   * genuinely rests on `controlLine` while nothing is chosen.
+   */
   {
     file: "src/screens/CustomerAgeVerificationScreen.tsx",
     styles: ["input"],
