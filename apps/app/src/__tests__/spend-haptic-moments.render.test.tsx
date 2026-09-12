@@ -210,6 +210,10 @@ describe("GoGoSpend overview > moments that fire", () => {
     fireEvent.click(
       await screen.findByLabelText(spendMonthLabel("2026-09", "en")),
     );
+    // #2219: the month row this click is about to hit was just mounted by
+    // the click above (opening the dropdown) — a just-enabled Pressable
+    // drops a click sent in the same tick.
+    await act(async () => {});
     haptics.selection.mockClear();
     fireEvent.click(await screen.findByText(spendMonthLabel("2026-08", "en")));
 
