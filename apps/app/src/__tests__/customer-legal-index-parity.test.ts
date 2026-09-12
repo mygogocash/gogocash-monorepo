@@ -55,8 +55,23 @@ describe("Legal documents index (/legal)", () => {
 
   it("chrome > given the page was bare > then it carries what its siblings carry", () => {
     expect(screenSource).toContain("CustomerMobileBottomNav");
-    expect(screenSource).toContain("CustomerDesktopHeader");
     expect(screenSource).toContain("useSafeAreaInsets");
+  });
+
+  it("chrome > given the route chrome already mounts a header > then this page does not mount a second", () => {
+    /*
+     * This assertion used to read `toContain("CustomerDesktopHeader")`, added so
+     * the page would carry "what its siblings carry". The siblings do self-mount
+     * — but /privacy-notice and /terms-of-service are in
+     * `desktopSelfChromePathnames`, so CustomerDesktopRouteChrome skips them and
+     * their own header is the only one. /legal is NOT on that list, so the route
+     * chrome mounts one for it and the copied self-mount made two, stacked, on
+     * every desktop visit.
+     *
+     * The general rule now lives in desktop-header-single-mount.test.ts, which
+     * derives it from the route table instead of from this pairwise comparison.
+     */
+    expect(screenSource).not.toContain("CustomerDesktopHeader");
   });
 
   it("copy > given a Thai member > then the page speaks Thai through the catalog", () => {

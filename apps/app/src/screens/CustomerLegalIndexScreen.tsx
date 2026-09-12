@@ -11,7 +11,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
-import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { ProfileSubPageTopBar } from "@mobile/components/ProfileSubPageFrame";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
@@ -134,7 +133,13 @@ export function CustomerLegalIndexScreen() {
   return (
     <View style={styles.viewport}>
       <View style={styles.shell}>
-        {isDesktop ? <CustomerDesktopHeader viewportWidth={width} /> : null}
+        {/*
+         * No desktop header here. `/legal` is NOT in `desktopSelfChromePathnames`,
+         * so CustomerDesktopRouteChrome already mounts one for this route —
+         * mounting a second stacked them on every desktop visit. The two legal
+         * siblings that DO self-mount (/privacy-notice, /terms-of-service) are
+         * on that opt-out list; this screen never was.
+         */}
         <ScrollView
           {...bottomNavScrollProps}
           contentContainerStyle={[
