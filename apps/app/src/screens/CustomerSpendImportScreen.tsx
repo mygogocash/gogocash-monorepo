@@ -15,6 +15,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { elevationCss } from "@mobile/theme/elevation";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { ApiError } from "@mobile/api/client";
 import {
@@ -79,20 +80,6 @@ const BANK_ROW_SEAM = spacing.xs + 2;
  */
 const IMPORT_POLL_INTERVAL_MS = 1500;
 const IMPORT_POLL_TICKS = 20;
-
-/**
- * A control that will not answer has to say so before the tap, not after.
- *
- * Four of this page's actions — the upload button, the cashback button, the
- * "Check again" resume button and each bank tile — take `disabled={busy}`,
- * and until now nothing in the styles responded: through a whole in-flight
- * import the upload button and the five bank tiles looked live and ate the
- * taps.
- */
-const DISABLED_OPACITY = 0.4;
-
-/** Touch feedback. A bare Pressable gives none on native. */
-const PRESSED_OPACITY = 0.7;
 
 /**
  * Every way of bringing money in that is NOT typing it yourself: old files from
@@ -952,8 +939,7 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
-    controlDisabled: { opacity: DISABLED_OPACITY },
-    controlPressed: { opacity: PRESSED_OPACITY },
+    ...createSpendSharedControlStyles(colors),
     primaryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-09-11-gogospend-premium-foundations-design.md` — piece 2 of the 4-piece decomposition in its §Decomposition.
 
-**Streams:** 
+**Streams:**
 - Stream D — Dead code, duplication and feedback tone — 4 tasks
 - Stream B — Figures, the monochrome rule and guard coverage — 6 tasks
 - Stream A — Elevation and materials — 5 tasks

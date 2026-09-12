@@ -57,11 +57,19 @@ describe.each(Object.entries(SCREENS))(
   (_name, file) => {
     const source = read(file);
 
-    it("declares the two states once", () => {
-      expect(source).toContain("const DISABLED_OPACITY = 0.4;");
-      expect(source).toContain("const PRESSED_OPACITY = 0.7;");
-      expect(source).toContain("controlDisabled: { opacity: DISABLED_OPACITY }");
-      expect(source).toContain("controlPressed: { opacity: PRESSED_OPACITY }");
+    /*
+     * The two states now live once, in spendSharedControlStyles.ts — see
+     * spend-shared-controls.test.ts for the guard that keeps either screen
+     * from re-declaring them. This test only holds its own corner of that:
+     * the screen spreads the shared factory rather than keeping a private
+     * copy of the two rules.
+     */
+    it("takes the two states from the shared module, not a private copy", () => {
+      expect(source).not.toContain("const DISABLED_OPACITY");
+      expect(source).not.toContain("const PRESSED_OPACITY");
+      expect(source).not.toContain("controlDisabled: { opacity:");
+      expect(source).not.toContain("controlPressed: { opacity:");
+      expect(source).toContain("...createSpendSharedControlStyles(colors),");
     });
 
     it("gives every plain Pressable the pressed form, not a static style", () => {

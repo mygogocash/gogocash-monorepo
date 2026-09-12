@@ -195,13 +195,18 @@ describe("one shadow API in the spend stylesheet", () => {
    * also precisely the shape `elevationFor` returns, which is why these
    * screens read `elevationCss` (theme/elevation.ts:132) instead, and why
    * `elevationFor` has no consumer on any of the three tabs.
+   *
+   * All of `SPEND_STYLE_SHEETS`, not just `spendStyles.ts`: the shared
+   * control module and both screens that keep their own stylesheet are each
+   * as able to grow a stray shadow* prop as the front page is.
    */
-  it("keeps no per-prop RN shadow anywhere in spendStyles.ts", () => {
-    expect(spendStyles).not.toMatch(/\bshadowColor:/);
-    expect(spendStyles).not.toMatch(/\bshadowOffset:/);
-    expect(spendStyles).not.toMatch(/\bshadowOpacity:/);
-    expect(spendStyles).not.toMatch(/\bshadowRadius:/);
-    expect(spendStyles).not.toMatch(/^\s*elevation: \d/m);
+  it.each(SPEND_STYLE_SHEETS)("keeps no per-prop RN shadow anywhere in %s", (sheet) => {
+    const source = sources[sheet];
+    expect(source).not.toMatch(/\bshadowColor:/);
+    expect(source).not.toMatch(/\bshadowOffset:/);
+    expect(source).not.toMatch(/\bshadowOpacity:/);
+    expect(source).not.toMatch(/\bshadowRadius:/);
+    expect(source).not.toMatch(/^\s*elevation: \d/m);
   });
 
   it("puts the add panel on the same floating rung as the sheet", () => {

@@ -5,7 +5,7 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { CONTROL_HEIGHT } from "@mobile/spend/spendLayout";
 
 /**
- * The controls BOTH GoGoSpend tabs render, declared once.
+ * The controls more than one GoGoSpend tab renders, declared once.
  *
  * Overview (`CustomerSpendScreen` via `spendStyles.ts`) and Records
  * (`CustomerSpendAllScreen`, which keeps its own stylesheet) each draw the
@@ -13,13 +13,20 @@ import { CONTROL_HEIGHT } from "@mobile/spend/spendLayout";
  * rules were two byte-identical copies, comment included, and the owner's
  * 2026-09-12 brand-green call had to be typed into both.
  *
- * ONLY THESE SIX MOVED. The two stylesheets share 34 key NAMES, and seven of
- * them — `amountCurrency`, `amountInput`, `amountRow`, `chip`, `input`,
- * `monthDropdown`, `primaryButton` — have DIFFERENT bodies. That is why the
- * records page must not simply import `createSpendStyles`: it would repaint
- * seven controls with the front page's versions and no test would notice.
+ * `controlDisabled` and `controlPressed` are the same story between Records
+ * and Import (`CustomerSpendImportScreen`, also its own stylesheet): both
+ * declared the same two one-line opacity rules, word for word.
  *
- * Returns plain objects, not `StyleSheet.create` output, so both callers can
+ * ONLY THESE TEN MOVED. `spendStyles.ts` and `CustomerSpendAllScreen.tsx`
+ * still separately declare 27 other key NAMES in common: 20 of them are
+ * recorded, each with a reason, in `KNOWN_REMAINING_DUPLICATES` in
+ * `spend-shared-controls.test.ts`, and the other seven — `amountCurrency`,
+ * `amountInput`, `amountRow`, `chip`, `input`, `monthDropdown`,
+ * `primaryButton` — have DIFFERENT bodies. That is why the records page must
+ * not simply import `createSpendStyles`: it would repaint those seven
+ * controls with the front page's versions and no test would notice.
+ *
+ * Returns plain objects, not `StyleSheet.create` output, so every caller can
  * spread it into their own `StyleSheet.create`.
  */
 export function createSpendSharedControlStyles(colors: ThemeColors): {
@@ -31,6 +38,8 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
   framesRow: ViewStyle;
   message: TextStyle;
   messageBad: TextStyle;
+  controlDisabled: ViewStyle;
+  controlPressed: ViewStyle;
 } {
   return {
     segmentRow: {
@@ -108,5 +117,13 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
     messageBad: {
       color: colors.danger,
     },
+    /*
+     * Disabled and pressed feedback, on Records and Import. `controlDisabled`
+     * always follows `busy`; `controlPressed` follows a plain `pressed` on any
+     * Pressable that wants touch feedback. Two one-line rules, previously
+     * declared byte-for-byte in each screen's own stylesheet.
+     */
+    controlDisabled: { opacity: 0.4 },
+    controlPressed: { opacity: 0.7 },
   };
 }

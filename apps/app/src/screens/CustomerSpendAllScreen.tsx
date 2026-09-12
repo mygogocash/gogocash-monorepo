@@ -55,18 +55,6 @@ import { useSpringPop } from "@mobile/theme/useSpringPop";
 const CONTROL_HEIGHT = 44;
 
 /**
- * A control that will not answer has to say so before the tap, not after.
- *
- * Save, Save changes and Delete all take `disabled={busy}` and nothing in the
- * styles responded, so a save in flight left three live-looking buttons that
- * swallowed every tap.
- */
-const DISABLED_OPACITY = 0.4;
-
-/** Touch feedback. A bare Pressable gives none on native. */
-const PRESSED_OPACITY = 0.7;
-
-/**
  * The category chip keeps its compact painted box and buys the floor back.
  *
  * The chips wrap, so a 44pt painted height would turn a two-row grid into a
@@ -1265,8 +1253,6 @@ function createStyles(colors: ThemeColors) {
       color: colors.onPrimary,
       fontWeight: "700",
     },
-    controlDisabled: { opacity: DISABLED_OPACITY },
-    controlPressed: { opacity: PRESSED_OPACITY },
     primaryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
