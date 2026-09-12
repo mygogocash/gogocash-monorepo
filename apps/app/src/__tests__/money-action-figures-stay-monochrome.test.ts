@@ -70,10 +70,24 @@ describe("money action figures", () => {
     expect(figures.has("receiveValue")).toBe(true);
   });
 
+  it("resolves a body for every figure it named", () => {
+    /*
+     * The colour check used to `continue` on a style it could not find, so a
+     * figure the scanner failed to return was a figure nothing checked — and
+     * the scanner did lose styles, silently, wherever a single-line block sat
+     * above them. Naming a style and then not reading it must fail here rather
+     * than pass quietly.
+     */
+    const unreadable = [...figures].filter((name) => !styles.has(name));
+    expect(unreadable).toEqual([]);
+  });
+
   it("paints every figure a semantic colour, never the brand mint", () => {
     const offenders: string[] = [];
     for (const name of figures) {
       const body = styles.get(name);
+      // Unreadable styles are a failure of their own, asserted above; treating
+      // one as "no violation" here is how the hole stayed invisible.
       if (body === undefined) continue;
       const colour = figureColour(body);
       if (colour !== null && !FIGURE_SAFE.has(colour)) {

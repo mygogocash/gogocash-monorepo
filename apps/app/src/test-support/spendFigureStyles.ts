@@ -83,13 +83,63 @@ export function readSpendSources(mobileRoot: string): Record<string, string> {
  * mistaken for a style of its own or shadow a real one.
  */
 export function styleBlocks(source: string): Map<string, string> {
-  // The trailing `\n` is a lookahead, not consumed: adjacent blocks share the
-  // blank line between them, and eating it skips every other block.
-  const pattern = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
+  /*
+   * Brace-balanced, not line-shaped.
+   *
+   * This closed on `\n<indent>},` before, which a SINGLE-LINE entry never
+   * produces — so `compact: { opacity: 0.5 },` did not terminate, its body ran
+   * on, and it swallowed the block after it, which then never appeared in the
+   * map at all. Four real styles were invisible that way, `pdpaDangerButton`
+   * among them: a destructive control in the very file whose guard exists to
+   * check control styles. A guard cannot fail on a style it cannot see.
+   *
+   * Balancing from the opening brace ends a block wherever it actually ends,
+   * on one line or twenty, and steps over quoted braces rather than counting
+   * them. Nested literals still match this pattern in their own right and are
+   * still removed by the shallowest-indent filter below.
+   */
+  const opening = /\n(\s*)(\w+): \{/g;
   const found: Array<{ indent: number; name: string; body: string }> = [];
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(source))) {
-    found.push({ indent: match[1].length, name: match[2], body: match[3] });
+  while ((match = opening.exec(source))) {
+    const bodyFrom = match.index + match[0].length;
+    let depth = 1;
+    let quote: string | null = null;
+    let i = bodyFrom;
+    for (; i < source.length && depth > 0; i++) {
+      const character = source[i];
+      if (quote) {
+        if (character === "\\") i++;
+        else if (character === quote) quote = null;
+        continue;
+      }
+      /*
+       * Comments are skipped rather than scanned. These bodies are dense with
+       * prose, and an apostrophe in it ("the panel's right edge") is not a
+       * string delimiter — treating it as one swallowed the rest of the block
+       * and every brace in it.
+       */
+      if (character === "/" && source[i + 1] === "/") {
+        const lineEnd = source.indexOf("\n", i);
+        i = lineEnd === -1 ? source.length : lineEnd;
+        continue;
+      }
+      if (character === "/" && source[i + 1] === "*") {
+        const commentEnd = source.indexOf("*/", i + 2);
+        i = commentEnd === -1 ? source.length : commentEnd + 1;
+        continue;
+      }
+      if (character === '"' || character === "'" || character === "`") {
+        quote = character;
+      } else if (character === "{") depth++;
+      else if (character === "}") depth--;
+    }
+    if (depth !== 0) continue;
+    found.push({
+      indent: match[1].length,
+      name: match[2],
+      body: source.slice(bodyFrom, i - 1),
+    });
   }
   if (found.length === 0) return new Map();
   const top = Math.min(...found.map((entry) => entry.indent));

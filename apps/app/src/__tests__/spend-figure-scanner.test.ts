@@ -213,6 +213,12 @@ describe("the scanner reads the real tree", () => {
       "framesRow",
       "message",
       "messageBad",
+      // Single-line declarations, and invisible until the scanner learned to
+      // close a block on its brace rather than on a newline. They are piece 2's
+      // own control-state styles, so the guards that exist to check control
+      // states had never once been shown them.
+      "controlDisabled",
+      "controlPressed",
     ]);
     expect(figureColour(blocks.get("messageBad")!)).toBe("colors.danger");
   });
