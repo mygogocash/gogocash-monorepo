@@ -80,6 +80,18 @@ const IMPORT_POLL_INTERVAL_MS = 1500;
 const IMPORT_POLL_TICKS = 20;
 
 /**
+ * A control that will not answer has to say so before the tap, not after.
+ *
+ * Every action on this page takes `disabled={busy}` and, until now, nothing in
+ * the styles responded: through a whole in-flight import the upload button and
+ * the five bank tiles looked live and ate the taps.
+ */
+const DISABLED_OPACITY = 0.4;
+
+/** Touch feedback. A bare Pressable gives none on native. */
+const PRESSED_OPACITY = 0.7;
+
+/**
  * Every way of bringing money in that is NOT typing it yourself: old files from
  * another app, and your own cashback purchases.
  *
@@ -357,7 +369,11 @@ export function CustomerSpendImportScreen() {
               accessibilityLabel={tc(bank.name)}
               onPress={() => void onBankLink()}
               disabled={busy}
-              style={styles.bankColumn}
+              style={({ pressed }) => [
+                styles.bankColumn,
+                busy && styles.controlDisabled,
+                pressed && !busy && styles.controlPressed,
+              ]}
             >
               {/*
                * The bank's own colour fills the tile and the mark sits on it in
@@ -406,7 +422,11 @@ export function CustomerSpendImportScreen() {
           accessibilityRole="button"
           onPress={() => void onAutolog()}
           disabled={busy}
-          style={styles.secondaryButton}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            busy && styles.controlDisabled,
+            pressed && !busy && styles.controlPressed,
+          ]}
         >
           <Text style={styles.secondaryLabel}>
             {tc("Add my GoGoCash purchases")}
@@ -431,7 +451,11 @@ export function CustomerSpendImportScreen() {
           accessibilityRole="button"
           disabled={busy}
           onPress={onCheckAgain}
-          style={styles.secondaryButton}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            busy && styles.controlDisabled,
+            pressed && !busy && styles.controlPressed,
+          ]}
         >
           <Text style={styles.secondaryLabel}>{tc("Check again")}</Text>
         </Pressable>
@@ -517,7 +541,10 @@ function ImportPicker({
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((isOpen) => !isOpen)}
-          style={styles.selectBar}
+          style={({ pressed }) => [
+            styles.selectBar,
+            pressed && styles.controlPressed,
+          ]}
         >
           <Text numberOfLines={1} style={styles.selectValue}>
             {tc(chosen.name)}
@@ -535,9 +562,10 @@ function ImportPicker({
                   setAppId(app.id);
                   setOpen(false);
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.selectOption,
                   app.id === chosen.id ? styles.selectOptionPicked : null,
+                  pressed && styles.controlPressed,
                 ]}
               >
                 <View
@@ -608,7 +636,11 @@ function ImportPicker({
         accessibilityRole="button"
         onPress={() => void onPress()}
         disabled={busy}
-        style={styles.primaryButton}
+        style={({ pressed }) => [
+          styles.primaryButton,
+          busy && styles.controlDisabled,
+          pressed && !busy && styles.controlPressed,
+        ]}
       >
         <Text style={styles.primaryLabel}>{tc("Upload your file")}</Text>
       </Pressable>
@@ -907,6 +939,8 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
+    controlDisabled: { opacity: DISABLED_OPACITY },
+    controlPressed: { opacity: PRESSED_OPACITY },
     primaryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
