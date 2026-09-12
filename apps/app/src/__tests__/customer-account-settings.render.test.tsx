@@ -40,9 +40,31 @@ vi.mock("@mobile/api/sharedClient", () => ({
 
 const requestPushRegistration = vi.hoisted(() => vi.fn());
 const unregisterPushDevice = vi.hoisted(() => vi.fn());
+const peekPushPermission = vi.hoisted(() =>
+  vi.fn(async (): Promise<"granted" | "denied" | "undetermined" | "unsupported" | "disabled"> => "granted"),
+);
 vi.mock("@mobile/push/pushRegistration", () => ({
   requestCurrentPlatformPushRegistration: requestPushRegistration,
   unregisterCurrentPlatformPushDevice: unregisterPushDevice,
+  peekCurrentPlatformPushPermissionStatus: peekPushPermission,
+}));
+
+const openAppSettings = vi.hoisted(() =>
+  vi.fn(async () => ({ ok: true as const, method: "linking_open_settings" as const })),
+);
+vi.mock("@mobile/lib/openAppSettings", () => ({
+  openAppSettings,
+}));
+
+const trackPushPermissionRequested = vi.hoisted(() => vi.fn());
+const trackPushPermissionGranted = vi.hoisted(() => vi.fn());
+const trackPushPermissionDenied = vi.hoisted(() => vi.fn());
+const trackPushOpenSettings = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/push/pushPermissionTelemetry", () => ({
+  trackPushPermissionRequested,
+  trackPushPermissionGranted,
+  trackPushPermissionDenied,
+  trackPushOpenSettings,
 }));
 
 // Server-truth notification preferences: default the shared GET to "email
@@ -202,6 +224,17 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     requestPushRegistration.mockResolvedValue("registered");
     unregisterPushDevice.mockReset();
     unregisterPushDevice.mockResolvedValue(true);
+    peekPushPermission.mockReset();
+    peekPushPermission.mockResolvedValue("granted");
+    openAppSettings.mockReset();
+    openAppSettings.mockResolvedValue({
+      ok: true,
+      method: "linking_open_settings",
+    });
+    trackPushPermissionRequested.mockReset();
+    trackPushPermissionGranted.mockReset();
+    trackPushPermissionDenied.mockReset();
+    trackPushOpenSettings.mockReset();
     process.env.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS = "1";
   });
 
@@ -405,7 +438,56 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       await screen.findByRole("button", { name: "Turn on notifications" }),
     ).toBeTruthy();
     expect(requestPushRegistration).not.toHaveBeenCalled();
+    expect(peekPushPermission).not.toHaveBeenCalled();
     expect(screen.getByText("Notifications are off.")).toBeTruthy();
+  });
+
+  it("push opt-in > shows a primer before the first OS permission request", async () => {
+    peekPushPermission.mockResolvedValue("undetermined");
+    clientPatch.mockResolvedValue({
+      ...emailOffState,
+      push: { enabled: true, available: true, comingSoon: false },
+    });
+    await renderScreenSettled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(await screen.findByText("Turn on notifications?")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "GoGoCash uses notifications to tell you when cashback and rewards update. You can change this anytime.",
+      ),
+    ).toBeTruthy();
+    expect(requestPushRegistration).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(() => {
+      expect(requestPushRegistration).toHaveBeenCalledWith("en");
+    });
+    expect(trackPushPermissionRequested).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Notifications are on.")).toBeTruthy();
+    expect(trackPushPermissionGranted).toHaveBeenCalledTimes(1);
+  });
+
+  it("push opt-in > dismissing the primer does not request the OS permission", async () => {
+    peekPushPermission.mockResolvedValue("undetermined");
+    await renderScreenSettled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Turn on notifications" }),
+    );
+    expect(await screen.findByText("Turn on notifications?")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Turn on notifications?")).toBeNull();
+    });
+    expect(requestPushRegistration).not.toHaveBeenCalled();
+    expect(trackPushPermissionRequested).not.toHaveBeenCalled();
   });
 
   it("push opt-in > a first device can opt in when reachability is not established yet", async () => {
@@ -437,9 +519,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Turn on notifications" }),
     );
-    // A dropped click used to surface only as a truncated DOM dump; assert the
-    // handler ran so the next failure, if any, names the real cause.
-    expect(requestPushRegistration).toHaveBeenCalledTimes(1);
+    // Peek resolves before registration; wait for the intentional request.
+    await waitFor(() => {
+      expect(requestPushRegistration).toHaveBeenCalledTimes(1);
+    });
 
     const pending = await screen.findByRole("button", {
       name: "Turning on notifications…",
@@ -455,7 +538,7 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     ).toBeTruthy();
   });
 
-  it("push opt-in > permission denial remains opted out and offers retry", async () => {
+  it("push opt-in > permission denial on web keeps Retry (Open Settings is native-only)", async () => {
     requestPushRegistration.mockResolvedValue("denied");
     await renderScreenSettled();
 
@@ -468,6 +551,7 @@ describe("CustomerAccountSettingsScreen (render)", () => {
         "Notifications are blocked in your device or browser settings.",
       ),
     ).toBeTruthy();
+    // Render suite is react-native-web — Open Settings is native-only.
     expect(
       screen.getByRole("button", { name: "Retry notifications" }),
     ).toBeTruthy();
@@ -477,6 +561,26 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       undefined,
       expect.anything(),
     );
+    expect(openAppSettings).not.toHaveBeenCalled();
+  });
+
+  it("push opt-in > already-denied OS state stays opted out without re-requesting", async () => {
+    peekPushPermission.mockResolvedValue("denied");
+    await renderScreenSettled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Notifications are blocked in your device or browser settings.",
+      ),
+    ).toBeTruthy();
+    expect(requestPushRegistration).not.toHaveBeenCalled();
+    expect(trackPushPermissionDenied).toHaveBeenCalledWith({
+      isReprompt: true,
+    });
   });
 
   it("push opt-in > registration failure remains opted out with a useful retry state", async () => {
@@ -638,6 +742,23 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       ).toBeTruthy();
     });
     expect(screen.getByText("Request data export")).toBeTruthy();
+  });
+});
+
+describe("CustomerAccountSettingsScreen — push OS consent (#2650) source signals", () => {
+  it("wires native Open Settings + AppState resume after deny", () => {
+    expect(settingsSource).toContain('openAppSettings({ surface: "notifications" })');
+    expect(settingsSource).toContain("pushPermissionCopy.openSettings");
+    expect(settingsSource).toContain('AppState.addEventListener("change"');
+    expect(settingsSource).toContain("PushPermissionPrimer");
+    expect(settingsSource).toContain("peekCurrentPlatformPushPermissionStatus");
+    expect(settingsSource).toContain("trackPushOpenSettings");
+    // Web cannot open OS notification settings — keep Retry there.
+    expect(settingsSource).toContain('Platform.OS === "web"');
+  });
+
+  it("does not prompt push from cold-start layout paths", () => {
+    expect(settingsSource).not.toContain("cookies");
   });
 });
 

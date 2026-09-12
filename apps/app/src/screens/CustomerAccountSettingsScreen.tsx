@@ -8,9 +8,11 @@ import { Link } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import {
+  AppState,
   Image,
   type ImageSourcePropType,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -21,6 +23,7 @@ import {
 } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { PushPermissionPrimer } from "@mobile/components/PushPermissionPrimer";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import {
   isGoGoPassEnabled,
@@ -33,6 +36,7 @@ import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSe
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
@@ -63,6 +67,13 @@ import {
   notificationPreferencesFallback,
   type NotificationPreferences,
 } from "@mobile/notifications/api";
+import { pushPermissionCopy } from "@mobile/push/pushPermissionCopy";
+import {
+  trackPushOpenSettings,
+  trackPushPermissionDenied,
+  trackPushPermissionGranted,
+  trackPushPermissionRequested,
+} from "@mobile/push/pushPermissionTelemetry";
 import {
   completePushOptIn,
   disablePushOptIn,
@@ -70,6 +81,7 @@ import {
 } from "@mobile/push/pushOptIn";
 import { readServerPushPreferenceEnabled } from "@mobile/push/pushDeviceRegistry";
 import {
+  peekCurrentPlatformPushPermissionStatus,
   requestCurrentPlatformPushRegistration,
   unregisterCurrentPlatformPushDevice,
 } from "@mobile/push/pushRegistration";
@@ -585,6 +597,8 @@ function NotificationSection() {
   const [pushFeedback, setPushFeedback] = useState<PushOptInStatus | null>(
     null,
   );
+  const [showPushPrimer, setShowPushPrimer] = useState(false);
+  const pushEnableInFlightRef = useRef(false);
   const env = getMobileEnv();
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
@@ -705,20 +719,97 @@ function NotificationSection() {
     return confirmed.push.enabled;
   };
 
-  const submitPushEnable = async () => {
-    if (pendingChannel || !loaded) return;
+  const runPushEnable = async (fromPrimer: boolean) => {
+    if (pendingChannel || !loaded || pushEnableInFlightRef.current) return;
+    pushEnableInFlightRef.current = true;
     setPendingChannel("push");
     setPushFeedback(null);
-    const status = await completePushOptIn({
-      register: () => requestCurrentPlatformPushRegistration(locale),
-      updatePreference: () => updatePushPreference(true),
-      readPreference: readServerPushPreferenceEnabled,
-      unregister: unregisterCurrentPlatformPushDevice,
-      ensurePreferenceDisabled: () => updatePushPreference(false),
-    });
-    setPushFeedback(status);
-    setPendingChannel(null);
+    if (fromPrimer) {
+      trackPushPermissionRequested();
+    }
+    try {
+      const status = await completePushOptIn({
+        register: () => requestCurrentPlatformPushRegistration(locale),
+        updatePreference: () => updatePushPreference(true),
+        readPreference: readServerPushPreferenceEnabled,
+        unregister: unregisterCurrentPlatformPushDevice,
+        ensurePreferenceDisabled: () => updatePushPreference(false),
+      });
+      if (fromPrimer) {
+        if (status === "enabled") {
+          trackPushPermissionGranted();
+        } else if (status === "denied") {
+          trackPushPermissionDenied();
+        }
+      } else if (status === "denied") {
+        trackPushPermissionDenied({ isReprompt: true });
+      }
+      setPushFeedback(status);
+    } finally {
+      pushEnableInFlightRef.current = false;
+      setPendingChannel(null);
+    }
   };
+  const runPushEnableRef = useRef(runPushEnable);
+  runPushEnableRef.current = runPushEnable;
+
+  /**
+   * Account Settings toggle only — never cold start (#2650).
+   * Undetermined → in-app primer, then OS sheet.
+   * Denied → surface denied state (Open Settings CTA); do not burn Retry.
+   */
+  const submitPushEnable = async () => {
+    if (pendingChannel || !loaded || showPushPrimer) return;
+    const permission = await peekCurrentPlatformPushPermissionStatus();
+    if (permission === "undetermined") {
+      setShowPushPrimer(true);
+      return;
+    }
+    if (permission === "denied") {
+      trackPushPermissionDenied({ isReprompt: true });
+      setPushFeedback("denied");
+      return;
+    }
+    await runPushEnable(false);
+  };
+
+  const confirmPushPrimer = () => {
+    if (pushEnableInFlightRef.current || pendingChannel) return;
+    setShowPushPrimer(false);
+    void runPushEnable(true);
+  };
+
+  const dismissPushPrimer = () => {
+    setShowPushPrimer(false);
+  };
+
+  const openPushSettings = async () => {
+    const result = await openAppSettings({ surface: "notifications" });
+    trackPushOpenSettings({
+      outcome: result.ok
+        ? "opened"
+        : result.reason === "unsupported_platform"
+          ? "unsupported"
+          : "failed",
+      ...(result.ok ? { method: result.method } : {}),
+    });
+  };
+
+  // After Open Settings, re-peek when the app returns — same recovery loop as
+  // GoGoTrack Usage Access. If the OS grant flipped on, finish registration.
+  useEffect(() => {
+    if (pushFeedback !== "denied") return;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active") return;
+      void (async () => {
+        const permission = await peekCurrentPlatformPushPermissionStatus();
+        if (permission === "granted") {
+          await runPushEnableRef.current(false);
+        }
+      })();
+    });
+    return () => subscription.remove();
+  }, [pushFeedback]);
 
   const submitPushDisable = async () => {
     if (pendingChannel || !loaded) return;
@@ -768,16 +859,24 @@ function NotificationSection() {
       ? "Turning on notifications…"
       : pushStatus === "enabled"
         ? "Turn off notifications"
-        : pushStatus === "denied" ||
-            pushStatus === "unsupported" ||
-            pushStatus === "retry"
-          ? "Retry notifications"
-          : "Turn on notifications";
+        : pushStatus === "denied"
+          ? Platform.OS === "web"
+            ? "Retry notifications"
+            : pushPermissionCopy.openSettings
+          : pushStatus === "unsupported" || pushStatus === "retry"
+            ? "Retry notifications"
+            : "Turn on notifications";
   const pushActionDisabled =
     pushStatus === "loading" || pushStatus === "disabled-build";
 
   return (
     <View style={styles.sectionCard}>
+      {showPushPrimer ? (
+        <PushPermissionPrimer
+          onCancel={dismissPushPrimer}
+          onContinue={confirmPushPrimer}
+        />
+      ) : null}
       <Text style={styles.sectionTitle}>
         {tc(webAccountSettingsPage.notifications.title)}
       </Text>
@@ -824,9 +923,21 @@ function NotificationSection() {
             }}
             disabled={pushActionDisabled}
             onPress={() => {
-              void (pushStatus === "enabled"
-                ? submitPushDisable()
-                : submitPushEnable());
+              if (pushStatus === "enabled") {
+                void submitPushDisable();
+                return;
+              }
+              if (pushStatus === "denied") {
+                // Native: Open Settings (T2 helper). Web cannot open OS
+                // notification settings — Retry re-runs the opt-in path.
+                if (Platform.OS === "web") {
+                  void submitPushEnable();
+                } else {
+                  void openPushSettings();
+                }
+                return;
+              }
+              void submitPushEnable();
             }}
             style={[
               styles.pushNotificationButton,

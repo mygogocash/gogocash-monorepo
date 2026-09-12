@@ -7,8 +7,32 @@ import {
   refreshNativePushRegistration,
   resolveCurrentNativePushDevice,
 } from "@mobile/push/nativePush";
+import {
+  mapNativePermissionToPeek,
+  type PeekPushPermissionStatus,
+} from "@mobile/push/peekPushPermission";
 import { unregisterPushDevice } from "@mobile/push/pushDeviceRegistry";
 import type { PushRegistrationOutcome } from "@mobile/push/pushOptIn";
+
+/**
+ * Read OS notification permission without prompting (#2650).
+ * Used so Account Settings can show a primer before the first OS sheet, and
+ * route permanently-denied members to Open Settings instead of Retry.
+ */
+export async function peekCurrentPlatformPushPermissionStatus(): Promise<PeekPushPermissionStatus> {
+  if (!isPushNotificationsEnabled()) {
+    return "disabled";
+  }
+  if (Platform.OS !== "ios" && Platform.OS !== "android") {
+    return "unsupported";
+  }
+  try {
+    const status = await createExpoNotificationsAdapter().getPermissionStatus();
+    return mapNativePermissionToPeek(status);
+  } catch {
+    return "unsupported";
+  }
+}
 
 export async function requestCurrentPlatformPushRegistration(
   locale: string,
