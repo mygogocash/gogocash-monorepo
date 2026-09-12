@@ -86,6 +86,7 @@ import {
 } from "@mobile/spend/spendLayout";
 import { createSpendStyles } from "@mobile/spend/spendStyles";
 
+/** Where a slip photo can come from, in the order the menu offers them. */
 type SlipSource = "photos" | "camera" | "files";
 
 /**
