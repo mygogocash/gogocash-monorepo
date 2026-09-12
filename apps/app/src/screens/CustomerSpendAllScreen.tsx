@@ -40,6 +40,7 @@ import {
   type SpendMoneyDirection,
 } from "@mobile/spend/spendFrontPage";
 import { spendCategoryLine } from "@mobile/spend/spendCategoryLine";
+import { spendCategoryPaint } from "@mobile/spend/spendCategoryPaint";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -744,16 +745,37 @@ export function CustomerSpendAllScreen() {
                 >
                   {/*
                    * Where the product photo sits in the apps the owner sent
-                   * (design B). The category's own colour at a tenth of its
-                   * strength, so the tile reads as a tint rather than a block
-                   * and the emoji on top stays legible on either theme.
+                   * (design B). This tile is the one SURFACE in the diary that
+                   * carries a category's identity, which is exactly where the
+                   * spec allows colour: it attaches to surfaces and categories,
+                   * never to the figures. The amount at the end of this row
+                   * stays in ink on the card, untouched.
+                   *
+                   * The TINT, not the hue at a tenth of its alpha. `hue + "1A"`
+                   * composited against whatever happened to be behind it, so
+                   * its real colour was a property of the stacking context and
+                   * no test could name it; and one alpha served both themes,
+                   * where a wash toward white can carry far more hue than the
+                   * same wash toward #1A1F1D before the tile starts to glow.
+                   * `spendCategoryPaint` mixes toward the exact card this row
+                   * sits on, per theme, and hands back an opaque colour —
+                   * measured 1.04:1 to 1.17:1 against that card across all
+                   * thirteen shipped hues, a surface that is plainly there and
+                   * still quieter than the amount beside it.
+                   *
+                   * No border here, deliberately: `spendCategoryLine`'s 3:1 was
+                   * measured against the CARD, and a tint behind it drops that
+                   * to 2.69-2.94:1 on the light theme. See the guard test.
                    */}
                   <View
+                    testID={`spend-row-tile-${row.id}`}
                     style={[
                       styles.rowChip,
                       {
-                        backgroundColor:
-                          (look.hue ?? themeColors.muted) + CHIP_TINT,
+                        backgroundColor: spendCategoryPaint(
+                          look.hue ?? themeColors.muted,
+                          themeColors.isDark,
+                        ).tint,
                       },
                     ]}
                   >
@@ -903,15 +925,6 @@ export function CustomerSpendAllScreen() {
     </ProfileSubPageFrame>
   );
 }
-
-/**
- * How strongly a category's colour tints its tile — "1A" is 10% alpha.
- *
- * The hues are pastels chosen against the dark card; used at full strength as a
- * 42pt block they shout louder than the amount beside them, which is the thing
- * the row is actually about.
- */
-const CHIP_TINT = "1A";
 
 /** Today in Bangkok as `YYYY-MM-DD` — what a row added here is filed under. */
 function bangkokToday(): string {
