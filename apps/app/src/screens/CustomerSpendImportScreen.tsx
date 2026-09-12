@@ -51,6 +51,15 @@ const SHELF_SLOT = 67;
 const BANK_ROW_SEAM = spacing.xs + 2;
 
 /**
+ * The import poll, in the two numbers that decide it.
+ *
+ * 20 ticks at 1.5s is thirty seconds of asking. Named because the resume
+ * control, the comment above it and the test all have to agree with the loop.
+ */
+const IMPORT_POLL_INTERVAL_MS = 1500;
+const IMPORT_POLL_TICKS = 20;
+
+/**
  * Every way of bringing money in that is NOT typing it yourself: old files from
  * another app, and your own cashback purchases.
  *
@@ -89,6 +98,15 @@ export function CustomerSpendImportScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  /*
+   * The job the fast poll gave up on, kept apart from `jobId`.
+   *
+   * `jobId` is what the poll effect is keyed on, so anything left in it is a
+   * live instruction to poll. A job that timed out is not that — it is a job
+   * the member may want to ask about again, which is a different thing and
+   * gets a different box.
+   */
+  const [stalledJobId, setStalledJobId] = useState<string | null>(null);
   /*
    * The bank card answers inside itself (owner call 2026-08-30). It cannot
    * reuse `message`: that line is shared with the import and the cashback
@@ -158,11 +176,26 @@ export function CustomerSpendImportScreen() {
             setMessage(tc(spendImportUserMessage()));
           }
         });
-      if (ticks >= 20) {
+      if (ticks >= IMPORT_POLL_TICKS) {
         clearInterval(timer);
-        if (!cancelled) setMessage(tc(SPEND_IMPORT_STILL_RUNNING));
+        if (!cancelled) {
+          /*
+           * Hand the id over rather than drop it, and clear `jobId` the way
+           * the three branches above do.
+           *
+           * This branch used to leave `jobId` set. The interval was gone, so
+           * nothing polled — but the effect is keyed on `[jobId, tc]`, and
+           * `tc` changes identity when the member switches language. A switch
+           * after the timeout therefore re-armed a full thirty seconds of
+           * polling against a job that had usually finished, and overwrote
+           * this message while doing it.
+           */
+          setStalledJobId(jobId);
+          setJobId(null);
+          setMessage(tc(SPEND_IMPORT_STILL_RUNNING));
+        }
       }
-    }, 1500);
+    }, IMPORT_POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -229,6 +262,20 @@ export function CustomerSpendImportScreen() {
       setBusy(false);
     }
   }, [tc]);
+
+  /*
+   * The one thing to do about "still running": ask again.
+   *
+   * Putting the id back into `jobId` re-arms the same effect with a fresh tick
+   * count, so the member gets another thirty seconds of asking for one tap —
+   * rather than the page they were told to stay on never changing again.
+   */
+  const onCheckAgain = useCallback(() => {
+    if (!stalledJobId) return;
+    setMessage(null);
+    setJobId(stalledJobId);
+    setStalledJobId(null);
+  }, [stalledJobId]);
 
   if (!isSpendEnabled() || !spendLive) {
     return <Redirect href="/profile" />;
@@ -338,6 +385,15 @@ export function CustomerSpendImportScreen() {
       </View>
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
+      {stalledJobId ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onCheckAgain}
+          style={styles.secondaryButton}
+        >
+          <Text style={styles.secondaryLabel}>{tc("Check again")}</Text>
+        </Pressable>
+      ) : null}
     </ProfileSubPageFrame>
   );
 }

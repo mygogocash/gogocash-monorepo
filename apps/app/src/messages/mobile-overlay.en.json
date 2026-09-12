@@ -908,6 +908,7 @@
   "spendImportPersistFailed": "Import failed on our side. Try the same file again.",
   "spendImportUnreadable": "That file could not be read. Export again from MeowJot, Spendee, or Money Lover.",
   "spendImportStillRunning": "Import is still running. Stay here, or come back in a minute.",
+  "spendImportCheckAgain": "Check again",
   "spendSlipNoQr": "No PromptPay QR on that photo. Try a clearer slip.",
   "spendXlsUnreadable": "That spreadsheet could not be read. Export XLSX or CSV.",
   "spendSlipOcrEmpty": "We could not read an amount from that slip photo. Try a clearer picture.",

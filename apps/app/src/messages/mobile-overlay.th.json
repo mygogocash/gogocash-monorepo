@@ -908,6 +908,7 @@
   "spendImportPersistFailed": "นำเข้าไม่สำเร็จที่ฝั่งเรา ลองไฟล์เดิมอีกครั้ง",
   "spendImportUnreadable": "อ่านไฟล์นี้ไม่ได้ ส่งออกใหม่จากเหมียวจด Spendee หรือ Money Lover",
   "spendImportStillRunning": "ยังนำเข้าอยู่ อยู่หน้านี้ต่อ หรือกลับมาในอีกนาที",
+  "spendImportCheckAgain": "ตรวจสอบอีกครั้ง",
   "spendSlipNoQr": "ไม่พบ QR พร้อมเพย์ในรูปนี้ ลองสลิปที่ชัดกว่า",
   "spendXlsUnreadable": "อ่านสเปรดชีตนี้ไม่ได้ ส่งออกเป็น XLSX หรือ CSV",
   "spendSlipOcrEmpty": "อ่านยอดเงินจากรูปสลิปนี้ไม่ได้ ลองรูปที่ชัดกว่า",

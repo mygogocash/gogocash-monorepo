@@ -836,6 +836,7 @@
   "spendImportPersistFailed": "Nhập thất bại phía chúng tôi. Hãy thử lại cùng file.",
   "spendImportUnreadable": "Không đọc được file này. Xuất lại từ MeowJot, Spendee hoặc Money Lover.",
   "spendImportStillRunning": "Vẫn đang nhập. Ở lại đây, hoặc quay lại sau một phút.",
+  "spendImportCheckAgain": "Kiểm tra lại",
   "spendSlipNoQr": "Không thấy QR PromptPay trên ảnh đó. Hãy thử phiếu rõ hơn.",
   "spendXlsUnreadable": "Không đọc được bảng tính này. Hãy xuất XLSX hoặc CSV.",
   "spendSlipOcrEmpty": "Không đọc được số tiền trên ảnh phiếu. Hãy thử ảnh rõ hơn.",
