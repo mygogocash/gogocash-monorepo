@@ -45,7 +45,8 @@ const scan = scanSpendFigures(sources);
  * check four figures instead of ten while staying green. That is the failure
  * this whole module exists to end, relocated one level down.
  *
- * Today: 131/15/10, 8/0/0, 51/8/5, 41/0/0. Each floor is about three quarters
+ * Today: 130/14/9, 8/0/0, 49/6/3, 41/0/0 (Task 6 removed frameValuePos and
+ * collapsed rowIn/rowOut into rowAmount). Each floor is about three quarters
  * of that, nudged to a round number, so that NO floor tolerates more than a
  * 30% collapse (the worst is money on the front page, 7 of 10) while ordinary
  * pruning — the previous task deleted thirteen style keys — stays green.
@@ -57,7 +58,7 @@ const scan = scanSpendFigures(sources);
 const FLOORS: Record<string, { blocks: number; all: number; money: number }> = {
   "src/spend/spendStyles.ts": { blocks: 100, all: 11, money: 7 },
   "src/spend/spendSharedControlStyles.ts": { blocks: 6, all: 0, money: 0 },
-  "src/screens/CustomerSpendAllScreen.tsx": { blocks: 40, all: 6, money: 4 },
+  "src/screens/CustomerSpendAllScreen.tsx": { blocks: 40, all: 6, money: 3 },
   "src/screens/CustomerSpendImportScreen.tsx": { blocks: 30, all: 0, money: 0 },
 };
 
@@ -235,17 +236,21 @@ describe("the scanner reads the real tree", () => {
 
   it("derives the figure styles the hand-kept list MISSED", () => {
     const spendStyles = scan.get("src/spend/spendStyles.ts")!;
-    // The live violation, in the file the old guard DID scan.
-    expect(spendStyles.all).toContain("frameValuePos");
+    // frameValuePos was the live violation this test used to pin — Task 6
+    // deleted it, so it is gone from the derivation by design, not by drift.
+    expect(spendStyles.all).not.toContain("frameValuePos");
     expect(spendStyles.all).toContain("duoBalanceLeft");
     expect(spendStyles.all).toContain("duoBalanceShort");
     expect(spendStyles.all).toContain("introSumBig");
 
     // The file the old guard never opened.
     const allScreen = scan.get("src/screens/CustomerSpendAllScreen.tsx")!;
-    expect(allScreen.all).toContain("frameValuePos");
-    expect(allScreen.all).toContain("rowIn");
-    expect(allScreen.all).toContain("rowOut");
+    // frameValuePos, rowIn and rowOut are gone the same way — rowIn/rowOut
+    // collapsed into the single monochrome rowAmount (Task 6).
+    expect(allScreen.all).not.toContain("frameValuePos");
+    expect(allScreen.all).not.toContain("rowIn");
+    expect(allScreen.all).not.toContain("rowOut");
+    expect(allScreen.all).toContain("rowAmount");
     // D3: a figure style in spendStyles.ts is a figure style here too.
     expect(allScreen.all).toContain("amountCurrency");
     expect(allScreen.all).toContain("amountInput");
@@ -253,7 +258,7 @@ describe("the scanner reads the real tree", () => {
 
   it("separates the styles that paint a formatted baht amount", () => {
     const allScreen = scan.get("src/screens/CustomerSpendAllScreen.tsx")!;
-    expect(allScreen.money).toContain("rowIn");
+    expect(allScreen.money).toContain("rowAmount");
     // Typed into, not formatted out — it is a figure, but not a rendered amount.
     expect(allScreen.money).not.toContain("amountInput");
   });

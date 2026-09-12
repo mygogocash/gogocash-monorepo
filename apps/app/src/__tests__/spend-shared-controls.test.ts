@@ -71,7 +71,6 @@ const KNOWN_REMAINING_DUPLICATES: ReadonlyMap<string, string> = new Map([
   ["frameCard", "frame tiles move with frameValue; see spendFigureStyles.ts"],
   ["frameLabel", "frame tiles move with frameValue; see spendFigureStyles.ts"],
   ["frameValue", "read by name out of spendStyles.ts by spendFigureStyles.ts"],
-  ["frameValuePos", "frame tiles move with frameValue; see spendFigureStyles.ts"],
   ["card", "generic card surface; shared only by coincidence of values"],
   ["chipEmoji", "category chip row — its own extraction"],
   ["chipLabel", "category chip row — its own extraction"],
