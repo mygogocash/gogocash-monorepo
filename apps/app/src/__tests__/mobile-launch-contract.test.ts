@@ -181,7 +181,10 @@ describe("GoGoCash mobile launch contract", () => {
       // because appEnv also defaults to "staging", the production guard never
       // armed to catch it. A missing variable must degrade to REAL data.
       accountDataSource: "backend",
-      apiUrl: "https://api-staging.gogocash.co",
+      // api-preview since 2026-09-12: api-staging.gogocash.co has no bound
+      // Railway service and returns an edge 404, so every build on it was
+      // talking to nothing. Preview is the live non-production lane.
+      apiUrl: "https://api-preview.gogocash.co",
       appEnv: "staging",
       frontendUrl: "https://app-staging.gogocash.co",
     });
@@ -262,7 +265,7 @@ describe("GoGoCash mobile launch contract", () => {
 
     expect(easConfig.build.development.env).toMatchObject({
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
-      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co",
       EXPO_PUBLIC_APP_ENV: "dev",
       EXPO_PUBLIC_FRONTEND_URL: "http://localhost:8081",
     });
@@ -277,7 +280,7 @@ describe("GoGoCash mobile launch contract", () => {
 
     expect(easConfig.build.preview.env).toMatchObject({
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
-      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co",
       EXPO_PUBLIC_APP_ENV: "staging",
       EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
     });

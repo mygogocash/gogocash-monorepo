@@ -563,7 +563,7 @@ describe("store launch configuration contract", () => {
       env: { ...parent?.env, ...profile.env },
     };
     expect(resolved.env?.EXPO_PUBLIC_API_URL).toBe(
-      "https://api-staging.gogocash.co",
+      "https://api-preview.gogocash.co",
     );
     expect(resolved.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("1");
     expect(eas.submit["staging-gogopass"]).toEqual({

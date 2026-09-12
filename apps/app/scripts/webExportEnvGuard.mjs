@@ -93,13 +93,13 @@ export function findWebExportEnvProblems(env) {
 
   if (!apiUrl) {
     problems.push(
-      "EXPO_PUBLIC_API_URL is not set — the export would fall back to the staging default.",
+      "EXPO_PUBLIC_API_URL is not set — the export would fall back to the built-in default.",
     );
   }
 
   if (!frontendUrl) {
     problems.push(
-      "EXPO_PUBLIC_FRONTEND_URL is not set — the export would fall back to the staging default.",
+      "EXPO_PUBLIC_FRONTEND_URL is not set — the export would fall back to the built-in default.",
     );
   }
 

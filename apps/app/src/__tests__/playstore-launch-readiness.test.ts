@@ -96,7 +96,7 @@ describe("Play Store launch readiness", () => {
     const ct = easJson.build.closedtest;
     expect(ct.channel).toBe("staging");
     expect(ct.distribution).toBeUndefined(); // AAB, not internal APK
-    expect(ct.env.EXPO_PUBLIC_API_URL).toBe("https://api-staging.gogocash.co");
+    expect(ct.env.EXPO_PUBLIC_API_URL).toBe("https://api-preview.gogocash.co");
     expect(ct.env.EXPO_PUBLIC_APP_ENV).toBe("staging");
     expect(ct.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
     expect(ct.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
@@ -310,7 +310,7 @@ describe("Play Store launch readiness", () => {
     expect(gt.distribution).toBe("internal");
     expect(gt.channel).toBe("gototrack");
     expect(gt.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("1");
-    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api-staging.gogocash.co");
+    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api-preview.gogocash.co");
     expect(gt.env.EXPO_PUBLIC_EAS_PROJECT_ID).toBe(
       "0039c25f-f88e-491d-8da9-85b8d6e66558",
     );
