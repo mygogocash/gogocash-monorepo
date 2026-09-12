@@ -70,6 +70,7 @@ import {
   webWalletSummaryMetrics,
 } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss } from "@mobile/theme/elevation";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
@@ -859,7 +860,15 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   },
   profileSurfaceMobile: {
     backgroundColor: surfaces.profileSurfaceMobile,
-    boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)",
+    /*
+     * This was `"0 4px 10px rgba(0, 0, 0, 0.1)"` typed out — which is exactly
+     * the `raised` level in CSS form, so the shell had reinvented a token
+     * living one directory away. The literal's real cost was dark mode: it was
+     * used in both themes, and dark `raised` is offset-y 3 / radius 7 /
+     * opacity 0.38, because a faint black shadow on a dark surface is no
+     * shadow at all. On dark this surface read flat.
+     */
+    boxShadow: elevationCss(colors, "raised"),
     padding: 8,
   },
   profileSurfaceDesktop: {

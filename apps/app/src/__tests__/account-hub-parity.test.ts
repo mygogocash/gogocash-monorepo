@@ -397,7 +397,12 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("glassBackgroundImage");
     expect(shellFile).toContain("profileSurfaceMobile");
     expect(shellFile).toContain("backgroundColor: surfaces.profileSurfaceMobile");
-    expect(shellFile).toContain('boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)"');
+    // Was the literal `"0 4px 10px rgba(0, 0, 0, 0.1)"`, which is exactly the
+    // `raised` level in CSS form. Pinning the spelling meant pinning a
+    // theme-blind value: dark `raised` is stronger (offset-y 3 / radius 7 /
+    // opacity 0.38), because a faint black shadow on a dark surface is none.
+    // The reference look is unchanged on light; dark now actually has depth.
+    expect(shellFile).toContain('boxShadow: elevationCss(colors, "raised")');
     expect(shellFile).toContain("profileContentMobileInner");
     expect(shellFile).toContain("backgroundColor: surfaces.profileContentInner");
     const surfacesFile = readMobileFile("src/theme/themeSurfaces.ts");
