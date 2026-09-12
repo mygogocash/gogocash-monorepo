@@ -118,7 +118,15 @@ export function CustomerSpendImportScreen() {
   }, [router]);
 
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  /*
+   * Text and tone — the same shape the Records tab (`CustomerSpendAllScreen`)
+   * carries, minus the landing-place field: this page has exactly one message
+   * slot, so there is nowhere else for a line to go.
+   */
+  const [message, setMessage] = useState<{
+    text: string;
+    tone: "good" | "bad";
+  } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   /*
    * The job the fast poll gave up on, kept apart from `jobId`.
@@ -186,16 +194,22 @@ export function CustomerSpendImportScreen() {
           if (cancelled) return;
           if (job.status === "succeeded") {
             setJobId(null);
-            setMessage(tc("Import finished. Your numbers are up to date."));
+            setMessage({
+              text: tc("Import finished. Your numbers are up to date."),
+              tone: "good",
+            });
           } else if (job.status === "failed") {
             setJobId(null);
-            setMessage(tc(spendImportUserMessage(job.error_code)));
+            setMessage({
+              text: tc(spendImportUserMessage(job.error_code)),
+              tone: "bad",
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
             setJobId(null);
-            setMessage(tc(spendImportUserMessage()));
+            setMessage({ text: tc(spendImportUserMessage()), tone: "bad" });
           }
         });
       if (ticks >= IMPORT_POLL_TICKS) {
@@ -214,7 +228,13 @@ export function CustomerSpendImportScreen() {
            */
           setStalledJobId(jobId);
           setJobId(null);
-          setMessage(tc(SPEND_IMPORT_STILL_RUNNING));
+          /*
+           * Not a success, but not silent either: thirty seconds of promised
+           * polling ended with nothing resolved, and a "Check again" button
+           * just appeared below this line — a screen-reader user needs that
+           * announced as much as an outright failure would be.
+           */
+          setMessage({ text: tc(SPEND_IMPORT_STILL_RUNNING), tone: "bad" });
         }
       }
     }, IMPORT_POLL_INTERVAL_MS);
@@ -228,22 +248,25 @@ export function CustomerSpendImportScreen() {
     const picked = await pickSpendImportFile();
     if (!picked.ok) {
       if (picked.reason === "too_large") {
-        setMessage(
-          tc("That file is over 12 MB. Split the export into 12-month chunks."),
-        );
+        setMessage({
+          text: tc("That file is over 12 MB. Split the export into 12-month chunks."),
+          tone: "bad",
+        });
       } else if (picked.reason === "unavailable") {
-        setMessage(
-          tc(
+        setMessage({
+          text: tc(
             "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
           ),
-        );
+          tone: "bad",
+        });
       }
       return;
     }
     if (picked.blob.size > SPEND_MAX_UPLOAD_BYTES) {
-      setMessage(
-        tc("That file is over 12 MB. Split the export into 12-month chunks."),
-      );
+      setMessage({
+        text: tc("That file is over 12 MB. Split the export into 12-month chunks."),
+        tone: "bad",
+      });
       return;
     }
     setBusy(true);
@@ -262,16 +285,20 @@ export function CustomerSpendImportScreen() {
        */
       setStalledJobId(null);
       setJobId(result.job_id);
-      setMessage(tc("Import queued. Stay on this page while we read it."));
+      setMessage({
+        text: tc("Import queued. Stay on this page while we read it."),
+        tone: "good",
+      });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
-      setMessage(
-        tc(
+      setMessage({
+        text: tc(
           code === "IN_FLIGHT"
             ? spendImportUserMessage("IN_FLIGHT")
             : "Could not start the import. Try the file again.",
         ),
-      );
+        tone: "bad",
+      });
     } finally {
       setBusy(false);
     }
@@ -283,13 +310,24 @@ export function CustomerSpendImportScreen() {
     try {
       const result = await autologCashbackPurchases();
       trackSpendTxAdded("autolog");
-      setMessage(
-        result.added === 0 && result.skipped === 0
-          ? tc("No new cashback purchases to add.")
-          : tc("Added purchases from your cashback history."),
-      );
+      if (result.added === 0 && result.skipped === 0) {
+        /*
+         * Neither a failure nor news worth an alert — the pull ran fine and
+         * simply found nothing new. Tone "good" so it lands quietly next to
+         * the real success line below, not as a role="alert" interruption.
+         */
+        setMessage({ text: tc("No new cashback purchases to add."), tone: "good" });
+      } else {
+        setMessage({
+          text: tc("Added purchases from your cashback history."),
+          tone: "good",
+        });
+      }
     } catch {
-      setMessage(tc("Could not add cashback purchases. Try again."));
+      setMessage({
+        text: tc("Could not add cashback purchases. Try again."),
+        tone: "bad",
+      });
     } finally {
       setBusy(false);
     }
@@ -424,7 +462,15 @@ export function CustomerSpendImportScreen() {
         </Pressable>
       </View>
 
-      {message ? <Text style={styles.message}>{message}</Text> : null}
+      {message ? (
+        <Text
+          accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+          style={[styles.message, message.tone === "bad" && styles.messageBad]}
+          testID={`spend-message-${message.tone}`}
+        >
+          {message.text}
+        </Text>
+      ) : null}
       {/*
        * `!jobId` is inert today: every setter of `jobId` or `stalledJobId`
        * already nulls the other in the same handler, so the two can never
@@ -973,12 +1019,8 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.actionLineHeight,
     },
-    message: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
-    },
+    // `message` and `messageBad` come from the shared spread above — this
+    // page used to carry its own copy of `message` that had quietly drifted
+    // (missing the shared version's `paddingTop: spacing.xs`).
   });
 }
