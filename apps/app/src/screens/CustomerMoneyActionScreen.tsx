@@ -3339,8 +3339,20 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     amountInput: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 44,
+      fontSize: typography.display.size,
       fontWeight: "600",
+      /*
+       * The THAI leading, unconditionally — the same call spendStyles makes on
+       * `introSumBig`, for the same reason. This field set 44px by hand with no
+       * line box at all, which is #2630 one scale step larger: Anuphan carries
+       * marks above and below the line that a Latin-measured box clips, and the
+       * placeholder nought renders as a bare "u". happy-dom lays text out with
+       * no font metrics, so no render test can see it.
+       *
+       * Not read per-locale: these styles memoize per THEME, so a
+       * locale-sensitive leading would go stale on a language switch.
+       */
+      lineHeight: typography.display.lineTh,
       // Web: suppress the orange OS-accent UA focus outline; the green underline conveys focus.
       outlineColor: "transparent",
       outlineWidth: 0,
@@ -3678,7 +3690,14 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       fontSize: 15,
     },
     receiveValue: {
-      color: colors.primary,
+      /*
+       * Monochrome, like every other figure. The emphasis this row needs is
+       * already carried by the size and weight against `receiveLabel`; paying
+       * for it in colour would break the founder lock twice over — colour on a
+       * figure, and the brand mint outside Cashback — and #00CC99 on white is
+       * 2.08:1, below even AA Large.
+       */
+      color: colors.ink,
       fontFamily: typography.family,
       fontSize: 26,
       fontWeight: "700",

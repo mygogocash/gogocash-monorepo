@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
+import { typography } from "@mobile/theme/tokens";
 
 const APP_ROOT = join(import.meta.dirname, "..", "..");
 
@@ -49,6 +50,28 @@ function fontSizeOf(relativePath: string, styleKey: string): string {
   const fontSize = block[1].match(/fontSize:\s*([^,\n]+)/);
   if (!fontSize) throw new Error(`no fontSize on "${styleKey}" in ${relativePath}`);
   return fontSize[1].trim();
+}
+
+/** `fontSize` resolved to pixels, whether it is a literal or a scale token. */
+function fontSizePxOf(relativePath: string, styleKey: string): number {
+  const raw = fontSizeOf(relativePath, styleKey);
+  const token = /^typography\.(\w+)\.size$/.exec(raw);
+  if (token) {
+    // `typography` mixes plain numbers with scale steps, so the lookup is
+    // widened and then checked rather than asserted.
+    const step = (typography as unknown as Record<string, unknown>)[token[1]];
+    const size =
+      typeof step === "object" && step !== null
+        ? (step as { size?: unknown }).size
+        : undefined;
+    if (typeof size !== "number") {
+      throw new Error(`unknown typography step "${token[1]}"`);
+    }
+    return size;
+  }
+  const literal = Number(raw);
+  if (Number.isNaN(literal)) throw new Error(`unresolvable fontSize "${raw}"`);
+  return literal;
 }
 
 /**
@@ -113,7 +136,12 @@ describe("input placeholder token", () => {
   });
 
   it("text boxes > given the money amount or OTP field > then the large size is preserved", () => {
-    expect(fontSizeOf("src/screens/CustomerMoneyActionScreen.tsx", "amountInput")).toBe("44");
+    // Asserts the SIZE, not the spelling. `amountInput` reached 44px as a bare
+    // literal and now reaches it through `typography.display` — the same size,
+    // but carrying the Thai line box a hand-picked number had no way to bring
+    // with it. Pinning the source text would have made that fix look like a
+    // regression.
+    expect(fontSizePxOf("src/screens/CustomerMoneyActionScreen.tsx", "amountInput")).toBe(44);
     expect(fontSizeOf("src/screens/CustomerProfilePhoneScreen.tsx", "otpInput")).toBe("28");
   });
 });

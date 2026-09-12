@@ -184,3 +184,92 @@ describe("no figure style sets a size above pageTitle without an explicit lineHe
     expect(layout).not.toContain("INTRO_FIGURE_LINE");
   });
 });
+
+/*
+ * The scale above is sound in itself — and until now nothing checked that a
+ * screen actually USED it. `amountInput` on the withdraw screen set
+ * `fontSize: 44` by hand with no line box at all: display size, reached
+ * without touching the display tokens, so every assertion above stayed green
+ * while the exact #2630 failure sat one scale step larger in production.
+ *
+ * So this scans CONSUMERS, derived from the tree rather than from a list. A
+ * screen written tomorrow is covered the day it is written.
+ */
+describe("display-size type in the app", () => {
+  const SRC_ROOT = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+  );
+  /** Top-level entries of a StyleSheet-shaped object literal. */
+  const STYLE_BLOCK = /\n(\s*)(\w+): \{([\s\S]*?)\n\1\},(?=\n)/g;
+
+  function sourceFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "__tests__" || entry.name === "test-support")
+          continue;
+        out.push(...sourceFiles(full));
+      } else if (/\.tsx?$/.test(entry.name)) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  const offenders: string[] = [];
+  for (const file of sourceFiles(SRC_ROOT)) {
+    const source = fs.readFileSync(file, "utf8");
+    const found: Array<{ indent: number; name: string; body: string }> = [];
+    let match: RegExpExecArray | null;
+    STYLE_BLOCK.lastIndex = 0;
+    while ((match = STYLE_BLOCK.exec(source))) {
+      found.push({
+        indent: match[1].length,
+        name: match[2],
+        body: match[3],
+      });
+    }
+    if (found.length === 0) continue;
+    const top = Math.min(...found.map((entry) => entry.indent));
+    for (const entry of found) {
+      if (entry.indent !== top) continue;
+      const literal = /fontSize:\s*(\d+)/.exec(entry.body);
+      const token = /fontSize:\s*typography\.(display\w*)\.size/.exec(
+        entry.body,
+      );
+      const size = token
+        ? typography[token[1] as (typeof DISPLAY_STEPS)[number]].size
+        : literal
+          ? Number(literal[1])
+          : null;
+      if (size === null || size < typography.display.size) continue;
+
+      const thaiToken = /lineHeight:\s*typography\.\w+\.lineTh/.test(
+        entry.body,
+      );
+      if (thaiToken) continue;
+      const lineHeight = /lineHeight:\s*(\d+)/.exec(entry.body);
+      const rel = path.relative(SRC_ROOT, file);
+      if (!lineHeight) {
+        offenders.push(`${rel} → ${entry.name} (${size}px, no lineHeight)`);
+      } else if (Number(lineHeight[1]) / size < 1.08) {
+        offenders.push(
+          `${rel} → ${entry.name} (${size}px / ${lineHeight[1]}px, ratio ${(
+            Number(lineHeight[1]) / size
+          ).toFixed(2)})`,
+        );
+      }
+    }
+  }
+
+  it("scans a real tree", () => {
+    // Without this the assertion below passes when the walk finds nothing.
+    expect(sourceFiles(SRC_ROOT).length).toBeGreaterThan(100);
+  });
+
+  it("gives every display-size style a Thai line box", () => {
+    expect(offenders).toEqual([]);
+  });
+});
