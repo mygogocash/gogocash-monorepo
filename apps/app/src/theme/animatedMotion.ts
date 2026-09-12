@@ -192,9 +192,9 @@ type SpringTransformConfig = {
 /**
  * One spring flight on a transform value.
  *
- * `motion.spring`'s doc comment names reanimated's `withSpring`, which is where
- * the numbers came from — but Animated.spring reads the same three fields, and
- * these screens have no reanimated. Same physics, the house's own driver.
+ * These numbers trace back to reanimated's `withSpring` tuning conventions.
+ * Animated.spring reads the same three fields, and these screens have no
+ * reanimated: same physics, the house's own driver.
  *
  * Reduced motion snaps at CONSTRUCTION, not at start: the caller sets the dip
  * before starting the flight, so deferring the snap would show the dip for a

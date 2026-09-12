@@ -24,9 +24,10 @@ import { motion } from "@mobile/theme/motion";
  * As of this writing (Tasks 16 through 21) only the Overview tab is wired:
  * Task 18 routed its call sites through `playHaptic`. Records (Task 19) and
  * Import (Task 21, which added no haptics) are not wired yet, so the checks
- * that require wiring bind on Overview alone, via `WIRED_SPEND_SCREENS`
- * below. That is a floor, not a snapshot: it is meant to grow as later tasks
- * land, never to shrink back to empty.
+ * that require wiring bind on Overview alone today, via `WIRED_SPEND_SCREENS`
+ * below. That list is DERIVED from real imports, not hand-maintained: wiring
+ * a screen through `hapticMoment` is what earns it a place there, so a later
+ * task extends this guard by wiring its screen, not by editing this file.
  *
  * happy-dom has no font metrics, no clock, and paints no shadow, so this is a
  * SOURCE assertion over the screen files, never a render test. Every check
@@ -54,16 +55,25 @@ const ALL_SPEND_SCREENS = [
 ] as const;
 
 /**
- * Screens that actually route a haptic through `playHaptic` today.
+ * Screens that actually route a haptic through `playHaptic` today, DERIVED
+ * from `ALL_SPEND_SCREENS` rather than hand-maintained: a screen earns a
+ * place here the moment it imports `hapticMoment`, with no edit to this file
+ * required. Wiring Records through `playHaptic` (Task 19) extends the two
+ * `it.each` checks below onto it automatically; there is nothing here for
+ * that task to remember to update.
  *
- * Floor of 1: Overview, wired by Task 18 (nine call sites, verified below).
- * This is expected to grow to include Records once Task 19 lands. It must
- * never shrink to 0: if it did, the two `it.each` blocks that use it would
- * iterate nothing and pass by vacuity, which is exactly the decorative-guard
- * failure mode this file exists to prevent. See "keeps at least one screen
- * wired" below, which pins that floor directly.
+ * Today this resolves to exactly one screen: Overview, wired by Task 18
+ * (nine call sites, verified below). The tests immediately below pin that
+ * this resolves to something real, not just something non-empty.
+ *
+ * The floor test below ("keeps at least one screen wired") is what makes
+ * deriving this safe: an empty derivation fails loudly there instead of
+ * letting the two `it.each` blocks that consume this list pass by iterating
+ * nothing.
  */
-const WIRED_SPEND_SCREENS = ["src/screens/CustomerSpendScreen.tsx"] as const;
+const WIRED_SPEND_SCREENS = ALL_SPEND_SCREENS.filter((file) =>
+  read(file).includes('from "@mobile/lib/hapticMoment"'),
+);
 
 describe("GoGoSpend motion adoption", () => {
   it.each(ALL_SPEND_SCREENS)("%s never reaches for a verb directly", (file) => {
@@ -76,9 +86,25 @@ describe("GoGoSpend motion adoption", () => {
   });
 
   it("keeps at least one screen wired to the policy", () => {
-    // Guards the floor described above: this array must never be emptied to
-    // make the tests below pass by having nothing left to check.
+    // Guards the floor described above: the derivation must never resolve to
+    // empty, or the tests below would pass by having nothing left to check.
     expect(WIRED_SPEND_SCREENS.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("derives the wired list from real imports, not a guess", () => {
+    /*
+     * A derivation that silently resolves to the wrong screens is worse than
+     * a hand-maintained list nobody updated: it fails silently instead of
+     * loudly. Overview is wired today and must always show up here, however
+     * many other tabs join it as later tasks land, and every entry must come
+     * from the real set of spend screens, not a typo'd path the filter
+     * happens to match anyway. Neither line needs an edit when Task 19 wires
+     * Records: this test names an invariant, not a count.
+     */
+    expect(WIRED_SPEND_SCREENS).toContain("src/screens/CustomerSpendScreen.tsx");
+    for (const file of WIRED_SPEND_SCREENS) {
+      expect(ALL_SPEND_SCREENS).toContain(file);
+    }
   });
 
   it.each(WIRED_SPEND_SCREENS)(
