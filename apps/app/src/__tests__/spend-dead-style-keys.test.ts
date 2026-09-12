@@ -42,7 +42,27 @@ describe("GoGoSpend carries no style block nothing renders", () => {
   it.each(REMOVED)("%s does not read styles.%s either", (file, name) => {
     // The other half: a block may only come back WITH a consumer, and a
     // consumer with no block would be a runtime undefined rather than a
-    // type error only if someone reached for it dynamically.
-    expect(read(file)).not.toContain(`styles.${name}`);
+    // type error only if someone reached for it dynamically. Anchored with
+    // \b so a later, legitimately-consumed style that merely has one of
+    // these names as a prefix (e.g. `dayInfo` next to the old `dayIn`)
+    // cannot false-fail this guard.
+    expect(read(file)).not.toMatch(new RegExp(`styles\\.${name}\\b`));
+  });
+
+  it("does not false-fail when a new style has a removed name as a prefix", () => {
+    // Pins the word-boundary fix above. Without \b, `.includes("styles.dayIn")`
+    // would match inside `styles.dayInfo` and this synthetic source — which
+    // never mentions the real `dayIn` — would wrongly look dead-key-violating.
+    // `rowIn`/`rowOut` already sit where `dayIn`/`dayOut` used to, and
+    // `introSum`/`introSumWash`/`introSumSmall`/`introSumBig` in
+    // spendStyles.ts show this prefix-family naming is already how the
+    // codebase works, not a hypothetical.
+    const syntheticSource = [
+      "  dayInfo: {",
+      "    color: colors.ink,",
+      "  },",
+      "  <Text style={styles.dayInfo}>{summary}</Text>",
+    ].join("\n");
+    expect(syntheticSource).not.toMatch(new RegExp(`styles\\.dayIn\\b`));
   });
 });
