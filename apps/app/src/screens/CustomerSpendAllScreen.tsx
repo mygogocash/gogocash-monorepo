@@ -13,6 +13,7 @@ import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { ChevronDown } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { MINIMUM_TAP_TARGET } from "@mobile/theme/tapTarget";
 import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import {
@@ -44,6 +45,24 @@ import { copyToClipboard } from "@mobile/lib/clipboard";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
+
+/**
+ * The category chip keeps its compact painted box and buys the floor back.
+ *
+ * The chips wrap, so a 44pt painted height would turn a two-row grid into a
+ * wall. 32 still clears WCAG 2.2 SC 2.5.8's painted 24 — which is the figure
+ * web actually gets, since react-native-web ignores hitSlop entirely — and the
+ * slop below carries native to 44.
+ */
+const CHIP_HEIGHT = 32;
+
+/*
+ * (44 - 32) / 2 = 6 vertically, which is exactly `chipRow`'s gap: the slop of
+ * two stacked rows meets and never overlaps, so no tap in the gutter is
+ * ambiguous. Horizontally the same gap is split 3 a side; chips are already
+ * far wider than the floor, so this is only there to match.
+ */
+const CHIP_HIT_SLOP = { bottom: 6, left: 3, right: 3, top: 6 };
 
 /**
  * "View all" — one list holding a member's own records and the GoGoCash cashback
@@ -527,6 +546,7 @@ export function CustomerSpendAllScreen() {
                     key={name}
                     accessibilityRole="button"
                     accessibilityState={{ selected: picked }}
+                    hitSlop={CHIP_HIT_SLOP}
                     onPress={() => setNewCategory(name)}
                     style={[
                       styles.chip,
@@ -845,7 +865,7 @@ function createStyles(colors: ThemeColors) {
       borderBottomWidth: 1,
       flexDirection: "row",
       justifyContent: "space-between",
-      minHeight: 40,
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
     },
     monthMenuItemActive: {
@@ -929,6 +949,15 @@ function createStyles(colors: ThemeColors) {
     /*
      * The one tappable thing on the line. Brand green and the action weight, so
      * it reads as a control beside text that is not one.
+     *
+     * The line box IS the tap target here, and 16pt of it failed even the
+     * painted 24 that `tapTarget.ts` asks of a control. There is no other
+     * lever: RN 0.86's `Text` takes `pressRetentionOffset` and no `hitSlop`,
+     * and it cannot become a Pressable — the row around it already is one, and
+     * on web that nested a button in a button (see the note at its `onPress`).
+     * `lineHeight` rather than padding so the glyph stays centred in the box
+     * and no negative margin reaches across the note beside it. 44 is out of
+     * reach without stealing taps from the row.
      */
     rowRef: {
       // The masked reference reads as a control, so it keeps a brand colour —
@@ -938,7 +967,7 @@ function createStyles(colors: ThemeColors) {
       fontSize: typography.caption,
       fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
-      lineHeight: typography.captionLineHeight,
+      lineHeight: MINIMUM_TAP_TARGET,
     },
     rowDate: {
       color: colors.placeholder,
@@ -1060,7 +1089,7 @@ function createStyles(colors: ThemeColors) {
       borderWidth: 1,
       flexDirection: "row",
       gap: 6,
-      height: 32,
+      height: CHIP_HEIGHT,
       justifyContent: "center",
       paddingHorizontal: spacing.md,
     },
@@ -1127,6 +1156,12 @@ function createStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: spacing.sm,
       justifyContent: "space-between",
+      /*
+       * The whole record is one control and it had no floor of its own —
+       * `rowBlock` adds no padding, so the row was exactly as tall as the 42pt
+       * emoji tile inside it. The biggest target on the page, two points short.
+       */
+      minHeight: CONTROL_HEIGHT,
     },
     rowMain: {
       flex: 1,
