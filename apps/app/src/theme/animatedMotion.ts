@@ -1,4 +1,11 @@
-import { Animated, Pressable, type EasingFunction } from "react-native";
+import type { ComponentProps, ComponentType } from "react";
+import {
+  Animated,
+  Pressable,
+  type EasingFunction,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { motion } from "@mobile/theme/motion";
 
@@ -156,9 +163,17 @@ export function runFadeSlideTiming({
  *
  * Pressable's function-style `style` prop — `({ pressed }) => ...` — is NOT
  * supported here: `Animated.createAnimatedComponent` cannot read a function
- * style, and silently mis-renders if given one. Always pass an array style.
+ * style, and silently mis-renders if given one. `AnimatedPressableProps`
+ * below narrows `style` to the array/object shape Animated can actually
+ * read, so the function arm is a compile error here, not just a warning in
+ * this comment.
  */
-export const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+type AnimatedPressableProps = Omit<ComponentProps<typeof Pressable>, "style"> & {
+  style?: Animated.WithAnimatedValue<StyleProp<ViewStyle>>;
+};
+
+export const AnimatedPressable: ComponentType<AnimatedPressableProps> =
+  Animated.createAnimatedComponent(Pressable);
 
 /** The three fields `motion.spring.*` carries; also what Animated.spring reads. */
 type SpringPhysics = {
