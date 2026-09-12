@@ -75,6 +75,7 @@ export function ProfileSubPageFrame({
   onRefresh,
   scrollRef,
   stickyHeader,
+  tabletContentMode = "capped",
   title,
 }: {
   /**
@@ -84,6 +85,14 @@ export function ProfileSubPageFrame({
    */
   activeRouteId?: AccountRouteId;
   children: ReactNode;
+  /**
+   * How wide the content runs on a tablet, passed straight through to the
+   * shell. The frame used to swallow it: a page rendering the shell on one
+   * route and this frame on another could ask for `fluid` in one place and be
+   * silently capped in the other, which is what CustomerQuestScreen did across
+   * /quest and /quest/history.
+   */
+  tabletContentMode?: "capped" | "fluid";
   /**
    * Extra content-box properties for this page — a desktop reading width, for example.
    *
@@ -174,6 +183,7 @@ export function ProfileSubPageFrame({
       onRefresh={onRefresh}
       scrollRef={scrollRef}
       showTitle={false}
+      tabletContentMode={tabletContentMode}
       stickyHeader={
         pinSticky ? (
           <View style={styles.stickyBlock}>

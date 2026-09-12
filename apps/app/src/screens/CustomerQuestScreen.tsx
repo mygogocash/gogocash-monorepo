@@ -245,6 +245,10 @@ function CustomerQuestHistoryScreen() {
      * belongs to the Quest tab.
      */
     <ProfileSubPageFrame
+      // Matches the shell branch below. /quest and /quest/history are the same
+      // screen; they had different tablet widths only because the frame could
+      // not carry this through.
+      tabletContentMode="fluid"
       activeRouteId="quest"
       onBackPress={goBackToQuest}
       title={tc("Quest History")}
