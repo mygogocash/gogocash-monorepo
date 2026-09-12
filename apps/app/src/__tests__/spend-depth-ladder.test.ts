@@ -8,6 +8,7 @@ import {
   readSpendSources,
   scanSpendFigures,
   styleBlocks,
+  styleBody,
   SPEND_STYLE_SHEETS,
 } from "../test-support/spendFigureStyles";
 
@@ -104,5 +105,51 @@ describe("depth attaches to surfaces, never to a figure", () => {
     expect(body).not.toContain("elevationCss");
     expect(body).not.toMatch(/\bshadow(Color|Offset|Opacity|Radius):/);
     expect(body).not.toMatch(/^\s*elevation: \d/m);
+  });
+});
+
+describe("the add sheet is a material, not a flat card behind a scrim", () => {
+  /*
+   * The survey called this sheet "lifted only by a scrim". True, and the
+   * scrim is the problem: sheetBackdrop was `#00000099` on LIGHT (60% black —
+   * heavier than dark's `#00000066`, and no comment ever said why). A drop
+   * shadow under a pane resting on 60% black is invisible, and so is a blur,
+   * because 60% black leaves nothing behind the pane to blur. So depth alone
+   * was never going to fix this surface; the scrim had to come down with it.
+   */
+  it("gives the sheet the glass fallback colour, not a flat card fill", () => {
+    const body = styleBody(spendStyles, "sheet");
+    expect(body).toContain("backgroundColor: materialGlass(colors).backgroundColor");
+    expect(body).not.toContain("backgroundColor: colors.card");
+    // A radius with no clip lets the blur layer paint square corners over it.
+    expect(body).toContain('overflow: "hidden"');
+  });
+
+  it("lifts the sheet to floating as well", () => {
+    expect(styleBody(spendStyles, "sheet")).toContain(
+      'boxShadow: elevationCss(colors, "floating")',
+    );
+    expect(levelOf(spendStyles, "sheet")).toBe("floating");
+  });
+
+  it("leaves the scrim light enough for the glass to have something to do", () => {
+    const body = styleBody(spendStyles, "sheetBackdrop");
+    for (const opaque of ["#00000099", "#00000066"]) {
+      expect(body).not.toContain(opaque);
+    }
+  });
+
+  it("drives web frost with backdrop-filter, not expo-blur's web build", () => {
+    /*
+     * CustomerMobileBottomNav.tsx:452-459 learned this the hard way:
+     * expo-blur's web build ties a ~0.7 darkening scrim to `intensity`, which
+     * is heavier than the tint and buries the blur it just produced. Web gets
+     * a bare backdrop-filter at materialGlass's own px value instead.
+     */
+    const body = styleBody(spendStyles, "sheetGlassWeb");
+    expect(body).toContain("materialGlass(colors).blurCssPx");
+    expect(body).toContain("WebkitBackdropFilter");
+    // Style, not the deprecated prop — web-style-deprecation-parity guards it.
+    expect(body).toContain('pointerEvents: "none"');
   });
 });

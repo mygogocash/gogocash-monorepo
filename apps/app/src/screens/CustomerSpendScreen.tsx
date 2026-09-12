@@ -3,9 +3,11 @@ import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Share,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -19,6 +21,8 @@ import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
+import { BlurView } from "expo-blur";
+import { materialGlass } from "@mobile/theme/elevation";
 import { typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import Svg, {
@@ -642,6 +646,23 @@ export function CustomerSpendScreen() {
       >
         <View style={styles.sheetBackdrop}>
           <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+            {/*
+             * The glass under the sheet's content, branched exactly as the
+             * bottom nav branches it (CustomerMobileBottomNav.tsx:452-468):
+             * a bare backdrop-filter on web, BlurView on native. No GlassView
+             * branch — iOS 26 Liquid Glass is the nav's own call and
+             * materialGlass does not model it.
+             */}
+            {Platform.OS === "web" ? (
+              <View style={[StyleSheet.absoluteFill, styles.sheetGlassWeb]} />
+            ) : (
+              <BlurView
+                experimentalBlurMethod="dimezisBlurView"
+                intensity={materialGlass(themeColors).blurIntensity}
+                style={[StyleSheet.absoluteFill, styles.sheetGlass]}
+                tint={themeColors.isDark ? "dark" : "light"}
+              />
+            )}
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>{tc("Add a transaction")}</Text>
               <Pressable

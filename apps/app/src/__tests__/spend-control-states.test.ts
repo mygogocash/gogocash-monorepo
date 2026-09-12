@@ -1,0 +1,105 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+/*
+ * Nothing on the two GoGoSpend sub-tabs answered a finger.
+ *
+ * Six Pressables took `disabled={busy}` and not one had a style that responded
+ * to it: during an in-flight import the upload button, the cashback button and
+ * all five bank tiles looked fully live and silently swallowed every tap. No
+ * Pressable on either screen had a pressed state either — on native a bare
+ * Pressable gives none by default — so the month menu, the filters, the chips
+ * and the record rows were equally inert.
+ *
+ * react-native-web compiles styles into injected CSS classes, so asserting a
+ * computed opacity in happy-dom would test RNW rather than this change. Read
+ * the source, like the #2630 line-box pin.
+ */
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+function read(relativePath: string) {
+  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
+}
+
+const SCREENS = {
+  "รายการ (records)": "src/screens/CustomerSpendAllScreen.tsx",
+  "เพิ่ม (add)": "src/screens/CustomerSpendImportScreen.tsx",
+} as const;
+
+/**
+ * The index of the `>` that actually closes a JSX opening tag.
+ *
+ * A naive `indexOf(">")` breaks the moment a prop comes before `style` and
+ * itself holds an arrow function — `onPress={() => ...}` puts a `>` (from
+ * `=>`) at brace-depth 1, and that is earlier in the string than the tag's
+ * real close. Tracking `{`/`}` balance and only accepting a `>` at depth 0
+ * skips every such prop correctly, including a template literal's `${...}`,
+ * because its braces balance too.
+ */
+function jsxOpenTagEnd(afterTagName: string): number {
+  let depth = 0;
+  for (let i = 0; i < afterTagName.length; i += 1) {
+    const char = afterTagName[i];
+    if (char === "{") depth += 1;
+    else if (char === "}") depth -= 1;
+    else if (char === ">" && depth === 0) return i;
+  }
+  return afterTagName.length;
+}
+
+describe.each(Object.entries(SCREENS))(
+  "GoGoSpend %s > a control says whether it will answer",
+  (_name, file) => {
+    const source = read(file);
+
+    it("declares the two states once", () => {
+      expect(source).toContain("const DISABLED_OPACITY = 0.4;");
+      expect(source).toContain("const PRESSED_OPACITY = 0.7;");
+      expect(source).toContain("controlDisabled: { opacity: DISABLED_OPACITY }");
+      expect(source).toContain("controlPressed: { opacity: PRESSED_OPACITY }");
+    });
+
+    it("gives every plain Pressable the pressed form, not a static style", () => {
+      /*
+       * `style={styles.x}` on a Pressable can never react to a touch. This
+       * only walks literal `<Pressable` tags — `<AnimatedPressable>` (the
+       * records screen's segment button and category chip, per Task 19) is
+       * deliberately excluded: `Animated.createAnimatedComponent` cannot read
+       * a function style and mis-renders if given one (see
+       * `AnimatedPressableProps` in `theme/animatedMotion.ts`, which makes the
+       * function arm a compile error). Those two keep their array style and
+       * gain no pressed state in this change — see the task report.
+       */
+      const staticStyles = [
+        ...source.matchAll(/style=\{styles\.[A-Za-z]+\}/g),
+      ].map(([match]) => match);
+      const pressables = source.split("<Pressable").slice(1);
+      // A guard over zero Pressables would pass vacuously. Both screens keep
+      // several plain (non-animated) ones, so this floor can never be zero.
+      expect(pressables.length).toBeGreaterThan(0);
+      for (const pressable of pressables) {
+        const head = pressable.slice(0, jsxOpenTagEnd(pressable));
+        expect(head, head.trim()).toContain("style={({ pressed })");
+      }
+      // And none of the survivors belongs to one.
+      expect(staticStyles.every((s) => !s.includes("Button"))).toBe(true);
+    });
+
+    it("dims whatever it has just disabled", () => {
+      const pressables = source.split("<Pressable").slice(1);
+      const disabledOnes = pressables.filter((pressable) =>
+        pressable.slice(0, jsxOpenTagEnd(pressable)).includes("disabled={busy}"),
+      );
+      // Every screen has at least one busy-gated control; if this ever hit
+      // zero the loop below would pass over nothing and prove nothing.
+      expect(disabledOnes.length).toBeGreaterThan(0);
+      for (const pressable of disabledOnes) {
+        const head = pressable.slice(0, jsxOpenTagEnd(pressable));
+        expect(head, head.trim()).toContain("busy && styles.controlDisabled");
+      }
+    });
+  },
+);

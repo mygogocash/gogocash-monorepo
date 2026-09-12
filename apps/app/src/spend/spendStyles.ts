@@ -1,7 +1,7 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, type ViewStyle } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
-import { elevationCss } from "@mobile/theme/elevation";
+import { elevationCss, materialGlass } from "@mobile/theme/elevation";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import {
@@ -736,16 +736,63 @@ export function createSpendStyles(colors: ThemeColors) {
     addFabGlyph: {
       color: colors.onPrimary,
     },
+    /*
+     * Lighter than the `#00000099` / `#00000066` it replaces (light was the
+     * HEAVIER of the two, at 60% black, with nothing on record saying why).
+     * The sheet is glass now, and a 60%-black scrim leaves nothing behind the
+     * pane for the blur to blur — the material would read as a flat grey card
+     * and the `floating` shadow under it would be invisible. The separation
+     * moves off the scrim and onto the sheet itself.
+     */
     sheetBackdrop: {
-      backgroundColor: pickThemed(colors, "#00000099", "#00000066"),
+      backgroundColor: pickThemed(colors, "#00000059", "#00000040"),
       flex: 1,
       justifyContent: "flex-end",
     },
+    /** The blur layer under the sheet's content — never a touch target. */
+    sheetGlass: {
+      pointerEvents: "none",
+    },
+    /*
+     * Web frost. expo-blur's web build drags a ~0.7 darkening scrim along
+     * with `intensity` (CustomerMobileBottomNav.tsx:452-459), so web drives
+     * backdrop-filter directly at materialGlass's own px value instead.
+     * `saturate(150%)` matches the bottom nav's frost exactly, so GoGoSpend
+     * gains no second glass recipe.
+     *
+     * The two web-only CSS properties are cast through a parenthesized
+     * spread, not a trailing `} as ViewStyle,` on this block itself: RN's
+     * `ViewStyle` has no `backdropFilter` member (see `bottomNavBlurWeb` for
+     * the same cast), and a cast suffixed onto THIS block's own close is
+     * exactly what spend-depth-ladder.test.ts's block scanner cannot read —
+     * it finds a style by its bare `},` close, and a suffixed close makes it
+     * swallow the next style whole.
+     */
+    sheetGlassWeb: {
+      ...({
+        backdropFilter: `blur(${materialGlass(colors).blurCssPx}px) saturate(150%)`,
+        WebkitBackdropFilter: `blur(${materialGlass(colors).blurCssPx}px) saturate(150%)`,
+      } as ViewStyle),
+      pointerEvents: "none",
+    },
     sheet: {
-      backgroundColor: colors.card,
+      /*
+       * The translucent fallback, not `colors.card`. On a path where the blur
+       * cannot render — an Android Modal is its own window, so
+       * dimezisBlurView may have nothing behind it to sample — this alone
+       * still reads as a tinted pane over the month rather than a clear one.
+       */
+      backgroundColor: materialGlass(colors).backgroundColor,
       borderTopLeftRadius: radii.lg,
       borderTopRightRadius: radii.lg,
+      boxShadow: elevationCss(colors, "floating"),
       gap: spacing.sm,
+      /*
+       * Load-bearing with the glass: the blur layer is an absolute fill, and
+       * without a clip it paints square corners straight over the two top
+       * radii above it.
+       */
+      overflow: "hidden",
       /*
        * Room for the sheet to grow with its content, but never the whole
        * screen: leaving the page visible behind it is what says this is a
