@@ -4,10 +4,19 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
-const screen = fs.readFileSync(
-  path.resolve(testDir, "../screens/CustomerSpendScreen.tsx"),
-  "utf8",
-);
+/*
+ * The screen's markup and its stylesheet now live in two files — the styles
+ * moved to `spend/spendStyles.ts` when the 2,549-line screen was split. These
+ * assertions are about the spend screen as a whole, so they read both. Nothing
+ * about what they assert changed; only where the source sits.
+ */
+const screen = [
+  fs.readFileSync(
+    path.resolve(testDir, "../screens/CustomerSpendScreen.tsx"),
+    "utf8",
+  ),
+  fs.readFileSync(path.resolve(testDir, "../spend/spendStyles.ts"), "utf8"),
+].join("\n");
 const picker = fs.readFileSync(
   path.resolve(testDir, "../components/SpendDatePicker.tsx"),
   "utf8",

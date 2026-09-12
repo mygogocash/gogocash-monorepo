@@ -3056,7 +3056,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     payoutSaveBtn: {
       alignItems: "center",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       flexDirection: "row",
       gap: 6,
@@ -3068,7 +3068,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       opacity: 0.45,
     },
     payoutSaveBtnText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 12,
       fontWeight: "600",

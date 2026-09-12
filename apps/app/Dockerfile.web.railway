@@ -83,6 +83,9 @@ ARG EXPO_PUBLIC_ENABLE_COMPARE
 # registers document.modelContext tools. Preview may bake 1; production stays 0
 # until ChatGPT desktop smoke. Unset must not enable agent actions.
 ARG EXPO_PUBLIC_ENABLE_WEBMCP=0
+# GoGoQuest Sponsor MVP-E Quest-board cards (#2465). Fail-closed: ONLY "1"
+# shows SponsoredMission creatives. Declared so Metro can see the flag.
+ARG EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=0
 # Push notifications. Fail-closed: ONLY the literal "1" enables the permission
 # prompt and device registration. Declared here so Metro can see it at all — an
 # omitted ARG is undefined, which for THIS flag means disabled, so the default
@@ -130,6 +133,7 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_SPEND=$EXPO_PUBLIC_ENABLE_SPEND \
     EXPO_PUBLIC_ENABLE_COMPARE=$EXPO_PUBLIC_ENABLE_COMPARE \
     EXPO_PUBLIC_ENABLE_WEBMCP=$EXPO_PUBLIC_ENABLE_WEBMCP \
+    EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=$EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E \
     EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=$EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS \
     EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=$EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY \
     EXPO_PUBLIC_ENABLE_REWARDED_ADS=$EXPO_PUBLIC_ENABLE_REWARDED_ADS \

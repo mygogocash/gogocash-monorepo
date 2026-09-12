@@ -38,18 +38,18 @@ import { SponsorAdminController } from './sponsor.admin.controller';
 import { SponsorAttributionModule } from './sponsor-attribution.module';
 import { SponsorGoController } from './sponsor-go.controller';
 import { SponsorGoService } from './sponsor-go.service';
+import { SponsorMissionsController } from './sponsor-missions.controller';
 import { SponsorService } from './sponsor.service';
 
 /**
- * GoGoQuest Sponsor & Partner Connect — MVP-E (#2464).
+ * GoGoQuest Sponsor & Partner Connect — MVP-E (#2464 / #2465).
  *
- * Admin CRUD + GET /go/:code + confirmed-CPA observer.
+ * Admin CRUD + GET /go/:code + public live Quest-board feed + confirmed-CPA.
  * Do **not** scaffold POST /v1/partner/events (Pim lock — MVP-S #2467).
  *
  * Importers: app.module.ts. Involve imports SponsorAttributionModule only
  * (leaf — avoids Involve→Sponsor→Affiliate→Optimise TDZ cycle).
- * Affected API: /admin/sponsors/*, GET /go/:code.
- * User instruction: "Register module in app.module if not already".
+ * Affected API: /admin/sponsors/*, GET /go/:code, GET /sponsor/missions/live.
  */
 @Module({
   imports: [
@@ -69,7 +69,11 @@ import { SponsorService } from './sponsor.service';
       { name: User.name, schema: UserSchema },
     ]),
   ],
-  controllers: [SponsorAdminController, SponsorGoController],
+  controllers: [
+    SponsorAdminController,
+    SponsorGoController,
+    SponsorMissionsController,
+  ],
   providers: [
     SponsorService,
     SponsorGoService,

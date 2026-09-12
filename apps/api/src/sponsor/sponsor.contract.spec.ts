@@ -8,7 +8,9 @@ import {
   SPONSOR_ENTITY_REG,
   SPONSORED_MISSION_TRANSITIONS,
   SponsorLiveGateError,
+  SponsorBadgeGateError,
   assertMissionLiveGate,
+  assertSponsoredBadgeGate,
   campaignStatusImpliesSlotPaid,
   canTransition,
   isEcomAttributionBillable,
@@ -51,6 +53,26 @@ describe('sponsor.contract status machines (PRD §10)', () => {
         campaignSlotPaid: true,
         slotExceptionUnpaidLive: false,
       }),
+    ).not.toThrow();
+  });
+
+  it('given sponsored_badge_required false > then badge gate throws MISSION_BADGE_REQUIRED', () => {
+    expect(() =>
+      assertSponsoredBadgeGate({ sponsoredBadgeRequired: false }),
+    ).toThrow(SponsorBadgeGateError);
+    try {
+      assertSponsoredBadgeGate({ sponsoredBadgeRequired: false });
+    } catch (error) {
+      expect(error).toBeInstanceOf(SponsorBadgeGateError);
+      expect((error as SponsorBadgeGateError).code).toBe(
+        'MISSION_BADGE_REQUIRED',
+      );
+    }
+  });
+
+  it('given sponsored_badge_required true > then badge gate allows', () => {
+    expect(() =>
+      assertSponsoredBadgeGate({ sponsoredBadgeRequired: true }),
     ).not.toThrow();
   });
 

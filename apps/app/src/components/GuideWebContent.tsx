@@ -86,7 +86,7 @@ function createGuideWebContentStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.xl,
     },
     fallbackButtonLabel: {
-      color: "#FFFFFF",
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.action,
       fontWeight: typography.actionWeight,

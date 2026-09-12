@@ -70,13 +70,13 @@ export function ActivateConfirmSheet({
       justifyContent: "flex-end" as const,
     },
     confirm: {
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm,
     },
     confirmLabel: {
-      color: colors.onPrimaryDark,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 15,
       fontWeight: "700" as const,

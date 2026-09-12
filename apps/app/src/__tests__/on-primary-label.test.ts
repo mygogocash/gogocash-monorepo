@@ -89,6 +89,33 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/home/customerHomeStyles.ts", "mobileTabletGoLinkActionText"],
   ["screens/home/customerHomeStyles.ts", "desktopGoLinkGoBadgeText"],
   ["screens/home/customerHomeStyles.ts", "searchResultActionText"],
+  ["billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
+  ["components/AccountPageShell.tsx", "railLabelActive"],
+  ["components/AccountPageShell.tsx", "railSubLabelActive"],
+  ["components/AccountPageShell.tsx", "walletWithdrawText"],
+  ["components/CustomerRouteState.tsx", "actionText"],
+  ["components/GuideWebContent.tsx", "fallbackButtonLabel"],
+  ["components/ProfileInfoPanel.tsx", "saveBtnTextActive"],
+  ["screens/CustomerAccountSettingsScreen.tsx", "pdpaPrimaryButtonText"],
+  ["screens/CustomerCategoryDetailScreen.tsx", "categoryNavTextActive"],
+  ["screens/CustomerCreditScoreScreen.tsx", "boostButtonText"],
+  ["screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
+  ["screens/CustomerGoGoTrackScreen.tsx", "sectionNavLabelActive"],
+  ["screens/CustomerMoneyActionScreen.tsx", "payoutSaveBtnText"],
+  ["screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
+  ["screens/CustomerQuestScreen.tsx", "historyChipTextActive"],
+  ["screens/CustomerSpendAllScreen.tsx", "segmentButtonLabelActive"],
+  ["screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
+  ["screens/CustomerWalletCouponsScreen.tsx", "primaryButtonText"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "directorySortPillTextActive"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryPillTextActive"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryShopNowText"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "productDiscoverySidebarTextActive"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryTermsCloseText"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryCategoryTextActive"],
+  ["screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryPageButtonTextActive"],
+  ["spend/spendStyles.ts", "segmentButtonLabelActive"],
+  ["webmcp/ActivateConfirmSheet.tsx", "confirmLabel"],
 ];
 
 /*
@@ -99,6 +126,8 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
  */
 const ON_PRIMARY_ICONS: ReadonlyArray<readonly [string, string]> = [
   ["components/AccountPageShell.tsx", "<BanknoteIcon"],
+  // Arrived 2026-09-12 with its button, from `primary-button-label-contrast`.
+  ["screens/discovery/ProductDiscoveryCard.tsx", "<ArrowRightIcon"],
   ["components/CustomerMobileBottomNav.tsx", "const color = emphasized"],
   ["screens/CustomerWithdrawMethodScreen.tsx", "<AddIcon"],
   ["screens/CustomerGoGoTrackScreen.tsx", "<ShieldIcon"],

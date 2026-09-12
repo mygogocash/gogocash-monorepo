@@ -641,3 +641,93 @@ export function spendRowSecondLine(row: {
     note: legacy ? "" : note,
   };
 }
+
+export type SpendCashFlowWeek = {
+  /** Monday of the week, `YYYY-MM-DD`. */
+  week_start: string;
+  in_minor: number;
+  out_minor: number;
+};
+
+/** Monday of the ISO week `day` (a `YYYY-MM-DD` Bangkok date) falls in. */
+function isoWeekStart(day: string): string {
+  const at = new Date(`${day}T00:00:00Z`);
+  // getUTCDay is 0 on Sunday; ISO weeks start on Monday, so Sunday is 6 back.
+  const back = (at.getUTCDay() + 6) % 7;
+  at.setUTCDate(at.getUTCDate() - back);
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * The month's money in against money out, one bucket per ISO week.
+ *
+ * EVERY week the month touches gets a bucket, including the empty ones. A
+ * chart that drops quiet weeks silently rescales its own x-axis, so a month
+ * where nothing happened in week three would draw week four right beside week
+ * two and read as an unbroken run of spending.
+ *
+ * Transfers are left out of both sides, exactly as the pie and
+ * `groupSpendTxsByDay` already leave them out: a transfer is the member's own
+ * money moving between their own wallets, so counting it would show a week
+ * where they both earned and spent money that never arrived or left.
+ */
+export function spendCashFlowWeeks(
+  rows: readonly SpendTxRow[],
+  month: string,
+): SpendCashFlowWeek[] {
+  const match = /^(\d{4})-(\d{2})$/.exec(month.trim());
+  if (!match) return [];
+  const [, year, monthNumber] = match;
+
+  const buckets = new Map<string, SpendCashFlowWeek>();
+  const lastDay = new Date(
+    Date.UTC(Number(year), Number(monthNumber), 0),
+  ).getUTCDate();
+  for (let day = 1; day <= lastDay; day += 1) {
+    const date = `${year}-${monthNumber}-${String(day).padStart(2, "0")}`;
+    const start = isoWeekStart(date);
+    if (!buckets.has(start)) {
+      buckets.set(start, { week_start: start, in_minor: 0, out_minor: 0 });
+    }
+  }
+
+  for (const row of rows) {
+    if (row.type === "transfer") continue;
+    if (!row.occurred_on.startsWith(`${year}-${monthNumber}`)) continue;
+    const bucket = buckets.get(isoWeekStart(row.occurred_on));
+    if (!bucket) continue;
+    if (row.type === "expense") bucket.out_minor += row.amount_minor;
+    else bucket.in_minor += row.amount_minor;
+  }
+
+  return [...buckets.values()].sort((a, b) =>
+    a.week_start < b.week_start ? -1 : 1,
+  );
+}
+
+export type SpendWalletNet = { wallet: string; net_minor: number };
+
+/**
+ * What each wallet gained or lost this month.
+ *
+ * A NET, never a balance. GoGoSpend stores no opening balance for a wallet, so
+ * the only figure the data supports is what moved — and a row that looked like
+ * a balance but was not would be a lie about money on the screen a member
+ * opens to check their money.
+ *
+ * A row with no wallet counts as Cash, which is what `addTx` upserts when the
+ * caller names none. Transfers net nothing: the money is the member's either
+ * side of the move.
+ */
+export function spendWalletNets(rows: readonly SpendTxRow[]): SpendWalletNet[] {
+  const nets = new Map<string, number>();
+  for (const row of rows) {
+    if (row.type === "transfer") continue;
+    const wallet = row.wallet?.trim() || "Cash";
+    const signed = row.type === "expense" ? -row.amount_minor : row.amount_minor;
+    nets.set(wallet, (nets.get(wallet) ?? 0) + signed);
+  }
+  return [...nets.entries()]
+    .map(([wallet, net_minor]) => ({ wallet, net_minor }))
+    .sort((a, b) => (a.wallet < b.wallet ? -1 : 1));
+}

@@ -186,10 +186,12 @@ describe("GoGoSpend summary card > the body is the View all target", () => {
      * so nesting them inside the navigating one would fire both handlers and
      * leave the page the member was filtering.
      */
-    const [moneyIn] = await screen.findAllByRole("button", {
-      name: "Money in",
+    // "Income" since the 2026-09-11 rename; findAll because the word now
+    // appears on the panel switch as well as this filter.
+    const [incomeFilter] = await screen.findAllByRole("button", {
+      name: "Income",
     });
-    fireEvent.click(moneyIn);
+    fireEvent.click(incomeFilter);
 
     // The chart retitles itself for the chosen direction — the filter worked…
     expect(await screen.findByText("Where it came from")).toBeTruthy();
@@ -200,7 +202,24 @@ describe("GoGoSpend summary card > the body is the View all target", () => {
   it("given the panel's own switch > then it reads Expense and Income", async () => {
     renderFrontPage();
 
-    expect(await screen.findByText("Expense")).toBeTruthy();
-    expect(screen.getByText("Income")).toBeTruthy();
+    // The panel moved into a sheet so the month's numbers own the first
+    // screen; the switch it holds is unchanged.
+    fireEvent.click(await screen.findByLabelText("Add a transaction"));
+
+    /*
+     * Scoped to the sheet, because the 2026-09-11 rename put the same two words
+     * on the summary filters below. An unscoped `getByText` would now be
+     * ambiguous — and a `findAll` that merely counted them would pass even if
+     * the switch itself had lost its labels.
+     */
+    const save = await screen.findByText("Save");
+    const sheet = save.closest('[class*="css-view"]')?.parentElement ?? null;
+    expect(sheet).not.toBeNull();
+    const inSheet = (label: string) =>
+      Array.from(sheet?.querySelectorAll("*") ?? []).some(
+        (node) => node.textContent === label,
+      );
+    expect(inSheet("Expense")).toBe(true);
+    expect(inSheet("Income")).toBe(true);
   });
 });

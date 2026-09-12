@@ -7,6 +7,7 @@ import { ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -23,6 +24,7 @@ import {
   startSpendBankLink,
 } from "@mobile/spend/spendResource";
 import { SPEND_BANKS } from "@mobile/spend/spendFrontPage";
+import { brandMarkFill } from "@mobile/spend/brandMark";
 import {
   SPEND_IMPORT_STILL_RUNNING,
   spendImportUserMessage,
@@ -243,7 +245,11 @@ export function CustomerSpendImportScreen() {
      * The route keeps "More ways to add" as its own title for the desktop
      * sidebar and the web page name.
      */
-    <ProfileSubPageFrame onBackPress={goBackToSpend} title={tc("GoGoSpend")}>
+    <ProfileSubPageFrame
+      onBackPress={goBackToSpend}
+      stickyHeader={<SpendSectionTabs active="import" />}
+      title={tc("GoGoSpend")}
+    >
       {/*
        * ── link a bank ──────────────────────────────────────────────
        *
@@ -375,10 +381,14 @@ function ImportPicker({
       {/* A shelf, not a control: no Pressable, nothing to tap. */}
       <View style={styles.shelf}>
         {shelf.shown.map((app) => (
-          <View key={app.id} style={styles.shelfSlot}>
-            <Text style={[styles.shelfCode, { color: app.hue }]}>
-              {app.code}
-            </Text>
+          <View
+            key={app.id}
+            style={[
+              styles.shelfSlot,
+              { backgroundColor: brandMarkFill(app.hue) },
+            ]}
+          >
+            <Text style={styles.shelfCode}>{app.code}</Text>
           </View>
         ))}
         {shelf.hiddenCount > 0 ? (
@@ -512,21 +522,30 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.sm,
       marginTop: spacing.xs,
     },
+    /*
+     * The same tile as the bank row above it — brand fill, white mark, no
+     * outline (owner call 2026-09-11: make the stand-ins look intentional).
+     *
+     * It used to be the bank tile's opposite: a white box with a coloured mark
+     * and a hairline. Two treatments for one idea on a single screen read as
+     * two half-finished systems rather than one decision — and that literal
+     * `"#FFFFFF"` never adapted, so the dark theme drew a stark white square.
+     * The fill is set per tile in the markup because it depends on the brand.
+     */
     shelfSlot: {
       alignItems: "center",
-      backgroundColor: "#FFFFFF",
-      borderColor: colors.border,
-      borderRadius: 12,
-      borderWidth: 1,
+      borderRadius: 14,
       height: SHELF_SLOT,
       justifyContent: "center",
       width: SHELF_SLOT,
     },
+    /** Matches `bankCode` exactly — one mark, drawn one way. */
     shelfCode: {
+      color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 10,
-      fontWeight: typography.actionWeight,
-      letterSpacing: 0.4,
+      fontSize: 13,
+      fontWeight: typography.titleWeight,
+      letterSpacing: 0.6,
     },
     /*
      * The counter, not a logo: a faded green square with no outline and white

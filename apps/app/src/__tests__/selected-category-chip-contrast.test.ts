@@ -53,121 +53,68 @@ const brandAside = read("src/screens/discovery/BrandDirectoryCategoryAside.tsx")
 const shopAside = read("src/screens/discovery/ShopDirectoryCategoryAside.tsx");
 const productSidebar = read("src/screens/discovery/ProductDiscoverySidebar.tsx");
 
-describe("Selected category chip — white label and icon", () => {
-  it("light > selected fill deepens to accent so white can sit on it", () => {
-    expect(styleBody(discovery, "shopDirectoryCategoryButtonActive")).toContain(
-      "backgroundColor: pickThemed(colors, colors.accent",
-    );
-    expect(styleBody(discovery, "productDiscoverySidebarButtonActive")).toContain(
-      "backgroundColor: pickThemed(colors, colors.accent",
-    );
-    expect(styleBody(categoryDetail, "categoryNavItemActive")).toContain(
-      "backgroundColor: pickThemed(colors, colors.accent",
-    );
+/*
+ * BRAND ALIGNMENT, 2026-09-12 — supersedes the 2026-08-22 call recorded above.
+ *
+ * That call deepened the light fill to `accent` so a white label sat on it at 7.91:1, and
+ * left dark mode near-black because no dark-palette green carries white. The founder has
+ * since asked for ONE brand-green button app-wide, so these chips are `colors.primary` +
+ * `colors.onPrimary` in both themes. The label-token rule moved to `on-primary-label`,
+ * which lists each of these labels.
+ *
+ * What stays here: every selected chip AND its icon read the brand pair — no bespoke green,
+ * no raw white — and the contrast cost is recorded.
+ */
+describe("Selected category chip — one brand green, both themes", () => {
+  const activeFills: ReadonlyArray<readonly [string, string]> = [
+    [discovery, "shopDirectoryCategoryButtonActive"],
+    [discovery, "productDiscoverySidebarButtonActive"],
+    [categoryDetail, "categoryNavItemActive"],
+  ];
+
+  it("every selected chip is filled with the brand token", () => {
+    for (const [source, name] of activeFills) {
+      const body = styleBody(source, name);
+      expect(body).toContain("backgroundColor: colors.primary");
+      expect(body).not.toContain("colors.accent");
+    }
   });
 
-  it("light > selected label is white", () => {
-    expect(styleBody(discovery, "shopDirectoryCategoryTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
-    expect(styleBody(discovery, "productDiscoverySidebarTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
-    expect(styleBody(categoryDetail, "categoryNavTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
+  it("the icon reads the same token as the label beside it", () => {
+    for (const source of [brandAside, shopAside, productSidebar]) {
+      expect(source).toContain("colors.onPrimary");
+      // The old per-theme pair is exactly how icon and label drifted apart before.
+      expect(source).not.toContain(
+        "pickThemed(colors, colors.white, colors.onPrimaryDark)",
+      );
+    }
   });
 
-  it("light > selected glyph uses the same white", () => {
-    expect(brandAside).toContain(
-      "active ? pickThemed(colors, colors.white, colors.onPrimaryDark) : colors.accent",
-    );
-    expect(shopAside).toContain(
-      "active ? pickThemed(colors, colors.white, colors.onPrimaryDark) : colors.accent",
-    );
-    expect(productSidebar).toContain(
-      "active ? pickThemed(colors, colors.white, colors.onPrimaryDark) : colors.accent",
-    );
-    expect(categoryDetail).toContain(
-      "pickThemed(colors, colors.white, colors.onPrimaryDark)",
-    );
-    expect(categoryDetail).toMatch(
-      /const iconColor = active\s*\n\s*\? pickThemed\(colors, colors.white, colors.onPrimaryDark\)/,
-    );
+  it("records what the brand green costs, rather than pretending it clears AA", () => {
+    /*
+     * A FACT about the chosen pair, not a threshold — the same shape `on-primary-label`
+     * uses. White on #00CC99 is 2.08:1, under the 4.5:1 normal-text bar. If the brand green
+     * is ever retuned this figure moves and the assertion fails, which is the moment to
+     * re-ask the question rather than quietly inherit the old answer.
+     */
+    for (const colors of [lightColors, darkColors]) {
+      expect(contrast(colors.onPrimary, colors.primary)).toBeCloseTo(2.08, 1);
+    }
   });
 
-  it("light > white on the selected chip clears AA for normal text", () => {
+  it("the deeper green it replaced would have carried white", () => {
     expect(
       contrast(lightColors.white, lightColors.accent),
     ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
   });
-
-  it("light > the fill it replaced could NOT have carried white", () => {
-    expect(contrast(lightColors.white, lightColors.primaryDark)).toBeLessThan(
-      AA_NORMAL_TEXT,
-    );
-  });
-
-  it("dark > keeps the near-black label, because white would be unreadable there", () => {
-    expect(styleBody(discovery, "shopDirectoryCategoryTextActive")).toContain(
-      "colors.onPrimaryDark",
-    );
-    expect(
-      contrast(darkColors.white, darkColors.primaryDark),
-    ).toBeLessThan(AA_NORMAL_TEXT);
-  });
-
-  it("dark > the pairing it does use still clears AA", () => {
-    expect(
-      contrast(darkColors.onPrimaryDark, darkColors.primaryDark),
-    ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
-  });
 });
 
-/*
- * Founder call 2026-08-22 (follow-up): Sort by selected pills must match the
- * category chips — WHITE label on the selected fill. Same fill/label pairing.
- */
-describe("Selected sort-by chip — white label", () => {
-  it("light > selected sort fill deepens to accent so white can sit on it", () => {
-    expect(styleBody(discovery, "shopDirectoryPillActive")).toContain(
-      "backgroundColor: pickThemed(colors, colors.accent",
-    );
-    expect(styleBody(discovery, "productDiscoveryPillActive")).toContain(
-      "backgroundColor: pickThemed(colors, colors.accent",
-    );
-    expect(styleBody(categoryDetail, "sortPillActive")).toContain(
-      "backgroundColor: pickThemed(colors, colors.accent",
-    );
-  });
-
-  it("light > selected sort label is white", () => {
-    expect(styleBody(discovery, "directorySortPillTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
-    expect(styleBody(discovery, "shopDirectoryPillTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
-    expect(styleBody(discovery, "productDiscoveryPillTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
-    expect(styleBody(categoryDetail, "sortPillTextActive")).toContain(
-      "pickThemed(colors, colors.white",
-    );
-  });
-
-  it("dark > keeps the near-black sort label", () => {
-    expect(styleBody(discovery, "directorySortPillTextActive")).toContain(
-      "colors.onPrimaryDark",
-    );
-    expect(styleBody(discovery, "shopDirectoryPillTextActive")).toContain(
-      "colors.onPrimaryDark",
-    );
-    expect(styleBody(discovery, "productDiscoveryPillTextActive")).toContain(
-      "colors.onPrimaryDark",
-    );
-    expect(styleBody(categoryDetail, "sortPillTextActive")).toContain(
-      "colors.onPrimaryDark",
-    );
+describe("Selected sort-by chip — one brand green", () => {
+  it("every sort pill is filled with the brand token", () => {
+    for (const name of ["shopDirectoryPillActive", "productDiscoveryPillActive"]) {
+      const body = styleBody(discovery, name);
+      expect(body).toContain("backgroundColor: colors.primary");
+      expect(body).not.toContain("colors.accent");
+    }
   });
 });

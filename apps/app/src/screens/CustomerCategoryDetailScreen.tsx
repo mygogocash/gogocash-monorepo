@@ -617,7 +617,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   categoryNavItemActive: {
-    backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+    backgroundColor: colors.primary,
   },
   categoryIconCell: {
     alignItems: "center",
@@ -634,7 +634,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   categoryNavTextActive: {
-    color: pickThemed(colors, colors.white, colors.onPrimaryDark),
+    color: colors.onPrimary,
     fontWeight: "600",
   },
   resultsColumn: {

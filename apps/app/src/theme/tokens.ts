@@ -63,6 +63,16 @@ const typographyScale = {
   title: 20,
   titleLineHeight: 28,
   titleWeight: "600",
+  /*
+   * Above the heading scale, for figures that must read as figures.
+   *
+   * `lineTh` is the Thai leading and is NOT optional. Anuphan carries marks
+   * above and below the line that DM Sans has no equivalent for, so a box
+   * measured against Latin clips them — the #2630 failure, one scale step
+   * larger. happy-dom has no font metrics, so only a device can see it.
+   */
+  display: { size: 44, line: 52, lineTh: 58 },
+  displayLg: { size: 56, line: 64, lineTh: 72 },
 } as const;
 
 export const typography = {

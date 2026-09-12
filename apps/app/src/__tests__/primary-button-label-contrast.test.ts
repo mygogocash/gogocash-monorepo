@@ -35,23 +35,26 @@ function styleBlock(source: string, name: string): string {
   return end < 0 ? source.slice(start) : source.slice(start, end);
 }
 
+/*
+ * Brand alignment, 2026-09-12. The founder asked for ONE brand-green button across the app,
+ * so every live `primaryDark` ACTION fill moved to `colors.primary` and its label to
+ * `colors.onPrimary`. Nine entries left this list for `ON_PRIMARY_LABELS` in
+ * `on-primary-label`, which holds them to the single-token rule — the guarantee moved with
+ * the surface, exactly as it did for the category asides before them.
+ *
+ * `productShopButton` / `productShopButtonText` were deleted the same day: no production JSX
+ * ever rendered them, so this guard had been defending unreachable code. `knip` could not see
+ * it — a StyleSheet key is not an export.
+ *
+ * WHAT IS LEFT IS THE ONE SURFACE THE RULE STILL DESCRIBES. `earnBand` is not a button, so it
+ * kept its `primaryDark` fill when the buttons left, and its two labels are the only text in
+ * the app still sitting on that fill. Their pairing was measured in the running app on
+ * 2026-09-10 — 9.25:1 dark, 5.60:1 light, against white's 1.80:1 — so this is exactly the
+ * case the semantic-foreground rule exists to hold.
+ */
 const onPrimaryDarkStyles = [
-  ["src/components/CustomerRouteState.tsx", "actionText"],
-  ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaPrimaryButtonText"],
-  ["src/screens/CustomerCreditScoreScreen.tsx", "boostButtonText"],
-  ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
-  ["src/billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
-  ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
-  ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "productDiscoveryShopNowText",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "productDiscoveryTermsCloseText",
-  ],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
+  ["src/screens/CustomerReferralScreen.tsx", "earnBandTitle"],
+  ["src/screens/CustomerReferralScreen.tsx", "earnBandBody"],
 ] as const;
 
 /*
@@ -82,16 +85,17 @@ const onPrimaryDarkStyles = [
  * deeper `accent`, where white is 7.91:1. It is no longer a primaryDark surface in light
  * mode, so the semantic-foreground rule no longer describes it.
  *
- * Its dark half still uses primaryDark + onPrimaryDark, and BOTH halves are held to the
- * same 4.5:1 bar by `quest-period-chip-contrast` — the guarantee moved, it did not lapse.
+ * SUPERSEDED 2026-09-12: both halves are now the brand green with `colors.onPrimary`, so
+ * neither is a primaryDark surface and neither clears 4.5:1. `quest-period-chip-contrast`
+ * no longer asserts that bar for this chip — it records the 2.08:1 cost as a fact instead.
  */
 
-const crossFileIconContracts = [
-  [
-    "src/screens/discovery/ProductDiscoveryCard.tsx",
-    "color={colors.onPrimaryDark}",
-  ],
-] as const;
+/*
+ * Emptied by the 2026-09-12 brand alignment. Its only entry — ProductDiscoveryCard's
+ * ArrowRightIcon — moved to `ON_PRIMARY_ICONS` in `on-primary-label` along with the button
+ * it sits in, which is now a `colors.primary` fill. The rule did not lapse; it changed guard.
+ */
+const crossFileIconContracts: ReadonlyArray<readonly [string, string]> = [] as const;
 
 describe("semantic foregrounds on action fills", () => {
   it("onPrimaryDark clears WCAG AA in both palettes", () => {

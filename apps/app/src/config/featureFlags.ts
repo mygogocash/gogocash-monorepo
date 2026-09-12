@@ -277,6 +277,21 @@ export function isWebMcpEnabled(): boolean {
   return resolveWebMcpEnabled(process.env.EXPO_PUBLIC_ENABLE_WEBMCP);
 }
 
+// ── GoGoQuest Sponsor MVP-E (Quest-board Sponsored cards) ───────────────────
+// Fail-closed: ONLY the literal "1" shows SponsoredMission cards on the Quest
+// board (product flag sponsor_mvp_e_enabled). Unlaunched money-adjacent surface
+// — an omitted ARG must not expose sponsored taps. Homepage Sponsored CTA stays
+// out of scope (#2465 / #2466).
+export function resolveSponsorMvpEEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isSponsorMvpEEnabled(): boolean {
+  return resolveSponsorMvpEEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E,
+  );
+}
+
 // ── Push notifications (device registration) ────────────────────────────────
 // Fail-closed like WebMCP above, and INVERTING this file's default-ON contract,
 // because the failure mode runs the other way round. The default-ON rule exists

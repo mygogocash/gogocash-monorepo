@@ -309,13 +309,13 @@ function createBrandedCheckoutStyles(colors: ThemeColors) {
     },
     primaryAction: {
       alignItems: "center",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 50,
     },
     primaryActionText: {
-      color: colors.onPrimaryDark,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "700",

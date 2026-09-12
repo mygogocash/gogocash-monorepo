@@ -4,6 +4,7 @@ import { IntlContext } from "react-intl";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -388,8 +389,8 @@ export function CustomerSpendAllScreen() {
         {(
           [
             ["all", "All"],
-            ["in", "Money in"],
-            ["out", "Money out"],
+            ["in", "Income"],
+            ["out", "Expense"],
           ] as const
         ).map(([value, label]) => (
           <Pressable
@@ -419,13 +420,13 @@ export function CustomerSpendAllScreen() {
       {/* the three totals — always all three, whichever button is on */}
       <View style={styles.framesRow}>
         <View style={styles.frameCard}>
-          <Text style={styles.frameLabel}>{tc("Money in")}</Text>
+          <Text style={styles.frameLabel}>{tc("Income")}</Text>
           <Text style={[styles.frameValue, styles.frameValuePos]}>
             +{formatCompactBaht(came)}
           </Text>
         </View>
         <View style={styles.frameCard}>
-          <Text style={styles.frameLabel}>{tc("Money out")}</Text>
+          <Text style={styles.frameLabel}>{tc("Expense")}</Text>
           <Text style={styles.frameValue}>{formatCompactBaht(spent)}</Text>
         </View>
         <View style={styles.frameCard}>
@@ -455,7 +456,18 @@ export function CustomerSpendAllScreen() {
     <ProfileSubPageFrame
       onBackPress={goBackToSpend}
       onRefresh={refresh}
-      stickyHeader={filterSection}
+      /*
+       * Strip above the filters, both inside the one sticky slot the frame
+       * offers. The filters were already pinned here (#2526) and must stay
+       * pinned — scrolling a month's list with its month selector off screen
+       * is what that ticket fixed.
+       */
+      stickyHeader={
+        <>
+          <SpendSectionTabs active="records" />
+          {filterSection}
+        </>
+      }
       title={tc("GoGoSpend")}
     >
       {/* ── add one from here ───────────────────────────────────────── */}
@@ -853,6 +865,20 @@ function createStyles(colors: ThemeColors) {
       minHeight: 40,
       paddingHorizontal: spacing.xs,
     },
+    /*
+     * The BRAND green, one colour for every button in the app (owner call 2026-09-12).
+     *
+     * This pill briefly carried a deeper per-theme green (`accent` on light, #007D5E on
+     * dark) chosen on 2026-09-11 so a white label could clear 4.5:1. The owner replaced
+     * that with brand consistency: a GoGoSpend pill must not be a different green from
+     * every other button, even a more readable one.
+     *
+     * THE COST, recorded rather than hidden: white on #00CC99 is 2.08:1, under the 4.5:1
+     * normal-text bar. That is the same figure the app already accepts on ~100 other brand
+     * buttons — see `onPrimary` in `colorPalettes` — so this pill now fails exactly as they
+     * do rather than differently. `on-primary-label` pins the label token; the ratio is
+     * asserted as a measured fact in `quest-period-chip-contrast`.
+     */
     segmentButtonActive: {
       backgroundColor: colors.primary,
       borderColor: colors.primary,
@@ -865,7 +891,8 @@ function createStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     segmentButtonLabelActive: {
-      color: colors.onPrimaryDark,
+      /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
+      color: colors.onPrimary,
       fontWeight: typography.actionWeight,
     },
     framesRow: {

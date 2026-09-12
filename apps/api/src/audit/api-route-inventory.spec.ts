@@ -386,15 +386,19 @@ describe('API route inventory', () => {
     // paid what it paid. @Roles('viewer'), the same bar as the list it opens
     // from: whoever can see the total can see the lines that made it. Read
     // only; it credits nothing.
+    // +1 controller / +1 path / +1 total / +1 public 2026-09-11:
+    // SponsorMissionsController GET /sponsor/missions/live (#2465) — public
+    // Quest-board feed of live + badge-gated missions with /go codes only.
+    // No destination_url; no Partner Connect events scaffold.
     // +0 controllers / +1 path / +1 total / +1 authenticated
     // 2026-09-11: GET /notifications/activity (#2302) — the member's own money
     // and account events. Same guard pair as the preference routes it sits
     // beside; the subject comes from the token, never from the query.
     expect(inventory.counts).toEqual({
-      total: 531,
-      controllers: 80,
-      paths: 457,
-      public: 85,
+      total: 532,
+      controllers: 81,
+      paths: 458,
+      public: 86,
       authenticated: 120,
       role_gated: 319,
       partner_scoped: 1,
@@ -430,9 +434,9 @@ describe('API route inventory', () => {
     }
   });
 
-  // #2464: Sponsor MVP-E ships admin CRUD + GET /go/:code only. Partner Connect
-  // event ingest is MVP-S (#2467) — naming the absent route so a premature
-  // scaffold fails by path, not as `525 !== 524`.
+  // #2464 / #2465: Sponsor MVP-E ships admin CRUD + GET /go/:code + public
+  // live Quest-board feed. Partner Connect event ingest is MVP-S (#2467) —
+  // naming the absent route so a premature scaffold fails by path.
   it('classifies POST /withdraw/distribute-quest-rank as role-gated', () => {
     expect(
       findRoute(inventory, 'POST', '/withdraw/distribute-quest-rank'),
@@ -452,6 +456,11 @@ describe('API route inventory', () => {
     expect(
       findRoute(inventory, 'GET', '/admin/sponsors/accounts'),
     ).toMatchObject({ classification: 'role-gated' });
+    expect(findRoute(inventory, 'GET', '/sponsor/missions/live')).toMatchObject(
+      {
+        classification: 'public',
+      },
+    );
   });
 
   // #1248: the generic withdrawal mutations returned a fixed success envelope

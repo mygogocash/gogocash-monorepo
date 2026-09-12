@@ -67,6 +67,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
+- **GoGoQuest Sponsor MVP-E shopper board** — Quest-board SponsoredMission cards reuse Week A mint path; badge gate blocks live without sponsored_badge_required. `knowledge/cashback/sponsor-mvp-e-quest-board.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **Catalog WebMCP** — Page site tools on customer web for catalog Shop Now. Not GoGoTrack MCP. `knowledge/cashback/webmcp.md`
 

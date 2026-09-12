@@ -36,6 +36,7 @@ export type SponsoredMissionRow = {
   status: string;
   destination_url?: string;
   destination_kind?: string;
+  sponsored_badge_required?: boolean;
 };
 
 export type SponsorAttributionEventRow = {

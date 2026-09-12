@@ -885,14 +885,14 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   },
   boostButton: {
     alignItems: "center",
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.primary,
     borderRadius: radii.chip,
     justifyContent: "center",
     marginTop: spacing.md,
     minHeight: 48,
   },
   boostButtonText: {
-    color: colors.onPrimaryDark,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",
@@ -925,7 +925,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   },
   stateButton: {
     alignItems: "center",
-    backgroundColor: colors.primaryDark,
+    backgroundColor: colors.primary,
     borderRadius: radii.chip,
     justifyContent: "center",
     marginTop: spacing.md,
@@ -933,7 +933,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 28,
   },
   stateButtonText: {
-    color: colors.onPrimaryDark,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",

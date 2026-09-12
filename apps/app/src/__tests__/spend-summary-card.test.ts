@@ -230,8 +230,9 @@ describe("the GoGoCash green is Cashback's alone", () => {
  * reads as bands — filters, then chart, then categories — at a glance.
  */
 describe("the summary card breathes between its sections", () => {
+  // Style blocks moved to `spend/spendStyles.ts` when the screen was split.
   const screen = fs.readFileSync(
-    path.resolve(testDir, "../screens/CustomerSpendScreen.tsx"),
+    path.resolve(testDir, "../spend/spendStyles.ts"),
     "utf8",
   );
 

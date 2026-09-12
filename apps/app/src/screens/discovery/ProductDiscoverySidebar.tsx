@@ -4,7 +4,6 @@ import { webProductDiscovery } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
-import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
@@ -50,7 +49,7 @@ export function ProductDiscoverySidebar({
               <View style={styles.productDiscoverySidebarIconCell}>
                 <CategoryGlyph
                   category={category.label}
-                  color={active ? pickThemed(colors, colors.white, colors.onPrimaryDark) : colors.accent}
+                  color={active ? colors.onPrimary : colors.accent}
                   iconKey={categoryIconKeys?.[category.label]}
                   imageUrl={categoryIconImages?.[category.label]}
                   size={18}

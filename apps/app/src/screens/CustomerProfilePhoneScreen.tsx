@@ -710,7 +710,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
     },
     primaryAction: {
       alignItems: "center",
-      backgroundColor: colors.primaryDark,
+      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
@@ -720,7 +720,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
       backgroundColor: colors.disabledAction,
     },
     primaryActionText: {
-      color: colors.onPrimaryDark,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "700",
