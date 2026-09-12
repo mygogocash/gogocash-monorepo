@@ -869,9 +869,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontVariant: ["tabular-nums"],
       lineHeight: 18,
     },
-    frameValuePos: {
-      color: colors.primary,
-    },
     /*
      * The card is read in bands — filters, then the chart, then the
      * categories. `md` above the chart's heading and below the chart itself

@@ -1213,7 +1213,7 @@ export function CustomerSpendScreen() {
           <View style={styles.framesRow}>
             <View style={styles.frameCard}>
               <Text style={styles.frameLabel}>{tc("Income")}</Text>
-              <Text style={[styles.frameValue, styles.frameValuePos]}>
+              <Text style={styles.frameValue}>
                 +{formatSummaryBaht(came)}
               </Text>
             </View>
@@ -1223,15 +1223,17 @@ export function CustomerSpendScreen() {
             </View>
             <View style={styles.frameCard}>
               <Text style={styles.frameLabel}>{tc("Left over")}</Text>
-              <Text
-                style={[
-                  styles.frameValue,
-                  leftOver >= 0 && styles.frameValuePos,
-                ]}
-              >
+              {/*
+               * The sign carries the direction, not a colour: the brand green
+               * on a figure was #00CC99 on a white card at ~2:1, and the frame
+               * is already labelled. U+2212, matching the records tab and the
+               * duo balance — an ASCII hyphen sat here while both of those
+               * used the typographic minus.
+               */}
+              <Text style={styles.frameValue}>
                 {leftOver >= 0
                   ? `+${formatSummaryBaht(leftOver)}`
-                  : `-${formatSummaryBaht(Math.abs(leftOver))}`}
+                  : `−${formatSummaryBaht(Math.abs(leftOver))}`}
               </Text>
             </View>
           </View>

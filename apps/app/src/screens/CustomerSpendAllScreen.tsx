@@ -432,7 +432,7 @@ export function CustomerSpendAllScreen() {
       <View style={styles.framesRow}>
         <View style={styles.frameCard}>
           <Text style={styles.frameLabel}>{tc("Income")}</Text>
-          <Text style={[styles.frameValue, styles.frameValuePos]}>
+          <Text style={styles.frameValue}>
             +{formatCompactBaht(came)}
           </Text>
         </View>
@@ -442,12 +442,7 @@ export function CustomerSpendAllScreen() {
         </View>
         <View style={styles.frameCard}>
           <Text style={styles.frameLabel}>{tc("Left over")}</Text>
-          <Text
-            style={[
-              styles.frameValue,
-              came - spent >= 0 && styles.frameValuePos,
-            ]}
-          >
+          <Text style={styles.frameValue}>
             {came - spent >= 0 ? "+" : "−"}
             {formatCompactBaht(Math.abs(came - spent))}
           </Text>
@@ -683,9 +678,7 @@ export function CustomerSpendAllScreen() {
                     </Text>
                   </View>
 
-                  <Text
-                    style={row.type === "income" ? styles.rowIn : styles.rowOut}
-                  >
+                  <Text style={styles.rowAmount}>
                     {row.type === "income" ? "+" : ""}
                     {formatBaht(row.amount_minor)}
                   </Text>
@@ -901,9 +894,6 @@ function createStyles(colors: ThemeColors) {
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
       lineHeight: 18,
-    },
-    frameValuePos: {
-      color: colors.primary,
     },
     /* The tile that stands where a product photo does in the apps sent. */
     rowChip: {
@@ -1143,17 +1133,17 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
-    rowOut: {
+    /*
+     * One style for both directions. Income used the brand green — #00CC99 on
+     * a white card, ~2:1 — and the row already prefixes `+`, so the colour was
+     * carrying nothing the sign did not. Two identical styles would only be a
+     * place for them to drift apart again.
+     */
+    rowAmount: {
       color: colors.ink,
       fontFamily: typography.family,
       fontSize: typography.body,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.bodyLineHeight,
-    },
-    rowIn: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },
