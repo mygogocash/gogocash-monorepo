@@ -37,14 +37,37 @@ export function CustomerLegalDocumentScreen({ slug }: { slug: string }) {
   );
 
   if (!legal.document) {
+    /*
+     * Inside the screen's own chrome, not instead of it.
+     *
+     * A bare CustomerRouteState REPLACES the page: no bottom nav, no way back.
+     * An uncached slug is a normal outcome — a deep link from an email, or a
+     * document added server-side after this build shipped — and offline is the
+     * likeliest reason to be here at all, so "Try again" is exactly the button
+     * least likely to work. Stranding the member behind it is the bug.
+     *
+     * `embedded` keeps the state from drawing its own viewport and a second
+     * CustomerDesktopFooterSlot inside a page that already has one.
+     */
     return (
-      <CustomerRouteState
-        action={{ label: "Try again", onPress: legal.refresh }}
-        body="This legal document is not available on this device yet."
-        testID="legal-document-unavailable"
-        title="Document unavailable"
-        variant="offline"
-      />
+      <View style={styles.viewport}>
+        <View style={styles.unavailable}>
+          <CustomerRouteState
+            action={{ label: "Try again", onPress: legal.refresh }}
+            body="This legal document is not available on this device yet."
+            embedded
+            testID="legal-document-unavailable"
+            title="Document unavailable"
+            variant="offline"
+          />
+        </View>
+        {isDesktop ? null : (
+          <CustomerMobileBottomNav
+            activeRouteId="profile"
+            bottomInset={insets.bottom}
+          />
+        )}
+      </View>
     );
   }
 
@@ -97,6 +120,13 @@ export function CustomerLegalDocumentScreen({ slug }: { slug: string }) {
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    unavailable: {
+      flex: 1,
+      justifyContent: "center",
+      paddingHorizontal: spacing.lg,
+      // Clears the bottom nav this state now renders above.
+      paddingBottom: mobileShellLayout.bottomNavClearance,
+    },
     article: {
       backgroundColor: colors.card,
       maxWidth: 800,
