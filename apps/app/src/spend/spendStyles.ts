@@ -720,18 +720,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.actionLineHeight,
     },
-    message: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
-      paddingTop: spacing.xs,
-    },
-    /** Failure has to look unlike success; both were `colors.ink` before. */
-    messageBad: {
-      color: colors.danger,
-    },
     loadFailedTitle: {
       color: colors.ink,
       fontFamily: typography.family,

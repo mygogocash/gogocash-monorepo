@@ -29,6 +29,8 @@ const MOVED = [
   "segmentButtonLabel",
   "segmentButtonLabelActive",
   "framesRow",
+  "message",
+  "messageBad",
 ] as const;
 
 /** Every top-level `name: { ... },` block in a `StyleSheet.create` body. */

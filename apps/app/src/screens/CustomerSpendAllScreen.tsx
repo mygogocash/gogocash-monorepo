@@ -103,7 +103,17 @@ export function CustomerSpendAllScreen() {
   const [draftNote, setDraftNote] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  /*
+   * Text, kind, and WHERE it belongs. `at` is not decoration: onSave, onAdd
+   * and onDelete each close their control on success, so a success line has
+   * nothing left to sit under and goes to the page, while a failure or a
+   * validation line always still has its control on screen.
+   */
+  const [message, setMessage] = useState<{
+    text: string;
+    tone: "good" | "bad";
+    at: "add" | "row" | "page";
+  } | null>(null);
 
   /*
    * Adding, from the page a member is already reading (owner call 2026-09-11).
@@ -169,7 +179,7 @@ export function CustomerSpendAllScreen() {
       if (isSpendAmountEditable(row.source)) {
         const baht = Number(draftAmount.replace(/,/g, ""));
         if (!Number.isFinite(baht) || baht <= 0) {
-          setMessage(tc("Type an amount first."));
+          setMessage({ text: tc("Type an amount first."), tone: "bad", at: "row" });
           return;
         }
         const minor = Math.round(baht * 100);
@@ -177,7 +187,7 @@ export function CustomerSpendAllScreen() {
       }
       const category = draftCategory.trim();
       if (!category) {
-        setMessage(tc("Give the category a name."));
+        setMessage({ text: tc("Give the category a name."), tone: "bad", at: "row" });
         return;
       }
       if (category !== row.category) patch.category = category;
@@ -191,10 +201,10 @@ export function CustomerSpendAllScreen() {
       try {
         await updateSpendTx(row.id, patch);
         setOpenId(null);
-        setMessage(tc("Changed."));
+        setMessage({ text: tc("Changed."), tone: "good", at: "page" });
         await refresh();
       } catch {
-        setMessage(tc("Could not change that. Try again."));
+        setMessage({ text: tc("Could not change that. Try again."), tone: "bad", at: "row" });
       } finally {
         setBusy(false);
       }
@@ -205,12 +215,12 @@ export function CustomerSpendAllScreen() {
   const onAdd = useCallback(async () => {
     const baht = Number(newAmount.replace(/,/g, ""));
     if (!Number.isFinite(baht) || baht <= 0) {
-      setMessage(tc("Type an amount first."));
+      setMessage({ text: tc("Type an amount first."), tone: "bad", at: "add" });
       return;
     }
     const named = newCategory.trim();
     if (!named) {
-      setMessage(tc("Give the category a name."));
+      setMessage({ text: tc("Give the category a name."), tone: "bad", at: "add" });
       return;
     }
     setBusy(true);
@@ -225,10 +235,10 @@ export function CustomerSpendAllScreen() {
       trackSpendTxAdded("manual");
       setNewAmount("");
       setAdding(false);
-      setMessage(tc("Saved."));
+      setMessage({ text: tc("Saved."), tone: "good", at: "page" });
       await refresh();
     } catch {
-      setMessage(tc("Could not save that. Try again."));
+      setMessage({ text: tc("Could not save that. Try again."), tone: "bad", at: "add" });
     } finally {
       setBusy(false);
     }
@@ -260,10 +270,10 @@ export function CustomerSpendAllScreen() {
         await deleteSpendTx(row.id);
         setOpenId(null);
         setConfirmingDelete(false);
-        setMessage(tc("Deleted."));
+        setMessage({ text: tc("Deleted."), tone: "good", at: "page" });
         await refresh();
       } catch {
-        setMessage(tc("Could not delete that. Try again."));
+        setMessage({ text: tc("Could not delete that. Try again."), tone: "bad", at: "row" });
       } finally {
         setBusy(false);
       }
@@ -446,6 +456,17 @@ export function CustomerSpendAllScreen() {
     </View>
   );
 
+  const messageNode = (where: "add" | "row" | "page") =>
+    message && message.at === where ? (
+      <Text
+        accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+        style={[styles.message, message.tone === "bad" && styles.messageBad]}
+        testID={`spend-message-${message.tone}`}
+      >
+        {message.text}
+      </Text>
+    ) : null;
+
   return (
     /*
      * The header names GoGoSpend, not this page (owner call 2026-08-31), the
@@ -553,6 +574,7 @@ export function CustomerSpendAllScreen() {
             >
               <Text style={styles.primaryLabel}>{tc("Save")}</Text>
             </Pressable>
+            {messageNode("add")}
           </View>
         ) : null}
       </View>
@@ -729,6 +751,7 @@ export function CustomerSpendAllScreen() {
                           : tc("Delete this")}
                       </Text>
                     </Pressable>
+                    {messageNode("row")}
                   </View>
                 ) : null}
               </View>
@@ -737,7 +760,7 @@ export function CustomerSpendAllScreen() {
         </View>
       ) : null}
 
-      {message ? <Text style={styles.empty}>{message}</Text> : null}
+      {messageNode("page")}
     </ProfileSubPageFrame>
   );
 }

@@ -28,6 +28,8 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
   segmentButtonLabel: TextStyle;
   segmentButtonLabelActive: TextStyle;
   framesRow: ViewStyle;
+  message: TextStyle;
+  messageBad: TextStyle;
 } {
   return {
     segmentRow: {
@@ -77,6 +79,23 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
     framesRow: {
       flexDirection: "row",
       gap: spacing.sm,
+    },
+    /*
+     * The feedback line, on both tabs. It renders next to the control that set
+     * it — never at the foot of the page, which is how "Could not save that"
+     * ended up a screenful below Save on the simulator on 2026-09-11.
+     */
+    message: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.bodyWeight,
+      lineHeight: typography.bodyLineHeight,
+      paddingTop: spacing.xs,
+    },
+    /** Failure has to look unlike success; both were `colors.ink` before. */
+    messageBad: {
+      color: colors.danger,
     },
   };
 }
