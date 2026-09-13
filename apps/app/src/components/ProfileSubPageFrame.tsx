@@ -73,7 +73,9 @@ export function ProfileSubPageFrame({
   keyboardAware = false,
   onBackPress,
   onRefresh,
+  overlay,
   scrollRef,
+  showProfileRail = false,
   stickyHeader,
   tabletContentMode = "capped",
   title,
@@ -92,6 +94,28 @@ export function ProfileSubPageFrame({
    * silently capped in the other, which is what CustomerQuestScreen did across
    * /quest and /quest/history.
    */
+  /**
+   * The shell's viewport-covering slot, forwarded. A page cannot reach it
+   * through `children`: react-native-web's ScrollView sets
+   * `transform: translateZ(0)` and so becomes the containing block for any
+   * `position: fixed` descendant, which anchors the overlay to the scroll
+   * content box and lands it off-screen for a scrolled reader.
+   *
+   * The cookie consent banner is the case that forced this. It is mounted by
+   * exactly four screens, two of them the public legal pages, and nothing else
+   * in the chrome supplies it — so without this prop those pages could not
+   * adopt the frame without losing their consent banner.
+   */
+  overlay?: ReactNode;
+  /**
+   * The desktop profile rail, forwarded. Opt-in and default false, so every
+   * existing caller renders exactly as it did.
+   *
+   * Its absence is the documented reason CustomerWalletScreen.tsx bypasses this
+   * frame on desktop, and it is what the legal pages need to keep the rail a
+   * signed-in desktop reader sees today.
+   */
+  showProfileRail?: boolean;
   tabletContentMode?: "capped" | "fluid";
   /**
    * Extra content-box properties for this page — a desktop reading width, for example.
@@ -190,7 +214,9 @@ export function ProfileSubPageFrame({
       activeRouteId={activeRouteId}
       contentEdgeToEdge
       onRefresh={onRefresh}
+      overlay={overlay}
       scrollRef={scrollRef}
+      showProfileRail={showProfileRail}
       showTitle={false}
       tabletContentMode={tabletContentMode}
       stickyHeader={
