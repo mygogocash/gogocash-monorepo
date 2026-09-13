@@ -451,10 +451,7 @@ export interface LiveActivityEndedProps {
    * single-session invariant firing. `signed_out` clears a personal signal off
    * the Lock Screen.
    */
-  end_reason:
-    | "app_foregrounded"
-    | "replaced_by_new_clickout"
-    | "signed_out";
+  end_reason: "app_foregrounded" | "replaced_by_new_clickout" | "signed_out";
 }
 
 export interface LiveActivityBlockedProps {
@@ -527,9 +524,7 @@ export const CONTINUED_WITHOUT_CASHBACK_LAST_STAGE =
 export function isCashbackActivationLastStage(
   value: string,
 ): value is CashbackActivationLastStage {
-  return (CASHBACK_ACTIVATION_LAST_STAGES as readonly string[]).includes(
-    value,
-  );
+  return (CASHBACK_ACTIVATION_LAST_STAGES as readonly string[]).includes(value);
 }
 
 export interface CashbackActivationAbandonedProps {
@@ -882,15 +877,9 @@ export interface PushPermissionProps {
  * `push_permission_*` / `gototrack_permission_*` stay for existing insights.
  */
 export type SystemPermissionKind =
-  | "notifications"
-  | "camera"
-  | "photos"
-  | "usage_access";
+  "notifications" | "camera" | "photos" | "usage_access";
 
-export type SystemPermissionOutcomeValue =
-  | "grant"
-  | "deny"
-  | "open_settings";
+export type SystemPermissionOutcomeValue = "grant" | "deny" | "open_settings";
 
 export interface SystemPermissionOutcomeProps {
   permission: SystemPermissionKind;
@@ -917,6 +906,17 @@ export interface ReferralSharedProps {
 export interface ReferralAttributedProps {
   referrer_cohort?: string;
   days_from_share?: number;
+  /**
+   * What the inviter was actually credited (#2610). Before this the event could
+   * answer "how many bonuses were paid" and could not answer "how much did we
+   * pay" — and referral is the one reward path with no other reporting.
+   *
+   * The inviter's own figure, not a cross-subject identifier, so the rule this
+   * event keeps — never the referee id, only a banded cohort — is untouched.
+   */
+  bonus_amount?: number;
+  /** Absent rather than guessed: a default would label other money as baht. */
+  currency?: string;
 }
 
 /** How the invite arrived. Never the code or the referrer id (#2248). */
@@ -1355,7 +1355,11 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   referral_link_shared: ["PH", "GA"],
   referral_invite_landed: ["PH"],
   referral_signup_attached: ["PH", "GA"],
-  referral_signup_attributed: ["PH", "GA", "Ads"],
+  // PostHog only, by the owner's call on 2026-09-13. The event now carries what
+  // a referral COSTS GoGoCash, which is our own economics rather than customer
+  // revenue — the other money events forward to Google because their amounts
+  // are a customer's, not ours.
+  referral_signup_attributed: ["PH"],
   membership_tier_changed: ["PH"],
   subscription_started: ["PH", "GA", "Ads"],
   subscription_cancelled: ["PH", "GA", "Ads"],

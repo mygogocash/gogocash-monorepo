@@ -130,6 +130,8 @@ export type ReferralBonusNotifyHook = (input: {
 export type ReferralBonusAnalyticsHook = (input: {
   referrerId: string;
   bonus: number;
+  /** The bonus's own currency, so the amount can be totalled (#2610). */
+  currency: string;
   idempotencyKey: string;
 }) => Promise<unknown> | void;
 
@@ -263,6 +265,7 @@ export function buildReferralBonusHook(deps: {
         await deps.onAttributed({
           referrerId: result.referrerId,
           bonus: result.bonus,
+          currency: input.sourceCurrency,
           idempotencyKey: result.idempotency_key,
         });
       } catch {

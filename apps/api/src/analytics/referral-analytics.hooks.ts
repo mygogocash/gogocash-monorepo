@@ -17,6 +17,8 @@ export interface AnalyticsCapture {
     },
     properties: {
       referrer_cohort: string;
+      bonus_amount?: number;
+      currency?: string;
     },
   ): Promise<unknown> | void;
 }
@@ -24,8 +26,10 @@ export interface AnalyticsCapture {
 /**
  * Emit `referral_signup_attributed` for a freshly paid referral bonus.
  *
- * Distinct id = the referrer. Payload carries only a banded cohort — never the
- * referee id or any other cross-subject identifier.
+ * Distinct id = the referrer. The payload carries a banded cohort and the amount
+ * paid — never the referee id or any other cross-subject identifier. The amount
+ * is the referrer's own figure, so it does not weaken that rule, and without it
+ * the event could say how many bonuses were paid but not how much (#2610).
  */
 export type ReferralSignupAttachedInput = {
   referrerId: string;
@@ -75,6 +79,10 @@ export function buildReferralSignupAttributedHook(
       },
       {
         referrer_cohort: referrerCohortBand(input.referrerId),
+        bonus_amount: input.bonus,
+        // Absent rather than guessed: a default would label another market's
+        // money as baht, and an amount labelled wrong is worse than no label.
+        ...(input.currency ? { currency: input.currency } : {}),
       },
     );
   };

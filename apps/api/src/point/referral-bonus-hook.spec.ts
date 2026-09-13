@@ -314,6 +314,7 @@ describe('buildReferralBonusHook onAttributed', () => {
       async (_input: {
         referrerId: string;
         bonus: number;
+        currency: string;
         idempotencyKey: string;
       }) => undefined,
     );
@@ -361,6 +362,10 @@ describe('buildReferralBonusHook onAttributed', () => {
     expect(onAttributed).toHaveBeenCalledWith({
       referrerId: REFERRER.toHexString(),
       bonus: 20,
+      // The currency travels with the amount (#2610). A figure with no currency
+      // is a number nobody can add up, and analytics is the only place this
+      // programme's spend can be observed.
+      currency: 'THB',
       idempotencyKey: expect.stringContaining('legacy:purchase:conversion:42'),
     });
     const payload = onAttributed.mock.calls[0]?.[0];
