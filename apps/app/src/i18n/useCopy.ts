@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useIntl } from "react-intl";
 
-import { DEFAULT_LOCALE, isSupportedLocale, type Locale } from "@mobile/i18n/locales";
+import { isSupportedLocale, type Locale } from "@mobile/i18n/locales";
 import { translateCopy, type CopyValues, formatCopyValues } from "@mobile/i18n/messages";
 
 // Thin hook around `translateCopy`: reads the active locale from the IntlProvider (mounted by
@@ -13,7 +13,7 @@ import { translateCopy, type CopyValues, formatCopyValues } from "@mobile/i18n/m
 // latter is a distinct catalog key per value, so it can never resolve.
 export function useCopy(): (english: string, values?: CopyValues) => string {
   const { locale } = useIntl();
-  const active = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
+  const active = isSupportedLocale(locale) ? locale : "en";
   return useCallback(
     (english: string, values?: CopyValues): string =>
       translateCopy(english, active, values),
@@ -53,5 +53,5 @@ export function useCopyLine(): (line: {
  */
 export function useActiveLocale(): Locale {
   const { locale } = useIntl();
-  return isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
+  return isSupportedLocale(locale) ? locale : "en";
 }

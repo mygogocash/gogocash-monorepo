@@ -16,9 +16,10 @@ const mobileRoot = resolve(testDir, "../..");
 const HOME_PRIMARY_CTA_TH = "เลือกร้าน แล้วกดช้อปเลย";
 
 describe("GGC-370 logged-out locale default (Week A Thai chrome)", () => {
-  it("pins gogocash.co's site default to Thai, not English", () => {
-    expect(DEFAULT_LOCALE).toBe("th");
-    expect(resolveLocale(null)).toBe("th");
+  it("does not force native/unknown tags into Thai — html lang is the web guest path", () => {
+    expect(DEFAULT_LOCALE).toBe("en");
+    expect(resolveLocale(null)).toBe("en");
+    expect(resolveLocale("ja")).toBe("en");
     expect(resolveLocale("th-TH")).toBe("th");
   });
 

@@ -6,10 +6,11 @@
 export const SUPPORTED_LOCALES = ["en", "th", "vi"] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
-// gogocash.co is Thai-first (`<html lang="th">`, og:locale th_TH). English is
-// an explicit picker choice, not the logged-out default — otherwise an EN
-// browser on the TH market site silently serves English chrome (GGC-370).
-export const DEFAULT_LOCALE: Locale = "th";
+// Unknown/unsupported tags fall back here. gogocash.co's logged-out Thai
+// chrome does NOT go through this constant — it comes from `<html lang="th">`
+// via resolveGuestLocale so EN browsers still see Thai without login (GGC-370).
+// Native EN phones keep following getLocales() → "en".
+export const DEFAULT_LOCALE: Locale = "en";
 
 // Derived from the array so adding a locale cannot silently miss the guard
 // (the old hand-written `=== "en" || === "th"` was exactly that trap).
