@@ -30,4 +30,15 @@ describe("WithdrawDetail money grid layout", () => {
       /Withdrawal Methods[\s\S]*Account \{idx \+ 1\}/,
     );
   });
+
+  it("renders Tracking links through the same DataGrid as All Conversions", () => {
+    expect(detailSource).toContain("columnTrackingLinks");
+    expect(detailSource).toContain("rowsDataTrackingLinks");
+    expect(detailSource).toMatch(
+      /Tracking links from offers[\s\S]*WithdrawDetailDataGrid[\s\S]*columnTrackingLinks/,
+    );
+    expect(detailSource).not.toMatch(
+      /Tracking links from offers[\s\S]*TableHeader[\s\S]*Tracking link/,
+    );
+  });
 });

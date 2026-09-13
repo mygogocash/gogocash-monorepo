@@ -61,13 +61,6 @@ import {
   emptyWithdrawUserEditDraft,
   type WithdrawUserEditDraft,
 } from "@/lib/withdrawUserContactState";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import type { WithdrawRequestForm } from "./types";
 import { DataWithdrawsList } from "@/types/api";
 import CopyButton from "@/components/ui/CopyButton";
@@ -781,6 +774,72 @@ const WithdrawDetail = () => {
     [],
   );
 
+  /** Same DataGrid chrome as All Conversions — not a bespoke HTML table. */
+  const columnTrackingLinks = useMemo<GridColDef[]>(
+    () => [
+      {
+        field: "source",
+        headerName: "Source",
+        width: 260,
+        sortable: false,
+        renderCell: (params) => (
+          <div className="flex flex-col items-start gap-1 py-1 sm:flex-row sm:items-center sm:gap-2">
+            <span className="text-head-sm-desc inline-flex rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
+              {String(params.row.sourceType ?? "")}
+            </span>
+            <span className="whitespace-nowrap text-gray-800 dark:text-white/90">
+              {String(params.row.offerName ?? "")}
+            </span>
+          </div>
+        ),
+      },
+      {
+        field: "clicks",
+        headerName: "Clicks",
+        width: 90,
+        align: "center",
+        headerAlign: "center",
+      },
+      {
+        field: "deeplink",
+        headerName: "Tracking link",
+        flex: 1,
+        minWidth: 280,
+        sortable: false,
+        renderCell: (params) => {
+          const href =
+            typeof params.value === "string"
+              ? params.value
+              : String(params.value ?? "");
+          if (!href) return <span>—</span>;
+          return (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand-600 dark:text-brand-400 break-all hover:underline"
+            >
+              {href}
+            </a>
+          );
+        },
+      },
+      {
+        field: "createDate",
+        headerName: "Created",
+        width: 140,
+        renderCell: (params) => <StackedDateTime value={params.value} />,
+      },
+      {
+        field: "updateDate",
+        headerName: "Updated",
+        width: 140,
+        renderCell: (params) => <StackedDateTime value={params.value} />,
+      },
+    ],
+    [],
+  );
+
   // System fee % (e.g. 30 = 30%) — split between GGC and the user. The same
   // formula drives the Approved/Pending/Rejected totals lower on this page,
   // so showing it per-row keeps the table consistent with those numbers.
@@ -809,6 +868,15 @@ const WithdrawDetail = () => {
     const emails = normalizeUserEmails(withdrawDetail?.user);
     return filterDeeplinksForUser(MOCK_DEEPLINKS, uid, emails);
   }, [withdrawDetail?.user, id]);
+
+  const rowsDataTrackingLinks = useMemo(
+    () =>
+      userDeeplinks.map((d, index) => ({
+        ...d,
+        _id: `tracking-link-${index}-${d.deeplink}`,
+      })),
+    [userDeeplinks],
+  );
 
   const viewEmails = useMemo(
     () => normalizeUserEmails(withdrawDetail?.user),
@@ -1813,81 +1881,12 @@ const WithdrawDetail = () => {
                     </div>
                   </NoData>
                 ) : (
-                  <div
-                    className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 px-4 py-1 dark:border-gray-800`}
-                  >
-                    <Table className="min-w-[820px] [&_td]:px-1 [&_th]:px-1">
-                      <TableHeader className="border-gray-100 dark:border-gray-800">
-                        <TableRow>
-                          <TableCell
-                            isHeader
-                            className="text-theme-xs py-3 text-left font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Source
-                          </TableCell>
-                          <TableCell
-                            isHeader
-                            className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Clicks
-                          </TableCell>
-                          <TableCell
-                            isHeader
-                            className="text-theme-xs py-3 text-left font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Tracking link
-                          </TableCell>
-                          <TableCell
-                            isHeader
-                            className="text-theme-xs py-3 text-left font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Created
-                          </TableCell>
-                          <TableCell
-                            isHeader
-                            className="text-theme-xs py-3 text-left font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Updated
-                          </TableCell>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody className="divide-y divide-gray-100 dark:divide-gray-800">
-                        {userDeeplinks.map((d, idx) => (
-                          <TableRow key={`${d.deeplink}-${idx}`}>
-                            <TableCell className="text-theme-sm py-3 text-gray-700 dark:text-gray-200">
-                              <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
-                                <span className="text-theme-xs inline-flex rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-700 dark:bg-white/[0.02] dark:text-gray-200">
-                                  {d.sourceType}
-                                </span>
-                                <span className="whitespace-nowrap text-gray-800 dark:text-white/90">
-                                  {d.offerName}
-                                </span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-theme-sm py-3 text-center font-medium text-gray-800 dark:text-gray-200">
-                              {d.clicks}
-                            </TableCell>
-                            <TableCell className="text-theme-sm w-full py-3">
-                              <a
-                                href={d.deeplink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-brand-600 dark:text-brand-400 break-all hover:underline"
-                              >
-                                {d.deeplink}
-                              </a>
-                            </TableCell>
-                            <TableCell className="text-theme-sm py-3 whitespace-nowrap">
-                              <StackedDateTime value={d.createDate} />
-                            </TableCell>
-                            <TableCell className="text-theme-sm py-3 whitespace-nowrap">
-                              <StackedDateTime value={d.updateDate} />
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  <WithdrawDetailDataGrid
+                    rows={rowsDataTrackingLinks}
+                    columns={columnTrackingLinks}
+                    rowHeight={72}
+                    pageSizeOptions={[5, 10, 15, 20]}
+                  />
                 )}
               </div>
             </>

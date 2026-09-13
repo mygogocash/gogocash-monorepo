@@ -7690,19 +7690,19 @@
       "file": "src/components/withdraw/WithdrawDetail.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 33
+      "count": 30
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 26
+      "count": 21
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 8
+      "count": 6
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
@@ -7775,18 +7775,6 @@
       "rule": "size",
       "token": "text-sm",
       "count": 47
-    },
-    {
-      "file": "src/components/withdraw/WithdrawDetail.tsx",
-      "rule": "size",
-      "token": "text-theme-sm",
-      "count": 5
-    },
-    {
-      "file": "src/components/withdraw/WithdrawDetail.tsx",
-      "rule": "size",
-      "token": "text-theme-xs",
-      "count": 6
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
