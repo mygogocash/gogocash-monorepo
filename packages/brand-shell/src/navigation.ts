@@ -80,7 +80,7 @@ export const brandHeaderNavItems = [
  */
 export const brandLocaleRegion = {
   ariaLabel: "Choose language and region",
-  defaultLanguage: "en",
+  defaultLanguage: "th",
   defaultRegion: "TH",
   sections: {
     language: "LANGUAGE",

@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { translateCopy } from "@mobile/i18n/messages";
+import { EN_VALUE_TO_KEY, MESSAGES, translateCopy } from "@mobile/i18n/messages";
+import overlayEn from "@mobile/messages/mobile-overlay.en.json";
+import overlayTh from "@mobile/messages/mobile-overlay.th.json";
+import overlayVi from "@mobile/messages/mobile-overlay.vi.json";
 import { readHomeRouter, readHomeSources } from "../test-support/homeSource";
 import {
   HOME_GOLINK_COVERED_BY_DEFAULT,
@@ -31,6 +34,19 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
     expect(translateCopy(HOME_PRIMARY_CTA_LABEL, "en")).toBe(
       HOME_PRIMARY_CTA_LABEL,
     );
+
+    // Overlay is the mobile home for this string (`sync:i18n` overwrites
+    // packages/i18n). Pin the key so a reverse-index collision cannot silently
+    // drop the Pim lock copy while translateCopy still looks green.
+    expect(overlayEn.homePrimaryShopCta).toBe(HOME_PRIMARY_CTA_LABEL);
+    expect(overlayTh.homePrimaryShopCta).toBe("เลือกร้าน แล้วกดช้อปเลย");
+    expect(overlayVi.homePrimaryShopCta).toBe(
+      "Chọn cửa hàng, rồi nhấn Mua ngay",
+    );
+    expect(EN_VALUE_TO_KEY.get(HOME_PRIMARY_CTA_LABEL)).toBe(
+      "homePrimaryShopCta",
+    );
+    expect(MESSAGES.th.homePrimaryShopCta).toBe("เลือกร้าน แล้วกดช้อปเลย");
   });
 
   it("sends pick-a-shop to All Shops, not a paste URL", () => {
@@ -40,6 +56,15 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
 
   it("covers the homepage GoLink paste box on first paint", () => {
     expect(HOME_GOLINK_COVERED_BY_DEFAULT).toBe(true);
+  });
+
+  it("renders the CTA through tc() so logged-out Thai locale cannot skip the catalog", () => {
+    const cta = readFileSync(
+      resolve(mobileRoot, "src/screens/home/HomePrimaryShopCta.tsx"),
+      "utf8",
+    );
+    expect(cta).toContain("tc(HOME_PRIMARY_CTA_LABEL)");
+    expect(cta).not.toContain(HOME_PRIMARY_CTA_LABEL);
   });
 
   it("wires shop-pick ahead of Paste and Go on home", () => {

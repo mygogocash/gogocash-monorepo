@@ -13,7 +13,13 @@ import { IntlProvider } from "react-intl";
 import { setAnalyticsLocale } from "@mobile/analytics/analyticsAmbient";
 import { subscribeMobileSessionChange } from "@mobile/auth/session";
 import { detectDeviceRegion } from "@mobile/i18n/detectDeviceRegion";
-import { DEFAULT_LOCALE, isSupportedLocale, type Locale, resolveLocale } from "@mobile/i18n/locales";
+import {
+  DEFAULT_LOCALE,
+  isSupportedLocale,
+  type Locale,
+  resolveGuestLocale,
+  resolveLocale,
+} from "@mobile/i18n/locales";
 import { readStoredLocale, readStoredLocaleSync, writeStoredLocale } from "@mobile/i18n/localeStorage";
 import { syncUserLocale } from "@mobile/i18n/localeSync";
 import { MESSAGES } from "@mobile/i18n/messages";
@@ -57,14 +63,29 @@ function detectDeviceLocale(): Locale {
   }
 }
 
+function readDocumentLang(): string | null {
+  if (Platform.OS !== "web") {
+    return null;
+  }
+  try {
+    return typeof document === "undefined"
+      ? null
+      : document.documentElement.lang;
+  } catch {
+    return null;
+  }
+}
+
 // Web can read persisted storage synchronously, so we seed the very first render
-// with the stored choice (or device locale) — no en->stored flash. Native has no
+// with the stored choice (or site/device locale) — no en->stored flash. Native has no
 // synchronous storage API, so it starts unresolved (null) and gates first paint
 // on the async read below instead of painting the default locale first.
 function resolveInitialLocale(): Locale | null {
   if (Platform.OS === "web") {
     const stored = readStoredLocaleSync();
-    return isSupportedLocale(stored) ? stored : detectDeviceLocale();
+    return isSupportedLocale(stored)
+      ? stored
+      : resolveGuestLocale(readDocumentLang(), detectDeviceLocale());
   }
   return null;
 }
@@ -107,7 +128,9 @@ export function LocaleProvider({ children }: PropsWithChildren) {
         return;
       }
       if (locale === null) {
-        const nextLocale = isSupportedLocale(storedLocale) ? storedLocale : detectDeviceLocale();
+        const nextLocale = isSupportedLocale(storedLocale)
+          ? storedLocale
+          : resolveGuestLocale(readDocumentLang(), detectDeviceLocale());
         setLocaleState(nextLocale);
       }
       if (region === null) {

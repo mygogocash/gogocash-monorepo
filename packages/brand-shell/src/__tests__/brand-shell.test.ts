@@ -179,6 +179,7 @@ describe("@gogocash/brand-shell", () => {
       "LA",
       "SEA",
     ]);
+    expect(brandLocaleRegion.defaultLanguage).toBe("th");
     expect(createBrandShell({ environment: "preview" }).localeRegion).toBe(
       brandLocaleRegion,
     );
