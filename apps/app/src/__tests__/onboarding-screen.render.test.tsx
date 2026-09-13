@@ -15,6 +15,12 @@ vi.mock("@mobile/onboarding/onboardingCards", async () => {
   return {
     ONBOARDING_CARDS: ONBOARDING_CARD_COPY.map((card) => ({
       ...card,
+      art:
+        card.id === "brands"
+          ? "cluster"
+          : card.id === "payouts"
+            ? "stack"
+            : "golink",
       logos:
         card.id === "golink"
           ? []

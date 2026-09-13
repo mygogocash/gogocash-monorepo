@@ -20,6 +20,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { OnboardingBackdrop } from "@mobile/onboarding/OnboardingBackdrop";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -105,6 +106,88 @@ function LogoChip({
 }
 
 /**
+ * Payout rails as white pills, staggered.
+ *
+ * The scatter this replaced left Telegram alone under a gap: five marks do not
+ * divide into a balanced cluster the way nine do. A stack gives them a reading
+ * order and an obvious shared shape — which is also the deck's treatment, where
+ * the rails are rectangles and only the brands are circles.
+ */
+function PayoutStack({
+  logos,
+  reducedMotion,
+  size,
+}: {
+  logos: readonly OnboardingLogo[];
+  reducedMotion: boolean;
+  size: number;
+}) {
+  return (
+    <View style={[styles.stack, { width: size }]}>
+      {logos.map((logo, index) => (
+        <PayoutPill
+          index={index}
+          key={logo.id}
+          logo={logo}
+          reducedMotion={reducedMotion}
+          // Alternating indent, widest in the middle: a straight column of
+          // equal pills is the same lattice problem in one dimension.
+          width={size * (index % 2 === 0 ? 0.78 : 0.62)}
+        />
+      ))}
+    </View>
+  );
+}
+
+function PayoutPill({
+  index,
+  logo,
+  reducedMotion,
+  width,
+}: {
+  index: number;
+  logo: OnboardingLogo;
+  reducedMotion: boolean;
+  width: number;
+}) {
+  const { colors } = useTheme();
+  const progress = useSharedValue(reducedMotion ? 1 : 0);
+  if (!reducedMotion && progress.value === 0) {
+    progress.value = withDelay(
+      index * STAGGER_MS,
+      withSpring(1, motion.spring.gentle),
+    );
+  }
+  const style = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateX: (1 - progress.value) * -24 }],
+  }));
+  return (
+    <Animated.View
+      accessibilityLabel={logo.label}
+      accessibilityRole="image"
+      style={[
+        styles.pill,
+        style,
+        {
+          alignSelf: index % 2 === 0 ? "flex-start" : "flex-end",
+          backgroundColor: colors.card,
+          width,
+        },
+      ]}
+      testID={`onboarding-logo-${logo.id}`}
+    >
+      <Image
+        contentFit="contain"
+        source={logo.source}
+        style={styles.pillImage}
+        transition={0}
+      />
+    </Animated.View>
+  );
+}
+
+/**
  * The GoGoLink card has no third-party marks to scatter — its subject is the
  * act of pasting a link — so it draws the result instead: a URL dropped in, and
  * the brand it resolved to, tracked.
@@ -134,22 +217,17 @@ function GoLinkStage({ size }: { size: number }) {
           style={[styles.linkDivider, { backgroundColor: colors.border }]}
         />
         <View style={styles.linkResult}>
-          <View
-            style={[
-              styles.linkBrand,
-              {
-                backgroundColor: colors.background,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Image
-              contentFit="contain"
-              source={require("../../assets/onboarding/brand-shopee.webp")}
-              style={styles.chipImage}
-              transition={0}
-            />
-          </View>
+          {/*
+           * No chip behind it: the mark sits straight on the card. A circular
+           * plate was one frame too many — the card is already the surface,
+           * and the round crop clipped the wordmark's descender.
+           */}
+          <Image
+            contentFit="contain"
+            source={require("../../assets/onboarding/brand-shopee.webp")}
+            style={styles.linkBrand}
+            transition={0}
+          />
           <View style={[styles.linkPill, { backgroundColor: colors.primary }]}>
             <Text style={[styles.linkPillLabel, { color: colors.onPrimary }]}>
               {tc("Cashback tracked")}
@@ -179,7 +257,7 @@ function Card({
       style={[styles.card, { width }]}
       testID={`onboarding-card-${card.id}`}
     >
-      {card.logos.length > 0 ? (
+      {card.art === "cluster" ? (
         <View style={[styles.stage, { height: stageSize, width: stageSize }]}>
           {card.logos.map((logo, index) => (
             <LogoChip
@@ -191,14 +269,28 @@ function Card({
             />
           ))}
         </View>
+      ) : card.art === "stack" ? (
+        <PayoutStack
+          logos={card.logos}
+          reducedMotion={reducedMotion}
+          size={stageSize}
+        />
       ) : (
         <GoLinkStage size={stageSize} />
       )}
       <View style={styles.copy}>
-        <Text style={[styles.title, { color: colors.ink }]}>
+        {/*
+         * `onPrimaryDark`, not white. colorPalettes.ts records white on the
+         * brand green at 1.80:1 / 2.97:1 — unreadable in sunlight and for a
+         * low-vision reader. This near-black clears AA on both palettes, and
+         * dark-on-mint is the more modern reading of the deck anyway.
+         */}
+        <Text style={[styles.title, { color: colors.onPrimaryDark }]}>
           {tc(card.title)}
         </Text>
-        <Text style={[styles.body, { color: colors.muted }]}>
+        <Text
+          style={[styles.body, { color: colors.onPrimaryDark, opacity: 0.78 }]}
+        >
           {tc(card.body)}
         </Text>
       </View>
@@ -213,6 +305,7 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
   const reducedMotion = useReducedMotion();
   const { width: windowWidth } = useWindowDimensions();
   const [pageWidth, setPageWidth] = useState(windowWidth);
+  const [pageHeight, setPageHeight] = useState(0);
   const [index, setIndex] = useState(0);
   const scroller = useRef<ScrollView>(null);
 
@@ -224,6 +317,7 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     setPageWidth(event.nativeEvent.layout.width);
+    setPageHeight(event.nativeEvent.layout.height);
   }, []);
 
   const onScroll = useCallback(
@@ -255,13 +349,16 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
       style={[
         styles.screen,
         {
-          backgroundColor: colors.background,
+          // Brand ground, not app chrome. This is the one surface a member
+          // meets before the product, so it wears the launch identity.
+          backgroundColor: colors.primary,
           paddingBottom: insets.bottom + spacing.lg,
           paddingTop: insets.top + spacing.sm,
         },
       ]}
       testID="onboarding-screen"
     >
+      <OnboardingBackdrop height={pageHeight} width={pageWidth} />
       <View style={styles.skipRow}>
         <MotionPressable
           accessibilityLabel={tc("Skip")}
@@ -271,7 +368,12 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
           style={styles.skip}
           testID="onboarding-skip"
         >
-          <Text style={[styles.skipLabel, { color: colors.muted }]}>
+          <Text
+            style={[
+              styles.skipLabel,
+              { color: colors.onPrimaryDark, opacity: 0.72 },
+            ]}
+          >
             {tc("Skip")}
           </Text>
         </MotionPressable>
@@ -314,10 +416,11 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         accessibilityRole="button"
         onPress={advance}
         pressScale={motion.scale.press}
-        style={[styles.cta, { backgroundColor: colors.primary }]}
+        // Inverted: the app's mint button would vanish into this ground.
+        style={[styles.cta, { backgroundColor: colors.card }]}
         testID="onboarding-cta"
       >
-        <Text style={[styles.ctaLabel, { color: colors.onPrimary }]}>
+        <Text style={[styles.ctaLabel, { color: colors.onPrimaryDark }]}>
           {index >= last ? tc("Start earning") : tc("Next")}
         </Text>
       </MotionPressable>
@@ -348,7 +451,10 @@ function Dot({
       style={[
         styles.dot,
         style,
-        { backgroundColor: active ? colors.primary : colors.border },
+        {
+          backgroundColor: colors.onPrimaryDark,
+          opacity: active ? 1 : 0.28,
+        },
       ]}
     />
   );
@@ -369,7 +475,7 @@ const styles = StyleSheet.create({
   chip: {
     alignItems: "center",
     borderRadius: radii.chip,
-    borderWidth: StyleSheet.hairlineWidth,
+    boxShadow: "0 8px 20px rgba(0, 0, 0, 0.12)",
     justifyContent: "center",
     overflow: "hidden",
     padding: spacing.sm,
@@ -393,14 +499,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: spacing.lg,
   },
-  linkBrand: {
-    alignItems: "center",
-    borderRadius: radii.chip,
-    borderWidth: StyleSheet.hairlineWidth,
-    height: 52,
-    justifyContent: "center",
-    width: 52,
-  },
+  linkBrand: { height: 44, width: 44 },
   linkCard: {
     borderRadius: radii.lg,
     borderWidth: StyleSheet.hairlineWidth,
@@ -423,10 +522,20 @@ const styles = StyleSheet.create({
   linkPillLabel: { fontSize: typography.caption, fontWeight: "700" },
   linkUrl: { fontSize: typography.caption },
   pager: { flexGrow: 0 },
+  pill: {
+    alignItems: "center",
+    borderRadius: radii.md,
+    boxShadow: "0 6px 18px rgba(0, 0, 0, 0.10)",
+    height: 62,
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
+  },
+  pillImage: { height: "58%", width: "100%" },
   screen: { flex: 1, justifyContent: "space-between" },
   skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   skipLabel: { fontSize: typography.label, fontWeight: "600" },
   skipRow: { alignItems: "flex-end", paddingHorizontal: spacing.md },
+  stack: { gap: spacing.md },
   stage: { alignItems: "center", justifyContent: "center" },
   title: {
     fontSize: typography.headline,

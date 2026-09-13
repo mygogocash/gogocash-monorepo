@@ -26,7 +26,18 @@ export type OnboardingLogo = {
   readonly scale: number;
 };
 
+/**
+ * How a card draws its subject.
+ *
+ * `cluster` scatters circular marks off-grid — a lattice reads as a directory,
+ * which undersells "220+". `stack` is the deck's treatment for payout rails:
+ * white pills of differing widths, staggered, so the eye runs down them.
+ * `golink` has no third-party marks at all and draws the result instead.
+ */
+export type OnboardingArt = "cluster" | "stack" | "golink";
+
 export type OnboardingCard = OnboardingCardCopy & {
+  readonly art: OnboardingArt;
   readonly logos: readonly OnboardingLogo[];
 };
 
@@ -40,73 +51,73 @@ const BRAND_LOGOS: readonly OnboardingLogo[] = [
     id: "shopee",
     source: require("../../assets/onboarding/brand-shopee.webp"),
     label: "Shopee",
-    x: 0.02,
-    y: 0.0,
-    scale: 1.1,
+    x: 0.245,
+    y: 0.367,
+    scale: 1.22,
   },
   {
     id: "lazada",
     source: require("../../assets/onboarding/brand-lazada.webp"),
     label: "Lazada",
-    x: 0.52,
-    y: 0.06,
-    scale: 1.0,
+    x: 0.776,
+    y: 0.642,
+    scale: 1.08,
   },
   {
     id: "agoda",
     source: require("../../assets/onboarding/brand-agoda.webp"),
     label: "Agoda",
-    x: 0.0,
-    y: 0.5,
-    scale: 1.0,
+    x: 0.7,
+    y: 0.987,
+    scale: 0.96,
   },
   {
     id: "klook",
     source: require("../../assets/onboarding/brand-klook.webp"),
     label: "Klook",
-    x: 0.51,
-    y: 0.47,
-    scale: 1.15,
+    x: 0.754,
+    y: 0.057,
+    scale: 1.16,
   },
   {
     id: "nike",
     source: require("../../assets/onboarding/brand-nike.webp"),
     label: "Nike",
-    x: 0.98,
-    y: 0.01,
-    scale: 0.9,
+    x: 0.995,
+    y: 0.961,
+    scale: 0.84,
   },
   {
     id: "samsung",
     source: require("../../assets/onboarding/brand-samsung.webp"),
     label: "Samsung",
-    x: 0.05,
-    y: 1.0,
+    x: 0.076,
+    y: 0.775,
     scale: 1.0,
   },
   {
     id: "ktc",
     source: require("../../assets/onboarding/brand-ktc.webp"),
     label: "KTC",
-    x: 1.0,
-    y: 0.52,
-    scale: 0.9,
+    x: 0.409,
+    y: 0.09,
+    scale: 0.84,
   },
   {
     id: "udemy",
     source: require("../../assets/onboarding/brand-udemy.webp"),
     label: "Udemy",
-    x: 0.96,
-    y: 1.0,
-    scale: 0.95,
+    x: 0.008,
+    y: 0.001,
+    scale: 0.76,
   },
   {
     id: "hotels",
     source: require("../../assets/onboarding/brand-hotels.webp"),
     label: "Hotels.com",
-    x: 0.52,
-    y: 0.97,
-    scale: 0.95,
+    x: 0.454,
+    y: 0.748,
+    scale: 0.92,
   },
 ];
 
@@ -153,15 +164,18 @@ const PAYOUT_LOGOS: readonly OnboardingLogo[] = [
   },
 ];
 
-const LOGOS_BY_CARD: Record<string, readonly OnboardingLogo[]> = {
-  brands: BRAND_LOGOS,
-  payouts: PAYOUT_LOGOS,
+const ART_BY_CARD: Record<
+  string,
+  { art: OnboardingArt; logos: readonly OnboardingLogo[] }
+> = {
+  brands: { art: "cluster", logos: BRAND_LOGOS },
+  payouts: { art: "stack", logos: PAYOUT_LOGOS },
   // GoGoLink shows the act of pasting a link, not other people's marks.
-  golink: [],
+  golink: { art: "golink", logos: [] },
 };
 
 export const ONBOARDING_CARDS: readonly OnboardingCard[] =
   ONBOARDING_CARD_COPY.map((card) => ({
     ...card,
-    logos: LOGOS_BY_CARD[card.id] ?? [],
+    ...(ART_BY_CARD[card.id] ?? { art: "golink" as const, logos: [] }),
   }));
