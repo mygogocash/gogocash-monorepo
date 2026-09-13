@@ -62,8 +62,12 @@ describe("AdminIdentityCard", () => {
     await waitFor(() => {
       expect(getProfile).toHaveBeenCalled();
     });
-    expect(
-      screen.getByRole("link", { name: "Account settings" }),
-    ).toHaveAttribute("href", "/account-settings");
+    const settingsLink = screen.getByRole("link", {
+      name: "Account settings",
+    });
+    expect(settingsLink).toHaveAttribute("href", "/account-settings");
+    // Keep the label on one line — w-full on the identity row used to squeeze this pill.
+    expect(settingsLink.className).toMatch(/whitespace-nowrap/);
+    expect(settingsLink.className).toMatch(/shrink-0/);
   });
 });

@@ -48,14 +48,14 @@ export default function AdminIdentityCard() {
   return (
     <div className="rounded-2xl border border-gray-200 p-5 lg:p-6 dark:border-gray-800">
       <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex w-full flex-col items-center gap-6 xl:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-6 xl:flex-row">
           <div
             aria-hidden
             className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-gray-100 text-xl font-semibold text-gray-700 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-200"
           >
             {initial}
           </div>
-          <div className="text-center xl:text-left">
+          <div className="min-w-0 text-center xl:text-left">
             <h4 className="mb-2 text-lg font-semibold text-gray-800 dark:text-white/90">
               {name}
             </h4>
@@ -64,7 +64,7 @@ export default function AdminIdentityCard() {
         </div>
         <Link
           href="/account-settings"
-          className="shadow-theme-xs inline-flex items-center justify-center rounded-full border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
+          className="shadow-theme-xs inline-flex shrink-0 items-center justify-center rounded-full border border-gray-300 bg-white px-4 py-3 text-sm font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-white/[0.03]"
         >
           Account settings
         </Link>
