@@ -1,8 +1,8 @@
 import { useEffect } from "react";
-import { InteractionManager } from "react-native";
 import { useRouter } from "expo-router";
 
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { deferRootNavigation } from "@mobile/navigation/deferRootNavigation";
 import { useOnboardingGate } from "@mobile/onboarding/useOnboardingGate";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
 
@@ -18,10 +18,7 @@ export default function HomeRoute() {
     if (gate !== "show") {
       return;
     }
-    const task = InteractionManager.runAfterInteractions(() => {
-      router.replace("/onboarding" as never);
-    });
-    return () => task.cancel();
+    return deferRootNavigation(() => router.replace("/onboarding" as never));
   }, [gate, router]);
 
   // The device flag is one async read; hold on a neutral state rather than

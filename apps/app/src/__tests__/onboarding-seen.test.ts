@@ -323,5 +323,38 @@ describe("onboarding route wiring", () => {
     // Match the JSX shape, not the word: the comment above the effect names
     // <Redirect> on purpose to explain why it is not used.
     expect(home).not.toMatch(/<Redirect\s+href/);
+    // The deferral is the load-bearing half: replacing during the tab scene's
+    // mount leaves a blank tab. Both redirects share one helper.
+    expect(home).toMatch(/deferRootNavigation\(/);
+  });
+
+  it("defers root navigation with the shared helper, never the deprecated InteractionManager", () => {
+    /*
+     * React Native 0.86 deprecates InteractionManager ("refactor long tasks
+     * into smaller ones, and use `requestIdleCallback` instead"). Idle time is
+     * the wrong scheduler for a redirect — it can be starved on a busy screen,
+     * stranding the member on a tab that should have moved on — so both sites
+     * use two animation frames instead. This walks every route file so the
+     * next one cannot quietly reintroduce it.
+     */
+    const routeFiles = readdirSync(resolve(appRoot, "app"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx"))
+      .map((entry) => resolve(entry.parentPath, entry.name));
+    expect(routeFiles.length).toBeGreaterThan(40);
+    const offenders = routeFiles.filter((file) =>
+      /InteractionManager/.test(readFileSync(file, "utf8")),
+    );
+    expect(offenders).toEqual([]);
+
+    // And the helper both sites reach for actually defers past a frame.
+    const helper = read("src/navigation/deferRootNavigation.ts");
+    expect(helper).toMatch(/requestAnimationFrame\(/);
+    expect(helper).toMatch(/cancelAnimationFrame\(/);
+    // The CALL, not the word: the helper's docblock names the deprecation's
+    // suggested replacement on purpose, to explain why it is not used.
+    expect(helper).not.toMatch(/requestIdleCallback\(/);
   });
 });

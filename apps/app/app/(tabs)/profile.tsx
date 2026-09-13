@@ -1,11 +1,11 @@
 import { useRouter } from "expo-router";
 import { ObserveInteractiveMarker } from "expo-observe";
 import { useEffect } from "react";
-import { InteractionManager } from "react-native";
 
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { deferRootNavigation } from "@mobile/navigation/deferRootNavigation";
 import { CustomerProfileScreen } from "@mobile/screens/CustomerProfileScreen";
 
 export default function ProfileRoute() {
@@ -21,11 +21,7 @@ export default function ProfileRoute() {
       return;
     }
 
-    const task = InteractionManager.runAfterInteractions(() => {
-      router.replace(loginHref as never);
-    });
-
-    return () => task.cancel();
+    return deferRootNavigation(() => router.replace(loginHref as never));
   }, [ready, isAuthed, loginHref, router]);
 
   // While the native session is still hydrating, show a neutral loading state — never the
