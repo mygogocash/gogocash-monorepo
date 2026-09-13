@@ -18,7 +18,11 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
-import { ReferralQueryDto, UpdateReferralConfigDto } from './dto/referral.dto';
+import {
+  ReferralPayoutQueryDto,
+  ReferralQueryDto,
+  UpdateReferralConfigDto,
+} from './dto/referral.dto';
 
 @ApiTags('Admin Referrals')
 @Controller('admin')
@@ -53,6 +57,23 @@ export class ReferralsController {
   @Get('referrals')
   async findAll(@Query() query: ReferralQueryDto, @Req() req?: Request) {
     return this.referralsService.findAll(query, await this.resolveAccess(req));
+  }
+
+  /*
+   * The payout ledger: every referral bonus actually paid. Read-only, so
+   * `viewer` — the same bar as the receipt it opens from, and the same money it
+   * describes. Thailand-only, enforced in the service.
+   */
+  @Roles('viewer')
+  @Get('referral-payouts')
+  async listPayouts(
+    @Query() query: ReferralPayoutQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.listPayouts(
+      query,
+      await this.resolveAccess(req),
+    );
   }
 
   /*

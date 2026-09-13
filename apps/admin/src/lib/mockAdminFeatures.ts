@@ -361,6 +361,51 @@ function subPageFriends(inviterId: string): ReferralRow[] {
   });
 }
 
+/*
+ * The payout ledger's rows (#2605). Built from the main table's referrals so a
+ * payment always points at a pair that exists on screen elsewhere — a ledger
+ * naming people the rest of admin has never heard of is not a rehearsal of
+ * anything.
+ *
+ * In production this list is EMPTY: the payout engine is gated off and nothing
+ * has been paid. The mock is populated so the screen can be reviewed at all;
+ * the empty state is what production will actually show on day one.
+ */
+type PayoutRow = {
+  _id: string;
+  paid_at: string;
+  conversion_id: number;
+  inviter: { _id: string; username: string };
+  friend: { _id: string; username: string };
+  bonus: number;
+};
+
+function payoutLedger(): PayoutRow[] {
+  const out: PayoutRow[] = [];
+  for (const friend of referrals) {
+    for (let i = 0; i < friend.conversions; i += 1) {
+      out.push({
+        _id: `pay_${friend._id}_${i + 1}`,
+        // Counting back from today, like the receipt: conversions dated in the
+        // future made the newest-first ordering look broken when it was the
+        // data that was wrong.
+        paid_at: new Date(
+          Date.now() - (out.length + 1) * 86400000,
+        ).toISOString(),
+        conversion_id: 4419023 - out.length * 1731,
+        inviter: {
+          _id: friend.referred_by,
+          username: friend.referrer_username,
+        },
+        friend: { _id: friend._id, username: friend.username },
+        bonus: 32,
+      });
+    }
+  }
+  // Newest first, as the API sorts it.
+  return out.sort((a, b) => b.paid_at.localeCompare(a.paid_at));
+}
+
 /** Either list — the receipt is opened from both screens by friend id. */
 function findReferralRow(friendId: string): ReferralRow | undefined {
   const listed = referrals.find((r) => r._id === friendId);
@@ -1093,6 +1138,39 @@ export function tryMockAdminFeaturesRequest(
      * a mock for them would have gone on making dead buttons look alive.
      */
     return null;
+  }
+
+  /* ---------- Referral payout ledger ---------- */
+  if (path[1] === "referral-payouts" && m === "GET") {
+    let rows = payoutLedger();
+
+    const term = search.trim();
+    if (term) {
+      if (/^\d+$/.test(term)) {
+        rows = rows.filter((r) => String(r.conversion_id) === term);
+      } else {
+        // Either side of the payment, as the API does.
+        rows = rows.filter(
+          (r) => r.inviter._id === term || r.friend._id === term,
+        );
+      }
+    }
+
+    const from = searchParams.get("from")?.trim();
+    const to = searchParams.get("to")?.trim();
+    if (from) rows = rows.filter((r) => r.paid_at >= `${from}T00:00:00.000Z`);
+    if (to) rows = rows.filter((r) => r.paid_at <= `${to}T23:59:59.999Z`);
+
+    const paged = paginate(rows, page, limit);
+    return ok({
+      data: paged.data,
+      meta: {
+        total: paged.total,
+        page: paged.page,
+        limit: paged.limit,
+        totalPages: paged.totalPages,
+      },
+    });
   }
 
   /* ---------- Missing orders ---------- */

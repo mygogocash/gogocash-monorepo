@@ -64,3 +64,14 @@ ReferralPayoutSchema.index(
   { idempotency_key: 1 },
   { name: 'uniq_referral_payout_idempotency_key', unique: true },
 );
+
+/*
+ * The admin ledger reads this newest-first and filters it by date (#2605).
+ * Without an index that is a collection scan and a sort in memory, which is
+ * fine on an empty table and not fine a year after the payout engine is turned
+ * on. Added while the collection is still empty, so it costs nothing to build.
+ */
+ReferralPayoutSchema.index(
+  { createdAt: -1 },
+  { name: 'referral_payout_created_at_desc' },
+);

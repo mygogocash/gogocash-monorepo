@@ -1,0 +1,241 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The payout ledger: every referral bonus actually paid.
+ *
+ * In production this starts EMPTY — the payout engine is still gated off — so
+ * the two empty states are tested as carefully as the rows. "Nothing has been
+ * paid yet" and "nothing matches what you typed" are different facts, and a
+ * screen that says the wrong one sends somebody looking for a bug that is not
+ * there.
+ */
+
+const api = vi.hoisted(() => ({
+  getReferralPayouts: vi.fn(),
+  getReferralReceipt: vi.fn(),
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => api);
+vi.mock("react-hot-toast", () => ({
+  default: { error: vi.fn(), success: vi.fn() },
+}));
+
+import ReferralPayoutsLedger from "./ReferralPayoutsLedger";
+
+function renderLedger() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ReferralPayoutsLedger />
+    </QueryClientProvider>,
+  );
+}
+
+function setViewport(widthPx: number) {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: widthPx,
+  });
+}
+
+const ROW = {
+  id: "p1",
+  paidAt: "2026-09-09T00:00:00.000Z",
+  conversionId: "4419023",
+  inviterId: "u3",
+  inviterName: "charlie_lee_3",
+  friendId: "u1",
+  friendName: "alice_smith_1",
+  bonus: 32,
+};
+
+function page(rows: (typeof ROW)[] = [ROW]) {
+  return {
+    data: rows,
+    page: 1,
+    totalPages: 1,
+    total: rows.length,
+    limit: 20,
+  };
+}
+
+beforeEach(() => {
+  api.getReferralPayouts.mockResolvedValue(page());
+});
+
+afterEach(() => {
+  setViewport(1280);
+  cleanup();
+});
+
+describe("ReferralPayoutsLedger layout", () => {
+  it("given a desktop width > then the five columns are shown in order", async () => {
+    setViewport(1280);
+    renderLedger();
+    await waitFor(() => {
+      expect(screen.getAllByRole("columnheader")).toHaveLength(5);
+    });
+    expect(
+      screen.getAllByRole("columnheader").map((th) => th.textContent),
+    ).toEqual(["Inviter", "Friend", "Conversion", "Bonus", "Actions"]);
+  });
+
+  /*
+   * The date lives in the receipt, not here — the owner's call, 2026-09-13. The
+   * range filter above the table still narrows by it, so a period can be picked
+   * without the column being on screen.
+   */
+  it("given a row > then it carries no paid date of its own", async () => {
+    setViewport(1280);
+    renderLedger();
+    await screen.findByText("charlie_lee_3");
+    expect(screen.queryByText("9 Sept 2026")).not.toBeInTheDocument();
+  });
+
+  it("given a row > then it shows both parties, the purchase and the money", async () => {
+    setViewport(1280);
+    renderLedger();
+    const row = await screen.findByRole("row", { name: /charlie_lee_3/ });
+    expect(within(row).getByText("alice_smith_1")).toBeInTheDocument();
+    expect(within(row).getByText("4419023")).toBeInTheDocument();
+    expect(within(row).getByText("32")).toBeInTheDocument();
+    expect(within(row).getByText("THB")).toBeInTheDocument();
+  });
+
+  /*
+   * Support is handed an order number and needs to reach the payment it caused.
+   * Copying it beats reading 7 digits back over the phone.
+   */
+  it("given a row > then the conversion id can be copied", async () => {
+    setViewport(1280);
+    renderLedger();
+    await screen.findByText("4419023");
+    expect(
+      screen.getByRole("button", { name: /copy conversion id/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("given a phone width > then each payment is a card, not a table row", async () => {
+    setViewport(800);
+    renderLedger();
+    expect(await screen.findByRole("article")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader")).not.toBeInTheDocument();
+  });
+});
+
+describe("ReferralPayoutsLedger empty states", () => {
+  /*
+   * The state production is in today: the engine is gated off and nothing has
+   * been paid. Saying "no results" here would read as a broken screen.
+   */
+  it("given nothing paid and no filter > then it says no bonus has been paid yet", async () => {
+    api.getReferralPayouts.mockResolvedValue(page([]));
+    setViewport(1280);
+    renderLedger();
+    expect(
+      await screen.findByText(/no referral bonus has been paid yet/i),
+    ).toBeInTheDocument();
+  });
+
+  it("given a search that matches nothing > then it says so about the search", async () => {
+    api.getReferralPayouts.mockResolvedValue(page([]));
+    setViewport(1280);
+    renderLedger();
+    await screen.findByText(/no referral bonus has been paid yet/i);
+
+    await userEvent.type(
+      screen.getByPlaceholderText(/conversion id or user id/i),
+      "4419023",
+    );
+
+    expect(
+      await screen.findByText(/nothing matches/i, undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("ReferralPayoutsLedger filters", () => {
+  it("given a conversion id typed in > then it is sent as the search", async () => {
+    setViewport(1280);
+    renderLedger();
+    await screen.findByText("charlie_lee_3");
+
+    await userEvent.type(
+      screen.getByPlaceholderText(/conversion id or user id/i),
+      "4419023",
+    );
+
+    await waitFor(
+      () => {
+        expect(api.getReferralPayouts).toHaveBeenCalledWith(
+          expect.objectContaining({ search: "4419023" }),
+        );
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it("given a date range > then both ends are sent", async () => {
+    setViewport(1280);
+    renderLedger();
+    await screen.findByText("charlie_lee_3");
+
+    // Exact labels: a loose /to/i also matches other controls on the toolbar.
+    await userEvent.type(screen.getByLabelText("From"), "2026-09-01");
+    await userEvent.type(screen.getByLabelText("To"), "2026-09-30");
+
+    await waitFor(
+      () => {
+        expect(api.getReferralPayouts).toHaveBeenCalledWith(
+          expect.objectContaining({ from: "2026-09-01", to: "2026-09-30" }),
+        );
+      },
+      { timeout: 3000 },
+    );
+  });
+});
+
+describe("ReferralPayoutsLedger receipt", () => {
+  it("given View on a payment > then that friend's conversions open", async () => {
+    api.getReferralReceipt.mockResolvedValue({
+      inviter: { id: "u3", name: "charlie_lee_3" },
+      friend: { id: "u1", name: "alice_smith_1", createdAt: ROW.paidAt },
+      maxConversions: 10,
+      lines: [
+        {
+          conversion_id: "4419023",
+          paid_at: ROW.paidAt,
+          friend_received: 214,
+          percent: 15,
+          bonus: 32,
+        },
+      ],
+      totals: { conversions: 1, friendReceived: 214, earned: 32 },
+    });
+    setViewport(1280);
+    renderLedger();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /actions/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "View" }),
+    );
+
+    await waitFor(() => {
+      expect(api.getReferralReceipt).toHaveBeenCalledWith("u1");
+    });
+  });
+});

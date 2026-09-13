@@ -144,6 +144,29 @@ export type ReferralPage = Paginated<Referral> & {
 };
 
 /**
+ * One referral bonus that was actually paid, as the admin ledger reads it.
+ *
+ * One row is one purchase by one friend that paid one inviter. The friend's own
+ * cashback and the percentage applied are deliberately not here — they are a
+ * click away in the receipt, which keeps the ledger narrow enough to read.
+ */
+export interface ReferralPayoutRow {
+  id: string;
+  /** When the bonus was credited, ISO-8601. */
+  paidAt: string;
+  /** The friend's purchase that earned it. */
+  conversionId: string;
+  inviterId: string;
+  inviterName: string;
+  friendId: string;
+  friendName: string;
+  /** Money credited to the inviter, in the market's own currency. */
+  bonus: number;
+}
+
+export type ReferralPayoutPage = Paginated<ReferralPayoutRow>;
+
+/**
  * The Referrals tab on one member's own page: the same page of friends the main
  * table shows, plus the header and totals that only make sense about one person.
  *

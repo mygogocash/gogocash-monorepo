@@ -444,6 +444,154 @@ export class ReferralsService {
     };
   }
 
+  /**
+   * The payout ledger: every referral bonus that has actually been paid.
+   *
+   * The only surface on the money this programme spends. Until it existed
+   * nobody could answer "who was paid this, and why" — not support, not
+   * finance, not an engineer (#2605). The engine is still gated off, so in
+   * production this starts empty and stays empty until the switch is thrown.
+   * That is the point of building it first: the visibility goes in before the
+   * money moves, not after.
+   *
+   * THAILAND ONLY, and bluntly so. A payout row records an amount with no
+   * country and no currency, so there is no honest way to scope it per row.
+   * Rather than show a country admin a filtered-looking list that is really
+   * everyone's, or an empty one they would read as "nothing was paid", this
+   * refuses anyone who cannot see Thailand. When a second market starts paying,
+   * the row needs a country stamped on it at write time — far cheaper now,
+   * while the collection is still empty.
+   */
+  async listPayouts(
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      from?: string;
+      to?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+
+    const page = Math.max(1, Number(query.page) || 1);
+    // A thousand, not the list's hundred: the CSV export asks for everything
+    // matching the filter, and the ceiling belongs here rather than in the
+    // browser so a hand-written query cannot ask for the whole table at once.
+    const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, any> = {};
+
+    const search = query.search?.trim() ?? '';
+    if (search) {
+      if (/^\d+$/.test(search)) {
+        filter.source_conversion_id = Number(search);
+      } else if (Types.ObjectId.isValid(search)) {
+        // Either side of the payment. Support is handed a user id without being
+        // told whether that person invited or was invited.
+        const id = new Types.ObjectId(search);
+        filter.$or = [{ referrer_id: id }, { referee_id: id }];
+      } else {
+        /*
+         * Neither an order number nor an id. Answer with nothing rather than
+         * dropping the clause: a narrow question answered with the whole ledger
+         * reads as "these are the matches".
+         */
+        return this.emptyPayoutPage(page, limit);
+      }
+    }
+
+    const from = this.dayStart(query.from);
+    const to = this.dayEnd(query.to);
+    if (from || to) {
+      filter.createdAt = {
+        ...(from ? { $gte: from } : {}),
+        ...(to ? { $lte: to } : {}),
+      };
+    }
+
+    const [rows, total] = await Promise.all([
+      this.referralPayoutModel
+        .find(filter)
+        .select('referrer_id referee_id source_conversion_id bonus_amount')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.referralPayoutModel.countDocuments(filter).exec(),
+    ]);
+
+    const partyIds = [
+      ...new Set(
+        rows.flatMap((r) => [
+          (r as { referrer_id?: unknown }).referrer_id?.toString(),
+          (r as { referee_id?: unknown }).referee_id?.toString(),
+        ]),
+      ),
+    ].filter((id): id is string => Boolean(id));
+
+    const parties = partyIds.length
+      ? await this.userModel
+          .find({ _id: { $in: partyIds } })
+          .select('username')
+          .lean()
+          .exec()
+      : [];
+    const nameOf = new Map(
+      parties.map((p) => [p._id?.toString(), (p as any).username ?? '']),
+    );
+
+    const party = (value: unknown) => {
+      const id = value?.toString() ?? '';
+      return { _id: id, username: nameOf.get(id) ?? '' };
+    };
+
+    return {
+      data: rows.map((r) => ({
+        _id: r._id?.toString(),
+        paid_at: (r as { createdAt?: unknown }).createdAt,
+        conversion_id: (r as { source_conversion_id?: number })
+          .source_conversion_id,
+        inviter: party((r as { referrer_id?: unknown }).referrer_id),
+        friend: party((r as { referee_id?: unknown }).referee_id),
+        bonus: (r as { bonus_amount?: number }).bonus_amount ?? 0,
+      })),
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  private emptyPayoutPage(page: number, limit: number) {
+    return {
+      data: [] as unknown[],
+      meta: { total: 0, page, limit, totalPages: 1 },
+    };
+  }
+
+  /** Midnight at the start of the given day, or null when unset/unparseable. */
+  private dayStart(value?: string): Date | null {
+    if (!value?.trim()) return null;
+    const date = new Date(`${value.trim()}T00:00:00.000Z`);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  /**
+   * The last millisecond of the given day. A range typed as the 1st to the 30th
+   * that stopped at midnight on the 30th would silently drop that whole day and
+   * under-report the month.
+   */
+  private dayEnd(value?: string): Date | null {
+    if (!value?.trim()) return null;
+    const date = new Date(`${value.trim()}T23:59:59.999Z`);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
   async getTree(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const userObjectId = requireObjectId(userId, 'user id');
 

@@ -1,0 +1,210 @@
+import { ForbiddenException } from '@nestjs/common';
+
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
+import { ReferralsService } from './referrals.service';
+
+/*
+ * The payout ledger: every referral bonus that has actually been paid.
+ *
+ * This is the only surface on the money the referral programme spends. Until it
+ * exists nobody — support, finance, or an engineer — can answer "who was paid
+ * this, and why" (#2605). The engine is still gated off, so in production this
+ * list starts empty and stays empty until the switch is thrown; that is the
+ * point of building it first.
+ */
+
+const TH_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
+
+const VN_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['VN'] },
+  countrySet: ['VN'],
+};
+
+const INVITER = '507f1f77bcf86cd799439011';
+const FRIEND = '507f1f77bcf86cd799439021';
+
+function chain(result: unknown) {
+  const query = {
+    exec: jest.fn().mockResolvedValue(result),
+    lean: jest.fn(),
+    limit: jest.fn(),
+    select: jest.fn(),
+    skip: jest.fn(),
+    sort: jest.fn(),
+  };
+  for (const key of ['lean', 'limit', 'select', 'skip', 'sort'] as const) {
+    query[key].mockReturnValue(query);
+  }
+  return query;
+}
+
+function makeService({
+  payouts = [],
+  users = [],
+  total = 0,
+}: {
+  payouts?: Record<string, unknown>[];
+  users?: Record<string, unknown>[];
+  total?: number;
+} = {}) {
+  const payoutFind: jest.Mock = jest.fn(() => chain(payouts));
+  const payoutCount: jest.Mock = jest.fn(() => chain(total));
+  const userFind: jest.Mock = jest.fn(() => chain(users));
+  const service = new ReferralsService(
+    {} as never,
+    { find: userFind } as never,
+    {} as never,
+    { find: payoutFind, countDocuments: payoutCount } as never,
+    {
+      rewardSettings: jest
+        .fn()
+        .mockResolvedValue({ inviter_max_conversions: 10 }),
+    } as never,
+    { append: jest.fn() } as never,
+  );
+  return { service, payoutFind, payoutCount, userFind };
+}
+
+const ROW = {
+  _id: 'p1',
+  bonus_amount: 32,
+  createdAt: new Date('2026-09-09T00:00:00.000Z'),
+  referee_id: FRIEND,
+  referrer_id: INVITER,
+  source_conversion_id: 4419023,
+};
+
+describe('the referral payout ledger', () => {
+  it('gives one row per bonus paid, with both names resolved', async () => {
+    const { service } = makeService({
+      payouts: [ROW],
+      total: 1,
+      users: [
+        { _id: INVITER, username: 'charlie_lee_3' },
+        { _id: FRIEND, username: 'alice_smith_1' },
+      ],
+    });
+
+    const result = await service.listPayouts({}, HQ_ACCESS);
+
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        bonus: 32,
+        conversion_id: 4419023,
+        friend: { _id: FRIEND, username: 'alice_smith_1' },
+        inviter: { _id: INVITER, username: 'charlie_lee_3' },
+      }),
+    ]);
+    expect(result.meta.total).toBe(1);
+  });
+
+  /*
+   * Newest first. A ledger read top-down is read for "what just happened", and
+   * an operator checking a payment they were told about a minute ago should not
+   * have to page to the end.
+   */
+  it('asks for the newest payment first', async () => {
+    const { service, payoutFind } = makeService();
+
+    await service.listPayouts({}, HQ_ACCESS);
+
+    expect(payoutFind.mock.results[0]?.value.sort).toHaveBeenCalledWith({
+      createdAt: -1,
+    });
+  });
+
+  /*
+   * One search box, two kinds of value. Support is handed either an order
+   * number or a user id and should not have to know which box it belongs in.
+   */
+  it('reads a number in the search box as a conversion id', async () => {
+    const { service, payoutFind } = makeService();
+
+    await service.listPayouts({ search: '4419023' }, HQ_ACCESS);
+
+    expect(payoutFind.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ source_conversion_id: 4419023 }),
+    );
+  });
+
+  it('reads a user id in the search box as either side of the payment', async () => {
+    const { service, payoutFind } = makeService();
+
+    await service.listPayouts({ search: INVITER }, HQ_ACCESS);
+
+    const filter = payoutFind.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(JSON.stringify(filter.$or)).toContain(INVITER);
+    expect(JSON.stringify(filter.$or)).toContain('referee_id');
+    expect(JSON.stringify(filter.$or)).toContain('referrer_id');
+  });
+
+  /*
+   * Junk in the box must find nothing, not everything. Ignoring a filter it
+   * cannot parse would answer a narrow question with the whole ledger, and the
+   * operator would read that as "these are the matches".
+   */
+  it('finds nothing for a search that is neither an id nor a number', async () => {
+    const { service, payoutFind } = makeService({ payouts: [ROW], total: 1 });
+
+    const result = await service.listPayouts({ search: 'charlie' }, HQ_ACCESS);
+
+    expect(result.data).toEqual([]);
+    expect(result.meta.total).toBe(0);
+    expect(payoutFind).not.toHaveBeenCalled();
+  });
+
+  it('narrows to a date range when one is given', async () => {
+    const { service, payoutFind } = makeService();
+
+    await service.listPayouts(
+      { from: '2026-09-01', to: '2026-09-30' },
+      HQ_ACCESS,
+    );
+
+    const filter = payoutFind.mock.calls[0]?.[0] as {
+      createdAt?: { $gte?: Date; $lte?: Date };
+    };
+    expect(filter.createdAt?.$gte).toEqual(
+      new Date('2026-09-01T00:00:00.000Z'),
+    );
+    // The whole of the closing day, not midnight at its start: a range typed as
+    // 1st to 30th that dropped the 30th would quietly under-report a month.
+    expect(filter.createdAt?.$lte).toEqual(
+      new Date('2026-09-30T23:59:59.999Z'),
+    );
+  });
+
+  /*
+   * A payout row records an amount and no country. Until it does, there is no
+   * honest way to scope this list per row, so the screen is limited to admins
+   * who can see Thailand — the one market paying today.
+   */
+  it('lets a Thailand admin read it', async () => {
+    const { service } = makeService();
+
+    await expect(service.listPayouts({}, TH_ACCESS)).resolves.toBeDefined();
+  });
+
+  it('refuses an admin who cannot see Thailand', async () => {
+    const { service } = makeService();
+
+    await expect(service.listPayouts({}, VN_ACCESS)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  /*
+   * An export asks for far more than a page. The ceiling is here rather than in
+   * the browser so a hand-written query cannot ask for the whole table at once.
+   */
+  it('caps how much one request can ask for', async () => {
+    const { service, payoutFind } = makeService();
+
+    await service.listPayouts({ limit: '999999' }, HQ_ACCESS);
+
+    expect(payoutFind.mock.results[0]?.value.limit).toHaveBeenCalledWith(1000);
+  });
+});

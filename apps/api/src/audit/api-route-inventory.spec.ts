@@ -406,15 +406,20 @@ describe('API route inventory', () => {
     // country scope, and an operator who can see a total should be able to see
     // the rows behind it.
     // +0 controllers / +1 path / +1 total / +1 role_gated
+    // 2026-09-13: GET /admin/referral-payouts — the payout ledger (#2605), the
+    // only surface on the money this programme spends. `viewer`, the same bar
+    // as the receipt it opens from: it describes money already paid and
+    // changes nothing. Thailand-only, enforced in the service.
+    // +0 controllers / +1 path / +1 total / +1 role_gated
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 539,
+      total: 540,
       controllers: 82,
-      paths: 465,
+      paths: 466,
       public: 87,
       authenticated: 120,
-      role_gated: 325,
+      role_gated: 326,
       partner_scoped: 1,
       internal: 6,
     });

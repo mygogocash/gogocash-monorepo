@@ -146,11 +146,17 @@ export default function ReferralReceiptPanel({
             <table className="min-w-full text-left text-sm">
               <thead className="bg-gray-50 dark:bg-white/[0.02]">
                 <tr>
-                  <th className={HEAD}>Paid</th>
+                  {/*
+                   * Paid last, by the owner's call on 2026-09-13. The lines are
+                   * read left to right as "this purchase, this much cashback,
+                   * this share, this bonus" — the arithmetic first, and the
+                   * date as the stamp on the end of it.
+                   */}
                   <th className={HEAD}>Conversion ID</th>
                   <th className={`${HEAD} text-right`}>Friend received</th>
                   <th className={`${HEAD} text-right`}>Bonus %</th>
                   <th className={`${HEAD} text-right`}>Bonus</th>
+                  <th className={`${HEAD} text-right`}>Paid</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -159,9 +165,6 @@ export default function ReferralReceiptPanel({
                     key={line.conversion_id}
                     className="text-gray-800 dark:text-gray-200"
                   >
-                    <td className="text-head-sm px-2 py-2 whitespace-nowrap tabular-nums">
-                      {dateOf(line.paid_at)}
-                    </td>
                     <td className="px-2 py-2 whitespace-nowrap">
                       <span className="text-head-sm-desc flex items-center text-gray-600 dark:text-gray-400">
                         <span className="tabular-nums">
@@ -182,15 +185,15 @@ export default function ReferralReceiptPanel({
                     <td className="px-2 py-2 text-right whitespace-nowrap">
                       <Money value={line.bonus} />
                     </td>
+                    <td className="text-head-sm px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                      {dateOf(line.paid_at)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="border-t border-gray-200 dark:border-gray-800">
-                  <td
-                    className="text-head-sm-desc px-2 py-3 text-gray-600 dark:text-gray-400"
-                    colSpan={2}
-                  >
+                  <td className="text-head-sm-desc px-2 py-3 text-gray-600 dark:text-gray-400">
                     {totals.conversions === 1
                       ? "1 conversion"
                       : `${totals.conversions} conversions`}
@@ -202,6 +205,8 @@ export default function ReferralReceiptPanel({
                   <td className="px-2 py-3 text-right whitespace-nowrap">
                     <Money value={totals.earned} />
                   </td>
+                  {/* Under Paid: a total of dates would mean nothing. */}
+                  <td />
                 </tr>
               </tfoot>
             </table>

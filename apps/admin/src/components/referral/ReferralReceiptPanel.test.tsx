@@ -55,7 +55,7 @@ describe("ReferralReceiptPanel", () => {
     renderPanel();
     expect(
       screen.getAllByRole("columnheader").map((th) => th.textContent),
-    ).toEqual(["Paid", "Conversion ID", "Friend received", "Bonus %", "Bonus"]);
+    ).toEqual(["Conversion ID", "Friend received", "Bonus %", "Bonus", "Paid"]);
   });
 
   it("given a line > then the conversion ID can be copied", () => {
@@ -69,9 +69,12 @@ describe("ReferralReceiptPanel", () => {
   it("given a line > then the rate sits in its own column, apart from the money", () => {
     renderPanel();
     const row = screen.getByRole("row", { name: /4419023/ });
+    // Conversion ID · Friend received · Bonus % · Bonus · Paid — the order the
+    // owner set on 2026-09-13, with the date as the stamp on the end.
     const cells = within(row).getAllByRole("cell");
-    expect(cells[3].textContent).toBe("15%");
-    expect(cells[4].textContent).toContain("42");
+    expect(cells[2].textContent).toBe("15%");
+    expect(cells[3].textContent).toContain("42");
+    expect(cells[4].textContent).toBe("8 Sept 2026");
   });
 
   it("given money > then every amount carries its currency", () => {

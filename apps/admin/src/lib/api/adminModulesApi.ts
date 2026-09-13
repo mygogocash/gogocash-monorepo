@@ -17,6 +17,7 @@ import type {
   Paginated,
   Referral,
   ReferralPage,
+  ReferralPayoutPage,
   ReferralReceipt,
   ReferralConfig,
   ScoringConfig,
@@ -503,6 +504,60 @@ export async function getReferrals(params: {
     // Falling back to the shipped limit rather than 0: a 0 would print
     // "3 of 0" under every count, which reads as nobody being able to earn.
     maxConversions: meta.max_conversions ?? 10,
+  };
+}
+
+/**
+ * The payout ledger: every referral bonus actually paid.
+ *
+ * The API answers snake_case; every table here reads camelCase. `conversionId`
+ * is carried as a STRING even though the API sends a number — it is an
+ * identifier to copy and paste, never a figure to do arithmetic on, and a long
+ * one would lose its last digits to a float.
+ */
+export async function getReferralPayouts(params: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  from?: string;
+  to?: string;
+}): Promise<ReferralPayoutPage> {
+  const { data } = await client.get<{
+    data?: {
+      _id?: string;
+      paid_at?: string;
+      conversion_id?: number | string;
+      inviter?: { _id?: string; username?: string };
+      friend?: { _id?: string; username?: string };
+      bonus?: number;
+    }[];
+    meta?: {
+      page?: number;
+      limit?: number;
+      total?: number;
+      totalPages?: number;
+    };
+  }>("/admin/referral-payouts", { params: qp(params) });
+
+  const meta = data?.meta ?? {};
+  return {
+    data: (data?.data ?? []).map((row) => ({
+      id: row._id ?? "",
+      paidAt: row.paid_at ?? "",
+      conversionId:
+        row.conversion_id === undefined || row.conversion_id === null
+          ? ""
+          : String(row.conversion_id),
+      inviterId: row.inviter?._id ?? "",
+      inviterName: row.inviter?.username ?? "",
+      friendId: row.friend?._id ?? "",
+      friendName: row.friend?.username ?? "",
+      bonus: num(row.bonus),
+    })),
+    page: meta.page ?? params.page ?? 1,
+    limit: meta.limit ?? params.limit ?? 20,
+    total: num(meta.total),
+    totalPages: meta.totalPages ?? 1,
   };
 }
 

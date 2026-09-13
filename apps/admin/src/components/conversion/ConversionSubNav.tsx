@@ -24,13 +24,15 @@ export default function ConversionSubNav() {
 
   const isAddPage = pathname === "/conversion/add";
   const isTransactionsPage = pathname === "/transactions";
+  const isPayoutsPage = pathname === "/referral-payouts";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
-  const listsActive = !isAddPage && !isTransactionsPage && listTab === "lists";
-  const createdActive =
-    !isAddPage && !isTransactionsPage && listTab === "created";
+  const onList = !isAddPage && !isTransactionsPage && !isPayoutsPage;
+  const listsActive = onList && listTab === "lists";
+  const createdActive = onList && listTab === "created";
   const addActive = isAddPage;
   const transactionsActive = isTransactionsPage;
+  const payoutsActive = isPayoutsPage;
 
   return (
     <div
@@ -83,6 +85,17 @@ export default function ConversionSubNav() {
         }}
       >
         Transactions
+      </Link>
+      <Link
+        href="/referral-payouts"
+        role="tab"
+        aria-selected={payoutsActive}
+        className={tabButtonClass(payoutsActive)}
+        ref={(node) => {
+          if (payoutsActive) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Referral payouts
       </Link>
     </div>
   );

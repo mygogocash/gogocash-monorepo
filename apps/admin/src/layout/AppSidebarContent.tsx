@@ -330,6 +330,15 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "conversion:view",
       },
+      {
+        // Money the referral programme paid out. Filed with the other money
+        // rows rather than under the referral screens, because the people who
+        // open it are support and finance (#2605).
+        name: "Referral payouts",
+        path: "/referral-payouts",
+        pro: false,
+        permission: "conversion:view",
+      },
     ],
   },
   {
