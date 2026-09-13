@@ -16,6 +16,7 @@ import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
+import { useSuppressHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import {
   resolveBannerAcceptGrants,
   resolveConsentBannerCopy,
@@ -117,6 +118,14 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   const { height: windowHeight } = useWindowDimensions();
   const [visible, setVisible] = useState(resolveInitialVisible);
   const [hydrated, setHydrated] = useState(Platform.OS === "web");
+  /*
+   * This banner is `position: "absolute"; bottom: 0` inside the scene. Inside
+   * (tabs) the dock is no longer a sibling in that scene — it is rendered by
+   * the layout, after <Tabs>, so it paints over these buttons whatever zIndex
+   * this asks for. Stand it down while the banner is up; outside (tabs) the
+   * hook is inert and the zIndex below still does the work.
+   */
+  useSuppressHostedBottomNav(hydrated && visible);
   // A consent decision is only dismissed once the server confirms the write
   // (prod-readiness F13 — never silently lose consent). The failure path used to
   // be completely silent: the banner just stayed put, so the CTA read as a dead

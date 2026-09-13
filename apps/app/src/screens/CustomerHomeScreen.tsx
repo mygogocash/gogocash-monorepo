@@ -80,6 +80,10 @@ import { createHomeScreenStyles } from "./home/customerHomeStyles";
 import { HomePrimaryShopCta } from "./home/HomePrimaryShopCta";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import {
+  useBottomNavHosted,
+  useHostedActiveTabPress,
+} from "@mobile/navigation/bottomNavHost";
+import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
@@ -352,6 +356,11 @@ export function CustomerHomeScreen() {
     showToast,
     tc,
   ]);
+
+  const bottomNavHosted = useBottomNavHosted();
+  // The dock lives in the (tabs) layout now; hand it this screen's
+  // scroll-to-top / pull-to-refresh behaviour.
+  useHostedActiveTabPress(handleActiveTabPress);
 
   /**
    * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's
@@ -695,7 +704,7 @@ export function CustomerHomeScreen() {
             </View>
           </ScrollView>
 
-          {homeLayout.showBottomNav ? (
+          {homeLayout.showBottomNav && !bottomNavHosted ? (
             <CustomerMobileBottomNav
               bottomInset={insets.bottom}
               onActiveTabPress={handleActiveTabPress}

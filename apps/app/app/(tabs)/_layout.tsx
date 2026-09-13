@@ -1,53 +1,82 @@
 import { Tabs } from "expo-router";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import {
+  BottomNavHostProvider,
+  useHostedActiveTabPressDispatch,
+  useHostedBottomNavSuppressed,
+} from "@mobile/navigation/bottomNavHost";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
+
+/**
+ * The one dock for every tab, rendered OUTSIDE the scene.
+ *
+ * Its root is `position: "absolute"; bottom: 0`, so as a sibling of <Tabs> it
+ * takes no layout space and lands exactly where the per-screen copies did —
+ * the screens keep the bottom padding they already reserve for it.
+ */
+function HostedBottomNav() {
+  const insets = useSafeAreaInsets();
+  const onActiveTabPress = useHostedActiveTabPressDispatch();
+  // A screen-level overlay that owns the bottom of the window (the cookie
+  // consent banner) would be painted over by this sibling, whatever zIndex it
+  // asks for — different stacking context. It stands the dock down instead.
+  const suppressed = useHostedBottomNavSuppressed();
+  if (suppressed) return null;
+  return (
+    <CustomerMobileBottomNav
+      bottomInset={insets.bottom}
+      onActiveTabPress={onActiveTabPress}
+    />
+  );
+}
 
 export default function TabLayout() {
   const colors = useThemeColors();
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primaryDark,
-        tabBarInactiveTintColor: colors.muted,
-        // Theme the tab scene background (React Navigation defaults to light #F2F2F2).
-        sceneStyle: { backgroundColor: colors.background },
-        tabBarStyle: {
-          borderTopColor: colors.border,
-          display: "none",
-        },
-        /*
-         * The scene hard-cuts, on purpose. This is expo-router's default, so the
-         * line changes no behaviour — it is here so the next reader sees a
-         * decision instead of an omission, which is what this file used to be.
-         *
-         * Both animated alternatives were tried on device and both failed for
-         * the same structural reason: every screen renders its own
-         * CustomerMobileBottomNav, so the dock sits INSIDE the scene and
-         * inherits whatever the scene interpolator does to it. `shift`
-         * (translateX +/-50) showed two offset tab bars sliding past each other
-         * for the length of the transition; `fade` cross-faded two copies of
-         * the dock. Neither is acceptable, and no amount of tuning fixes it
-         * while the dock is rendered per-screen.
-         *
-         * The tap feedback lives in the dock instead, where it belongs: it
-         * animates its own selection (icon scale, offset and dot) on
-         * motion.duration.bottomNavSelection, unaffected by anything here.
-         *
-         * Revisit only after the dock is hoisted into this layout — once it
-         * stops riding the scene, the shift preset gives a directional cue that
-         * nothing else can.
-         */
-        animation: "none",
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="discover" options={{ title: "Discover" }} />
-      <Tabs.Screen name="shops" options={{ title: "Shops" }} />
-      <Tabs.Screen name="quest" options={{ title: "Quest" }} />
-      {/* `profile` requires auth, but it self-guards in `(tabs)/profile.tsx` with a
-          <Redirect> to /login (a Tabs.Protected fallback would only reach a sibling tab). */}
-      <Tabs.Screen name="profile" options={{ title: "Profile" }} />
-    </Tabs>
+    <BottomNavHostProvider>
+      <View style={{ flex: 1 }}>
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            tabBarActiveTintColor: colors.primaryDark,
+            tabBarInactiveTintColor: colors.muted,
+            // Theme the tab scene background (React Navigation defaults to light #F2F2F2).
+            sceneStyle: { backgroundColor: colors.background },
+            tabBarStyle: {
+              borderTopColor: colors.border,
+              display: "none",
+            },
+            /*
+             * A directional cue, finally affordable.
+             *
+             * `shift` and `fade` were both tried before and both failed for one
+             * structural reason: every screen rendered its OWN
+             * CustomerMobileBottomNav, so the dock sat inside the scene and
+             * inherited whatever the interpolator did to it — `shift` showed
+             * two offset docks sliding past each other, `fade` cross-faded two
+             * copies. The file then settled on `animation: "none"` and said to
+             * revisit once the dock was hoisted into this layout.
+             *
+             * It is hoisted now (see HostedBottomNav above), so the scene can
+             * move without dragging the chrome with it: one dock, held still,
+             * while the content slides in the direction of travel.
+             */
+            animation: "shift",
+          }}
+        >
+          <Tabs.Screen name="index" options={{ title: "Home" }} />
+          <Tabs.Screen name="discover" options={{ title: "Discover" }} />
+          <Tabs.Screen name="shops" options={{ title: "Shops" }} />
+          <Tabs.Screen name="quest" options={{ title: "Quest" }} />
+          {/* `profile` requires auth, but it self-guards in `(tabs)/profile.tsx` with a
+              <Redirect> to /login (a Tabs.Protected fallback would only reach a sibling tab). */}
+          <Tabs.Screen name="profile" options={{ title: "Profile" }} />
+        </Tabs>
+        <HostedBottomNav />
+      </View>
+    </BottomNavHostProvider>
   );
 }

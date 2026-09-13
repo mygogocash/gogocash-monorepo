@@ -39,33 +39,100 @@ function read(rel: string): string {
 describe("tab scene transition", () => {
   const layout = read("app/(tabs)/_layout.tsx");
 
-  it("given a tab switch > then the scene hard-cuts, deliberately and out loud", () => {
+  it("given a tab switch > then the scene shifts, because the dock no longer rides it", () => {
     /*
-     * Owner call: the CONTENT does not animate. Every screen renders its own
-     * CustomerMobileBottomNav, so the dock lives inside the scene and any scene
-     * animation drags it along — `shift` was observed on device as two offset
-     * tab bars sliding past each other, and `fade` cross-faded two copies of
-     * it. A hard cut is the only scene treatment that leaves the dock alone
-     * while it is still rendered per-screen.
+     * Option 5 landed, and it is what made this affordable. `shift` and `fade`
+     * were both tried while every screen rendered its OWN dock: the dock sat
+     * inside the scene and inherited the interpolator, so `shift` showed two
+     * offset docks sliding past each other and `fade` cross-faded two copies.
+     * The file settled on `animation: "none"` and left a note to revisit once
+     * the dock was hoisted.
      *
-     * `animation: "none"` is also expo-router's default, so this line changes
-     * no behaviour. It is here so the next reader sees the hard cut as a
-     * decision rather than an omission — which is precisely what the original
-     * file left ambiguous.
+     * It is hoisted now — one dock, rendered by the layout outside <Tabs> — so
+     * the scene can carry a directional cue without dragging the chrome.
      */
-    expect(layout).toMatch(/animation: "none"/);
-    // Assert the configured VALUE, not the word: the comment above it names
-    // both rejected presets on purpose, and a blunter regex would forbid
+    expect(layout).toMatch(/^\s*animation: "shift",$/m);
+    // Match the configured line, not the word: the comment above it names the
+    // presets that were tried and rejected, and a blunter regex would forbid
     // explaining the decision it is guarding.
-    expect(layout).not.toMatch(/animation: "shift"/);
-    expect(layout).not.toMatch(/animation: "fade"/);
+    expect(layout).not.toMatch(/^\s*animation: "none",$/m);
+    expect(layout).not.toMatch(/^\s*animation: "fade",$/m);
   });
 
-  it("given no scene animation > then nothing pretends otherwise", () => {
-    // A transitionSpec alongside animation:"none" is dead configuration that
-    // reads like a working transition to everyone who follows.
-    expect(layout).not.toMatch(/transitionSpec/);
-    expect(layout).not.toMatch(/routeTransition/);
+  it("given the hoist > then the layout renders exactly one dock, outside <Tabs>", () => {
+    /*
+     * The ordering is the whole point: a sibling AFTER </Tabs>, not a child of
+     * it. The dock's root is position:"absolute"; bottom:0, so it takes no
+     * layout space and lands where the per-screen copies did — which is why no
+     * screen had to change its bottom padding.
+     */
+    expect(layout).toMatch(/<HostedBottomNav \/>/);
+    expect(layout.match(/<HostedBottomNav \/>/g)).toHaveLength(1);
+    const afterTabs = layout.slice(layout.indexOf("</Tabs>"));
+    expect(afterTabs).toMatch(/<HostedBottomNav \/>/);
+    expect(layout).toMatch(/<BottomNavHostProvider>/);
+  });
+
+  it("given a screen shared by tabs AND stack routes > then only the tab copy is dropped", () => {
+    /*
+     * AccountPageShell backs the Quest and Profile TABS and also /wallet,
+     * /membership, the money actions and more. Deleting its dock outright
+     * would strip the bar from every one of those stack routes, so it asks
+     * where it is instead. Outside the provider the hook is false and nothing
+     * changes — which is what keeps /spend, /shop/[id] and /login intact.
+     */
+    const shell = read("src/components/AccountPageShell.tsx");
+    expect(shell).toMatch(/useBottomNavHosted\(\)/);
+    expect(shell).toMatch(
+      /renderOwnBottomNav = showBottomNav && !bottomNavHosted/,
+    );
+
+    const home = read("src/screens/CustomerHomeScreen.tsx");
+    expect(home).toMatch(/homeLayout\.showBottomNav && !bottomNavHosted/);
+
+    // Stack-only screens keep rendering their own, untouched.
+    for (const stackOnly of [
+      "src/screens/CustomerShopDetailScreen.tsx",
+      "src/screens/CustomerCategoryDetailScreen.tsx",
+      "src/screens/CustomerAuthScreen.tsx",
+      "src/screens/CustomerPrivacyNoticeScreen.tsx",
+      "src/screens/CustomerTermsOfServiceScreen.tsx",
+    ]) {
+      expect(read(stackOnly)).toMatch(/<CustomerMobileBottomNav/);
+    }
+  });
+
+  it("given a screen overlay that owns the bottom > then the hoisted dock stands down", () => {
+    /*
+     * Caught on device, not by a test. The cookie-consent banner is
+     * `position:"absolute"; bottom:0; zIndex:50` inside the scene; while the
+     * dock was its sibling in the same screen that zIndex won. Hoisted, the
+     * dock is a later sibling of <Tabs> in a different stacking context, so it
+     * painted straight over the Essential only / Allow analytics buttons.
+     */
+    expect(layout).toMatch(/useHostedBottomNavSuppressed\(\)/);
+    expect(layout).toMatch(/if \(suppressed\) return null;/);
+    expect(read("src/components/CustomerCookieConsentBanner.tsx")).toMatch(
+      /useSuppressHostedBottomNav\(hydrated && visible\)/,
+    );
+  });
+
+  it("given the dock moved out of the screen > then re-tapping the active tab still scrolls it", () => {
+    /*
+     * `onActiveTabPress` used to be a prop the screen passed to its own dock.
+     * The hosted dock has no way to reach into the focused screen, so the
+     * screen registers the handler on the host instead — and clears it on
+     * unmount, so a torn-down screen can never be scrolled.
+     */
+    const host = read("src/navigation/bottomNavHost.tsx");
+    expect(host).toMatch(/registerActiveTabPress\(null\)/);
+    expect(layout).toMatch(/useHostedActiveTabPressDispatch\(\)/);
+    expect(read("src/screens/CustomerHomeScreen.tsx")).toMatch(
+      /useHostedActiveTabPress\(handleActiveTabPress\)/,
+    );
+    expect(read("src/components/AccountPageShell.tsx")).toMatch(
+      /useHostedActiveTabPress\(handleActiveTabPress\)/,
+    );
   });
 
   it("given the dock > then its own selection motion still carries the tap", () => {
@@ -134,11 +201,11 @@ describe("tab scene transition", () => {
     expect(viewport).toMatch(/backgroundColor: "transparent"/);
   });
 
-  it("given the 120Hz contract > then the layout animates nothing at all", () => {
-    // The cheapest way to honour motion.ts:77-83 is to not animate the scene.
-    // The dock's own selection motion is transform+opacity and is asserted
-    // above; nothing here should introduce a second, competing animation.
+  it("given the 120Hz contract > then the scene motion stays the library preset", () => {
+    // `shift` is transform-only and runs on the native thread. Reaching for
+    // motion.easing or an Animated value here would mean driving the scene
+    // from JS, which is exactly what motion.ts:77-83 rules out.
     expect(layout).not.toMatch(/motion\.easing/);
-    expect(layout).not.toMatch(/Animated/);
+    expect(layout).not.toMatch(/Animated\./);
   });
 });

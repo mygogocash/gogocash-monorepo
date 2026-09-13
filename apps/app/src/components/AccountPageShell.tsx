@@ -50,6 +50,10 @@ import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import {
+  useBottomNavHosted,
+  useHostedActiveTabPress,
+} from "@mobile/navigation/bottomNavHost";
+import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
@@ -171,7 +175,11 @@ export function AccountPageShell({
     showProfileRail,
     isProfilePath: isProfileSectionPath,
   });
+  const bottomNavHosted = useBottomNavHosted();
+  // Backs the Quest/Profile TABS and half a dozen STACK routes, so it cannot
+  // simply drop the dock — only the copy the (tabs) layout already renders.
   const showBottomNav = !isDesktop && !showDesktopRail;
+  const renderOwnBottomNav = showBottomNav && !bottomNavHosted;
   const useDesktopHomepageFooter = isDesktop && !showDesktopRail;
   const useDesktopFullBleedChrome = isDesktop && (useDesktopHomepageFooter || showDesktopRail);
   // The rounded surface card wraps content whenever the rail shows, plus the
@@ -226,6 +234,8 @@ export function AccountPageShell({
       if (routeId !== activeRouteId) {
         return;
       }
+
+  useHostedActiveTabPress(handleActiveTabPress);
 
       const action = resolveBottomNavReselectAction({
         canRefresh: Boolean(onRefresh),
@@ -376,7 +386,7 @@ export function AccountPageShell({
             </View>
           ) : null}
         </ScrollView>
-        {showBottomNav ? (
+        {renderOwnBottomNav ? (
           <CustomerMobileBottomNav
             activeRouteId={activeRouteId}
             bottomInset={insets.bottom}

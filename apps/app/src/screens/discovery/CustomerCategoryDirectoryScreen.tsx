@@ -14,6 +14,7 @@ import { resolveCategoryDirectoryCards } from "@mobile/account/directoryCatalogR
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -42,8 +43,11 @@ export function CustomerCategoryDirectoryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
+  // The (tabs) layout renders one dock outside the scene; only the stack
+  // routes that reach this screen still render their own.
+  const bottomNavHosted = useBottomNavHosted();
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
-  const showBottomNav = !homeLayout.isDesktop;
+  const showBottomNav = !homeLayout.isDesktop && !bottomNavHosted;
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);

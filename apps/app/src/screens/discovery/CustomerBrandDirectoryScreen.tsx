@@ -22,6 +22,7 @@ import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -59,6 +60,9 @@ export function CustomerBrandDirectoryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
+  // The (tabs) layout renders one dock outside the scene; only the stack
+  // routes that reach this screen still render their own.
+  const bottomNavHosted = useBottomNavHosted();
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -370,7 +374,7 @@ export function CustomerBrandDirectoryScreen() {
             style={styles.desktopFooter}
           />
         </ScrollView>
-        {homeLayout.isDesktop ? null : <CustomerMobileBottomNav bottomInset={insets.bottom} />}
+        {homeLayout.isDesktop || bottomNavHosted ? null : <CustomerMobileBottomNav bottomInset={insets.bottom} />}
       </View>
     </View>
   );
