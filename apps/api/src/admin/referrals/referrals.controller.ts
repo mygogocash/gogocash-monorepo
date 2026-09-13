@@ -2,10 +2,8 @@ import {
   Controller,
   Get,
   Optional,
-  Put,
   Param,
   Query,
-  Body,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -14,15 +12,10 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
-import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
-import {
-  ReferralPayoutQueryDto,
-  ReferralQueryDto,
-  UpdateReferralConfigDto,
-} from './dto/referral.dto';
+import { ReferralPayoutQueryDto, ReferralQueryDto } from './dto/referral.dto';
 
 @ApiTags('Admin Referrals')
 @Controller('admin')
@@ -39,18 +32,6 @@ export class ReferralsController {
     return this.adminScope
       ? this.adminScope.resolveFromRequest(req ?? {})
       : Promise.resolve(HQ_ACCESS);
-  }
-
-  @Roles('viewer')
-  @Get('referral/config')
-  getConfig() {
-    return this.referralsService.getConfig();
-  }
-
-  @Roles('superadmin')
-  @Put('referral/config')
-  updateConfig(@Body() dto: UpdateReferralConfigDto) {
-    return this.referralsService.updateConfig(dto);
   }
 
   @Roles('viewer')
@@ -108,33 +89,6 @@ export class ReferralsController {
   async getReceipt(@Param('friendId') friendId: string, @Req() req?: Request) {
     return this.referralsService.getReceipt(
       friendId,
-      await this.resolveAccess(req),
-    );
-  }
-
-  @Roles('viewer')
-  @Get('referrals/:userId/tree')
-  async getTree(@Param('userId') userId: string, @Req() req?: Request) {
-    return this.referralsService.getTree(userId, await this.resolveAccess(req));
-  }
-
-  // Approving a referral grants the referral payout (money decision).
-  @Roles('approver')
-  @Put('referrals/:id/approve')
-  async approve(@Param('id') id: string, @Req() req: Request) {
-    return this.referralsService.approve(
-      id,
-      requireAdminActor(req),
-      await this.resolveAccess(req),
-    );
-  }
-
-  @Roles('approver')
-  @Put('referrals/:id/reject')
-  async reject(@Param('id') id: string, @Req() req: Request) {
-    return this.referralsService.reject(
-      id,
-      requireAdminActor(req),
       await this.resolveAccess(req),
     );
   }

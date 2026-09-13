@@ -80,15 +80,6 @@ export interface Subscription {
   autoRenew: boolean;
 }
 
-export interface ReferralConfig {
-  referrerRewardType: "fixed" | "percentage";
-  referrerRewardValue: number;
-  refereeBonus: number;
-  minTransactionAmount: number;
-  rewardExpiryDays: number;
-  maxReferralsPerUser: number | null;
-}
-
 /**
  * One invited friend, as the admin Referrals table reads them.
  *

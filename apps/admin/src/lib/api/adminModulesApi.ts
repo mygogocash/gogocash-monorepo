@@ -19,7 +19,6 @@ import type {
   ReferralPage,
   ReferralPayoutPage,
   ReferralReceipt,
-  ReferralConfig,
   ScoringConfig,
   SearchRule,
   SearchRuleInput,
@@ -424,19 +423,6 @@ export async function putSubscriptionAction(
 }
 
 /* Referral */
-export async function getReferralConfig() {
-  const { data } = await client.get<ReferralConfig>("/admin/referral/config");
-  return data;
-}
-
-export async function putReferralConfig(body: Partial<ReferralConfig>) {
-  const { data } = await client.put<ReferralConfig>(
-    "/admin/referral/config",
-    body,
-  );
-  return data;
-}
-
 /** One row exactly as `GET /admin/referrals` sends it. */
 interface ReferralRowResponse {
   _id?: string;
@@ -675,21 +661,6 @@ export async function getReferralReceipt(
       earned: num(data?.totals?.earned),
     },
   };
-}
-
-export async function getReferralTree(userId: string) {
-  const { data } = await client.get(`/admin/referrals/${userId}/tree`);
-  return data;
-}
-
-export async function putReferralApprove(id: string) {
-  const { data } = await client.put(`/admin/referrals/${id}/approve`, {});
-  return data;
-}
-
-export async function putReferralReject(id: string) {
-  const { data } = await client.put(`/admin/referrals/${id}/reject`, {});
-  return data;
 }
 
 /* Missing orders */

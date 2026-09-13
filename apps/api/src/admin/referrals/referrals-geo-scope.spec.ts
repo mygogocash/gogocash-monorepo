@@ -1,11 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
-import { Types } from 'mongoose';
-
-import {
-  ADMIN_GEO_OUT_OF_SCOPE,
-  HQ_ACCESS,
-  type AdminGeoAccess,
-} from '../scope/admin-geo-scope';
+import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -44,9 +37,7 @@ function makeService(userModel: {
   findById?: jest.Mock;
 }) {
   return new ReferralsService(
-    {} as never,
     userModel as never,
-    {} as never,
     // The payout ledger and the reward settings: this file is about geo scope,
     // so both answer with the quiet case (nobody has earned anything, the
     // shipped limit) and leave the assertions to the scope tests.
@@ -56,7 +47,6 @@ function makeService(userModel: {
         .fn()
         .mockResolvedValue({ inviter_max_conversions: 10 }),
     } as never,
-    { append: jest.fn() } as never,
   );
 }
 
@@ -139,77 +129,6 @@ describe('ReferralsService leftover geo scope', () => {
         totalPages: 0,
       },
     });
-    expect(find).not.toHaveBeenCalled();
-  });
-
-  it('scopes referral-tree children to users.market', async () => {
-    const findById = jest.fn().mockReturnValue(
-      chain({
-        _id: TH_USER,
-        email: 'root@gogocash.co',
-        market: 'TH',
-        referral_code: 'ROOT',
-        username: 'root',
-      }),
-    );
-    const children = chain([
-      {
-        _id: new Types.ObjectId().toHexString(),
-        email: 'child@gogocash.co',
-        username: 'child',
-      },
-    ]);
-    const find = jest.fn().mockReturnValue(children);
-    const service = makeService({ find, findById });
-
-    const result = await service.getTree(TH_USER, TH_ACCESS);
-
-    expect(result.referrals).toEqual([
-      expect.objectContaining({ email: 'child@gogocash.co' }),
-    ]);
-    expect(find).toHaveBeenCalledWith(
-      expect.objectContaining({
-        market: { $in: ['TH', null] },
-        referred_by: TH_USER,
-      }),
-    );
-  });
-
-  it('blocks a Vietnam member tree for a Thailand country token', async () => {
-    const find = jest.fn();
-    const service = makeService({
-      find,
-      findById: jest.fn().mockReturnValue(
-        chain({
-          _id: VN_USER,
-          email: 'vn@gogocash.co',
-          market: 'VN',
-        }),
-      ),
-    });
-
-    await expect(service.getTree(VN_USER, TH_ACCESS)).rejects.toThrow(
-      ADMIN_GEO_OUT_OF_SCOPE,
-    );
-    expect(find).not.toHaveBeenCalled();
-  });
-
-  it('blocks an empty assignment from reading a member tree', async () => {
-    const find = jest.fn();
-    const service = makeService({
-      find,
-      findById: jest.fn().mockReturnValue(
-        chain({
-          _id: TH_USER,
-          email: 'th@gogocash.co',
-          market: 'TH',
-        }),
-      ),
-    });
-
-    await expect(service.getTree(TH_USER, EMPTY_ACCESS)).rejects.toThrow(
-      ForbiddenException,
-    );
     expect(find).not.toHaveBeenCalled();
   });
 });

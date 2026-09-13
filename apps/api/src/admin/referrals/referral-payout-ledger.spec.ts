@@ -54,16 +54,13 @@ function makeService({
   const payoutCount: jest.Mock = jest.fn(() => chain(total));
   const userFind: jest.Mock = jest.fn(() => chain(users));
   const service = new ReferralsService(
-    {} as never,
     { find: userFind } as never,
-    {} as never,
     { find: payoutFind, countDocuments: payoutCount } as never,
     {
       rewardSettings: jest
         .fn()
         .mockResolvedValue({ inviter_max_conversions: 10 }),
     } as never,
-    { append: jest.fn() } as never,
   );
   return { service, payoutFind, payoutCount, userFind };
 }

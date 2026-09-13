@@ -256,15 +256,6 @@ let subscriptions: SubscriptionRow[] = mockUsers
     };
   });
 
-let referralConfig = {
-  referrerRewardType: "fixed" as const,
-  referrerRewardValue: 50,
-  refereeBonus: 30,
-  minTransactionAmount: 100,
-  rewardExpiryDays: 90,
-  maxReferralsPerUser: null as number | null,
-};
-
 type ReferralRow = {
   id: string;
   _id: string;
@@ -989,17 +980,6 @@ export function tryMockAdminFeaturesRequest(
   }
 
   /* ---------- Referral ---------- */
-  if (path[1] === "referral" && path[2] === "config") {
-    if (m === "GET") return ok(referralConfig);
-    if (m === "PUT") {
-      referralConfig = {
-        ...referralConfig,
-        ...(body as object),
-      } as typeof referralConfig;
-      return ok(referralConfig);
-    }
-    return null;
-  }
   if (path[1] === "referrals") {
     if (m === "GET" && path.length === 2) {
       let rows = [...referrals];
@@ -1107,27 +1087,6 @@ export function tryMockAdminFeaturesRequest(
           limit: paged.limit,
           totalPages: paged.totalPages,
           max_conversions: MOCK_MAX_CONVERSIONS,
-        },
-      });
-    }
-    if (m === "GET" && path[3] === "tree" && path[2]) {
-      const uid = path[2];
-      const children = referrals
-        .filter((r) => r.referred_by === uid)
-        .map((r) => ({
-          userId: r._id,
-          name: r.username,
-          referrals: referrals.filter((x) => x.referred_by === r._id).length,
-        }));
-      return ok({
-        userId: uid,
-        direct: children,
-        summary: {
-          totalReferred: children.length,
-          qualified: children.filter((c) => c.referrals > 0).length,
-          rewardsPaid: referrals
-            .filter((r) => r.referred_by === uid)
-            .reduce((sum, r) => sum + r.earned, 0),
         },
       });
     }

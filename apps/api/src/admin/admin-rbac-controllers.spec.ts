@@ -84,13 +84,23 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnMethod(MissingOrdersController, 'reject')).toContain(
       'approver',
     );
-    expect(rolesOnMethod(ReferralsController, 'approve')).toContain('approver');
-    expect(rolesOnMethod(ReferralsController, 'updateConfig')).toContain(
-      'superadmin',
-    );
+    /*
+     * ReferralsController's `approve` and `updateConfig` are gone (#2604). Both
+     * were dead: approve acted on a Point row nothing creates any more, and the
+     * config wrote a singleton no engine read. What is left on that controller
+     * is read-only, and its `viewer` bar is asserted below with the other reads.
+     */
     expect(rolesOnMethod(TransactionsController, 'flagTransaction')).toContain(
       'approver',
     );
+    for (const method of [
+      'findAll',
+      'listPayouts',
+      'getUserSummary',
+      'getReceipt',
+    ]) {
+      expect(rolesOnMethod(ReferralsController, method)).toContain('viewer');
+    }
     expect(rolesOnMethod(TrackingLivenessController, 'list')).toContain(
       'viewer',
     );

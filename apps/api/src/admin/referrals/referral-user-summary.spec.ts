@@ -46,16 +46,13 @@ function makeService(
   payouts: unknown[] = [],
 ) {
   return new ReferralsService(
-    {} as never,
     userModel as never,
-    {} as never,
     { find: jest.fn().mockReturnValue(chain(payouts)) } as never,
     {
       rewardSettings: jest
         .fn()
         .mockResolvedValue({ inviter_max_conversions: 10 }),
     } as never,
-    { append: jest.fn() } as never,
   );
 }
 

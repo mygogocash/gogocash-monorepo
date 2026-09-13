@@ -5,16 +5,11 @@ import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
 } from 'src/common/mongo-query';
-import { ReferralConfig } from './schemas/referral-config.schema';
 import { User } from 'src/user/schemas/user.schema';
-import { Point } from 'src/point/schemas/point.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { summariseFriendEarnings } from './referral-friend-earnings';
 import { buildReferralReceipt } from './referral-receipt';
-import { UpdateReferralConfigDto } from './dto/referral.dto';
-import { AdminActivityService } from '../activity/admin-activity.service';
-import type { AdminActor } from '../activity/admin-activity.actor';
 import {
   HQ_ACCESS,
   assertInScope,
@@ -32,64 +27,19 @@ const REFERRAL_LIST_MARKET = 'TH';
 
 @Injectable()
 export class ReferralsService {
+  /*
+   * Three dependencies left with the dead endpoints (#2604): the `ReferralConfig`
+   * singleton nothing read, the Point ledger the broken approve/reject wrote to,
+   * and the activity log those two appended to. Everything here now is a read,
+   * and a read writes no audit trail.
+   */
   constructor(
-    @InjectModel(ReferralConfig.name)
-    private readonly referralConfigModel: Model<ReferralConfig>,
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
-    @InjectModel(Point.name)
-    private readonly pointModel: Model<Point>,
     @InjectModel(ReferralPayout.name)
     private readonly referralPayoutModel: Model<ReferralPayout>,
     private readonly referralProgramme: ReferralProgrammeService,
-    private readonly adminActivity: AdminActivityService,
   ) {}
-
-  async getConfig() {
-    const existing = await this.referralConfigModel.findOne().lean().exec();
-    if (existing) {
-      return existing;
-    }
-
-    // Reads never initialize configuration. The superadmin PUT owns the first
-    // persisted singleton; schema defaults fill any omitted fields there.
-    return {
-      enabled: true,
-      reward_type: 'points',
-      referrer_reward: 100,
-      referee_reward: 50,
-      currency: 'points',
-      max_referrals_per_user: 0,
-      require_approval: false,
-    };
-  }
-
-  async updateConfig(data: UpdateReferralConfigDto) {
-    const patch: Partial<UpdateReferralConfigDto> = {};
-    if (data.enabled !== undefined) patch.enabled = data.enabled;
-    if (data.reward_type !== undefined) patch.reward_type = data.reward_type;
-    if (data.referrer_reward !== undefined)
-      patch.referrer_reward = data.referrer_reward;
-    if (data.referee_reward !== undefined)
-      patch.referee_reward = data.referee_reward;
-    if (data.currency !== undefined) patch.currency = data.currency;
-    if (data.max_referrals_per_user !== undefined) {
-      patch.max_referrals_per_user = data.max_referrals_per_user;
-    }
-    if (data.require_approval !== undefined)
-      patch.require_approval = data.require_approval;
-
-    const config = await this.referralConfigModel
-      .findOneAndUpdate(
-        {},
-        { $set: patch },
-        { returnDocument: 'after', upsert: true },
-      )
-      .lean()
-      .exec();
-
-    return config;
-  }
 
   async findAll(
     query: {
@@ -590,147 +540,5 @@ export class ReferralsService {
     if (!value?.trim()) return null;
     const date = new Date(`${value.trim()}T23:59:59.999Z`);
     return Number.isNaN(date.getTime()) ? null : date;
-  }
-
-  async getTree(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
-    const userObjectId = requireObjectId(userId, 'user id');
-
-    const user = await this.userModel.findById(userObjectId).lean().exec();
-    if (!user) {
-      throw new NotFoundException(`User ${userId} not found`);
-    }
-    assertInScope(marketCodesOf(user), access.countrySet);
-
-    const referredUsers = await this.userModel
-      .find(
-        mergeMarketScope(
-          { referred_by: userObjectId.toHexString() },
-          access.countrySet,
-        ),
-      )
-      .select('email username referral_code createdAt')
-      .sort({ createdAt: -1 })
-      .lean()
-      .exec();
-
-    return {
-      referrer: {
-        _id: user._id?.toString(),
-        email: user.email,
-        username: user.username,
-        referral_code: user.referral_code,
-      },
-      referrals: referredUsers.map((u) => ({
-        _id: u._id?.toString(),
-        email: u.email ?? '',
-        username: u.username ?? '',
-        referral_code: u.referral_code ?? '',
-        createdAt: (u as any).createdAt,
-      })),
-      total: referredUsers.length,
-    };
-  }
-
-  async approve(
-    id: string,
-    actor: AdminActor,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
-    const pointId = requireObjectId(id, 'record id');
-    const existing = await this.pointModel
-      .findOne({ _id: pointId, action: 'referral' })
-      .lean()
-      .exec();
-    if (!existing) {
-      throw new NotFoundException(`Referral point record ${id} not found`);
-    }
-    if (existing.user_id) {
-      const user = await this.userModel
-        .findById(existing.user_id)
-        .lean()
-        .exec();
-      if (user) {
-        assertInScope(marketCodesOf(user), access.countrySet);
-      }
-    }
-
-    const point = await this.pointModel
-      .findOneAndUpdate(
-        { _id: pointId, action: 'referral' },
-        { $set: { type: 'add' } },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-
-    if (!point) {
-      throw new NotFoundException(`Referral point record ${id} not found`);
-    }
-
-    // prod-readiness F16: referral approve/reject is a money decision (grants /
-    // reverses the referral payout). Record who did it so the action is
-    // auditable, matching wallets/credit-scores/withdraw-fee-coupons.
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'referral.approved',
-      entity_type: 'point',
-      entity_id: id,
-      summary: 'Approved referral payout',
-      metadata: { referral_point_id: id },
-    });
-
-    return point;
-  }
-
-  async reject(
-    id: string,
-    actor: AdminActor,
-    access: AdminGeoAccess = HQ_ACCESS,
-  ) {
-    const pointId = requireObjectId(id, 'record id');
-    const existing = await this.pointModel
-      .findOne({ _id: pointId, action: 'referral' })
-      .lean()
-      .exec();
-    if (!existing) {
-      throw new NotFoundException(`Referral point record ${id} not found`);
-    }
-    if (existing.user_id) {
-      const user = await this.userModel
-        .findById(existing.user_id)
-        .lean()
-        .exec();
-      if (user) {
-        assertInScope(marketCodesOf(user), access.countrySet);
-      }
-    }
-
-    const point = await this.pointModel
-      .findOneAndUpdate(
-        { _id: pointId, action: 'referral' },
-        { $set: { type: 'remove' } },
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
-
-    if (!point) {
-      throw new NotFoundException(`Referral point record ${id} not found`);
-    }
-
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'referral.rejected',
-      entity_type: 'point',
-      entity_id: id,
-      summary: 'Rejected referral payout',
-      metadata: { referral_point_id: id },
-    });
-
-    return point;
   }
 }
