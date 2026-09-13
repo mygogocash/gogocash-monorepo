@@ -13,18 +13,23 @@
 export const ONBOARDING_SEEN_STORAGE_KEY = "gogocash.onboarding.seen.v1";
 
 /**
- * PostHog UI flag. The gate reads it ONCE, synchronously, when Home mounts
- * (`getUiFlag` in `useOnboardingGate`), so a flag that resolves later never
- * changes the verdict mid-session. Two-phase by design: with a default of
- * "off", a brand-new install whose flags are not cached yet passes straight to
- * Home and meets the intro on its next launch, by which point PostHog has the
- * flag cached. At launch, flip the default to "on": first launches then see it
- * immediately and the flag becomes a pure kill switch.
+ * PostHog UI flag — now a pure KILL SWITCH, not the launch control.
+ *
+ * Which markets see the intro is a superadmin decision in the admin panel
+ * (Markets → App menu → First-launch onboarding), stored as the
+ * `feature.onboarding` chrome slot and defaulting to Off. This flag exists on
+ * top of it to stop the surface everywhere at once without a deploy or a
+ * per-market sweep, and to hold an experiment arm later.
+ *
+ * Hence the default is "on": a device whose flags have not loaded must not be
+ * blocked from an intro its market has switched on. The gate still reads it
+ * ONCE, synchronously, when Home mounts (`getUiFlag` in `useOnboardingGate`),
+ * so a flag that resolves later never changes the verdict mid-session.
  */
 export const ONBOARDING_FLAG_KEY = "onboarding-v1";
 export const ONBOARDING_FLAG_VARIANTS = ["off", "on"] as const;
 export type OnboardingFlag = (typeof ONBOARDING_FLAG_VARIANTS)[number];
-export const ONBOARDING_FLAG_DEFAULT: OnboardingFlag = "off";
+export const ONBOARDING_FLAG_DEFAULT: OnboardingFlag = "on";
 
 /**
  * Every line the slice-1 placeholder renders, so the i18n pin can assert none
@@ -131,6 +136,13 @@ export type OnboardingDecisionInput = {
    * relaunching after the update that ships it must not meet "Welcome".
    */
   signedIn: boolean | null;
+  /**
+   * Whether this market's admin toggle is on (`feature.onboarding` = "live");
+   * `null` until app-chrome has answered for the market. Together with the
+   * `flag` rule above this reproduces `resolveMarketLiveFeature`: the kill
+   * switch and the per-market opinion must BOTH allow it.
+   */
+  marketEnabled: boolean | null;
 };
 
 /**
@@ -151,7 +163,15 @@ export function shouldShowOnboarding(
   if (input.referralId) return false;
   if (!isHomePath(input.pathname)) return false;
   if (input.signedIn) return false;
-  if (input.signedIn === null || input.seen === null) return null;
+  // A resolved "off" needs no further waiting — most launches land here.
+  if (input.marketEnabled === false) return false;
+  if (
+    input.signedIn === null ||
+    input.marketEnabled === null ||
+    input.seen === null
+  ) {
+    return null;
+  }
   return input.seen === false;
 }
 

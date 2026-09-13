@@ -12,10 +12,7 @@ import {
 } from "@gogocash/contracts";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import {
-  isCompareEnabled,
-  isSpendEnabled,
-} from "@mobile/config/featureFlags";
+import { isCompareEnabled, isSpendEnabled } from "@mobile/config/featureFlags";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
@@ -74,6 +71,7 @@ export function parsePublicAppChrome(
       missing_order?: unknown;
       spend?: unknown;
       compare?: unknown;
+      onboarding?: unknown;
     };
     mobile?: { density?: unknown };
   };
@@ -94,6 +92,7 @@ export function parsePublicAppChrome(
       | "feature.missing_order"
       | "feature.spend"
       | "feature.compare"
+      | "feature.onboarding"
       | "mobile.density";
     destination: string;
   }[] = [];
@@ -126,6 +125,7 @@ export function parsePublicAppChrome(
     ["missing_order", "feature.missing_order"],
     ["spend", "feature.spend"],
     ["compare", "feature.compare"],
+    ["onboarding", "feature.onboarding"],
   ] as const;
   for (const [key, slot] of liveFeatures) {
     const value = body.features?.[key];
@@ -146,9 +146,10 @@ export function parsePublicAppChrome(
   }
   const resolved = resolveAppChrome(rows, market);
   const badgeBody =
-    typeof (payload as { feature_badges?: unknown }).feature_badges === "object" &&
+    typeof (payload as { feature_badges?: unknown }).feature_badges ===
+      "object" &&
     (payload as { feature_badges?: unknown }).feature_badges !== null
-      ? ((payload as { feature_badges: Record<string, unknown> }).feature_badges)
+      ? (payload as { feature_badges: Record<string, unknown> }).feature_badges
       : undefined;
   if (!badgeBody) return resolved;
   const feature_badges = { ...resolved.feature_badges };
@@ -235,37 +236,69 @@ export function resetAppChromeCacheForTests(): void {
  * Quest default; a successful GET then replaces it. A failed GET never
  * empties the bar.
  */
-export function useAppChrome(
+/**
+ * `settled` is false until the GET has resolved (or timed out) at least once
+ * for this market.
+ *
+ * Every consumer but one wants `useAppChrome`, which answers immediately with
+ * the compiled default and swaps in the real answer when it lands — a nav bar
+ * must paint now. A one-shot gate cannot do that: it decides once and lives
+ * with the answer, so "we have not asked yet" has to be distinguishable from
+ * "the admin said off". Hence the status variant rather than a second fetch.
+ */
+export type AppChromeStatus = {
+  chrome: ResolvedAppChrome;
+  settled: boolean;
+};
+
+export function useAppChromeStatus(
   market: string | null | undefined,
-): ResolvedAppChrome {
+): AppChromeStatus {
   const key = chromeCacheKey(market);
-  const [chrome, setChrome] = useState<ResolvedAppChrome>(() =>
-    chromeBeforeFetch(key),
-  );
+  const [status, setStatus] = useState<AppChromeStatus>(() => ({
+    chrome: chromeBeforeFetch(key),
+    settled: false,
+  }));
 
   useEffect(() => {
-    setChrome(chromeBeforeFetch(key));
+    setStatus({ chrome: chromeBeforeFetch(key), settled: false });
     let cancelled = false;
     void fetchAppChrome(getMobileEnv().apiUrl, fetch, key).then((next) => {
-      if (!cancelled && next) setChrome(next);
+      if (cancelled) return;
+      // A failed fetch still settles: the answer is then the compiled default,
+      // which for onboarding is "hidden". Never leave a gate waiting forever.
+      setStatus((previous) => ({
+        chrome: next ?? previous.chrome,
+        settled: true,
+      }));
     });
     return () => {
       cancelled = true;
     };
   }, [key]);
 
-  return chrome;
+  return status;
 }
 
-export function useSessionAppChrome(): ResolvedAppChrome {
+export function useAppChrome(
+  market: string | null | undefined,
+): ResolvedAppChrome {
+  return useAppChromeStatus(market).chrome;
+}
+
+export function useSessionAppChromeStatus(): AppChromeStatus {
   const session = useMobileSessionSnapshot();
   const { region } = useRegion();
-  return useAppChrome(
+  return useAppChromeStatus(
     resolveBottomNavMarket(
       typeof session?.market === "string" ? session.market : undefined,
       region,
     ),
   );
+}
+
+export function useSessionAppChrome(): ResolvedAppChrome {
+  return useSessionAppChromeStatus().chrome;
 }
 
 export function useMarketGoLinkMode(): ChromeGoLinkMode {
@@ -293,7 +326,6 @@ export function useMarketCompareEnabled(): boolean {
     resolveMarketLiveFeature(chrome.features.compare, isCompareEnabled())
   );
 }
-
 
 const PROFILE_HREF_FEATURE: ReadonlyArray<[string, AppChromeFeatureKey]> = [
   ["/referral", "referral"],

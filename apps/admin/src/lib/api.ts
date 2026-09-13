@@ -1589,6 +1589,7 @@ class ApiClient {
         missing_order?: "hidden" | "live";
         spend?: "hidden" | "live";
         compare?: "hidden" | "live";
+        onboarding?: "hidden" | "live";
       };
       feature_badges?: {
         golink?: "none" | "beta";
@@ -1600,6 +1601,7 @@ class ApiClient {
         missing_order?: "none" | "beta";
         spend?: "none" | "beta";
         compare?: "none" | "beta";
+        onboarding?: "none" | "beta";
       };
       mobile_density?: MobileNavDensity;
     },

@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   flagReads: 0,
   isAuthed: false,
   ready: true,
+  marketOnboarding: "live" as "hidden" | "live",
+  chromeSettled: true,
 }));
 
 vi.mock("expo-router", () => ({
@@ -42,6 +44,15 @@ vi.mock("@mobile/auth/useAuthGuardSession", () => ({
   useAuthGuardSession: () => ({ isAuthed: h.isAuthed, ready: h.ready }),
 }));
 
+// The real hook reaches for the locale/region providers to pick a market; the
+// gate only cares about the answer and whether it has arrived yet.
+vi.mock("@mobile/navigation/appChrome", () => ({
+  useSessionAppChromeStatus: () => ({
+    chrome: { features: { onboarding: h.marketOnboarding } },
+    settled: h.chromeSettled,
+  }),
+}));
+
 import {
   ONBOARDING_SEEN_STORAGE_KEY,
   setOnboardingSeenStoreForTests,
@@ -66,6 +77,8 @@ describe("useOnboardingGate", () => {
     h.flagReads = 0;
     h.isAuthed = false;
     h.ready = true;
+    h.marketOnboarding = "live";
+    h.chromeSettled = true;
     setOnboardingSeenStoreForTests(fakeStore(false));
   });
   afterEach(() => setOnboardingSeenStoreForTests(null));
@@ -120,6 +133,32 @@ describe("useOnboardingGate", () => {
       expect(result.current).toBe("pass");
     },
   );
+
+  it("given the market toggle off > then it passes on the first render, whatever the device flag says", () => {
+    h.flag = "on";
+    h.marketOnboarding = "hidden";
+    const { result } = renderHook(() => useOnboardingGate());
+    expect(result.current).toBe("pass");
+  });
+
+  it("given app-chrome has not answered yet > then it holds, then decides on the answer", async () => {
+    h.flag = "on";
+    h.chromeSettled = false;
+    const { result, rerender } = renderHook(() => useOnboardingGate());
+    expect(result.current).toBe("loading");
+    h.chromeSettled = true;
+    rerender();
+    await waitFor(() => expect(result.current).toBe("show"));
+  });
+
+  it("given a verdict > then a later market flip cannot flip it", async () => {
+    h.flag = "on";
+    const { result, rerender } = renderHook(() => useOnboardingGate());
+    await waitFor(() => expect(result.current).toBe("show"));
+    h.marketOnboarding = "hidden";
+    rerender();
+    expect(result.current).toBe("show");
+  });
 
   it("given a verdict > then a later pathname change cannot flip it", async () => {
     h.flag = "on";

@@ -33,6 +33,7 @@ export const APP_CHROME_SLOTS = [
   "feature.missing_order",
   "feature.spend",
   "feature.compare",
+  "feature.onboarding",
   "mobile.density",
 ] as const;
 export type AppChromeSlot = (typeof APP_CHROME_SLOTS)[number];
@@ -61,8 +62,7 @@ export type HiddenLiveFeatureState =
  * a Beta pill. Absent / unknown → none.
  */
 export const APP_CHROME_FEATURE_BADGES = ["none", "beta"] as const;
-export type AppChromeFeatureBadge =
-  (typeof APP_CHROME_FEATURE_BADGES)[number];
+export type AppChromeFeatureBadge = (typeof APP_CHROME_FEATURE_BADGES)[number];
 
 export const COMPILED_DEFAULT_FEATURE_BADGE: AppChromeFeatureBadge = "none";
 
@@ -86,6 +86,17 @@ export const COMPILED_DEFAULT_HIDDEN_LIVE: HiddenLiveFeatureState = "live";
 /** GoGoSpend/GoGoCompare: absent rows mean Off, not live. */
 export const COMPILED_DEFAULT_SPEND: HiddenLiveFeatureState = "hidden";
 export const COMPILED_DEFAULT_COMPARE: HiddenLiveFeatureState = "hidden";
+/**
+ * First-launch onboarding: absent rows mean Off.
+ *
+ * Deliberately the opposite of this module's usual "no opinion" doctrine. The
+ * rest of chrome defaults live because a missing answer must never make the
+ * bottom bar worse than a build with no network. An intro screen inverts that:
+ * a device that cannot reach the API has nothing to introduce, and showing the
+ * tour anyway would greet a member on a plane with a one-shot screen that then
+ * marks itself seen. Off until a superadmin turns it on for the market.
+ */
+export const COMPILED_DEFAULT_ONBOARDING: HiddenLiveFeatureState = "hidden";
 export const COMPILED_DEFAULT_MOBILE_DENSITY: MobileNavDensity = 5;
 
 export const QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE =
@@ -101,6 +112,7 @@ export type AppChromeFeatures = {
   missing_order: HiddenLiveFeatureState;
   spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
+  onboarding: HiddenLiveFeatureState;
 };
 
 export type AppChromeFeatureKey = keyof AppChromeFeatures;
@@ -131,6 +143,7 @@ export const COMPILED_DEFAULT_FEATURE_BADGES: AppChromeFeatureBadges = {
   missing_order: COMPILED_DEFAULT_FEATURE_BADGE,
   spend: COMPILED_DEFAULT_FEATURE_BADGE,
   compare: COMPILED_DEFAULT_FEATURE_BADGE,
+  onboarding: COMPILED_DEFAULT_FEATURE_BADGE,
 };
 
 export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
@@ -145,6 +158,7 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
     missing_order: COMPILED_DEFAULT_HIDDEN_LIVE,
     spend: COMPILED_DEFAULT_SPEND,
     compare: COMPILED_DEFAULT_COMPARE,
+    onboarding: COMPILED_DEFAULT_ONBOARDING,
   },
   feature_badges: COMPILED_DEFAULT_FEATURE_BADGES,
   desktop: { quest_pill: true },
@@ -290,7 +304,8 @@ export function isKnownChromeDestination(
     slot === "feature.credit_score" ||
     slot === "feature.missing_order" ||
     slot === "feature.spend" ||
-    slot === "feature.compare"
+    slot === "feature.compare" ||
+    slot === "feature.onboarding"
   ) {
     return isHiddenLiveFeatureState(destination);
   }
@@ -454,6 +469,14 @@ export function resolveAppChrome(
       "feature.compare",
       COMPILED_DEFAULT_COMPARE,
     ),
+    // The 4th argument is load-bearing: without it this silently inherits
+    // COMPILED_DEFAULT_HIDDEN_LIVE ("live") and every market ships the tour on.
+    onboarding: recordedHiddenLive(
+      rows,
+      code,
+      "feature.onboarding",
+      COMPILED_DEFAULT_ONBOARDING,
+    ),
   };
 
   const feature_badges: AppChromeFeatureBadges = {
@@ -495,6 +518,12 @@ export function resolveAppChrome(
       code,
       "feature.compare",
       features.compare,
+    ),
+    onboarding: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.onboarding",
+      features.onboarding,
     ),
   };
 

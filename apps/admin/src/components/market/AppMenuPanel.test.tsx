@@ -119,6 +119,33 @@ describe("AppMenuPanel", () => {
     expect(screen.getByText("🏆 Quest")).toBeTruthy();
   });
 
+  it("First-launch onboarding starts Off and saves as a per-market switch", async () => {
+    /*
+     * The customer app fails CLOSED on this one: an unfetched or unreachable
+     * market resolves to "hidden", so a market that has never been touched
+     * here shows no tour. This is the control that turns it on.
+     */
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    const group = within(
+      screen.getByRole("radiogroup", { name: "First-launch onboarding" }),
+    );
+    expect(group.getByRole("radio", { name: /^Off/ })).toBeChecked();
+
+    await userEvent.click(group.getByRole("radio", { name: /^On/ }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          features: expect.objectContaining({ onboarding: "live" }),
+        }),
+      );
+    });
+  });
+
   it("Save writes features and the 4th tab for one market", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
@@ -139,6 +166,7 @@ describe("AppMenuPanel", () => {
           missing_order: "live",
           spend: "hidden",
           compare: "hidden",
+          onboarding: "hidden",
         },
         feature_badges: {
           golink: "none",
@@ -150,6 +178,7 @@ describe("AppMenuPanel", () => {
           missing_order: "none",
           spend: "none",
           compare: "none",
+          onboarding: "none",
         },
         mobile_density: 5,
       });
@@ -182,6 +211,7 @@ describe("AppMenuPanel", () => {
           missing_order: "live",
           spend: "hidden",
           compare: "hidden",
+          onboarding: "hidden",
         },
         feature_badges: {
           golink: "none",
@@ -193,6 +223,7 @@ describe("AppMenuPanel", () => {
           missing_order: "none",
           spend: "none",
           compare: "none",
+          onboarding: "none",
         },
         mobile_density: 5,
       });
@@ -240,6 +271,7 @@ describe("AppMenuPanel", () => {
           missing_order: "live",
           spend: "hidden",
           compare: "hidden",
+          onboarding: "hidden",
         },
         feature_badges: {
           golink: "none",
@@ -251,6 +283,7 @@ describe("AppMenuPanel", () => {
           missing_order: "none",
           spend: "none",
           compare: "none",
+          onboarding: "none",
         },
         mobile_density: 3,
       });

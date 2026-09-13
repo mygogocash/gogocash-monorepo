@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
 
-import { COMPILED_DEFAULT_APP_CHROME } from "@gogocash/contracts";
+import {
+  COMPILED_DEFAULT_APP_CHROME,
+  resolveAppChrome,
+} from "@gogocash/contracts";
 import {
   fetchAppChrome,
   parsePublicAppChrome,
@@ -45,6 +48,7 @@ describe("parsePublicAppChrome", () => {
         missing_order: "live",
         spend: "hidden",
         compare: "hidden",
+        onboarding: "hidden",
       },
       feature_badges: {
         golink: "none",
@@ -56,6 +60,7 @@ describe("parsePublicAppChrome", () => {
         missing_order: "none",
         spend: "none",
         compare: "none",
+        onboarding: "none",
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -146,7 +151,6 @@ describe("fetchAppChrome", () => {
   });
 });
 
-
 describe("feature_badges", () => {
   it("keeps Beta from the public payload when the feature is live", () => {
     const chrome = parsePublicAppChrome({
@@ -171,10 +175,44 @@ describe("feature_badges", () => {
   });
 });
 
-
 describe("featureBetaBadge copy", () => {
   it("resolves Beta in Thai and Vietnamese", () => {
     expect(translateCopy("Beta", "th")).toBe("เบต้า");
     expect(translateCopy("Beta", "vi")).toBe("Beta");
+  });
+});
+
+describe("first-launch onboarding slot", () => {
+  /*
+   * The intro is the one chrome feature that must fail CLOSED. Every other
+   * key defaults live so a missing answer never makes the bottom bar worse
+   * than an offline build; an intro has nothing to introduce offline, and
+   * showing it anyway burns the one-shot (it marks itself seen on dismiss).
+   */
+  it("given no recorded row > then the market is Off, not live", () => {
+    expect(resolveAppChrome([], "TH").features.onboarding).toBe("hidden");
+    expect(COMPILED_DEFAULT_APP_CHROME.features.onboarding).toBe("hidden");
+  });
+
+  it("given the admin turned it on > then the parsed payload carries it through", async () => {
+    const chrome = await fetchAppChrome(
+      API,
+      vi.fn(async () =>
+        okResponse({ market: "TH", features: { onboarding: "live" } }),
+      ) as unknown as typeof fetch,
+      "TH",
+    );
+    expect(chrome?.features.onboarding).toBe("live");
+  });
+
+  it("given an unreachable API > then the market stays Off", async () => {
+    const chrome = await fetchAppChrome(
+      API,
+      (() => Promise.reject(new Error("offline"))) as unknown as typeof fetch,
+      "TH",
+    );
+    // No last-good for this market: the caller falls back to the compiled
+    // default, which is what `useAppChromeStatus` reports once settled.
+    expect(chrome?.features.onboarding ?? "hidden").toBe("hidden");
   });
 });

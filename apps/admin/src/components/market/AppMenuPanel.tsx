@@ -43,6 +43,7 @@ type Draft = {
   missing_order: HiddenLiveFeatureState;
   spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
+  onboarding: HiddenLiveFeatureState;
   badges: AppChromeFeatureBadges;
   bottom_nav_4: BottomNav4Destination;
   density: MobileNavDensity;
@@ -59,6 +60,7 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
     missing_order: chrome.features.missing_order,
     spend: chrome.features.spend,
     compare: chrome.features.compare,
+    onboarding: chrome.features.onboarding,
     badges: { ...chrome.feature_badges },
     bottom_nav_4: chrome.bottom_nav_4,
     density: chrome.mobile.density,
@@ -473,6 +475,7 @@ export default function AppMenuPanel({
       draft.missing_order !== saved.features.missing_order ||
       draft.spend !== saved.features.spend ||
       draft.compare !== saved.features.compare ||
+      draft.onboarding !== saved.features.onboarding ||
       draft.badges.golink !== saved.feature_badges.golink ||
       draft.badges.quest !== saved.feature_badges.quest ||
       draft.badges.gogopass !== saved.feature_badges.gogopass ||
@@ -482,6 +485,7 @@ export default function AppMenuPanel({
       draft.badges.missing_order !== saved.feature_badges.missing_order ||
       draft.badges.spend !== saved.feature_badges.spend ||
       draft.badges.compare !== saved.feature_badges.compare ||
+      draft.badges.onboarding !== saved.feature_badges.onboarding ||
       draft.density !== saved.mobile.density);
   const questTabLocked = draft.quest === "hidden";
 
@@ -519,6 +523,7 @@ export default function AppMenuPanel({
           missing_order: draft.missing_order,
           spend: draft.spend,
           compare: draft.compare,
+          onboarding: draft.onboarding,
         },
         feature_badges: {
           golink: draft.golink === "live" ? draft.badges.golink : "none",
@@ -535,6 +540,8 @@ export default function AppMenuPanel({
               : "none",
           spend: draft.spend === "live" ? draft.badges.spend : "none",
           compare: draft.compare === "live" ? draft.badges.compare : "none",
+          onboarding:
+            draft.onboarding === "live" ? draft.badges.onboarding : "none",
         },
         mobile_density: draft.density,
       });
@@ -840,6 +847,20 @@ export default function AppMenuPanel({
             }))
           }
         />
+        <HiddenLiveRadios
+          name="onboarding"
+          legend="First-launch onboarding"
+          value={draft.onboarding}
+          onChange={(onboarding) =>
+            setDraft((current) => ({ ...current, onboarding }))
+          }
+        />
+        <p className="text-head-sm-desc -mt-3 text-gray-600 dark:text-gray-400">
+          The welcome tour a brand-new install sees once, before it signs in.
+          Off means straight to Home. It never interrupts a signed-in member, an
+          invite link, or a deep link into any other screen. No Beta pill — the
+          tour has no Profile row to put one on.
+        </p>
         <GatedFeatureBlock
           name="spend"
           legend="GoGoSpend"

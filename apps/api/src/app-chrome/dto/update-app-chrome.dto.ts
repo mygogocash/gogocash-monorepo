@@ -84,6 +84,12 @@ export class AppChromeFeaturesDto {
   @IsString()
   @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
   compare?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  onboarding?: HiddenLiveFeatureState;
 }
 
 /**
@@ -144,6 +150,12 @@ export class AppChromeFeatureBadgesDto {
   @IsString()
   @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
   compare?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  onboarding?: AppChromeFeatureBadge;
 }
 
 /**

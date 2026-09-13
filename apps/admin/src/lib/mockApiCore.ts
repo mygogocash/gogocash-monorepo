@@ -4926,6 +4926,7 @@ async function handleMockPATCH(
       "missing_order",
       "spend",
       "compare",
+      "onboarding",
     ] as const) {
       if (features[key] === undefined) continue;
       const destination = String(features[key]);
@@ -4950,6 +4951,7 @@ async function handleMockPATCH(
       "missing_order",
       "spend",
       "compare",
+      "onboarding",
     ] as const;
     for (const key of badgeKeys) {
       if (badges[key] === undefined) continue;

@@ -272,6 +272,7 @@ const FEATURE_SLOT_KEYS: ReadonlyArray<{
   { key: 'missing_order', slot: 'feature.missing_order' },
   { key: 'spend', slot: 'feature.spend' },
   { key: 'compare', slot: 'feature.compare' },
+  { key: 'onboarding', slot: 'feature.onboarding' },
 ];
 
 function patchedCells(
@@ -341,6 +342,8 @@ function previousValue(
       return previous.features.spend;
     case 'feature.compare':
       return previous.features.compare;
+    case 'feature.onboarding':
+      return previous.features.onboarding;
     case 'mobile.density':
       return String(previous.mobile.density);
   }
@@ -374,6 +377,8 @@ function chromeAuditSummary(
       return `${market} GoGoSpend is now ${destination}${badgeSuffix}`;
     case 'feature.compare':
       return `${market} GoGoCompare is now ${destination}${badgeSuffix}`;
+    case 'feature.onboarding':
+      return `${market} first-launch onboarding is now ${destination}${badgeSuffix}`;
     case 'mobile.density':
       return `${market} nav density is now ${destination}`;
   }

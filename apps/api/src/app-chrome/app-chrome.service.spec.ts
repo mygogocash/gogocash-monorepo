@@ -92,6 +92,7 @@ describe('AppChromeService', () => {
         missing_order: 'live',
         spend: 'hidden',
         compare: 'hidden',
+        onboarding: 'hidden',
       },
       feature_badges: {
         golink: 'none',
@@ -103,6 +104,7 @@ describe('AppChromeService', () => {
         missing_order: 'none',
         spend: 'none',
         compare: 'none',
+        onboarding: 'none',
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -128,6 +130,7 @@ describe('AppChromeService', () => {
         missing_order: 'live',
         spend: 'hidden',
         compare: 'hidden',
+        onboarding: 'hidden',
       },
       profile_quest_history: true,
     });

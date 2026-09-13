@@ -118,6 +118,7 @@ describe("shouldShowOnboarding", () => {
     pathname: "/",
     referralId: undefined as string | undefined,
     signedIn: false as boolean | null,
+    marketEnabled: true as boolean | null,
   };
 
   it("given a first native launch to Home with the flag on > then it shows", () => {
@@ -177,18 +178,43 @@ describe("shouldShowOnboarding", () => {
     ).toBe(false);
   });
 
-  it("declares the flag as a PostHog UI flag with on/off variants, defaulting off during rollout", () => {
+  it("given the market toggle is off > then it never shows, whatever the device flag says", () => {
+    // The admin panel owns this: Markets → App menu → First-launch onboarding,
+    // stored as the `feature.onboarding` chrome slot.
+    expect(shouldShowOnboarding({ ...happy, marketEnabled: false })).toBe(
+      false,
+    );
+    expect(
+      shouldShowOnboarding({ ...happy, marketEnabled: false, seen: null }),
+    ).toBe(false);
+  });
+
+  it("given app-chrome has not answered yet > then it holds rather than guessing the market", () => {
     /*
-     * Two-phase rollout, on purpose. The gate snapshots the flag ONCE when Home
-     * mounts (`getUiFlag`), so with a default of "off" a brand-new install
-     * whose flags are not cached yet passes straight to Home and meets the
-     * intro on its next launch, by which point PostHog has the flag cached.
-     * Once the surface is launched, flip the default to "on" so first launches
-     * see it immediately and the flag becomes a pure kill switch.
+     * The compiled default for an unfetched market is "hidden", so treating
+     * "not asked yet" as a real answer would mean a first launch never sees the
+     * intro — the one launch it exists for. Holding costs a loading frame.
+     */
+    expect(shouldShowOnboarding({ ...happy, marketEnabled: null })).toBe(null);
+    expect(
+      shouldShowOnboarding({ ...happy, marketEnabled: null, flag: "off" }),
+    ).toBe(false);
+    expect(
+      shouldShowOnboarding({ ...happy, marketEnabled: null, signedIn: true }),
+    ).toBe(false);
+  });
+
+  it("declares the flag as a PostHog UI flag with on/off variants, defaulting ON because it is only a kill switch", () => {
+    /*
+     * The launch control is the per-market admin toggle (`feature.onboarding`,
+     * compiled default "hidden"), so nothing shows until a superadmin turns a
+     * market on. This flag exists to stop the surface everywhere at once
+     * without a deploy. Defaulting it "off" would mean a device whose PostHog
+     * flags have not loaded ignores a market its admin has switched on.
      */
     expect(ONBOARDING_FLAG_KEY).toBe("onboarding-v1");
     expect([...ONBOARDING_FLAG_VARIANTS]).toEqual(["off", "on"]);
-    expect(ONBOARDING_FLAG_DEFAULT).toBe("off");
+    expect(ONBOARDING_FLAG_DEFAULT).toBe("on");
   });
 });
 
@@ -277,6 +303,18 @@ describe("onboarding route wiring", () => {
     const gate = read("src/onboarding/useOnboardingGate.ts");
     expect(gate).toMatch(/getUiFlag\(/);
     expect(gate).not.toMatch(/useUiFlag\(/);
+  });
+
+  it("reads the market toggle from app-chrome, and only once it has settled", () => {
+    /*
+     * `useSessionAppChrome` answers instantly with the compiled default, which
+     * for onboarding is "hidden" — a gate that latched on that would never show
+     * the intro on the launch it is for. The status variant carries `settled`.
+     */
+    const gate = read("src/onboarding/useOnboardingGate.ts");
+    expect(gate).toMatch(/useSessionAppChromeStatus\(\)/);
+    expect(gate).toMatch(/chrome\.features\.onboarding === "live"/);
+    expect(gate).toMatch(/chromeSettled\s*\?/);
   });
 
   it("redirects imperatively, the way /profile does — <Redirect> cannot reach the root stack from inside (tabs)", () => {

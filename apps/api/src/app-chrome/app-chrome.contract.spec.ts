@@ -1,10 +1,13 @@
 import {
   APP_CHROME_LAUNCH_SEED,
+  APP_CHROME_SLOTS,
   COMPILED_DEFAULT_APP_CHROME,
   COMPILED_DEFAULT_BOTTOM_NAV_4,
   COMPILED_DEFAULT_MOBILE_DENSITY,
+  COMPILED_DEFAULT_ONBOARDING,
   QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
   isBottomNav4Destination,
+  isKnownChromeDestination,
   profileQuestHistoryVisible,
   resolveAppChrome,
   resolveAppChromeMatrix,
@@ -25,6 +28,7 @@ const LIVE_FEATURES = {
   missing_order: 'live' as const,
   spend: 'hidden' as const,
   compare: 'hidden' as const,
+  onboarding: 'hidden' as const,
 };
 
 const NONE_BADGES = {
@@ -37,6 +41,7 @@ const NONE_BADGES = {
   missing_order: 'none' as const,
   spend: 'none' as const,
   compare: 'none' as const,
+  onboarding: 'none' as const,
 };
 
 const VN_SEEDED = {
@@ -313,5 +318,41 @@ describe('APP_CHROME_LAUNCH_SEED', () => {
       VN: 'favorites',
       PH: 'favorites',
     });
+  });
+});
+
+describe('first-launch onboarding slot', () => {
+  /*
+   * Every other chrome feature defaults live: a missing answer must never make
+   * the bottom bar worse than a build with no network. The intro inverts that
+   * — an offline device has nothing to introduce, and showing it anyway burns
+   * a one-shot screen that marks itself seen on dismiss. So absent rows mean
+   * Off, and the admin panel is the only thing that turns a market on.
+   */
+  it('given no recorded row > then every market resolves Off', () => {
+    expect(COMPILED_DEFAULT_ONBOARDING).toBe('hidden');
+    for (const market of ['TH', 'VN', 'PH']) {
+      expect(resolveAppChrome([], market).features.onboarding).toBe('hidden');
+    }
+  });
+
+  it('given a superadmin turned it on > then that market alone resolves live', () => {
+    const rows = [
+      { market: 'TH', slot: 'feature.onboarding', destination: 'live' },
+    ];
+    expect(resolveAppChrome(rows, 'TH').features.onboarding).toBe('live');
+    expect(resolveAppChrome(rows, 'VN').features.onboarding).toBe('hidden');
+  });
+
+  it('accepts only the binary states, so a stray golink value cannot leak in', () => {
+    expect(isKnownChromeDestination('feature.onboarding', 'live')).toBe(true);
+    expect(isKnownChromeDestination('feature.onboarding', 'hidden')).toBe(true);
+    expect(isKnownChromeDestination('feature.onboarding', 'coming_soon')).toBe(
+      false,
+    );
+  });
+
+  it('is a declared slot, so the admin PATCH can persist it', () => {
+    expect(APP_CHROME_SLOTS).toContain('feature.onboarding');
   });
 });

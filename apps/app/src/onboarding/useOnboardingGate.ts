@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { useLocalSearchParams, usePathname } from "expo-router";
 
 import { getUiFlag } from "@mobile/analytics/uiFlags";
+import { useSessionAppChromeStatus } from "@mobile/navigation/appChrome";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import {
   ONBOARDING_FLAG_DEFAULT,
@@ -47,8 +48,8 @@ function firstParam(value: string | string[] | undefined): string | undefined {
  *   and the intro waits for the next one.
  * - The verdict is latched the first time it is decidable, so nothing that
  *   changes afterwards (the pathname as the redirect lands, a param, the
- *   session resolving) can flip a mounted Home back to "loading" or re-fire
- *   the redirect.
+ *   session or the market's chrome resolving) can flip a mounted Home back to
+ *   "loading" or re-fire the redirect.
  *
  * Mounted by the Home tab only. Deep links to any other route never call it,
  * which is what keeps an affiliate or GoGoTrack launch from landing on a tour.
@@ -66,6 +67,10 @@ export function useOnboardingGate(): OnboardingGateState {
   const params = useLocalSearchParams<ReferralParams>();
   const referralId = firstParam(params.referral_id) ?? firstParam(params.ref);
   const { isAuthed, ready } = useAuthGuardSession();
+  // Per-market admin toggle. `settled` is what keeps a cold launch from
+  // reading the compiled default ("hidden") as a real "no" — see
+  // useAppChromeStatus. A fetch that fails still settles, on that default.
+  const { chrome, settled: chromeSettled } = useSessionAppChromeStatus();
   const verdict = useRef<OnboardingGateState | null>(null);
 
   useEffect(() => {
@@ -89,6 +94,9 @@ export function useOnboardingGate(): OnboardingGateState {
       pathname,
       referralId,
       signedIn: ready ? isAuthed : null,
+      marketEnabled: chromeSettled
+        ? chrome.features.onboarding === "live"
+        : null,
     });
     if (decision !== null) verdict.current = decision ? "show" : "pass";
   }

@@ -20,12 +20,12 @@ Collection: `market_app_chrome`, one row per `(market, slot)`.
 
 ## Two layers
 
-| Layer     | Slots                                                                                                                                                                                                   | Meaning                                                                                                  |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Features  | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order`, `feature.spend`, `feature.compare` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. `feature.spend` and `feature.compare` compiled defaults are **hidden**. |
-| Beta badge | Optional `badge` on each feature row (`none` / `beta`); resolved as `feature_badges.*` | When a feature is **live**, admin can check **Show Beta badge**. Customer Profile rows only (hub, desktop rail, profile menu). Not bottom-nav. Distinct from GoLink **Soon** (`coming_soon`). Off / non-live clears the badge. |
-| Placement | `bottom_nav_4` (`quest` / `favorites` / `hidden`)                                                                                                                                                       | Which closed destination owns the 4th mobile tab.                                                        |
-| Density   | `mobile.density` (`5` / `3`)                                                                                                                                                                            | Country default for how many phone tabs to draw.                                                         |
+| Layer      | Slots                                                                                                                                                                                                                                                             | Meaning                                                                                                                                                                                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Features   | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order`, `feature.spend`, `feature.compare`, `feature.onboarding` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. `feature.spend`, `feature.compare` and `feature.onboarding` compiled defaults are **hidden**.                         |
+| Beta badge | Optional `badge` on each feature row (`none` / `beta`); resolved as `feature_badges.*`                                                                                                                                                                            | When a feature is **live**, admin can check **Show Beta badge**. Customer Profile rows only (hub, desktop rail, profile menu). Not bottom-nav. Distinct from GoLink **Soon** (`coming_soon`). Off / non-live clears the badge. |
+| Placement  | `bottom_nav_4` (`quest` / `favorites` / `hidden`)                                                                                                                                                                                                                 | Which closed destination owns the 4th mobile tab.                                                                                                                                                                              |
+| Density    | `mobile.density` (`5` / `3`)                                                                                                                                                                                                                                      | Country default for how many phone tabs to draw.                                                                                                                                                                               |
 
 5 tabs = Home · GoGoLink · Wallet · 4th tab · Profile. 3 tabs = Home · Wallet · Profile. Wallet stays mint-centre. Members can override 3 vs 5 on this device in Account Settings → Navigation bar; the override cannot show a product the country turned off.
 
@@ -34,6 +34,28 @@ Derived: desktop Quest pill and Profile → GoGoQuest History follow **GoGoQuest
 Who can use Spend/Compare (Off / Allowlist / Everyone) is on the same country App menu block as the On/Off radios, and also on **Markets → Product access** (`/product-access`) for named grants. Empty allowlist means nobody. Country On plus who Off still means nobody. Save the country radios; Who PATCHes immediately.
 
 Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. No 6th tab. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere. The same ceiling applies to GoGoPass, GoGoTrack, referral reward, credit score, missing-order evidence, GoGoSpend, and GoGoCompare — admin country On cannot override a binary hide.
+
+## First-launch onboarding
+
+`feature.onboarding` is the welcome tour a brand-new install sees once before it
+signs in. Off (the compiled default, so a market nobody has touched shows no
+tour) means straight to Home.
+
+It is the one feature that fails **closed**: every other slot defaults live so a
+missing answer never makes the bottom bar worse than an offline build, but an
+offline device has nothing to introduce, and showing the tour anyway burns a
+one-shot screen that marks itself seen when dismissed. A device that cannot
+reach `GET /app-chrome` therefore shows no tour.
+
+It never interrupts a signed-in member, an invite link (`?referral_id=` or
+`?ref=`), a deep link into any other screen, or the web app. Seen-ness is per
+device (key `gogocash.onboarding.seen.v1`), not per account.
+
+Above this sits the PostHog kill switch `onboarding-v1` (default **on**): it
+stops the tour in every market at once without a deploy. Country On plus the
+kill switch Off means nobody — the same shape as Spend/Compare's Who rule.
+
+No Beta badge: the tour has no Profile row to pin a pill to.
 
 ## PH example
 
