@@ -663,6 +663,124 @@ const WithdrawDetail = () => {
     [],
   );
 
+  /** Same DataGrid chrome as Withdraw Transactions — not stacked account cards. */
+  const columnWithdrawMethods = useMemo<GridColDef[]>(
+    () => [
+      { field: "rowIndex", headerName: "#", width: 44, sortable: false },
+      {
+        field: "bank_name",
+        headerName: "Bank",
+        width: 180,
+        renderCell: (params) => {
+          const value =
+            typeof params.value === "string" && params.value.trim()
+              ? params.value
+              : "N/A";
+          return (
+            <span className="inline-flex min-w-0 items-center">
+              <span className="truncate">{value}</span>
+              <CopyButton value={value} />
+            </span>
+          );
+        },
+      },
+      {
+        field: "account_name",
+        headerName: "Account Name",
+        width: 180,
+        renderCell: (params) => {
+          const value =
+            typeof params.value === "string" && params.value.trim()
+              ? params.value
+              : "N/A";
+          return (
+            <span className="inline-flex min-w-0 items-center">
+              <span className="truncate">{value}</span>
+              <CopyButton value={value} />
+            </span>
+          );
+        },
+      },
+      {
+        field: "account_no",
+        headerName: "Account Number",
+        width: 160,
+        renderCell: (params) => {
+          const raw = params.value;
+          const value =
+            raw == null || raw === "" ? "N/A" : String(raw).trim() || "N/A";
+          return (
+            <span className="inline-flex min-w-0 items-center">
+              <span className="truncate">{value}</span>
+              <CopyButton value={value} />
+            </span>
+          );
+        },
+      },
+      {
+        field: "method",
+        headerName: "Method",
+        width: 130,
+        renderCell: (params) => (
+          <span>{typeof params.value === "string" ? params.value : "—"}</span>
+        ),
+      },
+      {
+        field: "address",
+        headerName: "Address",
+        width: 180,
+        sortable: false,
+        renderCell: (params) => {
+          const method = params.row?.method;
+          if (method === "bank_transfer" || method == null || method === "") {
+            return <span>—</span>;
+          }
+          const value =
+            typeof params.value === "string" && params.value.trim()
+              ? params.value
+              : "N/A";
+          return (
+            <span className="inline-flex min-w-0 items-center">
+              <span className="truncate">{value}</span>
+              <CopyButton value={value} />
+            </span>
+          );
+        },
+      },
+      {
+        field: "is_default",
+        headerName: "Default",
+        width: 110,
+        sortable: false,
+        renderCell: (params) =>
+          params.value ? (
+            <span
+              title="Default withdrawal method"
+              className="bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="h-3.5 w-3.5"
+                aria-hidden="true"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.5 7.6a1 1 0 0 1-1.42.006l-3.5-3.5a1 1 0 1 1 1.414-1.414l2.79 2.79 6.796-6.89a1 1 0 0 1 1.414-.006Z"
+                  clipRule="evenodd"
+                />
+              </svg>
+              Default
+            </span>
+          ) : (
+            <span className="text-gray-400 dark:text-gray-500">—</span>
+          ),
+      },
+    ],
+    [],
+  );
+
   // System fee % (e.g. 30 = 30%) — split between GGC and the user. The same
   // formula drives the Approved/Pending/Rejected totals lower on this page,
   // so showing it per-row keeps the table consistent with those numbers.
@@ -676,6 +794,12 @@ const WithdrawDetail = () => {
 
   const rowsDataWithdraw =
     withdrawDetail?.withdrawList?.map((item, index) => ({
+      ...item,
+      rowIndex: index + 1,
+    })) || [];
+
+  const rowsDataWithdrawMethods =
+    withdrawDetail?.withdrawMethods?.map((item, index) => ({
       ...item,
       rowIndex: index + 1,
     })) || [];
@@ -1859,93 +1983,12 @@ const WithdrawDetail = () => {
                 <h2 className="mb-3 text-lg font-semibold text-gray-900 dark:text-white">
                   Withdrawal Methods
                 </h2>
-                {withdrawDetail?.withdrawMethods &&
-                withdrawDetail.withdrawMethods.length > 0 ? (
-                  <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-                    {withdrawDetail.withdrawMethods.map((bank, idx) => (
-                      <div
-                        key={bank._id}
-                        className="border-b border-gray-100 p-4 last:border-b-0 dark:border-gray-800"
-                      >
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          {(withdrawDetail.withdrawMethods?.length ?? 0) > 1 ? (
-                            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                              Account {idx + 1}
-                            </p>
-                          ) : (
-                            <span />
-                          )}
-                          {bank.is_default && (
-                            <span
-                              title="Default withdrawal method"
-                              className="bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
-                            >
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                viewBox="0 0 20 20"
-                                fill="currentColor"
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              >
-                                <path
-                                  fillRule="evenodd"
-                                  d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.5 7.6a1 1 0 0 1-1.42.006l-3.5-3.5a1 1 0 1 1 1.414-1.414l2.79 2.79 6.796-6.89a1 1 0 0 1 1.414-.006Z"
-                                  clipRule="evenodd"
-                                />
-                              </svg>
-                              Default
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                            <span className="min-w-[120px] font-medium">
-                              Bank:
-                            </span>{" "}
-                            {bank.bank_name || "N/A"}
-                            <CopyButton
-                              value={bank.bank_name?.trim() || "N/A"}
-                            />
-                          </p>
-                          <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                            <span className="min-w-[120px] font-medium">
-                              Account Number:
-                            </span>{" "}
-                            {bank.account_no == null || bank.account_no === ""
-                              ? "N/A"
-                              : String(bank.account_no)}
-                            <CopyButton
-                              value={
-                                bank.account_no == null
-                                  ? "N/A"
-                                  : String(bank.account_no).trim() || "N/A"
-                              }
-                            />
-                          </p>
-                          <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                            <span className="min-w-[120px] font-medium">
-                              Account Name:
-                            </span>{" "}
-                            {bank.account_name || "N/A"}
-                            <CopyButton
-                              value={bank.account_name?.trim() || "N/A"}
-                            />
-                          </p>
-                          {bank.method && bank.method !== "bank_transfer" && (
-                            <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                              <span className="min-w-[120px] font-medium">
-                                Address:
-                              </span>{" "}
-                              {bank.address || "N/A"}
-                              <CopyButton
-                                value={bank.address?.trim() || "N/A"}
-                              />
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                {rowsDataWithdrawMethods.length > 0 ? (
+                  <WithdrawDetailDataGrid
+                    rows={rowsDataWithdrawMethods}
+                    columns={columnWithdrawMethods}
+                    pageSizeOptions={[5, 10, 15, 20]}
+                  />
                 ) : (
                   <p className="text-sm text-gray-500 dark:text-gray-400">
                     No bank accounts

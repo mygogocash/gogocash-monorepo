@@ -19,4 +19,15 @@ describe("WithdrawDetail money grid layout", () => {
     expect(gridSource).toContain("DataGrid");
     expect(gridSource).toContain("ADMIN_TABLE_SCROLL_CLASS");
   });
+
+  it("renders Withdrawal Methods through the same DataGrid as Withdraw Transactions", () => {
+    expect(detailSource).toContain("columnWithdrawMethods");
+    expect(detailSource).toContain("rowsDataWithdrawMethods");
+    expect(detailSource).toMatch(
+      /Withdrawal Methods[\s\S]*WithdrawDetailDataGrid[\s\S]*columnWithdrawMethods/,
+    );
+    expect(detailSource).not.toMatch(
+      /Withdrawal Methods[\s\S]*Account \{idx \+ 1\}/,
+    );
+  });
 });

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -9,7 +10,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * (`withdrawList` / account_number). A member who saved a bank method but
  * never completed a withdrawal has an empty withdrawList; support still needs
  * the account number to verify payouts.
+ *
+ * Finance-tab UI: methods share WithdrawDetailDataGrid with Withdraw
+ * Transactions (table, not stacked account cards).
  */
+
+type MockColumn = {
+  field: string;
+  headerName?: string;
+  renderCell?: (params: {
+    value?: unknown;
+    row?: Record<string, unknown>;
+  }) => ReactNode;
+};
 
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams("tab=withdraw"),
@@ -82,12 +95,59 @@ vi.mock("@/lib/api/withdrawUserContactApi", () => ({
 vi.mock("./UserActiveBenefits", () => ({ default: () => null }));
 vi.mock("./MyCashbackProfileSection", () => ({ default: () => null }));
 vi.mock("./ModalWithdraw", () => ({ default: () => null }));
-vi.mock("./WithdrawDetailLazyGrids", () => ({ default: () => null }));
 vi.mock("./WithdrawUserContactEditor", () => ({ default: () => null }));
 vi.mock("./AdminMyCashbackLinkCard", () => ({ default: () => null }));
 vi.mock("@/components/wallet/UserWalletPanel", () => ({ default: () => null }));
 vi.mock("@/components/wallet/CashbackApprovalNotice", () => ({
   default: () => null,
+}));
+
+/**
+ * Lightweight stand-in for MUI DataGrid so unit tests can assert table headers
+ * and cell content without mounting the real grid. Only the Withdrawal Methods
+ * column set is rendered here — the transactions grid stays null so legacy
+ * withdrawList rows cannot pollute methods assertions.
+ */
+vi.mock("./WithdrawDetailLazyGrids", () => ({
+  default: ({
+    rows,
+    columns,
+  }: {
+    rows?: Record<string, unknown>[];
+    columns?: MockColumn[];
+  }) => {
+    const isMethodsGrid = columns?.some(
+      (column) => column.field === "account_no",
+    );
+    if (!isMethodsGrid || !rows?.length || !columns?.length) return null;
+    return (
+      <table data-testid="withdraw-detail-grid">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column.field}>{column.headerName ?? column.field}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={String(row._id ?? index)}>
+              {columns.map((column) => (
+                <td key={column.field}>
+                  {column.renderCell
+                    ? column.renderCell({
+                        value: row[column.field],
+                        row,
+                      })
+                    : String(row[column.field] ?? "")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  },
 }));
 
 import WithdrawDetail from "./WithdrawDetail";
@@ -134,7 +194,7 @@ afterEach(() => {
 });
 
 describe("WithdrawDetail > Withdrawal Methods panel (#1222)", () => {
-  it("given saved payout methods and empty withdraw history > then shows account_no and default badge", async () => {
+  it("given saved payout methods and empty withdraw history > then shows account_no and default badge in a table", async () => {
     renderDetail();
 
     // Heading mounts with the tab; wait for query-backed account_no instead.
@@ -149,6 +209,21 @@ describe("WithdrawDetail > Withdrawal Methods panel (#1222)", () => {
       "Default",
     );
     expect(screen.queryByText("No bank accounts")).not.toBeInTheDocument();
+    expect(screen.queryByText("Account 1")).not.toBeInTheDocument();
+
+    const methodsGrid = screen.getByTestId("withdraw-detail-grid");
+    expect(methodsGrid).toBeInTheDocument();
+    expect(methodsGrid.querySelector("th")?.closest("thead")).toBeTruthy();
+    for (const header of [
+      "Bank",
+      "Account Name",
+      "Account Number",
+      "Default",
+    ]) {
+      expect(
+        screen.getByRole("columnheader", { name: header }),
+      ).toBeInTheDocument();
+    }
   });
 
   it("given only past withdraw requests (legacy withdrawList) > then does not treat them as saved methods", async () => {
