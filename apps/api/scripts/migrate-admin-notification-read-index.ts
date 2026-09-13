@@ -21,6 +21,11 @@
  * No document is written, deleted, or rewritten — this is an index-only change.
  * The rows themselves are already shaped correctly for the new key.
  *
+ * Runtime safety net: `AdminNotificationService.onModuleInit` and mark-read
+ * E11000 recovery call the same ensure helper, so a missed CLI apply cannot keep
+ * returning HTTP 500 on read-all. Prefer this script for deliberate ops apply
+ * and audit logging; the service path is the fail-closed fix for production.
+ *
  * Rollback: drop `uniq_admin_notification_read_item_admin` and recreate
  * `uniq_admin_notification_read_item` as unique on `{ item_key: 1 }`. That
  * recreate can FAIL if two admins have since read the same item, which is

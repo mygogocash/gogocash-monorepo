@@ -27,7 +27,7 @@ export type AdminNotificationReadDocument =
  */
 @Schema({ timestamps: true, collection: 'admin_notification_reads' })
 export class AdminNotificationRead {
-  /** `w:<24-hex>` or `o:<24-hex>` — see ADMIN_NOTIFICATION_KEY_PATTERN. */
+  /** Inbox item key — see ADMIN_NOTIFICATION_KEY_PATTERN (`w`/`o`/`s`/`c`/`m`). */
   @Prop({ type: String, required: true })
   item_key: string;
 

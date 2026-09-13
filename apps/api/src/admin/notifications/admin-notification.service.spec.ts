@@ -37,7 +37,15 @@ interface Harness {
   withdrawModel: { find: jest.Mock };
   offerModel: { find: jest.Mock };
   userModel: { find: jest.Mock };
-  readModel: { find: jest.Mock; bulkWrite: jest.Mock };
+  readModel: {
+    find: jest.Mock;
+    bulkWrite: jest.Mock;
+    collection: {
+      indexes: jest.Mock;
+      createIndex: jest.Mock;
+      dropIndex: jest.Mock;
+    };
+  };
   reservationCollection: { find: jest.Mock };
   conversionModel: { find: jest.Mock };
   missingOrderModel: { find: jest.Mock };
@@ -94,6 +102,15 @@ async function buildHarness(opts?: {
         ),
     }),
     bulkWrite: jest.fn().mockResolvedValue({ upsertedCount: 0 }),
+    collection: {
+      indexes: jest
+        .fn()
+        .mockResolvedValue([
+          { name: 'uniq_admin_notification_read_item_admin' },
+        ]),
+      createIndex: jest.fn(),
+      dropIndex: jest.fn(),
+    },
   };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
@@ -364,6 +381,81 @@ describe('AdminNotificationService', () => {
       expect(all.items).toHaveLength(2);
       // The count is of unread items regardless of which filter is applied.
       expect(all.unreadCount).toBe(1);
+    });
+
+    it('treats a legacy item_key E11000 as recoverable by dropping the old index and retrying', async () => {
+      const { service, readModel } = await buildHarness();
+      const key = 'w:6aa243782d0d8cadb95991a3';
+      readModel.collection.indexes.mockResolvedValue([
+        { name: 'uniq_admin_notification_read_item' },
+        { name: 'uniq_admin_notification_read_item_admin' },
+      ]);
+      readModel.bulkWrite
+        .mockRejectedValueOnce(
+          Object.assign(
+            new Error(
+              'E11000 duplicate key error collection: gogocash.admin_notification_reads index: uniq_admin_notification_read_item dup key: { item_key: "w:6aa243782d0d8cadb95991a3" }',
+            ),
+            { code: 11000, result: { upsertedCount: 0 } },
+          ),
+        )
+        .mockResolvedValueOnce({ upsertedCount: 1 });
+
+      await expect(service.markRead([key], 'admin-2')).resolves.toEqual({
+        marked: 1,
+      });
+      expect(readModel.collection.dropIndex).toHaveBeenCalledWith(
+        'uniq_admin_notification_read_item',
+      );
+      expect(readModel.bulkWrite).toHaveBeenCalledTimes(2);
+    });
+
+    it('treats a same-admin compound-index race as already marked', async () => {
+      const { service, readModel } = await buildHarness();
+      readModel.bulkWrite
+        .mockRejectedValueOnce(
+          Object.assign(new Error('E11000'), {
+            code: 11000,
+            result: { upsertedCount: 0 },
+          }),
+        )
+        .mockRejectedValueOnce(
+          Object.assign(new Error('E11000'), {
+            code: 11000,
+            result: { upsertedCount: 0 },
+          }),
+        );
+
+      await expect(
+        service.markRead(['w:507f1f77bcf86cd799439011'], ADMIN_ID),
+      ).resolves.toEqual({ marked: 0 });
+    });
+
+    it('keeps other buckets when one blocked-work query fails', async () => {
+      const w = withdrawal();
+      const { service, reservationCollection } = await buildHarness({
+        withdrawals: [w],
+      });
+      reservationCollection.find.mockReturnValue({
+        project: jest.fn().mockReturnValue({
+          sort: jest.fn().mockReturnValue({
+            limit: jest.fn().mockReturnValue({
+              toArray: jest
+                .fn()
+                .mockRejectedValue(new Error('reservation collection down')),
+            }),
+          }),
+        }),
+      });
+
+      const res = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+        HQ_ACCESS,
+        AS_SUPERADMIN,
+      );
+
+      expect(res.items.map((i) => i.kind)).toEqual(['withdrawal_pending']);
     });
 
     it('upserts with $setOnInsert only, so the first reader keeps attribution', async () => {

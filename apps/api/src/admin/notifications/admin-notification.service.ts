@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Collection } from 'mongoose';
 import { Model, Types } from 'mongoose';
@@ -22,6 +22,11 @@ import {
   formatAdminNotificationKey,
   parseAdminNotificationKey,
 } from './admin-notification-key';
+import {
+  ensureAdminNotificationReadIndex,
+  isAdminNotificationReadDuplicateKey,
+  upsertedCountFromBulkWriteError,
+} from './admin-notification-read-index';
 import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
 import {
   HQ_ACCESS,
@@ -139,7 +144,9 @@ interface MissingOrderClaimRow {
  * and member display names are fetched with a single `$in` — no N+1.
  */
 @Injectable()
-export class AdminNotificationService {
+export class AdminNotificationService implements OnModuleInit {
+  private readonly logger = new Logger(AdminNotificationService.name);
+
   constructor(
     @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
@@ -157,6 +164,30 @@ export class AdminNotificationService {
     @InjectModel(MissionOrder.name)
     private readonly missingOrderModel: Model<MissionOrder>,
   ) {}
+
+  /**
+   * Drop the legacy item-only unique index if it is still present. Without this,
+   * a second admin's read-all races the first reader's row and returns HTTP 500
+   * while the GET feed still looks fine — the exact production failure on
+   * 2026-09-13.
+   */
+  async onModuleInit(): Promise<void> {
+    try {
+      const result = await ensureAdminNotificationReadIndex(
+        this.readModel.collection,
+      );
+      if (result !== 'ready') {
+        this.logger.log(`admin_notification_reads index ensure: ${result}`);
+      }
+    } catch (error) {
+      // Boot must not die on an index race; markRead retries the ensure on E11000.
+      this.logger.error(
+        `admin_notification_reads index ensure failed: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
 
   private reservations(): Collection<AffiliateMintReservation> {
     return this.deeplinkModel.db.collection<AffiliateMintReservation>(
@@ -196,64 +227,93 @@ export class AdminNotificationService {
       Object.assign(offerFilter, offerCountry);
     }
 
-    const [withdrawRows, offerRows, stuckRows, onHoldRows, claimRows] =
-      await Promise.all([
-        this.withdrawModel
-          .find(withdrawFilter)
-          .select({
-            _id: 1,
-            user_id: 1,
-            amount_net: 1,
-            currency: 1,
-            method: 1,
-            createdAt: 1,
-          })
-          .sort({ createdAt: -1 })
-          .limit(BUCKET_LIMIT)
-          .lean() as unknown as Promise<WithdrawRow[]>,
-        this.offerModel
-          .find(offerFilter)
-          .select({
-            _id: 1,
-            offer_name: 1,
-            offer_name_display: 1,
-            source: 1,
-            createdAt: 1,
-          })
-          .sort({ createdAt: -1 })
-          .limit(BUCKET_LIMIT)
-          .lean() as unknown as Promise<OfferRow[]>,
-        // A provider call that started and never reported back. The member is
-        // locked out of that brand until a human clears the row.
-        this.reservations()
-          .find({ status: 'provider_started' })
-          .project({ _id: 1, offer_id: 1, lease_expires_at: 1 })
-          .sort({ lease_expires_at: 1 })
-          .limit(BUCKET_LIMIT)
-          .toArray() as unknown as Promise<StuckReservationRow[]>,
-        // The same freeze reason the daily digest reports, and no other: the
-        // other quarantine causes have different fixes and no Release button.
-        this.conversionModel
-          .find({
-            conversion_status: 'quarantined',
-            flag_reason: 'unmatched_attribution',
-          })
-          .select({
-            _id: 1,
-            conversion_id: 1,
-            offer_name: 1,
-            datetime_conversion: 1,
-          })
-          .sort({ datetime_conversion: -1 })
-          .limit(BUCKET_LIMIT)
-          .lean() as unknown as Promise<OnHoldConversionRow[]>,
-        this.missingOrderModel
-          .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } })
-          .select({ _id: 1, offer_name: 1, status: 1, createdAt: 1 })
-          .sort({ createdAt: -1 })
-          .limit(BUCKET_LIMIT)
-          .lean() as unknown as Promise<MissingOrderClaimRow[]>,
-      ]);
+    // One failed bucket must not 500 the whole bell — withdrawals can still
+    // render while stuck-reservations or claims are briefly unavailable.
+    const [
+      withdrawResult,
+      offerResult,
+      stuckResult,
+      onHoldResult,
+      claimResult,
+    ] = await Promise.allSettled([
+      this.withdrawModel
+        .find(withdrawFilter)
+        .select({
+          _id: 1,
+          user_id: 1,
+          amount_net: 1,
+          currency: 1,
+          method: 1,
+          createdAt: 1,
+        })
+        .sort({ createdAt: -1 })
+        .limit(BUCKET_LIMIT)
+        .lean() as unknown as Promise<WithdrawRow[]>,
+      this.offerModel
+        .find(offerFilter)
+        .select({
+          _id: 1,
+          offer_name: 1,
+          offer_name_display: 1,
+          source: 1,
+          createdAt: 1,
+        })
+        .sort({ createdAt: -1 })
+        .limit(BUCKET_LIMIT)
+        .lean() as unknown as Promise<OfferRow[]>,
+      // A provider call that started and never reported back. The member is
+      // locked out of that brand until a human clears the row.
+      this.reservations()
+        .find({ status: 'provider_started' })
+        .project({ _id: 1, offer_id: 1, lease_expires_at: 1 })
+        .sort({ lease_expires_at: 1 })
+        .limit(BUCKET_LIMIT)
+        .toArray() as unknown as Promise<StuckReservationRow[]>,
+      // The same freeze reason the daily digest reports, and no other: the
+      // other quarantine causes have different fixes and no Release button.
+      this.conversionModel
+        .find({
+          conversion_status: 'quarantined',
+          flag_reason: 'unmatched_attribution',
+        })
+        .select({
+          _id: 1,
+          conversion_id: 1,
+          offer_name: 1,
+          datetime_conversion: 1,
+        })
+        .sort({ datetime_conversion: -1 })
+        .limit(BUCKET_LIMIT)
+        .lean() as unknown as Promise<OnHoldConversionRow[]>,
+      this.missingOrderModel
+        .find({ status: { $in: [...OPEN_CLAIM_STATUSES] } })
+        .select({ _id: 1, offer_name: 1, status: 1, createdAt: 1 })
+        .sort({ createdAt: -1 })
+        .limit(BUCKET_LIMIT)
+        .lean() as unknown as Promise<MissingOrderClaimRow[]>,
+    ]);
+
+    const withdrawRows = settledRows(
+      withdrawResult,
+      'withdrawals',
+      this.logger,
+    );
+    const offerRows = settledRows(offerResult, 'offers', this.logger);
+    const stuckRows = settledRows(
+      stuckResult,
+      'stuck_reservations',
+      this.logger,
+    );
+    const onHoldRows = settledRows(
+      onHoldResult,
+      'conversions_on_hold',
+      this.logger,
+    );
+    const claimRows = settledRows(
+      claimResult,
+      'missing_order_claims',
+      this.logger,
+    );
 
     const usernameById = await this.resolveUsernames(withdrawRows);
 
@@ -281,11 +341,15 @@ export class AdminNotificationService {
       read: readKeys.has(item.key),
     }));
 
-    // `hasMore` reflects the WINDOW, not the filter: either bucket saturating
+    // `hasMore` reflects the WINDOW, not the filter: any bucket saturating
     // means the counts below are partial, and a badge that shows an exact number
     // it cannot know is the same category of lie as the copy this replaced.
     const hasMore =
-      withdrawRows.length >= BUCKET_LIMIT || offerRows.length >= BUCKET_LIMIT;
+      withdrawRows.length >= BUCKET_LIMIT ||
+      offerRows.length >= BUCKET_LIMIT ||
+      stuckRows.length >= BUCKET_LIMIT ||
+      onHoldRows.length >= BUCKET_LIMIT ||
+      claimRows.length >= BUCKET_LIMIT;
     const unreadCount = withRead.filter((item) => !item.read).length;
     const visible =
       filter === 'unread' ? withRead.filter((i) => !i.read) : withRead;
@@ -329,22 +393,50 @@ export class AdminNotificationService {
     if (valid.length === 0) return { marked: 0 };
 
     const now = new Date();
-    const result = await this.readModel.bulkWrite(
-      valid.map((item_key) => ({
-        updateOne: {
-          filter: { item_key, read_by_admin_id: adminId },
-          // $setOnInsert only: re-marking must not move this admin's read_at.
-          update: {
-            $setOnInsert: { item_key, read_by_admin_id: adminId, read_at: now },
-          },
-          upsert: true,
+    const ops = valid.map((item_key) => ({
+      updateOne: {
+        filter: { item_key, read_by_admin_id: adminId },
+        // $setOnInsert only: re-marking must not move this admin's read_at.
+        update: {
+          $setOnInsert: { item_key, read_by_admin_id: adminId, read_at: now },
         },
-      })),
-      { ordered: false },
-    );
+        upsert: true,
+      },
+    }));
 
-    // Only genuine inserts count, so "marked" never overstates what changed.
-    return { marked: result.upsertedCount ?? 0 };
+    try {
+      const result = await this.readModel.bulkWrite(ops, { ordered: false });
+      // Only genuine inserts count, so "marked" never overstates what changed.
+      return { marked: result.upsertedCount ?? 0 };
+    } catch (error) {
+      if (!isAdminNotificationReadDuplicateKey(error)) throw error;
+
+      // Same-admin race on the compound index is a no-op. Legacy
+      // item_key-only uniqueness is NOT — drop it, then retry once so a second
+      // admin can finally write their personal row.
+      const already = upsertedCountFromBulkWriteError(error);
+      try {
+        await ensureAdminNotificationReadIndex(this.readModel.collection);
+      } catch (ensureError) {
+        this.logger.error(
+          `admin_notification_reads index ensure after E11000 failed: ${
+            ensureError instanceof Error ? ensureError.message : 'unknown error'
+          }`,
+        );
+        return { marked: already };
+      }
+
+      try {
+        const retry = await this.readModel.bulkWrite(ops, { ordered: false });
+        return { marked: (retry.upsertedCount ?? 0) + already };
+      } catch (retryError) {
+        if (!isAdminNotificationReadDuplicateKey(retryError)) throw retryError;
+        // Concurrent same-admin double-click after the index is correct.
+        return {
+          marked: already + upsertedCountFromBulkWriteError(retryError),
+        };
+      }
+    }
   }
 
   /** Mark every item currently unread FOR THIS ADMIN read. */
@@ -528,4 +620,18 @@ function isoOf(value: Date | undefined): string {
   return value instanceof Date && !Number.isNaN(value.getTime())
     ? value.toISOString()
     : new Date(0).toISOString();
+}
+
+function settledRows<T>(
+  result: PromiseSettledResult<T[]>,
+  bucket: string,
+  logger: Logger,
+): T[] {
+  if (result.status === 'fulfilled') return result.value;
+  logger.error(
+    `admin notification bucket "${bucket}" failed: ${
+      result.reason instanceof Error ? result.reason.message : 'unknown error'
+    }`,
+  );
+  return [];
 }
