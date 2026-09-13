@@ -18,4 +18,23 @@ describe("ProductAccessPanel", () => {
     expect(src).toContain("getApiErrorMessage");
     expect(src).toContain("COMPARE_ENABLED");
   });
+
+  it("Spend and Compare share ProductAccessGrantPicker (no raw Mongo-id input)", () => {
+    const panel = fs.readFileSync(
+      path.join(dir, "ProductAccessPanel.tsx"),
+      "utf8",
+    );
+    const picker = fs.readFileSync(
+      path.join(dir, "ProductAccessGrantPicker.tsx"),
+      "utf8",
+    );
+    expect(panel).toContain("ProductAccessGrantPicker");
+    expect(panel).toContain('product="spend"');
+    expect(panel).toContain('product="compare"');
+    expect(panel).not.toContain("Mongo user id");
+    expect(panel.match(/<ProductAccessGrantPicker/g)?.length).toBe(1);
+    expect(picker).toContain("getUsers");
+    expect(picker).toContain("Search email, phone, or name");
+    expect(picker).toContain("Add grant");
+  });
 });

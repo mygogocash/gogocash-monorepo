@@ -8,6 +8,7 @@ import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import NoData from "@/components/common/NoData";
+import ProductAccessGrantPicker from "@/components/product-access/ProductAccessGrantPicker";
 import apiClient, {
   type AppChromeView,
   type ProductAccessGrantRow,
@@ -106,7 +107,6 @@ function ProductCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [grants, setGrants] = useState<ProductAccessGrantRow[]>([]);
-  const [userId, setUserId] = useState("");
   const [removeId, setRemoveId] = useState<string | null>(null);
 
   const loadGrants = useCallback(async () => {
@@ -141,18 +141,19 @@ function ProductCard({
     }
   };
 
-  const addGrant = async () => {
+  const addGrant = async (userId: string): Promise<boolean> => {
     const id = userId.trim();
-    if (!id) return;
+    if (!id) return false;
     setBusy(true);
     try {
       await apiClient.addProductAccessGrant(product, id);
-      setUserId("");
       toast.success("Grant added.");
       await onChanged();
       await loadGrants();
+      return true;
     } catch (error) {
       toast.error(getApiErrorMessage(error));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -237,24 +238,7 @@ function ProductCard({
             {grantCount} grant{grantCount === 1 ? "" : "s"}. Empty list means
             nobody.
           </p>
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={userId}
-              onChange={(event) => setUserId(event.target.value)}
-              placeholder="Mongo user id"
-              className="min-h-11 min-w-64 rounded-lg border border-gray-200 px-3 text-sm dark:border-gray-800 dark:bg-gray-900"
-            />
-            <button
-              type="button"
-              disabled={busy || !userId.trim()}
-              onClick={() => {
-                void addGrant();
-              }}
-              className="rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
-            >
-              Add grant
-            </button>
-          </div>
+          <ProductAccessGrantPicker busy={busy} onAdd={(id) => addGrant(id)} />
           {grants.length === 0 ? (
             <p className="text-sm text-gray-500">No grants yet.</p>
           ) : (
