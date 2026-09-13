@@ -52,6 +52,7 @@ export type MobileRouteId =
   | "questHistory"
   | "gototrack"
   | "gototrackOnboarding"
+  | "onboarding"
   | "gototrackPermissions"
   | "gototrackSettings"
   | "gototrackMerchant";
@@ -508,6 +509,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     title: "GoGoTrack",
     featureGroup: "gototrack",
     requiresAuth: true,
+  },
+  {
+    id: "onboarding",
+    webPath: "/onboarding",
+    nativePath: "/onboarding",
+    title: "Welcome",
+    featureGroup: "auth",
+    requiresAuth: false,
   },
   {
     id: "gototrackOnboarding",

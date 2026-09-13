@@ -32,6 +32,7 @@ export const ROBOTS_DISALLOW_PATHS = Object.freeze([
   "/login",
   "/register",
   "/account-setup",
+  "/onboarding",
   "/auth/",
   "/wallet",
   "/activity",

@@ -240,6 +240,11 @@ function RootStack() {
       <Stack.Screen name="wallet" />
       <Stack.Screen name="favorite" />
 
+      {/* First-launch onboarding. Unguarded on purpose: its audience has no
+          account yet. Only the Home tab redirects here (useOnboardingGate), so
+          deep links, referral launches and every other route never meet it. */}
+      <Stack.Screen name="onboarding" />
+
       {/* GoGoLink is a sheet that happens to have a URL. As a <Modal> inside the
           dock it overlaid whatever page you were on; as an ordinary route it
           would paint an opaque scene and the sheet would sit on flat grey.

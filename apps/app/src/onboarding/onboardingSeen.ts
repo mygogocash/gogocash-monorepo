@@ -1,0 +1,161 @@
+/**
+ * First-launch onboarding: shown once per device, then never again.
+ *
+ * Seen-ness lives on the DEVICE, not the account — the same call the owner
+ * made for the GoGoSpend intro on 2026-08-30 (`spendIntro.ts`). A member who
+ * changes phone or clears the app meets the intro a second time; that is the
+ * accepted trade for not building an account-level flag, and it is the right
+ * default for a surface aimed at people who do not have an account yet.
+ *
+ * Versioned key: a redesign that should re-introduce itself bumps `.v1`
+ * instead of migrating anything.
+ */
+export const ONBOARDING_SEEN_STORAGE_KEY = "gogocash.onboarding.seen.v1";
+
+/**
+ * PostHog UI flag. The gate reads it ONCE, synchronously, when Home mounts
+ * (`getUiFlag` in `useOnboardingGate`), so a flag that resolves later never
+ * changes the verdict mid-session. Two-phase by design: with a default of
+ * "off", a brand-new install whose flags are not cached yet passes straight to
+ * Home and meets the intro on its next launch, by which point PostHog has the
+ * flag cached. At launch, flip the default to "on": first launches then see it
+ * immediately and the flag becomes a pure kill switch.
+ */
+export const ONBOARDING_FLAG_KEY = "onboarding-v1";
+export const ONBOARDING_FLAG_VARIANTS = ["off", "on"] as const;
+export type OnboardingFlag = (typeof ONBOARDING_FLAG_VARIANTS)[number];
+export const ONBOARDING_FLAG_DEFAULT: OnboardingFlag = "off";
+
+/**
+ * Every line the slice-1 placeholder renders, so the i18n pin can assert none
+ * of them falls back to English for a Thai or Vietnamese member. Slice 2
+ * replaces these with the three-card copy and extends this list.
+ */
+export const ONBOARDING_PLACEHOLDER_COPY = [
+  "Welcome to GoGoCash",
+  "Let's go",
+] as const;
+
+/** The subset of Storage/AsyncStorage this module needs, sync or async. */
+export type OnboardingSeenStore = {
+  getItem(key: string): Promise<string | null> | string | null;
+  setItem(key: string, value: string): Promise<unknown> | unknown;
+};
+
+let storeOverride: OnboardingSeenStore | null = null;
+
+/**
+ * Session latch. `markOnboardingSeen` flips it synchronously, before the store
+ * write, so the Home that mounts after the intro reads "seen" even when the
+ * device store is unavailable or the write fails. Without it an unwritable
+ * store bounces Home → intro → Home forever: Home remounts on
+ * `router.replace("/")` and re-reads the store. `pendingReferral.ts` keeps its
+ * `pending` value the same way.
+ */
+let seenThisSession = false;
+
+/**
+ * The suite runs on node, where there is no `localStorage` and `Platform.OS`
+ * is not "web" — so the store is injectable, the same seam `spendIntro` and
+ * `pendingReferral` use for the same reason.
+ */
+export function setOnboardingSeenStoreForTests(
+  store: OnboardingSeenStore | null,
+): void {
+  storeOverride = store;
+  seenThisSession = false;
+}
+
+function webStore(): OnboardingSeenStore | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    // Some embedded webviews throw on property access rather than returning null.
+    return null;
+  }
+}
+
+async function resolveStore(): Promise<OnboardingSeenStore | null> {
+  if (storeOverride) return storeOverride;
+  const web = webStore();
+  if (web) return web;
+  try {
+    return (await import("@react-native-async-storage/async-storage")).default;
+  } catch {
+    return null;
+  }
+}
+
+/** `true` only when this device has already finished or skipped the intro. */
+export async function readOnboardingSeen(): Promise<boolean> {
+  if (seenThisSession) return true;
+  try {
+    const store = await resolveStore();
+    return (await store?.getItem(ONBOARDING_SEEN_STORAGE_KEY)) === "1";
+  } catch {
+    /*
+     * Private browsing and blocked site data both throw on access. Showing the
+     * intro one extra time is a far better failure than a home screen that
+     * will not render, so an unreadable store reads as "not seen".
+     */
+    return false;
+  }
+}
+
+export async function markOnboardingSeen(): Promise<void> {
+  seenThisSession = true;
+  try {
+    const store = await resolveStore();
+    await store?.setItem(ONBOARDING_SEEN_STORAGE_KEY, "1");
+  } catch {
+    // Non-fatal: the member sees the intro again on the next launch.
+  }
+}
+
+export type OnboardingDecisionInput = {
+  /** `Platform.OS`. Web never onboards — first web visits are SEO and shared links. */
+  platform: string;
+  /** `null` while the device flag is still being read. */
+  seen: boolean | null;
+  flag: OnboardingFlag;
+  /** Current pathname; only a launch INTO Home is a candidate. */
+  pathname: string;
+  /**
+   * `referral_id` (or the short-link `ref`) from the launch URL — an invite
+   * launch bypasses the tour; the friend came for the invite.
+   */
+  referralId: string | undefined;
+  /**
+   * Whether a usable session exists; `null` until the session store has been
+   * read. The tour is for people who do not have an account yet — a member
+   * relaunching after the update that ships it must not meet "Welcome".
+   */
+  signedIn: boolean | null;
+};
+
+/**
+ * Pure so the gate hook has nothing to test but wiring, and so every rule is a
+ * one-line table row in `onboarding-seen.test.ts`.
+ *
+ * Returns `null` while `seen` or `signedIn` is unresolved: the caller must hold
+ * (render a neutral loading state) rather than guess either way — guessing
+ * "pass" flashes Home under a first-time user, guessing "show" flashes the
+ * intro at a returning one. The cheap, synchronous rules come first so nobody
+ * waits on a store read the flag has already made irrelevant.
+ */
+export function shouldShowOnboarding(
+  input: OnboardingDecisionInput,
+): boolean | null {
+  if (input.platform === "web") return false;
+  if (input.flag !== "on") return false;
+  if (input.referralId) return false;
+  if (!isHomePath(input.pathname)) return false;
+  if (input.signedIn) return false;
+  if (input.signedIn === null || input.seen === null) return null;
+  return input.seen === false;
+}
+
+function isHomePath(pathname: string): boolean {
+  const trimmed = pathname.trim();
+  return trimmed === "" || trimmed === "/" || trimmed === "/index";
+}

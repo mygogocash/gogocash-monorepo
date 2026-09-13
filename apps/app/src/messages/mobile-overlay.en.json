@@ -1303,5 +1303,7 @@
   "systemConsentChecklistStatusUndetermined": "Not asked yet",
   "systemConsentChecklistStatusUnavailable": "Not available here",
   "systemConsentChecklistStatusSupportedBuilds": "Available on supported builds — this Play build uses GoGoLink instead.",
-  "systemConsentChecklistTrackingHint": "Only used for rewarded ads measurement on Watch. Not required for cashback."
+  "systemConsentChecklistTrackingHint": "Only used for rewarded ads measurement on Watch. Not required for cashback.",
+  "onboardingWelcomeTitle": "Welcome to GoGoCash",
+  "onboardingLetsGo": "Let's go"
 }

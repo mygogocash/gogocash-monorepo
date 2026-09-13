@@ -1303,5 +1303,7 @@
   "systemConsentChecklistStatusUndetermined": "ยังไม่ได้ถาม",
   "systemConsentChecklistStatusUnavailable": "ใช้ไม่ได้ที่นี่",
   "systemConsentChecklistStatusSupportedBuilds": "มีในบิลด์ที่รองรับ — บิลด์ Play นี้ใช้ GoGoLink แทน",
-  "systemConsentChecklistTrackingHint": "ใช้เฉพาะวัดผลโฆษณารางวัลตอนกดดู ไม่จำเป็นสำหรับแคชแบ็ก"
+  "systemConsentChecklistTrackingHint": "ใช้เฉพาะวัดผลโฆษณารางวัลตอนกดดู ไม่จำเป็นสำหรับแคชแบ็ก",
+  "onboardingWelcomeTitle": "ยินดีต้อนรับสู่ GoGoCash",
+  "onboardingLetsGo": "ไปกันเลย"
 }

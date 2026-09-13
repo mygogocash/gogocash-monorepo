@@ -1,0 +1,289 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { translateCopy } from "@mobile/i18n/messages";
+import {
+  markOnboardingSeen,
+  ONBOARDING_FLAG_DEFAULT,
+  ONBOARDING_FLAG_KEY,
+  ONBOARDING_FLAG_VARIANTS,
+  ONBOARDING_PLACEHOLDER_COPY,
+  ONBOARDING_SEEN_STORAGE_KEY,
+  readOnboardingSeen,
+  setOnboardingSeenStoreForTests,
+  shouldShowOnboarding,
+  type OnboardingSeenStore,
+} from "@mobile/onboarding/onboardingSeen";
+
+/*
+ * First-launch onboarding (Option A of the 2026-09-13 plan), slice 1: the
+ * seen flag, the decision, the gate and the route registration. No UI yet —
+ * the route body is a placeholder until slice 2 lands the three cards.
+ *
+ * The seen flag mirrors `spendIntro.ts` exactly: on the DEVICE, not the
+ * account (a member who changes phone meets the intro again — the accepted
+ * trade), behind the same injectable store seam, failing open so an
+ * unreadable store shows the intro one extra time rather than breaking the
+ * home screen.
+ */
+
+const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+function read(rel: string): string {
+  return readFileSync(resolve(appRoot, rel), "utf8");
+}
+
+function fakeStore(): OnboardingSeenStore & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+  };
+}
+
+describe("onboarding seen flag", () => {
+  beforeEach(() => setOnboardingSeenStoreForTests(fakeStore()));
+  afterEach(() => setOnboardingSeenStoreForTests(null));
+
+  it("uses a versioned device key so a redesign can re-show the intro without a migration", () => {
+    expect(ONBOARDING_SEEN_STORAGE_KEY).toBe("gogocash.onboarding.seen.v1");
+  });
+
+  it("given a fresh install > then it is unseen", async () => {
+    await expect(readOnboardingSeen()).resolves.toBe(false);
+  });
+
+  it("given the intro was finished or skipped > then it stays seen", async () => {
+    await markOnboardingSeen();
+    await expect(readOnboardingSeen()).resolves.toBe(true);
+  });
+
+  it("given storage that throws on read > then it reports unseen rather than crashing home", async () => {
+    setOnboardingSeenStoreForTests({
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => undefined,
+    });
+    await expect(readOnboardingSeen()).resolves.toBe(false);
+  });
+
+  it("given storage that throws on write > then dismissing still resolves", async () => {
+    setOnboardingSeenStoreForTests({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
+    await expect(markOnboardingSeen()).resolves.toBeUndefined();
+  });
+
+  it("given storage that throws on write > then this session still reads as seen, so Home cannot bounce back into the intro", async () => {
+    /*
+     * Home remounts on `router.replace("/")` and re-reads the store. If that
+     * read could come back "unseen" after the member dismissed the intro, an
+     * unwritable store would loop Home → intro → Home forever. The in-memory
+     * latch inside markOnboardingSeen is what breaks the loop.
+     */
+    setOnboardingSeenStoreForTests({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
+    await markOnboardingSeen();
+    await expect(readOnboardingSeen()).resolves.toBe(true);
+  });
+
+  it("given a fresh store seam > then the session latch is reset with it", async () => {
+    setOnboardingSeenStoreForTests(fakeStore());
+    await markOnboardingSeen();
+    setOnboardingSeenStoreForTests(fakeStore());
+    await expect(readOnboardingSeen()).resolves.toBe(false);
+  });
+});
+
+/*
+ * The decision is pure so every rule below is a one-line table row, and so the
+ * gate hook has nothing to test but wiring.
+ */
+describe("shouldShowOnboarding", () => {
+  const happy = {
+    platform: "ios" as const,
+    seen: false as boolean | null,
+    flag: "on" as const,
+    pathname: "/",
+    referralId: undefined as string | undefined,
+    signedIn: false as boolean | null,
+  };
+
+  it("given a first native launch to Home with the flag on > then it shows", () => {
+    expect(shouldShowOnboarding(happy)).toBe(true);
+  });
+
+  it("given web > then it never shows — first web visits are SEO and shared links", () => {
+    expect(shouldShowOnboarding({ ...happy, platform: "web" })).toBe(false);
+  });
+
+  it("given the flag off > then it never shows (kill switch)", () => {
+    expect(shouldShowOnboarding({ ...happy, flag: "off" })).toBe(false);
+  });
+
+  it("given it was already seen > then it does not show again", () => {
+    expect(shouldShowOnboarding({ ...happy, seen: true })).toBe(false);
+  });
+
+  it("given a referral launch > then it bypasses — the friend came for the invite, not a tour", () => {
+    // `buildReferralInviteUrl` lands on `/?referral_id=…`, so the path alone
+    // cannot tell an invite from a plain open; the param must be checked.
+    expect(
+      shouldShowOnboarding({
+        ...happy,
+        referralId: "5f1a2b3c4d5e6f7a8b9c0d1e",
+      }),
+    ).toBe(false);
+  });
+
+  it("given a deep link to any other route > then it bypasses", () => {
+    expect(shouldShowOnboarding({ ...happy, pathname: "/wallet" })).toBe(false);
+    expect(
+      shouldShowOnboarding({ ...happy, pathname: "/gototrack/onboarding" }),
+    ).toBe(false);
+  });
+
+  it("given the seen flag is still loading > then it holds rather than guessing", () => {
+    expect(shouldShowOnboarding({ ...happy, seen: null })).toBe(null);
+  });
+
+  it("given a signed-in member > then it never shows — the tour is for people without an account", () => {
+    // The seen key is brand new, so without this rule flipping the flag on
+    // would greet every existing member with "Welcome to GoGoCash" once.
+    expect(shouldShowOnboarding({ ...happy, signedIn: true })).toBe(false);
+    expect(shouldShowOnboarding({ ...happy, signedIn: true, seen: null })).toBe(
+      false,
+    );
+  });
+
+  it("given the session is still being read > then it holds, but only once the cheap rules have not already decided", () => {
+    expect(shouldShowOnboarding({ ...happy, signedIn: null })).toBe(null);
+    expect(
+      shouldShowOnboarding({ ...happy, signedIn: null, flag: "off" }),
+    ).toBe(false);
+    expect(
+      shouldShowOnboarding({ ...happy, signedIn: null, pathname: "/quest" }),
+    ).toBe(false);
+  });
+
+  it("declares the flag as a PostHog UI flag with on/off variants, defaulting off during rollout", () => {
+    /*
+     * Two-phase rollout, on purpose. The gate snapshots the flag ONCE when Home
+     * mounts (`getUiFlag`), so with a default of "off" a brand-new install
+     * whose flags are not cached yet passes straight to Home and meets the
+     * intro on its next launch, by which point PostHog has the flag cached.
+     * Once the surface is launched, flip the default to "on" so first launches
+     * see it immediately and the flag becomes a pure kill switch.
+     */
+    expect(ONBOARDING_FLAG_KEY).toBe("onboarding-v1");
+    expect([...ONBOARDING_FLAG_VARIANTS]).toEqual(["off", "on"]);
+    expect(ONBOARDING_FLAG_DEFAULT).toBe("off");
+  });
+});
+
+/*
+ * Translation is keyed by the English string itself (see the gogocash-i18n
+ * skill): a line with no overlay entry silently falls back to English for a
+ * Thai or Vietnamese member, and nothing fails. Pin every line the placeholder
+ * renders, the way `spend-intro` does.
+ */
+describe("onboarding placeholder copy", () => {
+  it("pins every tc() literal the route renders, so a new line cannot slip past the th/vi check", () => {
+    const rendered = [
+      ...read("app/onboarding.tsx").matchAll(/tc\(\s*"((?:[^"\\]|\\.)*)"/g),
+    ].map((match) => match[1]);
+    expect(rendered.length).toBeGreaterThan(0);
+    for (const line of rendered) {
+      expect([...ONBOARDING_PLACEHOLDER_COPY]).toContain(line);
+    }
+  });
+
+  it.each(["th", "vi"] as const)(
+    "given a %s member > then no placeholder line falls back to English",
+    (locale) => {
+      const fallbacks = ONBOARDING_PLACEHOLDER_COPY.filter(
+        (line) => translateCopy(line, locale) === line,
+      );
+      expect(fallbacks).toEqual([]);
+    },
+  );
+});
+
+describe("onboarding route wiring", () => {
+  it("is a declared route, reachable without auth", () => {
+    const routes = read("src/navigation/routes.ts");
+    expect(routes).toMatch(/\| "onboarding"/);
+    expect(routes).toMatch(
+      /id: "onboarding",\s*webPath: "\/onboarding",\s*nativePath: "\/onboarding",[^}]*?requiresAuth: false/,
+    );
+  });
+
+  it("is a root Stack screen OUTSIDE Stack.Protected, so a logged-out first launch can reach it", () => {
+    const layout = read("app/_layout.tsx");
+    const protectedList =
+      layout.match(/PROTECTED_SCREEN_NAMES = \[([\s\S]*?)\] as const;/)?.[1] ??
+      "";
+    expect(protectedList).not.toContain('"onboarding"');
+    // Both guarded blocks (logged-out and logged-in) must leave it alone: a
+    // screen inside either is removed from the navigator for half the members.
+    const protectedBlocks =
+      layout.match(/<Stack\.Protected[\s\S]*?<\/Stack\.Protected>/g) ?? [];
+    expect(protectedBlocks.length).toBeGreaterThan(0);
+    for (const block of protectedBlocks) {
+      expect(block).not.toMatch(/name="onboarding"/);
+    }
+    expect(layout).toMatch(/<Stack\.Screen name="onboarding"/);
+  });
+
+  it("gates ONLY the Home tab, so deep links to every other route never meet it", () => {
+    const routeFiles = readdirSync(resolve(appRoot, "app"), {
+      recursive: true,
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx"))
+      .map((entry) => resolve(entry.parentPath, entry.name));
+    expect(routeFiles.length).toBeGreaterThan(40);
+    // Match the import, not the word: app/_layout.tsx names the hook in a
+    // comment to explain why the screen sits outside Stack.Protected.
+    const gated = routeFiles.filter((file) =>
+      /from "@mobile\/onboarding\/useOnboardingGate"/.test(
+        readFileSync(file, "utf8"),
+      ),
+    );
+    expect(gated).toEqual([resolve(appRoot, "app/(tabs)/index.tsx")]);
+  });
+
+  it("reads the flag once at mount and never subscribes — a late flip must not unmount Home or yank a member into the intro", () => {
+    /*
+     * `useUiFlag` starts at its safe default and re-reads after PostHog
+     * reports. Subscribed, that meant Home mounting on "off", being torn down
+     * for the loading state when the flag flipped to "on", and mounting again
+     * once the device flag resolved — on every launch, for every returning
+     * member — and a first install whose flags loaded after consent being
+     * pulled off Home into the intro mid-session. The behavioural proof is
+     * onboarding-gate.render.test.tsx; this pins the shape.
+     */
+    const gate = read("src/onboarding/useOnboardingGate.ts");
+    expect(gate).toMatch(/getUiFlag\(/);
+    expect(gate).not.toMatch(/useUiFlag\(/);
+  });
+
+  it("redirects imperatively, the way /profile does — <Redirect> cannot reach the root stack from inside (tabs)", () => {
+    const home = read("app/(tabs)/index.tsx");
+    expect(home).toMatch(/router\.replace\("\/onboarding"/);
+    // Match the JSX shape, not the word: the comment above the effect names
+    // <Redirect> on purpose to explain why it is not used.
+    expect(home).not.toMatch(/<Redirect\s+href/);
+  });
+});

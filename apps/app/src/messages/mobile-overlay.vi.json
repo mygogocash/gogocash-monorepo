@@ -1215,5 +1215,7 @@
   "systemConsentChecklistStatusUndetermined": "Chưa được hỏi",
   "systemConsentChecklistStatusUnavailable": "Không dùng được ở đây",
   "systemConsentChecklistStatusSupportedBuilds": "Có trên bản dựng được hỗ trợ — bản Play này dùng GoGoLink thay thế.",
-  "systemConsentChecklistTrackingHint": "Chỉ dùng để đo quảng cáo thưởng khi xem. Không bắt buộc cho hoàn tiền."
+  "systemConsentChecklistTrackingHint": "Chỉ dùng để đo quảng cáo thưởng khi xem. Không bắt buộc cho hoàn tiền.",
+  "onboardingWelcomeTitle": "Chào mừng đến với GoGoCash",
+  "onboardingLetsGo": "Bắt đầu nào"
 }

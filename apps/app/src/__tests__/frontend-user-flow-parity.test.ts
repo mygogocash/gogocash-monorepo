@@ -804,6 +804,19 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer opens the GoGoTrack protected hub and chooses setup, permissions, or settings.",
   },
   {
+    /*
+     * Slice-1 placeholder (2026-09-13): the route IS the screen until the
+     * three-card experience lands, so the landmarks are read from the route file.
+     */
+    appFile: "app/onboarding.tsx",
+    landmarks: ["Welcome to GoGoCash", "Let's go"],
+    routeId: "onboarding",
+    routeMarkers: ["OnboardingRoute", "markOnboardingSeen"],
+    screenFiles: ["app/onboarding.tsx"],
+    userFlow:
+      "Customer opens the app for the first time, meets the welcome, and continues to Home.",
+  },
+  {
     appFile: "app/gototrack/onboarding.tsx",
     expectedLinks: ["/gototrack/permissions"],
     landmarks: [
