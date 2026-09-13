@@ -18,6 +18,7 @@ import {
   finalizeProductTypeRows,
   netCommissionFromRaw,
 } from "@/lib/productTypeCommission";
+import { reorder } from "@/lib/reorder";
 import { defaultLookupFromBrandAndCountry } from "@/lib/createBrandLookupSlug";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
@@ -33,6 +34,7 @@ import { fetcher } from "@/lib/axios/client";
 import type { ResCategoryList } from "@/types/category";
 import { OfferPolicyModeSwitch } from "./OfferPolicyModeSwitch";
 import { TrackingPeriodManualEditor } from "./TrackingPeriodManualEditor";
+import ProductTypeTable from "./ProductTypeTable";
 import {
   CUSTOM_POLICY_CATEGORY_ID,
   type OfferPolicyMode,
@@ -101,6 +103,16 @@ const CREATE_BRAND_INITIAL_CATEGORY = "Shopping";
  */
 type CreateBrandProductTypeRow = OfferProductTypeEntry & {
   entry_mode?: "manual" | "auto";
+};
+
+const EMPTY_CREATE_BRAND_PT_DRAFT: CreateBrandProductTypeRow = {
+  name: "",
+  commission_info: "",
+  deeplink: "",
+  description: "",
+  entry_mode: "manual",
+  commission_raw: "",
+  pay_in: "cashback",
 };
 
 const SCROLL_CLASS = "scroll-mt-[4.5rem]";
@@ -220,6 +232,12 @@ export default function CreateBrandForm() {
   const [productTypes, setProductTypes] = useState<CreateBrandProductTypeRow[]>(
     [],
   );
+  // Draft frame above ProductTypeTable (FormOffer pattern): commit on Add/Update.
+  const [productTypeDraft, setProductTypeDraft] =
+    useState<CreateBrandProductTypeRow>(EMPTY_CREATE_BRAND_PT_DRAFT);
+  const [editingProductIndex, setEditingProductIndex] = useState<number | null>(
+    null,
+  );
   const [maxCapInput, setMaxCapInput] = useState("");
   const [noteToUser, setNoteToUser] = useState("");
   const [offerDisplayTags, setOfferDisplayTags] = useState<OfferDisplayTags>({
@@ -260,6 +278,8 @@ export default function CreateBrandForm() {
     setMaxCapInput("");
     setNoteToUser("");
     setProductTypes([]);
+    setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
+    setEditingProductIndex(null);
     setAllProductTypes(true);
     setDeeplinkStoreId("global");
     setPolicyMode("template");
@@ -372,13 +392,80 @@ export default function CreateBrandForm() {
     return Number.isFinite(n) ? applyPlatformFee(n, feePercent) : null;
   }, [commissionRawInput, feePercent]);
 
-  const updateProductTypeRow = (
-    index: number,
-    patch: Partial<CreateBrandProductTypeRow>,
-  ) => {
+  const cancelProductTypeDraft = () => {
+    setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
+    setEditingProductIndex(null);
+  };
+
+  const commitProductTypeDraft = () => {
+    if (!productTypeDraft.name.trim()) {
+      toast.error("Product type name is required.");
+      return;
+    }
+    const mode = productTypeDraft.entry_mode ?? "manual";
+    const raw = (productTypeDraft.commission_raw ?? "").trim();
+    const net = mode === "auto" ? netCommissionFromRaw(raw, feePercent) : "";
+    const committed: CreateBrandProductTypeRow = {
+      name: productTypeDraft.name.trim(),
+      description: (productTypeDraft.description ?? "").trim(),
+      deeplink: (productTypeDraft.deeplink ?? "").trim(),
+      pay_in: "cashback",
+      entry_mode: mode,
+      commission_raw: mode === "auto" ? raw : "",
+      commission_info:
+        mode === "auto"
+          ? net === ""
+            ? ""
+            : `${net}%`
+          : (productTypeDraft.commission_info ?? "").trim(),
+    };
+    const editing = editingProductIndex;
     setProductTypes((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+      editing !== null && editing < prev.length
+        ? prev.map((row, i) => (i === editing ? committed : row))
+        : [...prev, committed],
     );
+    setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
+    setEditingProductIndex(null);
+    toast.success(
+      editing !== null ? "Product type updated" : "Product type added",
+    );
+  };
+
+  const editProductTypeRow = (index: number) => {
+    const entry = productTypes[index];
+    if (!entry) return;
+    setProductTypeDraft({
+      ...EMPTY_CREATE_BRAND_PT_DRAFT,
+      ...entry,
+      entry_mode: entry.entry_mode ?? "manual",
+      commission_raw: entry.commission_raw ?? "",
+      description: entry.description ?? "",
+    });
+    setEditingProductIndex(index);
+  };
+
+  const deleteProductTypeRow = (index: number) => {
+    setProductTypes((prev) => prev.filter((_, i) => i !== index));
+    if (editingProductIndex === index) {
+      cancelProductTypeDraft();
+    } else if (editingProductIndex !== null && editingProductIndex > index) {
+      setEditingProductIndex(editingProductIndex - 1);
+    }
+  };
+
+  const reorderProductTypeRow = (from: number, to: number) => {
+    setProductTypes((prev) => reorder(prev, from, to));
+    if (editingProductIndex === from) {
+      setEditingProductIndex(to);
+    } else if (editingProductIndex !== null) {
+      // Keep the editing highlight on the same logical row after reorder.
+      if (from < editingProductIndex && to >= editingProductIndex) {
+        setEditingProductIndex(editingProductIndex - 1);
+      } else if (from > editingProductIndex && to <= editingProductIndex) {
+        setEditingProductIndex(editingProductIndex + 1);
+      }
+    }
   };
 
   const { data: policyCategories = [], isPending: policyCategoriesPending } =
@@ -1156,21 +1243,15 @@ export default function CreateBrandForm() {
                   defaultChecked={allProductTypes}
                   onChange={(on) => {
                     setAllProductTypes(on);
-                    // Always-ready frame: entering per-row mode seeds one empty
-                    // row so the section never opens empty.
+                    // Per-row mode opens an empty draft frame (FormOffer pattern);
+                    // committed rows stay in ProductTypeTable only after Add.
                     if (!on) {
-                      setProductTypes((prev) =>
-                        prev.length === 0
-                          ? [
-                              {
-                                name: "",
-                                commission_info: "",
-                                deeplink: "",
-                                description: "",
-                              },
-                            ]
-                          : prev,
-                      );
+                      setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
+                      setEditingProductIndex(null);
+                    } else {
+                      setProductTypes([]);
+                      setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
+                      setEditingProductIndex(null);
                     }
                   }}
                 />
@@ -1197,17 +1278,10 @@ export default function CreateBrandForm() {
                   size="sm"
                   variant="outline"
                   type="button"
-                  onClick={() =>
-                    setProductTypes((prev) => [
-                      ...prev,
-                      {
-                        name: "",
-                        commission_info: "",
-                        deeplink: "",
-                        description: "",
-                      },
-                    ])
-                  }
+                  onClick={() => {
+                    setProductTypeDraft(EMPTY_CREATE_BRAND_PT_DRAFT);
+                    setEditingProductIndex(null);
+                  }}
                   disabled={allProductTypes}
                   className="min-h-11 w-full touch-manipulation sm:w-auto sm:shrink-0"
                 >
@@ -1233,168 +1307,192 @@ export default function CreateBrandForm() {
                 "Turn off “All product types” under Commission (%) to add per-line names and commission."
               ) : (
                 <>
-                  Add a row for each product type with its name and commission
-                  info, then use{" "}
+                  Fill the draft below, click{" "}
+                  <span className="font-medium">Add</span> to commit a line into
+                  the table, then use{" "}
                   <span className="font-medium">Create brand</span> below to
                   persist.
                 </>
               )}
             </p>
-            {!allProductTypes && productTypes.length > 0 ? (
-              <ul className="space-y-4">
-                {productTypes.map((row, i) => {
-                  const baseId = `create-brand-pt-${i}`;
-                  const rowMode = row.entry_mode ?? "manual";
-                  const rowNet = netCommissionFromRaw(
-                    row.commission_raw ?? "",
-                    feePercent,
-                  );
-                  return (
-                    <li
-                      key={i}
-                      className="flex flex-col gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:flex-row sm:items-stretch sm:gap-3 sm:p-3 dark:border-gray-800 dark:bg-white/[0.02]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <label
-                          htmlFor={`${baseId}-name`}
-                          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                        >
-                          Product type name
-                        </label>
+            {!allProductTypes ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="create-brand-pt-draft-name"
+                        className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      >
+                        Product type name
+                      </label>
+                      <Input
+                        id="create-brand-pt-draft-name"
+                        type="text"
+                        placeholder="e.g. Electronics"
+                        value={productTypeDraft.name}
+                        onChange={(e) =>
+                          setProductTypeDraft((d) => ({
+                            ...d,
+                            name: e.target.value,
+                          }))
+                        }
+                        autoComplete="off"
+                        enterKeyHint="next"
+                        className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="create-brand-pt-draft-description"
+                        className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      >
+                        Product description
+                      </label>
+                      <Input
+                        id="create-brand-pt-draft-description"
+                        type="text"
+                        placeholder="e.g. Phones, laptops & accessories"
+                        value={productTypeDraft.description ?? ""}
+                        onChange={(e) =>
+                          setProductTypeDraft((d) => ({
+                            ...d,
+                            description: e.target.value,
+                          }))
+                        }
+                        autoComplete="off"
+                        enterKeyHint="next"
+                        className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-4">
+                    <p className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                      Commission
+                    </p>
+                    <div className="mb-2 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant={
+                          (productTypeDraft.entry_mode ?? "manual") === "manual"
+                            ? "primary"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setProductTypeDraft((d) => ({
+                            ...d,
+                            entry_mode: "manual",
+                          }))
+                        }
+                        className="touch-manipulation"
+                      >
+                        Manual
+                      </Button>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant={
+                          productTypeDraft.entry_mode === "auto"
+                            ? "primary"
+                            : "outline"
+                        }
+                        onClick={() =>
+                          setProductTypeDraft((d) => ({
+                            ...d,
+                            entry_mode: "auto",
+                            commission_raw: "",
+                            commission_info: "",
+                          }))
+                        }
+                        className="touch-manipulation"
+                      >
+                        {`Auto applying with ${feePercent}% fee`}
+                      </Button>
+                    </div>
+                    {(productTypeDraft.entry_mode ?? "manual") === "auto" ? (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         <Input
-                          id={`${baseId}-name`}
+                          id="create-brand-pt-draft-raw"
                           type="text"
-                          placeholder="e.g. Electronics"
-                          value={row.name}
-                          onChange={(e) =>
-                            updateProductTypeRow(i, { name: e.target.value })
-                          }
-                          autoComplete="off"
-                          enterKeyHint="next"
-                          className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <label
-                          htmlFor={`${baseId}-description`}
-                          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                        >
-                          Product description
-                        </label>
-                        <Input
-                          id={`${baseId}-description`}
-                          type="text"
-                          placeholder="e.g. Phones, laptops & accessories"
-                          value={row.description ?? ""}
-                          onChange={(e) =>
-                            updateProductTypeRow(i, {
-                              description: e.target.value,
-                            })
-                          }
-                          autoComplete="off"
-                          enterKeyHint="next"
-                          className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-[2]">
-                        <p className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                          Commission
-                        </p>
-                        <div className="mb-2 flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            type="button"
-                            variant={
-                              rowMode === "manual" ? "primary" : "outline"
-                            }
-                            onClick={() =>
-                              updateProductTypeRow(i, { entry_mode: "manual" })
-                            }
-                            className="touch-manipulation"
-                          >
-                            Manual
-                          </Button>
-                          <Button
-                            size="sm"
-                            type="button"
-                            variant={rowMode === "auto" ? "primary" : "outline"}
-                            onClick={() =>
-                              // Entering auto drops any stale free text; the net
-                              // is re-derived from the raw % as it's typed.
-                              updateProductTypeRow(i, {
-                                entry_mode: "auto",
-                                commission_raw: "",
-                                commission_info: "",
-                              })
-                            }
-                            className="touch-manipulation"
-                          >
-                            {`Auto applying with ${feePercent}% fee`}
-                          </Button>
-                        </div>
-                        {rowMode === "auto" ? (
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <Input
-                              id={`${baseId}-commission-raw`}
-                              type="text"
-                              placeholder="Raw %"
-                              ariaLabel={`Raw % for row ${i + 1}`}
-                              value={row.commission_raw ?? ""}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                const net = netCommissionFromRaw(v, feePercent);
-                                // Saved row shape stays {name, commission_info,
-                                // deeplink}: the derived net lands in the
-                                // commission_info string as "{net}%".
-                                updateProductTypeRow(i, {
-                                  commission_raw: v,
-                                  commission_info: net === "" ? "" : `${net}%`,
-                                });
-                              }}
-                              autoComplete="off"
-                              className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                            />
-                            <Input
-                              id={`${baseId}-commission-net`}
-                              type="text"
-                              placeholder={`% after ${feePercent}% fee`}
-                              ariaLabel={`% after ${feePercent}% fee for row ${i + 1}`}
-                              value={rowNet === "" ? "" : `${rowNet}%`}
-                              disabled
-                              className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                            />
-                          </div>
-                        ) : (
-                          <TextArea
-                            id={`${baseId}-commission`}
-                            rows={1}
-                            placeholder="e.g. 5% on new customers"
-                            value={row.commission_info}
-                            onChange={(v) =>
-                              updateProductTypeRow(i, { commission_info: v })
-                            }
-                            className="h-11 max-h-11 min-h-11 touch-manipulation resize-none overflow-y-auto !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
-                          />
-                        )}
-                      </div>
-                      <div className="flex shrink-0 sm:items-end sm:pb-0.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          type="button"
-                          onClick={() => {
-                            const next = productTypes.filter((_, j) => j !== i);
-                            setProductTypes(next);
+                          placeholder="Raw %"
+                          ariaLabel="Raw %"
+                          value={productTypeDraft.commission_raw ?? ""}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            const net = netCommissionFromRaw(v, feePercent);
+                            setProductTypeDraft((d) => ({
+                              ...d,
+                              commission_raw: v,
+                              commission_info: net === "" ? "" : `${net}%`,
+                            }));
                           }}
-                          className="min-h-11 w-full touch-manipulation text-red-600 hover:bg-red-50 hover:text-red-700 sm:w-auto dark:text-red-400 dark:hover:bg-red-900/20"
-                        >
-                          Remove
-                        </Button>
+                          autoComplete="off"
+                          className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                        />
+                        <Input
+                          id="create-brand-pt-draft-net"
+                          type="text"
+                          placeholder={`% after ${feePercent}% fee`}
+                          ariaLabel={`% after ${feePercent}% fee`}
+                          value={(() => {
+                            const net = netCommissionFromRaw(
+                              productTypeDraft.commission_raw ?? "",
+                              feePercent,
+                            );
+                            return net === "" ? "" : `${net}%`;
+                          })()}
+                          disabled
+                          className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                        />
                       </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                    ) : (
+                      <TextArea
+                        id="create-brand-pt-draft-commission"
+                        rows={1}
+                        placeholder="e.g. 5% on new customers"
+                        value={productTypeDraft.commission_info}
+                        onChange={(v) =>
+                          setProductTypeDraft((d) => ({
+                            ...d,
+                            commission_info: v,
+                          }))
+                        }
+                        className="h-11 max-h-11 min-h-11 touch-manipulation resize-none overflow-y-auto !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
+                      />
+                    )}
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      type="button"
+                      onClick={cancelProductTypeDraft}
+                      className="touch-manipulation"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      type="button"
+                      onClick={commitProductTypeDraft}
+                      disabled={productTypeDraft.name.trim() === ""}
+                      className="touch-manipulation"
+                    >
+                      {editingProductIndex !== null ? "Update" : "Add"}
+                    </Button>
+                  </div>
+                </div>
+
+                <ProductTypeTable
+                  title="Added product type list"
+                  rows={productTypes}
+                  editingIndex={editingProductIndex}
+                  onReorder={reorderProductTypeRow}
+                  onEdit={editProductTypeRow}
+                  onDelete={deleteProductTypeRow}
+                />
+              </div>
             ) : null}
           </section>
 

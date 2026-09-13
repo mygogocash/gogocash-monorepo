@@ -71,10 +71,11 @@ describe("CreateBrandForm — #274/#275/#276 (source signals)", () => {
     );
   });
 
-  it("#276 > turning off all-product-types seeds one empty row", () => {
+  it("#276 > turning off all-product-types opens an empty draft frame", () => {
     expect(formSource).toMatch(
-      /setAllProductTypes\(on\);[\s\S]{0,400}?prev\.length === 0\s*\?/,
+      /setAllProductTypes\(on\);[\s\S]{0,400}?setProductTypeDraft\(EMPTY_CREATE_BRAND_PT_DRAFT\)/,
     );
+    expect(formSource).toContain("ProductTypeTable");
   });
 
   it("#276 > product type header renders Add before Save changes", () => {
@@ -90,6 +91,14 @@ describe("CreateBrandForm — #274/#275/#276 (source signals)", () => {
   it("#276 > per-row auto mode writes the net percent string into commission_info", () => {
     expect(formSource).toContain("netCommissionFromRaw(v, feePercent)");
     expect(formSource).toContain('net === "" ? "" : `${net}%`');
+  });
+
+  it("#276 > committed product types render via ProductTypeTable", () => {
+    expect(formSource).toContain('title="Added product type list"');
+    expect(formSource).toContain("commitProductTypeDraft");
+    expect(formSource).not.toMatch(
+      /productTypes\.map\([\s\S]*rounded-xl border border-gray-100 bg-gray-50/,
+    );
   });
 
   it("#274 > default-country picker and state are gone", () => {

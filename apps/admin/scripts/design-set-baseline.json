@@ -4556,12 +4556,6 @@
     },
     {
       "file": "src/components/offer/CreateBrandForm.tsx",
-      "rule": "color",
-      "token": "text-red-400",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/CreateBrandForm.tsx",
       "rule": "size",
       "token": "!text-base",
       "count": 8
