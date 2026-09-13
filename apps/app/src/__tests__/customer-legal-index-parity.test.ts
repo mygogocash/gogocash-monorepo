@@ -27,20 +27,35 @@ describe("Legal documents index (/legal)", () => {
   });
 
   it("back control > given a member opened the page > then it returns there, and never dead-ends", () => {
-    expect(screenSource).toContain("ProfileSubPageTopBar");
+    /*
+     * The page now mounts the FRAME, not just its bar.
+     *
+     * This assertion used to end `not.toMatch(/<ProfileSubPageFrame[\s>]/)`,
+     * reasoning that "the frame itself would trip subpage-content-rhythm and
+     * strip this page's own chrome". Neither held once it was tried:
+     * `subpage-content-rhythm` accounts for a page on the frame rather than
+     * rejecting it — that is what its FRAME_PAGES list is for — and the chrome
+     * the frame supplies is the chrome this page was hand-rolling.
+     *
+     * The back contract is unchanged and still pinned: public route, so a
+     * signed-out reader is never pushed at the guarded /profile.
+     */
+    expect(screenSource).toMatch(/<ProfileSubPageFrame[\s>]/);
     expect(screenSource).toContain("router.canGoBack()");
-    // Public route, same trap as its two siblings.
     expect(screenSource).toMatch(/router\.replace\(session \? "\/profile" : "\/"\)/);
-    // The bar only — the frame itself would trip subpage-content-rhythm and strip
-    // this page's own chrome.
-    expect(screenSource).not.toMatch(/<ProfileSubPageFrame[\s>]/);
+    expect(screenSource).toContain("onBackPress={goBackFromIndex}");
   });
 
   it("content surface > given the phone > then it is the same sheet as its siblings", () => {
-    expect(screenSource).toMatch(/listSheet:\s*\{[^}]*backgroundColor:\s*colors\.card/);
-    expect(screenSource).toMatch(/listSheet:\s*\{[^}]*borderTopLeftRadius:\s*34/);
-    expect(screenSource).toMatch(/listSheet:\s*\{[^}]*borderTopRightRadius:\s*34/);
-    expect(screenSource).toMatch(/listSheet:\s*\{[^}]*flexGrow:\s*1/);
+    /*
+     * It IS the siblings' sheet now, rather than a copy of it declared here.
+     * `listSheet` re-stated `colors.card`, a 34pt top radius and `flexGrow: 1`
+     * — the frame's `sheet`, value for value — so a change to the real one
+     * silently missed this page. The copy is gone; what is pinned is that the
+     * page no longer keeps one.
+     */
+    expect(screenSource).not.toContain("listSheet");
+    expect(screenSource).not.toMatch(/borderTopLeftRadius:\s*34/);
   });
 
   it("rows > given a white sheet > then rows are separated by rules, not by white cards", () => {
@@ -54,8 +69,14 @@ describe("Legal documents index (/legal)", () => {
   });
 
   it("chrome > given the page was bare > then it carries what its siblings carry", () => {
-    expect(screenSource).toContain("CustomerMobileBottomNav");
-    expect(screenSource).toContain("useSafeAreaInsets");
+    /*
+     * Still carried — by the frame, which mounts the bottom nav through its
+     * shell and owns the safe-area insets. The page declaring them itself is
+     * what made it a clone.
+     */
+    const frame = read("src/components/ProfileSubPageFrame.tsx");
+    expect(frame).toContain("useSafeAreaInsets");
+    expect(screenSource).not.toContain("CustomerMobileBottomNav");
   });
 
   it("chrome > given the route chrome already mounts a header > then this page does not mount a second", () => {

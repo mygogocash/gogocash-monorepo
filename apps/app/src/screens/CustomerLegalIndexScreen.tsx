@@ -1,21 +1,9 @@
 import { useCallback } from "react";
 import { Link, useRouter } from "expo-router";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
-import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { ProfileSubPageTopBar } from "@mobile/components/ProfileSubPageFrame";
-import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLegalDocumentIndex } from "@mobile/legal/useLegalDocumentIndex";
@@ -70,9 +58,6 @@ export function CustomerLegalIndexScreen() {
   const { locale } = useLocale();
   const tc = useCopy();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
   const documents = useLegalDocumentIndex();
 
@@ -131,130 +116,31 @@ export function CustomerLegalIndexScreen() {
   );
 
   return (
-    <View style={styles.viewport}>
-      <View style={styles.shell}>
-        {/*
-         * No desktop header here. `/legal` is NOT in `desktopSelfChromePathnames`,
-         * so CustomerDesktopRouteChrome already mounts one for this route —
-         * mounting a second stacked them on every desktop visit. The two legal
-         * siblings that DO self-mount (/privacy-notice, /terms-of-service) are
-         * on that opt-out list; this screen never was.
-         */}
-        <ScrollView
-          {...bottomNavScrollProps}
-          contentContainerStyle={[
-            isDesktop ? styles.pageDesktop : null,
-            isDesktop ? null : styles.pageMinFill,
-            {
-              // Phone clearance lives INSIDE the sheet (see sheetContent), the way
-              // ProfileSubPageFrame does it — put it out here and the sheet stops
-              // short of the bottom, leaving a band of page wash under it.
-              paddingBottom: isDesktop ? 0 : 0,
-              paddingTop: isDesktop ? mobileShellLayout.desktopHomeTopGap : 0,
-            },
-          ]}
-          showsVerticalScrollIndicator={false}
-          testID="legal-document-index"
-        >
-          {isDesktop ? (
-            <>
-              <View style={styles.desktopSurface}>
-                <Text style={styles.title}>{tc(LEGAL_INDEX_TITLE)}</Text>
-                <Text style={styles.body}>{tc(LEGAL_INDEX_BODY)}</Text>
-                {list}
-              </View>
-              <CustomerDesktopFooterSlot
-                horizontalPadding={mobileShellLayout.desktopContentHorizontalPadding}
-                style={styles.desktopFooter}
-              />
-            </>
-          ) : (
-            <View style={styles.stack}>
-              {/* The bar names the SECTION, not the page (owner call 2026-08-15). */}
-              <ProfileSubPageTopBar
-                onBackPress={goBackFromIndex}
-                title={tc(LEGAL_GROUP_LABEL)}
-              />
-              <View style={styles.listSheet}>
-                <View style={styles.sheetContent}>
-                  {/* Unlike its siblings this page has no document heading, so with
-                      the group name in the bar its own title has to live here — or
-                      nothing on screen would say which page the member is on. */}
-                  <View style={styles.intro}>
-                    <Text style={styles.title}>{tc(LEGAL_INDEX_TITLE)}</Text>
-                    <Text style={styles.body}>{tc(LEGAL_INDEX_BODY)}</Text>
-                  </View>
-                  {list}
-                </View>
-              </View>
-            </View>
-          )}
-        </ScrollView>
-        {isDesktop ? null : (
-          <CustomerMobileBottomNav activeRouteId="profile" bottomInset={insets.bottom} />
-        )}
+    <ProfileSubPageFrame
+      activeRouteId="profile"
+      onBackPress={goBackFromIndex}
+      /* The bar names the SECTION, not the page (owner call 2026-08-15). */
+      title={tc(LEGAL_GROUP_LABEL)}
+    >
+      <View style={styles.intro} testID="legal-document-index">
+        {/* Unlike its siblings this page has no document heading, so with the
+            group name in the bar its own title has to live here — or nothing on
+            screen would say which page the member is on. */}
+        <Text style={styles.title}>{tc(LEGAL_INDEX_TITLE)}</Text>
+        <Text style={styles.body}>{tc(LEGAL_INDEX_BODY)}</Text>
       </View>
-    </View>
+      {list}
+    </ProfileSubPageFrame>
   );
 }
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    viewport: {
-      alignItems: "center",
-      backgroundColor: colors.background,
-      flex: 1,
-    },
-    shell: {
-      backgroundColor: colors.background,
-      flex: 1,
-      width: "100%",
-    },
-    pageDesktop: {
-      alignItems: "center",
-      paddingHorizontal: mobileShellLayout.desktopContentHorizontalPadding,
-    },
-    pageMinFill: {
-      minHeight: "100%",
-    },
     /** ProfileSubPageFrame's `stack`: the back row and the sheet, as one column. */
-    stack: {
-      flexGrow: 1,
-      width: "100%",
-    },
     /**
      * The same sheet as Terms of Service and Privacy Notice — card colour, Home's
      * 34pt corner on the top two corners only, full width, growing to the bottom.
      */
-    listSheet: {
-      backgroundColor: colors.card,
-      borderTopLeftRadius: 34,
-      borderTopRightRadius: 34,
-      flexGrow: 1,
-      overflow: "hidden",
-      width: "100%",
-    },
-    sheetContent: {
-      gap: spacing.lg,
-      padding: spacing.md,
-      // Clears the floating bottom nav from inside the sheet, so the sheet itself
-      // still reaches the bottom edge of the screen.
-      paddingBottom: mobileShellLayout.bottomNavClearance + spacing.xl,
-    },
-    desktopSurface: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: 24,
-      borderWidth: 1,
-      maxWidth: 800,
-      overflow: "hidden",
-      padding: spacing.xl,
-      width: "100%",
-    },
-    desktopFooter: {
-      marginTop: 64,
-      width: "100%",
-    },
     /** Title and its description read as one block, tighter than the sheet's gap. */
     intro: {
       gap: spacing.xs,

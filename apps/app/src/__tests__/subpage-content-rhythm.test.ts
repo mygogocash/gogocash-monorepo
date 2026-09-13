@@ -71,6 +71,16 @@ const FRAME_PAGES: ReadonlyArray<{
     file: "src/screens/CustomerLegalDocumentScreen.tsx",
     contentStyle: "reading",
   },
+  /*
+   * Joined 2026-09-13, the second clone to adopt the frame. It hand-rolled the
+   * whole thing — viewport, scroller, top bar, a `listSheet` that restated the
+   * frame's sheet value for value, a desktop surface and its own bottom nav.
+   * Passes no contentStyle: a list needs no reading width.
+   */
+  {
+    file: "src/screens/CustomerLegalIndexScreen.tsx",
+    contentStyle: null,
+  },
   {
     file: "src/screens/CustomerProfileLinkEmailScreen.tsx",
     contentStyle: null,
