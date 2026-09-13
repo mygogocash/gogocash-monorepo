@@ -27,7 +27,7 @@ import {
   productAccessUserSecondaryLabel,
   resolveProductAccessGrantUserId,
   shouldSearchProductAccessUsers,
-} from "./productAccessGrantPicker";
+} from "./productAccessGrantSearch";
 
 type ProductAccessGrantPickerProps = {
   disabled?: boolean;

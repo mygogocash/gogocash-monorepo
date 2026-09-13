@@ -9,7 +9,7 @@ import {
   productAccessUserSecondaryLabel,
   resolveProductAccessGrantUserId,
   shouldSearchProductAccessUsers,
-} from "./productAccessGrantPicker";
+} from "./productAccessGrantSearch";
 
 const SAMPLE_ID = "507f1f77bcf86cd799439011";
 
