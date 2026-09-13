@@ -3802,7 +3802,7 @@
       "file": "src/components/header/UserDropdown.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 11
+      "count": 8
     },
     {
       "file": "src/components/header/UserDropdown.tsx",
@@ -3814,7 +3814,7 @@
       "file": "src/components/header/UserDropdown.tsx",
       "rule": "size",
       "token": "text-theme-sm",
-      "count": 6
+      "count": 5
     },
     {
       "file": "src/components/header/UserDropdown.tsx",
@@ -7894,12 +7894,6 @@
       "file": "src/layout/AppHeader.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 1
-    },
-    {
-      "file": "src/layout/AppHeader.tsx",
-      "rule": "color",
-      "token": "text-gray-700",
       "count": 1
     },
     {

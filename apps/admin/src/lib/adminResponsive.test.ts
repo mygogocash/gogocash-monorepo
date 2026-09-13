@@ -187,7 +187,7 @@ describe("publishAdminSidebarRight", () => {
     ).toBe("290px");
   });
 
-  it("given the off-canvas phone sidebar > then publishes zero, not a negative edge", () => {
+  it("given the off-canvas phone sidebar (legacy left) > then publishes zero, not a negative edge", () => {
     const aside = document.createElement("aside");
     aside.getBoundingClientRect = () =>
       ({
@@ -198,6 +198,36 @@ describe("publishAdminSidebarRight", () => {
         right: 0,
         width: 290,
         x: -290,
+        y: 120,
+        toJSON() {
+          return {};
+        },
+      }) as DOMRect;
+
+    publishAdminSidebarRight(aside);
+    expect(
+      document.documentElement.style.getPropertyValue(
+        ADMIN_SIDEBAR_RIGHT_CSS_VAR,
+      ),
+    ).toBe("0px");
+  });
+
+  it("given the off-canvas right More drawer > then publishes zero, not a past-viewport edge", () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+    const aside = document.createElement("aside");
+    aside.getBoundingClientRect = () =>
+      ({
+        bottom: 700,
+        top: 120,
+        height: 580,
+        left: 390,
+        right: 680,
+        width: 290,
+        x: 390,
         y: 120,
         toJSON() {
           return {};

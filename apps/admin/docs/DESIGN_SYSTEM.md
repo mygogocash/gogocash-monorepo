@@ -70,7 +70,7 @@ only reachable through a render.
 
 ### Responsive lists (phone + tablet)
 
-- **Frame:** hamburger + overlay + **bottom dock** below 1024px; desktop side menu from 1024px up. Dock shortcuts: Dashboard, Users, Brands, Withdraw, More (More opens the same overlay as the hamburger). Implemented in `src/layout/AdminDockNav.tsx`. Pad page content with `ADMIN_DOCK_CONTENT_PAD_CLASS`. Overlay and dimmer use `ADMIN_OVERLAY_GAP_CLASS` so they sit between the header and the dock, not on top of the dock.
+- **Frame:** **bottom dock** + right **More** overlay below 1024px; desktop left side menu from 1024px up (desktop header keeps the collapse control). Dock shortcuts: Dashboard, Users, Brands, Withdraw, More (More opens the full MENU as a **right** modal drawer — not a left hamburger alias). Phone header: brand + always-on bell + trailing account avatar (no ⋯ expand row; theme lives in the avatar menu). Implemented in `src/layout/AdminDockNav.tsx`, `AppSidebarContent.tsx`, `AppHeader.tsx`. Pad page content with `ADMIN_DOCK_CONTENT_PAD_CLASS`. Overlay and dimmer use `ADMIN_OVERLAY_GAP_CLASS` so they sit between the header and the dock, not on top of the dock.
 - **Phone + tablet (`< lg`):** each list row is an `AdminListCard` (`src/components/common/AdminListCard.tsx`). Gate with `useAdminCardList()` (same 1024px cutoff as the overlay menu). Card shows title, status, 2–4 facts, and the same Actions menu as the table row.
 - **Desktop (`lg`+):** keep the table. Wrap it in `ADMIN_TABLE_SCROLL_CLASS` (`src/lib/adminResponsive.ts`) so a wide table swipes inside the card, not the page.
 - **Toolbars:** `flex flex-col gap-3 sm:flex-row sm:flex-wrap`. Never a fixed large gap (`gap-20`).

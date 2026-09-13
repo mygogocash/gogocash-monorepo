@@ -96,20 +96,19 @@ describe("AdminDockNav", () => {
     expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 
-  it("given More is tapped > then the overlay menu opens", async () => {
+  it("given More is tapped > then the overlay menu opens (right-edge More entry)", async () => {
     const user = userEvent.setup();
     setViewport(800);
     renderDock();
-    await user.click(await screen.findByRole("button", { name: "More" }));
-    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    const more = await screen.findByRole("button", { name: "More" });
+    await user.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    // Dock More is the sole full-IA entry when the dock is visible (no hamburger).
+    expect(
+      screen.queryByRole("button", { name: "Toggle navigation sidebar" }),
+    ).not.toBeInTheDocument();
+    await user.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "false");
   });
 
   it("given the overlay is open > when a dock shortcut is tapped > then the overlay closes", async () => {

@@ -570,8 +570,9 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
   const pathname = usePathname();
   // Owner, 2026-09-05: anything that has to sit beside the sidebar (the coupon editor's
   // content overlay) needs its live right edge: the width animates between 290
-  // and 90, and off-canvas it is negative. Watching the box covers the whole
-  // 300ms transition, which a state-derived number would miss.
+  // and 90. Phone/tablet More opens as a *right* drawer (off-canvas right when
+  // closed); desktop stays left. Watching the box covers the whole 300ms
+  // transition, which a state-derived number would miss.
   const sidebarRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const el = sidebarRef.current;
@@ -763,15 +764,16 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
   return (
     <aside
       ref={sidebarRef}
-      className={`fixed left-0 z-50 flex h-auto flex-col overflow-hidden border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:top-0 lg:bottom-auto lg:mt-0 lg:h-screen lg:overflow-visible dark:border-gray-800 dark:bg-gray-900 dark:text-white ${ADMIN_OVERLAY_GAP_CLASS} ${
+      className={`fixed right-0 left-auto z-50 flex h-auto flex-col overflow-hidden border-l border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:top-0 lg:right-auto lg:bottom-auto lg:left-0 lg:mt-0 lg:h-screen lg:overflow-visible lg:border-r lg:border-l-0 dark:border-gray-800 dark:bg-gray-900 dark:text-white ${ADMIN_OVERLAY_GAP_CLASS} ${
         isExpanded || isMobileOpen
           ? "w-[290px]"
           : isHovered
             ? "w-[290px]"
             : "w-[90px]"
-      } ${isMobileOpen ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0`}
+      } ${isMobileOpen ? "translate-x-0" : "translate-x-full"} lg:translate-x-0`}
       onMouseEnter={() => !isExpanded && setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
+      data-admin-overlay-edge={isMobileOpen ? "right" : undefined}
     >
       <div
         className={`hidden py-8 lg:flex ${

@@ -6,25 +6,37 @@ async function pageOverflowPx(page: Page): Promise<number> {
   );
 }
 
-async function openOverlayNav(page: Page) {
-  const toggle = page.getByRole("button", {
-    name: "Toggle navigation sidebar",
-  });
-  await expect(toggle).toBeVisible();
-  await toggle.click();
+async function openOverlayNavFromMore(page: Page) {
+  const more = page.getByRole("button", { name: "More" });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.getByRole("link", { name: /dashboard/i }).first(),
   ).toBeVisible();
 }
 
 test.describe("admin phone and tablet layout", () => {
-  test("ADM-R01 phone 390: hamburger opens nav and dashboard does not spill sideways", async ({
+  test("ADM-R01 phone 390: More opens right nav and dashboard does not spill sideways", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/dashboard");
     await page.waitForLoadState("networkidle");
-    await openOverlayNav(page);
+    await expect(
+      page.getByRole("button", { name: "Toggle navigation sidebar" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Open account menu" }),
+    ).toBeVisible();
+    await openOverlayNavFromMore(page);
+    const menuAside = page.locator("aside[data-admin-overlay-edge='right']");
+    await expect(menuAside).toBeVisible();
+    const box = await menuAside.boundingBox();
+    expect(box).toBeTruthy();
+    if (box) {
+      expect(box.x + box.width).toBeGreaterThan(300);
+    }
     await page
       .getByRole("link", { name: /dashboard/i })
       .first()
@@ -33,13 +45,13 @@ test.describe("admin phone and tablet layout", () => {
     expect(await pageOverflowPx(page)).toBeLessThanOrEqual(1);
   });
 
-  test("ADM-R02 tablet 768: hamburger opens nav and users list does not spill sideways", async ({
+  test("ADM-R02 tablet 768: More opens right nav and users list does not spill sideways", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto("/users");
     await page.waitForLoadState("networkidle");
-    await openOverlayNav(page);
+    await openOverlayNavFromMore(page);
     expect(await pageOverflowPx(page)).toBeLessThanOrEqual(1);
   });
 });

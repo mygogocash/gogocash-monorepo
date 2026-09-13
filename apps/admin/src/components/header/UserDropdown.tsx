@@ -3,15 +3,27 @@ import React, { useState } from "react";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 import { DropdownItem } from "../ui/dropdown/DropdownItem";
 import { signOut, useSession } from "next-auth/react";
+import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { apiClient } from "@/lib/api";
 import { performAdminSignOut } from "@/lib/adminSignOut";
 
-export default function UserDropdown() {
+type UserDropdownProps = {
+  /** Avatar-only trigger (phone header); name stays inside the menu. */
+  compact?: boolean;
+  /** Fold theme into this menu (phone); desktop keeps the header sun icon. */
+  showThemeInMenu?: boolean;
+};
+
+export default function UserDropdown({
+  compact = false,
+  showThemeInMenu = false,
+}: UserDropdownProps) {
   const { data: session } = useSession();
   const [isOpen, setIsOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
+  const initial = session?.user?.name?.charAt(0).toUpperCase() ?? "?";
 
   function toggleDropdown(e: React.MouseEvent<HTMLButtonElement, MouseEvent>) {
     e.stopPropagation();
@@ -51,41 +63,55 @@ export default function UserDropdown() {
   return (
     <div className="relative">
       <button
+        type="button"
         onClick={toggleDropdown}
-        className="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400"
+        aria-label="Open account menu"
+        aria-expanded={isOpen}
+        className={`dropdown-toggle flex items-center text-gray-800 dark:text-gray-400 ${
+          compact
+            ? "h-11 min-h-[44px] w-11 min-w-[44px] justify-center rounded-full"
+            : ""
+        }`}
       >
-        <span className="mr-3 h-11 w-11 overflow-hidden rounded-full">
+        <span
+          className={`h-11 w-11 overflow-hidden rounded-full ${compact ? "" : "mr-3"}`}
+        >
           <div className="h-10 w-10 flex-shrink-0">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
               <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                {session?.user?.name?.charAt(0).toUpperCase()}
+                {initial}
               </span>
             </div>
           </div>
         </span>
 
-        <span className="text-theme-sm mr-1 block font-medium">
-          {session?.user?.name}
-        </span>
+        {!compact ? (
+          <>
+            <span className="text-theme-sm mr-1 block font-medium">
+              {session?.user?.name}
+            </span>
 
-        <svg
-          className={`stroke-gray-500 transition-transform duration-200 dark:stroke-gray-400 ${
-            isOpen ? "rotate-180" : ""
-          }`}
-          width="18"
-          height="20"
-          viewBox="0 0 18 20"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            d="M4.3125 8.65625L9 13.3437L13.6875 8.65625"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+            <svg
+              className={`stroke-gray-500 transition-transform duration-200 dark:stroke-gray-400 ${
+                isOpen ? "rotate-180" : ""
+              }`}
+              width="18"
+              height="20"
+              viewBox="0 0 18 20"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden
+            >
+              <path
+                d="M4.3125 8.65625L9 13.3437L13.6875 8.65625"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </>
+        ) : null}
       </button>
 
       <Dropdown
@@ -103,6 +129,14 @@ export default function UserDropdown() {
         </div>
 
         <ul className="flex flex-col gap-1 border-b border-gray-200 pt-4 pb-3 dark:border-gray-800">
+          {showThemeInMenu ? (
+            <li className="flex items-center justify-between gap-3 px-3 py-2">
+              <span className="text-head-sm font-medium text-gray-800 dark:text-gray-400">
+                Theme
+              </span>
+              <ThemeToggleButton />
+            </li>
+          ) : null}
           <li>
             <DropdownItem
               onItemClick={closeDropdown}
@@ -185,7 +219,7 @@ export default function UserDropdown() {
           type="button"
           disabled={isSigningOut}
           onClick={() => void handleSignOut()}
-          className="group text-theme-sm mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-medium text-gray-700 hover:bg-gray-100 hover:text-gray-700 disabled:cursor-wait disabled:opacity-60 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
+          className="group text-head-sm mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-medium text-gray-800 hover:bg-gray-100 hover:text-gray-800 disabled:cursor-wait disabled:opacity-60 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
         >
           <svg
             className="fill-gray-500 group-hover:fill-gray-700 dark:group-hover:fill-gray-300"

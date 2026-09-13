@@ -13,8 +13,8 @@ export const ADMIN_DOCK_CONTENT_PAD_CLASS =
 
 /**
  * Sticky header bottom in viewport pixels. AppHeader publishes this so the
- * overlay drawer starts *under* the two-row phone/tablet header (hamburger +
- * search), not at a hardcoded `top-16` that sits in the search field.
+ * overlay drawer starts *under* the live phone/tablet header (brand + utilities
+ * + search), not at a hardcoded `top-16` that sits in the search field.
  */
 export const ADMIN_HEADER_BOTTOM_CSS_VAR = "--admin-header-bottom";
 
@@ -47,9 +47,16 @@ export function publishAdminSidebarRight(sidebarEl: Element | null): void {
     document.documentElement.style.removeProperty(ADMIN_SIDEBAR_RIGHT_CSS_VAR);
     return;
   }
-  // Off-canvas the sidebar is translated fully left, so its right edge is zero
-  // or negative — the content area then starts at the viewport edge.
-  const right = Math.max(0, Math.ceil(sidebarEl.getBoundingClientRect().right));
+  // Desktop: left rail. Phone More drawer: right rail (translate-x-full when
+  // closed). Off-canvas left → right edge ≤ 0; off-canvas right → left edge ≥
+  // viewport. Content overlays only consume this var at lg+.
+  const rect = sidebarEl.getBoundingClientRect();
+  const viewportWidth =
+    typeof window !== "undefined" ? window.innerWidth : Number.POSITIVE_INFINITY;
+  const offCanvas = rect.right <= 0 || rect.left >= viewportWidth;
+  const right = offCanvas
+    ? 0
+    : Math.max(0, Math.min(Math.ceil(rect.right), viewportWidth));
   document.documentElement.style.setProperty(
     ADMIN_SIDEBAR_RIGHT_CSS_VAR,
     `${right}px`,
