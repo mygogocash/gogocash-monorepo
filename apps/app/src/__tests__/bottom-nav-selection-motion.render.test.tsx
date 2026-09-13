@@ -118,7 +118,7 @@ describe("CustomerMobileBottomNav selection motion", () => {
 
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    expect(screen.getByTestId("bottom-nav-wallet-active-rim").style.opacity).toBe(
+    expect(screen.getByTestId("bottom-nav-active-rim-wallet").style.opacity).toBe(
       "0",
     );
   });
@@ -129,7 +129,7 @@ describe("CustomerMobileBottomNav selection motion", () => {
 
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    expect(screen.getByTestId("bottom-nav-wallet-active-rim").style.opacity).toBe(
+    expect(screen.getByTestId("bottom-nav-active-rim-wallet").style.opacity).toBe(
       "1",
     );
   });

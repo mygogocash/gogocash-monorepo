@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { createElement, useMemo } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,11 +50,8 @@ function findButton(el: HTMLElement | null): HTMLElement | null {
   return (el?.closest('[role="button"]') as HTMLElement | null) ?? null;
 }
 
-function NavHarness({ onGoLinkPress }: { onGoLinkPress?: () => void }) {
-  return createElement(CustomerMobileBottomNav, {
-    bottomInset: 0,
-    onGoLinkPress,
-  });
+function NavHarness() {
+  return createElement(CustomerMobileBottomNav, { bottomInset: 0 });
 }
 
 function HomeHeaderHarness({
@@ -88,8 +86,8 @@ describe("GoLink coming-soon (mobile bottom-nav tab)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("shared bottom nav > given coming-soon > then the GoGoLink tab is visible, badged 'Soon', and disabled", () => {
-    const spy = vi.fn();
-    render(createElement(NavHarness, { onGoLinkPress: spy }));
+    const navigate = vi.spyOn(router, "navigate");
+    render(createElement(NavHarness, {}));
 
     expect(screen.getByRole("button", { name: "GoGoLink" })).toBeTruthy();
     expect(screen.getByText("Soon")).toBeTruthy();
@@ -98,7 +96,9 @@ describe("GoLink coming-soon (mobile bottom-nav tab)", () => {
     expect(tab.getAttribute("aria-disabled")).toBe("true");
 
     fireEvent.click(tab);
-    expect(spy).not.toHaveBeenCalled();
+    // A coming-soon market must not reach the route either — the tab is
+    // disabled, so the press resolves to nothing at all.
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
 
@@ -145,9 +145,9 @@ describe("GoLink enabled (mobile bottom-nav tab)", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("shared bottom nav > given enabled > then the GoGoLink tab has no Soon badge and calls onGoLinkPress", () => {
-    const spy = vi.fn();
-    render(createElement(NavHarness, { onGoLinkPress: spy }));
+  it("shared bottom nav > given enabled > then the GoGoLink tab has no Soon badge and navigates to /golink", () => {
+    const navigate = vi.spyOn(router, "navigate");
+    render(createElement(NavHarness, {}));
 
     expect(screen.getByRole("button", { name: "GoGoLink" })).toBeTruthy();
     expect(screen.queryByText("Soon")).toBeNull();
@@ -156,10 +156,10 @@ describe("GoLink enabled (mobile bottom-nav tab)", () => {
     expect(tab.getAttribute("aria-disabled")).not.toBe("true");
 
     fireEvent.click(tab);
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/golink");
   });
 
-  it("shared bottom nav > given enabled without onGoLinkPress prop > then tab stays enabled", () => {
+  it("shared bottom nav > given enabled > then the tab needs no host callback to work", () => {
     render(createElement(NavHarness, {}));
 
     expect(screen.getByRole("button", { name: "GoGoLink" })).toBeTruthy();

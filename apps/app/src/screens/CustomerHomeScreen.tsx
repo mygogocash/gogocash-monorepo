@@ -25,7 +25,6 @@ import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useToast } from "@mobile/hooks/useToast";
 
 import {
-  CustomerGoLinkScreen,
   GoLinkGuidelineDialog,
   GoLinkResultDialog,
 } from "@mobile/screens/CustomerGoLinkScreen";
@@ -173,7 +172,6 @@ export function CustomerHomeScreen() {
   const [searchPopoverOpen, setSearchPopoverOpen] = useState(false);
   const [searchPopoverMounted, setSearchPopoverMounted] = useState(false);
   const [searchAnchorFrame, setSearchAnchorFrame] = useState<SearchAnchorFrame | null>(null);
-  const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   // GoLink 3-state: "hidden" removes the surface, "comingSoon" shows it disabled.
   const goLinkMode = useMarketGoLinkMode();
@@ -574,12 +572,6 @@ export function CustomerHomeScreen() {
               visible={searchPopoverOpen}
             />
           ) : null}
-          {goLinkSheetOpen ? (
-            <CustomerGoLinkScreen
-              onClose={() => setGoLinkSheetOpen(false)}
-              presentation="homeSheet"
-            />
-          ) : null}
           {desktopGoLinkGuidelineOpen ? (
             <GoLinkGuidelineDialog onClose={() => setDesktopGoLinkGuidelineOpen(false)} />
           ) : null}
@@ -707,13 +699,6 @@ export function CustomerHomeScreen() {
             <CustomerMobileBottomNav
               bottomInset={insets.bottom}
               onActiveTabPress={handleActiveTabPress}
-              onGoLinkPress={() => setGoLinkSheetOpen(true)}
-            />
-          ) : null}
-          {goLinkSheetOpen ? (
-            <CustomerGoLinkScreen
-              onClose={() => setGoLinkSheetOpen(false)}
-              presentation="homeSheet"
             />
           ) : null}
           {/* The mobile header's GoLink banner shares the desktop handlers —

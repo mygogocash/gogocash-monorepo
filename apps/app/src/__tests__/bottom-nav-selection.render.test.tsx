@@ -7,6 +7,7 @@ const pathnameState = vi.hoisted(() => ({
   callbackUrl: undefined as string | undefined,
 }));
 const routerPush = vi.hoisted(() => vi.fn());
+const routerNavigate = vi.hoisted(() => vi.fn());
 const routerReplace = vi.hoisted(() => vi.fn());
 const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
 const authGuardState = vi.hoisted(() => ({
@@ -17,9 +18,9 @@ const authGuardState = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({
   useRouter: () => ({
     push: routerPush,
+    navigate: routerNavigate,
     replace: routerReplace,
     back: vi.fn(),
-    navigate: vi.fn(),
   }),
   usePathname: () => pathnameState.pathname,
   useLocalSearchParams: () => ({
@@ -56,6 +57,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     pathnameState.pathname = "/";
     pathnameState.callbackUrl = undefined;
     routerPush.mockClear();
+    routerNavigate.mockClear();
     routerReplace.mockClear();
     hapticsSelection.mockClear();
     authGuardState.isAuthed = true;
@@ -147,7 +149,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     fireEvent.click(findTab("Quest"));
 
     expect(hapticsSelection).toHaveBeenCalledTimes(1);
-    expect(routerPush).toHaveBeenCalledWith("/quest");
+    expect(routerNavigate).toHaveBeenCalledWith("/quest");
   });
 
   it("feedback > given the current destination is reselected > does not emit a false state-change cue", () => {
@@ -165,6 +167,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     expect(onActiveTabPress).toHaveBeenCalledTimes(1);
     expect(onActiveTabPress).toHaveBeenCalledWith("home");
     expect(routerPush).not.toHaveBeenCalled();
+    expect(routerNavigate).not.toHaveBeenCalled();
   });
 
   it("reselect > given Wallet itself is already open > skips the reveal and delegates to the page", () => {
@@ -182,6 +185,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
 
     expect(onActiveTabPress).toHaveBeenCalledWith("wallet");
     expect(routerPush).not.toHaveBeenCalled();
+    expect(routerNavigate).not.toHaveBeenCalled();
     expect(hapticsSelection).not.toHaveBeenCalled();
   });
 
@@ -199,7 +203,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     fireEvent.click(findTab("Quest"));
 
     expect(onActiveTabPress).not.toHaveBeenCalled();
-    expect(routerPush).toHaveBeenCalledWith("/quest");
+    expect(routerNavigate).toHaveBeenCalledWith("/quest");
     expect(hapticsSelection).not.toHaveBeenCalled();
   });
 
@@ -219,6 +223,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     fireEvent.click(findTab("Wallet"));
 
     expect(routerPush).not.toHaveBeenCalled();
+    expect(routerNavigate).not.toHaveBeenCalled();
     expect(routerReplace).not.toHaveBeenCalled();
   });
 
@@ -237,6 +242,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     fireEvent.click(findTab("Profile"));
 
     expect(routerPush).not.toHaveBeenCalled();
+    expect(routerNavigate).not.toHaveBeenCalled();
     expect(routerReplace).toHaveBeenCalledWith("/login?callbackUrl=%2Fprofile");
   });
 
@@ -256,7 +262,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
 
     fireEvent.click(findTab("Profile"));
 
-    expect(routerPush).toHaveBeenCalledWith("/profile");
+    expect(routerNavigate).toHaveBeenCalledWith("/profile");
     expect(routerReplace).not.toHaveBeenCalled();
   });
 
@@ -266,7 +272,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     fireEvent.click(findTab("Profile"));
 
     expect(hapticsSelection).toHaveBeenCalledTimes(1);
-    expect(routerPush).toHaveBeenCalledWith("/profile");
+    expect(routerNavigate).toHaveBeenCalledWith("/profile");
   });
 
   it("feedback > given a logged-out Profile destination > redirects without a false selection cue", () => {
@@ -289,6 +295,6 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     fireEvent.click(findTab("Profile"));
 
     expect(hapticsSelection).not.toHaveBeenCalled();
-    expect(routerPush).toHaveBeenCalledWith("/profile");
+    expect(routerNavigate).toHaveBeenCalledWith("/profile");
   });
 });

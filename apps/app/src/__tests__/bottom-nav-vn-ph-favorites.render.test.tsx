@@ -23,13 +23,14 @@ const densityState = vi.hoisted(() => ({
 }));
 const authState = vi.hoisted(() => ({ isAuthed: true, ready: true }));
 const routerPush = vi.hoisted(() => vi.fn());
+const routerNavigate = vi.hoisted(() => vi.fn());
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({
     push: routerPush,
+    navigate: routerNavigate,
     replace: vi.fn(),
     back: vi.fn(),
-    navigate: vi.fn(),
   }),
   usePathname: () => pathnameState.pathname,
   useLocalSearchParams: () => ({}),
@@ -82,6 +83,7 @@ describe("bottom nav Quest → Favorites from app chrome", () => {
     authState.isAuthed = true;
     authState.ready = true;
     routerPush.mockClear();
+    routerNavigate.mockClear();
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
     delete process.env.EXPO_PUBLIC_GOLINK_COMING_SOON;
   });
@@ -106,7 +108,7 @@ describe("bottom nav Quest → Favorites from app chrome", () => {
     expect(screen.queryByRole("button", { name: "Quest" })).toBeNull();
     const tab = screen.getByRole("button", { name: "Favorites" });
     fireEvent.click(tab);
-    expect(routerPush).toHaveBeenCalledWith("/favorite");
+    expect(routerNavigate).toHaveBeenCalledWith("/favorite");
   });
 
   it("hidden chrome > then the bar has four tabs and no Quest", () => {
@@ -125,7 +127,7 @@ describe("bottom nav Quest → Favorites from app chrome", () => {
     expect(screen.getByRole("button", { name: "Wallet" })).toBeTruthy();
   });
 
-  it("hydrate > given Favorites tap before session is ready > still pushes /favorite for the route self-guard", () => {
+  it("hydrate > given Favorites tap before session is ready > still navigates to /favorite for the route self-guard", () => {
     chromeState.chrome = {
       bottom_nav_4: "favorites",
       features: { golink: "live", quest: "live" },
@@ -139,7 +141,7 @@ describe("bottom nav Quest → Favorites from app chrome", () => {
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
     fireEvent.click(screen.getByRole("button", { name: "Favorites" }));
-    expect(routerPush).toHaveBeenCalledWith("/favorite");
+    expect(routerNavigate).toHaveBeenCalledWith("/favorite");
   });
 
   it("country compact default > then Home · Wallet · Profile only", () => {

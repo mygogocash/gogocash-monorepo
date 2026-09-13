@@ -210,9 +210,14 @@ describe("GoGoLink feature parity", () => {
       "utf8"
     );
 
-    expect(homeFile).toContain("goLinkSheetOpen");
-    expect(homeFile).toContain("onGoLinkPress");
-    expect(homeFile).toContain('presentation="homeSheet"');
+    /*
+     * The home-hosted sheet is gone: the dock navigates to /golink, so the
+     * screen is mounted by the route rather than by whichever page happened to
+     * be rendering the dock. Its own layout and close contract below still
+     * hold — those belong to CustomerGoLinkScreen, not to its host.
+     */
+    expect(homeFile).not.toContain("goLinkSheetOpen");
+    expect(homeFile).not.toContain("onGoLinkPress");
     expect(screenFile).toContain("webGoLinkModalLayout");
     expect(screenFile).toContain("Close GoGoLink backdrop");
     expect(screenFile).toContain("presentation = \"route\"");

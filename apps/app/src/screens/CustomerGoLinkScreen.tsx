@@ -1121,9 +1121,20 @@ function GoLinkTermsPanel({ onBack }: { onBack: () => void }) {
 }
 function createGoLinkScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
+  /*
+   * Transparent in BOTH presentations. The opaque colors.background here was
+   * correct while `/golink` was a <Modal> rendered inside the dock and the
+   * route was a fallback nobody reached — the sheet needed its own floor.
+   *
+   * Now the route IS the way in, registered as `presentation: "transparentModal"`
+   * so the tabs stay mounted behind it. An opaque floor cancels that: the scrim
+   * (rgba(0,0,0,0.45)) then dims white instead of the page, which is the flat
+   * grey the sheet was seen sitting on. The scrim supplies the dimming; the
+   * viewport must supply nothing.
+   */
   viewport: {
     alignItems: "center",
-    backgroundColor: colors.background,
+    backgroundColor: "transparent",
     flex: 1,
     justifyContent: "flex-end",
   },

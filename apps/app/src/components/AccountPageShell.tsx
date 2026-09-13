@@ -53,7 +53,6 @@ import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
-import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
 import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
@@ -156,7 +155,6 @@ export function AccountPageShell({
   const scrollOffsetRef = useRef(0);
   const refreshInFlightRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   // Owned here (not in DesktopProfileRail) so the confirm card can render in the
   // overlay slot below, outside the ScrollView. Only the boolean lives here —
   // useMobileLogout needs a QueryClientProvider, so it stays inside
@@ -378,18 +376,11 @@ export function AccountPageShell({
             </View>
           ) : null}
         </ScrollView>
-        {goLinkSheetOpen ? (
-          <CustomerGoLinkScreen
-            onClose={() => setGoLinkSheetOpen(false)}
-            presentation="homeSheet"
-          />
-        ) : null}
         {showBottomNav ? (
           <CustomerMobileBottomNav
             activeRouteId={activeRouteId}
             bottomInset={insets.bottom}
             onActiveTabPress={handleActiveTabPress}
-            onGoLinkPress={() => setGoLinkSheetOpen(true)}
           />
         ) : null}
         {/* Overlay layer: sibling of the ScrollView (never inside it) and last in

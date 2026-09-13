@@ -119,15 +119,16 @@ const WALLET_REVEAL_NAVIGATE_MS =
 // (push/replace/back/navigate) rather than mobile-logout-monitor's replace-only
 // shape, since the nav under test calls router.push.
 const routerPush = vi.hoisted(() => vi.fn());
+const routerNavigate = vi.hoisted(() => vi.fn());
 const hapticsImpact = vi.hoisted(() => vi.fn(async () => {}));
 const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({
     push: routerPush,
+    navigate: routerNavigate,
     replace: vi.fn(),
     back: vi.fn(),
-    navigate: vi.fn(),
   }),
   usePathname: () => "/",
   useLocalSearchParams: () => ({}),
@@ -521,6 +522,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     routerPush.mockClear();
+    routerNavigate.mockClear();
     hapticsImpact.mockClear();
     hapticsSelection.mockClear();
     authGuardState.isAuthed = true;
@@ -544,7 +546,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     expect(hapticsSelection).toHaveBeenCalledTimes(1);
     expect(hapticsImpact).not.toHaveBeenCalled();
-    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(routerNavigate).toHaveBeenCalledWith("/wallet");
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 
@@ -644,7 +646,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     });
     // Not ready resolves to the href itself so the route-level guard can finish
     // hydration. It is not yet a confirmed Wallet selection.
-    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(routerNavigate).toHaveBeenCalledWith("/wallet");
     expect(routerPush).not.toHaveBeenCalledWith(
       expect.stringContaining("/login"),
     );
@@ -680,7 +682,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     // Navigation must never be gated on measurement: a null origin still
     // reaches onNavigate synchronously (useWalletReveal's null-origin path),
     // so the overlay never activates either.
-    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(routerNavigate).toHaveBeenCalledWith("/wallet");
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
 
     rectSpy.mockRestore();
@@ -708,7 +710,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
       vi.advanceTimersByTime(WALLET_FAB_MEASURE_FALLBACK_MS);
     });
 
-    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(routerNavigate).toHaveBeenCalledWith("/wallet");
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
 
     measureSpy.mockRestore();
@@ -754,7 +756,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
       vi.advanceTimersByTime(0);
     });
 
-    expect(routerPush).toHaveBeenCalledWith("/quest");
+    expect(routerNavigate).toHaveBeenCalledWith("/quest");
     expect(hapticsImpact).not.toHaveBeenCalled();
     expect(hapticsSelection).toHaveBeenCalledTimes(1);
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();

@@ -127,7 +127,7 @@ const ON_PRIMARY_ICONS: ReadonlyArray<readonly [string, string]> = [
   ["components/AccountPageShell.tsx", "<BanknoteIcon"],
   // Arrived 2026-09-12 with its button, from `primary-button-label-contrast`.
   ["screens/discovery/ProductDiscoveryCard.tsx", "<ArrowRightIcon"],
-  ["components/CustomerMobileBottomNav.tsx", "const color = emphasized"],
+  ["components/CustomerMobileBottomNav.tsx", "const color = active"],
   ["screens/CustomerWithdrawMethodScreen.tsx", "<AddIcon"],
   ["screens/CustomerGoGoTrackScreen.tsx", "<ShieldIcon"],
   ["screens/CustomerMoneyActionScreen.tsx", "<PlusIcon"],

@@ -9,7 +9,6 @@ import {
 import {
   Animated,
   type LayoutChangeEvent,
-  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -83,7 +82,6 @@ import {
   resolveMobileBottomNavItems,
 } from "@mobile/navigation/bottomNavMarketItems";
 import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
-import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -154,7 +152,6 @@ export function CustomerMobileBottomNav({
   activeRouteId: activeRouteIdOverride,
   bottomInset,
   onActiveTabPress,
-  onGoLinkPress,
   webScrollContainerChild = false,
 }: {
   activeRouteId?: BottomNavRouteId;
@@ -162,7 +159,6 @@ export function CustomerMobileBottomNav({
   /** Re-select the route root that is already visible (scroll-to-top / refresh). */
   onActiveTabPress?: (routeId: BottomNavRouteId) => void;
   /** When set, GoGoLink opens as a sheet overlay instead of navigating to `/golink`. */
-  onGoLinkPress?: () => void;
   /**
    * Mobile web only: render this nav inside the page ScrollView and keep it
    * visually fixed. Wheel/touch gestures then bubble to the actual scroller
@@ -179,7 +175,6 @@ export function CustomerMobileBottomNav({
   }>();
   const session = useMobileSessionSnapshot();
   const { isAuthed, ready } = useAuthGuardSession();
-  const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const { colors, resolved } = useTheme();
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
@@ -317,15 +312,6 @@ export function CustomerMobileBottomNav({
     if (Platform.OS !== "web") {
       void Haptics.selectionAsync();
     }
-    if (href === "/golink") {
-      if (onGoLinkPress) {
-        onGoLinkPress();
-      } else {
-        setGoLinkSheetOpen(true);
-      }
-      return;
-    }
-
     const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
       isAuthed,
       ready,
@@ -378,7 +364,9 @@ export function CustomerMobileBottomNav({
         walletFabRef.current,
         (origin) => {
           walletMeasureCancelRef.current = null;
-          walletReveal.start(origin, () => router.push("/wallet" as never));
+          walletReveal.start(origin, () =>
+            router.navigate("/wallet" as never),
+          );
         },
       );
       return;
@@ -389,14 +377,30 @@ export function CustomerMobileBottomNav({
       if (ready && isAuthed && protectedTarget === href && routeChanged) {
         void haptics.selection();
       }
-      router.push(protectedTarget as never);
+      /*
+       * `protectedTarget === href` is the tab the user asked for, so it dedupes
+       * like any other tab. Anything else is the resolved /login redirect — a
+       * genuine forward move that must stack, so it stays a push.
+       */
+      if (protectedTarget === href) {
+        router.navigate(protectedTarget as never);
+      } else {
+        router.push(protectedTarget as never);
+      }
       return;
     }
 
     if (routeChanged) {
       void haptics.selection();
     }
-    router.push(href as never);
+    /*
+     * navigate(), not push(): a dock tab is a destination you return to, not a
+     * step forward. push() never dedupes, so Home -> Wallet -> Home used to
+     * stack a second (tabs) entry on top of /wallet and slide in from the right
+     * on the way *back* — the space only ever extended forward and nothing ever
+     * felt like returning. navigate() pops to the existing entry instead.
+     */
+    router.navigate(href as never);
   }
 
   return (
@@ -527,14 +531,6 @@ export function CustomerMobileBottomNav({
           })}
         </Reanimated.View>
       </View>
-      {goLinkSheetOpen ? (
-        <Modal animationType="none" statusBarTranslucent transparent visible>
-          <CustomerGoLinkScreen
-            onClose={() => setGoLinkSheetOpen(false)}
-            presentation="homeSheet"
-          />
-        </Modal>
-      ) : null}
       <WalletRevealOverlay
         origin={walletReveal.origin}
         progress={walletReveal.progress}
@@ -675,7 +671,6 @@ function BottomNavSelectionVisual({
   const crossfadeIcon = name !== "profile" || profileMode === "signedOut";
   const iconProps = {
     avatarUrl,
-    emphasized,
     initials,
     name,
     profileMode,
@@ -683,12 +678,13 @@ function BottomNavSelectionVisual({
 
   return (
     <>
-      {emphasized ? (
-        <Animated.View
-          style={[styles.bottomNavItemEmphasizedActive, { opacity: selection }]}
-          testID="bottom-nav-wallet-active-rim"
-        />
-      ) : null}
+      {/* Selection fill for EVERY tab (owner call, 2026-09-13 — see the note on
+          bottomNavItem). Persistent layer, opacity = selection, so the fade stays
+          on the compositor exactly as Wallet's always did. */}
+      <Animated.View
+        style={[styles.bottomNavItemEmphasizedActive, { opacity: selection }]}
+        testID={`bottom-nav-active-rim-${routeId}`}
+      />
       <Animated.View
         ref={emphasized ? walletFabRef : undefined}
         style={[
@@ -737,7 +733,7 @@ function BottomNavSelectionVisual({
           style={[
             StyleSheet.absoluteFill,
             styles.bottomNavActiveDotFill,
-            emphasized ? styles.bottomNavActiveDotEmphasized : null,
+            styles.bottomNavActiveDotEmphasized,
             { opacity: selection, transform: [{ scale: dotScale }] },
           ]}
         />
@@ -777,7 +773,7 @@ function BottomNavSelectionVisual({
             style={[
               styles.bottomNavLabel,
               styles.bottomNavTextActive,
-              emphasized ? styles.bottomNavLabelEmphasized : null,
+              styles.bottomNavLabelEmphasized,
               comingSoon ? styles.bottomNavComingSoonLabel : null,
             ]}
           >
@@ -792,14 +788,12 @@ function BottomNavSelectionVisual({
 function BottomNavIcon({
   active,
   avatarUrl,
-  emphasized,
   initials,
   name,
   profileMode,
 }: {
   active: boolean;
   avatarUrl?: string | null;
-  emphasized: boolean;
   initials: string | null;
   name: string;
   profileMode: "pending" | "signedIn" | "signedOut";
@@ -807,11 +801,7 @@ function BottomNavIcon({
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
-  const color = emphasized && active
-    ? colors.onPrimary
-    : active
-      ? colors.primaryDark
-      : colors.muted;
+  const color = active ? colors.onPrimary : colors.muted;
 
   /*
    * #1409 — the Profile tab shows the member's photo on EVERY route.
@@ -927,9 +917,18 @@ function createBottomNavStyles(colors: ThemeColors) {
     } as ViewStyle,
     bottomNavItem: {
       alignItems: "center",
-      // No radius on the tab itself. It only existed to round the filled active
-      // pill, and the approved design marks the active tab with colour alone —
-      // a leftover 24pt corner still showed on press and focus.
+      /*
+       * No radius on the tab itself: the selection fill is its own absolutely
+       * positioned layer (bottomNavItemEmphasizedActive) and rounds itself, so
+       * the tab needs none — a radius here used to leak a 24pt corner on press.
+       *
+       * 2026-09-13, owner call made against the running app: every selected tab
+       * now shows the same filled mint state Wallet has. This supersedes the
+       * 2026-08 decision (recorded below) that marked selection with colour
+       * alone. On a 68pt tab the fill is a stadium roughly 1.26:1 — wider than
+       * tall, but closer to the disc the owner retired than Wallet's 1.9:1
+       * frame is. Chosen with that visible.
+       */
       flex: 1,
       gap: 2,
       justifyContent: "center",
@@ -945,8 +944,9 @@ function createBottomNavStyles(colors: ThemeColors) {
       paddingHorizontal: 2,
       paddingVertical: 6,
     },
-    // The approved design marks the active tab with colour alone — no filled
-    // pill behind it. A wash would fight the frosted panel it sits on.
+    // (2026-08) marked the active tab with colour alone — no filled pill — on the
+    // grounds that a wash fights the frosted panel. Superseded 2026-09-13; see
+    // the note on bottomNavItem above.
     /**
      * The Wallet frame slot. No `marginTop` — it does not overhang any more.
      *

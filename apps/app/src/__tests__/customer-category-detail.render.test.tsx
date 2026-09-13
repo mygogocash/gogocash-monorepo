@@ -68,7 +68,9 @@ describe("CustomerCategoryDetailScreen (render)", () => {
       value: 844,
     });
     globalThis.window.dispatchEvent(new Event("resize"));
-    const push = vi.spyOn(router, "push");
+    // A dock tab is a destination you return to, so it navigates (dedupes)
+    // rather than pushing a second entry onto the stack.
+    const navigate = vi.spyOn(router, "navigate");
 
     renderScreen();
 
@@ -87,7 +89,7 @@ describe("CustomerCategoryDetailScreen (render)", () => {
     expect(globalThis.getComputedStyle(ancestor!).overflowY).toBe("auto");
 
     fireEvent.click(homeButton);
-    expect(push).toHaveBeenCalledWith("/");
+    expect(navigate).toHaveBeenCalledWith("/");
   });
 });
 

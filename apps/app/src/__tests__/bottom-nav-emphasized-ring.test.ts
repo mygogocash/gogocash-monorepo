@@ -75,10 +75,29 @@ describe("bottom nav wallet frame", () => {
     expect(active).toMatch(/backgroundColor: colors\.primary/);
     expect(active).toMatch(/inset 0 0 0 2px rgba\(255, 255, 255/);
     // The rim stays mounted so its opacity can transition on the compositor.
-    expect(nav).toMatch(/testID="bottom-nav-wallet-active-rim"/);
+    // Per-route testID: the rim is on every tab now, so a shared id would make
+    // getByTestId ambiguous.
+    expect(nav).toMatch(/testID=\{`bottom-nav-active-rim-\$\{routeId\}`\}/);
     expect(nav).toMatch(
       /styles\.bottomNavItemEmphasizedActive, \{ opacity: selection \}/,
     );
+  });
+
+  /**
+   * Owner call, 2026-09-13, made against the running app: every tab marks
+   * selection with the same filled mint state Wallet has, not with colour alone.
+   * This reverses the 2026-08 note above bottomNavItem ("the approved design
+   * marks the active tab with colour alone — no filled pill") — recorded here so
+   * it reads as a decision, not drift. The fill is still driven by `selection`,
+   * so it fades in and out exactly as Wallet's always did.
+   */
+  it("active > given ANY tab is selected > then it gets the same mint fill Wallet has", () => {
+    // The rim must not be gated behind `emphasized` any more.
+    expect(nav).not.toMatch(/\{emphasized \? \(\s*<Animated\.View\s*style=\{\[styles\.bottomNavItemEmphasizedActive/);
+    // Dot and active title sit ON mint for every tab, so they take the on-primary
+    // treatment unconditionally rather than only when emphasized.
+    expect(nav).not.toMatch(/emphasized \? styles\.bottomNavActiveDotEmphasized : null/);
+    expect(nav).not.toMatch(/emphasized \? styles\.bottomNavLabelEmphasized : null/);
   });
 
   it("active > given the shrunk state > then the dot is visible against mint", () => {
@@ -103,8 +122,9 @@ describe("bottom nav wallet frame", () => {
     expect(styleBlock("bottomNavLabelEmphasized")).toMatch(
       /color: colors\.onPrimary\b/,
     );
+    // Any selected tab sits on mint, so the middle `primaryDark` branch is gone.
     expect(nav).toMatch(
-      /const color =\s*emphasized && active\s*\?\s*colors\.onPrimary\s*:\s*active\s*\?\s*colors\.primaryDark\s*:\s*colors\.muted/,
+      /const color =\s*active\s*\?\s*colors\.onPrimary\s*:\s*colors\.muted/,
     );
   });
 

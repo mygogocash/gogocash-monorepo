@@ -240,6 +240,23 @@ function RootStack() {
       <Stack.Screen name="wallet" />
       <Stack.Screen name="favorite" />
 
+      {/* GoGoLink is a sheet that happens to have a URL. As a <Modal> inside the
+          dock it overlaid whatever page you were on; as an ordinary route it
+          would paint an opaque scene and the sheet would sit on flat grey.
+          `transparentModal` keeps the screen underneath mounted and visible, so
+          the composition survives the move while the URL and the back gesture
+          start working. The transparent contentStyle is load-bearing: the
+          navigator's own background (set above for dark mode) would otherwise
+          repaint the grey this is here to remove. */}
+      <Stack.Screen
+        name="golink"
+        options={{
+          animation: "fade",
+          contentStyle: { backgroundColor: "transparent" },
+          presentation: "transparentModal",
+        }}
+      />
+
       {/* Authenticated-only routes. */}
       <Stack.Protected guard={isAuthed}>
         {PROTECTED_SCREEN_NAMES.map((name) => (

@@ -39,10 +39,28 @@ describe("Account hub route parity", () => {
     expect(bottomNavFile).toContain("mobileShellLayout.bottomNavMaxWidth");
     expect(bottomNavFile).toContain("shadows.bottomNavCss");
 
-    // GoGoLink from mobile bottom nav opens the sheet overlay — never `/golink` route navigation.
-    expect(bottomNavFile).toContain('href === "/golink"');
-    expect(bottomNavFile).toContain("onGoLinkPress");
-    expect(bottomNavFile).toContain('presentation="homeSheet"');
+    /*
+     * REVERSED, deliberately. This previously read "GoGoLink from mobile bottom
+     * nav opens the sheet overlay — never `/golink` route navigation", and the
+     * dock special-cased the href into a <Modal animationType="none"> whose URL
+     * never changed.
+     *
+     * That made GoGoLink the odd tab out: two neighbours navigated, one opened a
+     * sheet, and Wallet pushed a root-stack screen — five adjacent buttons
+     * behaving like three different apps, which is the documented cause of the
+     * tab switch reading as disorienting. `app/golink.tsx` already rendered the
+     * same CustomerGoLinkScreen behind the same market gate, so the route was
+     * never the missing piece; the interception was.
+     */
+    expect(bottomNavFile).not.toContain("onGoLinkPress");
+    expect(bottomNavFile).not.toContain("setGoLinkSheetOpen");
+    expect(bottomNavFile).not.toContain("<Modal");
+    // The coming-soon badge still keys off the same href — that check is about
+    // market gating, not about intercepting the navigation, so it stays.
+    expect(bottomNavFile).toContain('item.href === "/golink" && goLinkMode');
+    // The dock no longer renders CustomerGoLinkScreen at all, so it no longer
+    // passes a presentation. app/golink.tsx mounts it with the default "route".
+    expect(bottomNavFile).not.toContain('presentation="homeSheet"');
 
     // Emphasized (Wallet) is no longer a raised disc. It was 46x46 lifted -26, and
     // because the disc was taller than a bare icon its "Wallet" title sat BELOW the
