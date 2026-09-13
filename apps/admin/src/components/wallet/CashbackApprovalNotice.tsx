@@ -1,5 +1,7 @@
 import { useState } from "react";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
+import { formatMoney } from "@/lib/currencyFormat";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import type { CashbackRequestRow } from "@/lib/cashbackRequests";
 
 export interface CashbackApprovalNoticeProps {
@@ -12,12 +14,18 @@ export interface CashbackApprovalNoticeProps {
   ) => void;
 }
 
+const TH_CLASS =
+  "px-3 py-2.5 text-left text-head-sm-desc font-semibold tracking-wide text-gray-600 uppercase dark:text-gray-400";
+
 /**
  * Inline "super-admin must respond" notice shown in the Cashback Wallet section
  * whenever an admin has filed pending "Extra cashback" requests. Approve credits
  * the wallet immediately; Reject expands the request row in place with an
  * optional rejection-note field and Cancel / Confirm — no separate pop-up, and
  * no credit on reject. It stays easily noticed without a modal to dismiss.
+ *
+ * Request list uses Brands-style table chrome (not stacked cards) so it sits
+ * beside All Conversions on the conversion tab without a sibling mismatch.
  */
 export default function CashbackApprovalNotice({
   requests,
@@ -59,79 +67,111 @@ export default function CashbackApprovalNotice({
             />
           </svg>
         </span>
-        <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+        <h3 className="text-head-sm font-semibold text-gray-900 dark:text-white">
           Cashback approval needed
         </h3>
       </div>
-      <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
+      <p className="text-head-sm mb-3 text-gray-600 dark:text-gray-300">
         An admin requested extra cashback for this user. Approve to credit the
         wallet, or reject to dismiss the request.
       </p>
-      <ul className="space-y-2">
-        {requests.map((request) => {
-          const isRejecting = rejectId === request.conversion_id;
-          return (
-            <li
-              key={request.conversion_id}
-              className="rounded-lg border border-amber-200 bg-white p-3 dark:border-amber-500/20 dark:bg-gray-900/40"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-base font-semibold text-gray-900 dark:text-white">
-                    {Number(request.payout ?? 0).toFixed(2)} THB
-                  </p>
-                  <p className="truncate text-xs text-gray-500 dark:text-gray-400">
-                    {request.affiliate_remarks || "No reason provided"}
-                  </p>
-                </div>
-                {!isRejecting && (
-                  <div className="flex shrink-0 gap-2">
-                    <SecondaryButton
-                      disabled={resolvingId !== null}
-                      onClick={() => setRejectId(request.conversion_id)}
-                    >
-                      Reject
-                    </SecondaryButton>
-                    <SecondaryButton
-                      variant="blue"
-                      disabled={resolvingId !== null}
-                      onClick={() =>
-                        onResolve(request.conversion_id, "approve")
-                      }
-                    >
-                      Approve
-                    </SecondaryButton>
-                  </div>
-                )}
-              </div>
-
-              {isRejecting && (
-                <div className="mt-3 flex items-center gap-10">
-                  <input
-                    type="text"
-                    className="focus:border-brand-300 focus:ring-brand-500/10 h-9 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 focus:ring-3 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                    placeholder="Rejection reason (optional)"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                  <div className="flex shrink-0 gap-2">
-                    <SecondaryButton onClick={closeReject}>
-                      Cancel
-                    </SecondaryButton>
-                    <SecondaryButton
-                      variant="blue"
-                      disabled={resolvingId !== null}
-                      onClick={confirmReject}
-                    >
-                      Confirm
-                    </SecondaryButton>
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div
+        className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-amber-200 bg-white dark:border-amber-500/20 dark:bg-gray-900/40`}
+      >
+        <table
+          className="text-head-sm min-w-full divide-y divide-amber-100 dark:divide-amber-500/15"
+          data-testid="cashback-approval-requests-table"
+        >
+          <thead className="bg-amber-50/80 dark:bg-amber-500/10">
+            <tr>
+              <th scope="col" className={TH_CLASS}>
+                #
+              </th>
+              <th scope="col" className={TH_CLASS}>
+                Amount
+              </th>
+              <th scope="col" className={TH_CLASS}>
+                Reason
+              </th>
+              <th scope="col" className={TH_CLASS}>
+                Conversion ID
+              </th>
+              <th scope="col" className={TH_CLASS}>
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-amber-100 dark:divide-amber-500/15">
+            {requests.map((request, index) => {
+              const isRejecting = rejectId === request.conversion_id;
+              return (
+                <tr key={request.conversion_id}>
+                  <td className="px-3 py-2.5 align-top text-gray-800 tabular-nums dark:text-gray-300">
+                    {index + 1}
+                  </td>
+                  <td className="px-3 py-2.5 align-top font-semibold whitespace-nowrap text-gray-900 dark:text-white">
+                    {formatMoney(request.payout ?? 0, "THB", {
+                      decimals: 2,
+                      fallback: "0.00 THB",
+                    })}
+                  </td>
+                  <td className="max-w-[16rem] px-3 py-2.5 align-top text-gray-600 dark:text-gray-300">
+                    <span className="line-clamp-2">
+                      {request.affiliate_remarks || "No reason provided"}
+                    </span>
+                  </td>
+                  <td className="text-head-sm-desc px-3 py-2.5 align-top font-mono text-gray-600 dark:text-gray-300">
+                    {request.conversion_id}
+                  </td>
+                  <td className="min-w-[14rem] px-3 py-2.5 align-top">
+                    {!isRejecting ? (
+                      <div className="flex flex-wrap gap-2">
+                        <SecondaryButton
+                          disabled={resolvingId !== null}
+                          onClick={() => setRejectId(request.conversion_id)}
+                        >
+                          Reject
+                        </SecondaryButton>
+                        <SecondaryButton
+                          variant="blue"
+                          disabled={resolvingId !== null}
+                          onClick={() =>
+                            onResolve(request.conversion_id, "approve")
+                          }
+                        >
+                          Approve
+                        </SecondaryButton>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <input
+                          type="text"
+                          className="focus:border-brand-300 focus:ring-brand-500/10 text-head-sm h-9 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-gray-800 focus:ring-3 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                          placeholder="Rejection reason (optional)"
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                        />
+                        <div className="flex shrink-0 gap-2">
+                          <SecondaryButton onClick={closeReject}>
+                            Cancel
+                          </SecondaryButton>
+                          <SecondaryButton
+                            variant="blue"
+                            disabled={resolvingId !== null}
+                            onClick={confirmReject}
+                          >
+                            Confirm
+                          </SecondaryButton>
+                        </div>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

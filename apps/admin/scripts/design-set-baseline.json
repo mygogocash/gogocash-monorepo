@@ -7039,30 +7039,6 @@
       "count": 1
     },
     {
-      "file": "src/components/wallet/CashbackApprovalNotice.tsx",
-      "rule": "color",
-      "token": "text-gray-500",
-      "count": 1
-    },
-    {
-      "file": "src/components/wallet/CashbackApprovalNotice.tsx",
-      "rule": "size",
-      "token": "text-base",
-      "count": 2
-    },
-    {
-      "file": "src/components/wallet/CashbackApprovalNotice.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 2
-    },
-    {
-      "file": "src/components/wallet/CashbackApprovalNotice.tsx",
-      "rule": "size",
-      "token": "text-xs",
-      "count": 1
-    },
-    {
       "file": "src/components/wallet/UserWalletPanel.tsx",
       "rule": "color",
       "token": "text-gray-500",
