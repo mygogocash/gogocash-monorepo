@@ -93,3 +93,30 @@ describe("native gradient parity — no web-only gradient styles anywhere", () =
     ).toBe(true);
   });
 });
+
+/*
+ * The referral "Refer & Earn" capsule painted its fade with a percentage-sized
+ * Svg (`LinearGradientFill` with no `size`), which measures against a box that
+ * is still growing: the gradient rendered narrower than the capsule and
+ * vertically offset, so its square edges showed against the green band instead
+ * of filling it. `overflow: "hidden"` could not help — the fill was smaller
+ * than the clip, not larger.
+ *
+ * The remedy is the one MobileTabletHomeHeader already uses for the same
+ * symptom: measure the box with onLayout and hand the fill real numbers.
+ */
+describe("referral earn capsule gradient", () => {
+  const screen = read("src/screens/CustomerReferralScreen.tsx");
+
+  it("measures the capsule instead of trusting a percentage box", () => {
+    expect(screen).toMatch(/onLayout=\{/);
+    expect(screen).toMatch(/size=\{earnPanelSize \?\? undefined\}/);
+  });
+
+  it("remounts the fill when the measured box changes", () => {
+    // Without a size-keyed remount the Svg keeps its first viewBox and the
+    // fade stops covering as soon as the capsule reflows (a longer invite link
+    // or a translated label is enough).
+    expect(screen).toMatch(/key=\{earnPanelSize/);
+  });
+});

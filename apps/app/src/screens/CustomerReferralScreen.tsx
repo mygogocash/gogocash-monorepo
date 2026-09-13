@@ -245,6 +245,17 @@ function ReferralEarnCard({
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  /*
+   * The capsule's real box. A percentage-sized Svg measures against a parent
+   * that is still growing, so the fade rendered narrower than the capsule and
+   * sat offset inside it — square edges showing against the green rather than
+   * filling it. `overflow: "hidden"` cannot correct that: the fill was smaller
+   * than the clip, not larger. Same fix MobileTabletHomeHeader already uses.
+   */
+  const [earnPanelSize, setEarnPanelSize] = useState<{
+    height: number;
+    width: number;
+  } | null>(null);
   // Reward-row lines go through tcLine, not tc: a sentence an operator wrote in
   // the admin Referral programme page arrives already in the reader's language
   // and must not be looked up again.
@@ -402,8 +413,27 @@ function ReferralEarnCard({
             so the copy area reads as a capsule floating on the band rather than a panel
             joined to it. It therefore sits INSIDE the band — the green wraps every corner.
             `overflow` is what keeps the gradient's square corners inside the radius. */}
-        <View style={styles.earnPanel} testID={EARN_PANEL_TEST_ID}>
-          <LinearGradientFill direction="toRight" stops={EARN_PANEL_STOPS} />
+        <View
+          onLayout={(event) => {
+            const { height, width } = event.nativeEvent.layout;
+            setEarnPanelSize((previous) =>
+              previous?.height === height && previous?.width === width
+                ? previous
+                : { height, width },
+            );
+          }}
+          style={styles.earnPanel}
+          testID={EARN_PANEL_TEST_ID}
+        >
+          {/* Keyed on the measured box: without a remount the Svg keeps its
+              first viewBox, and the fade stops covering the moment the capsule
+              reflows — a longer invite link or a translated label does it. */}
+          <LinearGradientFill
+            key={earnPanelSize ? `${earnPanelSize.width}x${earnPanelSize.height}` : "pending"}
+            direction="toRight"
+            size={earnPanelSize ?? undefined}
+            stops={EARN_PANEL_STOPS}
+          />
           <View style={styles.copySection}>
           <View style={styles.copyGroup}>
             <Text style={styles.copyFieldLabel}>
