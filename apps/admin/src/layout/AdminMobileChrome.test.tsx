@@ -54,7 +54,9 @@ describe("admin mobile chrome contracts", () => {
     expect(header).not.toContain("isApplicationMenuOpen");
     expect(header).not.toContain("Open application menu");
     expect(header).toContain("UserDropdown compact showThemeInMenu");
-    expect(header).toContain("hidden h-11 min-h-[44px] w-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-200 text-gray-500 lg:flex");
+    expect(header).toContain(
+      "hidden h-11 min-h-[44px] w-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-200 text-gray-500 lg:flex",
+    );
     expect(header).toContain('aria-label="Toggle navigation sidebar"');
     expect(header).toContain("lg:hidden");
   });
@@ -63,7 +65,9 @@ describe("admin mobile chrome contracts", () => {
     const sidebar = read("layout/AppSidebarContent.tsx");
     expect(sidebar).toContain("right-0");
     expect(sidebar).toContain("translate-x-full");
-    expect(sidebar).toContain('data-admin-overlay-edge={isMobileOpen ? "right"');
+    expect(sidebar).toContain(
+      'data-admin-overlay-edge={isMobileOpen ? "right"',
+    );
     expect(sidebar).not.toContain("-translate-x-full");
   });
 });
@@ -83,7 +87,9 @@ describe("UserDropdown", () => {
     expect(
       screen.getByRole("button", { name: /switch to dark mode/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /edit profile/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /edit profile/i }),
+    ).toBeInTheDocument();
 
     const menu = trigger.parentElement?.querySelector(".absolute.right-0");
     expect(menu).toBeTruthy();

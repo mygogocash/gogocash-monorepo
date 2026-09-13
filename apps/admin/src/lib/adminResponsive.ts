@@ -52,7 +52,9 @@ export function publishAdminSidebarRight(sidebarEl: Element | null): void {
   // viewport. Content overlays only consume this var at lg+.
   const rect = sidebarEl.getBoundingClientRect();
   const viewportWidth =
-    typeof window !== "undefined" ? window.innerWidth : Number.POSITIVE_INFINITY;
+    typeof window !== "undefined"
+      ? window.innerWidth
+      : Number.POSITIVE_INFINITY;
   const offCanvas = rect.right <= 0 || rect.left >= viewportWidth;
   const right = offCanvas
     ? 0
