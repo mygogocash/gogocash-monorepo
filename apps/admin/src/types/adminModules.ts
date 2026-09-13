@@ -143,6 +143,25 @@ export type ReferralPage = Paginated<Referral> & {
   maxConversions: number;
 };
 
+/**
+ * The Referrals tab on one member's own page: the same page of friends the main
+ * table shows, plus the header and totals that only make sense about one person.
+ *
+ * `totals` covers EVERY friend, not the page — the tiles above the table would
+ * otherwise change as an operator clicked through.
+ */
+export type UserReferralSummary = ReferralPage & {
+  user: {
+    id: string;
+    username: string;
+    /** Empty until a code has been allocated — no code means no invite link. */
+    referralCode: string;
+  };
+  /** Who invited this member, or null when they joined on their own. */
+  invitedBy: { id: string; username: string } | null;
+  totals: { friends: number; conversions: number; earned: number };
+};
+
 // Missing Conversions contract lives in @gogocash/contracts (#19 P4-1);
 // re-exported here so existing "@/types/adminModules" import sites keep working.
 export { MISSING_ORDER_STATUSES } from "@gogocash/contracts";

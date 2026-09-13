@@ -56,6 +56,28 @@ export class ReferralsController {
   }
 
   /*
+   * The Referrals tab on one member's own profile: who invited them, their own
+   * invite code, and every friend they invited.
+   *
+   * Read-only, so `viewer` — the same bar as the list it mirrors. Declared
+   * ahead of the `:id` routes below and with a literal second segment, so a
+   * member id can never be read as the word "user".
+   */
+  @Roles('viewer')
+  @Get('referrals/user/:userId')
+  async getUserSummary(
+    @Param('userId') userId: string,
+    @Query() query: ReferralQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.getUserSummary(
+      userId,
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
    * The receipt behind one row: why this friend earned their inviter what the
    * table says. Read-only, so `viewer` — the same bar as the list it opens
    * from; an operator who can see the total can see the lines that made it.

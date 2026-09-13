@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
@@ -92,7 +92,12 @@ export class ReferralsService {
   }
 
   async findAll(
-    query: { page?: string; limit?: string; search?: string },
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      inviter_id?: string;
+    },
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const page = Math.max(1, Number(query.page) || 1);
@@ -127,6 +132,22 @@ export class ReferralsService {
       referred_by: { $exists: true, $nin: [null, ''] },
       market: REFERRAL_LIST_MARKET,
     };
+
+    /*
+     * One member's own friends, for the Referrals tab on their profile.
+     *
+     * This REPLACES the "has any inviter" clause rather than joining it: two
+     * conditions on one field would leave Mongo applying the last one written,
+     * and a tab meant to show five friends would quietly show the whole table.
+     * Validated as an id first, so a malformed value is a 400 and never a
+     * filter Mongo cannot cast.
+     */
+    if (query.inviter_id) {
+      filter.referred_by = requireObjectId(
+        query.inviter_id,
+        'inviter id',
+      ).toHexString();
+    }
 
     if (query.search) {
       const searchRegex = mongoCaseInsensitiveRegex(query.search);
@@ -294,6 +315,132 @@ export class ReferralsService {
       },
       max_conversions: reward.inviter_max_conversions,
       ...receipt,
+    };
+  }
+
+  /**
+   * Everything the Referrals tab on one member's own page shows: who invited
+   * them, their own invite code, the friends they invited, and the totals over
+   * all of them.
+   *
+   * The rows come from `findAll` narrowed to this inviter rather than from a
+   * query written again here. That is the whole point of the shape: the main
+   * table and this tab read one code path, so they can never print different
+   * numbers for the same friend — the failure that made the old referral
+   * screens untrustworthy (#2604).
+   */
+  async getUserSummary(
+    userId: string,
+    query: { page?: string; limit?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const userObjectId = requireObjectId(userId, 'user id');
+
+    const user = await this.userModel.findById(userObjectId).lean().exec();
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    // The member being read, not the friends: an admin who cannot see this
+    // country must not learn who its members invited by opening their profile.
+    assertInScope(marketCodesOf(user), access.countrySet);
+
+    const inviterId = (user as { referred_by?: string }).referred_by ?? '';
+
+    const [page, invitedBy, totals] = await Promise.all([
+      this.findAll(
+        { ...query, inviter_id: userObjectId.toHexString() },
+        access,
+      ),
+      inviterId
+        ? this.userModel
+            .findById(inviterId)
+            .select('username')
+            .lean()
+            .exec()
+            // A dangling `referred_by` is data we inherited, not a reason to
+            // fail the page: the tab still has friends and totals to show.
+            .catch(() => null)
+        : Promise.resolve(null),
+      this.friendTotals(userObjectId, access),
+    ]);
+
+    return {
+      user: {
+        _id: user._id?.toString(),
+        username: (user as { username?: string }).username ?? '',
+        referral_code: (user as { referral_code?: string }).referral_code ?? '',
+      },
+      invited_by: invitedBy
+        ? {
+            _id: inviterId,
+            username: (invitedBy as { username?: string }).username ?? '',
+          }
+        : null,
+      totals,
+      ...page,
+    };
+  }
+
+  /**
+   * The three figures above the table, over EVERY friend this member invited.
+   *
+   * Deliberately not summed from the page: a headline that changed as an
+   * operator clicked through would read as money appearing and disappearing.
+   * Same market and country clauses as the list, so the totals can never
+   * describe rows the table is not allowed to show.
+   */
+  private async friendTotals(
+    inviterObjectId: Types.ObjectId,
+    access: AdminGeoAccess,
+  ): Promise<{ friends: number; conversions: number; earned: number }> {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { friends: 0, conversions: 0, earned: 0 };
+    }
+
+    const friends = await this.userModel
+      .find(
+        mergeMarketScope(
+          {
+            referred_by: inviterObjectId.toHexString(),
+            market: REFERRAL_LIST_MARKET,
+          },
+          access.countrySet,
+        ),
+      )
+      .select('_id')
+      .lean()
+      .exec();
+
+    const friendObjectIds = friends
+      .map((f) => f._id)
+      .filter((id): id is NonNullable<typeof id> => Boolean(id));
+    if (!friendObjectIds.length) {
+      return { friends: 0, conversions: 0, earned: 0 };
+    }
+
+    const payouts = await this.referralPayoutModel
+      .find({ referee_id: { $in: friendObjectIds } }, 'referee_id bonus_amount')
+      .lean()
+      .exec();
+
+    const earnings = summariseFriendEarnings(
+      payouts,
+      friendObjectIds.map((id) => id.toString()),
+    );
+
+    let conversions = 0;
+    let earned = 0;
+    for (const entry of earnings.values()) {
+      conversions += entry.conversions;
+      earned += entry.earned;
+    }
+
+    return {
+      friends: friendObjectIds.length,
+      conversions,
+      // Summed from figures already rounded to two places, so the dust is
+      // bounded — rounded again anyway, because a tile is read, not reconciled.
+      earned: Math.round(earned * 100) / 100,
     };
   }
 

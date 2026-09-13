@@ -23,6 +23,17 @@ export class ReferralQueryDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  /*
+   * Narrows the list to the friends one member invited — what the Referrals
+   * tab on a user's own page reads. Same rows, same joins, same market clause;
+   * only the inviter changes, so the two screens cannot report different
+   * figures for one friend.
+   */
+  @ApiPropertyOptional({ description: 'Only friends invited by this user id' })
+  @IsOptional()
+  @IsString()
+  inviter_id?: string;
 }
 
 export class UpdateReferralConfigDto {

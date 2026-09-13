@@ -308,6 +308,67 @@ let referrals: ReferralRow[] = mockUsers.slice(0, 25).map((u, i) => {
   };
 });
 
+/*
+ * The sub-page's own friend list, deliberately SEPARATE from `referrals` above.
+ *
+ * The main table's fixture is a chain — every member invited exactly one person
+ * — so a tab about "how many friends has this member invited" would be a
+ * permanent one-row table and the layout could never be judged. The owner asked
+ * for a populated tab without changing what the main table shows (2026-09-12),
+ * so these friends carry ids of their own (`u2f1`) and appear on no other
+ * screen. Nothing here reaches the main list.
+ */
+/*
+ * How many friends each member has, by their position in the list. No zero:
+ * the owner reviews this tab on the mock, and a member with none renders a
+ * page with nothing on it to judge (2026-09-13). Two entries run past ten so
+ * the pagination bar is part of what gets reviewed.
+ */
+const SUBPAGE_FRIEND_COUNTS = [5, 3, 8, 7, 2, 14, 4, 6, 11, 3];
+
+/** A stable six-character invite code, the shape the API allocates. */
+function mockReferralCode(userId: string): string {
+  const raw = userId.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  return `GG${raw}000000`.slice(0, 6);
+}
+
+function subPageFriends(inviterId: string): ReferralRow[] {
+  const index = mockUsers.findIndex((u) => u._id === inviterId);
+  if (index < 0) return [];
+  const count = SUBPAGE_FRIEND_COUNTS[index % SUBPAGE_FRIEND_COUNTS.length];
+  return Array.from({ length: count }, (_, i) => {
+    /*
+     * Borrows another member's NAME for readability, but never their id: an
+     * overlapping id would make this tab and the main table two answers about
+     * one person, which is the drift both screens exist to avoid.
+     *
+     * Starts two along rather than one, because the main list's chain has each
+     * member invited by their immediate neighbour — at +1 the same name showed
+     * up as both "invited by" and a friend on the same screen.
+     */
+    const named = mockUsers[(index + i + 2) % mockUsers.length];
+    const conversions = (index + i * 3) % 11;
+    return {
+      id: `subref_${inviterId}_${i + 1}`,
+      _id: `${inviterId}f${i + 1}`,
+      username: named.username,
+      referred_by: inviterId,
+      referrer_username: mockUsers[index].username,
+      createdAt: new Date(Date.now() - (i + 1) * 86400000 * 5).toISOString(),
+      conversions,
+      earned: conversions * 32,
+    };
+  });
+}
+
+/** Either list — the receipt is opened from both screens by friend id. */
+function findReferralRow(friendId: string): ReferralRow | undefined {
+  const listed = referrals.find((r) => r._id === friendId);
+  if (listed) return listed;
+  const inviterId = friendId.split("f")[0];
+  return subPageFriends(inviterId).find((r) => r._id === friendId);
+}
+
 type MissingClaim = {
   id: string;
   userId: string;
@@ -920,7 +981,9 @@ export function tryMockAdminFeaturesRequest(
       });
     }
     if (m === "GET" && path[3] === "receipt" && path[2]) {
-      const friend = referrals.find((r) => r._id === path[2]);
+      // Either list: the same pop-up opens from the main table and from the
+      // Referrals tab on one member's page.
+      const friend = findReferralRow(path[2]);
       if (!friend) return jsonErr(404, { message: "User not found" });
       const inviter = referrals.find((r) => r._id === friend.referred_by);
       /*
@@ -960,6 +1023,45 @@ export function tryMockAdminFeaturesRequest(
           conversions: lines.length,
           friend_received: lines.length * 214,
           earned: friend.earned,
+        },
+      });
+    }
+    /*
+     * `GET /admin/referrals/user/:userId` — the Referrals tab on one member's
+     * own page. Shaped exactly like the API sends it, snake_case and all,
+     * including the `{ data, meta }` envelope it shares with the main list.
+     */
+    if (m === "GET" && path[2] === "user" && path[3]) {
+      const uid = path[3];
+      const member = mockUsers.find((u) => u._id === uid);
+      const friends = subPageFriends(uid);
+      // Who invited THEM comes from the main list, which is where that fact
+      // lives; this tab adds friends, it does not rewrite the chain.
+      const ownRow = referrals.find((r) => r._id === uid);
+      const paged = paginate(friends, page, limit);
+      return ok({
+        user: {
+          _id: uid,
+          username: member?.username ?? ownRow?.username ?? "",
+          referral_code: mockReferralCode(uid),
+        },
+        invited_by: ownRow
+          ? { _id: ownRow.referred_by, username: ownRow.referrer_username }
+          : null,
+        // Every friend, not the page — the tiles describe the whole
+        // relationship, as the API's own totals do.
+        totals: {
+          friends: friends.length,
+          conversions: friends.reduce((sum, f) => sum + f.conversions, 0),
+          earned: friends.reduce((sum, f) => sum + f.earned, 0),
+        },
+        data: paged.data,
+        meta: {
+          total: paged.total,
+          page: paged.page,
+          limit: paged.limit,
+          totalPages: paged.totalPages,
+          max_conversions: MOCK_MAX_CONVERSIONS,
         },
       });
     }

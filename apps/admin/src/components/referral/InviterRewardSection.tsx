@@ -9,6 +9,12 @@ import apiClient from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
+import {
+  REFERRAL_TILE,
+  REFERRAL_TILE_FOOT,
+  REFERRAL_TILE_LABEL,
+  REFERRAL_TILE_VALUE,
+} from "@/components/referral/referralTableStyle";
 
 /**
  * The inviter's reward: the rate, the ceiling on one payout, and how many of a
@@ -158,15 +164,12 @@ export default function InviterRewardSection() {
     }
   };
 
-  const tileClass =
-    "flex flex-col rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]";
-  // Design-set roles, not raw sizes: the label is a medium description, the
-  // figure is the block heading, the note under it a hint.
-  const labelClass = "text-head-md-desc text-gray-600 dark:text-gray-400";
-  const valueClass =
-    "text-head-lg mt-1 font-semibold tabular-nums text-gray-900 dark:text-white";
-  const footClass =
-    "text-head-sm-desc mt-auto pt-2 text-gray-600 dark:text-gray-400";
+  // Shared with the Referrals tab on a member's page, so the programme's tiles
+  // and one member's tiles are the same object on two screens.
+  const tileClass = REFERRAL_TILE;
+  const labelClass = REFERRAL_TILE_LABEL;
+  const valueClass = REFERRAL_TILE_VALUE;
+  const footClass = REFERRAL_TILE_FOOT;
 
   return (
     <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">

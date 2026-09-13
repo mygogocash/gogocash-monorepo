@@ -4,6 +4,7 @@ import Link from "next/link";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 import StackedDateTime from "@/components/common/StackedDateTime";
+import UserReferralsTab from "@/components/referral/UserReferralsTab";
 import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { tierFromScore, CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
@@ -87,7 +88,13 @@ const WithdrawDetailDataGrid = dynamic(
 );
 
 type DetailTab =
-  "user" | "subscription" | "conversion" | "withdraw" | "login" | "deleteData";
+  | "user"
+  | "subscription"
+  | "conversion"
+  | "withdraw"
+  | "login"
+  | "referrals"
+  | "deleteData";
 
 const DELETE_USER_DATA_CONFIRM_PHRASE = "DELETE";
 
@@ -97,6 +104,7 @@ const TABS: { id: DetailTab; label: string }[] = [
   { id: "conversion", label: "Conversions" },
   { id: "withdraw", label: "Finance" },
   { id: "login", label: "Login Tracking" },
+  { id: "referrals", label: "Referrals" },
   { id: "deleteData", label: "Delete user data" },
 ];
 
@@ -2049,6 +2057,15 @@ const WithdrawDetail = () => {
                 </div>
               )}
             </div>
+          )}
+
+          {/*
+           * Who this member invited, and what those friends earned them. Owns
+           * its own query and its own pop-up; nothing else on this page is
+           * gated on it, and it fetches only once the tab is opened.
+           */}
+          {activeTab === "referrals" && withdrawUserId && (
+            <UserReferralsTab userId={withdrawUserId} />
           )}
 
           {activeTab === "deleteData" && (

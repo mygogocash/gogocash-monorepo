@@ -15,6 +15,7 @@ import type {
   MembershipTier,
   MissingOrderClaim,
   Paginated,
+  Referral,
   ReferralPage,
   ReferralReceipt,
   ReferralConfig,
@@ -25,6 +26,7 @@ import type {
   SubscriptionPlan,
   Transaction,
   UserMembership,
+  UserReferralSummary,
   UserWallet,
   WalletAdjustment,
 } from "@/types/adminModules";
@@ -450,6 +452,24 @@ function num(value: unknown): number {
 }
 
 /**
+ * One API row to one table row. Shared by the whole-programme list and by one
+ * member's own tab so the two screens read identically — the same reason the
+ * server builds both from one query.
+ */
+function toReferralRow(row: ReferralRowResponse): Referral {
+  return {
+    id: row._id ?? "",
+    inviterId: row.referred_by ?? "",
+    inviterName: row.referrer_username ?? "",
+    friendId: row._id ?? "",
+    friendName: row.username ?? "",
+    createdAt: row.createdAt ?? "",
+    conversions: num(row.conversions),
+    earned: num(row.earned),
+  };
+}
+
+/**
  * A page of invited friends.
  *
  * The API answers `{ data, meta }` in snake_case; every table in this app reads
@@ -475,22 +495,70 @@ export async function getReferrals(params: {
 
   const meta = data?.meta ?? {};
   return {
-    data: (data?.data ?? []).map((row) => ({
-      id: row._id ?? "",
-      inviterId: row.referred_by ?? "",
-      inviterName: row.referrer_username ?? "",
-      friendId: row._id ?? "",
-      friendName: row.username ?? "",
-      createdAt: row.createdAt ?? "",
-      conversions: num(row.conversions),
-      earned: num(row.earned),
-    })),
+    data: (data?.data ?? []).map(toReferralRow),
     page: meta.page ?? params.page ?? 1,
     limit: meta.limit ?? params.limit ?? 10,
     total: num(meta.total),
     totalPages: meta.totalPages ?? 1,
     // Falling back to the shipped limit rather than 0: a 0 would print
     // "3 of 0" under every count, which reads as nobody being able to earn.
+    maxConversions: meta.max_conversions ?? 10,
+  };
+}
+
+/**
+ * The Referrals tab on one member's own page.
+ *
+ * Rows are translated by the SAME mapper as the main list, because the API
+ * builds them with the same code: two mappers here would be two places for the
+ * screens to start disagreeing about what one friend earned.
+ */
+export async function getUserReferralSummary(
+  userId: string,
+  params: { page?: number; limit?: number } = {},
+): Promise<UserReferralSummary> {
+  const { data } = await client.get<{
+    user?: { _id?: string; username?: string; referral_code?: string };
+    invited_by?: { _id?: string; username?: string } | null;
+    totals?: { friends?: number; conversions?: number; earned?: number };
+    data?: ReferralRowResponse[];
+    meta?: {
+      page?: number;
+      limit?: number;
+      total?: number;
+      totalPages?: number;
+      max_conversions?: number;
+    };
+  }>(`/admin/referrals/user/${encodeURIComponent(userId)}`, {
+    params: qp(params),
+  });
+
+  const meta = data?.meta ?? {};
+  const totals = data?.totals ?? {};
+  return {
+    user: {
+      id: data?.user?._id ?? userId,
+      username: data?.user?.username ?? "",
+      referralCode: data?.user?.referral_code ?? "",
+    },
+    // Null, never an empty object: "joined on their own" is a fact the header
+    // states out loud, and a blank name beside a filled one reads as a failure.
+    invitedBy: data?.invited_by?._id
+      ? {
+          id: data.invited_by._id,
+          username: data.invited_by.username ?? "",
+        }
+      : null,
+    totals: {
+      friends: num(totals.friends),
+      conversions: num(totals.conversions),
+      earned: num(totals.earned),
+    },
+    data: (data?.data ?? []).map(toReferralRow),
+    page: meta.page ?? params.page ?? 1,
+    limit: meta.limit ?? params.limit ?? 10,
+    total: num(meta.total),
+    totalPages: meta.totalPages ?? 1,
     maxConversions: meta.max_conversions ?? 10,
   };
 }

@@ -7,7 +7,16 @@ import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useQuery } from "@tanstack/react-query";
 import { getReferralReceipt, getReferrals } from "@/lib/api/adminModulesApi";
 import type { Referral } from "@/types/adminModules";
-import CopyButton from "@/components/ui/CopyButton";
+import ReferralPersonCell from "@/components/referral/ReferralPersonCell";
+import {
+  REFERRAL_SECTION_HEADING,
+  REFERRAL_TABLE,
+  REFERRAL_TBODY,
+  REFERRAL_TD,
+  REFERRAL_TH,
+  REFERRAL_THEAD,
+  REFERRAL_TR,
+} from "@/components/referral/referralTableStyle";
 import InviterRewardSection from "@/components/referral/InviterRewardSection";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
@@ -76,24 +85,6 @@ function createdOn(iso: string): string {
     month: "short",
     year: "numeric",
   });
-}
-
-/** Name on top, the id underneath with a copy button — as in Users Management. */
-function Party({ name, id, who }: { name: string; id: string; who: string }) {
-  return (
-    <>
-      <div className="font-medium">{name || "—"}</div>
-      <div className="text-head-sm-desc flex items-center text-gray-600 dark:text-gray-400">
-        <span>{id ? `ID: ${id}` : "ID: -"}</span>
-        {/*
-         * The id, not the email: a member can sign up with a phone number and
-         * never have an email, and the id is what every other admin screen
-         * searches on.
-         */}
-        <CopyButton value={id} title={`Copy ${who} user ID`} />
-      </div>
-    </>
-  );
 }
 
 export default function ReferralManagement() {
@@ -222,9 +213,7 @@ export default function ReferralManagement() {
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-            Referrals
-          </h2>
+          <h2 className={REFERRAL_SECTION_HEADING}>Referrals</h2>
           <div className="flex items-center gap-2">
             <PrimaryButton onClick={exportCsv}>Export CSV</PrimaryButton>
           </div>
@@ -280,18 +269,12 @@ export default function ReferralManagement() {
           </div>
         ) : (
           <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-gray-50 dark:bg-white/[0.02]">
+            <table className={REFERRAL_TABLE}>
+              <thead className={REFERRAL_THEAD}>
                 <tr>
-                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                    Inviter
-                  </th>
-                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                    Friend
-                  </th>
-                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                    Create Ac.
-                  </th>
+                  <th className={REFERRAL_TH}>Inviter</th>
+                  <th className={REFERRAL_TH}>Friend</th>
+                  <th className={REFERRAL_TH}>Create Ac.</th>
                   {/*
                    * "Conversions", not "Friend conversion(s)": the word sits
                    * directly beside the Friend column, so the owner already
@@ -299,43 +282,37 @@ export default function ReferralManagement() {
                    * width and took it from Inviter and Friend, which are the
                    * two that need the room.
                    */}
-                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                    Conversions
-                  </th>
-                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                    Earn
-                  </th>
-                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                    Actions
-                  </th>
+                  <th className={REFERRAL_TH}>Conversions</th>
+                  <th className={REFERRAL_TH}>Earn</th>
+                  <th className={REFERRAL_TH}>Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              <tbody className={REFERRAL_TBODY}>
                 {rows.map((r: Referral) => (
-                  <tr key={r.id} className="text-gray-800 dark:text-gray-200">
-                    <td className="px-3 py-3">
-                      <Party
+                  <tr key={r.id} className={REFERRAL_TR}>
+                    <td className={REFERRAL_TD}>
+                      <ReferralPersonCell
                         name={r.inviterName}
                         id={r.inviterId}
                         who="inviter"
                       />
                     </td>
-                    <td className="px-3 py-3">
-                      <Party name={r.friendName} id={r.friendId} who="friend" />
+                    <td className={REFERRAL_TD}>
+                      <ReferralPersonCell
+                        name={r.friendName}
+                        id={r.friendId}
+                        who="friend"
+                      />
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td className={REFERRAL_TD}>
                       <span className={CREATE_AC_PILL}>Done</span>
                       <div className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
                         {createdOn(r.createdAt)}
                       </div>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      {conversionCell(r)}
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      {earnCell(r)}
-                    </td>
-                    <td className="relative px-3 py-3">
+                    <td className={REFERRAL_TD}>{conversionCell(r)}</td>
+                    <td className={REFERRAL_TD}>{earnCell(r)}</td>
+                    <td className={`relative ${REFERRAL_TD}`}>
                       {referralActionsMenu(r)}
                     </td>
                   </tr>
