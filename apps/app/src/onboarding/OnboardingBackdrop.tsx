@@ -21,10 +21,10 @@ const SPARKLE_PATH =
 
 const SPARKLES: ReadonlyArray<{ x: number; y: number; r: number; o: number }> =
   [
-    { x: 0.07, y: 0.22, r: 13, o: 0.85 },
-    { x: 0.95, y: 0.31, r: 8, o: 0.55 },
-    { x: 0.05, y: 0.44, r: 7, o: 0.5 },
-    { x: 0.96, y: 0.52, r: 11, o: 0.7 },
+    { x: 0.06, y: 0.4, r: 13, o: 0.8 },
+    { x: 0.95, y: 0.33, r: 8, o: 0.5 },
+    { x: 0.04, y: 0.62, r: 7, o: 0.45 },
+    { x: 0.96, y: 0.55, r: 11, o: 0.65 },
   ];
 
 export const OnboardingBackdrop = memo(function OnboardingBackdrop({

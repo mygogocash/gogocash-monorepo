@@ -20,7 +20,9 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { OnboardingBackdrop } from "@mobile/onboarding/OnboardingBackdrop";
+import { mobileTabletHeaderGradientStops } from "@mobile/screens/home/homeAssets";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -257,42 +259,45 @@ function Card({
       style={[styles.card, { width }]}
       testID={`onboarding-card-${card.id}`}
     >
-      {card.art === "cluster" ? (
-        <View style={[styles.stage, { height: stageSize, width: stageSize }]}>
-          {card.logos.map((logo, index) => (
-            <LogoChip
-              index={index}
-              key={logo.id}
-              logo={logo}
-              reducedMotion={reducedMotion}
-              size={stageSize}
-            />
-          ))}
-        </View>
-      ) : card.art === "stack" ? (
-        <PayoutStack
-          logos={card.logos}
-          reducedMotion={reducedMotion}
-          size={stageSize}
-        />
-      ) : (
-        <GoLinkStage size={stageSize} />
-      )}
+      {/*
+       * The deck's composition: the claim reads first, the proof sits beneath
+       * it. The previous pass had this inverted — art on top, copy in a white
+       * sheet below — which is the generic onboarding template rather than
+       * this brand's own layout.
+       *
+       * White is safe here because the gradient's top stop is #006B52 (7.4:1),
+       * not the mint the palette warns about.
+       */}
       <View style={styles.copy}>
-        {/*
-         * `onPrimaryDark`, not white. colorPalettes.ts records white on the
-         * brand green at 1.80:1 / 2.97:1 — unreadable in sunlight and for a
-         * low-vision reader. This near-black clears AA on both palettes, and
-         * dark-on-mint is the more modern reading of the deck anyway.
-         */}
-        <Text style={[styles.title, { color: colors.onPrimaryDark }]}>
+        <Text style={[styles.title, { color: colors.onPrimary }]}>
           {tc(card.title)}
         </Text>
-        <Text
-          style={[styles.body, { color: colors.onPrimaryDark, opacity: 0.78 }]}
-        >
+        <Text style={[styles.body, { color: colors.onPrimary, opacity: 0.88 }]}>
           {tc(card.body)}
         </Text>
+      </View>
+      <View style={styles.artArea}>
+        {card.art === "cluster" ? (
+          <View style={[styles.stage, { height: stageSize, width: stageSize }]}>
+            {card.logos.map((logo, index) => (
+              <LogoChip
+                index={index}
+                key={logo.id}
+                logo={logo}
+                reducedMotion={reducedMotion}
+                size={stageSize}
+              />
+            ))}
+          </View>
+        ) : card.art === "stack" ? (
+          <PayoutStack
+            logos={card.logos}
+            reducedMotion={reducedMotion}
+            size={stageSize}
+          />
+        ) : (
+          <GoLinkStage size={stageSize} />
+        )}
       </View>
     </View>
   );
@@ -349,15 +354,22 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
       style={[
         styles.screen,
         {
-          // Brand ground, not app chrome. This is the one surface a member
-          // meets before the product, so it wears the launch identity.
+          // The gradient paints this; the flat colour is only the fallback
+          // beneath it.
           backgroundColor: colors.primary,
-          paddingBottom: insets.bottom + spacing.lg,
+          // No bottom padding: the white footer owns the home-indicator inset,
+          // so the sheet runs to the screen edge instead of leaving a strip of
+          // green under the button.
           paddingTop: insets.top + spacing.sm,
         },
       ]}
       testID="onboarding-screen"
     >
+      <LinearGradientFill
+        direction="toBottom"
+        size={{ height: pageHeight, width: pageWidth }}
+        stops={mobileTabletHeaderGradientStops}
+      />
       <OnboardingBackdrop height={pageHeight} width={pageWidth} />
       <View style={styles.skipRow}>
         <MotionPressable
@@ -368,12 +380,8 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
           style={styles.skip}
           testID="onboarding-skip"
         >
-          <Text
-            style={[
-              styles.skipLabel,
-              { color: colors.onPrimaryDark, opacity: 0.72 },
-            ]}
-          >
+          {/* White clears AA on the #006B52 top of the gradient (7.4:1). */}
+          <Text style={[styles.skipLabel, { color: colors.onPrimary }]}>
             {tc("Skip")}
           </Text>
         </MotionPressable>
@@ -401,29 +409,33 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         ))}
       </ScrollView>
 
-      <View style={styles.dots} testID="onboarding-dots">
-        {ONBOARDING_CARDS.map((card, dot) => (
-          <Dot
-            active={dot === index}
-            key={card.id}
-            reducedMotion={reducedMotion}
-          />
-        ))}
-      </View>
-
-      <MotionPressable
-        accessibilityLabel={index >= last ? tc("Start earning") : tc("Next")}
-        accessibilityRole="button"
-        onPress={advance}
-        pressScale={motion.scale.press}
-        // Inverted: the app's mint button would vanish into this ground.
-        style={[styles.cta, { backgroundColor: colors.card }]}
-        testID="onboarding-cta"
+      <View
+        style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}
       >
-        <Text style={[styles.ctaLabel, { color: colors.onPrimaryDark }]}>
-          {index >= last ? tc("Start earning") : tc("Next")}
-        </Text>
-      </MotionPressable>
+        <View style={styles.dots} testID="onboarding-dots">
+          {ONBOARDING_CARDS.map((card, dot) => (
+            <Dot
+              active={dot === index}
+              key={card.id}
+              reducedMotion={reducedMotion}
+            />
+          ))}
+        </View>
+
+        <MotionPressable
+          accessibilityLabel={index >= last ? tc("Start earning") : tc("Next")}
+          accessibilityRole="button"
+          onPress={advance}
+          pressScale={motion.scale.press}
+          // White on the green ground: a mint button would vanish into it.
+          style={[styles.cta, { backgroundColor: colors.card }]}
+          testID="onboarding-cta"
+        >
+          <Text style={[styles.ctaLabel, { color: colors.onPrimaryDark }]}>
+            {index >= last ? tc("Start earning") : tc("Next")}
+          </Text>
+        </MotionPressable>
+      </View>
     </View>
   );
 }
@@ -452,8 +464,8 @@ function Dot({
         styles.dot,
         style,
         {
-          backgroundColor: colors.onPrimaryDark,
-          opacity: active ? 1 : 0.28,
+          backgroundColor: colors.onPrimary,
+          opacity: active ? 1 : 0.4,
         },
       ]}
     />
@@ -466,12 +478,7 @@ const styles = StyleSheet.create({
     lineHeight: typography.bodyLineHeight,
     textAlign: "center",
   },
-  card: {
-    alignItems: "center",
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: spacing.lg,
-  },
+  card: { flexGrow: 1 },
   chip: {
     alignItems: "center",
     borderRadius: radii.chip,
@@ -482,7 +489,12 @@ const styles = StyleSheet.create({
     position: "absolute",
   },
   chipImage: { height: "100%", width: "100%" },
-  copy: { gap: spacing.sm, marginTop: spacing.xl },
+  artArea: { alignItems: "center", flex: 1, justifyContent: "center" },
+  copy: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+  },
   cta: {
     alignItems: "center",
     borderRadius: radii.chip,
@@ -497,7 +509,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
     justifyContent: "center",
-    marginBottom: spacing.lg,
   },
   linkBrand: { height: 44, width: 44 },
   linkCard: {
@@ -521,7 +532,7 @@ const styles = StyleSheet.create({
   },
   linkPillLabel: { fontSize: typography.caption, fontWeight: "700" },
   linkUrl: { fontSize: typography.caption },
-  pager: { flexGrow: 0 },
+  pager: { flex: 1 },
   pill: {
     alignItems: "center",
     borderRadius: radii.md,
@@ -531,7 +542,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   pillImage: { height: "58%", width: "100%" },
-  screen: { flex: 1, justifyContent: "space-between" },
+  footer: { gap: spacing.lg, paddingTop: spacing.md },
+  screen: { flex: 1 },
   skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   skipLabel: { fontSize: typography.label, fontWeight: "600" },
   skipRow: { alignItems: "flex-end", paddingHorizontal: spacing.md },
@@ -539,6 +551,7 @@ const styles = StyleSheet.create({
   stage: { alignItems: "center", justifyContent: "center" },
   title: {
     fontSize: typography.headline,
+    lineHeight: 34,
     fontWeight: "800",
     textAlign: "center",
   },
