@@ -1304,6 +1304,14 @@
   "systemConsentChecklistStatusUnavailable": "Not available here",
   "systemConsentChecklistStatusSupportedBuilds": "Available on supported builds — this Play build uses GoGoLink instead.",
   "systemConsentChecklistTrackingHint": "Only used for rewarded ads measurement on Watch. Not required for cashback.",
-  "onboardingWelcomeTitle": "Welcome to GoGoCash",
-  "onboardingLetsGo": "Let's go"
+  "onboardingBrandsTitle": "Cashback at 220+ brands",
+  "onboardingBrandsBody": "Shop the brands you already love. Every order hands a slice back to you.",
+  "onboardingPayoutsTitle": "Get paid your way",
+  "onboardingPayoutsBody": "Bank transfer, LINE Pay or a crypto wallet. Your cashback, your call.",
+  "onboardingGoLinkTitle": "Paste a link. Earn cashback.",
+  "onboardingGoLinkBody": "Found something anywhere? Drop the link into GoGoLink and we track it for you.",
+  "onboardingSkip": "Skip",
+  "onboardingNext": "Next",
+  "onboardingStartEarning": "Start earning",
+  "onboardingCashbackTracked": "Cashback tracked"
 }

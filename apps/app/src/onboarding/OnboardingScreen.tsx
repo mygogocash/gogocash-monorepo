@@ -1,0 +1,436 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
+import { Image } from "expo-image";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { useCopy } from "@mobile/i18n/useCopy";
+import {
+  ONBOARDING_CARDS,
+  type OnboardingCard,
+  type OnboardingLogo,
+} from "@mobile/onboarding/onboardingCards";
+import { motion } from "@mobile/theme/motion";
+import { useTheme } from "@mobile/theme/ThemeProvider";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
+
+/** Chip diameter as a fraction of the stage width, before each logo's scale. */
+const CHIP_UNIT = 0.26;
+/** Gap between one chip landing and the next, in ms. */
+const STAGGER_MS = 70;
+
+/**
+ * One brand or payout mark, on a white chip, springing into place.
+ *
+ * The chip is white rather than tinted because the marks arrived trimmed to
+ * their own ink — a tinted plate would fight Shopee's orange and Lazada's
+ * gradient. White reads as "these are theirs, not ours".
+ */
+function LogoChip({
+  logo,
+  index,
+  size,
+  reducedMotion,
+}: {
+  logo: OnboardingLogo;
+  index: number;
+  size: number;
+  reducedMotion: boolean;
+}) {
+  const { colors } = useTheme();
+  const progress = useSharedValue(reducedMotion ? 1 : 0);
+
+  // Start the drift the moment the chip mounts. A card the member never swipes
+  // to still pays the (tiny) cost, which is the trade for not wiring scroll
+  // position into every chip.
+  if (!reducedMotion && progress.value === 0) {
+    progress.value = withDelay(
+      index * STAGGER_MS,
+      withSpring(1, motion.spring.gentle),
+    );
+  }
+
+  const style = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { scale: 0.7 + progress.value * 0.3 },
+      { translateY: (1 - progress.value) * 18 },
+    ],
+  }));
+
+  const diameter = size * CHIP_UNIT * logo.scale;
+  return (
+    <Animated.View
+      accessibilityLabel={logo.label}
+      accessibilityRole="image"
+      style={[
+        styles.chip,
+        style,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.border,
+          height: diameter,
+          left: logo.x * (size - diameter),
+          top: logo.y * (size - diameter),
+          width: diameter,
+        },
+      ]}
+      testID={`onboarding-logo-${logo.id}`}
+    >
+      <Image
+        contentFit="contain"
+        source={logo.source}
+        style={styles.chipImage}
+        transition={0}
+      />
+    </Animated.View>
+  );
+}
+
+/**
+ * The GoGoLink card has no third-party marks to scatter — its subject is the
+ * act of pasting a link — so it draws the result instead: a URL dropped in, and
+ * the brand it resolved to, tracked.
+ *
+ * The Shopee mark is the one from card one, reused rather than re-bundled, so
+ * the payoff is visibly the same catalogue the first card promised.
+ */
+function GoLinkStage({ size }: { size: number }) {
+  const { colors } = useTheme();
+  const tc = useCopy();
+  return (
+    <View style={[styles.stage, { height: size, width: size }]}>
+      <View
+        style={[
+          styles.linkCard,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+        testID="onboarding-golink-stage"
+      >
+        <Text
+          numberOfLines={1}
+          style={[styles.linkUrl, { color: colors.muted }]}
+        >
+          https://shopee.co.th/…
+        </Text>
+        <View
+          style={[styles.linkDivider, { backgroundColor: colors.border }]}
+        />
+        <View style={styles.linkResult}>
+          <View
+            style={[
+              styles.linkBrand,
+              {
+                backgroundColor: colors.background,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Image
+              contentFit="contain"
+              source={require("../../assets/onboarding/brand-shopee.webp")}
+              style={styles.chipImage}
+              transition={0}
+            />
+          </View>
+          <View style={[styles.linkPill, { backgroundColor: colors.primary }]}>
+            <Text style={[styles.linkPillLabel, { color: colors.onPrimary }]}>
+              {tc("Cashback tracked")}
+            </Text>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function Card({
+  card,
+  reducedMotion,
+  stageSize,
+  width,
+}: {
+  card: OnboardingCard;
+  reducedMotion: boolean;
+  stageSize: number;
+  width: number;
+}) {
+  const { colors } = useTheme();
+  const tc = useCopy();
+  return (
+    <View
+      style={[styles.card, { width }]}
+      testID={`onboarding-card-${card.id}`}
+    >
+      {card.logos.length > 0 ? (
+        <View style={[styles.stage, { height: stageSize, width: stageSize }]}>
+          {card.logos.map((logo, index) => (
+            <LogoChip
+              index={index}
+              key={logo.id}
+              logo={logo}
+              reducedMotion={reducedMotion}
+              size={stageSize}
+            />
+          ))}
+        </View>
+      ) : (
+        <GoLinkStage size={stageSize} />
+      )}
+      <View style={styles.copy}>
+        <Text style={[styles.title, { color: colors.ink }]}>
+          {tc(card.title)}
+        </Text>
+        <Text style={[styles.body, { color: colors.muted }]}>
+          {tc(card.body)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const tc = useCopy();
+  const reducedMotion = useReducedMotion();
+  const { width: windowWidth } = useWindowDimensions();
+  const [pageWidth, setPageWidth] = useState(windowWidth);
+  const [index, setIndex] = useState(0);
+  const scroller = useRef<ScrollView>(null);
+
+  const stageSize = useMemo(
+    () => Math.min(pageWidth - spacing.lg * 2, 360),
+    [pageWidth],
+  );
+  const last = ONBOARDING_CARDS.length - 1;
+
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    setPageWidth(event.nativeEvent.layout.width);
+  }, []);
+
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const next = Math.round(
+        event.nativeEvent.contentOffset.x / Math.max(1, pageWidth),
+      );
+      setIndex((current) => (current === next ? current : next));
+    },
+    [pageWidth],
+  );
+
+  const advance = useCallback(() => {
+    if (index >= last) {
+      onFinish();
+      return;
+    }
+    scroller.current?.scrollTo({
+      animated: !reducedMotion,
+      x: (index + 1) * pageWidth,
+    });
+    // Keep the dots honest even when the scroll event is throttled away.
+    setIndex(index + 1);
+  }, [index, last, onFinish, pageWidth, reducedMotion]);
+
+  return (
+    <View
+      onLayout={onLayout}
+      style={[
+        styles.screen,
+        {
+          backgroundColor: colors.background,
+          paddingBottom: insets.bottom + spacing.lg,
+          paddingTop: insets.top + spacing.sm,
+        },
+      ]}
+      testID="onboarding-screen"
+    >
+      <View style={styles.skipRow}>
+        <MotionPressable
+          accessibilityLabel={tc("Skip")}
+          accessibilityRole="button"
+          onPress={onFinish}
+          pressScale={motion.scale.press}
+          style={styles.skip}
+          testID="onboarding-skip"
+        >
+          <Text style={[styles.skipLabel, { color: colors.muted }]}>
+            {tc("Skip")}
+          </Text>
+        </MotionPressable>
+      </View>
+
+      <ScrollView
+        horizontal
+        onMomentumScrollEnd={onScroll}
+        onScroll={onScroll}
+        pagingEnabled
+        ref={scroller}
+        scrollEventThrottle={32}
+        showsHorizontalScrollIndicator={false}
+        style={styles.pager}
+        testID="onboarding-pager"
+      >
+        {ONBOARDING_CARDS.map((card) => (
+          <Card
+            card={card}
+            key={card.id}
+            reducedMotion={reducedMotion}
+            stageSize={stageSize}
+            width={pageWidth}
+          />
+        ))}
+      </ScrollView>
+
+      <View style={styles.dots} testID="onboarding-dots">
+        {ONBOARDING_CARDS.map((card, dot) => (
+          <Dot
+            active={dot === index}
+            key={card.id}
+            reducedMotion={reducedMotion}
+          />
+        ))}
+      </View>
+
+      <MotionPressable
+        accessibilityLabel={index >= last ? tc("Start earning") : tc("Next")}
+        accessibilityRole="button"
+        onPress={advance}
+        pressScale={motion.scale.press}
+        style={[styles.cta, { backgroundColor: colors.primary }]}
+        testID="onboarding-cta"
+      >
+        <Text style={[styles.ctaLabel, { color: colors.onPrimary }]}>
+          {index >= last ? tc("Start earning") : tc("Next")}
+        </Text>
+      </MotionPressable>
+    </View>
+  );
+}
+
+/** The active dot widens into a pill rather than just changing colour. */
+function Dot({
+  active,
+  reducedMotion,
+}: {
+  active: boolean;
+  reducedMotion: boolean;
+}) {
+  const { colors } = useTheme();
+  const style = useAnimatedStyle(() => ({
+    width: reducedMotion
+      ? active
+        ? 22
+        : 6
+      : withTiming(active ? 22 : 6, {
+          duration: motion.duration.bottomNavSelection,
+        }),
+  }));
+  return (
+    <Animated.View
+      style={[
+        styles.dot,
+        style,
+        { backgroundColor: active ? colors.primary : colors.border },
+      ]}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  body: {
+    fontSize: typography.body,
+    lineHeight: typography.bodyLineHeight,
+    textAlign: "center",
+  },
+  card: {
+    alignItems: "center",
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
+  },
+  chip: {
+    alignItems: "center",
+    borderRadius: radii.chip,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: "center",
+    overflow: "hidden",
+    padding: spacing.sm,
+    position: "absolute",
+  },
+  chipImage: { height: "100%", width: "100%" },
+  copy: { gap: spacing.sm, marginTop: spacing.xl },
+  cta: {
+    alignItems: "center",
+    borderRadius: radii.chip,
+    justifyContent: "center",
+    marginHorizontal: spacing.lg,
+    minHeight: 44,
+  },
+  ctaLabel: { fontSize: typography.action, fontWeight: "700" },
+  dot: { borderRadius: radii.chip, height: 6 },
+  dots: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "center",
+    marginBottom: spacing.lg,
+  },
+  linkBrand: {
+    alignItems: "center",
+    borderRadius: radii.chip,
+    borderWidth: StyleSheet.hairlineWidth,
+    height: 52,
+    justifyContent: "center",
+    width: 52,
+  },
+  linkCard: {
+    borderRadius: radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: spacing.md,
+    padding: spacing.lg,
+    width: "92%",
+  },
+  linkDivider: { height: StyleSheet.hairlineWidth },
+  linkResult: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  linkPill: {
+    alignItems: "center",
+    borderRadius: radii.chip,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  linkPillLabel: { fontSize: typography.caption, fontWeight: "700" },
+  linkUrl: { fontSize: typography.caption },
+  pager: { flexGrow: 0 },
+  screen: { flex: 1, justifyContent: "space-between" },
+  skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  skipLabel: { fontSize: typography.label, fontWeight: "600" },
+  skipRow: { alignItems: "flex-end", paddingHorizontal: spacing.md },
+  stage: { alignItems: "center", justifyContent: "center" },
+  title: {
+    fontSize: typography.headline,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+});

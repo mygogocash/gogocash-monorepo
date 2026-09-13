@@ -806,15 +806,15 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     /*
      * Slice-1 placeholder (2026-09-13): the route IS the screen until the
-     * three-card experience lands, so the landmarks are read from the route file.
+     * three-card experience has landed, so the landmarks are read from the screen.
      */
     appFile: "app/onboarding.tsx",
-    landmarks: ["Welcome to GoGoCash", "Let's go"],
+    landmarks: ["Skip", "Next", "Start earning"],
     routeId: "onboarding",
     routeMarkers: ["OnboardingRoute", "markOnboardingSeen"],
-    screenFiles: ["app/onboarding.tsx"],
+    screenFiles: ["app/onboarding.tsx", "src/onboarding/OnboardingScreen.tsx"],
     userFlow:
-      "Customer opens the app for the first time, meets the welcome, and continues to Home.",
+      "Customer opens the app for the first time, swipes three cards covering brands, payouts and GoGoLink, and continues to Home.",
   },
   {
     appFile: "app/gototrack/onboarding.tsx",

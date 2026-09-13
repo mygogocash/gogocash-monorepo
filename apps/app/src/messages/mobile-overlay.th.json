@@ -1304,6 +1304,14 @@
   "systemConsentChecklistStatusUnavailable": "ใช้ไม่ได้ที่นี่",
   "systemConsentChecklistStatusSupportedBuilds": "มีในบิลด์ที่รองรับ — บิลด์ Play นี้ใช้ GoGoLink แทน",
   "systemConsentChecklistTrackingHint": "ใช้เฉพาะวัดผลโฆษณารางวัลตอนกดดู ไม่จำเป็นสำหรับแคชแบ็ก",
-  "onboardingWelcomeTitle": "ยินดีต้อนรับสู่ GoGoCash",
-  "onboardingLetsGo": "ไปกันเลย"
+  "onboardingBrandsTitle": "เงินคืนจาก 220+ แบรนด์",
+  "onboardingBrandsBody": "ช้อปแบรนด์ที่คุณชอบอยู่แล้ว ทุกออร์เดอร์ได้เงินคืนกลับมา",
+  "onboardingPayoutsTitle": "รับเงินคืนในแบบของคุณ",
+  "onboardingPayoutsBody": "โอนเข้าบัญชี LINE Pay หรือกระเป๋าคริปโต เงินคืนของคุณ คุณเลือกเอง",
+  "onboardingGoLinkTitle": "วางลิงก์ รับเงินคืน",
+  "onboardingGoLinkBody": "เจอของถูกใจจากที่ไหนก็ได้ วางลิงก์ใน GoGoLink แล้วเราติดตามให้",
+  "onboardingSkip": "ข้าม",
+  "onboardingNext": "ถัดไป",
+  "onboardingStartEarning": "เริ่มรับเงินคืน",
+  "onboardingCashbackTracked": "ติดตามเงินคืนแล้ว"
 }

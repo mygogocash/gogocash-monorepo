@@ -1216,6 +1216,14 @@
   "systemConsentChecklistStatusUnavailable": "Không dùng được ở đây",
   "systemConsentChecklistStatusSupportedBuilds": "Có trên bản dựng được hỗ trợ — bản Play này dùng GoGoLink thay thế.",
   "systemConsentChecklistTrackingHint": "Chỉ dùng để đo quảng cáo thưởng khi xem. Không bắt buộc cho hoàn tiền.",
-  "onboardingWelcomeTitle": "Chào mừng đến với GoGoCash",
-  "onboardingLetsGo": "Bắt đầu nào"
+  "onboardingBrandsTitle": "Hoàn tiền tại hơn 220 thương hiệu",
+  "onboardingBrandsBody": "Mua sắm ở những thương hiệu bạn vốn đã yêu thích. Mỗi đơn hàng đều hoàn lại một phần cho bạn.",
+  "onboardingPayoutsTitle": "Nhận tiền theo cách của bạn",
+  "onboardingPayoutsBody": "Chuyển khoản, LINE Pay hay ví crypto — bạn toàn quyền chọn.",
+  "onboardingGoLinkTitle": "Dán liên kết. Nhận hoàn tiền.",
+  "onboardingGoLinkBody": "Thấy món gì đó ở bất cứ đâu? Dán liên kết vào GoGoLink, chúng tôi theo dõi giúp bạn.",
+  "onboardingSkip": "Bỏ qua",
+  "onboardingNext": "Tiếp theo",
+  "onboardingStartEarning": "Bắt đầu nhận tiền",
+  "onboardingCashbackTracked": "Đã theo dõi hoàn tiền"
 }

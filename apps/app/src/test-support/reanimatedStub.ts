@@ -1,4 +1,4 @@
-import { View, type ViewStyle } from "react-native";
+import { Text, View, type ViewStyle } from "react-native";
 
 /*
  * Test double for react-native-reanimated, same pattern as flashListStub: the
@@ -18,6 +18,24 @@ export function makeMutable<T>(initial: T): SharedValue<T> {
 /** Animation collapses to its end value: tests assert states, not tweens. */
 export function withTiming<T>(toValue: T, _config?: unknown): T {
   return toValue;
+}
+
+/** Springs settle instantly here, for the same reason `withTiming` does. */
+export function withSpring<T>(toValue: T, _config?: unknown): T {
+  return toValue;
+}
+
+/** A stagger is a delay plus a value; only the value is observable in a test. */
+export function withDelay<T>(_delay: number, animation: T): T {
+  return animation;
+}
+
+/**
+ * `useSharedValue` is a plain box, matching `makeMutable`. Kept as its own
+ * export because components import the hook, not the factory.
+ */
+export function useSharedValue<T>(initial: T): SharedValue<T> {
+  return { value: initial };
 }
 
 export const Easing = {
@@ -40,7 +58,8 @@ export function interpolate(
     if (clamped <= inputRange[index]) {
       const spanIn = inputRange[index] - inputRange[index - 1];
       const spanOut = outputRange[index] - outputRange[index - 1];
-      const progress = spanIn === 0 ? 0 : (clamped - inputRange[index - 1]) / spanIn;
+      const progress =
+        spanIn === 0 ? 0 : (clamped - inputRange[index - 1]) / spanIn;
       return outputRange[index - 1] + progress * spanOut;
     }
   }
@@ -54,6 +73,6 @@ export function useAnimatedStyle(
   return factory();
 }
 
-const Reanimated = { View };
+const Reanimated = { Text, View };
 
 export default Reanimated;

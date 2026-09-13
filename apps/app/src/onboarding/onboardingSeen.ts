@@ -32,14 +32,14 @@ export type OnboardingFlag = (typeof ONBOARDING_FLAG_VARIANTS)[number];
 export const ONBOARDING_FLAG_DEFAULT: OnboardingFlag = "on";
 
 /**
- * Every line the slice-1 placeholder renders, so the i18n pin can assert none
- * of them falls back to English for a Thai or Vietnamese member. Slice 2
- * replaces these with the three-card copy and extends this list.
+ * Every line the onboarding surface can render, so the i18n pin can assert none
+ * of them falls back to English for a Thai or Vietnamese member.
+ *
+ * Re-exported from `onboardingCards` rather than hand-listed: slice 1 kept a
+ * literal array beside a two-string placeholder and it would have drifted the
+ * moment the cards landed.
  */
-export const ONBOARDING_PLACEHOLDER_COPY = [
-  "Welcome to GoGoCash",
-  "Let's go",
-] as const;
+export { ONBOARDING_COPY } from "@mobile/onboarding/onboardingCopy";
 
 /** The subset of Storage/AsyncStorage this module needs, sync or async. */
 export type OnboardingSeenStore = {

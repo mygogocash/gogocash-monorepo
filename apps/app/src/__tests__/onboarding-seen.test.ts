@@ -1,16 +1,17 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { ONBOARDING_CARD_COPY } from "@mobile/onboarding/onboardingCopy";
 import {
   markOnboardingSeen,
   ONBOARDING_FLAG_DEFAULT,
   ONBOARDING_FLAG_KEY,
   ONBOARDING_FLAG_VARIANTS,
-  ONBOARDING_PLACEHOLDER_COPY,
+  ONBOARDING_COPY,
   ONBOARDING_SEEN_STORAGE_KEY,
   readOnboardingSeen,
   setOnboardingSeenStoreForTests,
@@ -224,26 +225,64 @@ describe("shouldShowOnboarding", () => {
  * Thai or Vietnamese member, and nothing fails. Pin every line the placeholder
  * renders, the way `spend-intro` does.
  */
-describe("onboarding placeholder copy", () => {
-  it("pins every tc() literal the route renders, so a new line cannot slip past the th/vi check", () => {
+describe("onboarding copy", () => {
+  it("pins every tc() literal the surface renders, so a new line cannot slip past the th/vi check", () => {
+    /*
+     * The card titles and bodies reach tc() as `tc(card.title)`, so they are
+     * covered by ONBOARDING_COPY deriving from the same array. Only the chrome
+     * is written as literals in JSX, and that is what this walks.
+     */
     const rendered = [
-      ...read("app/onboarding.tsx").matchAll(/tc\(\s*"((?:[^"\\]|\\.)*)"/g),
+      ...read("src/onboarding/OnboardingScreen.tsx").matchAll(
+        /tc\(\s*"((?:[^"\\]|\\.)*)"/g,
+      ),
     ].map((match) => match[1]);
     expect(rendered.length).toBeGreaterThan(0);
     for (const line of rendered) {
-      expect([...ONBOARDING_PLACEHOLDER_COPY]).toContain(line);
+      expect([...ONBOARDING_COPY]).toContain(line);
+    }
+  });
+
+  it("covers all three cards, title and body", () => {
+    // Catches the reverse drift: a card added to the array but its copy never
+    // reaching the catalogue, which would ship English to a Thai member.
+    expect(ONBOARDING_CARD_COPY).toHaveLength(3);
+    for (const card of ONBOARDING_CARD_COPY) {
+      expect([...ONBOARDING_COPY]).toContain(card.title);
+      expect([...ONBOARDING_COPY]).toContain(card.body);
     }
   });
 
   it.each(["th", "vi"] as const)(
-    "given a %s member > then no placeholder line falls back to English",
+    "given a %s member > then no onboarding line falls back to English",
     (locale) => {
-      const fallbacks = ONBOARDING_PLACEHOLDER_COPY.filter(
+      const fallbacks = ONBOARDING_COPY.filter(
         (line) => translateCopy(line, locale) === line,
       );
       expect(fallbacks).toEqual([]);
     },
   );
+
+  it("ships a bundled asset for every logo, and never a remote URL", () => {
+    /*
+     * The intro can run before the member has a network path to our CDN — the
+     * chrome toggle may be cached from a previous launch. A remote logo would
+     * leave holes in the collage on exactly the launch this exists for.
+     */
+    const cards = read("src/onboarding/onboardingCards.ts");
+    expect(cards).not.toMatch(/uri:\s*["'`]https?:/);
+    const requires = [
+      ...cards.matchAll(
+        /require\("\.\.\/\.\.\/assets\/onboarding\/([\w-]+\.webp)"\)/g,
+      ),
+    ].map((match) => match[1]);
+    expect(requires.length).toBeGreaterThanOrEqual(14);
+    for (const file of requires) {
+      expect(existsSync(resolve(appRoot, "assets/onboarding", file))).toBe(
+        true,
+      );
+    }
+  });
 });
 
 describe("onboarding route wiring", () => {
