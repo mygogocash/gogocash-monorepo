@@ -5,7 +5,7 @@ import { currentPrivacyNoticeMarkdown } from '../../app/src/legal/currentPrivacy
 import { currentTermsOfServiceMarkdown } from '../../app/src/legal/currentTermsOfServiceMarkdown';
 import {
   COOKIE_1_0_CONTENT_SHA256,
-  PRIVACY_3_1_CONTENT_SHA256,
+  PRIVACY_3_2_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from '../src/legal-documents/legal-baseline-hashes';
 
@@ -18,7 +18,14 @@ const CONFIRMED_TARGET = process.argv
 const CONFIRMED_ENVIRONMENT = process.argv
   .find((value) => value.startsWith('--confirm-environment='))
   ?.slice('--confirm-environment='.length);
-const EFFECTIVE_AT = new Date('2026-08-01T17:00:00.000Z'); // 2 Aug, Bangkok
+/*
+ * Effective dates are per baseline — Bangkok midnight, written in UTC — and
+ * must equal the "**Effective Date:**" line the bundled notice itself declares
+ * (legal-seed-baselines.spec.ts pins that): the overwrite check below compares
+ * them against the live revision, and a fresh database inserts them verbatim.
+ */
+const AUGUST_2_2026_BANGKOK = new Date('2026-08-01T17:00:00.000Z');
+const SEPTEMBER_5_2026_BANGKOK = new Date('2026-09-04T17:00:00.000Z');
 
 function canonical(value: string): string {
   return value.replace(/\r\n?/g, '\n').normalize('NFC');
@@ -34,6 +41,7 @@ const BASELINES = [
     type: 'terms_of_service',
     title: 'Terms of Service / ข้อกำหนดการให้บริการ',
     version: '2.2',
+    effectiveAt: AUGUST_2_2026_BANGKOK,
     expectedSha256: TERMS_2_2_CONTENT_SHA256,
     markdown: canonical(currentTermsOfServiceMarkdown),
     navigation: {
@@ -48,8 +56,11 @@ const BASELINES = [
     slug: 'privacy-notice',
     type: 'privacy_notice',
     title: 'Privacy Notice / ประกาศความเป็นส่วนตัว',
-    version: '3.1',
-    expectedSha256: PRIVACY_3_1_CONTENT_SHA256,
+    // Must track the bundled notice (3.2 since #2441, floored live by #2497):
+    // the hash pre-check in main() refuses the whole seed when this pin drifts.
+    version: '3.2',
+    effectiveAt: SEPTEMBER_5_2026_BANGKOK,
+    expectedSha256: PRIVACY_3_2_CONTENT_SHA256,
     markdown: canonical(currentPrivacyNoticeMarkdown),
     navigation: {
       profile: true,
@@ -68,6 +79,7 @@ const BASELINES = [
     type: 'general',
     title: 'Cookies Notice / ประกาศการใช้คุกกี้',
     version: '1.0',
+    effectiveAt: AUGUST_2_2026_BANGKOK,
     expectedSha256: COOKIE_1_0_CONTENT_SHA256,
     markdown: canonical(currentCookieNoticeMarkdown),
     navigation: {
@@ -161,15 +173,21 @@ async function main() {
           `Refusing ${baseline.slug}: revision exists without its definition`,
         );
       }
-      if (
-        existing &&
-        (existing.content_sha256 !== contentSha256 ||
-          existing.publication_status !== 'published' ||
-          existing.type !== baseline.type ||
-          existing.effective_at?.getTime() !== EFFECTIVE_AT.getTime())
-      ) {
+      const differences = existing
+        ? [
+            existing.content_sha256 !== contentSha256 && 'content_sha256',
+            existing.publication_status !== 'published' && 'publication_status',
+            existing.type !== baseline.type && 'type',
+            existing.effective_at?.getTime() !==
+              baseline.effectiveAt.getTime() && 'effective_at',
+          ].filter((field): field is string => typeof field === 'string')
+        : [];
+      if (differences.length > 0) {
+        // Name the field so an operator can tell a stale pin (fix the seed)
+        // from a revision Legal Management published with other metadata
+        // (leave the live row alone).
         throw new Error(
-          `Refusing to overwrite ${baseline.slug} ${baseline.version}: existing revision differs`,
+          `Refusing to overwrite ${baseline.slug} ${baseline.version}: existing revision differs on ${differences.join(', ')}`,
         );
       }
       console.log(
@@ -186,6 +204,8 @@ async function main() {
       );
       if (!APPLY || existing) continue;
 
+      // `effectiveAt` is seed metadata; the revision document carries `effective_at`.
+      const { effectiveAt, ...revisionFields } = baseline;
       const session = client.startSession();
       try {
         await session.withTransaction(async () => {
@@ -206,15 +226,15 @@ async function main() {
           );
           await db.collection('legal_document_revisions').insertOne(
             {
-              ...baseline,
-              effective_at: EFFECTIVE_AT,
+              ...revisionFields,
+              effective_at: effectiveAt,
               content_sha256: contentSha256,
               publication_status: 'published',
               revision: 1,
               created_by: 'system:baseline-seed',
               updated_by: 'system:baseline-seed',
               published_by: 'system:baseline-seed',
-              published_at: EFFECTIVE_AT,
+              published_at: effectiveAt,
               createdAt: new Date(),
               updatedAt: new Date(),
             },
