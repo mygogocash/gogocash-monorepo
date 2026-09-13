@@ -559,6 +559,7 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     'scripts/security-issue-1058.test.mjs',
     'scripts/gitleaks-baseline.test.mjs',
     'scripts/image-size-reachability.test.mjs',
+    'scripts/dependabot-dos-sep2026.test.mjs',
   ]) {
     assert.match(securityScript, new RegExp(file.replaceAll('.', '\\.')), `test:security must run ${file}`);
   }
@@ -571,6 +572,7 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     String.raw`\^scripts/security-issue-1058`,
     String.raw`\^scripts/gitleaks-baseline`,
     String.raw`\^scripts/image-size-reachability`,
+    String.raw`\^scripts/dependabot-dos-sep2026`,
     String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
     String.raw`\^docs/secret-rotation-539\\\.md\$`,
   ]) {
@@ -594,6 +596,36 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     devsecops,
     /node --test[^\n]*scripts\/security-issue-1058\.test\.mjs/,
     'devsecops must validate the rotation contract',
+  );
+  // The Sep 2026 DoS batch is a lockfile-drift contract: it only has value if a
+  // server-side gate runs it. Locally it rides the unconditional dependency lane
+  // because no SECURITY=1 trigger covers package-lock.json.
+  assert.match(
+    devsecops,
+    /node --test[^\n]*scripts\/dependabot-dos-sep2026\.test\.mjs/,
+    'devsecops must re-derive the Sep 2026 DoS acceptance against the current lockfile',
+  );
+  // Presence is not enough: the whole defect being fixed was this suite sitting
+  // behind SECURITY=1, so pin that it runs AFTER that block closes, in the same
+  // unconditional region as the sibling dependency contract.
+  // Newline-anchored, matching this file's existing idiom. A bare
+  // indexOf('fi') is a substring search: one `config`/`verify`/`firebase` line
+  // inside the block collapses the end offset back into it and every ordering
+  // assertion below silently goes vacuous.
+  const securityBlock = prePush.indexOf('if [ "$SECURITY" = 1 ]');
+  const securityBlockEnd = prePush.indexOf('\nfi\n', securityBlock);
+  const hygieneLane = prePush.indexOf('npm run test:dependency-hygiene');
+  const dosLane = prePush.indexOf('npm run test:dos-acceptance');
+  assert.ok(securityBlock >= 0, 'pre-push must keep the conditional security block');
+  assert.ok(
+    securityBlockEnd > securityBlock,
+    'security block must close with a bare `fi` — an unclosed block makes every ordering assertion below vacuous at -1',
+  );
+  assert.ok(dosLane >= 0, 'pre-push must run the DoS acceptance contract');
+  assert.ok(hygieneLane > securityBlockEnd, 'dependency hygiene must stay unconditional');
+  assert.ok(
+    dosLane > securityBlockEnd,
+    'DoS acceptance must run unconditionally — SECURITY=1 never fires on a package-lock.json change, which is the only drift this contract detects',
   );
   assert.doesNotMatch(
     devsecops,

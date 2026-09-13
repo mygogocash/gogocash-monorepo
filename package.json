@@ -86,6 +86,7 @@
     "e2e:stack:stop": "bash scripts/e2e-stack.sh stop",
     "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
+    "test:dos-acceptance": "node --test scripts/dependabot-dos-sep2026.test.mjs",
     "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
     "test:mongo-r2-backup": "node --test scripts/backup/mongo-r2-backup.test.mjs",
     "backup:restore-proof:local": "bash scripts/backup/local-restore-proof.sh",

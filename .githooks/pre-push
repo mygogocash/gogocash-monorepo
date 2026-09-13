@@ -156,6 +156,7 @@ touched '^scripts/gitleaks-baseline' && SECURITY=1
 touched '^scripts/security-issue-1058' && SECURITY=1
 touched '^scripts/image-asset-magic-bytes\.test\.mjs$' && SECURITY=1
 touched '^scripts/image-size-reachability\.test\.mjs$' && SECURITY=1
+touched '^scripts/dependabot-dos-sep2026\.test\.mjs$' && SECURITY=1
 touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
 touched '^docs/secret-rotation-539\.md$' && SECURITY=1
 touched '^\.env\.railway\.production\.example$' && SECURITY=1
@@ -257,6 +258,12 @@ fi
 # reaching every Railway Docker build as npm's misleading "no package-lock"
 # error.
 run 'repo · dependency hygiene' npm run test:dependency-hygiene
+
+# Repo-wide for the same reason. The Sep 2026 DoS acceptances (#93/#94/#95/#98)
+# are pinned against package-lock.json and the workspace manifests, but no
+# SECURITY=1 trigger covers a lockfile change, so gating this on touched paths
+# would let a dependency bump retire the analysis silently.
+run 'repo · DoS acceptance' npm run test:dos-acceptance
 
 # Catches the dead exports that used to fail the `dead-code scan` gate.
 run 'repo · dead code'    npm exec -- knip --no-progress

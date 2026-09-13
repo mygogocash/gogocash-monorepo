@@ -86,11 +86,28 @@ function copies(packages, name) {
     .map(([path, meta]) => ({ path, version: meta.version }));
 }
 
+// npm hoisting is not a contract. This lockfile already nests 18 names with no
+// root copy (recharts is the same shape as firebase-tools: sole declarer
+// apps/admin, children hoisted), so indexing `packages["node_modules/<name>"]`
+// reports a false "moved off" the day npm relocates a parent whose declared
+// range never changed. Read every copy instead, and pin the range on all of them.
+function declaredRanges(packages, name, dependency) {
+  const found = copies(packages, name);
+  assert.ok(found.length >= 1, `${name} must remain in the lockfile`);
+  return found.map((copy) => ({
+    path: copy.path,
+    range: packages[copy.path]?.dependencies?.[dependency],
+  }));
+}
+
+function versionsOf(packages, name) {
+  return copies(packages, name).map((copy) => copy.version);
+}
+
 test("qs > single deduped copy tracks the release-age clock (Dependabot #94/#95)", () => {
   const packages = lockPackages();
   const found = copies(packages, "qs");
   assert.equal(found.length, 1, "qs must stay a single deduped copy");
-  assert.equal(found[0].path, "node_modules/qs");
 
   if (Date.now() <= QS_HOLD_EXPIRES_AT) {
     assert.equal(
@@ -118,17 +135,19 @@ test("qs > single deduped copy tracks the release-age clock (Dependabot #94/#95)
 
 test("decode-uri-component > no global ESM override while the chain is CJS (Dependabot #93)", () => {
   const packages = lockPackages();
-  assert.deepEqual(copies(packages, "decode-uri-component"), [
-    { path: "node_modules/decode-uri-component", version: "0.2.2" },
-  ]);
-  assert.deepEqual(copies(packages, "query-string"), [
-    { path: "node_modules/query-string", version: "7.1.3" },
-  ]);
-  assert.equal(
-    packages["node_modules/expo-router"]?.dependencies?.["query-string"],
-    "^7.1.3",
-    "expo-router moved off query-string ^7.1.3 — re-derive the ESM-safe fix (0.5.0 is ESM-only, query-string@7 require()s it)",
-  );
+  assert.deepEqual(versionsOf(packages, "decode-uri-component"), ["0.2.2"]);
+  assert.deepEqual(versionsOf(packages, "query-string"), ["7.1.3"]);
+  for (const { path, range } of declaredRanges(
+    packages,
+    "expo-router",
+    "query-string",
+  )) {
+    assert.equal(
+      range,
+      "^7.1.3",
+      `expo-router at ${path} moved off query-string ^7.1.3 — re-derive the ESM-safe fix (0.5.0 is ESM-only, query-string@7 require()s it)`,
+    );
+  }
   assert.equal(
     Object.hasOwn(manifest().overrides ?? {}, "decode-uri-component"),
     false,
@@ -138,14 +157,18 @@ test("decode-uri-component > no global ESM override while the chain is CJS (Depe
 
 test("stream-json > no global major override while firebase-tools is on 1.x (Dependabot #98)", () => {
   const packages = lockPackages();
-  assert.deepEqual(copies(packages, "stream-json"), [
-    { path: "node_modules/stream-json", version: "1.9.1" },
-  ]);
-  assert.equal(
-    packages["node_modules/firebase-tools"]?.dependencies?.["stream-json"],
-    "^1.7.3",
-    "firebase-tools moved off stream-json ^1.7.3 — re-derive the fix (3.5.0 renames filters/Pick and needs stream-chain 4)",
-  );
+  assert.deepEqual(versionsOf(packages, "stream-json"), ["1.9.1"]);
+  for (const { path, range } of declaredRanges(
+    packages,
+    "firebase-tools",
+    "stream-json",
+  )) {
+    assert.equal(
+      range,
+      "^1.7.3",
+      `firebase-tools at ${path} moved off stream-json ^1.7.3 — re-derive the fix (3.5.0 renames filters/Pick and needs stream-chain 4)`,
+    );
+  }
   assert.equal(
     Object.hasOwn(manifest().overrides ?? {}, "stream-json"),
     false,

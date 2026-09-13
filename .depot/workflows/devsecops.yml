@@ -105,7 +105,7 @@ jobs:
         # Both scripts are zero-dependency node:test suites. Keep them in the
         # job that consumes .trivyignore.yaml so no path filter can bypass the
         # exact purl/expiry contract or its compensating asset-input control.
-        run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs
+        run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs scripts/image-size-reachability.test.mjs scripts/dependabot-dos-sep2026.test.mjs
       - name: Install Trivy
         run: |
           set -euo pipefail
