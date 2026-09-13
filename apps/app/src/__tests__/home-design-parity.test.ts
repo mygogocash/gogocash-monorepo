@@ -183,7 +183,7 @@ describe("Expo home design parity", () => {
 
     expect(webLocaleRegionPanel).toMatchObject({
       ariaLabel: "Choose language and region",
-      defaultLanguage: "en",
+      defaultLanguage: "th",
       defaultRegion: "TH",
       sections: {
         language: "LANGUAGE",

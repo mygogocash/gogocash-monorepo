@@ -27,12 +27,17 @@ function makeLocaleProbe(sink: string[]) {
 }
 
 describe("LocaleProvider locale hydration (web)", () => {
+  let previousHtmlLang = "";
+
   beforeEach(() => {
     globalThis.localStorage?.clear();
+    previousHtmlLang = document.documentElement.lang;
+    document.documentElement.lang = "";
   });
 
   afterEach(() => {
     globalThis.localStorage?.clear();
+    document.documentElement.lang = previousHtmlLang;
   });
 
   it("given stored 'th' > initial resolved locale is 'th' with no en intermediate", () => {
@@ -54,6 +59,18 @@ describe("LocaleProvider locale hydration (web)", () => {
 
     // Mocked device locale is en-US -> resolves to "en"; no crash, no blank gate.
     expect(renders[0]).toBe("en");
+  });
+
+  it("given html lang=th, EN device, nothing stored > guest locale is Thai without login", () => {
+    document.documentElement.lang = "th";
+
+    const renders: string[] = [];
+    const LocaleProbe = makeLocaleProbe(renders);
+    render(createElement(LocaleProvider, null, createElement(LocaleProbe, null)));
+
+    // gogocash.co's committed shell is lang=th. An EN browser must not win.
+    expect(renders[0]).toBe("th");
+    expect(renders).not.toContain("en");
   });
 });
 
