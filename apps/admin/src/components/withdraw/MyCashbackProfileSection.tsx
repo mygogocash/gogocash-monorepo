@@ -1,9 +1,8 @@
 "use client";
 
-import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import type { ReactNode } from "react";
 import CopyButton from "@/components/ui/CopyButton";
-import NoData from "@/components/common/NoData";
+import MyCashbackBalancesTable from "@/components/withdraw/MyCashbackBalancesTable";
 import type { MyCashbackResponse } from "@/types/user";
 import { formatDate, formatDateTime, type DateInput } from "@/lib/dateFormat";
 import { formatPhoneDisplay } from "@/utils/helper";
@@ -256,42 +255,7 @@ export default function MyCashbackProfileSection({
         <h4 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
           Balances
         </h4>
-        {!user.balance?.length ? (
-          <NoData>No balance rows</NoData>
-        ) : (
-          <div
-            className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-800`}
-          >
-            <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-medium text-gray-600 dark:bg-white/[0.02] dark:text-gray-400">
-                <tr>
-                  <th className="px-3 py-2">Amount</th>
-                  <th className="px-3 py-2">Currency</th>
-                  <th className="px-3 py-2">Country</th>
-                  <th className="px-3 py-2">Last updated</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {user.balance.map((b) => (
-                  <tr key={b._id} className="bg-white dark:bg-white/[0.03]">
-                    <td className="px-3 py-2 font-mono tabular-nums">
-                      {b.amount}
-                    </td>
-                    <td className="px-3 py-2">{b.currency}</td>
-                    <td className="px-3 py-2">
-                      {"countryCode" in b && b.countryCode
-                        ? b.countryCode
-                        : "—"}
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      {fmtDateTime(b.lastUpdated)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <MyCashbackBalancesTable balances={user.balance} />
       </div>
     </div>
   );

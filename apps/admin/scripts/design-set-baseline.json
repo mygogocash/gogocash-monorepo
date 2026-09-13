@@ -7027,12 +7027,6 @@
       "count": 16
     },
     {
-      "file": "src/components/user/ViewMyCashback.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 4
-    },
-    {
       "file": "src/components/wallet/CashbackApprovalNotice.tsx",
       "rule": "color",
       "token": "text-amber-400",
@@ -7348,13 +7342,13 @@
       "file": "src/components/withdraw/MyCashbackProfileSection.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 4
+      "count": 3
     },
     {
       "file": "src/components/withdraw/MyCashbackProfileSection.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 7
+      "count": 6
     },
     {
       "file": "src/components/withdraw/SubUserCard.tsx",
