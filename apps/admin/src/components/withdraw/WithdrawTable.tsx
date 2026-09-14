@@ -700,7 +700,10 @@ export default function WithdrawTable() {
                 enterKeyHint="search"
                 autoComplete="off"
                 value={query.search ?? ""}
-                placeholder="User, bank, amount, reference…"
+                // Names only what the query actually matches. It previously
+                // promised "amount" and "reference", neither of which the
+                // server has ever searched.
+                placeholder="Name, email, user ID, bank, account…"
                 onChange={(e) => handleSearch(e.target.value)}
                 className="shadow-theme-xs focus:ring-brand-500/20 dark:focus:ring-brand-400/30 h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-base text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder:text-gray-500"
               />

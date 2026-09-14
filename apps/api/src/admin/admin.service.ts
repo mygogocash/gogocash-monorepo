@@ -1230,6 +1230,75 @@ export class AdminService {
     }
   }
 
+  /**
+   * Free-text clauses for the admin withdraw list.
+   *
+   * Six clauses are plain regexes on the withdrawal row itself — the payout
+   * details the operator can see (bank name, account number, account name)
+   * alongside the method/status/address that were always matched. The search
+   * box has advertised "bank" since it shipped; only these three make that true.
+   *
+   * The last clause reaches the CUSTOMER — username, email, id. Those live on
+   * `users`, so no amount of `.populate()` makes them reachable from a `.find()`
+   * on `withdraws`; they have to be resolved to ids first.
+   *
+   * That resolution deliberately hops through `distinct('user_id', scope)`
+   * rather than querying `users` directly. An unanchored case-insensitive regex
+   * cannot use an index, so running it straight at `users` would scan every
+   * account on the platform on every debounced keystroke. Scoped this way it
+   * only ever examines customers who already have a withdrawal matching the
+   * filters in force — a set bounded by the withdraw collection, not by signups.
+   * Same reasoning as the linked-id materialisation in the MyCashback list.
+   *
+   * That bound is what makes this shape safe, and it is also its limit: once a
+   * single market routinely holds tens of thousands of DISTINCT withdrawers,
+   * the id list stops being cheap to materialise and this should become an
+   * aggregation `$lookup` (see the conversion list for the in-repo pattern).
+   */
+  private async buildWithdrawSearchClauses(
+    search: string,
+    scope: Record<string, unknown>,
+  ): Promise<Record<string, unknown>[]> {
+    const like = { $regex: escapeRegexLiteral(search), $options: 'i' };
+    const clauses: Record<string, unknown>[] = [
+      { method: like },
+      { status: like },
+      { address: like },
+      { bank_name: like },
+      { account_number: like },
+      { account_name: like },
+    ];
+
+    // The row prints the customer id next to a copy button, so a pasted id is
+    // the most precise search on the screen — matched exactly, not as text.
+    // Tested against the hex shape rather than `ObjectId.isValid`, which also
+    // accepts any 12-character string and would turn an ordinary word into an
+    // id lookup.
+    const trimmed = search.trim();
+    if (/^[a-f0-9]{24}$/i.test(trimmed)) {
+      clauses.push({ user_id: new Types.ObjectId(trimmed) });
+    }
+
+    const withdrawerIds = await this.withdrawModel.distinct('user_id', scope);
+    if (!withdrawerIds.length) return clauses;
+
+    const matched = await this.userModel
+      .find({
+        _id: { $in: withdrawerIds },
+        $or: [{ email: like }, { username: like }],
+      })
+      .select('_id')
+      .lean()
+      .exec();
+    // No match is not the same as no filter — an empty `$in` would match
+    // nothing, but omitting the clause keeps the other six honest.
+    if (matched.length) {
+      clauses.push({ user_id: { $in: matched.map((row) => row._id) } });
+    }
+
+    return clauses;
+  }
+
   async getWithdrawAll(
     page: number = 1,
     limit: number = 10,
@@ -1296,14 +1365,6 @@ export class AdminService {
     // caller-controlled operator either.
     const marketFilter = parseMarketListFilter(requestedMarket);
     if (marketFilter) query.market = marketListFilterMatch(marketFilter);
-    if (search) {
-      const safeSearch = escapeRegexLiteral(String(search));
-      query.$or = [
-        { method: { $regex: safeSearch, $options: 'i' } },
-        { status: { $regex: safeSearch, $options: 'i' } },
-        { address: { $regex: safeSearch, $options: 'i' } },
-      ];
-    }
 
     // A MyCashback companion is a SEPARATE withdraw row linked by
     // `parent_withdraw_id`. Listing it top-level showed one payout as two
@@ -1313,6 +1374,16 @@ export class AdminService {
     // any legacy MyCashback row that never got a parent) still lists normally.
     query.parent_withdraw_id = null;
     const scopedQuery = mergeMarketScope(query, access.countrySet);
+
+    // Search narrows WITHIN the filters above, so it is attached after the
+    // scope is merged — `mergeMarketScope` composes with `$and`, never `$or`,
+    // so this cannot clobber the market clause.
+    if (search) {
+      scopedQuery.$or = await this.buildWithdrawSearchClauses(
+        String(search),
+        scopedQuery,
+      );
+    }
 
     const [data, total] = await Promise.all([
       this.withdrawModel

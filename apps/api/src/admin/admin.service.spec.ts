@@ -162,6 +162,9 @@ describe('AdminService', () => {
           makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
         ),
       countDocuments: jest.fn(),
+      // Search resolves username/email to ids, and scopes that lookup to the
+      // users who actually have withdrawals — see `getWithdrawAll`.
+      distinct: jest.fn().mockResolvedValue([]),
     };
     withdrawFeeCouponModel = {
       updateOne: jest
@@ -200,6 +203,7 @@ describe('AdminService', () => {
     };
     userModel = {
       findById: jest.fn().mockReturnValue(makeQuery({ market: 'TH' })),
+      find: jest.fn().mockReturnValue(makeQuery([])),
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
       findByIdAndUpdate: jest.fn(),
@@ -583,7 +587,128 @@ describe('AdminService', () => {
           { method: { $regex: 'abc', $options: 'i' } },
           { status: { $regex: 'abc', $options: 'i' } },
           { address: { $regex: 'abc', $options: 'i' } },
+          { bank_name: { $regex: 'abc', $options: 'i' } },
+          { account_number: { $regex: 'abc', $options: 'i' } },
+          { account_name: { $regex: 'abc', $options: 'i' } },
         ],
+      });
+    });
+
+    // The operator table prints Bank Name / Account Number / Account Name on
+    // every row and the search box has always claimed to match "bank" — but
+    // only method/status/address were ever queried, so typing a bank name
+    // returned nothing. These three live on the withdrawal itself: no join.
+    describe('search covers the payout details shown on the row', () => {
+      it.each(['bank_name', 'account_number', 'account_name'] as const)(
+        'getWithdrawAll > given a search term > then %s is matched',
+        async (field) => {
+          withdrawModel.find.mockReturnValue(makeQuery([]));
+          withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+
+          await service.getWithdrawAll(1, 10, 'Kasikorn');
+
+          const query = withdrawModel.find.mock.calls[0][0] as {
+            $or: Record<string, unknown>[];
+          };
+          expect(query.$or).toContainEqual({
+            [field]: { $regex: 'Kasikorn', $options: 'i' },
+          });
+        },
+      );
+    });
+
+    // The table prints the customer's username, email and id, so the search box
+    // has to reach them — but they live on `users`, not on the withdrawal.
+    describe('search reaches the customer behind the row', () => {
+      const withdrawerA = new Types.ObjectId();
+      const withdrawerB = new Types.ObjectId();
+
+      function arrangeWithdrawers(matched: Types.ObjectId[]) {
+        withdrawModel.find.mockReturnValue(makeQuery([]));
+        withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+        withdrawModel.distinct.mockResolvedValue([withdrawerA, withdrawerB]);
+        userModel.find.mockReturnValue(
+          makeQuery(matched.map((_id) => ({ _id }))),
+        );
+      }
+
+      it('getWithdrawAll > given part of an email > then rows for that customer are matched', async () => {
+        arrangeWithdrawers([withdrawerA]);
+
+        await service.getWithdrawAll(1, 10, 'narongdad');
+
+        expect(userModel.find).toHaveBeenCalledWith(
+          expect.objectContaining({
+            $or: [
+              { email: { $regex: 'narongdad', $options: 'i' } },
+              { username: { $regex: 'narongdad', $options: 'i' } },
+            ],
+          }),
+        );
+        const query = withdrawModel.find.mock.calls[0][0] as {
+          $or: Record<string, unknown>[];
+        };
+        expect(query.$or).toContainEqual({
+          user_id: { $in: [withdrawerA] },
+        });
+      });
+
+      // The whole point of the `distinct` hop: an unanchored regex must never
+      // be turned loose on the full users collection. Only customers who
+      // actually have a withdrawal in the current scope are ever examined.
+      it('getWithdrawAll > given a search term > then only customers with withdrawals are scanned', async () => {
+        arrangeWithdrawers([]);
+
+        await service.getWithdrawAll(1, 10, 'a');
+
+        expect(withdrawModel.distinct).toHaveBeenCalledWith(
+          'user_id',
+          expect.objectContaining({ parent_withdraw_id: null }),
+        );
+        expect(userModel.find).toHaveBeenCalledWith(
+          expect.objectContaining({
+            _id: { $in: [withdrawerA, withdrawerB] },
+          }),
+        );
+      });
+
+      // The row prints the id and offers a copy button, so a pasted id is the
+      // most precise search there is — matched exactly, not by regex.
+      it('getWithdrawAll > given a full customer id > then it matches that customer exactly', async () => {
+        arrangeWithdrawers([]);
+        const id = new Types.ObjectId();
+
+        await service.getWithdrawAll(1, 10, id.toHexString());
+
+        const query = withdrawModel.find.mock.calls[0][0] as {
+          $or: Record<string, unknown>[];
+        };
+        const idClause = query.$or.find((clause) => 'user_id' in clause) as
+          { user_id: Types.ObjectId } | undefined;
+        expect(String(idClause?.user_id)).toBe(id.toHexString());
+      });
+
+      // No customer matched is not the same as "no filter": leaving the clause
+      // out entirely would widen the search back to every row.
+      it('getWithdrawAll > given a term no customer matches > then no user clause is added', async () => {
+        arrangeWithdrawers([]);
+
+        await service.getWithdrawAll(1, 10, 'zzzznobody');
+
+        const query = withdrawModel.find.mock.calls[0][0] as {
+          $or: Record<string, unknown>[];
+        };
+        expect(query.$or.some((clause) => 'user_id' in clause)).toBe(false);
+      });
+
+      // A search-free listing must not pay for the join at all.
+      it('getWithdrawAll > given no search term > then the customer lookup is skipped', async () => {
+        arrangeWithdrawers([]);
+
+        await service.getWithdrawAll();
+
+        expect(withdrawModel.distinct).not.toHaveBeenCalled();
+        expect(userModel.find).not.toHaveBeenCalled();
       });
     });
 
@@ -819,8 +944,25 @@ describe('AdminService', () => {
             { method: { $regex: 'abc', $options: 'i' } },
             { status: { $regex: 'abc', $options: 'i' } },
             { address: { $regex: 'abc', $options: 'i' } },
+            { bank_name: { $regex: 'abc', $options: 'i' } },
+            { account_number: { $regex: 'abc', $options: 'i' } },
+            { account_name: { $regex: 'abc', $options: 'i' } },
           ],
         });
+      });
+
+      // The customer lookup must inherit the market scope, or searching an
+      // email inside VN could surface a TH customer's withdrawals.
+      it('getWithdrawAll > given a market plus a search term > then the customer lookup is scoped to that market too', async () => {
+        arrangeEmptyList();
+        withdrawModel.distinct.mockResolvedValue([]);
+
+        await service.getWithdrawAll(1, 10, 'abc', undefined, undefined, 'VN');
+
+        expect(withdrawModel.distinct).toHaveBeenCalledWith(
+          'user_id',
+          expect.objectContaining({ market: 'VN' }),
+        );
       });
 
       it.each([undefined, '', '   '])(
