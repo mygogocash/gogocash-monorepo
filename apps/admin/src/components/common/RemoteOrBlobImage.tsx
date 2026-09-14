@@ -11,7 +11,6 @@ type RemoteOrBlobImageProps = {
   width: number;
   height: number;
   sizes?: string;
-  priority?: boolean;
   /** Merged onto the underlying `Image` (e.g. `{ width: "auto", height: "auto" }` when CSS resizes). */
   style?: CSSProperties;
   /** Fires when the remote image fails to load, so a caller can fall back. */
@@ -25,7 +24,6 @@ export function RemoteOrBlobImage({
   width,
   height,
   sizes,
-  priority,
   onError,
   style,
 }: RemoteOrBlobImageProps) {
@@ -54,7 +52,6 @@ export function RemoteOrBlobImage({
       height={height}
       className={className}
       sizes={sizes}
-      priority={priority}
       style={style}
       onError={onError}
       unoptimized={shouldUseUnoptimizedImageSrc(trimmed)}
