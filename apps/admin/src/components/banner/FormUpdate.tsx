@@ -3,6 +3,7 @@
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { Modal } from "../ui/modal";
 import Input from "../form/input/InputField";
+import DatePicker from "../form/date-picker";
 import client from "@/lib/axios/client";
 import toast from "react-hot-toast";
 import Button from "../ui/button/Button";
@@ -512,13 +513,15 @@ const FormUpdate = ({
                   <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
                     Optional. Leave blank to start immediately.
                   </p>
-                  <Input
-                    type="date"
+                  <DatePicker
+                    id={`banner-slot-start-${slotStartDateKey as string}`}
+                    ariaLabel="Start date"
                     name={slotStartDateKey as string}
                     value={slotStartDate}
+                    clearable
                     disabled={!canManageBanners}
-                    onChange={(e) =>
-                      setSlotField(slotStartDateKey, e.target.value)
+                    onValueChange={(next) =>
+                      setSlotField(slotStartDateKey, next)
                     }
                   />
                 </div>
@@ -547,14 +550,16 @@ const FormUpdate = ({
                     />
                     Forever (no end date)
                   </label>
-                  <Input
-                    type="date"
+                  <DatePicker
+                    id={`banner-slot-end-${slotEndDateKey as string}`}
+                    ariaLabel="End date"
                     name={slotEndDateKey as string}
                     value={slotEndDate}
-                    min={slotStartDate || undefined}
+                    minDate={slotStartDate || undefined}
+                    clearable
                     disabled={!canManageBanners || slotEndForever}
-                    onChange={(e) => {
-                      setSlotField(slotEndDateKey, e.target.value);
+                    onValueChange={(next) => {
+                      setSlotField(slotEndDateKey, next);
                       setSlotField(slotEndForeverKey, false);
                     }}
                   />

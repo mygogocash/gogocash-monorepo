@@ -1,4 +1,5 @@
 "use client";
+import DatePicker from "@/components/form/date-picker";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import React, { useEffect, useMemo, useState } from "react";
@@ -449,32 +450,42 @@ export default function WithdrawFeeCouponTable() {
                 />
               </label>
             ) : null}
-            <label className="text-sm">
-              <span className="mb-1 block text-gray-600 dark:text-gray-400">
+            <div className="text-sm">
+              <label
+                className="mb-1 block text-gray-600 dark:text-gray-400"
+                htmlFor="withdraw-fee-coupon-start"
+              >
                 Start date
-              </span>
-              <input
-                type="date"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
+              </label>
+              <DatePicker
+                id="withdraw-fee-coupon-start"
+                className="text-head-sm h-11 w-full rounded-lg border border-gray-300 px-3 text-gray-800 lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                 value={form.start_at}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, start_at: e.target.value }))
+                clearable
+                maxDate={form.end_at || undefined}
+                onValueChange={(next) =>
+                  setForm((prev) => ({ ...prev, start_at: next }))
                 }
               />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block text-gray-600 dark:text-gray-400">
+            </div>
+            <div className="text-sm">
+              <label
+                className="mb-1 block text-gray-600 dark:text-gray-400"
+                htmlFor="withdraw-fee-coupon-end"
+              >
                 End date
-              </span>
-              <input
-                type="date"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
+              </label>
+              <DatePicker
+                id="withdraw-fee-coupon-end"
+                className="text-head-sm h-11 w-full rounded-lg border border-gray-300 px-3 text-gray-800 lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                 value={form.end_at}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, end_at: e.target.value }))
+                clearable
+                minDate={form.start_at || undefined}
+                onValueChange={(next) =>
+                  setForm((prev) => ({ ...prev, end_at: next }))
                 }
               />
-            </label>
+            </div>
             <label className="text-sm">
               <span className="mb-1 block text-gray-600 dark:text-gray-400">
                 Uses per user

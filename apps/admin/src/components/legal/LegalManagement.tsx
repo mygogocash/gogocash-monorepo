@@ -1,4 +1,6 @@
 "use client";
+import { ADMIN_DATETIME_VALUE_FORMAT } from "@/lib/adminDateTimeFormat";
+import DatePicker from "@/components/form/date-picker";
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -505,16 +507,18 @@ export default function LegalManagement() {
                 </label>
                 <label className="text-sm font-medium">
                   Effective date and time
-                  <input
-                    className="mt-1 w-full rounded-lg border p-2.5 dark:border-gray-700 dark:bg-gray-950"
+                  <DatePicker
+                    id="legal-draft-effective-at"
+                    ariaLabel="Effective date and time"
+                    className={
+                      "text-head-sm mt-1 h-11 w-full rounded-lg border border-gray-300 px-3 text-gray-800 lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                    }
                     disabled={!isEditing}
-                    type="datetime-local"
+                    enableTime
+                    dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                     value={localDateTime(draft.effectiveAt)}
-                    onChange={(e) =>
-                      setDraftOverride({
-                        ...draft,
-                        effectiveAt: e.target.value,
-                      })
+                    onValueChange={(next) =>
+                      setDraftOverride({ ...draft, effectiveAt: next })
                     }
                   />
                 </label>
@@ -747,16 +751,17 @@ export default function LegalManagement() {
             </label>
             <label className="text-sm font-medium">
               Initial effective date and time
-              <input
-                aria-label="Initial effective date and time"
-                className="mt-1 w-full rounded-lg border p-2.5 dark:border-gray-700 dark:bg-gray-950"
-                type="datetime-local"
+              <DatePicker
+                id="legal-new-document-effective-at"
+                ariaLabel="Initial effective date and time"
+                className={
+                  "text-head-sm mt-1 h-11 w-full rounded-lg border border-gray-300 px-3 text-gray-800 lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                }
+                enableTime
+                dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                 value={newDocument.effectiveAt}
-                onChange={(event) =>
-                  setNewDocument({
-                    ...newDocument,
-                    effectiveAt: event.target.value,
-                  })
+                onValueChange={(next) =>
+                  setNewDocument({ ...newDocument, effectiveAt: next })
                 }
               />
             </label>
@@ -915,11 +920,16 @@ export default function LegalManagement() {
             </label>
             <label className="text-sm font-medium">
               Effective date and time
-              <input
-                className="mt-1 w-full rounded-lg border p-2.5 dark:border-gray-700 dark:bg-gray-950"
-                type="datetime-local"
+              <DatePicker
+                id="legal-next-version-effective-at"
+                ariaLabel="Effective date and time"
+                className={
+                  "text-head-sm mt-1 h-11 w-full rounded-lg border border-gray-300 px-3 text-gray-800 lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                }
+                enableTime
+                dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                 value={nextEffectiveAt}
-                onChange={(event) => setNextEffectiveAt(event.target.value)}
+                onValueChange={setNextEffectiveAt}
               />
             </label>
           </div>

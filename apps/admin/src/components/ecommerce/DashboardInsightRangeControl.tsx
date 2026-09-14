@@ -183,10 +183,13 @@ export function DashboardInsightRangeControl({ value, onChange }: Props) {
       </div>
 
       <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-end sm:gap-3">
-        <label className="block min-w-0">
-          <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+        <div className="block min-w-0">
+          <label
+            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+            htmlFor="dashboard-insight-from-date"
+          >
             From
-          </span>
+          </label>
           <DatePicker
             id="dashboard-insight-from-date"
             value={from}
@@ -198,11 +201,14 @@ export function DashboardInsightRangeControl({ value, onChange }: Props) {
               emitIfValid(nextFrom, to);
             }}
           />
-        </label>
-        <label className="block min-w-0">
-          <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+        </div>
+        <div className="block min-w-0">
+          <label
+            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+            htmlFor="dashboard-insight-to-date"
+          >
             To
-          </span>
+          </label>
           <DatePicker
             id="dashboard-insight-to-date"
             value={to}
@@ -214,7 +220,7 @@ export function DashboardInsightRangeControl({ value, onChange }: Props) {
               emitIfValid(from, nextTo);
             }}
           />
-        </label>
+        </div>
       </div>
     </div>
   );

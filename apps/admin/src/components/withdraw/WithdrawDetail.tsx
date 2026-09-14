@@ -21,6 +21,7 @@ import { Modal } from "@/components/ui/modal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
+import DatePicker from "@/components/form/date-picker";
 import { MOCK_DEEPLINKS, filterDeeplinksForUser } from "@/data/mockDeeplinks";
 import { normalizeUserEmails, normalizeUserMobiles } from "@/lib/userContact";
 import {
@@ -1407,17 +1408,14 @@ const WithdrawDetail = () => {
                     </div>
                     <div>
                       <Label htmlFor="wd-user-birthdate">Birth date</Label>
-                      <Input
+                      <DatePicker
                         id="wd-user-birthdate"
-                        type="date"
+                        ariaLabel="Birth date"
                         value={userDraft.birthdate}
-                        onChange={(e) =>
-                          setUserDraft((d) => ({
-                            ...d,
-                            birthdate: e.target.value,
-                          }))
+                        clearable
+                        onValueChange={(next) =>
+                          setUserDraft((d) => ({ ...d, birthdate: next }))
                         }
-                        className="h-11"
                       />
                     </div>
                   </div>

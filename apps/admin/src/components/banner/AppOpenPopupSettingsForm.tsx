@@ -27,6 +27,7 @@ import {
 } from "@/lib/appOpenPopupUiStatus";
 import { usePermissions } from "@/hooks/usePermissions";
 import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
+import DatePicker from "@/components/form/date-picker";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -558,12 +559,13 @@ export default function AppOpenPopupSettingsForm({
                     >
                       Start date
                     </label>
-                    <input
+                    <DatePicker
                       id={`popup-start-${item.key}`}
-                      type="date"
+                      ariaLabel="Start date"
                       value={item.startDate}
-                      onChange={(e) =>
-                        updateItem(item.key, { startDate: e.target.value })
+                      clearable
+                      onValueChange={(next) =>
+                        updateItem(item.key, { startDate: next })
                       }
                       className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     />
@@ -597,16 +599,19 @@ export default function AppOpenPopupSettingsForm({
                     </label>
                     {!item.endForever && (
                       <>
-                        <input
-                          id={`popup-end-${item.key}`}
-                          type="date"
-                          value={item.endDate}
-                          min={item.startDate || undefined}
-                          onChange={(e) =>
-                            updateItem(item.key, { endDate: e.target.value })
-                          }
-                          className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                        />
+                        <div className="mt-2">
+                          <DatePicker
+                            id={`popup-end-${item.key}`}
+                            ariaLabel="End date"
+                            value={item.endDate}
+                            minDate={item.startDate || undefined}
+                            clearable
+                            onValueChange={(next) =>
+                              updateItem(item.key, { endDate: next })
+                            }
+                            className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                          />
+                        </div>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                           Last {timezone} day this popup may show (inclusive).
                         </p>

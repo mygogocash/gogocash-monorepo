@@ -1,6 +1,7 @@
 import { Modal } from "../ui/modal";
 import { ControlButton } from "@/components/ui/control/Control";
 import Input from "../form/input/InputField";
+import DatePicker from "../form/date-picker";
 import client from "@/lib/axios/client";
 import toast from "react-hot-toast";
 import { Offer } from "@/types/api";
@@ -256,13 +257,14 @@ const FormUpdate = ({
                   >
                     Birth date
                   </label>
-                  <Input
+                  <DatePicker
                     id="edit-user-birthdate"
-                    type="date"
+                    ariaLabel="Birth date"
                     name="birthdate"
                     value={form.birthdate ?? ""}
-                    onChange={(e) =>
-                      setForm({ ...form, birthdate: e.target.value })
+                    clearable
+                    onValueChange={(next) =>
+                      setForm({ ...form, birthdate: next })
                     }
                   />
                 </div>

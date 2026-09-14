@@ -1,4 +1,6 @@
 "use client";
+import { ADMIN_DATETIME_VALUE_FORMAT } from "@/lib/adminDateTimeFormat";
+import DatePicker from "@/components/form/date-picker";
 
 import {
   MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH,
@@ -609,13 +611,16 @@ function CampaignComposer({
           <span className="text-gray-700 dark:text-gray-300">
             Schedule (optional, marks the campaign scheduled)
           </span>
-          <input
-            aria-label="Schedule"
-            type="datetime-local"
+          <DatePicker
+            id="notification-campaign-schedule"
+            ariaLabel="Schedule"
             className={inputClass}
+            clearable
+            enableTime
+            dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
             value={draft.scheduledAt}
             disabled={!mayManage || !editable}
-            onChange={(event) => edit({ scheduledAt: event.target.value })}
+            onValueChange={(next) => edit({ scheduledAt: next })}
           />
         </label>
 

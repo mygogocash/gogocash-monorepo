@@ -238,9 +238,13 @@ describe("NotificationCampaignComposer", () => {
 
   it("will not offer schedule confirmation until its audience count has been previewed", async () => {
     const user = await selectDraft();
-    fireEvent.change(screen.getByLabelText(/Schedule/), {
-      target: { value: "2026-09-01T09:00" },
-    });
+    // The schedule field is a flatpickr picker, not a native date input: a
+    // typed value commits on blur or Enter. Without the blur this test would
+    // still pass, but vacuously — the button would be disabled because the
+    // schedule was empty, not because the audience had not been counted.
+    const scheduleField = screen.getByLabelText(/Schedule/);
+    fireEvent.change(scheduleField, { target: { value: "2026-09-01T09:00" } });
+    fireEvent.blur(scheduleField);
 
     const schedule = screen.getByRole("button", { name: "Review schedule" });
     expect(schedule.hasAttribute("disabled")).toBe(true);
@@ -250,9 +254,13 @@ describe("NotificationCampaignComposer", () => {
 
   it("schedules only after explicit confirmation naming campaign, count, time, and timezone", async () => {
     const user = await selectDraft();
-    fireEvent.change(screen.getByLabelText(/Schedule/), {
-      target: { value: "2026-09-01T09:00" },
-    });
+    // The schedule field is a flatpickr picker, not a native date input: a
+    // typed value commits on blur or Enter. Without the blur this test would
+    // still pass, but vacuously — the button would be disabled because the
+    // schedule was empty, not because the audience had not been counted.
+    const scheduleField = screen.getByLabelText(/Schedule/);
+    fireEvent.change(scheduleField, { target: { value: "2026-09-01T09:00" } });
+    fireEvent.blur(scheduleField);
     await user.click(
       screen.getByRole("button", { name: "Check recipient count" }),
     );

@@ -194,8 +194,11 @@ describe("ReferralPayoutsLedger filters", () => {
     await screen.findByText("charlie_lee_3");
 
     // Exact labels: a loose /to/i also matches other controls on the toolbar.
+    // flatpickr fields commit a typed value on blur, so the second field needs
+    // to lose focus before the filter carries both ends.
     await userEvent.type(screen.getByLabelText("From"), "2026-09-01");
     await userEvent.type(screen.getByLabelText("To"), "2026-09-30");
+    await userEvent.tab();
 
     await waitFor(
       () => {

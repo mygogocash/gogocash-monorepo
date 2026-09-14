@@ -1,4 +1,5 @@
 "use client";
+import DatePicker from "@/components/form/date-picker";
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -129,11 +130,13 @@ export default function SubUserCard({
             <dd className="font-medium text-gray-800 dark:text-gray-200">
               {editingNextBilling ? (
                 <span className="flex items-center gap-1">
-                  <input
-                    type="date"
+                  <DatePicker
+                    id="sub-next-billing"
+                    ariaLabel="Next billing date"
+                    size="S"
                     value={nextBillingDraft}
-                    onChange={(e) => setNextBillingDraft(e.target.value)}
-                    className="rounded border border-gray-300 px-1 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-900"
+                    onValueChange={setNextBillingDraft}
+                    className="h-9 rounded-lg border border-gray-300 px-2 text-xs text-gray-800 lg:h-7 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                   />
                   <button
                     type="button"

@@ -7,6 +7,7 @@ import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import NoData from "@/components/common/NoData";
 import CopyButton from "@/components/ui/CopyButton";
 import Input from "../form/input/InputField";
+import DatePicker from "../form/date-picker";
 import TimeFieldHM from "../form/input/TimeFieldHM";
 import TextArea from "../form/input/TextArea";
 import client, { fetcher } from "@/lib/axios/client";
@@ -614,15 +615,6 @@ const FormOffer = ({
       ? String(reversePlatformFee(form.upsize_special_commission, feePercent))
       : "",
   );
-  // Upsize date inputs render as type="text" (so the "Start Date" / "End Date"
-  // placeholder shows) and swap to type="date" on focus / when a value is set —
-  // a native <input type=date> can't carry a custom placeholder.
-  const [startDateType, setStartDateType] = useState<"text" | "date">(
-    form.upsize_start_date ? "date" : "text",
-  );
-  const [endDateType, setEndDateType] = useState<"text" | "date">(
-    form.upsize_end_date ? "date" : "text",
-  );
   // "Launch Upsize Event" master toggle — when off the whole upsize config is
   // hidden; launched by default if the offer already carries upsize data.
   const [upsizeLaunched, setUpsizeLaunched] = useState(() =>
@@ -653,8 +645,6 @@ const FormOffer = ({
         : "",
     );
     setUpsizeCommissionMode("auto");
-    setStartDateType(form.upsize_start_date ? "date" : "text");
-    setEndDateType(form.upsize_end_date ? "date" : "text");
     setCommissionRawEdited(false);
     setUpsizeCommissionRawEdited(false);
   }
@@ -3042,14 +3032,13 @@ const FormOffer = ({
                               As of
                             </p>
                             {editingCashback ? (
-                              <Input
-                                type="date"
+                              <DatePicker
+                                id="competitor-shopback-as-of"
                                 name="competitor_shopback_as_of"
                                 ariaLabel="Shopback rate as-of date"
                                 value={shopbackAsOfDraft}
-                                onChange={(e) =>
-                                  setShopbackAsOfDraft(e.target.value)
-                                }
+                                clearable
+                                onValueChange={setShopbackAsOfDraft}
                               />
                             ) : (
                               <p className={CASHBACK_READONLY_VALUE}>
@@ -3562,37 +3551,22 @@ const FormOffer = ({
                               <div className="flex flex-wrap items-center gap-3">
                                 <div className="flex flex-1 items-center gap-2">
                                   <div className="min-w-0 flex-1">
-                                    <Input
+                                    <DatePicker
                                       id="offer-upsize-start"
-                                      type={startDateType}
                                       placeholder="Start Date"
                                       ariaLabel="Start Date"
-                                      onFocus={(e) => {
-                                        const el = e.currentTarget;
-                                        setStartDateType("date");
-                                        requestAnimationFrame(() => {
-                                          try {
-                                            el.showPicker?.();
-                                          } catch {
-                                            /* showPicker needs a user gesture; ignore if blocked */
-                                          }
-                                        });
-                                      }}
-                                      onBlur={(e) => {
-                                        if (!e.currentTarget.value)
-                                          setStartDateType("text");
-                                      }}
                                       name="upsize_start_date"
-                                      onChange={(e) =>
+                                      clearable
+                                      maxDate={
+                                        form.upsize_end_date ?? undefined
+                                      }
+                                      onValueChange={(next) =>
                                         setForm({
                                           ...form,
-                                          upsize_start_date:
-                                            e.target.value || null,
+                                          upsize_start_date: next || null,
                                         })
                                       }
-                                      defaultValue={
-                                        form.upsize_start_date ?? ""
-                                      }
+                                      defaultDate={form.upsize_start_date ?? ""}
                                       disabled={isLoading}
                                     />
                                   </div>
@@ -3613,35 +3587,22 @@ const FormOffer = ({
                                 </span>
                                 <div className="flex flex-1 items-center gap-2">
                                   <div className="min-w-0 flex-1">
-                                    <Input
+                                    <DatePicker
                                       id="offer-upsize-end"
-                                      type={endDateType}
                                       placeholder="End Date"
                                       ariaLabel="End Date"
-                                      onFocus={(e) => {
-                                        const el = e.currentTarget;
-                                        setEndDateType("date");
-                                        requestAnimationFrame(() => {
-                                          try {
-                                            el.showPicker?.();
-                                          } catch {
-                                            /* showPicker needs a user gesture; ignore if blocked */
-                                          }
-                                        });
-                                      }}
-                                      onBlur={(e) => {
-                                        if (!e.currentTarget.value)
-                                          setEndDateType("text");
-                                      }}
                                       name="upsize_end_date"
-                                      onChange={(e) =>
+                                      clearable
+                                      minDate={
+                                        form.upsize_start_date ?? undefined
+                                      }
+                                      onValueChange={(next) =>
                                         setForm({
                                           ...form,
-                                          upsize_end_date:
-                                            e.target.value || null,
+                                          upsize_end_date: next || null,
                                         })
                                       }
-                                      defaultValue={form.upsize_end_date ?? ""}
+                                      defaultDate={form.upsize_end_date ?? ""}
                                       disabled={isLoading}
                                     />
                                   </div>

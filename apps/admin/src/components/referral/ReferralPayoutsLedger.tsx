@@ -4,7 +4,7 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   getReferralPayouts,
   getReferralReceipt,
@@ -65,6 +65,7 @@ const EXPORT_LIMIT = 1000;
 /** Design-set roles rather than raw sizes: the date box is a small field. */
 const FIELD =
   "text-head-sm h-9 rounded-lg border border-gray-300 bg-white px-2 text-gray-600 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-400";
+import DatePicker from "@/components/form/date-picker";
 
 export default function ReferralPayoutsLedger() {
   const cardList = useAdminCardList();
@@ -91,6 +92,14 @@ export default function ReferralPayoutsLedger() {
   const listQ = useQuery({
     queryKey: ["admin", "payouts", page, debouncedSearch, from, to],
     queryFn: () => getReferralPayouts({ page, limit: 20, ...filters }),
+    // The filters are part of the query key, so without this every date or
+    // search change is an uncached key, `isLoading` flips true, and the early
+    // return below swaps the whole panel — toolbar included — for a skeleton.
+    // The filter controls are then unmounted and rebuilt on each change, which
+    // drops focus and discards anything half-entered. Keeping the previous page
+    // on screen while the next one loads is what the other filtered admin
+    // tables already do (OffersTable, MissingOrdersManagement, TopBrand…).
+    placeholderData: keepPreviousData,
   });
   const receiptQ = useQuery({
     queryKey: ["admin", "ref", "receipt", openFriend],
@@ -200,30 +209,36 @@ export default function ReferralPayoutsLedger() {
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          <label className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
-            From
-            <input
-              type="date"
+          <div className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
+            <label htmlFor="referral-payouts-from">From</label>
+            <DatePicker
+              id="referral-payouts-from"
+              size="S"
               className={FIELD}
               value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
+              clearable
+              maxDate={to || undefined}
+              onValueChange={(next) => {
+                setFrom(next);
                 setPage(1);
               }}
             />
-          </label>
-          <label className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
-            To
-            <input
-              type="date"
+          </div>
+          <div className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
+            <label htmlFor="referral-payouts-to">To</label>
+            <DatePicker
+              id="referral-payouts-to"
+              size="S"
               className={FIELD}
               value={to}
-              onChange={(e) => {
-                setTo(e.target.value);
+              clearable
+              minDate={from || undefined}
+              onValueChange={(next) => {
+                setTo(next);
                 setPage(1);
               }}
             />
-          </label>
+          </div>
           {/*
            * One box for both, because support is handed one or the other. The
            * server decides which it is looking at: all digits is an order,

@@ -10,10 +10,9 @@ import {
   useCallback,
   startTransition,
 } from "react";
-import {
-  ThemeProvider as MuiThemeProvider,
-  createTheme,
-} from "@mui/material/styles";
+import { ThemeProvider as MuiThemeProvider } from "@mui/material/styles";
+
+import { createAdminMuiTheme } from "@/lib/adminMuiTheme";
 
 type Theme = "light" | "dark";
 
@@ -89,15 +88,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => mq.removeEventListener("change", onChange);
   }, [isInitialized, hasExplicitPreference]);
 
-  const muiTheme = useMemo(
-    () =>
-      createTheme({
-        palette: {
-          mode: theme,
-        },
-      }),
-    [theme],
-  );
+  const muiTheme = useMemo(() => createAdminMuiTheme(theme), [theme]);
 
   const toggleTheme = useCallback(() => {
     setState((prev) => {
