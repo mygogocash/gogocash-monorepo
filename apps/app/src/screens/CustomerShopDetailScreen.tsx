@@ -1095,7 +1095,7 @@ export function CustomerShopDetailScreen({
             bestRate={compareVisible && compareOutcome === "win"}
             shop={shop}
           />
-          {compareVisible && !compareDemoted ? (
+          {compareVisible && !compareDemoted && shopbackView ? (
             <CompareVsCard
               beatsShopback={compareOutcome === "win"}
               gogoCashRate={shop.cashback}

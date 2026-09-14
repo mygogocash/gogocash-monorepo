@@ -3348,25 +3348,18 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(screen.queryByTestId("shop-compare-section")).toBeNull();
   });
 
-  it("no competitor > no Shopback rate saved > plain card, no Shopback line, no tag", () => {
+  it("no competitor > no Shopback rate saved > nothing renders", () => {
     liveCompareOffer({ ours: "12%", shopback: null });
     renderScreen();
 
-    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Rank this shop/ })).toBeNull();
-    expect(screen.queryByText("Shopback")).toBeNull();
-    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+    expectNothingRendered();
   });
 
   it("magpie-only labels are not a Shopback comparison", () => {
     liveCompareOffer({ ours: "12%", shopback: { platform: "magpie", rate: 15 } });
     renderScreen();
 
-    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
-    expect(screen.queryByText("Shopback")).toBeNull();
-    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
+    expectNothingRendered();
   });
 
   it("unknown > our headline is unreadable > never shows a competitor rate in the hero", () => {

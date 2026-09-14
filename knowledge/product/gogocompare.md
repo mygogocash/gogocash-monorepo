@@ -26,7 +26,7 @@ It is **not** a travel scraper. Canonical flow:
 
 ## Competitor rates
 
-Admin types a customer-facing Shopback net % on the catalog offer (`competitor_rates`, as-of date + caveat). Guests see catalog % on the shop vs card (global FeeRate.system for baht math on the API rank path). Shop Now still tracks GoGoCash and still requires sign-in. Hide the Shopback line when no rate is saved.
+Admin types a customer-facing Shopback net % on the catalog offer (`competitor_rates`, as-of date + caveat). Guests see catalog % on the shop vs card (global FeeRate.system for baht math on the API rank path). Shop Now still tracks GoGoCash and still requires sign-in. Hide the comparison card entirely when no competitor rate is saved.
 
 ## Non-goals
 
