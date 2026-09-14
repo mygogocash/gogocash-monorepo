@@ -80,6 +80,19 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer browses category cards and drills into a category detail route.",
   },
   {
+    appFile: "app/coupons.tsx",
+    landmarks: [
+      "CustomerCouponDirectoryScreen",
+      "publicCoupons",
+      "mapPublicShopCoupons",
+    ],
+    routeId: "coupons",
+    routeMarkers: ["CustomerDiscoveryScreen", 'routeId="coupons"'],
+    screenFiles: ["src/screens/CustomerDiscoveryScreen.tsx"],
+    userFlow:
+      "Customer browses every live brand coupon in one list, soonest to expire first, and opens the brand behind one to redeem it.",
+  },
+  {
     appFile: "app/category/[name].tsx",
     expectedLinks: [
       "encodeURIComponent(category)",

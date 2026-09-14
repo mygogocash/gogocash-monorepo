@@ -426,13 +426,21 @@ describe('API route inventory', () => {
     // payout ledger already show an operator and exposes no member the two of
     // them do not. Read only, Thailand-only, enforced in the service.
     // +0 controllers / +1 path / +1 total / +1 role_gated
+    // 2026-09-15: GET /offer/public-coupons — the customer half of the coupon
+    // catalogue (#2611). Brand coupons reached members in exactly one place, a
+    // shop's own detail page, so anyone without a brand already in mind could
+    // not find one. Unauthenticated, matching the existing public
+    // `get-coupon-id/:offerId` beside it; it reuses that route's field
+    // allowlist, eligibility rules and mapper, so it publishes no field that
+    // was not already public. Not to be confused with the admin `get-coupon`.
+    // +0 controllers / +1 path / +1 total / +1 public
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 536,
+      total: 537,
       controllers: 82,
-      paths: 463,
-      public: 87,
+      paths: 464,
+      public: 88,
       authenticated: 120,
       role_gated: 322,
       partner_scoped: 1,

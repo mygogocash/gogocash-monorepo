@@ -231,6 +231,21 @@ describe("resolveCustomerAccountResourceRequest", () => {
     });
   });
 
+  // #2611 — the cross-brand browse. Unlike merchantCoupons this takes no
+  // merchant id, because the whole point is reaching coupons without already
+  // having a brand in mind.
+  it("publicCoupons > then requests every live coupon with no merchant scope", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        merchantId: "ignored-brand",
+        resourceId: "publicCoupons",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/public-coupons",
+    });
+  });
+
   it.each([
     ["allBrandBanner", "/offer/banner-specific-page/all-brands?country=TH"],
     ["allShopBanner", "/offer/banner-specific-page/all-shops?country=TH"],
@@ -298,6 +313,9 @@ describe("PUBLIC_ADMIN_CONFIGURED_RESOURCE_IDS", () => {
       "merchant",
       "merchantCoupons",
       "productDiscoveryBanner",
+      // #2611 — the cross-brand browse is admin-curated content on a no-auth
+      // route, same as merchantCoupons, so it loads live even in fixtures mode.
+      "publicCoupons",
       "topBrand",
     ]);
   });

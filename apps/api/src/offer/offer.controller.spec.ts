@@ -52,6 +52,7 @@ function createOfferServiceMock(): OfferServiceMock {
     createAdminOffer: jest.fn().mockResolvedValue({ _id: 'offer-new' }),
     getCoupon: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     getCouponId: jest.fn().mockResolvedValue({ _id: 'coupon-1' }),
+    getPublicCoupons: jest.fn().mockResolvedValue([]),
     updateCoupon: jest.fn().mockResolvedValue({ updated: true }),
     archiveCoupon: jest.fn().mockResolvedValue({ archived: true }),
     findAll: jest.fn().mockResolvedValue({
@@ -235,6 +236,33 @@ describe('OfferController', () => {
       await controller.getCouponId(makeRequest(), 'offer-42');
 
       expect(service.getCouponId).toHaveBeenCalledWith('offer-42');
+    });
+  });
+
+  // #2611 — the cross-brand browse. `get-coupon` next door lists coupons for
+  // ADMINS and is guarded accordingly; this one is the customer half.
+  describe('getPublicCoupons', () => {
+    it('getPublicCoupons > then delegates to OfferService.getPublicCoupons', async () => {
+      await controller.getPublicCoupons();
+
+      expect(service.getPublicCoupons).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * Deliberately unauthenticated, exactly like `get-coupon-id/:offerId`:
+     * a member browsing deals has not necessarily signed in. This asserts the
+     * absence of a guard on purpose, so that if anyone ever attaches an admin
+     * guard here — or, far worse, routes browse at the admin `getCoupon` — the
+     * change has to be argued for rather than made quietly.
+     */
+    it('getPublicCoupons > carries no auth guard, and is not the admin coupon list', () => {
+      const method = OfferController.prototype.getPublicCoupons;
+      const guards = Reflect.getMetadata(GUARDS_METADATA, method) ?? [];
+
+      expect(guards).toEqual([]);
+      expect(Reflect.getMetadata(ROLES_KEY, method)).toBeUndefined();
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, method)).toBeUndefined();
+      expect(service.getCoupon).not.toHaveBeenCalled();
     });
   });
 

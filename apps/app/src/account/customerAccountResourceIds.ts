@@ -16,6 +16,7 @@ export type CustomerAccountResourceId =
   | "policyCategory"
   | "profile"
   | "productDiscoveryBanner"
+  | "publicCoupons"
   | "referral"
   | "topBrand"
   | "wallet"
@@ -34,6 +35,7 @@ export const PUBLIC_ADMIN_CONFIGURED_RESOURCE_IDS = [
   "merchant",
   "merchantCoupons",
   "productDiscoveryBanner",
+  "publicCoupons",
   "topBrand",
 ] as const satisfies readonly CustomerAccountResourceId[];
 

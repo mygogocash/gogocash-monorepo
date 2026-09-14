@@ -24,6 +24,7 @@ const expectedRouteIds = [
   "brand",
   "category",
   "categoryDetail",
+  "coupons",
   "shops",
   "shopDetail",
   "quest",
@@ -108,7 +109,8 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    expect(mobileParityRoutes).toHaveLength(57);
+    // 58 since #2611 added /coupons, the customer half of the coupon catalogue.
+    expect(mobileParityRoutes).toHaveLength(58);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);

@@ -2,6 +2,71 @@ import { describe, expect, it } from "vitest";
 
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 
+describe("mapPublicShopCoupons brand identity (#2611)", () => {
+  const liveCoupon = {
+    _id: "coupon-1",
+    name: "Free delivery",
+    start_date: "2026-07-01",
+    end_date: "2026-07-31",
+  };
+
+  it("given a populated brand > then carries the brand through for a cross-brand list", () => {
+    const [coupon] = mapPublicShopCoupons([
+      {
+        ...liveCoupon,
+        offer_id: {
+          _id: "brand-1",
+          offer_name: "Brand One",
+          offer_name_display: "  Brand One Display  ",
+          logo_circle: "https://cdn.example.test/brand-one.png",
+        },
+      },
+    ]);
+
+    expect(coupon.brandId).toBe("brand-1");
+    // The display name is the customer-facing one; `offer_name` is internal.
+    expect(coupon.brandName).toBe("Brand One Display");
+    expect(coupon.brandLogoUri).toBe("https://cdn.example.test/brand-one.png");
+  });
+
+  it("given a brand with no display name > then falls back to the offer name", () => {
+    const [coupon] = mapPublicShopCoupons([
+      { ...liveCoupon, offer_id: { _id: "brand-2", offer_name: "Brand Two" } },
+    ]);
+
+    expect(coupon.brandName).toBe("Brand Two");
+    expect(coupon.brandLogoUri).toBeNull();
+  });
+
+  /**
+   * The shop detail page renders the same mapper for a single brand, where the
+   * member already knows whose coupon it is. Brand fields being absent there
+   * must stay a clean null rather than an empty string the UI would render.
+   */
+  it("given no populated brand > then the brand fields are null, not empty strings", () => {
+    const [coupon] = mapPublicShopCoupons([liveCoupon]);
+
+    expect(coupon.brandId).toBeNull();
+    expect(coupon.brandName).toBeNull();
+    expect(coupon.brandLogoUri).toBeNull();
+  });
+
+  it("given a brand logo that is not a safe http(s) url > then it is dropped", () => {
+    const [coupon] = mapPublicShopCoupons([
+      {
+        ...liveCoupon,
+        offer_id: {
+          _id: "brand-3",
+          offer_name: "Brand Three",
+          logo_circle: "javascript:alert(1)",
+        },
+      },
+    ]);
+
+    expect(coupon.brandLogoUri).toBeNull();
+  });
+});
+
 describe("mapPublicShopCoupons", () => {
   it("given the public GoDaddy coupon > then maps a code-less deal without inventing a code", () => {
     expect(
@@ -37,6 +102,11 @@ describe("mapPublicShopCoupons", () => {
     ).toEqual([
       {
         id: "6a564de4535424c5c9370c0e",
+        // No populated offer on this fixture, so the brand is unknown here —
+        // which is the shop detail page's normal case (#2611).
+        brandId: null,
+        brandLogoUri: null,
+        brandName: null,
         code: null,
         codeEnabled: false,
         description: "10% off eligible orders",

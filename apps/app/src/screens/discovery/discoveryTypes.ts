@@ -5,7 +5,7 @@ import { type MobileRouteId } from "@mobile/navigation/routes";
 
 export type DiscoveryVariant = Extract<
   MobileRouteId,
-  "brand" | "category" | "discover" | "shops"
+  "brand" | "category" | "coupons" | "discover" | "shops"
 >;
 
 type FixtureCategoryDirectoryItem = (typeof webCategoryDirectory.cards)[number];

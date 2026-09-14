@@ -1071,6 +1071,11 @@ describe("CustomerShopDetailScreen (render)", () => {
   // the saving, one built conditions line, the optional sentence admin wrote,
   // the quantity when it is limited, and "Now to <end date>" always.
   const socialCoupon = {
+    // Null on a shop page: these coupons belong to the brand the page is
+    // already about, so the card falls back to the list's brand (#2611).
+    brandId: null,
+    brandLogoUri: null,
+    brandName: null,
     code: "GOTRAVEL2026",
     codeEnabled: true,
     description: "Cannot be combined with other coupons.",
@@ -1258,6 +1263,9 @@ describe("CustomerShopDetailScreen (render)", () => {
   it("invokes the no-code coupon callback with the selected coupon", () => {
     const onUseCoupon = vi.fn();
     const coupon = {
+      brandId: null,
+      brandLogoUri: null,
+      brandName: null,
       code: null,
       codeEnabled: false,
       description: null,
@@ -1311,6 +1319,9 @@ describe("CustomerShopDetailScreen (render)", () => {
 
   it("never reclassifies an enabled coupon with a missing code as link-only", () => {
     const coupon = {
+      brandId: null,
+      brandLogoUri: null,
+      brandName: null,
       code: null,
       codeEnabled: true,
       description: null,

@@ -61,7 +61,17 @@ function mapCouponRow(value: unknown): ShopCoupon | null {
   const usagePerUser = optionalNumber(row.usage_per_user);
   const maxCap = optionalNumber(row.max_cap);
   const maxCapEnabled = optionalBoolean(row.max_cap_enabled);
+  // Present only when the API populated the offer (#2611). `verifiedHttpUrl`
+  // is reused for the logo for the same reason it guards `destination_url`:
+  // the value reaches an <Image src>, so a non-http(s) scheme must not survive.
+  const brand = asRecord(row.offer_id);
   return {
+    brandId: brand ? optionalText(brand._id) : null,
+    brandLogoUri: brand ? verifiedHttpUrl(brand.logo_circle) : null,
+    brandName: brand
+      ? (optionalText(brand.offer_name_display) ??
+        optionalText(brand.offer_name))
+      : null,
     code,
     codeEnabled: optionalBoolean(row.code_enabled) ?? Boolean(code),
     description: optionalText(row.description),

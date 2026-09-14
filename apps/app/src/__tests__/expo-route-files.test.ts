@@ -20,6 +20,7 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   brand: "app/brand.tsx",
   category: "app/category/index.tsx",
   categoryDetail: "app/category/[name].tsx",
+  coupons: "app/coupons.tsx",
   creditScore: "app/credit-score.tsx",
   discover: "app/(tabs)/discover.tsx",
   faqs: "app/faqs.tsx",

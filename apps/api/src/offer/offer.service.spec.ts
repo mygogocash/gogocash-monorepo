@@ -4460,4 +4460,188 @@ describe('OfferService', () => {
       expect(offerModel.collection.dropIndex).not.toHaveBeenCalled();
     });
   });
+
+  /**
+   * #2611 — the customer-side coupon browse. Same public contract as
+   * `getCouponId`, widened from one offer to every brand, because a member who
+   * does not already have a brand in mind cannot reach a coupon today.
+   */
+  describe('getPublicCoupons (cross-brand browse)', () => {
+    const NOW = new Date('2026-07-15T12:00:00.000Z');
+
+    it('given coupons across brands > then queries every non-archived coupon, not one offer', async () => {
+      const query = makeQuery([]);
+      couponModel.find.mockReturnValue(query);
+
+      await service.getPublicCoupons(NOW);
+
+      expect(couponModel.find).toHaveBeenCalledWith({
+        archived_at: { $exists: false },
+      });
+      // No `offer_id` key at all — scoping to one brand is the bug this fixes.
+      expect(
+        Object.keys(couponModel.find.mock.calls[0][0] as object),
+      ).not.toContain('offer_id');
+    });
+
+    it('given a cross-brand list > then populates the brand mark the list needs to render', async () => {
+      const query = makeQuery([]);
+      couponModel.find.mockReturnValue(query);
+
+      await service.getPublicCoupons(NOW);
+
+      // `logo_circle` is the one field a browse needs and a brand page does
+      // not: on a shop page the member already knows whose coupon it is.
+      expect(query.populate).toHaveBeenCalledWith('offer_id', [
+        'offer_name',
+        'offer_name_display',
+        'tracking_link',
+        'logo_circle',
+      ]);
+    });
+
+    /**
+     * Asserting the `populate` call alone proves nothing — `pickPublicCoupon`
+     * projects the offer down to an explicit field list, so a populated field
+     * that is missing from that list is fetched and then silently dropped.
+     * This pins the brand mark in the RESPONSE, which is what the list renders.
+     */
+    it('given a populated brand > then the brand mark survives into the response', async () => {
+      const query = makeQuery([
+        {
+          _id: 'live',
+          name: 'Live coupon',
+          offer_id: {
+            _id: 'brand-1',
+            offer_name: 'Brand One',
+            offer_name_display: 'Brand One Display',
+            logo_circle: 'https://cdn.example.com/brand-one-circle.png',
+          },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
+      couponModel.find.mockReturnValue(query);
+
+      const [coupon] = await service.getPublicCoupons(NOW);
+
+      expect(coupon.offer_id).toMatchObject({
+        _id: 'brand-1',
+        offer_name_display: 'Brand One Display',
+        logo_circle: 'https://cdn.example.com/brand-one-circle.png',
+      });
+    });
+
+    it('given mixed coupon states > then applies the same eligibility rules as the shop page', async () => {
+      const brandA = new Types.ObjectId().toHexString();
+      const brandB = new Types.ObjectId().toHexString();
+      const query = makeQuery([
+        {
+          _id: 'live-a',
+          name: 'Live on brand A',
+          offer_id: { _id: brandA, offer_name: 'Brand A' },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+        {
+          _id: 'live-b',
+          name: 'Live on brand B',
+          offer_id: { _id: brandB, offer_name: 'Brand B' },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 5,
+          quantity_used: 4,
+          disabled: false,
+        },
+        {
+          _id: 'disabled',
+          name: 'Disabled',
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: true,
+        },
+        {
+          _id: 'future',
+          name: 'Not started',
+          start_date: '2026-07-16',
+          end_date: '2026-07-22',
+          quantity: 0,
+          disabled: false,
+        },
+        {
+          _id: 'expired',
+          name: 'Expired',
+          start_date: '2026-07-01',
+          end_date: '2026-07-14',
+          quantity: 0,
+          disabled: false,
+        },
+        {
+          _id: 'exhausted',
+          name: 'Exhausted',
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 5,
+          quantity_used: 5,
+          disabled: false,
+        },
+      ]);
+      couponModel.find.mockReturnValue(query);
+
+      const result = await service.getPublicCoupons(NOW);
+
+      expect(result.map((coupon) => coupon._id)).toEqual(['live-a', 'live-b']);
+    });
+
+    it('given many live coupons > then soonest to expire is listed first', async () => {
+      const query = makeQuery([]);
+      couponModel.find.mockReturnValue(query);
+
+      await service.getPublicCoupons(NOW);
+
+      expect(query.sort).toHaveBeenCalledWith({ end_date: 1, createdAt: -1 });
+    });
+
+    /**
+     * Volume is under fifty today, so the cap never bites. It exists because an
+     * uncapped unauthenticated list endpoint is what bites later, and by then
+     * there is no operator standing between the catalogue and the response.
+     */
+    it('given an unauthenticated public endpoint > then the result set is capped', async () => {
+      const query = makeQuery([]);
+      couponModel.find.mockReturnValue(query);
+
+      await service.getPublicCoupons(NOW);
+
+      expect(query.limit).toHaveBeenCalledWith(200);
+    });
+
+    it('given a coupon whose code is hidden > then browse does not expose it either', async () => {
+      const query = makeQuery([
+        {
+          _id: 'hidden-code',
+          name: 'Hidden code',
+          code: 'SECRET-CODE',
+          code_enabled: false,
+          offer_id: { _id: 'brand', offer_name: 'Brand' },
+          start_date: '2026-07-01',
+          end_date: '2026-07-31',
+          quantity: 0,
+          disabled: false,
+        },
+      ]);
+      couponModel.find.mockReturnValue(query);
+
+      const [coupon] = await service.getPublicCoupons(NOW);
+
+      expect(coupon.code).toBe('');
+      expect(coupon.code_enabled).toBe(false);
+      expect(JSON.stringify(coupon)).not.toContain('SECRET-CODE');
+    });
+  });
 });

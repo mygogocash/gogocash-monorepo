@@ -1,4 +1,12 @@
 export type ShopCoupon = {
+  /**
+   * Whose coupon this is. Null on the shop detail page, where the member is
+   * already looking at the brand; populated for the cross-brand browse
+   * (#2611), which has to say which brand each row belongs to.
+   */
+  brandId: string | null;
+  brandLogoUri: string | null;
+  brandName: string | null;
   code: string | null;
   codeEnabled: boolean;
   description: string | null;

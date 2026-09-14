@@ -139,9 +139,13 @@ export function ShopCouponDeals({
       {coupons.length > 0 ? (
         <View accessibilityRole="list" style={styles.couponList}>
           {coupons.map((coupon) => (
+            // A coupon that knows its own brand wins over the list's brand:
+            // the cross-brand browse (#2611) renders rows from many brands in
+            // one list, while a shop page's coupons carry no brand of their own
+            // and fall back to the single brand the page is about.
             <ShopCouponCard
-              brandId={brandId}
-              brandName={brandName}
+              brandId={coupon.brandId ?? brandId}
+              brandName={coupon.brandName ?? brandName}
               coupon={coupon}
               key={coupon.id}
               onUseCoupon={onUseCoupon}

@@ -206,6 +206,19 @@ export class OfferController {
     return this.offerService.getCouponId(offerId);
   }
 
+  /**
+   * Every live brand coupon, for the customer browse screen (#2611).
+   *
+   * Unauthenticated on purpose, and with no `@TermsAccess` override, so it
+   * matches `get-coupon-id/:offerId` above exactly — the two coupon reads
+   * should not differ in who may reach them. Do not confuse this with
+   * `get-coupon`, which is the ADMIN list and is guarded accordingly.
+   */
+  @Get('public-coupons')
+  async getPublicCoupons() {
+    return this.offerService.getPublicCoupons();
+  }
+
   // Editing a coupon must not be cheaper than deleting one: archiveCoupon
   // (DELETE /offer/coupons/:id) below already requires approver.
   @UseGuards(AuthAdminGuard, RolesGuard)

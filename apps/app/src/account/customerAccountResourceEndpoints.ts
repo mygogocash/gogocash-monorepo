@@ -183,6 +183,12 @@ export function resolveCustomerAccountResourceEndpoint({
     return `/offer/get-coupon-id/${encodeURIComponent(merchantId)}`;
   }
 
+  // #2611 — every live coupon across brands. Takes no merchant id on purpose:
+  // the browse exists precisely for members who have no brand in mind yet.
+  if (resourceId === "publicCoupons") {
+    return "/offer/public-coupons";
+  }
+
   if (resourceId === "policyCategory") {
     return `/policy/category/${encodeURIComponent(merchantId)}`;
   }

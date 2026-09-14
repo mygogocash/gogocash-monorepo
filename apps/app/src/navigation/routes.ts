@@ -4,6 +4,7 @@ export type MobileRouteId =
   | "brand"
   | "category"
   | "categoryDetail"
+  | "coupons"
   | "shops"
   | "shopDetail"
   | "quest"
@@ -117,6 +118,18 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/category/[name]",
     nativePath: "/category/[name]",
     title: "Category detail",
+    featureGroup: "discovery",
+    requiresAuth: false,
+  },
+  // #2611 — brand coupons reached members in exactly one place, a shop's own
+  // detail page, so anyone without a brand in mind could not find one. Public
+  // like the rest of discovery: browsing deals does not require an account.
+  // Distinct from `walletCoupons`, which is withdraw-fee coupons in the wallet.
+  {
+    id: "coupons",
+    webPath: "/coupons",
+    nativePath: "/coupons",
+    title: "Coupons",
     featureGroup: "discovery",
     requiresAuth: false,
   },

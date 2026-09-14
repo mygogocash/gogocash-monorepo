@@ -389,6 +389,21 @@ const PUBLIC_COUPON_SELECT = [
   'quantity_used',
 ].join(' ');
 
+/**
+ * Row cap for the unauthenticated cross-brand coupon browse (#2611).
+ *
+ * The live catalogue is well under fifty, so this never bites today. It exists
+ * because an uncapped public list endpoint is what bites later, with no
+ * operator between the catalogue and the response.
+ *
+ * Note the cap bounds the QUERY, and eligibility is applied afterwards in
+ * memory, so the returned count can be lower than this. If the catalogue ever
+ * approaches this number, that is the signal to add real pagination rather
+ * than to raise the cap — past a few hundred an unfiltered list stops being
+ * browsable anyway, and a coupon taxonomy becomes the better answer.
+ */
+const PUBLIC_COUPON_BROWSE_LIMIT = 200;
+
 function pickPublicOfferDetail(offer: Record<string, any> | null) {
   if (!offer) return null;
   return PUBLIC_OFFER_DETAIL_FIELDS.reduce<Record<string, any>>(
@@ -649,9 +664,15 @@ function pickPublicCoupon(coupon: Record<string, any>) {
       ? coupon.offer_id
       : null;
   if (populatedOffer) {
-    result.offer_id = ['_id', 'offer_name', 'offer_name_display'].reduce<
-      Record<string, unknown>
-    >((offer, field) => {
+    // `logo_circle` is only populated by the cross-brand browse (#2611), where
+    // the list has to say whose coupon each row is. Absent fields are skipped
+    // below, so the single-brand read's payload is unchanged.
+    result.offer_id = [
+      '_id',
+      'offer_name',
+      'offer_name_display',
+      'logo_circle',
+    ].reduce<Record<string, unknown>>((offer, field) => {
       if (populatedOffer[field] !== undefined) {
         offer[field] = populatedOffer[field];
       }
@@ -2616,6 +2637,37 @@ export class OfferService implements OnApplicationBootstrap {
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
+      .lean()) as unknown as Record<string, any>[];
+    return coupons
+      .filter((coupon) => isPublicCouponEligible(coupon, now))
+      .map(pickPublicCoupon);
+  }
+
+  /**
+   * Every live brand coupon, for the customer browse screen (#2611).
+   *
+   * Brand coupons reach members in exactly one place today — a shop's own
+   * detail page — so anyone without a brand already in mind cannot find one.
+   *
+   * Deliberately the same public contract as `getCouponId` above: same field
+   * allowlist, same eligibility rules, same mapper, same soonest-expiry-first
+   * order, so nothing becomes public here that was not already public there.
+   * A cross-brand list needs exactly two things that a single-brand one does
+   * not: the brand mark in the populate (on a shop page the member already
+   * knows whose coupon it is) and {@link PUBLIC_COUPON_BROWSE_LIMIT}.
+   */
+  async getPublicCoupons(now = new Date()) {
+    const coupons = (await this.couponModel
+      .find({ archived_at: { $exists: false } })
+      .populate('offer_id', [
+        'offer_name',
+        'offer_name_display',
+        'tracking_link',
+        'logo_circle',
+      ])
+      .select(PUBLIC_COUPON_SELECT)
+      .sort({ end_date: 1, createdAt: -1 })
+      .limit(PUBLIC_COUPON_BROWSE_LIMIT)
       .lean()) as unknown as Record<string, any>[];
     return coupons
       .filter((coupon) => isPublicCouponEligible(coupon, now))
