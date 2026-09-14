@@ -23,6 +23,18 @@ describe("shouldShowLineMiniAppStoreLaunch", () => {
     );
   });
 
+  it("LINE mini-app and dismissed > then hide", () => {
+    expect(
+      shouldShowLineMiniAppStoreLaunch({ inLineMiniApp: true, dismissed: true }),
+    ).toBe(false);
+  });
+
+  it("LINE mini-app and not dismissed > then show", () => {
+    expect(
+      shouldShowLineMiniAppStoreLaunch({ inLineMiniApp: true, dismissed: false }),
+    ).toBe(true);
+  });
+
   it("outside LINE mini-app > then hide", () => {
     expect(shouldShowLineMiniAppStoreLaunch({ inLineMiniApp: false })).toBe(
       false,

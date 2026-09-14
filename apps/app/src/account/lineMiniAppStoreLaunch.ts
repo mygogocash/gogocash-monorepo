@@ -7,6 +7,8 @@
  * on the store app without minting a second account.
  */
 
+import { Platform } from "react-native";
+
 export const APP_STORE_LISTING_URL = "https://apps.apple.com/app/id6795988412";
 export const PLAY_STORE_LISTING_URL =
   "https://play.google.com/store/apps/details?id=co.gogocash.app";
@@ -25,6 +27,9 @@ export const lineMiniAppStoreLaunchReadyTitle =
 export const lineMiniAppStoreLaunchReadyBody =
   "Sign in with your linked phone or email. Same cashback.";
 
+export const LINE_MINI_APP_STORE_LAUNCH_DISMISSED_KEY =
+  "gogocash.lineMiniAppStoreLaunchDismissed";
+
 function hasTrimmedValue(value: string | null | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -32,11 +37,13 @@ function hasTrimmedValue(value: string | null | undefined): boolean {
 /**
  * Show only inside the LINE mini-app runtime. Native and ordinary mobile web
  * stay unchanged. Play is live — the card advertises both store listings.
+ * Dismissal is persisted per-client once closed.
  */
 export function shouldShowLineMiniAppStoreLaunch(input: {
   inLineMiniApp: boolean;
+  dismissed?: boolean;
 }): boolean {
-  return input.inLineMiniApp;
+  return input.inLineMiniApp && input.dismissed !== true;
 }
 
 export function lineMiniAppHasStoreSignInIdentifier(input: {
@@ -44,4 +51,58 @@ export function lineMiniAppHasStoreSignInIdentifier(input: {
   hasEmailPassword?: boolean;
 }): boolean {
   return hasTrimmedValue(input.phone) || input.hasEmailPassword === true;
+}
+
+export function readLineMiniAppStoreLaunchDismissedSync(): boolean {
+  try {
+    if (Platform.OS === "web") {
+      return (
+        globalThis.localStorage?.getItem(
+          LINE_MINI_APP_STORE_LAUNCH_DISMISSED_KEY,
+        ) === "1"
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function readLineMiniAppStoreLaunchDismissed(): Promise<boolean> {
+  try {
+    if (Platform.OS === "web") {
+      return (
+        globalThis.localStorage?.getItem(
+          LINE_MINI_APP_STORE_LAUNCH_DISMISSED_KEY,
+        ) === "1"
+      );
+    }
+    const secureStore = await import("expo-secure-store");
+    return (
+      (await secureStore.getItemAsync?.(
+        LINE_MINI_APP_STORE_LAUNCH_DISMISSED_KEY,
+      )) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function writeLineMiniAppStoreLaunchDismissed(): Promise<void> {
+  try {
+    if (Platform.OS === "web") {
+      globalThis.localStorage?.setItem(
+        LINE_MINI_APP_STORE_LAUNCH_DISMISSED_KEY,
+        "1",
+      );
+      return;
+    }
+    const secureStore = await import("expo-secure-store");
+    await secureStore.setItemAsync?.(
+      LINE_MINI_APP_STORE_LAUNCH_DISMISSED_KEY,
+      "1",
+    );
+  } catch {
+    // Non-fatal: the card may reappear next launch.
+  }
 }

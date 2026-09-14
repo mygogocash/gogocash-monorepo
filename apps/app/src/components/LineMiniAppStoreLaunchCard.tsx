@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Link } from "expo-router";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { X as CloseIcon } from "@mobile/theme/icons";
 import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
 import {
   APP_STORE_LISTING_URL,
@@ -14,7 +16,10 @@ import {
   lineMiniAppStoreLaunchReadyBody,
   lineMiniAppStoreLaunchReadyTitle,
   lineMiniAppStoreLaunchTitle,
+  readLineMiniAppStoreLaunchDismissed,
+  readLineMiniAppStoreLaunchDismissedSync,
   shouldShowLineMiniAppStoreLaunch,
+  writeLineMiniAppStoreLaunchDismissed,
 } from "@mobile/account/lineMiniAppStoreLaunch";
 import { resolveProfilePhone } from "@mobile/account/profileIdentity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -40,18 +45,39 @@ export function LineMiniAppStoreLaunchSection() {
 }
 
 export function LineMiniAppStoreLaunchCard({
+  dismissed: controlledDismissed,
   hasEmailPassword = false,
   inLineMiniApp,
+  onDismiss,
   phone,
 }: {
+  dismissed?: boolean;
   hasEmailPassword?: boolean;
   inLineMiniApp: boolean;
+  onDismiss?: () => void;
   phone: string;
 }) {
   const styles = useThemedStyles(createLineMiniAppStoreLaunchStyles);
   const tc = useCopy();
+  const [internalDismissed, setInternalDismissed] = useState<boolean>(() =>
+    readLineMiniAppStoreLaunchDismissedSync(),
+  );
 
-  if (!shouldShowLineMiniAppStoreLaunch({ inLineMiniApp })) {
+  useEffect(() => {
+    let active = true;
+    void readLineMiniAppStoreLaunchDismissed().then((value) => {
+      if (active) {
+        setInternalDismissed((prev) => (prev !== value ? value : prev));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const isDismissed = controlledDismissed ?? internalDismissed;
+
+  if (!shouldShowLineMiniAppStoreLaunch({ inLineMiniApp, dismissed: isDismissed })) {
     return null;
   }
 
@@ -60,15 +86,37 @@ export function LineMiniAppStoreLaunchCard({
     phone,
   });
 
+  const handleDismiss = () => {
+    setInternalDismissed(true);
+    void writeLineMiniAppStoreLaunchDismissed();
+    onDismiss?.();
+  };
+
   return (
     <View style={styles.card} testID="line-mini-app-store-launch">
-      <Text accessibilityRole="header" style={styles.title}>
-        {tc(
-          ready
-            ? lineMiniAppStoreLaunchReadyTitle
-            : lineMiniAppStoreLaunchTitle,
-        )}
-      </Text>
+      <View style={styles.headerRow}>
+        <Text accessibilityRole="header" style={styles.title}>
+          {tc(
+            ready
+              ? lineMiniAppStoreLaunchReadyTitle
+              : lineMiniAppStoreLaunchTitle,
+          )}
+        </Text>
+        <Pressable
+          accessibilityLabel={tc("Close")}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={handleDismiss}
+          style={styles.dismissButton}
+          testID="line-mini-app-store-launch-close"
+        >
+          <CloseIcon
+            color={styles.title.color as string}
+            size={16}
+            strokeWidth={2}
+          />
+        </Pressable>
+      </View>
       <Text style={styles.body}>
         {tc(
           ready ? lineMiniAppStoreLaunchReadyBody : lineMiniAppStoreLaunchBody,
@@ -148,12 +196,26 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
       padding: spacing.md,
       width: "100%",
     },
+    headerRow: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: spacing.sm,
+      justifyContent: "space-between",
+      width: "100%",
+    },
     title: {
       color: colors.ink,
+      flex: 1,
       fontFamily: typography.family,
       fontSize: 16,
       fontWeight: "700",
       lineHeight: 22,
+    },
+    dismissButton: {
+      alignItems: "center",
+      height: 24,
+      justifyContent: "center",
+      width: 24,
     },
     body: {
       color: colors.ink,

@@ -109,7 +109,7 @@ const BOTTOM_NAV_COLLAPSED_MIN_HEIGHT = 46;
  * Wider than tall on purpose: at full radius a near-square frame just reads as a
  * circle, which is what the disc already was.
  */
-const BOTTOM_NAV_WALLET_FRAME_PAD_X = 10;
+const BOTTOM_NAV_WALLET_FRAME_PAD_X = 6;
 const BOTTOM_NAV_WALLET_FRAME_MARGIN_X = 2;
 
 /**
@@ -237,10 +237,8 @@ export function CustomerMobileBottomNav({
     chromeWidth:
       BOTTOM_NAV_PILL_BORDER * 2 +
       BOTTOM_NAV_PILL_PAD_X * 2 +
-      BOTTOM_NAV_WALLET_FRAME_MARGIN_X * 2,
-    // Flex UNITS, not a tab count: Wallet is wider, so the narrowest tab gets
-    // the remainder / (4 + WALLET_TAB_FLEX). Counting tabs put a 320pt phone
-    // at 43.99pt per neighbour.
+      BOTTOM_NAV_WALLET_FRAME_MARGIN_X * visibleNavItems.length * 2,
+    // Flex UNITS, not a tab count: tab widths are equalized at flex: 1.
     flexUnits: visibleNavItems.length - 1 + WALLET_TAB_FLEX,
   });
   /*
@@ -917,31 +915,23 @@ function createBottomNavStyles(colors: ThemeColors) {
     } as ViewStyle,
     bottomNavItem: {
       alignItems: "center",
+      borderRadius: radii.chip,
       /*
-       * No radius on the tab itself: the selection fill is its own absolutely
-       * positioned layer (bottomNavItemEmphasizedActive) and rounds itself, so
-       * the tab needs none — a radius here used to leak a 24pt corner on press.
-       *
-       * 2026-09-13, owner call made against the running app: every selected tab
-       * now shows the same filled mint state Wallet has. This supersedes the
-       * 2026-08 decision (recorded below) that marked selection with colour
-       * alone. On a 68pt tab the fill is a stadium roughly 1.26:1 — wider than
-       * tall, but closer to the disc the owner retired than Wallet's 1.9:1
-       * frame is. Chosen with that visible.
+       * 2026-09-14, owner decision: all 5 tabs are equal width (flex: 1) with
+       * consistent padding, margins, and active stadium pill so tabs are evenly
+       * spaced and aligned on Home, Wallet, and every route.
        */
       flex: 1,
       gap: 2,
       justifyContent: "center",
+      marginHorizontal: BOTTOM_NAV_WALLET_FRAME_MARGIN_X,
       /**
-       * A floor, not a calculation. The collapsed-width maths reserves room for
-       * 44pt per flex unit, but measured on the page the Wallet frame took 1.84x a
-       * neighbour rather than the 1.5 its flexGrow asks for — its content and
-       * padding push its basis above zero. Rather than model that, every tab
-       * refuses to render below the minimum, so no arithmetic error can produce an
-       * untappable tab. The inset floor still prevents the row overflowing.
+       * A floor, not a calculation. Every tab refuses to render below the minimum,
+       * so no arithmetic error can produce an untappable tab.
        */
       minWidth: NAV_COLLAPSED_MIN_TAP_TARGET,
-      paddingHorizontal: 2,
+      overflow: "hidden",
+      paddingHorizontal: BOTTOM_NAV_WALLET_FRAME_PAD_X,
       paddingVertical: 6,
     },
     // (2026-08) marked the active tab with colour alone — no filled pill — on the

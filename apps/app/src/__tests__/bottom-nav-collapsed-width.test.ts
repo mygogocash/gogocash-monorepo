@@ -160,10 +160,8 @@ describe("collapsed nav width", () => {
     expect(inset(398, EQUAL_FIVE, -50)).toBe(inset(398, EQUAL_FIVE, 0));
   });
 
-  it("wallet > given the flex weight > then it is wider than a normal tab but not huge", () => {
-    expect(WALLET_TAB_FLEX).toBeGreaterThan(1);
-    // Past ~2 the four neighbours cannot hold 44pt on a small phone at all.
-    expect(WALLET_TAB_FLEX).toBeLessThanOrEqual(2);
+  it("wallet > given equalized tab widths > then its flex matches normal tabs", () => {
+    expect(WALLET_TAB_FLEX).toBe(1);
   });
 
   it("garbage > given a non-finite width > then it does not shrink", () => {

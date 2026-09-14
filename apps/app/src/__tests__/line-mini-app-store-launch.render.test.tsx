@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -45,6 +45,39 @@ describe("LineMiniAppStoreLaunchCard", () => {
     expect(
       screen.getByRole("link", { name: lineMiniAppStoreLaunchPlaySoon }),
     ).toBeTruthy();
+    expect(screen.getByTestId("line-mini-app-store-launch-close")).toBeTruthy();
+  });
+
+  it("LINE mini-app > when close button is pressed > then it hides the card", () => {
+    let dismissed = false;
+    render(
+      createElement(LineMiniAppStoreLaunchCard, {
+        hasEmailPassword: true,
+        inLineMiniApp: true,
+        onDismiss: () => {
+          dismissed = true;
+        },
+        phone: "+66812345678",
+      }),
+    );
+
+    expect(screen.getByTestId("line-mini-app-store-launch")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("line-mini-app-store-launch-close"));
+
+    expect(dismissed).toBe(true);
+    expect(screen.queryByTestId("line-mini-app-store-launch")).toBeNull();
+  });
+
+  it("LINE mini-app with dismissed=true > then it renders nothing", () => {
+    render(
+      createElement(LineMiniAppStoreLaunchCard, {
+        dismissed: true,
+        inLineMiniApp: true,
+        phone: "+66812345678",
+      }),
+    );
+
+    expect(screen.queryByTestId("line-mini-app-store-launch")).toBeNull();
   });
 
   it("outside LINE mini-app > then it renders nothing", () => {

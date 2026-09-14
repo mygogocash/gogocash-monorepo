@@ -63,13 +63,12 @@ export const NAV_COLLAPSED_WIDTH_RATIO = 0.08;
 export const NAV_COLLAPSED_MIN_TAP_TARGET = 44;
 
 /**
- * The Wallet tab is wider than its neighbours (owner-approved 2026-08-06: a fully
- * rounded mint frame holding the icon AND the title, so the title lines up with the
- * other four instead of hanging below a raised disc).
+ * Tab widths are equalized across all bottom nav tabs (owner decision 2026-09-14:
+ * all tabs flex: 1, giving the active tab a consistent pill and even spacing).
  *
  * Exported because the collapsed-width floor has to know about it — see below.
  */
-export const WALLET_TAB_FLEX = 1.5;
+export const WALLET_TAB_FLEX = 1;
 
 /**
  * Inset for the shrunk bar, so it loses LENGTH as well as height (owner request,
