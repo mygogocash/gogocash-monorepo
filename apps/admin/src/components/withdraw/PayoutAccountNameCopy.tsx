@@ -13,8 +13,8 @@ export default function PayoutAccountNameCopy({
 }) {
   const rows = payoutAccountNameRows(accountName);
   const lineClass = compact
-    ? "flex min-w-0 items-center gap-1 text-sm"
-    : "flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100";
+    ? "text-head-sm flex min-w-0 items-center gap-1"
+    : "text-head-sm flex flex-wrap items-center gap-1 text-gray-900 dark:text-white";
 
   return (
     <>
@@ -22,10 +22,10 @@ export default function PayoutAccountNameCopy({
         <p key={row.label} className={lineClass}>
           {compact ? (
             <>
-              <span className="shrink-0 text-gray-500 dark:text-gray-400">
+              <span className="shrink-0 text-gray-600 dark:text-gray-400">
                 {row.label}:
               </span>
-              <span className="truncate font-medium text-gray-800 dark:text-gray-100">
+              <span className="truncate font-medium text-gray-800 dark:text-white">
                 {row.value}
               </span>
             </>

@@ -28,9 +28,7 @@ describe("payoutMethodModel", () => {
   });
 
   it("parseBilingualAccountName > given a joined name > then splits Thai and English", () => {
-    expect(
-      parseBilingualAccountName("สมชาย ใจดี | Somchai Jaidee"),
-    ).toEqual({
+    expect(parseBilingualAccountName("สมชาย ใจดี | Somchai Jaidee")).toEqual({
       thaiName: "สมชาย ใจดี",
       englishName: "Somchai Jaidee",
     });

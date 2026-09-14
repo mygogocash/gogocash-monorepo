@@ -672,9 +672,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (createTab === "bank") {
       return Boolean(
         bankName.trim() &&
-          bankAccountNo.trim() &&
-          bankAccountName.trim() &&
-          bankEnglishName.trim(),
+        bankAccountNo.trim() &&
+        bankAccountName.trim() &&
+        bankEnglishName.trim(),
       );
     }
     if (createTab === "promptpay") {
