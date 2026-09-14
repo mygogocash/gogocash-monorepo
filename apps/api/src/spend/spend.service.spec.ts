@@ -458,6 +458,46 @@ describe('SpendService editing', () => {
     });
   });
 
+  /*
+   * Tags are stored, not derived at read time, so an edit that turns a row into
+   * a travel row has to re-run the compare rule. Otherwise Compare never sees a
+   * row the member re-filed, and the only way to fix it is to delete and retype
+   * — the exact thing editing exists to avoid.
+   */
+  it('picks up the compare tag when an edit re-files a row as travel', async () => {
+    const { service } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 6500,
+      type: 'expense',
+      occurred_on: '2026-08-30',
+      category: 'Food',
+      note: 'noodles',
+    });
+    expect((await service.listTxs(USER_ID, '2026-08'))[0].compare).toBe(false);
+
+    await service.updateTx(USER_ID, added.id, { category: 'Travel' });
+
+    const [row] = await service.listTxs(USER_ID, '2026-08');
+    expect(row.compare).toBe(true);
+    expect(row.tags).toContain('compare');
+  });
+
+  it('picks up the compare tag from an edited note', async () => {
+    const { service } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 6500,
+      type: 'expense',
+      occurred_on: '2026-08-30',
+      category: 'Other',
+      note: 'nothing special',
+    });
+
+    await service.updateTx(USER_ID, added.id, { note: 'โรงแรม' });
+
+    const [row] = await service.listTxs(USER_ID, '2026-08');
+    expect(row.compare).toBe(true);
+  });
+
   it('given a cashback row > then the filing changes but the amount is refused', async () => {
     const { service, created } = makeService();
     const added = await service.addTx(USER_ID, {

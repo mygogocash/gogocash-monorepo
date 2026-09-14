@@ -108,7 +108,14 @@ export class SpendService {
     const txOid = new Types.ObjectId(txId);
     const existing = (await this.txModel
       .findOne({ _id: txOid, user_id: userOid })
-      .lean()) as { source?: string; type?: string } | null;
+      .lean()) as {
+      source?: string;
+      type?: string;
+      category?: string;
+      merchant?: string;
+      note?: string;
+      tags?: string[];
+    } | null;
     if (!existing) {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
@@ -157,6 +164,30 @@ export class SpendService {
       }
       set.category = categoryName;
       set.category_id = category._id;
+    }
+
+    /*
+     * Tags are stored, not derived at read time, so the compare rule has to run
+     * again over the row's new words. Without this a row the member re-filed as
+     * travel stayed invisible to Compare, and deleting and retyping it was the
+     * only way out — the thing editing exists to avoid.
+     *
+     * `withCompareTag` only ever adds, so a tag the member or an importer set
+     * survives the edit.
+     *
+     * The FINGERPRINT is deliberately left alone. It identifies the source row
+     * this came from, not the member's current copy of it: re-importing the
+     * same file must still recognise an edited row as already imported. A row
+     * typed by hand carries an opaque per-row fingerprint (see `addTx`), so
+     * there is nothing to recompute there either.
+     */
+    if (patch.category !== undefined || patch.note !== undefined) {
+      set.tags = withCompareTag(
+        existing.tags ?? [],
+        String(set.category ?? existing.category ?? ''),
+        existing.merchant ?? '',
+        String(set.note ?? existing.note ?? ''),
+      );
     }
 
     if (Object.keys(set).length > 0) {
