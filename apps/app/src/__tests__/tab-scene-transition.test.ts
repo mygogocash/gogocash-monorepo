@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
+import { shouldRenderHostedBottomNav } from "@mobile/navigation/bottomNavHost";
 import { motion } from "@mobile/theme/motion";
 
 /*
@@ -73,6 +75,52 @@ describe("tab scene transition", () => {
     expect(layout).toMatch(/<BottomNavHostProvider>/);
   });
 
+  it("given a desktop viewport > then the hosted dock does not render", () => {
+    /*
+     * The hoist painted one dock for every tab width. Screens already skip
+     * their own copy when hosted, so desktop gogocash.co kept the mobile pill
+     * under the desktop header. Desktop chrome is header + footer only.
+     */
+    expect(
+      shouldRenderHostedBottomNav({
+        suppressed: false,
+        viewportWidth: mobileShellLayout.desktopBreakpoint,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRenderHostedBottomNav({
+        suppressed: false,
+        viewportWidth: 1440,
+      }),
+    ).toBe(false);
+    expect(layout).toMatch(/shouldRenderHostedBottomNav\(/);
+    expect(layout).toMatch(/useWindowDimensions\(\)/);
+  });
+
+  it("given a phone or tablet viewport > then the hosted dock still renders", () => {
+    expect(
+      shouldRenderHostedBottomNav({
+        suppressed: false,
+        viewportWidth: 390,
+      }),
+    ).toBe(true);
+    expect(
+      shouldRenderHostedBottomNav({
+        suppressed: false,
+        viewportWidth: mobileShellLayout.desktopBreakpoint - 1,
+      }),
+    ).toBe(true);
+  });
+
+  it("given an overlay owns the bottom > then the dock stays down on every width", () => {
+    expect(
+      shouldRenderHostedBottomNav({
+        suppressed: true,
+        viewportWidth: 390,
+      }),
+    ).toBe(false);
+  });
+
   it("given a screen shared by tabs AND stack routes > then only the tab copy is dropped", () => {
     /*
      * AccountPageShell backs the Quest and Profile TABS and also /wallet,
@@ -111,7 +159,9 @@ describe("tab scene transition", () => {
      * painted straight over the Essential only / Allow analytics buttons.
      */
     expect(layout).toMatch(/useHostedBottomNavSuppressed\(\)/);
-    expect(layout).toMatch(/if \(suppressed\) return null;/);
+    expect(layout).toMatch(
+      /if \(!shouldRenderHostedBottomNav\(\{ suppressed, viewportWidth: width \}\)\)/,
+    );
     expect(read("src/components/CustomerCookieConsentBanner.tsx")).toMatch(
       /useSuppressHostedBottomNav\(hydrated && visible\)/,
     );

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { BottomNavRouteId } from "@mobile/navigation/bottomNavActiveRoute";
 
 /**
@@ -47,6 +48,22 @@ const NOOP_HOST: BottomNavHostValue = {
   suppressed: false,
   addSuppressor: () => undefined,
 };
+
+/**
+ * The hoisted (tabs) dock follows the same chrome rule as home metrics:
+ * phone + tablet keep it; desktop (≥1024) is header + footer only.
+ */
+export function shouldRenderHostedBottomNav({
+  suppressed,
+  viewportWidth,
+}: {
+  suppressed: boolean;
+  viewportWidth: number;
+}): boolean {
+  return (
+    !suppressed && viewportWidth < mobileShellLayout.desktopBreakpoint
+  );
+}
 
 const BottomNavHostContext = createContext<BottomNavHostValue>(NOOP_HOST);
 

@@ -1,10 +1,11 @@
 import { Tabs } from "expo-router";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import {
   BottomNavHostProvider,
+  shouldRenderHostedBottomNav,
   useHostedActiveTabPressDispatch,
   useHostedBottomNavSuppressed,
 } from "@mobile/navigation/bottomNavHost";
@@ -19,12 +20,15 @@ import { useThemeColors } from "@mobile/theme/ThemeProvider";
  */
 function HostedBottomNav() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const onActiveTabPress = useHostedActiveTabPressDispatch();
   // A screen-level overlay that owns the bottom of the window (the cookie
   // consent banner) would be painted over by this sibling, whatever zIndex it
   // asks for — different stacking context. It stands the dock down instead.
   const suppressed = useHostedBottomNavSuppressed();
-  if (suppressed) return null;
+  if (!shouldRenderHostedBottomNav({ suppressed, viewportWidth: width })) {
+    return null;
+  }
   return (
     <CustomerMobileBottomNav
       bottomInset={insets.bottom}
