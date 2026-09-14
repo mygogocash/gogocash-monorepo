@@ -280,9 +280,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     label: 'Withdrawal paid (ops)',
     tag: 'Withdrawals',
     subject: (vars) => `Cashback paid — ${money(vars)}`,
-    lines: (vars) => [
-      `A withdrawal has been marked paid — ${money(vars)}.`,
-    ],
+    lines: (vars) => [`A withdrawal has been marked paid — ${money(vars)}.`],
     rows: (vars) => [
       { label: 'Amount paid', value: money(vars), group: 1 },
       ...optionalRow('Paid at', bangkokDateTime(vars.occurredAt), 1),

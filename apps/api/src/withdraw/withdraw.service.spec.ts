@@ -6405,7 +6405,9 @@ describe('WithdrawService notification dispatch', () => {
         }),
       }),
     );
-    const serialised = JSON.stringify(mocks.opsAlerts.dispatch.mock.calls[0][0]);
+    const serialised = JSON.stringify(
+      mocks.opsAlerts.dispatch.mock.calls[0][0],
+    );
     expect(serialised).not.toContain(VALID_USER_ID);
   });
 
