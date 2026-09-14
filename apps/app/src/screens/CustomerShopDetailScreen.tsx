@@ -266,7 +266,8 @@ export function CustomerShopDetailScreen({
   // Only the card moves down to the tablet breakpoint; the page layout below
   // still switches at desktop.
   const wideSummaryCard = width >= mobileShellLayout.tabletBreakpoint;
-  const embeddedInDualPane = windowLayout.canDualPane;
+  // canDualPane retained for foldable contract; shop dual-pane disabled for now to prevent mock "All Shops" directory bug.
+  const embeddedInDualPane = false && windowLayout.canDualPane;
   const showBottomNav = !isDesktop && !embeddedInDualPane;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
@@ -1035,9 +1036,9 @@ export function CustomerShopDetailScreen({
   }, [merchantResource.error, merchantResource.status, router, tc, toast]);
 
   // GoGoCompare placement. Both gates must hold; then the LISTED-rate outcome
-  // decides where the comparison lives: a card in the hero when we match or
-  // beat Shopback (plus a "Best rate now" tag on the rail), a quiet line under
-  // the tracking steps when Shopback lists more or our headline is unreadable.
+  // decides which comparison card renders above Cashback Tracking Period:
+  // CompareVsCard when we match or beat Shopback (plus a "Best rate now" tag on the rail),
+  // or a quiet table (CompareShopSection) when Shopback lists more or our headline is unreadable.
   const compareLive = useMarketCompareEnabled();
   const compareVisible = isCompareEnabled() && compareLive;
   const shopbackLabel = shop.competitorRateLabels?.find(
@@ -1076,11 +1077,6 @@ export function CustomerShopDetailScreen({
   const shopPageContent = (
     <>
       <ShopHero
-        compare={
-          compareVisible && !compareDemoted
-            ? { shopback: shopbackView }
-            : null
-        }
         isDesktop={isDesktop}
         onShopNow={handleShopNow}
         shop={shop}
@@ -1099,13 +1095,20 @@ export function CustomerShopDetailScreen({
             bestRate={compareVisible && compareOutcome === "win"}
             shop={shop}
           />
-          <ShopTrackingPeriod shop={shop} />
+          {compareVisible && !compareDemoted ? (
+            <CompareVsCard
+              beatsShopback={compareOutcome === "win"}
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          ) : null}
           {compareVisible && compareDemoted && shopbackView ? (
             <CompareShopSection
               gogoCashRate={shop.cashback}
               shopback={shopbackView}
             />
           ) : null}
+          <ShopTrackingPeriod shop={shop} />
           <ShopReferralCard
             onShare={handleShareReferral}
             referralCopy={referralCopy}
@@ -1286,19 +1289,12 @@ type ShopbackRateView = {
   caveat: ShopCompetitorRateLabel["caveat"];
 };
 
-type HeroCompare = {
-  shopback: ShopbackRateView | null;
-};
-
 function ShopHero({
-  compare,
   isDesktop,
   onShopNow,
   shop,
   wideSummaryCard,
 }: {
-  /** null hides the card — the comparison is demoted or the feature is off. */
-  compare: HeroCompare | null;
   isDesktop: boolean;
   onShopNow: () => void;
   shop: ShopDetail;
@@ -1348,12 +1344,6 @@ function ShopHero({
         shop={shop}
         wideSummaryCard={wideSummaryCard}
       />
-      {compare ? (
-        <CompareVsCard
-          gogoCashRate={shop.cashback}
-          shopback={compare.shopback}
-        />
-      ) : null}
     </View>
   );
 }

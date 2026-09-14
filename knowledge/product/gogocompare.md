@@ -10,7 +10,7 @@ timestamp: 2026-09-09T00:00:00Z
 
 **Page status (Option A, 2026-09-09):** the `/compare` paste-and-rank page and `/compare/[kit]` trip kits are **retired**. Soft redirects land on `/`. Profile menu no longer links to GoGoCompare.
 
-**What remains:** shop pages still show a guest-visible GoGoCash vs Shopback card when compare flags allow it. When Shopback's saved rate beats our headline rate, that card leaves the hero and becomes its own **GoGoCompare** section under Cashback Tracking Period — a two-row rate table with no call to action. In that table the competitor is labelled **Other** with an info affordance and is named only after the member taps it (the rate itself is never withheld); the hero card, by contrast, still names Shopback outright. When we match or beat it, the card stays and a **Best rate now** chip joins the tag row. There is no **Rank this shop** CTA (that opened the retired page).
+**What remains:** shop pages still show a guest-visible GoGoCash vs Shopback card above the Cashback Tracking Period section when compare flags allow it. When Shopback's saved rate beats our headline rate, it is a named **GoGoCompare** section — a two-row rate table with no call to action. In that table the competitor is labelled **Other** with an info affordance and is named only after the member taps it (the rate itself is never withheld); when we match or beat it, the card names Shopback outright and a **Best rate now** chip joins the tag row. There is no **Rank this shop** CTA (that opened the retired page).
 
 It is **not** a travel scraper. Canonical flow:
 [cashback/gogocompare](../cashback/gogocompare.md).

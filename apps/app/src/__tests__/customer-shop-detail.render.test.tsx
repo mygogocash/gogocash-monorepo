@@ -3251,12 +3251,13 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(screen.queryByRole("link", { name: /GoGoCompare/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Rank this shop/ })).toBeNull();
 
-    // Its own section after the whole tracking strip, above the referral card.
-    expect(precedes(screen.getByText("Cashback Tracking Period"), section)).toBe(
+    // Its own section above the tracking strip and referral card.
+    expect(precedes(section, screen.getByText("Cashback Tracking Period"))).toBe(
       true,
     );
-    expect(precedes(screen.getByText("Confirm"), section)).toBe(true);
+    expect(precedes(section, screen.getByText("Confirm"))).toBe(true);
     expect(precedes(section, screen.getByText("10% Cashback Bonus"))).toBe(true);
+    expect(precedes(screen.getByText("Cashback up to"), section)).toBe(true);
   });
 
   it("lose > tapping Other names the platform and keeps both rates", () => {
@@ -3318,7 +3319,7 @@ describe("GoGoCompare placement on the shop page", () => {
     );
   });
 
-  it("win > our listed rate beats Shopback > card stays in the hero and the rail carries the Best rate tag", () => {
+  it("win > our listed rate beats Shopback > card shows above tracking period and the rail carries the Best rate tag", () => {
     liveCompareOffer({ ours: "12%", shopback: { rate: 10 } });
     renderScreen();
 
@@ -3331,11 +3332,11 @@ describe("GoGoCompare placement on the shop page", () => {
 
     const tag = screen.getByTestId("shop-detail-best-rate-tag");
     expect(tag.textContent).toBe("Best rate now");
-    // Card in the hero, tag in the rail's tag row, both above the tracking section.
+    // Card above tracking section, tag in the rail's tag row, both above the tracking section.
     const tracking = screen.getByText("Cashback Tracking Period");
-    expect(precedes(heading, screen.getByText("Cashback up to"))).toBe(true);
     expect(precedes(screen.getByText("Cashback up to"), tag)).toBe(true);
-    expect(precedes(tag, tracking)).toBe(true);
+    expect(precedes(tag, heading)).toBe(true);
+    expect(precedes(heading, tracking)).toBe(true);
   });
 
   it("tie > an equal listed rate still counts as the best rate", () => {
