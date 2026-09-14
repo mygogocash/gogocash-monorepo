@@ -53,6 +53,57 @@ describe('saltEdgeConfigured', () => {
     }
   });
 
+  /*
+   * Salt Edge sits behind a member-triggered webhook and a paging import loop.
+   * A request with no deadline holds the handler open for as long as the far
+   * side stays silent, so every call carries an abort signal.
+   */
+  it('gives every request an abort signal so a silent Salt Edge cannot hang it', async () => {
+    process.env.SALT_EDGE_APP_ID = 'app';
+    process.env.SALT_EDGE_SECRET = 'secret';
+    const previousFetch = globalThis.fetch;
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: { id: 'c1', customer_id: 'u1', status: 'active' },
+      }),
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const client = new SaltEdgeClient();
+      await client.getConnection('c1');
+      const init = fetchMock.mock.calls[0][1] as RequestInit;
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      expect(init.signal?.aborted).toBe(false);
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
+  it('aborts a Salt Edge request that never answers', async () => {
+    process.env.SALT_EDGE_APP_ID = 'app';
+    process.env.SALT_EDGE_SECRET = 'secret';
+    const previousFetch = globalThis.fetch;
+    // Stands in for a far side that accepts the connection and then goes quiet:
+    // resolves only if the caller's own signal fires.
+    const fetchMock = jest.fn(
+      (_url: unknown, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new Error('aborted')),
+          );
+        }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      // createCustomer propagates; getConnection deliberately swallows into null.
+      const client = new SaltEdgeClient(undefined, undefined, 25);
+      await expect(client.createCustomer('member-1')).rejects.toThrow();
+    } finally {
+      globalThis.fetch = previousFetch;
+    }
+  });
+
   it('pages transactions until next_id is empty', async () => {
     process.env.SALT_EDGE_APP_ID = 'app';
     process.env.SALT_EDGE_SECRET = 'secret';

@@ -47,6 +47,104 @@ describe('SpendService diary', () => {
     ]);
   });
 
+  it('keeps both of two identical manual entries on the same day', async () => {
+    const { service, created } = makeService();
+    const entry = {
+      amount_minor: 6000,
+      type: 'expense' as const,
+      occurred_on: '2025-12-01',
+      category: 'กาแฟ',
+    };
+
+    const first = await service.addTx(USER_ID, entry);
+    const second = await service.addTx(USER_ID, entry);
+
+    expect(first.duplicate).toBe(false);
+    expect(second.duplicate).toBe(false);
+    expect(second.id).not.toBe(first.id);
+    expect(created.txs).toHaveLength(2);
+
+    const summary = await service.summary(USER_ID, '2025-12');
+    expect(summary.expense_minor).toBe(12000);
+    expect(summary.tx_count).toBe(2);
+  });
+
+  it('keeps two same-day same-amount manual entries filed under different categories', async () => {
+    const { service, created } = makeService();
+
+    await service.addTx(USER_ID, {
+      amount_minor: 6000,
+      type: 'expense',
+      occurred_on: '2025-12-01',
+      category: 'กาแฟ',
+    });
+    const second = await service.addTx(USER_ID, {
+      amount_minor: 6000,
+      type: 'expense',
+      occurred_on: '2025-12-01',
+      category: 'เดินทาง',
+    });
+
+    expect(second.duplicate).toBe(false);
+    expect(created.txs).toHaveLength(2);
+  });
+
+  it('still collapses a replayed autolog row so cashback is not double counted', async () => {
+    const { service, created } = makeService();
+    const row = {
+      amount_minor: 15000,
+      type: 'income' as const,
+      occurred_on: '2025-12-02',
+      category: 'Cashback',
+      merchant: 'Shopee',
+      source: 'autolog' as const,
+    };
+
+    const first = await service.addTx(USER_ID, row);
+    const second = await service.addTx(USER_ID, row);
+
+    expect(first.duplicate).toBe(false);
+    expect(second.duplicate).toBe(true);
+    expect(created.txs).toHaveLength(1);
+  });
+
+  /*
+   * The cashback card shows "Cashback this month" directly above "Purchases
+   * that could have earned cashback". The autolog rows feeding the first line
+   * must never be counted into the second, or the card contradicts itself.
+   */
+  it('does not count an autolog cashback row as a purchase that missed cashback', async () => {
+    const { service } = makeService(['Shopee']);
+
+    await service.addTx(USER_ID, {
+      amount_minor: 15000,
+      type: 'income',
+      occurred_on: '2025-12-02',
+      category: 'Cashback',
+      merchant: 'Shopee',
+      source: 'autolog',
+    });
+
+    const summary = await service.summary(USER_ID, '2025-12');
+    expect(summary.cashback_minor).toBe(15000);
+    expect(summary.missed_offer_count).toBe(0);
+  });
+
+  it('counts a real expense at a cashback brand as a missed purchase', async () => {
+    const { service } = makeService(['Shopee']);
+
+    await service.addTx(USER_ID, {
+      amount_minor: 25000,
+      type: 'expense',
+      occurred_on: '2025-12-03',
+      category: 'ช้อปปิ้ง',
+      merchant: 'Shopee',
+    });
+
+    const summary = await service.summary(USER_ID, '2025-12');
+    expect(summary.missed_offer_count).toBe(1);
+  });
+
   it('keeps transfers out of the pie and expense totals', async () => {
     const { service } = makeService();
     await service.addTx(USER_ID, {
@@ -141,7 +239,7 @@ describe('SpendService diary', () => {
   });
 });
 
-function makeService(): {
+function makeService(offerNames: string[] = []): {
   service: SpendService;
   created: {
     txs: Record<string, unknown>[];
@@ -202,7 +300,20 @@ function makeService(): {
     })),
   };
   const txModel = {
+    // Models the real `{user_id, fingerprint}` unique index. Without this the
+    // fake accepts colliding rows that Mongo would reject, so a fingerprint
+    // that is not unique enough reads as working here and loses rows in prod.
     create: jest.fn(async (doc: Record<string, unknown>) => {
+      const clash = txs.some(
+        (row) =>
+          String(row.user_id) === String(doc.user_id) &&
+          String(row.fingerprint) === String(doc.fingerprint),
+      );
+      if (clash) {
+        throw Object.assign(new Error('E11000 duplicate key error'), {
+          code: 11000,
+        });
+      }
       const created = { _id: new Types.ObjectId(), ...doc };
       txs.push(created);
       return created;
@@ -283,10 +394,26 @@ function makeService(): {
     ),
   };
 
+  // Only the chain matchMissedCashback actually calls: find().select().limit().lean()
+  const offerModel = {
+    find: jest.fn(() => ({
+      select: () => ({
+        limit: () => ({
+          lean: async () =>
+            offerNames.map((offer_name) => ({
+              offer_name,
+              merchant_id: 1,
+            })),
+        }),
+      }),
+    })),
+  };
   const service = new SpendService(
     walletModel as never,
     categoryModel as never,
     txModel as never,
+    undefined,
+    offerNames.length ? (offerModel as never) : undefined,
   );
   return { service, created: { txs, wallets, categories } };
 }

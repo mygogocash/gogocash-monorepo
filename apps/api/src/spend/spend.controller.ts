@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Logger,
   NotFoundException,
   Param,
   Patch,
@@ -18,6 +19,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { enforceSaltEdgeCallbackSignature } from './salt-edge-callback-signature';
 import { multerLimits } from 'src/common/multer-limits';
 import {
   ApiBearerAuth,
@@ -437,12 +439,35 @@ export class SpendController {
 @ApiTags('spend')
 @Controller('spend/bank-link')
 export class SpendBankLinkCallbackController {
+  private readonly logger = new Logger(SpendBankLinkCallbackController.name);
+
   constructor(private readonly bankLink: SpendBankLinkService) {}
 
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30, key: 'spend:bank-link-callback' })
   @Post('callbacks')
-  handleCallback(@Body() body: Record<string, unknown>) {
+  handleCallback(
+    @Body() body: Record<string, unknown>,
+    @Req() req: Request & { rawBody?: Buffer },
+  ) {
+    /*
+     * This route is unauthenticated by nature — Salt Edge calls it, not a
+     * member — so the signature is the only thing separating a real callback
+     * from anyone who knows the URL. Each one makes us spend a metered Salt
+     * Edge call, so an unchecked route is a way to burn the budget as well as
+     * to trigger imports.
+     */
+    const outcome = enforceSaltEdgeCallbackSignature({
+      callbackUrl: process.env.SALT_EDGE_CALLBACK_URL?.trim() ?? '',
+      rawBody: req.rawBody ?? Buffer.alloc(0),
+      signature: String(req.headers['signature'] ?? ''),
+      publicKeyPem: process.env.SALT_EDGE_CALLBACK_PUBLIC_KEY?.trim() ?? '',
+    });
+    if (outcome === 'unconfigured') {
+      this.logger.warn(
+        'saltedge callback accepted WITHOUT signature verification — set SALT_EDGE_CALLBACK_PUBLIC_KEY and SALT_EDGE_CALLBACK_URL to enforce it',
+      );
+    }
     return this.bankLink.handleCallback(body);
   }
 }

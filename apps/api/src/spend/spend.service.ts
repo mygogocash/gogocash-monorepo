@@ -325,9 +325,18 @@ export class SpendService {
     const offersByMerchant = await this.matchMissedCashback(
       txs.map((row) => row.merchant ?? ''),
     );
+    /*
+     * Expenses only. The month's autolog rows are income carrying the offer's
+     * own name as their merchant, so an unfiltered match counted the cashback
+     * GoGoCash had just paid as cashback the member had missed — on the same
+     * card that states the earned figure directly above. A transfer is not a
+     * purchase either.
+     */
     const missedOfferCount = offersByMerchant.size
-      ? txs.filter((row) =>
-          offersByMerchant.has(normalizeMerchant(row.merchant ?? '')),
+      ? txs.filter(
+          (row) =>
+            row.type === 'expense' &&
+            offersByMerchant.has(normalizeMerchant(row.merchant ?? '')),
         ).length
       : 0;
 
@@ -511,7 +520,18 @@ export class SpendService {
       note,
       tags,
     };
-    const fingerprint = spendRowFingerprint(source, row);
+    /*
+     * Content hashing is the right dedup key for sources that get replayed —
+     * a re-imported file, a Salt Edge refetch, a second autolog run — but a
+     * manual entry is not a replay. Two ฿60 coffees on one day hash alike, so
+     * the unique `{user_id, fingerprint}` index rejected the second one and
+     * addTx reported it as an already-seen duplicate. A typed row therefore
+     * carries its own identity instead of its content's.
+     */
+    const fingerprint =
+      source === 'manual'
+        ? `manual:${new Types.ObjectId().toHexString()}`
+        : spendRowFingerprint(source, row);
     try {
       const created = await this.txModel.create({
         user_id: userOid,

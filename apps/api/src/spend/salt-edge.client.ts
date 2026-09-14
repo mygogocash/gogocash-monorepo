@@ -1,5 +1,13 @@
 const SALT_EDGE_API = 'https://www.saltedge.com/api/v6';
 
+/*
+ * Deadline for one Salt Edge call. Without it a silent far side holds the
+ * request open indefinitely — and these calls sit behind a member-triggered
+ * webhook and a paging import loop, so one stalled socket blocks a handler
+ * rather than a background job.
+ */
+const SALT_EDGE_TIMEOUT_MS = 15_000;
+
 export type SaltEdgeConnectResult = {
   connect_url: string;
   customer_id: string;
@@ -41,6 +49,7 @@ export class SaltEdgeClient {
   constructor(
     private readonly appId = process.env.SALT_EDGE_APP_ID?.trim() ?? '',
     private readonly secret = process.env.SALT_EDGE_SECRET?.trim() ?? '',
+    private readonly timeoutMs = SALT_EDGE_TIMEOUT_MS,
   ) {}
 
   isConfigured(): boolean {
@@ -184,7 +193,11 @@ export class SaltEdgeClient {
       'App-id': this.appId,
       Secret: this.secret,
     };
-    const init: RequestInit = { method, headers };
+    const init: RequestInit = {
+      method,
+      headers,
+      signal: AbortSignal.timeout(this.timeoutMs),
+    };
     if (method === 'POST') {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(payload ?? {});

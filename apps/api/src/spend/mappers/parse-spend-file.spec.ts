@@ -72,6 +72,18 @@ describe('parseSpendFile', () => {
     });
   });
 
+  /*
+   * A Thai export can write its Buddhist year in ISO order as well as d/m/y.
+   * 2568-12-01 is 2025-12-01, not a row dated 543 years from now.
+   */
+  it('converts a Buddhist year written in ISO order', () => {
+    const csv = 'วันที่,ประเภท,หมวดหมู่,จำนวน\n2568-12-01,รายจ่าย,อาหาร,-290\n';
+    const result = parseSpendFile(Buffer.from(csv, 'utf8'));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows[0].occurred_on).toBe('2025-12-01');
+  });
+
   it('maps a Money Lover CSV, skips Exclude Report, and tags travel for Compare', () => {
     const buf = readFileSync(path.join(FIXTURES, 'moneylover-sample.csv'));
     const result = parseSpendFile(buf, 'moneylover.csv');

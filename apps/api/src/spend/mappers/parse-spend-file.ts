@@ -356,7 +356,11 @@ function parseOccurredOn(raw: string): string | null {
   }
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
   if (iso) {
-    return toIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+    // A Thai export writes its Buddhist year in either order, so the same
+    // conversion the d/m/y branch applies has to happen here too.
+    let year = Number(iso[1]);
+    if (year >= 2400) year -= 543;
+    return toIsoDate(year, Number(iso[2]), Number(iso[3]));
   }
   const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(trimmed);
   if (dmy) {
