@@ -98,6 +98,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
       'listPayouts',
       'getUserSummary',
       'getReceipt',
+      'getInsights',
     ]) {
       expect(rolesOnMethod(ReferralsController, method)).toContain('viewer');
     }

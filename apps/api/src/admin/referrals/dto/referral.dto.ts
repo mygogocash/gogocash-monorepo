@@ -60,3 +60,22 @@ export class ReferralPayoutQueryDto {
   @IsString()
   to?: string;
 }
+
+/**
+ * The insights panel's only input: which window to measure.
+ *
+ * The dashboard's range vocabulary verbatim — `7d`, `30d`, `90d`, `all`, or
+ * `custom:YYYY-MM-DD:YYYY-MM-DD` — because the panel uses the dashboard's own
+ * range control and an unrecognised token falls back to 30d rather than
+ * failing. Validated as a string only, for the same reason the dashboard does:
+ * the parser is the one authority on what a range means.
+ */
+export class ReferralInsightsQueryDto {
+  @ApiPropertyOptional({
+    description: 'Time range: 7d, 30d, 90d, all, or custom:<from>:<to>',
+    default: '30d',
+  })
+  @IsOptional()
+  @IsString()
+  range?: string;
+}

@@ -16,6 +16,7 @@ import type {
   MissingOrderClaim,
   Paginated,
   Referral,
+  ReferralInsights,
   ReferralPage,
   ReferralPayoutPage,
   ReferralReceipt,
@@ -544,6 +545,41 @@ export async function getReferralPayouts(params: {
     limit: meta.limit ?? params.limit ?? 20,
     total: num(meta.total),
     totalPages: meta.totalPages ?? 1,
+  };
+}
+
+/**
+ * The five figures above the Referral page.
+ *
+ * The API answers snake_case; every screen here reads camelCase.
+ * `joinToShopPercent` is carried through as `null` rather than coerced to 0 —
+ * "nobody joined" and "nobody who joined has shopped" are different facts and
+ * the panel prints them differently.
+ */
+export async function getReferralInsights(params: {
+  range?: string;
+}): Promise<ReferralInsights> {
+  const { data } = await client.get<{
+    range?: string;
+    currency?: string;
+    inviters?: number;
+    friends_joined?: number;
+    friends_shopped?: number;
+    join_to_shop_percent?: number | null;
+    bonus_paid?: number;
+  }>("/admin/referral-insights", { params: qp(params) });
+
+  return {
+    range: data?.range ?? params.range ?? "30d",
+    currency: data?.currency ?? "THB",
+    inviters: num(data?.inviters),
+    friendsJoined: num(data?.friends_joined),
+    friendsShopped: num(data?.friends_shopped),
+    joinToShopPercent:
+      typeof data?.join_to_shop_percent === "number"
+        ? data.join_to_shop_percent
+        : null,
+    bonusPaid: num(data?.bonus_paid),
   };
 }
 

@@ -419,15 +419,22 @@ describe('API route inventory', () => {
     // repo called any of them.
     // -0 controllers / -4 paths / -5 total / -5 role_gated
     //   (four paths, not five: the config GET and PUT share one.)
+    // 2026-09-14: GET /admin/referral-insights — the five figures above the
+    // Referral page (#2609): who is inviting, how many friends joined, how many
+    // of them went on to shop, and what that has cost. `viewer`, the same bar as
+    // every other read on that controller; it aggregates rows the list and the
+    // payout ledger already show an operator and exposes no member the two of
+    // them do not. Read only, Thailand-only, enforced in the service.
+    // +0 controllers / +1 path / +1 total / +1 role_gated
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 535,
+      total: 536,
       controllers: 82,
-      paths: 462,
+      paths: 463,
       public: 87,
       authenticated: 120,
-      role_gated: 321,
+      role_gated: 322,
       partner_scoped: 1,
       internal: 6,
     });

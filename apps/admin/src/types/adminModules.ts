@@ -158,6 +158,32 @@ export interface ReferralPayoutRow {
 export type ReferralPayoutPage = Paginated<ReferralPayoutRow>;
 
 /**
+ * The five figures above the Referral page (#2609).
+ *
+ * TWO ANCHORS, and the tiles say so. `inviters`, `friendsJoined`,
+ * `friendsShopped` and the rate between the last two count by when the FRIEND
+ * JOINED; `bonusPaid` counts by when the money went OUT. The money tile links
+ * to the payout ledger, which filters on the payout date — anchoring it on the
+ * join date instead would give a total the screen behind it contradicts.
+ */
+export interface ReferralInsights {
+  /** The window these figures are true for, as the API resolved it. */
+  range: string;
+  /** True only while the panel is pinned to Thailand. */
+  currency: string;
+  /** Members who got at least one friend to join in the window. */
+  inviters: number;
+  /** Accounts created from an invite link in the window. */
+  friendsJoined: number;
+  /** Of those, how many have gone on to make a purchase. */
+  friendsShopped: number;
+  /** `friendsShopped` over `friendsJoined`. Null when nobody joined. */
+  joinToShopPercent: number | null;
+  /** Bonus credited to inviters in the window, in `currency`. */
+  bonusPaid: number;
+}
+
+/**
  * The Referrals tab on one member's own page: the same page of friends the main
  * table shows, plus the header and totals that only make sense about one person.
  *

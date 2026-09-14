@@ -18,6 +18,7 @@ import {
   REFERRAL_TR,
 } from "@/components/referral/referralTableStyle";
 import InviterRewardSection from "@/components/referral/InviterRewardSection";
+import ReferralInsightsPanel from "@/components/referral/ReferralInsightsPanel";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import SearchBar from "@/components/ui/button/SearchBar";
@@ -208,6 +209,17 @@ export default function ReferralManagement() {
 
   return (
     <div className="space-y-8">
+      {/*
+       * How the programme is doing, above the offer that sets it and the table
+       * it measures (#2609). First on the page deliberately: the figures are
+       * the question an operator opens this screen with, and the settings below
+       * are what they change in answer.
+       *
+       * Owns its own range, query and error state, so a slow or failed read of
+       * five numbers never takes the referrals table down with it.
+       */}
+      <ReferralInsightsPanel />
+
       {/* Owns its own load and save; it is not gated on the list query. */}
       <InviterRewardSection />
 

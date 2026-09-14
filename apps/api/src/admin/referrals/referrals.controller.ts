@@ -15,7 +15,11 @@ import { Roles } from '../roles.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
-import { ReferralPayoutQueryDto, ReferralQueryDto } from './dto/referral.dto';
+import {
+  ReferralInsightsQueryDto,
+  ReferralPayoutQueryDto,
+  ReferralQueryDto,
+} from './dto/referral.dto';
 
 @ApiTags('Admin Referrals')
 @Controller('admin')
@@ -52,6 +56,25 @@ export class ReferralsController {
     @Req() req?: Request,
   ) {
     return this.referralsService.listPayouts(
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
+   * The five figures above the Referral page: who is inviting, how many friends
+   * joined, how many of them went on to shop, and what that has cost (#2609).
+   *
+   * Read-only, so `viewer` — the same bar as everything else on this
+   * controller. Thailand-only, enforced in the service.
+   */
+  @Roles('viewer')
+  @Get('referral-insights')
+  async getInsights(
+    @Query() query: ReferralInsightsQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.getInsights(
       query,
       await this.resolveAccess(req),
     );

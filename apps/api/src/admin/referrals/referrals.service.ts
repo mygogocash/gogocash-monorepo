@@ -8,6 +8,7 @@ import {
 import { User } from 'src/user/schemas/user.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
+import { dashboardRange } from '../dashboard/dashboard-range';
 import { summariseFriendEarnings } from './referral-friend-earnings';
 import { buildReferralReceipt } from './referral-receipt';
 import {
@@ -24,6 +25,69 @@ import {
  * prints beside every Earn figure: widen this and that label starts lying.
  */
 const REFERRAL_LIST_MARKET = 'TH';
+
+/**
+ * The currency every figure on the panel is printed in. True only while the
+ * panel is pinned to Thailand — the same coupling `REFERRAL_LIST_MARKET`
+ * carries, named separately so widening one without the other is visible.
+ */
+const REFERRAL_CURRENCY = 'THB';
+
+/**
+ * What counts as the friend having shopped.
+ *
+ * The dashboard's own definition of a real purchase (`approved | pending |
+ * paid`), deliberately reused: `rejected` and `cancelled` are purchases that
+ * unwound, and `quarantined` is the sentinel for a conversion we could not
+ * attribute — counting any of them would inflate the one number that says
+ * whether the offer works.
+ */
+const REFERRAL_PURCHASE_STATUSES = ['approved', 'pending', 'paid'] as const;
+
+/** The panel's five figures, plus the window and currency they are true for. */
+export type ReferralInsights = {
+  range: string;
+  currency: string;
+  inviters: number;
+  friends_joined: number;
+  friends_shopped: number;
+  /** `null`, never 0, when nobody joined: a rate with no denominator. */
+  join_to_shop_percent: number | null;
+  bonus_paid: number;
+};
+
+type ReferralInsightPeopleRow = {
+  friends_joined?: number;
+  friends_shopped?: number;
+  inviters?: number;
+};
+
+function emptyReferralInsights(range: string): ReferralInsights {
+  return {
+    range,
+    currency: REFERRAL_CURRENCY,
+    inviters: 0,
+    friends_joined: 0,
+    friends_shopped: 0,
+    join_to_shop_percent: null,
+    bonus_paid: 0,
+  };
+}
+
+function countOf(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * One decimal place, and `null` rather than 0 when there is nothing to divide
+ * by. "0%" under an empty window reads as a measured failure of the offer,
+ * which is the opposite of what an empty window means.
+ */
+function percentOf(part: number, whole: number): number | null {
+  if (whole <= 0) return null;
+  return Math.round((part / whole) * 1000) / 10;
+}
 
 @Injectable()
 export class ReferralsService {
@@ -391,6 +455,142 @@ export class ReferralsService {
       // Summed from figures already rounded to two places, so the dust is
       // bounded — rounded again anyway, because a tile is read, not reconciled.
       earned: Math.round(earned * 100) / 100,
+    };
+  }
+
+  /**
+   * The five figures above the Referral page (#2609).
+   *
+   * Until this existed nothing in admin reported how the programme was doing:
+   * not how many members were inviting, not how many invited friends went on to
+   * shop, not what any of it had cost. The money rule was changed on 2026-09-10
+   * — 15% of the friend's cashback instead of 10% of the brand's payout, a
+   * deliberate increase — with no way to tell afterwards whether it worked.
+   *
+   * TWO ANCHORS, ON PURPOSE. The four people figures count by when the FRIEND
+   * JOINED; `bonus_paid` counts by when the money went OUT. They are different
+   * questions and one range cannot answer both: a friend who joined in May and
+   * shopped in September costs September's budget and belongs to May's cohort.
+   * The money tile links to the payout ledger, which filters on the payout date
+   * — so anchoring it anywhere else would hand an operator a total that the
+   * screen behind it contradicts. Each tile prints its own anchor.
+   *
+   * THAILAND ONLY, and it refuses rather than empties — the same call the
+   * payout ledger makes, for the same reason. A payout row carries no country
+   * and no currency, so a filtered-looking figure would really be everyone's,
+   * and a zeroed one reads as "the programme has paid nothing".
+   */
+  async getInsights(
+    query: { range?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<ReferralInsights> {
+    const window = dashboardRange(query.range, new Date());
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return emptyReferralInsights(window.range);
+    }
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+
+    /*
+     * Absent for All time rather than opened to the epoch. `createdAt` only
+     * exists on accounts written since timestamps were switched on, and a
+     * `$gte: new Date(0)` silently drops every older one — an All-time total
+     * that disagrees with the table listing those same members.
+     */
+    const withinWindow =
+      window.range === 'all'
+        ? {}
+        : {
+            createdAt: {
+              $gte: window.current.from,
+              $lte: window.current.to,
+            },
+          };
+
+    const [people, money] = await Promise.all([
+      this.userModel.aggregate<ReferralInsightPeopleRow>([
+        {
+          $match: {
+            /*
+             * Clause for clause the one `findAll` lists by. The panel sits
+             * directly above that table, so a population that differs by even
+             * the empty-string rows gives an operator two numbers for one
+             * thing and no way to tell which is wrong.
+             *
+             * `market` is pinned rather than merged with the admin's own
+             * countries: `assertInScope` above has already established they
+             * may see Thailand, and merging would fold the pin into an `$and`
+             * that means exactly the same thing less legibly.
+             */
+            referred_by: { $exists: true, $nin: [null, ''] },
+            market: REFERRAL_LIST_MARKET,
+            ...withinWindow,
+          },
+        },
+        {
+          /*
+           * Existence, not a count: `$limit: 1` inside the sub-pipeline stops
+           * at the friend's first qualifying purchase. "Have they shopped" is
+           * the question, and a friend with two hundred conversions should not
+           * cost two hundred documents to answer it.
+           */
+          $lookup: {
+            from: 'conversions',
+            let: { friend: '$_id' },
+            pipeline: [
+              {
+                $match: {
+                  $expr: { $eq: ['$user_id', '$$friend'] },
+                  conversion_status: { $in: [...REFERRAL_PURCHASE_STATUSES] },
+                },
+              },
+              { $limit: 1 },
+              { $project: { _id: 1 } },
+            ],
+            as: 'purchases',
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            friends_joined: { $sum: 1 },
+            friends_shopped: {
+              $sum: { $cond: [{ $gt: [{ $size: '$purchases' }, 0] }, 1, 0] },
+            },
+            // The distinct inviters behind those friends. One member can
+            // invite many, so this set is never larger than the friend count
+            // the same stage is already holding.
+            inviters: { $addToSet: '$referred_by' },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            friends_joined: 1,
+            friends_shopped: 1,
+            inviters: { $size: '$inviters' },
+          },
+        },
+      ]),
+      this.referralPayoutModel.aggregate<{ bonus_paid?: number }>([
+        { $match: { ...withinWindow } },
+        { $group: { _id: null, bonus_paid: { $sum: '$bonus_amount' } } },
+      ]),
+    ]);
+
+    const row = people[0];
+    const friendsJoined = countOf(row?.friends_joined);
+    const friendsShopped = countOf(row?.friends_shopped);
+
+    return {
+      range: window.range,
+      currency: REFERRAL_CURRENCY,
+      inviters: countOf(row?.inviters),
+      friends_joined: friendsJoined,
+      friends_shopped: friendsShopped,
+      join_to_shop_percent: percentOf(friendsShopped, friendsJoined),
+      // Rounded because a tile is read, not reconciled — the ledger behind the
+      // tile is where the individual amounts are.
+      bonus_paid: Math.round(countOf(money[0]?.bonus_paid) * 100) / 100,
     };
   }
 

@@ -13,6 +13,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
+import { BANGKOK_TIMEZONE, MS_DAY, dashboardRange } from './dashboard-range';
 import {
   GROWTH_TRUTH_CACHE_KEY,
   GROWTH_TRUTH_CACHE_TTL_MS,
@@ -53,12 +54,6 @@ type ConversionTotals = {
   totalSaleAmount: number;
 };
 
-type DashboardRangeWindow = {
-  range: string;
-  current: { from: Date; to: Date };
-  prior: { from: Date; to: Date } | null;
-};
-
 type RawConversionFacets = {
   currentTotals?: unknown[];
   priorTotals?: unknown[];
@@ -82,9 +77,7 @@ type DashboardAlertRow = {
   deltaPct?: number;
 };
 
-const MS_DAY = 86_400_000;
 const DASHBOARD_CURRENCY = 'THB' as const;
-const BANGKOK_TIMEZONE = '+07:00';
 const FINANCIAL_INCLUDED_STATUSES = ['approved', 'pending', 'paid'] as const;
 const KNOWN_CONVERSION_STATUSES = new Set([
   ...FINANCIAL_INCLUDED_STATUSES,
@@ -327,70 +320,6 @@ function withdrawQueueFromRows(rows: unknown[]) {
         0,
       ),
     ),
-  };
-}
-
-function parseBangkokDate(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const [year, month, day] = value.split('-').map(Number);
-  const validation = new Date(Date.UTC(year, month - 1, day));
-  if (
-    validation.getUTCFullYear() !== year ||
-    validation.getUTCMonth() !== month - 1 ||
-    validation.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return new Date(`${value}T00:00:00.000${BANGKOK_TIMEZONE}`);
-}
-
-function dashboardRange(
-  rawRange: string | undefined,
-  now: Date,
-): DashboardRangeWindow {
-  const requested = rawRange?.trim() || '30d';
-  const custom = /^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(
-    requested,
-  );
-  if (custom) {
-    const from = parseBangkokDate(custom[1]);
-    const toStart = parseBangkokDate(custom[2]);
-    if (from && toStart && from <= toStart) {
-      const to = new Date(toStart.getTime() + MS_DAY - 1);
-      const span = to.getTime() - from.getTime() + 1;
-      const priorTo = new Date(from.getTime() - 1);
-      return {
-        range: requested,
-        current: { from, to },
-        prior: {
-          from: new Date(priorTo.getTime() - span + 1),
-          to: priorTo,
-        },
-      };
-    }
-  }
-
-  const range = ['7d', '30d', '90d', 'all'].includes(requested)
-    ? requested
-    : '30d';
-  if (range === 'all') {
-    return {
-      range,
-      current: { from: new Date(0), to: now },
-      prior: null,
-    };
-  }
-  const days = range === '7d' ? 7 : range === '90d' ? 90 : 30;
-  const span = days * MS_DAY;
-  const from = new Date(now.getTime() - span);
-  const priorTo = new Date(from.getTime() - 1);
-  return {
-    range,
-    current: { from, to: now },
-    prior: {
-      from: new Date(priorTo.getTime() - span + 1),
-      to: priorTo,
-    },
   };
 }
 

@@ -1,0 +1,165 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { AdminQueryError } from "@/components/common/AdminQueryError";
+import {
+  DashboardInsightRangeControl,
+  insightRangeLabel,
+} from "@/components/ecommerce/DashboardInsightRangeControl";
+import {
+  REFERRAL_SECTION_HEADING,
+  REFERRAL_TILE,
+  REFERRAL_TILE_FOOT,
+  REFERRAL_TILE_LABEL,
+  REFERRAL_TILE_VALUE,
+} from "@/components/referral/referralTableStyle";
+import { getReferralInsights } from "@/lib/api/adminModulesApi";
+import type { DashboardInsightRangeValue } from "@/types/api";
+
+/**
+ * How the referral programme is doing, in five figures (#2609).
+ *
+ * Nothing in admin reported this before. The money rule changed on 2026-09-10 —
+ * 15% of the friend's cashback instead of 10% of the brand's payout, a
+ * deliberate increase in what inviters are paid — with no way to tell afterwards
+ * whether it worked, and no way to see what it cost.
+ *
+ * TWO ANCHORS, SAID OUT LOUD. The four people figures count by when the FRIEND
+ * JOINED; Bonus paid counts by when the money went OUT. They answer different
+ * questions and one window cannot serve both — a friend who joined in May and
+ * shopped in September costs September's budget and belongs to May's cohort.
+ * The money tile opens the payout ledger, which filters on the payout date, so
+ * anchoring it on the join date would hand an operator a total the screen
+ * behind it contradicts. The line under the heading says which is which.
+ *
+ * EXPECT ZERO MONEY. The payout engine is still gated off in production, so
+ * Bonus paid reads 0 until the switch is thrown. That is the panel working: the
+ * reporting goes in before the spend starts, not after.
+ *
+ * THAILAND ONLY, like the table below it. A payout row carries no country and
+ * no currency, so there is no honest per-market split to offer — see the
+ * service, which refuses rather than showing a filtered-looking total.
+ */
+
+/** The default window, and the one the dashboard opens on. */
+const DEFAULT_RANGE: DashboardInsightRangeValue = "30d";
+
+/** Where the money tile goes. */
+const PAYOUT_LEDGER_HREF = "/referral-payouts";
+
+/**
+ * A figure, its heading and the sentence that stops it being misread.
+ *
+ * `href` turns the whole tile into a link rather than adding a small "view"
+ * control beside it: the tile is already the thing an operator points at, and a
+ * second target inside it is a second thing to aim for.
+ */
+function Tile({
+  label,
+  value,
+  foot,
+  href,
+}: {
+  label: string;
+  value: string;
+  foot: string;
+  href?: string;
+}) {
+  const body = (
+    <>
+      <p className={REFERRAL_TILE_LABEL}>{label}</p>
+      <p className={REFERRAL_TILE_VALUE}>{value}</p>
+      <p className={REFERRAL_TILE_FOOT}>{foot}</p>
+    </>
+  );
+  if (!href) return <div className={REFERRAL_TILE}>{body}</div>;
+  return (
+    <Link
+      href={href}
+      className={`${REFERRAL_TILE} hover:border-brand-500 focus-visible:ring-brand-500 dark:hover:border-brand-500 transition focus:outline-none focus-visible:ring-2`}
+    >
+      {body}
+    </Link>
+  );
+}
+
+export default function ReferralInsightsPanel() {
+  const [range, setRange] = useState<DashboardInsightRangeValue>(DEFAULT_RANGE);
+
+  const insightsQ = useQuery({
+    queryKey: ["admin", "ref", "insights", range],
+    queryFn: () => getReferralInsights({ range }),
+  });
+
+  const data = insightsQ.data;
+  const count = (value: number | undefined) => (value ?? 0).toLocaleString();
+
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className={REFERRAL_SECTION_HEADING}>Programme performance</h2>
+          <p className="text-head-md-desc mt-1 max-w-xl text-gray-600 dark:text-gray-400">
+            Counted by when the friend joined — except Bonus paid, which counts
+            by when the money went out. {insightRangeLabel(range)}, Thailand.
+          </p>
+        </div>
+        <DashboardInsightRangeControl value={range} onChange={setRange} />
+      </div>
+
+      {insightsQ.isError ? (
+        <div className="mt-4">
+          <AdminQueryError
+            title="Could not load the referral figures"
+            onRetry={() => {
+              void insightsQ.refetch();
+            }}
+          />
+        </div>
+      ) : (
+        <div
+          className={`mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 ${
+            insightsQ.isLoading ? "animate-pulse" : ""
+          }`}
+        >
+          <Tile
+            label="Inviters"
+            value={count(data?.inviters)}
+            foot="members who invited someone"
+          />
+          <Tile
+            label="Friends joined"
+            value={count(data?.friendsJoined)}
+            foot="signed up from an invite"
+          />
+          <Tile
+            label="Friends who shopped"
+            value={count(data?.friendsShopped)}
+            foot="of those, have bought something"
+          />
+          <Tile
+            label="Join → shop"
+            value={
+              // An em dash, not 0%: nothing was measured, which is a different
+              // fact from everybody who joined declining to shop.
+              data?.joinToShopPercent === null ||
+              data?.joinToShopPercent === undefined
+                ? "—"
+                : `${data.joinToShopPercent}%`
+            }
+            foot="shopped after joining"
+          />
+          <Tile
+            label="Bonus paid"
+            value={count(data?.bonusPaid)}
+            foot={`${data?.currency ?? "THB"} · opens the payouts list`}
+            href={PAYOUT_LEDGER_HREF}
+          />
+        </div>
+      )}
+    </section>
+  );
+}

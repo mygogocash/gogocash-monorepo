@@ -397,6 +397,47 @@ function payoutLedger(): PayoutRow[] {
   return out.sort((a, b) => b.paid_at.localeCompare(a.paid_at));
 }
 
+/**
+ * The insights panel's window, in the API's own range vocabulary (#2609).
+ *
+ * ISO strings rather than Dates because every mock fixture above already stores
+ * its timestamps that way, and string comparison orders ISO-8601 correctly.
+ * Bangkok's offset is deliberately ignored here — the real parser cuts on
+ * Bangkok days, and reproducing that in the mock would be a second
+ * implementation to keep in step for no gain on a screen nobody reconciles.
+ */
+function mockInsightWindow(raw: string | null): {
+  range: string;
+  from: string;
+  to: string;
+} {
+  const requested = raw?.trim() || "30d";
+  const now = Date.now();
+  const custom = /^custom:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(
+    requested,
+  );
+  if (custom) {
+    return {
+      range: requested,
+      from: `${custom[1]}T00:00:00.000Z`,
+      to: `${custom[2]}T23:59:59.999Z`,
+    };
+  }
+  if (requested === "all") {
+    return {
+      range: "all",
+      from: new Date(0).toISOString(),
+      to: new Date(now).toISOString(),
+    };
+  }
+  const days = requested === "7d" ? 7 : requested === "90d" ? 90 : 30;
+  return {
+    range: ["7d", "30d", "90d"].includes(requested) ? requested : "30d",
+    from: new Date(now - days * 86400000).toISOString(),
+    to: new Date(now).toISOString(),
+  };
+}
+
 /** Either list — the receipt is opened from both screens by friend id. */
 function findReferralRow(friendId: string): ReferralRow | undefined {
   const listed = referrals.find((r) => r._id === friendId);
@@ -1097,6 +1138,30 @@ export function tryMockAdminFeaturesRequest(
      * a mock for them would have gone on making dead buttons look alive.
      */
     return null;
+  }
+
+  /* ---------- Referral insights panel ---------- */
+  if (path[1] === "referral-insights" && m === "GET") {
+    const window = mockInsightWindow(searchParams.get("range"));
+    const joined = referrals.filter(
+      (r) => r.createdAt >= window.from && r.createdAt <= window.to,
+    );
+    const shopped = joined.filter((r) => r.conversions > 0).length;
+    const bonusPaid = payoutLedger()
+      .filter((p) => p.paid_at >= window.from && p.paid_at <= window.to)
+      .reduce((sum, p) => sum + p.bonus, 0);
+
+    return ok({
+      range: window.range,
+      currency: "THB",
+      inviters: new Set(joined.map((r) => r.referred_by)).size,
+      friends_joined: joined.length,
+      friends_shopped: shopped,
+      join_to_shop_percent: joined.length
+        ? Math.round((shopped / joined.length) * 1000) / 10
+        : null,
+      bonus_paid: Math.round(bonusPaid * 100) / 100,
+    });
   }
 
   /* ---------- Referral payout ledger ---------- */
