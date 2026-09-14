@@ -4,6 +4,7 @@ import Button from "../ui/button/Button";
 import { Modal } from "../ui/modal";
 import Select from "../form/Select";
 import Input from "../form/input/InputField";
+import CopyButton from "@/components/ui/CopyButton";
 import { formatPrice, pathImage } from "@/utils/helper";
 import type { WithdrawRequestForm } from "./types";
 import { DataWithdrawsList } from "@/types/api";
@@ -16,7 +17,7 @@ import client from "@/lib/axios/client";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
-import { resolveWithdrawAmountBreakdown } from "./withdrawAmountBreakdown";
+import { formatWithdrawTransferCopyAmount, resolveWithdrawAmountBreakdown } from "./withdrawAmountBreakdown";
 /** What an operator may SET from this menu. Deliberately not the full vocabulary. */
 const SETTABLE_STATUS_OPTIONS = [
   { label: "Approve", value: "approved" },
@@ -357,12 +358,16 @@ const ModalWithdraw = ({
                 Send this amount to the member&apos;s bank or wallet. Do not
                 send the wallet deduction.
               </p>
-              <p className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
+              <p className="inline-flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
                 {isCryptoCurrency
                   ? `${transferBreakdown.total} ${withdrawRow.currency}`
                   : `${formatPrice(transferBreakdown.total)}${
                       withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
                     }`}
+                <CopyButton
+                  title="Copy transfer amount"
+                  value={formatWithdrawTransferCopyAmount(transferBreakdown.total)}
+                />
               </p>
               <div className="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">
                 <p>

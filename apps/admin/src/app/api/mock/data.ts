@@ -437,7 +437,8 @@ const mcbPairWithdraw = {
   user_id: userRefs[1],
   address: userRefs[1].address,
   account_number: "437-0-16102-7",
-  account_name: "Pholchavate",
+  // Joined Thai | English — admin queue must split these for bank paste.
+  account_name: "พลชวัตร | Pholchavate",
   bank_name: "Siam Commercial Bank",
   amount_total: 2233.94,
   amount_net: 2233.94,
@@ -478,7 +479,14 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
       method === "bank_transfer"
         ? `${100 + (i % 900)}-${100 + (i % 900)}-${100 + (i % 900)}`
         : "",
-    account_name: method === "bank_transfer" ? `User ${i + 1}` : "",
+    // w3 is the first pending bank row. Joined Thai | English is the live
+    // account_name shape; admin must split it for mobile-banking paste.
+    account_name:
+      method === "bank_transfer"
+        ? i === 2
+          ? "สมชาย ใจดี | Somchai Jaidee"
+          : `User ${i + 1}`
+        : "",
     bank_name:
       method === "bank_transfer" ? bankNames[i % bankNames.length] : "",
     amount_total: amountTotal,

@@ -24,6 +24,7 @@
 
 export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
+  'ops.withdrawal.paid',
   'ops.withdrawal.sla_due',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
@@ -271,6 +272,31 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       const id = vars.reference?.trim();
       return id
         ? { label: 'Review now', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  'ops.withdrawal.paid': {
+    key: 'ops.withdrawal.paid',
+    label: 'Withdrawal paid (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Cashback paid — ${money(vars)}`,
+    lines: (vars) => [
+      `A withdrawal has been marked paid — ${money(vars)}.`,
+    ],
+    rows: (vars) => [
+      { label: 'Amount paid', value: money(vars), group: 1 },
+      ...optionalRow('Paid at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'The member is notified on their own channel when they have a verified address and have not opted out.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
         : undefined;
     },
   },

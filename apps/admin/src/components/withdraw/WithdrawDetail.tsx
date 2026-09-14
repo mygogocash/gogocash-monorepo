@@ -66,6 +66,8 @@ import {
 import type { WithdrawRequestForm } from "./types";
 import { DataWithdrawsList } from "@/types/api";
 import CopyButton from "@/components/ui/CopyButton";
+import PayoutAccountNameCopy from "@/components/withdraw/PayoutAccountNameCopy";
+import { payoutAccountNameRows } from "@/components/withdraw/payoutAccountName";
 import { ControlButton } from "@/components/ui/control/Control";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import MyCashbackProfileSection from "@/components/withdraw/MyCashbackProfileSection";
@@ -594,18 +596,24 @@ const WithdrawDetail = () => {
               : ([
                   ["Bank name", row?.bank_name],
                   ["Ac. number", row?.account_number],
-                  ["Ac. name", row?.account_name],
+                  ...payoutAccountNameRows(row?.account_name).map((name) => [
+                    name.label,
+                    name.value,
+                  ]),
                 ] as const);
           return (
             <div className="flex h-full w-full min-w-0 flex-col justify-center">
               {pairs.map(([label, value]) => (
-                <div key={label} className="flex min-w-0 gap-1 text-sm">
+                <div key={label} className="flex min-w-0 items-center gap-1 text-sm">
                   <span className="shrink-0 text-gray-500 dark:text-gray-400">
                     {label}:
                   </span>
                   <span className="truncate font-medium text-gray-800 dark:text-gray-100">
                     {value || "—"}
                   </span>
+                  {value ? (
+                    <CopyButton value={String(value).trim()} />
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -689,17 +697,16 @@ const WithdrawDetail = () => {
       {
         field: "account_name",
         headerName: "Account Name",
-        width: 180,
+        width: 220,
         renderCell: (params) => {
           const value =
             typeof params.value === "string" && params.value.trim()
               ? params.value
-              : "N/A";
+              : "";
           return (
-            <span className="inline-flex min-w-0 items-center">
-              <span className="truncate">{value}</span>
-              <CopyButton value={value} />
-            </span>
+            <div className="flex min-w-0 flex-col justify-center">
+              <PayoutAccountNameCopy accountName={value} compact />
+            </div>
           );
         },
       },

@@ -9,6 +9,7 @@ import {
   WithdrawQuery,
 } from "@/types/api";
 import ModalWithdraw from "./ModalWithdraw";
+import PayoutAccountNameCopy from "./PayoutAccountNameCopy";
 import WithdrawAmountCell from "./WithdrawAmountCell";
 import { sumPendingTransfersByCurrency } from "./withdrawAmountBreakdown";
 import { formatMoney } from "@/lib/currencyFormat";
@@ -530,10 +531,7 @@ export default function WithdrawTable() {
                         value={list.account_number?.trim() || "N/A"}
                       />
                     </p>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Account Name: {list.account_name || "N/A"}
-                      <CopyButton value={list.account_name?.trim() || "N/A"} />
-                    </p>
+                    <PayoutAccountNameCopy accountName={list.account_name} />
                   </>
                 )}
 

@@ -136,6 +136,42 @@ export function evaluatePayoutAccountName(value: string): PayoutIdentifierResult
   return checkText(value, 'account_name', 'Account name');
 }
 
+/**
+ * Bank and PromptPay store owner names as `Thai | English` in the single
+ * `account_name` column. Admin copy must split that string — a joined value
+ * cannot be pasted into a mobile-banking beneficiary field.
+ */
+export const BILINGUAL_ACCOUNT_NAME_SEPARATOR = ' | ';
+
+export function formatBilingualAccountName(
+  thaiName: string,
+  englishName: string,
+): string {
+  const thai = thaiName.trim();
+  const english = englishName.trim();
+  if (!english) {
+    return thai;
+  }
+  if (!thai) {
+    return english;
+  }
+  return `${thai}${BILINGUAL_ACCOUNT_NAME_SEPARATOR}${english}`;
+}
+
+export function parseBilingualAccountName(accountName: string): {
+  englishName: string;
+  thaiName: string;
+} {
+  const index = accountName.indexOf(BILINGUAL_ACCOUNT_NAME_SEPARATOR);
+  if (index === -1) {
+    return { englishName: '', thaiName: accountName };
+  }
+  return {
+    englishName: accountName.slice(index + BILINGUAL_ACCOUNT_NAME_SEPARATOR.length),
+    thaiName: accountName.slice(0, index),
+  };
+}
+
 export function evaluatePayoutBankName(value: string): PayoutIdentifierResult {
   return checkText(value, 'bank_name', 'Bank name');
 }

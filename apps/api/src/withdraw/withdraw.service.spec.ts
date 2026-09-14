@@ -6357,7 +6357,7 @@ describe('WithdrawService notification dispatch', () => {
     expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
   });
 
-  it('approveWithdrawRequest > given the approval wins > then dispatches withdrawal.approved', async () => {
+  it('approveWithdrawRequest > given the approval wins > then dispatches withdrawal.paid', async () => {
     jest
       .spyOn(mocks.service, 'assertAutoPayoutEvidence')
       .mockResolvedValue(undefined);
@@ -6384,7 +6384,7 @@ describe('WithdrawService notification dispatch', () => {
 
     expect(mocks.notifications.dispatch).toHaveBeenCalledWith({
       userId: VALID_USER_ID,
-      event: 'withdrawal.approved',
+      event: 'withdrawal.paid',
       occurrenceId: VALID_WITHDRAW_ID,
       vars: {
         amount: '10.00',
@@ -6393,6 +6393,20 @@ describe('WithdrawService notification dispatch', () => {
         reference: VALID_WITHDRAW_ID,
       },
     });
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.withdrawal.paid',
+        occurrenceId: VALID_WITHDRAW_ID,
+        vars: expect.objectContaining({
+          amount: '10.00',
+          currency: 'USDT',
+          method: 'minipay_auto',
+          userRef: VALID_USER_ID.slice(-6),
+        }),
+      }),
+    );
+    const serialised = JSON.stringify(mocks.opsAlerts.dispatch.mock.calls[0][0]);
+    expect(serialised).not.toContain(VALID_USER_ID);
   });
 
   it('approveWithdrawRequest > given an ALREADY-approved record > then no second notification (idempotent replay)', async () => {
@@ -6409,6 +6423,7 @@ describe('WithdrawService notification dispatch', () => {
     );
 
     expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+    expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
   });
 
   it('approveWithdrawRequest > given the on-chain approval wins > then emits cashback_withdraw_success once', async () => {
@@ -6513,6 +6528,18 @@ describe('WithdrawService notification dispatch', () => {
         reference: VALID_WITHDRAW_ID,
       },
     });
+    expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.withdrawal.paid',
+        occurrenceId: VALID_WITHDRAW_ID,
+        vars: expect.objectContaining({
+          amount: '50.00',
+          currency: 'USDT',
+          method: 'minipay_manual',
+          userRef: VALID_USER_ID.slice(-6),
+        }),
+      }),
+    );
   });
 
   it('markWithdrawPaid > given notification dispatch rejects > then the payout still succeeds', async () => {
@@ -6545,6 +6572,7 @@ describe('WithdrawService notification dispatch', () => {
     };
     mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(updated);
     mocks.notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
+    mocks.opsAlerts.dispatch.mockRejectedValue(new Error('ops mail exploded'));
 
     await expect(
       mocks.service.markWithdrawPaid(

@@ -91,9 +91,11 @@ import {
   type PayoutMethodDraft,
 } from "@mobile/withdraw/usePayoutMethods";
 import {
+  formatBilingualAccountName,
   isDigitPayoutAccountInput,
   maskAccountNumber,
   normalizeDigitPayoutAccountInput,
+  parseBilingualAccountName,
   PayoutAccountValidationError,
 } from "@mobile/withdraw/payoutMethodModel";
 import {
@@ -642,6 +644,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const [bankName, setBankName] = useState("");
   const [bankAccountNo, setBankAccountNo] = useState("");
   const [bankAccountName, setBankAccountName] = useState("");
+  const [bankEnglishName, setBankEnglishName] = useState("");
   const [bankIsDefault, setBankIsDefault] = useState(false);
 
   const [cryptoAddress, setCryptoAddress] = useState("");
@@ -660,14 +663,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (isEditingMethod && editMethod) {
       return (
         bankName.trim() !== editMethod.bankName.trim() ||
-        bankAccountName.trim() !== editMethod.accountName.trim() ||
+        formatBilingualAccountName(bankAccountName, bankEnglishName) !==
+          editMethod.accountName.trim() ||
         bankAccountNo.trim() !== editMethod.accountNo.trim() ||
         bankIsDefault !== editMethod.isDefault
       );
     }
     if (createTab === "bank") {
       return Boolean(
-        bankName.trim() && bankAccountNo.trim() && bankAccountName.trim(),
+        bankName.trim() &&
+          bankAccountNo.trim() &&
+          bankAccountName.trim() &&
+          bankEnglishName.trim(),
       );
     }
     if (createTab === "promptpay") {
@@ -677,6 +684,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   }, [
     bankAccountName,
     bankAccountNo,
+    bankEnglishName,
     bankIsDefault,
     bankName,
     createTab,
@@ -848,7 +856,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     }
     setCreateTab("bank");
     setBankName(editMethod.bankName);
-    setBankAccountName(editMethod.accountName);
+    {
+      const names = parseBilingualAccountName(editMethod.accountName);
+      setBankAccountName(names.thaiName);
+      setBankEnglishName(names.englishName);
+    }
     setBankAccountNo(editMethod.accountNo);
     setBankIsDefault(editMethod.isDefault);
   }, [editMethod]);
@@ -916,7 +928,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           type: "promptpay",
           bankName: `PromptPay (${ppIdType === "phone" ? "Phone" : "Citizen ID"})`,
           accountNo: normalizedCode,
-          accountName: `${ppThaiName.trim()} | ${ppEnglishName.trim()}`,
+          accountName: formatBilingualAccountName(ppThaiName, ppEnglishName),
           isDefault: ppIsDefault,
         };
       }
@@ -942,13 +954,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         accountErrorType = "invalid_length";
       }
       if (!bankAccountName.trim()) errs.push(tc("Account name is required."));
+      if (!bankEnglishName.trim())
+        errs.push(tc("English owner name is required."));
 
       if (errs.length === 0) {
         draft = {
           type: "bank",
           bankName,
           accountNo: normalizedAccountNo,
-          accountName: bankAccountName.trim(),
+          accountName: formatBilingualAccountName(
+            bankAccountName,
+            bankEnglishName,
+          ),
           isDefault: bankIsDefault,
         };
       }
@@ -1042,6 +1059,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         setBankName("");
         setBankAccountNo("");
         setBankAccountName("");
+        setBankEnglishName("");
         setCryptoAddress("");
 
         setTimeout(() => {
@@ -2487,6 +2505,31 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={bankAccountName}
+                    />
+                  </View>
+                </View>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>
+                    {tc("Owner English Name")}
+                  </Text>
+                  <View
+                    style={[
+                      styles.inputBox,
+                      focusedField === "bankEnglishName"
+                        ? styles.inputFocused
+                        : null,
+                    ]}
+                  >
+                    <TextInput
+                      // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                      dataSet={{ phBlock: "true" }}
+                      onBlur={() => setFocusedField(null)}
+                      onChangeText={setBankEnglishName}
+                      onFocus={() => setFocusedField("bankEnglishName")}
+                      placeholder={tc("English Name")}
+                      placeholderTextColor={colors.placeholder}
+                      style={styles.textInput}
+                      value={bankEnglishName}
                     />
                   </View>
                 </View>

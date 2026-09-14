@@ -1,8 +1,14 @@
 import { webWithdrawMethodPage } from "@mobile/design/webDesignParity";
-import { normalizePayoutDigits } from "@gogocash/contracts";
+import {
+  formatBilingualAccountName,
+  normalizePayoutDigits,
+  parseBilingualAccountName,
+} from "@gogocash/contracts";
 import { randomUUID as createNativeUuid } from "expo-crypto";
 
 import type { WithdrawMethodRecord } from "./api";
+
+export { formatBilingualAccountName, parseBilingualAccountName };
 
 export type PayoutMethod = {
   id: string;

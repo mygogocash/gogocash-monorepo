@@ -392,12 +392,15 @@ export type {
   MyCashbackWithdrawGateResult,
 } from "./mycashback-withdraw-gate.ts";
 export {
+  BILINGUAL_ACCOUNT_NAME_SEPARATOR,
   PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS,
   PAYOUT_ACCOUNT_NUMBER_MIN_DIGITS,
   PAYOUT_BANK_CODE_MAX_LENGTH,
   PAYOUT_TEXT_MAX_LENGTH,
   canonicalThaiMobile,
   evaluatePayoutAccountName,
+  formatBilingualAccountName,
+  parseBilingualAccountName,
   evaluatePayoutAccountNumber,
   evaluatePayoutBankCode,
   evaluatePayoutBankName,

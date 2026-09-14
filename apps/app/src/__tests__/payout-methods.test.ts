@@ -3,18 +3,46 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildFixturePayoutMethods,
+  formatBilingualAccountName,
   isDigitPayoutAccountInput,
   mapWithdrawMethodRecordToPayoutMethod,
   maskAccountNumber,
   mergePayoutMethodSave,
   normalizeDigitPayoutAccountInput,
   parseAccountNumberForApi,
+  parseBilingualAccountName,
   PayoutAccountValidationError,
   type PayoutMethod,
 } from "@mobile/withdraw/payoutMethodModel";
 import { resolvePayoutMethodsQueryKey } from "@mobile/withdraw/payoutMethodsQueryKey";
 
 describe("payoutMethodModel", () => {
+  it("formatBilingualAccountName > given Thai and English > then joins with a pipe", () => {
+    expect(formatBilingualAccountName("สมชาย ใจดี", "Somchai Jaidee")).toBe(
+      "สมชาย ใจดี | Somchai Jaidee",
+    );
+  });
+
+  it("formatBilingualAccountName > given only Thai > then keeps the stored single name", () => {
+    expect(formatBilingualAccountName("Ada Lovelace", "")).toBe("Ada Lovelace");
+  });
+
+  it("parseBilingualAccountName > given a joined name > then splits Thai and English", () => {
+    expect(
+      parseBilingualAccountName("สมชาย ใจดี | Somchai Jaidee"),
+    ).toEqual({
+      thaiName: "สมชาย ใจดี",
+      englishName: "Somchai Jaidee",
+    });
+  });
+
+  it("parseBilingualAccountName > given a legacy single name > then leaves English empty", () => {
+    expect(parseBilingualAccountName("Ada Lovelace")).toEqual({
+      thaiName: "Ada Lovelace",
+      englishName: "",
+    });
+  });
+
   it("maskAccountNumber > given long account > then masks all but last four digits", () => {
     expect(maskAccountNumber("1234567890")).toBe("****7890");
   });

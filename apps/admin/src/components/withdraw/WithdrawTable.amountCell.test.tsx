@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -140,6 +140,27 @@ describe("WithdrawTable AMOUNT cell", () => {
       "Fee: 20.00 THB",
       "Transfer: 2,213.94 THB",
     ]);
+  });
+
+  it("lets the operator copy the transfer amount without grouping commas", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    renderRow({ withdraw_fee_final: 20 });
+    await readAmountLines();
+
+    const copy = document.querySelector(
+      'button[title="Copy transfer amount"]',
+    );
+    expect(copy).toBeTruthy();
+    fireEvent.click(copy!);
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("2213.94");
+    });
   });
 
   it("given a 0 THB MCB balance > then the MCB line is omitted entirely", async () => {

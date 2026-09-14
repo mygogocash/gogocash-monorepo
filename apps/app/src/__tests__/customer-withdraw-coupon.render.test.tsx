@@ -152,6 +152,9 @@ function enterValidBankMethod() {
     target: { value: "1234567890" },
   });
   fireEvent.change(screen.getByPlaceholderText("Full Name"), {
+    target: { value: "เอดา เลิฟเลซ" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("English Name"), {
     target: { value: "Ada Lovelace" },
   });
 }
@@ -214,6 +217,26 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     });
   });
 
+  it("bank form > shows Owner English Name and saves Thai | English", async () => {
+    payoutMethods.saveMethod.mockResolvedValue(undefined);
+
+    renderMethodCreateScreen();
+
+    expect(screen.getByText("Owner English Name")).toBeTruthy();
+    enterValidBankMethod();
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() =>
+      expect(payoutMethods.saveMethod).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accountName: "เอดา เลิฟเลซ | Ada Lovelace",
+          type: "bank",
+        }),
+        undefined,
+      ),
+    );
+  });
+
   it("treats the legacy 409 duplicate message as an expected conflict", async () => {
     payoutMethods.saveMethod.mockRejectedValue(
       new ApiError("Account number already exists", 409),
@@ -248,13 +271,19 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       target: { value: "123-456 7890" },
     });
     fireEvent.change(screen.getByPlaceholderText("Full Name"), {
+      target: { value: "เอดา เลิฟเลซ" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("English Name"), {
       target: { value: "Ada Lovelace" },
     });
     fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() =>
       expect(payoutMethods.saveMethod).toHaveBeenCalledWith(
-        expect.objectContaining({ accountNo: "1234567890" }),
+        expect.objectContaining({
+          accountName: "เอดา เลิฟเลซ | Ada Lovelace",
+          accountNo: "1234567890",
+        }),
         undefined,
       ),
     );
@@ -270,6 +299,9 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       target: { value: "123A456" },
     });
     fireEvent.change(screen.getByPlaceholderText("Full Name"), {
+      target: { value: "เอดา เลิฟเลซ" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("English Name"), {
       target: { value: "Ada Lovelace" },
     });
     fireEvent.click(screen.getByText("Save"));

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
   sumPendingTransfersByCurrency,
 } from "./withdrawAmountBreakdown";
@@ -162,5 +163,11 @@ describe("sumPendingTransfersByCurrency", () => {
 
   it("given an empty queue > then returns no sums", () => {
     expect(sumPendingTransfersByCurrency([])).toEqual([]);
+  });
+});
+
+describe("formatWithdrawTransferCopyAmount", () => {
+  it("copies a 2dp amount without grouping commas", () => {
+    expect(formatWithdrawTransferCopyAmount(2272.23)).toBe("2272.23");
   });
 });

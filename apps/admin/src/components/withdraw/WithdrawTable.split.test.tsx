@@ -15,6 +15,7 @@
  */
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -293,6 +294,40 @@ describe("withdraw screen > the two tables", () => {
     expect(detail).toContain("Method:");
     expect(detail).toContain("Created At:");
     expect(detail).not.toContain("Account Number:");
+  });
+
+  it("splits a bilingual account_name so Thai and English copy separately", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    serve(
+      [
+        {
+          ...row("w_p", "pending"),
+          account_name: "สมชาย ใจดี | Somchai Jaidee",
+        },
+      ],
+      [],
+    );
+    render(<WithdrawTable />);
+
+    const method = await screen.findByText("Thai Name:", { exact: false });
+    const cell = method.closest("td");
+    expect(cell?.textContent).toContain("Thai Name: สมชาย ใจดี");
+    expect(cell?.textContent).toContain("English Name: Somchai Jaidee");
+    expect(cell?.textContent).not.toContain("สมชาย ใจดี | Somchai Jaidee");
+
+    const englishCopy = cell?.querySelector(
+      'button[title="Copy English name"]',
+    );
+    expect(englishCopy).toBeTruthy();
+    fireEvent.click(englishCopy!);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("Somchai Jaidee");
+    });
   });
 
   // The two tables sit one above the other, so an unequal Detail column reads as

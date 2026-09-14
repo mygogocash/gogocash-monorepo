@@ -48,6 +48,25 @@ describe('ops alert catalog', () => {
     expect(rendered.text).toContain('Member ref : 439011');
   });
 
+  it('formats a paid withdrawal as an internal receipt without member contact data', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.paid', {
+      amount: '2,272.23',
+      currency: 'THB',
+      method: 'bank_transfer',
+      occurredAt: '2026-09-14T11:00:00.000Z',
+      reference: '507f1f77bcf86cd799439011',
+      userRef: '439011',
+    });
+
+    expect(rendered.subject).toBe('Cashback paid — 2,272.23 THB');
+    expect(rendered.text).toContain('Amount paid : 2,272.23 THB');
+    expect(rendered.text).toContain('Member ref : 439011');
+    expect(rendered.cta?.label).toBe('Open withdrawal');
+    expect(rendered.cta?.href).toContain('/withdraw/507f1f77bcf86cd799439011');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(rendered.text).not.toMatch(/(?:\+|\b0)\d[\d\s-]{7,}\d/);
+  });
+
   /**
    * The reader skims. Money facts (what was asked for, when, how) are one
    * group; the identifiers they only need when something looks wrong are the
@@ -806,6 +825,7 @@ describe('ops alert catalog', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (
         key === 'ops.withdrawal.requested' ||
+        key === 'ops.withdrawal.paid' ||
         key === 'ops.withdrawal.sla_due' ||
         key === 'ops.offers.pending_review_batch' ||
         key === 'ops.affiliate.stuck_mint_reservations' ||

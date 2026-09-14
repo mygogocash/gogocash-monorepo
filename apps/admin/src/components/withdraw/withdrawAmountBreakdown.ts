@@ -67,6 +67,14 @@ export function resolveWithdrawAmountBreakdown(
 }
 
 /**
+ * Bare 2dp amount for a banking-app paste. Grouped display (`2,272.23`)
+ * fails in most mobile-banking amount fields.
+ */
+export function formatWithdrawTransferCopyAmount(total: number): string {
+  return round2(total).toFixed(2);
+}
+
+/**
  * Sums the bank-transfer amounts for pending rows, grouped by currency.
  * Operators use this to know how much cash to send before clearing the queue.
  */

@@ -41,6 +41,10 @@ describe('audienceForOpsAlert', () => {
       'superadmin',
       'approver',
     ]);
+    expect(audienceForOpsAlert('ops.withdrawal.paid')).toEqual([
+      'superadmin',
+      'approver',
+    ]);
     expect(audienceForOpsAlert('ops.withdrawal.sla_due')).toEqual([
       'superadmin',
       'approver',

@@ -561,6 +561,39 @@ export class WithdrawService {
       });
   }
 
+  /**
+   * Internal ops receipt after money actually left — bank Approve with slip,
+   * or MiniPay mark-paid. Same PDPA and fire-and-forget rules as
+   * {@link alertOpsWithdrawRequested}.
+   */
+  private alertOpsWithdrawPaid(input: {
+    userId: string;
+    withdrawMethod: string;
+    amount: number | undefined;
+    currency?: string;
+    withdrawalId: string;
+  }): void {
+    const amount = Number(input.amount ?? Number.NaN);
+    this.opsAlerts
+      .dispatch({
+        event: 'ops.withdrawal.paid',
+        occurrenceId: input.withdrawalId,
+        vars: {
+          amount: Number.isFinite(amount) ? amount.toFixed(2) : '',
+          currency: input.currency ?? '',
+          method: input.withdrawMethod,
+          reference: input.withdrawalId,
+          userRef: input.userId.slice(-6),
+          occurredAt: new Date().toISOString(),
+        },
+      })
+      .catch(() => {
+        this.logger.error(
+          'Ops alert for a paid withdrawal could not be dispatched.',
+        );
+      });
+  }
+
   private captureWithdrawBlocked(input: {
     userId: string;
     blockReason: WithdrawBlockReason;
@@ -4667,6 +4700,13 @@ export class WithdrawService {
         currency: updated.currency,
         method: updated.method,
       });
+      this.alertOpsWithdrawPaid({
+        userId: String(updated.user_id),
+        withdrawMethod: String(updated.method || 'minipay_manual'),
+        amount: Number(updated.amount_net ?? 0),
+        currency: updated.currency,
+        withdrawalId: String(updated._id),
+      });
       return { success: true, data: updated };
     }
 
@@ -4825,12 +4865,19 @@ export class WithdrawService {
         createdAt: (updated as { createdAt?: Date }).createdAt,
         withdrawalId: String(updated._id),
       });
-      await this.notifyWithdrawTransition('withdrawal.approved', {
+      await this.notifyWithdrawTransition('withdrawal.paid', {
         _id: updated._id,
         user_id: updated.user_id,
         amount_net: updated.amount_net,
         currency: updated.currency,
         method: updated.method,
+      });
+      this.alertOpsWithdrawPaid({
+        userId: String(updated.user_id),
+        withdrawMethod: String(updated.method || 'bank_transfer'),
+        amount: Number(updated.amount_net ?? 0),
+        currency: updated.currency,
+        withdrawalId: String(updated._id),
       });
       return { success: true, data: updated };
     }

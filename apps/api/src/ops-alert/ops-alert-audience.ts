@@ -39,6 +39,7 @@ const AUDIENCE_BY_EVENT: Record<
   readonly OpsAlertAudienceRole[]
 > = {
   'ops.withdrawal.requested': ['superadmin', 'approver'],
+  'ops.withdrawal.paid': ['superadmin', 'approver'],
   'ops.withdrawal.sla_due': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_stale': ['superadmin'],
   'ops.scheduler.heartbeat_conflict': ['superadmin'],

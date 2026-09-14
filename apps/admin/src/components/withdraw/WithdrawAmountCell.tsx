@@ -1,6 +1,8 @@
+import CopyButton from "@/components/ui/CopyButton";
 import { formatPrice } from "@/utils/helper";
 
 import {
+  formatWithdrawTransferCopyAmount,
   resolveWithdrawAmountBreakdown,
   type WithdrawAmountBreakdownInput,
 } from "./withdrawAmountBreakdown";
@@ -40,8 +42,12 @@ export default function WithdrawAmountCell({
       <p className={LEG_LINE}>
         Fee: {formatPrice(fee)} {currency}
       </p>
-      <p className={TRANSFER_LINE}>
+      <p className={`flex flex-wrap items-center gap-1 ${TRANSFER_LINE}`}>
         Transfer: {formatPrice(total)} {currency}
+        <CopyButton
+          title="Copy transfer amount"
+          value={formatWithdrawTransferCopyAmount(total)}
+        />
       </p>
     </>
   );
