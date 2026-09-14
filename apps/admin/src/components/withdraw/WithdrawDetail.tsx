@@ -604,16 +604,17 @@ const WithdrawDetail = () => {
           return (
             <div className="flex h-full w-full min-w-0 flex-col justify-center">
               {pairs.map(([label, value]) => (
-                <div key={label} className="flex min-w-0 items-center gap-1 text-sm">
+                <div
+                  key={label}
+                  className="flex min-w-0 items-center gap-1 text-sm"
+                >
                   <span className="shrink-0 text-gray-500 dark:text-gray-400">
                     {label}:
                   </span>
                   <span className="truncate font-medium text-gray-800 dark:text-gray-100">
                     {value || "—"}
                   </span>
-                  {value ? (
-                    <CopyButton value={String(value).trim()} />
-                  ) : null}
+                  {value ? <CopyButton value={String(value).trim()} /> : null}
                 </div>
               ))}
             </div>

@@ -17,7 +17,10 @@ import client from "@/lib/axios/client";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
-import { formatWithdrawTransferCopyAmount, resolveWithdrawAmountBreakdown } from "./withdrawAmountBreakdown";
+import {
+  formatWithdrawTransferCopyAmount,
+  resolveWithdrawAmountBreakdown,
+} from "./withdrawAmountBreakdown";
 /** What an operator may SET from this menu. Deliberately not the full vocabulary. */
 const SETTABLE_STATUS_OPTIONS = [
   { label: "Approve", value: "approved" },
@@ -366,7 +369,9 @@ const ModalWithdraw = ({
                     }`}
                 <CopyButton
                   title="Copy transfer amount"
-                  value={formatWithdrawTransferCopyAmount(transferBreakdown.total)}
+                  value={formatWithdrawTransferCopyAmount(
+                    transferBreakdown.total,
+                  )}
                 />
               </p>
               <div className="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">

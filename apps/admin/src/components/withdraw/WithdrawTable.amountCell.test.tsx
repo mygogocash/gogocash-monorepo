@@ -152,9 +152,7 @@ describe("WithdrawTable AMOUNT cell", () => {
     renderRow({ withdraw_fee_final: 20 });
     await readAmountLines();
 
-    const copy = document.querySelector(
-      'button[title="Copy transfer amount"]',
-    );
+    const copy = document.querySelector('button[title="Copy transfer amount"]');
     expect(copy).toBeTruthy();
     fireEvent.click(copy!);
 
