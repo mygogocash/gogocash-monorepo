@@ -77,6 +77,7 @@ despite the declaration in
 | Drift | Collection | Detail | Resolution |
 | --- | --- | --- | --- |
 | **Declared but ABSENT** | `conversions` | `ConversionSchema.index({ user_id: 1, conversion_status: 1 })` is declared in `conversion.schema.ts` but does not exist in production — `autoIndex: false` makes the declaration inert. The checkWithdraw hot path runs on the single-field `user_id_1` today. | Created only by the controlled migration `npm run migrate:conversion-user-status-index` (`apps/api/scripts/migrate-conversion-user-status-index.ts`; dry-run default, additive-only — it never drops `user_id_1` or `conversion_status_1`, which serve other queries). Not run as of this attestation. |
+| **Migration-owned, NOT created** | `users` | `referral_user_referred_by_v1` — `{ referred_by: 1 }`, partial (`referred_by` `$exists`). Five reads filter this field and all five scan the collection today (#2713): `findAll`, `friendTotals` and `getInsights` in `admin/referrals/referrals.service.ts`, `calculateScore` in `admin/credit-scores/credit-scores.service.ts`, and the customer-facing invited-friends list in `point/point.service.ts`. | Created only by `npm run migrate:referred-by-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default). Deliberately NOT declared on `UserSchema`, which is auto-indexed — a declaration would build it unsupervised during a deploy. Not run as of this attestation. |
 | **Present but UNDECLARED** | `users` | Four phantom prod-only UNIQUE sparse indexes: `mobile_1`, `phone_1`, `wallet_address_1`, `email_1`. `phone` and `wallet_address` are not even props on the schema. Email uniqueness IS enforced in prod despite no declaration. | Documented in `apps/api/src/user/schemas/user.schema.ts` next to the `mobile` prop. Do not declare them on the (auto-indexed) schema; do not write `''` to any of the four fields — sparse skips only MISSING fields, so `''` is a real value that the first writer claims and every later writer collides on (E11000). Registration already dodges `mobile_1` by omitting the field (`auth.service.ts`). |
 
 Everything else attested above matches its schema declaration or its
@@ -120,6 +121,50 @@ still calls the lookup "**unindexed**" and asks for a follow-up
 attestation above proves `deeplink_owner_offer_merchant_v1` is live in
 production, so the comment is stale (out of scope for this change — flagged
 here for a follow-up correction in that file).
+
+## `referred_by` partial filter — why `$exists`, not `$type`/`$gt` (#2713)
+
+`referral_user_referred_by_v1` uses `partialFilterExpression: { referred_by: {
+$exists: true } }`, which does **not** match the `{ $type: 'string', $gt: '' }`
+convention every unique index on `users` follows. That is deliberate.
+
+MongoDB uses a partial index only when the query predicate contains the filter
+expression or a subset of it. Two of the five reads filter
+`{ referred_by: { $exists: true, $nin: [null, ''] } }`. That contains
+`$exists: true` literally, but it does not imply `$type: 'string'` — a numeric
+value would satisfy the `$nin` and fail the `$type`. Under the stricter filter
+those two reads would keep collection-scanning while `listIndexes` showed an
+index that looked correct.
+
+This is the same trap already recorded above for
+`affiliate_destination_identity_unique_v1`, whose `source` string requirement
+makes it ineligible for the `source: { $exists: false }` legacy branch. A
+partial index is only as useful as the predicates that can reach it.
+
+**Verify after applying, do not assume.** On the target database:
+
+```js
+db.users.find({ referred_by: { $exists: true, $nin: [null, ''] }, market: 'TH' })
+  .explain('queryPlanner').queryPlanner.winningPlan
+```
+
+Expect an `IXSCAN` on `referral_user_referred_by_v1`. A `COLLSCAN` means the
+planner rejected it and the index is not earning its write cost.
+
+Check the equality shape too — the other three reads use it, and it reaches the
+index by a different rule. `$exists: true` is satisfied by any *non-null match*
+on the field rather than by a literal `$exists` clause, and the MongoDB manual
+demonstrates that rule with `$regex`, not with equality:
+
+```js
+db.users.find({ referred_by: '<some inviter hex id>' })
+  .explain('queryPlanner').queryPlanner.winningPlan
+```
+
+If that one comes back `COLLSCAN` while the `$exists` shape does not, the fix is
+to add `referred_by: { $exists: true }` alongside the equality at those three
+call sites — a semantic no-op, since equality on a non-null value already
+requires the field to exist.
 
 ## How to re-attest
 
