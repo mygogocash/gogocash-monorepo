@@ -3,6 +3,30 @@
 import { QueryClient, environmentManager } from "@tanstack/react-query";
 
 /**
+ * A 4xx does not fix itself, so the library default of 3 retries turns one
+ * not-found or permission-denied into four requests and roughly seven seconds
+ * of backoff before the operator sees anything — which is why a dead endpoint
+ * reads as a page stuck on "Loading…" rather than as an error.
+ *
+ * 408 (timeout) and 429 (rate limited) are the exceptions: those genuinely do
+ * clear on their own, and `getApiErrorMessage` already tells the operator to
+ * wait and retry, so they keep the retry budget.
+ *
+ * Reading `status` off a bare object on purpose. The axios interceptor in
+ * `lib/axios/client.ts` rejects with `error.response` (an AxiosResponse, NOT an
+ * AxiosError), so there is no `error.response.status` to read here — but it
+ * does carry `status` directly. Network-level failures are rethrown as plain
+ * `Error`s with no status at all, and those still retry.
+ */
+function retryOnlyTransient(failureCount: number, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    return status === 408 || status === 429 ? failureCount < 3 : false;
+  }
+  return failureCount < 3;
+}
+
+/**
  * Query client factory + server/browser split.
  *
  * WHY THE SPLIT: `'use client'` does NOT mean "browser only" — client
@@ -30,6 +54,7 @@ function makeQueryClient() {
         // List/read queries: avoid refetch churn; override per-query for live data.
         staleTime: 1000 * 60 * 2,
         gcTime: 1000 * 60 * 30,
+        retry: retryOnlyTransient,
       },
     },
   });

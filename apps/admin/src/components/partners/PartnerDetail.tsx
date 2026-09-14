@@ -398,7 +398,30 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
                   </td>
                 </tr>
               ))}
-              {(credentialsQuery.data ?? []).length === 0 ? (
+              {credentialsQuery.isLoading ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="text-head-sm px-4 py-6 text-center text-gray-600 dark:text-gray-400"
+                  >
+                    Loading credentials…
+                  </td>
+                </tr>
+              ) : credentialsQuery.isError ? (
+                // A failed fetch must not read as "none issued" — an operator
+                // acting on that would issue a duplicate credential.
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="text-head-sm px-4 py-6 text-center text-red-600 dark:text-red-500"
+                  >
+                    {getApiErrorMessage(
+                      credentialsQuery.error,
+                      "Couldn't load credentials.",
+                    )}
+                  </td>
+                </tr>
+              ) : (credentialsQuery.data ?? []).length === 0 ? (
                 <tr>
                   <td
                     colSpan={5}

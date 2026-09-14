@@ -3,11 +3,13 @@
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { catalogApi } from "@/lib/api/catalogApi";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import type {
   CatalogBanner,
@@ -91,22 +93,43 @@ export default function CatalogManagementClient({ section }: Props) {
   const [draftShopBrandId, setDraftShopBrandId] = useState("");
   const [draftShopSlug, setDraftShopSlug] = useState("");
 
+  // Only fetch what this section renders. Every sub-page used to load all four
+  // datasets, so opening Orders also pulled banners, shops and products that
+  // nothing on the page displays. `shops` is needed by Products too — the
+  // "Add product" control is disabled until at least one shop exists.
+  const needsBanners = section === "overview" || section === "banners";
+  const needsShops =
+    section === "overview" || section === "shops" || section === "products";
+  const needsProducts =
+    section === "overview" || section === "products" || section === "inventory";
+  const needsOrders = section === "overview" || section === "orders";
+
   const bannersQuery = useQuery({
     queryKey: ["catalog", "banners"],
     queryFn: catalogApi.banners,
+    enabled: needsBanners,
   });
   const shopsQuery = useQuery({
     queryKey: ["catalog", "shops"],
     queryFn: catalogApi.shops,
+    enabled: needsShops,
   });
   const productsQuery = useQuery({
     queryKey: ["catalog", "products"],
     queryFn: catalogApi.products,
+    enabled: needsProducts,
   });
   const ordersQuery = useQuery({
     queryKey: ["catalog", "orders"],
     queryFn: catalogApi.orders,
+    enabled: needsOrders,
   });
+
+  // An outage must not read as an empty catalog. Without this, all four
+  // failures collapse into `?? []` and the operator sees "No banners yet."
+  const loadError = [bannersQuery, shopsQuery, productsQuery, ordersQuery].find(
+    (query) => query.isError,
+  )?.error;
 
   const banners = bannersQuery.data ?? [];
   const shops = shopsQuery.data ?? [];
@@ -194,9 +217,12 @@ export default function CatalogManagementClient({ section }: Props) {
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
         {navItems.map((item) => (
-          <a
+          // next/link, not <a>: these are internal routes, and a raw anchor
+          // tears down the whole admin shell on every tab switch.
+          <Link
             key={item.href}
             href={item.href}
+            aria-current={item.section === section ? "page" : undefined}
             className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
               item.section === section
                 ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-500/15 dark:text-brand-200"
@@ -204,9 +230,19 @@ export default function CatalogManagementClient({ section }: Props) {
             }`}
           >
             {item.label}
-          </a>
+          </Link>
         ))}
       </div>
+
+      {loadError ? (
+        <div
+          role="alert"
+          className="text-head-sm rounded-xl border border-red-300 bg-red-50 p-4 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-300"
+        >
+          {getApiErrorMessage(loadError, "Couldn't load the catalog.")} The
+          tables below may be incomplete.
+        </div>
+      ) : null}
 
       {section === "overview" ? (
         <div className="grid gap-4 md:grid-cols-4">
