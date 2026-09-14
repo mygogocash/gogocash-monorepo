@@ -7756,7 +7756,7 @@
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "color",
       "token": "text-gray-100",
-      "count": 7
+      "count": 6
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",
@@ -7828,7 +7828,7 @@
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 23
+      "count": 22
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",
