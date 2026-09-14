@@ -325,11 +325,15 @@ const offerTemplates = [
     description: "Shopee Thailand cashback offer for admin search fixtures.",
     directory_page: "https://shopee.co.th",
     is_require_approval: 0,
-    logo: "/images/merchant-logos/gadgethub-electronics.png",
-    logo_desktop: "/images/merchant-logos/gadgethub-electronics.png",
-    logo_mobile: "/images/merchant-logos/gadgethub-electronics-mobile.png",
-    banner: "/images/merchant-logos/gadgethub-electronics.png",
-    logo_circle: "/images/merchant-logos/gadgethub-electronics-mobile.png",
+    // Spelled out rather than `...MERCHANT_STYLEMART`: spreading the same
+    // constant as another template makes two members of the `offerTemplates`
+    // union structurally identical, and TS then infers a `never` type predicate
+    // for `mockOffers.filter(o => !o.disabled)` in dashboardInsightsBuilder.
+    logo: "/images/merchant-logos/stylemart-id.png",
+    logo_desktop: "/images/merchant-logos/stylemart-id.png",
+    logo_mobile: "/images/merchant-logos/stylemart-id-mobile.png",
+    banner: "/images/merchant-logos/stylemart-id.png",
+    logo_circle: "/images/merchant-logos/stylemart-id-mobile.png",
     marketplace_store_offer: true,
     payment_terms: 45,
     preview_url: "https://shopee.co.th",
@@ -821,11 +825,15 @@ export const mockCategories = [
   },
 ];
 
+// One entry per offerTemplates entry — couponOfferRefs indexes this array by
+// template position, so a short list yields `offer_name: undefined` and the
+// coupon search throws. Kept in step with the `names` array in mockOffers.
 const couponBrandNames = [
   "Banana IT TH - CPS",
   "Adidas TH - CPS",
   "AirAsia Travel - CPS",
   "Banana IT TH Food - CPS",
+  "Shopee TH - CPS",
 ];
 
 const couponOfferRefs = offerTemplates.map((t, i) => ({

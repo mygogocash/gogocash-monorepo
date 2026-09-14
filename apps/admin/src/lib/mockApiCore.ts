@@ -42,9 +42,17 @@ import { CATEGORY_ICON_KEYS } from "@/components/policy/CategoryIcon";
 import {
   normalizeOfferDisplayTags,
   normalizeOfferProductTypes,
+  type ClearRefusal,
   type Offer,
+  type StuckReservationRow,
   type TopBrandConfigEntry,
 } from "@/types/api";
+import type {
+  CatalogBanner,
+  CatalogProduct,
+  CatalogShop,
+  CommerceOrder,
+} from "@/types/catalog";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { mockPhoneMatchKey } from "@/lib/mockMyCashbackContact";
 import type { AdminGeoScope } from "@/lib/rbac/geoScope";
@@ -115,7 +123,12 @@ import {
   resolveMarketAvailability,
   type AppOpenPopup,
   type AppOpenPopupDuration,
+  violatesIosEquivalentLoginRule,
+  IOS_EQUIVALENT_LOGIN_RULE_MESSAGE,
   type AppOpenPopupInput,
+  type AuthPlatform,
+  type AuthProviderAvailability,
+  type AuthProviderId,
   type CountryRecord,
   type HomeLayoutModule,
 } from "@gogocash/contracts";
@@ -1763,6 +1776,16 @@ function handleMockGET(
     return ok(paginateFlat(filtered, page, limit));
   }
 
+  // Brand detail. `offer/admin` above is the LIST; the edit screen
+  // (BrandDetailRouteClient) fetches `offer/admin/:id`. Without this branch the
+  // whole brand-edit route renders its "Brand not found" dead-end in mock mode.
+  if (path[0] === "offer" && path[1] === "admin" && path.length === 3) {
+    const offer = mockOffers.find((o) => o._id === path[2]);
+    return offer
+      ? ok(offer)
+      : jsonErr(404, { message: `Offer ${path[2]} not found` });
+  }
+
   if (joined === "point/admin-get-quest") {
     return ok(
       mockQuestStore.map((quest) => ({
@@ -2363,6 +2386,62 @@ function handleMockGET(
 
   if (joined === "admin/affiliate/catalog-coverage") {
     return ok(mockAffiliateCatalogCoverage());
+  }
+
+  if (joined === "admin/affiliate/stuck-reservations") {
+    // Wrapped, not bare — getStuckReservations() reads `data.rows`.
+    return ok({ rows: mockStuckReservations });
+  }
+
+  if (joined === "admin/auth-provider-availability") {
+    const key = authProviderAvailabilityKey(searchParams.get("market"));
+    // A market with no document recorded is "no opinion", i.e. {} — NOT the
+    // base matrix. Falling back to base here would paint a country screen with
+    // the global answer and hide that nothing has been configured for it.
+    return ok(mockAuthProviderAvailability[key] ?? {});
+  }
+
+  if (joined === "admin/catalog/banners") {
+    return ok(mockCatalogBanners);
+  }
+
+  if (joined === "admin/catalog/shops") {
+    return ok(mockCatalogShops);
+  }
+
+  if (joined === "admin/catalog/products") {
+    return ok(mockCatalogProducts);
+  }
+
+  if (joined === "admin/commerce/orders") {
+    return ok(mockCommerceOrders);
+  }
+
+  if (joined === "admin/activity") {
+    const page = Number(searchParams.get("page") ?? 1) || 1;
+    const limit = Number(searchParams.get("limit") ?? 25) || 25;
+    const search = (searchParams.get("search") ?? "").trim().toLowerCase();
+    const action = searchParams.get("action") ?? "";
+    const entityType = searchParams.get("entity_type") ?? "";
+    let rows = mockAdminActivity();
+    if (action) rows = rows.filter((r) => r.action === action);
+    if (entityType) rows = rows.filter((r) => r.entity_type === entityType);
+    if (search) {
+      rows = rows.filter((r) =>
+        [r.summary, r.actor_label, r.action, r.entity_type]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(search)),
+      );
+    }
+    const start = (page - 1) * limit;
+    // Envelope, not a bare array: PlatformActivityTable reads `data.data` and
+    // `data.total` to drive its pager.
+    return ok({
+      data: rows.slice(start, start + limit),
+      total: rows.length,
+      page,
+      limit,
+    });
   }
 
   if (joined === "admin/commission-management/networks") {
@@ -3268,6 +3347,13 @@ async function handleMockPOST(
     return ok(mockMCBDetail);
   }
 
+  // "GoGoCash withdrawable" tile on the withdraw detail page. Static like its
+  // MyCashBack sibling above; a real number matters only in that the tile must
+  // not read "Unavailable" for every user in mock mode.
+  if (path[0] === "withdraw" && path[1] === "check-admin") {
+    return ok({ netAmountTHB: 1250.75 });
+  }
+
   if (path[0] === "withdraw" && path[1] === "distribute-quest-rank") {
     const b = (body && typeof body === "object" ? body : {}) as {
       quest_id?: string;
@@ -4025,6 +4111,41 @@ async function handleMockPOST(
     return ok({ _id: "u_new", ...(body as object) });
   }
 
+  if (joined === "admin/affiliate/stuck-reservations/clear") {
+    const ids = Array.isArray(
+      (body as { reservation_ids?: unknown })?.reservation_ids,
+    )
+      ? (body as { reservation_ids: unknown[] }).reservation_ids.map(String)
+      : [];
+    const refused: Array<{ reservation_id: string; reason: ClearRefusal }> = [];
+    let cleared = 0;
+    for (const id of ids) {
+      const index = mockStuckReservations.findIndex(
+        (row) => row.reservation_id === id,
+      );
+      if (index === -1) {
+        refused.push({ reservation_id: id, reason: "not_found" });
+        continue;
+      }
+      const row = mockStuckReservations[index];
+      // Mirror the API's refusal reasons rather than clearing everything asked
+      // for: a reservation with provider evidence must not be silently dropped.
+      if (!row.clearable) {
+        refused.push({
+          reservation_id: id,
+          reason:
+            row.deeplink_evidence === "review_required"
+              ? "deeplink_review_required"
+              : "provider_status_code_present",
+        });
+        continue;
+      }
+      mockStuckReservations.splice(index, 1);
+      cleared += 1;
+    }
+    return ok({ cleared, refused });
+  }
+
   if (joined === "admin/affiliate/sync-offers") {
     const coverage = mockAffiliateCatalogCoverage();
     return ok({
@@ -4705,6 +4826,242 @@ const mockCountries: CountryRecord[] = SEEDED_COUNTRIES.map((row) => ({
   ...row,
 }));
 
+/**
+ * Social-login availability matrix, keyed by market ("base" is the omit-market
+ * document). Partial on purpose: an absent provider means "no opinion
+ * recorded", not "disabled" — see packages/contracts auth-provider-availability.
+ */
+const mockAuthProviderAvailability: Record<string, AuthProviderAvailability> = {
+  base: {
+    ios: { apple: true, google: true, facebook: false, line: true },
+    android: { google: true, facebook: true, line: true },
+    web: { google: true, facebook: true, line: true },
+    miniapp: { line: true },
+  },
+};
+
+function authProviderAvailabilityKey(market: string | null): string {
+  const trimmed = (market ?? "").trim().toUpperCase();
+  return trimmed || "base";
+}
+
+/**
+ * Append-only platform activity log. Generated rather than hand-listed so the
+ * pager has more than one page to move through.
+ */
+function mockAdminActivity() {
+  const actions = [
+    { action: "withdraw.approve", entity_type: "withdraw" },
+    { action: "offer.update", entity_type: "offer" },
+    { action: "admin.invite", entity_type: "admin_user" },
+    { action: "fee.update", entity_type: "fee" },
+    { action: "conversion.create", entity_type: "conversion" },
+  ] as const;
+  const actors = [
+    { actor_type: "admin" as const, actor_id: "a1", actor_label: "admin" },
+    { actor_type: "admin" as const, actor_id: "a2", actor_label: "ops" },
+    {
+      actor_type: "system" as const,
+      actor_id: undefined,
+      actor_label: "system",
+    },
+  ];
+  return Array.from({ length: 64 }, (_, i) => {
+    const a = actions[i % actions.length];
+    const actor = actors[i % actors.length];
+    return {
+      _id: `act${i + 1}`,
+      occurred_at: new Date(Date.now() - i * 3600_000).toISOString(),
+      actor_type: actor.actor_type,
+      actor_id: actor.actor_id,
+      actor_label: actor.actor_label,
+      action: a.action,
+      entity_type: a.entity_type,
+      entity_id: `${a.entity_type}-${1000 + i}`,
+      summary: `${actor.actor_label} performed ${a.action} on ${a.entity_type}-${1000 + i}`,
+      metadata: { source: "mock" },
+    };
+  });
+}
+
+/** Affiliate mint reservations whose lease is still held past expiry (#1504). */
+const mockStuckReservations: StuckReservationRow[] = [
+  {
+    reservation_id: "rsv_8f31c2",
+    user_id: "u1",
+    offer_id: 1001,
+    merchant_id: 2001,
+    lease_expires_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+    stuck_for_hours: 3,
+    provider_status_code: 504,
+    has_deeplink: false,
+    deeplink_evidence: "missing",
+    clearable: true,
+  },
+  {
+    reservation_id: "rsv_4b90ae",
+    user_id: "u2",
+    offer_id: 1002,
+    merchant_id: 2002,
+    lease_expires_at: new Date(Date.now() - 26 * 3600_000).toISOString(),
+    stuck_for_hours: 26,
+    provider_status_code: null,
+    has_deeplink: true,
+    deeplink_evidence: "review_required",
+    clearable: false,
+  },
+  {
+    reservation_id: "rsv_1d77f0",
+    user_id: "u3",
+    offer_id: 1003,
+    merchant_id: 2003,
+    lease_expires_at: new Date(Date.now() - 9 * 3600_000).toISOString(),
+    stuck_for_hours: 9,
+    provider_status_code: 200,
+    has_deeplink: true,
+    deeplink_evidence: "exact_trusted",
+    clearable: true,
+  },
+];
+
+const mockCatalogBanners: CatalogBanner[] = [
+  {
+    _id: "cb1",
+    title: "Songkran double cashback",
+    subtitle: "13-15 April",
+    image_url: "https://placehold.co/640x200/e2e8f0/64748b.png?text=Songkran",
+    placement: "home_hero",
+    locale: "th",
+    device: "all",
+    cta_type: "shop",
+    cta_value: "gadgethub-th",
+    priority: 1,
+    status: "published",
+  },
+  {
+    _id: "cb2",
+    title: "New arrivals",
+    image_url: "https://placehold.co/640x200/e2e8f0/64748b.png?text=Arrivals",
+    placement: "home_grid",
+    device: "mobile",
+    cta_type: "url",
+    cta_value: "https://www.gogocash.co",
+    priority: 2,
+    status: "draft",
+  },
+];
+
+const mockCatalogShops: CatalogShop[] = [
+  {
+    _id: "cs1",
+    brand_name: "GadgetHub TH",
+    brand_slug: "gadgethub-th",
+    logo: "/images/merchant-logos/gadgethub-th.png",
+    logo_circle: "/images/merchant-logos/gadgethub-th-mobile.png",
+    shop_slug: "gadgethub",
+    shop_status: "published",
+    shop_visible: true,
+    fulfillment_owner: "gogocash",
+    support_email: "support@gogocash.co",
+  },
+  {
+    _id: "cs2",
+    brand_name: "StyleMart ID",
+    brand_slug: "stylemart-id",
+    logo: "/images/merchant-logos/stylemart-id.png",
+    logo_circle: "/images/merchant-logos/stylemart-id-mobile.png",
+    shop_slug: "stylemart",
+    shop_status: "draft",
+    shop_visible: false,
+    fulfillment_owner: "gogocash",
+  },
+];
+
+const mockCatalogProducts: CatalogProduct[] = [
+  {
+    _id: "cp_sku1",
+    title: "Wireless earbuds",
+    slug: "wireless-earbuds",
+    brand_id: "cs1",
+    shop_slug: "gadgethub",
+    default_sku: "GH-EAR-001",
+    price_amount: 149000,
+    currency: "THB",
+    inventory_quantity: 42,
+    reserved_quantity: 3,
+    images: ["https://placehold.co/96x96/e2e8f0/64748b.png?text=Earbuds"],
+    variants: [
+      {
+        sku: "GH-EAR-001",
+        title: "Black",
+        price_amount: 149000,
+        currency: "THB",
+        inventory_quantity: 42,
+        reserved_quantity: 3,
+        active: true,
+      },
+    ],
+    status: "published",
+  },
+  {
+    _id: "cp_sku2",
+    title: "Cotton tote bag",
+    slug: "cotton-tote-bag",
+    brand_id: "cs2",
+    shop_slug: "stylemart",
+    default_sku: "SM-TOTE-002",
+    price_amount: 39000,
+    currency: "THB",
+    inventory_quantity: 0,
+    reserved_quantity: 0,
+    images: [],
+    variants: [],
+    status: "draft",
+  },
+];
+
+const mockCommerceOrders: CommerceOrder[] = [
+  {
+    _id: "co1",
+    order_number: "GG-100241",
+    user_id: "u1",
+    status: "paid",
+    payment_status: "paid",
+    currency: "THB",
+    total_amount: 149000,
+    checkout_session_id: "cs_test_100241",
+    createdAt: new Date(Date.now() - 2 * 86400_000).toISOString(),
+    items: [
+      {
+        title: "Wireless earbuds",
+        variant_sku: "GH-EAR-001",
+        quantity: 1,
+        unit_amount: 149000,
+        currency: "THB",
+      },
+    ],
+  },
+  {
+    _id: "co2",
+    order_number: "GG-100242",
+    user_id: "u2",
+    status: "pending_payment",
+    payment_status: "unpaid",
+    currency: "THB",
+    total_amount: 39000,
+    createdAt: new Date(Date.now() - 5 * 3600_000).toISOString(),
+    items: [
+      {
+        title: "Cotton tote bag",
+        variant_sku: "SM-TOTE-002",
+        quantity: 1,
+        unit_amount: 39000,
+        currency: "THB",
+      },
+    ],
+  },
+];
+
 const mockHomeLayoutByMarket: Record<
   string,
   {
@@ -4763,6 +5120,7 @@ async function handleMockPATCH(
   path: string[],
   joined: string,
   body: unknown,
+  searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const b = (body || {}) as Record<string, unknown>;
 
@@ -4821,6 +5179,35 @@ async function handleMockPATCH(
     }
     row.updatedAt = new Date().toISOString();
     return ok(row);
+  }
+
+  if (joined === "admin/auth-provider-availability") {
+    const key = authProviderAvailabilityKey(searchParams.get("market"));
+    const current = mockAuthProviderAvailability[key] ?? {};
+    // Merge per cell, never replace the document: two admins editing different
+    // platforms in separate tabs must not clobber each other's untouched cells.
+    const next: AuthProviderAvailability = {};
+    for (const platform of Object.keys(current) as AuthPlatform[]) {
+      next[platform] = { ...current[platform] };
+    }
+    for (const [platform, providers] of Object.entries(b)) {
+      if (!providers || typeof providers !== "object") continue;
+      const slot = (next[platform as AuthPlatform] ??= {});
+      for (const [provider, enabled] of Object.entries(
+        providers as Record<string, unknown>,
+      )) {
+        if (typeof enabled === "boolean") {
+          slot[provider as AuthProviderId] = enabled;
+        }
+      }
+    }
+    // The App Store 4.8 rail, enforced here because the real API answers 409
+    // with this exact message and the matrix surfaces it verbatim.
+    if (violatesIosEquivalentLoginRule(next.ios ?? {})) {
+      return jsonErr(409, { message: IOS_EQUIVALENT_LOGIN_RULE_MESSAGE });
+    }
+    mockAuthProviderAvailability[key] = next;
+    return ok(next);
   }
 
   if (path[0] === "admin" && path[1] === "market-availability") {
@@ -5917,9 +6304,21 @@ const WRITE_READ_ALLOWLIST = new Set<string>([
   "admin/list-mycashback-users",
   "admin/getConversionInWithdraw",
   "admin/commission-management/fetch-best",
+  "admin/notification-campaigns/preview",
+]);
+
+/**
+ * Same as WRITE_READ_ALLOWLIST, but these routes carry a trailing `:userId`, so
+ * they are matched on their first two segments. Exact-matching them against the
+ * full joined path never fires — every caller appends an id
+ * (WithdrawDetail.tsx posts `/withdraw/list-check-admin/${id}`), which is why
+ * they sat here as dead entries and left a viewer unable to open a withdraw
+ * detail page.
+ */
+const WRITE_READ_PREFIX_ALLOWLIST = new Set<string>([
   "withdraw/list-check-admin",
   "withdraw/check-my-cashback-admin",
-  "admin/notification-campaigns/preview",
+  "withdraw/check-admin",
 ]);
 
 /**
@@ -5937,6 +6336,7 @@ function requiredWritePermission(
 ): Permission | null {
   if (m === "GET") return null;
   if (WRITE_READ_ALLOWLIST.has(joined)) return null;
+  if (WRITE_READ_PREFIX_ALLOWLIST.has(path.slice(0, 2).join("/"))) return null;
   // Self-service identity: any signed-in admin, matching GET /admin/profile.
   if (joined === "admin/profile" || joined === "admin/change-password") {
     return null;
@@ -6471,7 +6871,7 @@ export async function handleMockApiRequest(
     case "PUT":
       return handleMockPUT(path, joined, body, searchParams);
     case "PATCH":
-      return handleMockPATCH(path, joined, body);
+      return handleMockPATCH(path, joined, body, searchParams);
     case "DELETE":
       return handleMockDELETE(path, joined);
     default:
