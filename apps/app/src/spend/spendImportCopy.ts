@@ -30,3 +30,36 @@ export function spendImportUserMessage(errorCode?: string | null): string {
 
 export const SPEND_IMPORT_STILL_RUNNING =
   "Import is still running. Stay here, or come back in a minute.";
+
+/**
+ * What the member is told when an import lands.
+ *
+ * The parser skips rows it cannot read rather than refusing the file, so a
+ * finished import can be partial. Saying only "up to date" over a partial
+ * import would hide rows the member believes they brought across, so the
+ * count is stated whenever anything was dropped.
+ */
+export function spendImportSuccessCopy(
+  rowOk: number,
+  rowReject: number,
+): { text: string; values?: Record<string, string | number> } {
+  if (rowReject <= 0) {
+    return { text: "Import finished. Your numbers are up to date." };
+  }
+  /*
+   * The counts travel as values against a fixed English sentence rather than
+   * being baked into a template literal. `translateCopy` keys its lookup on the
+   * English text, so an interpolated string can never match the catalogue and
+   * would silently ship untranslated — the trap called out in messages.ts.
+   */
+  if (rowReject === 1) {
+    return {
+      text: "Import finished. {ok} rows added, 1 skipped because we could not read it.",
+      values: { ok: rowOk },
+    };
+  }
+  return {
+    text: "Import finished. {ok} rows added, {skipped} skipped because we could not read them.",
+    values: { ok: rowOk, skipped: rowReject },
+  };
+}

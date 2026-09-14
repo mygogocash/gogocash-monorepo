@@ -29,6 +29,7 @@ import { SPEND_BANKS } from "@mobile/spend/spendFrontPage";
 import { brandMarkFill } from "@mobile/spend/brandMark";
 import {
   SPEND_IMPORT_STILL_RUNNING,
+  spendImportSuccessCopy,
   spendImportUserMessage,
 } from "@mobile/spend/spendImportCopy";
 import { pickSpendImportFile } from "@mobile/spend/pickSpendImportFile";
@@ -194,8 +195,12 @@ export function CustomerSpendImportScreen() {
           if (cancelled) return;
           if (job.status === "succeeded") {
             setJobId(null);
+            const done = spendImportSuccessCopy(
+              job.row_ok ?? 0,
+              job.row_reject ?? 0,
+            );
             setMessage({
-              text: tc("Import finished. Your numbers are up to date."),
+              text: tc(done.text, done.values),
               tone: "good",
             });
           } else if (job.status === "failed") {

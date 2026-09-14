@@ -1088,6 +1088,8 @@
   "spendFromBank": "from your bank",
   "spendImportPageTitle": "More ways to add",
   "spendImportDoneNumbers": "Import finished. Your numbers are up to date.",
+  "spendImportDoneSkippedOne": "Import finished. {ok} rows added, 1 skipped because we could not read it.",
+  "spendImportDoneSkippedMany": "Import finished. {ok} rows added, {skipped} skipped because we could not read them.",
   "spendImportQueuedRead": "Import queued. Stay on this page while we read it.",
   "spendCashbackPurchasesTitle": "Your cashback purchases",
   "spendCashbackPurchasesBody": "Pull in what you already bought through GoGoCash. We skip anything already here.",

@@ -1016,6 +1016,8 @@
   "spendFromBank": "từ ngân hàng của bạn",
   "spendImportPageTitle": "Các cách thêm khác",
   "spendImportDoneNumbers": "Nhập xong. Số liệu đã cập nhật.",
+  "spendImportDoneSkippedOne": "Nhập xong. Đã thêm {ok} dòng, bỏ qua 1 dòng vì không đọc được.",
+  "spendImportDoneSkippedMany": "Nhập xong. Đã thêm {ok} dòng, bỏ qua {skipped} dòng vì không đọc được.",
   "spendImportQueuedRead": "Đã xếp hàng nhập. Ở lại trang này khi chúng tôi đọc.",
   "spendCashbackPurchasesTitle": "Giao dịch hoàn tiền của bạn",
   "spendCashbackPurchasesBody": "Lấy những gì bạn đã mua qua GoGoCash. Mục đã có sẽ được bỏ qua.",

@@ -218,7 +218,7 @@ export class SpendImportService implements OnModuleInit {
             parsed_sum_minor: parsed.parsed_sum_minor,
             file_sum_minor: parsed.file_sum_minor,
             row_ok: parsed.rows.length,
-            row_reject: 0,
+            row_reject: parsed.row_reject,
             error_code: null,
             finished_at: new Date(),
           },

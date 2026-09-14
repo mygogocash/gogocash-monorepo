@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
   SPEND_IMPORT_STILL_RUNNING,
+  spendImportSuccessCopy,
   spendImportUserMessage,
 } from "@mobile/spend/spendImportCopy";
 
@@ -64,4 +65,46 @@ describe("spendImportUserMessage > NOT_A_SLIP", () => {
       expect(translateCopy(copy, locale)).not.toBe(copy);
     },
   );
+});
+
+describe("spendImportSuccessCopy", () => {
+  it("says nothing about skipping when every row landed", () => {
+    expect(spendImportSuccessCopy(412, 0)).toEqual({
+      text: "Import finished. Your numbers are up to date.",
+    });
+  });
+
+  /*
+   * A skipped row is a row the member believes they imported. The old parser
+   * refused the whole file instead, so silence here would be a step backwards.
+   */
+  it("names the skipped rows so they are not lost quietly", () => {
+    expect(spendImportSuccessCopy(412, 3)).toEqual({
+      text: "Import finished. {ok} rows added, {skipped} skipped because we could not read them.",
+      values: { ok: 412, skipped: 3 },
+    });
+  });
+
+  it("uses the singular for a single skipped row", () => {
+    expect(spendImportSuccessCopy(9, 1)).toEqual({
+      text: "Import finished. {ok} rows added, 1 skipped because we could not read it.",
+      values: { ok: 9 },
+    });
+  });
+
+  it("keeps the counts as values so the sentence can be translated", () => {
+    const copy = spendImportSuccessCopy(412, 3);
+    expect(copy.text).not.toMatch(/412|3 skipped/);
+    expect(translateCopy(copy.text, "th", copy.values)).toContain("412");
+  });
+});
+
+describe("spendImportSuccessCopy translation", () => {
+  it("resolves the skipped sentence in Thai and Vietnamese with the counts kept", () => {
+    const copy = spendImportSuccessCopy(412, 3);
+    const th = translateCopy(copy.text, "th", copy.values);
+    const vi = translateCopy(copy.text, "vi", copy.values);
+    expect(th).toBe("นำเข้าเสร็จแล้ว เพิ่ม 412 รายการ ข้าม 3 รายการเพราะอ่านไม่ได้");
+    expect(vi).toBe("Nhập xong. Đã thêm 412 dòng, bỏ qua 3 dòng vì không đọc được.");
+  });
 });

@@ -46,6 +46,7 @@ describe('SpendController.readSlip', () => {
         },
       ],
       file_sum_minor: 24000,
+      row_reject: 0,
       parsed_sum_minor: 24000,
       import_hash: 'hash',
     });
@@ -105,6 +106,7 @@ describe('SpendController.readSlip', () => {
         },
       ],
       file_sum_minor: 500,
+      row_reject: 0,
       parsed_sum_minor: 500,
       import_hash: 'hash',
     });

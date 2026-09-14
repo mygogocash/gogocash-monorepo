@@ -1088,6 +1088,8 @@
   "spendFromBank": "จากธนาคารของคุณ",
   "spendImportPageTitle": "วิธีเพิ่มรายการแบบอื่น",
   "spendImportDoneNumbers": "นำเข้าเสร็จแล้ว ตัวเลขอัปเดตแล้ว",
+  "spendImportDoneSkippedOne": "นำเข้าเสร็จแล้ว เพิ่ม {ok} รายการ ข้าม 1 รายการเพราะอ่านไม่ได้",
+  "spendImportDoneSkippedMany": "นำเข้าเสร็จแล้ว เพิ่ม {ok} รายการ ข้าม {skipped} รายการเพราะอ่านไม่ได้",
   "spendImportQueuedRead": "เข้าคิวนำเข้าแล้ว อยู่หน้านี้ระหว่างที่เราอ่านไฟล์",
   "spendCashbackPurchasesTitle": "รายการซื้อที่ได้เงินคืน",
   "spendCashbackPurchasesBody": "ดึงรายการที่คุณซื้อผ่าน GoGoCash เข้ามา รายการที่มีอยู่แล้วเราจะข้ามให้",

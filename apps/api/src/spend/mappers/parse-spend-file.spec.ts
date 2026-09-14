@@ -64,6 +64,48 @@ describe('parseSpendFile', () => {
     });
   });
 
+  /*
+   * A multi-year export is the whole point of migrate-in. One unreadable row
+   * in the middle of it must cost the member that row, not the file.
+   */
+  it('skips an unreadable row and keeps the rest of the file', () => {
+    const csv =
+      'วันที่,ประเภท,หมวดหมู่,จำนวน\n' +
+      '1/12/2568,รายจ่าย,อาหาร,-290\n' +
+      '32/13/2568,รายจ่าย,อาหาร,-10\n' +
+      '2/12/2568,รายจ่าย,กาแฟ,-60\n';
+    const result = parseSpendFile(Buffer.from(csv, 'utf8'));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows).toHaveLength(2);
+    expect(result.row_reject).toBe(1);
+    expect(result.rows.map((row) => row.amount_minor)).toEqual([29000, 6000]);
+  });
+
+  it('skips a row whose amount cannot be read', () => {
+    const csv =
+      'วันที่,ประเภท,หมวดหมู่,จำนวน\n' +
+      '1/12/2568,รายจ่าย,อาหาร,-290\n' +
+      '2/12/2568,รายจ่าย,อาหาร,ไม่ทราบ\n';
+    const result = parseSpendFile(Buffer.from(csv, 'utf8'));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows).toHaveLength(1);
+    expect(result.row_reject).toBe(1);
+  });
+
+  it('reports sums that count only the rows it actually imported', () => {
+    const csv =
+      'วันที่,ประเภท,หมวดหมู่,จำนวน\n' +
+      '1/12/2568,รายจ่าย,อาหาร,-290\n' +
+      '32/13/2568,รายจ่าย,อาหาร,-10\n';
+    const result = parseSpendFile(Buffer.from(csv, 'utf8'));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.parsed_sum_minor).toBe(29000);
+    expect(result.file_sum_minor).toBe(29000);
+  });
+
   it('rejects a Buddhist date that cannot be calendared', () => {
     const csv = 'วันที่,ประเภท,หมวดหมู่,จำนวน\n32/13/2568,รายจ่าย,อาหาร,-10\n';
     expect(parseSpendFile(Buffer.from(csv, 'utf8'))).toEqual({

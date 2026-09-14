@@ -372,6 +372,7 @@ export class SpendController {
       mapper: job.mapper,
       error_code: job.error_code,
       row_ok: job.row_ok,
+      row_reject: job.row_reject,
       parsed_sum_minor: job.parsed_sum_minor,
     };
   }

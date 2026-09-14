@@ -29,6 +29,8 @@ export type SpendParseOk = {
   ok: true;
   mapper: SpendMapperId;
   rows: SpendParsedRow[];
+  /** Source rows dropped as unreadable. The file still imports without them. */
+  row_reject: number;
   file_sum_minor: number;
   parsed_sum_minor: number;
   import_hash: string;
@@ -115,25 +117,37 @@ export function parseSpendFile(
     return { ok: false, error_code: 'EMPTY' };
   }
 
-  const rows: SpendParsedRow[] = [];
-  let fileSum = 0;
-
-  for (const raw of dataRows) {
-    const amountCell = cell(
+  const amountCellOf = (raw: string[]) =>
+    cell(
       raw,
       col,
       mapper === 'meowjot' ? ['จำนวน', 'amount'] : ['amount', 'จำนวน'],
     );
-    const typeCell = cell(
+  const typeCellOf = (raw: string[]) =>
+    cell(
       raw,
       col,
       mapper === 'meowjot' ? ['ประเภท', 'type'] : ['type', 'ประเภท'],
     );
-    const dateCell = cell(
+  const dateCellOf = (raw: string[]) =>
+    cell(
       raw,
       col,
       mapper === 'meowjot' ? ['วันที่', 'date'] : ['date', 'วันที่'],
     );
+  const isExcluded = (raw: string[]) =>
+    /^(true|1|yes)$/i.test(
+      cell(raw, col, ['exclude report', 'exclude']).trim(),
+    );
+
+  const rows: SpendParsedRow[] = [];
+  let rowReject = 0;
+  let firstRejectCode: SpendParseErrorCode | null = null;
+
+  for (const raw of dataRows) {
+    const amountCell = amountCellOf(raw);
+    const typeCell = typeCellOf(raw);
+    const dateCell = dateCellOf(raw);
     const categoryCell = cell(raw, col, ['หมวดหมู่', 'category', 'หมวด']);
     const walletCell = cell(raw, col, ['จ่ายจาก', 'wallet', 'account']);
     const channelCell = cell(raw, col, ['ช่องทางจ่าย']);
@@ -146,23 +160,28 @@ export function parseSpendFile(
     const noteCell = cell(raw, col, ['โน๊ต', 'note', 'notes', 'description']);
     const tagsCell = cell(raw, col, ['แท็ก', 'tags', 'tag']);
 
-    const excludeCell = cell(raw, col, ['exclude report', 'exclude']);
-    if (/^(true|1|yes)$/i.test(excludeCell.trim())) {
+    if (isExcluded(raw)) {
       continue;
     }
 
     const type = classifyType(typeCell, amountCell);
+    /*
+     * One unreadable row costs the member that row, not the file. A migrate-in
+     * is often years of history, and aborting the whole export on the first bad
+     * cell sent them back to re-export with no idea which line was at fault.
+     * Rejects are counted and reported instead.
+     */
     const amountMinor = bahtToSatang(amountCell);
     if (amountMinor === null) {
-      return { ok: false, error_code: 'BAD_AMOUNT' };
+      rowReject += 1;
+      firstRejectCode ??= 'BAD_AMOUNT';
+      continue;
     }
     const occurredOn = parseOccurredOn(dateCell);
     if (!occurredOn) {
-      return { ok: false, error_code: 'BAD_DATE' };
-    }
-
-    if (type !== 'transfer') {
-      fileSum += amountMinor;
+      rowReject += 1;
+      firstRejectCode ??= 'BAD_DATE';
+      continue;
     }
 
     const category = categoryCell.trim() || 'Other';
@@ -181,6 +200,35 @@ export function parseSpendFile(
     });
   }
 
+  // Nothing survived. Report why rather than importing an empty file.
+  if (rows.length === 0) {
+    return { ok: false, error_code: firstRejectCode ?? 'EMPTY' };
+  }
+
+  /*
+   * Two derivations of the same total, deliberately taken by different routes:
+   * `fileSum` re-reads the source table, `parsedSum` adds up the rows we built
+   * from it. They previously came from the same accumulation, so the guard
+   * below could not fail no matter what went wrong.
+   *
+   * What this catches is a divergence in the row-building block above — a row
+   * dropped, duplicated, or filed as the wrong type on its way into `rows`.
+   * What it cannot catch is a misreading shared by both passes, since both
+   * lean on the same `bahtToSatang` and `classifyType`. It is a guard on the
+   * assembly, not on the parsing.
+   */
+  let fileSum = 0;
+  for (const raw of dataRows) {
+    if (isExcluded(raw)) continue;
+    const amountCell = amountCellOf(raw);
+    const amountMinor = bahtToSatang(amountCell);
+    if (amountMinor === null) continue;
+    if (!parseOccurredOn(dateCellOf(raw))) continue;
+    if (classifyType(typeCellOf(raw), amountCell) !== 'transfer') {
+      fileSum += amountMinor;
+    }
+  }
+
   const parsedSum = rows
     .filter((row) => row.type !== 'transfer')
     .reduce((sum, row) => sum + row.amount_minor, 0);
@@ -193,6 +241,7 @@ export function parseSpendFile(
     ok: true,
     mapper,
     rows,
+    row_reject: rowReject,
     file_sum_minor: fileSum,
     parsed_sum_minor: parsedSum,
     import_hash: createHash('sha256').update(buf).digest('hex'),
@@ -489,6 +538,9 @@ function slipOk(
     ok: true,
     mapper,
     rows: [parsedRow],
+    // A slip is one row read from one image: it either parsed or it failed
+    // above, so there is never a partial reject to report here.
+    row_reject: 0,
     file_sum_minor: row.amount_minor,
     parsed_sum_minor: row.amount_minor,
     import_hash: createHash('sha256').update(buf).digest('hex'),

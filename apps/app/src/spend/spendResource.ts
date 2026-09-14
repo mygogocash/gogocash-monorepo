@@ -78,6 +78,8 @@ export type SpendImportJob = {
   mapper?: string | null;
   error_code?: string | null;
   row_ok?: number;
+  /** Source rows the parser could not read. The rest still imported. */
+  row_reject?: number;
   parsed_sum_minor?: number;
   duplicate?: boolean;
 };

@@ -29,7 +29,9 @@ const source = fs.readFileSync(
  * dynamic error code, its generic catch, and the enqueue-catch ternary).
  */
 const EXPECTED: ReadonlyArray<readonly [string, "good" | "bad"]> = [
-  ['"Import finished. Your numbers are up to date."', "good"],
+  // The finish line is chosen by `spendImportSuccessCopy`: a partial import
+  // names the rows it skipped, so the text is no longer a literal here.
+  ["done.text, done.values", "good"],
   ["spendImportUserMessage(job.error_code)", "bad"],
   ["spendImportUserMessage()", "bad"],
   ["SPEND_IMPORT_STILL_RUNNING", "bad"],
