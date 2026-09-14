@@ -32,12 +32,12 @@ describe("posthog native config > env and dependencies", () => {
   // satisfies its intent and only the tracked minor moves. Contrast the
   // react-native-screens pin in expo-go-compatibility.test.ts, which holds a
   // version DOWN after a launch crash and must not be advanced this way.
-  it("pins posthog-react-native to a current 4.66.x release", () => {
+  it("pins posthog-react-native to a current 4.67.x release", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
     const version = packageJson.dependencies?.["posthog-react-native"] ?? "";
-    expect(version).toMatch(/^4\.66(\.|$)/);
+    expect(version).toMatch(/^4\.67(\.|$)/);
   });
 
   // D8: pin posthog-js so session_recording config keys stay verifiable against a major.

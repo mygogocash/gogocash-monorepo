@@ -130,6 +130,24 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+      # RN 0.x "minors" are ABI events. #2710 pulled @react-native/codegen and
+      # @react-native/babel-plugin-codegen 0.86.3 -> 0.87.1 into the weekly
+      # npm-minor-patch group while react-native and babel-preset-expo stayed
+      # on 0.86.3. Hygiene failed closed:
+      #   lockfile > exact dependency pins agree with the tree (#1568)
+      #   treeHas 0.87.1, wants 0.86.3
+      # These two must move in the same human commit as react-native itself
+      # (device-verified), not as a weekly 0.x semver-minor.
+      - dependency-name: "@react-native/codegen"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "@react-native/babel-plugin-codegen"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
       - dependency-name: "react-native-safe-area-context"
         update-types:
           - "version-update:semver-major"
