@@ -67,6 +67,10 @@ apps/app/public/rss.xml
 # misc
 .worktrees/
 .superpowers/
+# Materialized Expo/agent skills — written by `skills update` from
+# skills-lock.json. Same relationship as node_modules / package-lock.
+# Vendoring this tree was dropped in #1443.
+.agents/
 # Local Mimosa review ledger — per-session hook runs, not product source.
 .mimosa/
 # Cursor hook bookkeeping — per-machine run timestamps and local transcript
