@@ -195,6 +195,23 @@ updates:
       # patch bumps within v7 are allowed in the npm-minor-patch group.
       - dependency-name: "apexcharts"
         update-types: ["version-update:semver-major"]
+      # svgo is pinned to 3.3.5 at root with an override ("svgo": "$svgo") to enforce
+      # the patched security floor for Dependabot alerts #100/#101 (GHSA-w27v-7q3p-w38r).
+      # @svgr/plugin-svgo 8.1.0 pins svgo "^3.0.2", so forcing svgo 4.x breaks SVGR and
+      # violates the dependency-hygiene contract in scripts/dependency-hygiene.test.mjs.
+      # Major bumps stay blocked until SVGR upgrades its peer/dependency range.
+      - dependency-name: "svgo"
+        update-types: ["version-update:semver-major"]
+      # Vitest v5 has major breaking changes across 5 workspaces (apps/admin,
+      # apps/admin-native, apps/app, packages/analytics-schema, packages/brand-shell):
+      # clearMocks defaults to true (breaking mock-dependent test suites), inlines
+      # runner and expect packages, relocates coverage to .vitest/, and removes
+      # entry points. Major migration must be driven deliberately by engineers,
+      # not through automated weekly PR groups. Minor and patch updates remain allowed.
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitest/coverage-v8"
+        update-types: ["version-update:semver-major"]
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions
