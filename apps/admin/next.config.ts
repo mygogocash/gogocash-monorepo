@@ -19,6 +19,13 @@ const assetPrefix =
 
 // Standalone for Node/Docker; static export for Firebase Hosting.
 const nextConfig: NextConfig = {
+  // `next dev` otherwise writes a "This is NOT the Next.js you know" block into
+  // apps/admin/AGENTS.md on every start, leaving an uncommitted diff in the tree
+  // for anyone who runs the dev server. The block has never been part of this
+  // repo's history, and AGENTS.md is a hand-written guide we do not want a tool
+  // editing. Opting out is the documented, declarative fix — Next itself prints
+  // "Set `agentRules: false` in next.config to disable" when it generates one.
+  agentRules: false,
   async redirects() {
     return [
       { source: "/offers", destination: "/brands", permanent: true },
