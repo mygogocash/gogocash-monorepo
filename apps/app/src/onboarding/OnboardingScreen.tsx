@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -40,6 +40,38 @@ const CHIP_UNIT = 0.26;
 const STAGGER_MS = 70;
 
 /**
+ * Drives one element's entrance from 0 to 1, staggered by its index.
+ *
+ * The kick belongs in an effect, not in the component body. Reanimated's strict
+ * mode warns on reading a shared value during render, and here that warning was
+ * pointing at something real: the old code also WROTE during render. A
+ * render-phase side effect is something React is free to run twice or discard,
+ * so the spring could restart on a re-render or never start at all. The
+ * `progress.value === 0` guard it leaned on was an attempt to make a render
+ * idempotent, which an effect gives for free.
+ *
+ * Reduced Motion is handled in both directions: the value starts at 1 so the
+ * first paint is already settled, and the effect re-snaps it if the setting is
+ * turned on while a spring is still in flight.
+ */
+function useEntranceProgress(index: number, reducedMotion: boolean) {
+  const progress = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      progress.value = 1;
+      return;
+    }
+    progress.value = withDelay(
+      index * STAGGER_MS,
+      withSpring(1, motion.spring.gentle),
+    );
+  }, [index, progress, reducedMotion]);
+
+  return progress;
+}
+
+/**
  * One brand or payout mark, on a white chip, springing into place.
  *
  * The chip is white rather than tinted because the marks arrived trimmed to
@@ -58,17 +90,10 @@ function LogoChip({
   reducedMotion: boolean;
 }) {
   const { colors } = useTheme();
-  const progress = useSharedValue(reducedMotion ? 1 : 0);
-
-  // Start the drift the moment the chip mounts. A card the member never swipes
+  // Starts the drift the moment the chip mounts. A card the member never swipes
   // to still pays the (tiny) cost, which is the trade for not wiring scroll
   // position into every chip.
-  if (!reducedMotion && progress.value === 0) {
-    progress.value = withDelay(
-      index * STAGGER_MS,
-      withSpring(1, motion.spring.gentle),
-    );
-  }
+  const progress = useEntranceProgress(index, reducedMotion);
 
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -153,13 +178,7 @@ function PayoutPill({
   width: number;
 }) {
   const { colors } = useTheme();
-  const progress = useSharedValue(reducedMotion ? 1 : 0);
-  if (!reducedMotion && progress.value === 0) {
-    progress.value = withDelay(
-      index * STAGGER_MS,
-      withSpring(1, motion.spring.gentle),
-    );
-  }
+  const progress = useEntranceProgress(index, reducedMotion);
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
     transform: [{ translateX: (1 - progress.value) * -24 }],

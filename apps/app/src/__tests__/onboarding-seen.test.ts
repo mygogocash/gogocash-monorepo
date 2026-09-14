@@ -396,4 +396,43 @@ describe("onboarding route wiring", () => {
     // suggested replacement on purpose, to explain why it is not used.
     expect(helper).not.toMatch(/requestIdleCallback\(/);
   });
+
+  it("kicks the entrance springs from an effect, never during render", () => {
+    /*
+     * Caught on the device, not by a test: Metro logged "[Reanimated] Reading
+     * from `value` during component render" dozens of times per launch. The
+     * warning was pointing at something real. LogoChip and PayoutPill each read
+     * AND wrote a shared value straight in the component body, behind a
+     * `=== 0` guard that was trying to make a render idempotent. A render-phase
+     * write is a side effect React is free to run twice or discard, so the
+     * spring could restart on a re-render or never start at all. Both cards now
+     * share one hook whose writes live in its effect, which is idempotent for
+     * free.
+     */
+    const screen = read("src/onboarding/OnboardingScreen.tsx");
+
+    expect(screen).toMatch(/^function useEntranceProgress\(/m);
+    expect(
+      screen.match(/useEntranceProgress\(index, reducedMotion\)/g),
+    ).toHaveLength(2);
+
+    /*
+     * Every write to the shared value belongs to that hook's effect. Anchored
+     * at a line start so the docblock above it, which quotes the old guard in
+     * order to explain why it is gone, cannot be mistaken for live code.
+     */
+    const hook =
+      /function useEntranceProgress\([\s\S]*?\n}\n/.exec(screen)?.[0] ?? "";
+    expect(hook).toMatch(/useEffect\(\(\) => \{/);
+    expect(screen.match(/^\s+progress\.value =/gm) ?? []).toHaveLength(2);
+    expect(hook.match(/^\s+progress\.value =/gm) ?? []).toHaveLength(2);
+
+    // The render-phase guard must not come back here or in a sibling.
+    for (const file of [
+      "src/onboarding/OnboardingScreen.tsx",
+      "src/onboarding/OnboardingBackdrop.tsx",
+    ]) {
+      expect(read(file)).not.toMatch(/^\s+if \([^)]*\.value ===/m);
+    }
+  });
 });
