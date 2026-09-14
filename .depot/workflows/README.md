@@ -52,13 +52,24 @@ Native Android (`native-android.yml`): set `EXPO_TOKEN` (EAS access token) so
 Gradle remote cache via `apps/app/plugins/withDepotBuildCache.js`. Never name a
 client env `EXPO_PUBLIC_DEPOT_*` — that prefix is inlined into the JS bundle.
 
-PostHog control plane: create protected Depot/GitHub environments named
-`posthog-preview-plan`, `posthog-production-plan`, `posthog-preview-apply`, and
-`posthog-production-apply`. Set `POSTHOG_PROJECT_ID` as an environment
-variable; the reviewed workflow pins GoGoCash to PostHog US so a personal key
-cannot be redirected. Use a read-only personal key for plan and a scoped write
-key for apply. Require reviewer approval on both apply environments.
-Never copy either personal key into Railway runtime variables.
+PostHog control plane: create Depot environments named `posthog-preview-plan`,
+`posthog-production-plan`, `posthog-preview-apply`, and
+`posthog-production-apply`, and scope each key to its environment
+(`depot ci secrets set ... --env posthog-production-apply`). Set
+`POSTHOG_PROJECT_ID` as an environment variable; the reviewed workflow pins
+GoGoCash to PostHog US so a personal key cannot be redirected. Use a read-only
+personal key for plan and a scoped write key for apply. Never copy either
+personal key into Railway runtime variables.
+
+**These environments are secret scopes, not approval gates.** Depot CI lists
+`jobs.<job_id>.environment` ("Deployment environments") as unsupported, so it
+matches the name to pick a secret variant and enforces nothing else; GitHub
+deployment protection rules are unavailable on this org's free plan for a
+private repo. A reviewer approval on the apply environments cannot be turned
+on today — do not document one (#2718). The apply gate is instead
+`confirm_plan_digest`: `plan` prints a digest of the diff it showed, and
+`apply` recomputes it against live state in-process and refuses to write
+unless the operator hands the same digest back.
 
 Web source maps: set branch-scoped variants of `POSTHOG_CLI_API_KEY`,
 `POSTHOG_CLI_PROJECT_ID`, and `POSTHOG_CLI_HOST`, restricted to this repository

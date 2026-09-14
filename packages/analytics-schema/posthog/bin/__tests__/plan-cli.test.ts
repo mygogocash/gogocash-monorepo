@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runPlan } from "../plan-cli.ts";
+import { buildPlan, computePlanDigest } from "../../plan.ts";
+import { PostHogClient } from "../../posthog-client.ts";
 import type { PosthogManifest } from "../../types.ts";
 
 function fixtureManifest(): PosthogManifest {
@@ -77,5 +79,27 @@ describe("runPlan", () => {
       /missing_insight/,
     );
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("runPlan digest handoff", () => {
+  it("given a plan > then the report ends with the digest apply will demand back", async () => {
+    const env = { POSTHOG_PERSONAL_API_KEY: "super-secret-value", POSTHOG_PROJECT_ID: "1" };
+
+    const report = await runPlan(env, { manifest: fixtureManifest(), fetchImpl: emptyListFetch() });
+
+    expect(report).toMatch(/CONFIRM_POSTHOG_PLAN_DIGEST: [0-9a-f]{16}\n$/);
+  });
+
+  it("given the same live state > then plan hands back the digest apply computes", async () => {
+    const env = { POSTHOG_PERSONAL_API_KEY: "k", POSTHOG_PROJECT_ID: "1" };
+
+    const report = await runPlan(env, { manifest: fixtureManifest(), fetchImpl: emptyListFetch() });
+    const handedBack = /CONFIRM_POSTHOG_PLAN_DIGEST: ([0-9a-f]{16})/.exec(report)?.[1];
+
+    const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl: emptyListFetch() });
+    const expected = computePlanDigest(await buildPlan(fixtureManifest(), client, new Map()));
+
+    expect(handedBack).toBe(expected);
   });
 });

@@ -1,8 +1,21 @@
 name: PostHog Control Plane
 
 # Declarative PostHog state is operator-driven only. `plan` uses a read-only
-# personal key. `apply` runs only from main, requires a protected environment
-# approval plus two explicit confirmations, and re-plans after mutation.
+# personal key. `apply` runs only from main, requires three explicit
+# confirmations, and re-plans after mutation.
+#
+# There is NO reviewer approval on this workflow and there cannot be one here:
+# Depot CI lists `jobs.<job_id>.environment` ("Deployment environments") as
+# unsupported, and GitHub deployment protection rules are not available on this
+# org's free plan for a private repo. The `environment:` keys below are load
+# bearing for SECRET SCOPING ONLY — Depot matches an environment-scoped secret
+# variant on that exact name — and grant zero gating. Do not remove them, and
+# do not read them as an approval. See issue #2718.
+#
+# What stands in for the missing second pair of eyes is `confirm_plan_digest`:
+# `plan` prints the digest of the diff it just showed, and `apply` recomputes
+# that digest against live state in-process and refuses to write unless the
+# operator hands the same one back.
 on:
   workflow_dispatch:
     inputs:
@@ -23,6 +36,10 @@ on:
         type: string
       confirm_apply:
         description: Type APPLY for mutation; ignored by plan
+        required: false
+        type: string
+      confirm_plan_digest:
+        description: CONFIRM_POSTHOG_PLAN_DIGEST from the plan you read; ignored by plan
         required: false
         type: string
 
@@ -57,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           [ "$CONFIRM_PROJECT_ID" = "$POSTHOG_PROJECT_ID" ] || {
-            echo "::error::Project confirmation does not match the protected environment."
+            echo "::error::Project confirmation does not match the target project id."
             exit 1
           }
       - name: Read-only manifest plan
@@ -68,6 +85,7 @@ jobs:
             echo "## PostHog plan"
             echo "- Evidence key: ${{ inputs.target }}:${{ github.sha }}"
             echo "- Mode: read-only"
+            echo "- Carry CONFIRM_POSTHOG_PLAN_DIGEST from the log into confirm_plan_digest to apply"
           } >> "$GITHUB_STEP_SUMMARY"
 
   apply:
@@ -82,6 +100,7 @@ jobs:
       POSTHOG_HOST: https://us.posthog.com
       CONFIRM_POSTHOG_APPLY: "1"
       CONFIRM_POSTHOG_PROJECT_ID: ${{ inputs.confirm_project_id }}
+      CONFIRM_POSTHOG_PLAN_DIGEST: ${{ inputs.confirm_plan_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,10 +116,24 @@ jobs:
             exit 1
           }
           [ "$CONFIRM_POSTHOG_PROJECT_ID" = "$POSTHOG_PROJECT_ID" ] || {
-            echo "::error::Project confirmation does not match the protected environment."
+            echo "::error::Project confirmation does not match the target project id."
             exit 1
           }
+          # Shape-checked here so a blank or mistyped dispatch fails before the
+          # personal key reaches a network call. The value itself is checked
+          # against live state inside the apply script, which is the only place
+          # that can compare it without a time-of-check window.
+          case "$CONFIRM_POSTHOG_PLAN_DIGEST" in
+            [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+            *)
+              echo "::error::confirm_plan_digest must be the 16 hex characters printed by a plan run."
+              exit 1
+              ;;
+          esac
       - name: Review plan immediately before apply
+        # Log evidence of the diff and its digest. The binding check is the
+        # in-process one inside analytics:posthog:apply; this step exists so the
+        # run record shows what was applied.
         run: npm run analytics:posthog:plan
       - name: Apply declarative manifest
         run: npm run analytics:posthog:apply
@@ -111,5 +144,5 @@ jobs:
           {
             echo "## PostHog apply"
             echo "- Evidence key: ${{ inputs.target }}:${{ github.sha }}"
-            echo "- Mode: protected manual apply"
+            echo "- Mode: manual apply, digest-confirmed (no reviewer approval exists)"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -146,6 +146,7 @@ const GITLEAKS_BASELINE = '.gitleaksignore';
 const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
 const POSTHOG_CONTROL_PLANE = '.depot/workflows/posthog-control-plane.yml';
+const DEPOT_WORKFLOWS_README = '.depot/workflows/README.md';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const NATIVE_ANDROID = '.depot/workflows/native-android.yml';
 const NATIVE_IOS = '.depot/workflows/native-ios.yml';
@@ -1886,6 +1887,55 @@ test('secret-bearing manual workflows execute only immutable main code', () => {
     railway,
     /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
     'Railway drift must checkout the immutable trusted main SHA',
+  );
+});
+
+// Issue #2718: the apply lane documented a reviewer approval that never ran.
+// Depot CI lists `jobs.<job_id>.environment` as unsupported and this org is on
+// GitHub Free, so no approval gate is configurable — `environment:` only picks
+// a secret variant. The replacement control is a plan digest the operator
+// carries forward, and the docs must never re-promise the approval.
+test('PostHog apply is gated on a plan digest, not an approval that cannot exist', () => {
+  const posthog = stripComments(read(POSTHOG_CONTROL_PLANE));
+  const applyJob = jobBlock(posthog, 'apply');
+
+  assert.match(
+    posthog,
+    /confirm_plan_digest:/,
+    'apply must expose the plan-digest confirmation as a dispatch input',
+  );
+  assert.match(
+    applyJob,
+    /CONFIRM_POSTHOG_PLAN_DIGEST:\s*\$\{\{\s*inputs\.confirm_plan_digest\s*\}\}/,
+    'apply must pass the dispatched digest through to the apply script',
+  );
+  assert.match(
+    applyJob,
+    /environment:\s*posthog-\$\{\{\s*inputs\.target\s*\}\}-apply/,
+    'the apply environment name is load-bearing for Depot secret scoping even though it gates nothing',
+  );
+
+  // The gate has to be enforced where the plan is computed, or live state can
+  // move between a workflow-level check and the first write.
+  const applyCli = read('packages/analytics-schema/posthog/bin/apply-cli.ts');
+  const digestIndex = applyCli.indexOf('assertPlanDigestConfirmed(env, computePlanDigest(');
+  const mutateIndex = applyCli.indexOf('await applyManifest(');
+  assert.ok(digestIndex >= 0, 'apply-cli must verify the operator digest in-process');
+  assert.ok(
+    mutateIndex > digestIndex,
+    'apply-cli must refuse on a stale digest before the first mutation',
+  );
+
+  const readme = read(DEPOT_WORKFLOWS_README);
+  assert.doesNotMatch(
+    readme,
+    /Require reviewer approval/i,
+    'the workflows README must not promise an approval Depot CI cannot enforce (#2718)',
+  );
+  assert.match(
+    readme,
+    /secret scopes, not approval gates/i,
+    'the workflows README must say plainly what the PostHog environments do and do not do',
   );
 });
 

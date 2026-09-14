@@ -73,11 +73,17 @@ uses the project token. Control plane is
 ```bash
 export POSTHOG_PERSONAL_API_KEY   # hidden prompt / existing env — not chat
 export POSTHOG_PROJECT_ID=214303
-npm run analytics:posthog:plan
+npm run analytics:posthog:plan    # prints CONFIRM_POSTHOG_PLAN_DIGEST: <16 hex>
 CONFIRM_POSTHOG_APPLY=1 CONFIRM_POSTHOG_PROJECT_ID=214303 \
+  CONFIRM_POSTHOG_PLAN_DIGEST=<digest from the plan you just read> \
   npm run analytics:posthog:apply
 npm run analytics:posthog:plan    # expect clean/idempotent
 ```
+
+Apply recomputes that digest against live state and refuses to write if it
+moved since your plan. Stale digest → re-run plan, re-read the diff, retry.
+There is no reviewer approval on the Depot lane and none can be configured
+(#2718) — the digest is the control.
 
 Do not paste the key into issues, commits, PR bodies, or tool arguments.
 Missing key → plan exits `Missing required environment variable(s): POSTHOG_PERSONAL_API_KEY` — expected.

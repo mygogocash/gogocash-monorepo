@@ -15,6 +15,8 @@
  * shipped anywhere.
  */
 
+import { createHash } from "node:crypto";
+
 import {
   actionToPayload,
   alertToPayload,
@@ -189,6 +191,39 @@ function formatSection(title: string, entries: PlanEntry[]): string {
     return `  - [${label}] ${entry.kind} "${entry.name}" (key: ${entry.key})${changeNote}`;
   });
   return `${title}:\n${lines.join("\n")}\n`;
+}
+
+/**
+ * Stable fingerprint of a plan, for the `CONFIRM_POSTHOG_PLAN_DIGEST` gate
+ * (see `env.ts`). Depot CI cannot enforce a reviewer approval on the apply
+ * job — `jobs.<job_id>.environment` is unsupported there — so the operator
+ * confirming the digest of a plan they read is the control that replaces it.
+ *
+ * Deliberately NOT a hash of `formatPlanReport` output: an operator's digest
+ * must survive cosmetic report wording and must break on any semantic change.
+ * Sections are read from `Object.keys` so a future entity kind added to `Plan`
+ * cannot fall outside the digest, and sorted so key order never matters.
+ * `changes` is sorted because it is only ever read as a set.
+ *
+ * Sixteen hex characters: this proves the operator read a plan, so the threat
+ * is a typo, not an adversary searching for a collision.
+ */
+export function computePlanDigest(plan: Plan): string {
+  const canonical = Object.keys(plan)
+    .sort()
+    .map((section) => [
+      section,
+      (plan[section as keyof Plan] ?? []).map((entry) => [
+        entry.kind,
+        entry.key,
+        entry.name,
+        entry.action,
+        entry.remoteId ?? null,
+        [...entry.changes].sort(),
+      ]),
+    ]);
+
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
 }
 
 /** Field-names-only by construction (see `diff.ts`) — this never has raw entity content to print. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assertApplyConfirmed,
+  assertPlanDigestConfirmed,
   loadPostHogCredentials,
   resolveAlertSubscriberIds,
 } from "../env.ts";
@@ -139,5 +140,37 @@ describe("resolveAlertSubscriberIds", () => {
     } catch (error) {
       expect((error as Error).message).not.toContain("99999");
     }
+  });
+});
+
+describe("assertPlanDigestConfirmed", () => {
+  it("given the operator's digest exactly matches the plan just computed > then does not throw", () => {
+    expect(() =>
+      assertPlanDigestConfirmed({ CONFIRM_POSTHOG_PLAN_DIGEST: "a1b2c3d4e5f60718" }, "a1b2c3d4e5f60718"),
+    ).not.toThrow();
+  });
+
+  it("given the live plan drifted since the operator read it > then throws naming the var", () => {
+    expect(() =>
+      assertPlanDigestConfirmed({ CONFIRM_POSTHOG_PLAN_DIGEST: "a1b2c3d4e5f60718" }, "0000000000000000"),
+    ).toThrow(/CONFIRM_POSTHOG_PLAN_DIGEST/);
+  });
+
+  it("given a mismatch > then the message carries the digest to re-dispatch with", () => {
+    expect(() =>
+      assertPlanDigestConfirmed({ CONFIRM_POSTHOG_PLAN_DIGEST: "a1b2c3d4e5f60718" }, "0000000000000000"),
+    ).toThrow(/0000000000000000/);
+  });
+
+  it("given CONFIRM_POSTHOG_PLAN_DIGEST is unset > then throws instead of applying an unread plan", () => {
+    expect(() => assertPlanDigestConfirmed({}, "0000000000000000")).toThrow(
+      /CONFIRM_POSTHOG_PLAN_DIGEST/,
+    );
+  });
+
+  it("given a digest pasted with surrounding whitespace and uppercase > then still matches", () => {
+    expect(() =>
+      assertPlanDigestConfirmed({ CONFIRM_POSTHOG_PLAN_DIGEST: "  A1B2C3D4E5F60718 " }, "a1b2c3d4e5f60718"),
+    ).not.toThrow();
   });
 });

@@ -8,7 +8,7 @@
 
 import { loadPostHogCredentials, resolveAlertSubscriberIds, type EnvLike } from "../env.ts";
 import { PostHogClient } from "../posthog-client.ts";
-import { buildPlan, formatPlanReport } from "../plan.ts";
+import { buildPlan, computePlanDigest, formatPlanReport } from "../plan.ts";
 import { MANIFEST } from "../manifest.ts";
 import { validateManifest } from "../validate.ts";
 import type { PosthogManifest } from "../types.ts";
@@ -18,7 +18,13 @@ export interface RunPlanOptions {
   fetchImpl?: typeof fetch;
 }
 
-/** Loads credentials, validates the manifest, diffs it against the live project, and returns a human-readable report. */
+/**
+ * Loads credentials, validates the manifest, diffs it against the live project,
+ * and returns a human-readable report ending in the digest that
+ * `analytics:posthog:apply` demands back (see `assertPlanDigestConfirmed`).
+ * Reading this report and carrying its digest forward is what stands in for
+ * the reviewer approval Depot CI cannot enforce.
+ */
 export async function runPlan(env: EnvLike, options: RunPlanOptions = {}): Promise<string> {
   const manifest = options.manifest ?? MANIFEST;
 
@@ -45,5 +51,5 @@ export async function runPlan(env: EnvLike, options: RunPlanOptions = {}): Promi
   });
 
   const plan = await buildPlan(manifest, client, subscriberIdsByLabel);
-  return formatPlanReport(plan);
+  return `${formatPlanReport(plan)}\nCONFIRM_POSTHOG_PLAN_DIGEST: ${computePlanDigest(plan)}\n`;
 }

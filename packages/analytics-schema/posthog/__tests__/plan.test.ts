@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MANIFEST } from "../manifest.ts";
-import { buildPlan, formatPlanReport } from "../plan.ts";
+import { buildPlan, computePlanDigest, formatPlanReport, type Plan } from "../plan.ts";
 import { PostHogClient } from "../posthog-client.ts";
 import type { PosthogManifest } from "../types.ts";
 
@@ -597,5 +597,40 @@ describe("buildPlan > insights that filter on cohorts", () => {
 
     expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
     expect(plan.insights[0]).toMatchObject({ key: "power_users_weekly", action: "create" });
+  });
+});
+
+describe("computePlanDigest", () => {
+  function planFixture(): Plan {
+    return {
+      actions: [{ kind: "action", key: "activated_shopper", name: "Activated Shopper", action: "create", changes: [] }],
+      cohorts: [],
+      insights: [],
+      dashboards: [],
+      alerts: [],
+      projectConfig: [],
+    };
+  }
+
+  it("given the same plan twice > then returns the identical digest", () => {
+    expect(computePlanDigest(planFixture())).toBe(computePlanDigest(planFixture()));
+  });
+
+  it("given a plan whose entry flips from create to noop > then the digest changes", () => {
+    const changed = planFixture();
+    changed.actions[0]!.action = "noop";
+
+    expect(computePlanDigest(changed)).not.toBe(computePlanDigest(planFixture()));
+  });
+
+  it("given a plan that gains a changed field name > then the digest changes", () => {
+    const changed = planFixture();
+    changed.actions[0]!.changes = ["description"];
+
+    expect(computePlanDigest(changed)).not.toBe(computePlanDigest(planFixture()));
+  });
+
+  it("given any plan > then the digest is short lowercase hex an operator can retype", () => {
+    expect(computePlanDigest(planFixture())).toMatch(/^[0-9a-f]{16}$/);
   });
 });

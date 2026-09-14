@@ -214,19 +214,22 @@ POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... npm run analytics:posthog:pl
 
 # Authenticated, idempotent apply — creates/updates Actions, Cohorts, Insights,
 # Dashboards, and PostHog-synced Alerts to match the manifest.
-# Requires the above plus the explicit confirmation gate:
+# Requires the above plus the explicit confirmation gate. The digest comes
+# from the plan above; apply recomputes it and refuses if live state moved.
 POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... CONFIRM_POSTHOG_APPLY=1 \
-  CONFIRM_POSTHOG_PROJECT_ID=... \
+  CONFIRM_POSTHOG_PROJECT_ID=... CONFIRM_POSTHOG_PLAN_DIGEST=... \
   npm run analytics:posthog:apply
 ```
 
 Optional: `POSTHOG_HOST` overrides the default `https://us.posthog.com` (accepts either the ingestion host or the API host — both resolve correctly).
 
 `analytics:posthog:apply` refuses to run without
-`CONFIRM_POSTHOG_APPLY=1` **and** an exact
-`CONFIRM_POSTHOG_PROJECT_ID` match. Prefer the protected manual Depot lane in
+`CONFIRM_POSTHOG_APPLY=1`, an exact `CONFIRM_POSTHOG_PROJECT_ID` match, **and**
+a `CONFIRM_POSTHOG_PLAN_DIGEST` that still matches the live plan. Prefer the manual Depot lane in
 `.depot/workflows/posthog-control-plane.yml`; keep personal API keys out of
-Railway services. Always run `plan` first and read the diff before `apply`.
+Railway services. That lane has no reviewer approval (Depot CI cannot enforce
+one — #2718); its gate is `confirm_plan_digest`, so run `plan` there first and
+carry its digest into the apply dispatch. Always run `plan` first and read the diff before `apply`.
 
 ### Alert recipients — `POSTHOG_ALERT_SUBSCRIBER_IDS`
 

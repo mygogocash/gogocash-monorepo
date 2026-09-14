@@ -15,16 +15,16 @@ Depot runners, then cut over to **native Depot CI** so the private repo does not
 burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 [ci-workflows](./ci-workflows.md) and [docs/depot.md](../../docs/depot.md).
 
-| Workflow                    | When                             | What                                                                                                                      |
-| --------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`                    | PR → `main`, push → `main`       | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA. |
-| `devsecops.yml`             | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA.                                        |
-| `images.yml`                | push → `preview` / `production`  | Build immutable candidates → scan exact digests → publish GHCR lane tags.                                                 |
-| `pre-deploy-verify.yml`     | push → `preview` / `production`  | Railway acceptance smoke bound to exact deployment identity.                                                              |
-| `mongo-restore-drill.yml`   | weekly + exact-key manual        | Verify Railway archive digest and restore proof; Depot never produces dumps.                                              |
-| `posthog-control-plane.yml` | manual                           | Protected analytics plan/apply/re-plan; personal keys never enter Railway.                                                |
-| `railway-config-drift.yml`  | schedule + manual (main)         | Read-only Railway config/availability drift.                                                                              |
-| `native-android.yml`        | manual                           | `eas build --local` Android on Depot 8-CPU (#1131). EAS still owns credentials + remote versioning.                       |
+| Workflow                    | When                             | What                                                                                                                       |
+| --------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                    | PR → `main`, push → `main`       | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA.  |
+| `devsecops.yml`             | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA.                                         |
+| `images.yml`                | push → `preview` / `production`  | Build immutable candidates → scan exact digests → publish GHCR lane tags.                                                  |
+| `pre-deploy-verify.yml`     | push → `preview` / `production`  | Railway acceptance smoke bound to exact deployment identity.                                                               |
+| `mongo-restore-drill.yml`   | weekly + exact-key manual        | Verify Railway archive digest and restore proof; Depot never produces dumps.                                               |
+| `posthog-control-plane.yml` | manual                           | Analytics plan/apply/re-plan, main-only, gated on a plan digest not a reviewer (#2718); personal keys never enter Railway. |
+| `railway-config-drift.yml`  | schedule + manual (main)         | Read-only Railway config/availability drift.                                                                               |
+| `native-android.yml`        | manual                           | `eas build --local` Android on Depot 8-CPU (#1131). EAS still owns credentials + remote versioning.                        |
 
 **Advisory only** on GitHub Free (no branch protection). Hooks remain
 load-bearing:

@@ -131,3 +131,42 @@ export function assertApplyConfirmed(env: EnvLike): void {
     );
   }
 }
+
+/**
+ * Second half of the apply gate: proves the operator read a plan.
+ *
+ * Depot CI cannot enforce a reviewer approval on the apply job — its
+ * compatibility matrix lists `jobs.<job_id>.environment` ("Deployment
+ * environments") as unsupported, so the environment name there only scopes
+ * secrets. This check is what replaces that missing approval: the operator
+ * dispatches with the digest printed by a plan they actually looked at, and
+ * apply recomputes it against live state immediately before mutating. A
+ * stale digest means the project moved under them, so it fails closed.
+ *
+ * Unlike the rest of this module, the message DOES echo a value. A plan
+ * digest is a one-way hash of field names and entity keys (see `diff.ts`) —
+ * never a credential — and printing the fresh one is the whole recovery path.
+ */
+export function assertPlanDigestConfirmed(
+  env: EnvLike,
+  actualDigest: string,
+): void {
+  // Operators paste this out of a CI step summary, so surrounding whitespace
+  // and casing are transcription noise, not a signal worth failing on.
+  const confirmed = env.CONFIRM_POSTHOG_PLAN_DIGEST?.trim().toLowerCase();
+
+  if (!confirmed) {
+    throw new Error(
+      "Refusing to apply: set CONFIRM_POSTHOG_PLAN_DIGEST to the digest of a plan you read. " +
+        `The plan for the current live state is ${actualDigest}.`,
+    );
+  }
+
+  if (confirmed !== actualDigest) {
+    throw new Error(
+      "Refusing to apply: CONFIRM_POSTHOG_PLAN_DIGEST does not match the current plan, so the " +
+        "project changed since that plan was read. Re-run plan, review the diff, then dispatch " +
+        `again with ${actualDigest}.`,
+    );
+  }
+}

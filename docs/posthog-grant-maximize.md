@@ -70,8 +70,12 @@ project token used by the runtime. They must **never** receive
 runtime ingestion credentials.
 
 Use `.depot/workflows/posthog-control-plane.yml`: `plan` reads with the
-environment-scoped read-only key; `apply` is main-only, requires protected
-environment approval, an exact project-id confirmation, and `APPLY`.
+environment-scoped read-only key; `apply` is main-only and requires an exact
+project-id confirmation, `APPLY`, and `confirm_plan_digest` — the digest a
+plan run printed, which apply recomputes against live state and refuses to
+write without. There is no reviewer approval on that lane and none is
+available: Depot CI does not support deployment environments, and GitHub
+protection rules need a paid plan for a private repo (#2718).
 
 For a local break-glass run, export a scoped personal key into the current
 shell only (never commit or persist it in Railway):
@@ -80,8 +84,9 @@ shell only (never commit or persist it in Railway):
 export POSTHOG_PERSONAL_API_KEY=...
 export POSTHOG_PROJECT_ID=214303
 npm run analytics:posthog:plan
-# review drift
+# review drift, then carry the CONFIRM_POSTHOG_PLAN_DIGEST it printed
 CONFIRM_POSTHOG_APPLY=1 CONFIRM_POSTHOG_PROJECT_ID=214303 \
+  CONFIRM_POSTHOG_PLAN_DIGEST=<digest from that plan> \
   npm run analytics:posthog:apply
 # re-run plan — expect idempotent / clean
 npm run analytics:posthog:plan
