@@ -348,7 +348,7 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
                       } = getBannerSlotRowFields(bannerData, item);
                       const imageSrc = imageId
                         ? pathImage(imageId) ||
-                          `https://placehold.co/96x96.png/e2e8f0/64748b?text=Banner+${item}`
+                          `https://placehold.co/96x96/e2e8f0/64748b.png?text=Banner+${item}`
                         : null;
                       const statusCell = getBannerTableStatusCell({
                         hasSlotContent,

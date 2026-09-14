@@ -171,9 +171,9 @@ export const pathImage = (
   }
 
   if (variant === "banner") {
-    return "https://placehold.co/640x200.png/e2e8f0/64748b?text=Category+banner";
+    return "https://placehold.co/640x200/e2e8f0/64748b.png?text=Category+banner";
   }
-  return "https://placehold.co/96x96.png/e2e8f0/64748b?text=Image";
+  return "https://placehold.co/96x96/e2e8f0/64748b.png?text=Image";
 };
 
 function isPrivateGcsMediaUrl(url: string): boolean {
