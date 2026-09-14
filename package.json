@@ -146,7 +146,7 @@
     "reflect-metadata": "0.2.2",
     "repomix": "^1.18.0",
     "rxjs": "7.8.2",
-    "svgo": "3.3.5",
+    "svgo": "4.1.0",
     "turbo": "^2.10.12",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
