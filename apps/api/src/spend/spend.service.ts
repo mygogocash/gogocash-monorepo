@@ -628,12 +628,17 @@ export class SpendService {
   ): Promise<Map<string, { href: string; offer_name: string }>> {
     const found = new Map<string, { href: string; offer_name: string }>();
     if (!this.offerModel) return found;
-    const unique = [
-      ...new Set(
-        merchants.map(normalizeMerchant).filter((name) => name.length >= 3),
-      ),
-    ];
-    if (unique.length === 0) return found;
+    /*
+     * Keyed by the normalized name the callers look rows up by, but carrying
+     * the words, which normalizing throws away and matching needs.
+     */
+    const unique = new Map<string, string[]>();
+    for (const raw of merchants) {
+      const key = normalizeMerchant(raw);
+      if (key.length < 3 || unique.has(key)) continue;
+      unique.set(key, merchantTokens(raw));
+    }
+    if (unique.size === 0) return found;
     /*
      * The catalogue's own liveness rule, not a hand-written approximation.
      *
@@ -652,20 +657,53 @@ export class SpendService {
     const offers = await this.offerModel
       .find({ ...ACTIVE_OFFER_FILTER })
       .select({ offer_name: 1, merchant_id: 1 })
+      /*
+       * An unsorted read with a cap is an arbitrary 2000 rows: a brand could be
+       * inside the window one month and outside it the next, so a member's hint
+       * appeared and vanished with nothing about their spending having changed.
+       * `_id` is index-backed and never reshuffles.
+       */
+      .sort({ _id: 1 })
       .limit(2000)
       .lean();
-    for (const merchant of unique) {
-      const match = offers.find((offer) => {
-        const name = normalizeMerchant(String(offer.offer_name ?? ''));
-        return (
-          name.length >= 3 &&
-          (name.includes(merchant) || merchant.includes(name))
-        );
-      });
-      if (match) {
-        found.set(merchant, {
-          href: `/offer/${match.merchant_id}`,
-          offer_name: String(match.offer_name),
+    /*
+     * Scored, then chosen — not "whichever row the scan reached first".
+     *
+     * The old rule asked whether either normalized name contained the other.
+     * `normalizeMerchant` strips every separator, so "apple" sat inside
+     * "pineapple" and a purchase at one advertised the other. It also took the
+     * first row that matched, over an unsorted read, so which brand a member
+     * was sent to could change between two identical months.
+     */
+    const offersByScore = offers.map((offer) => ({
+      offer,
+      name: String(offer.offer_name ?? ''),
+      tokens: merchantTokens(String(offer.offer_name ?? '')),
+    }));
+    for (const [key, merchant] of unique) {
+      let best: { score: number; name: string; merchantId: unknown } | null =
+        null;
+      for (const candidate of offersByScore) {
+        const score = merchantMatchScore(merchant, candidate.tokens);
+        if (score === 0) continue;
+        const better =
+          best === null ||
+          score > best.score ||
+          // Same strength: settle it by name so two equal candidates always
+          // resolve the same way, whatever order the read returned them in.
+          (score === best.score && candidate.name.localeCompare(best.name) < 0);
+        if (better) {
+          best = {
+            score,
+            name: candidate.name,
+            merchantId: candidate.offer.merchant_id,
+          };
+        }
+      }
+      if (best) {
+        found.set(key, {
+          href: `/offer/${best.merchantId}`,
+          offer_name: best.name,
         });
       }
     }
@@ -687,6 +725,72 @@ function withCompareTag(
     return [...tags, 'compare'];
   }
   return tags;
+}
+
+/**
+ * A name split into words, rather than flattened into one run of characters.
+ *
+ * `normalizeMerchant` deletes the separators, which is what a lookup key wants
+ * and what matching must not have: with them gone there is no way to tell a
+ * whole word from a fragment of one.
+ */
+function merchantTokens(value: string): string[] {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/[^a-z0-9฀-๿]+/)
+    .filter(Boolean);
+}
+
+/** Whether `needle` appears in `haystack` as a run of whole words. */
+function containsTokenRun(haystack: string[], needle: string[]): boolean {
+  if (needle.length === 0 || needle.length > haystack.length) return false;
+  for (let start = 0; start + needle.length <= haystack.length; start += 1) {
+    let all = true;
+    for (let offset = 0; offset < needle.length; offset += 1) {
+      if (haystack[start + offset] !== needle[offset]) {
+        all = false;
+        break;
+      }
+    }
+    if (all) return true;
+  }
+  return false;
+}
+
+const THAI_CHARACTER = /[฀-๿]/;
+
+/**
+ * How strongly an offer name matches a merchant: 3 exact, 2 whole words, 1 a
+ * Thai fragment, 0 not at all.
+ *
+ * Thai is the reason this is not simply word matching. Thai does not put spaces
+ * between words, so a Thai name is a single token and "โลตัส" would never be
+ * found inside a longer shop name written without spaces. Substring matching
+ * stays available for Thai, with a length floor so a couple of shared letters
+ * cannot carry it — while Latin names, which do have spaces to go on, must
+ * match whole words and can no longer pair "apple" with "pineapple".
+ */
+function merchantMatchScore(
+  merchantTokenList: string[],
+  offerTokenList: string[],
+): number {
+  const merchant = merchantTokenList.join('');
+  const offer = offerTokenList.join('');
+  if (offer.length < 3 || merchant.length < 3) return 0;
+  if (merchant === offer) return 3;
+  if (
+    containsTokenRun(merchantTokenList, offerTokenList) ||
+    containsTokenRun(offerTokenList, merchantTokenList)
+  ) {
+    return 2;
+  }
+  const thai = THAI_CHARACTER.test(merchant) && THAI_CHARACTER.test(offer);
+  if (thai && (merchant.includes(offer) || offer.includes(merchant))) {
+    const shorter = Math.min(merchant.length, offer.length);
+    return shorter >= 4 ? 1 : 0;
+  }
+  return 0;
 }
 
 function normalizeMerchant(value: string): string {

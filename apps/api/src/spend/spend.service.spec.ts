@@ -130,6 +130,78 @@ describe('SpendService diary', () => {
     expect(summary.missed_offer_count).toBe(0);
   });
 
+  /*
+   * Matching ran over a concatenated, punctuation-stripped name, so any brand
+   * whose letters happened to sit inside another's matched it. The hint sends
+   * the member to a shop, so a wrong one is worse than none.
+   */
+  it('does not match a brand whose letters merely sit inside another name', async () => {
+    const { service } = makeService(['Pineapple Store']);
+
+    await service.addTx(USER_ID, {
+      amount_minor: 25000,
+      type: 'expense',
+      occurred_on: '2025-12-03',
+      category: 'ของกิน',
+      merchant: 'Apple',
+    });
+
+    const summary = await service.summary(USER_ID, '2025-12');
+    expect(summary.missed_offer_count).toBe(0);
+  });
+
+  it('matches a brand that is a whole word of a longer merchant name', async () => {
+    const { service } = makeService(['Shopee']);
+
+    await service.addTx(USER_ID, {
+      amount_minor: 25000,
+      type: 'expense',
+      occurred_on: '2025-12-03',
+      category: 'ช้อปปิ้ง',
+      merchant: 'Shopee Thailand',
+    });
+
+    const summary = await service.summary(USER_ID, '2025-12');
+    expect(summary.missed_offer_count).toBe(1);
+  });
+
+  /*
+   * Thai writes a shop name without spaces, so there are no words to match on
+   * and the brand only ever appears as a fragment. Latin names keep the
+   * stricter rule; this is the exception that keeps Thai brands findable.
+   */
+  it('still finds a Thai brand written inside a longer shop name', async () => {
+    const { service } = makeService(['โลตัส']);
+
+    await service.addTx(USER_ID, {
+      amount_minor: 25000,
+      type: 'expense',
+      occurred_on: '2025-12-03',
+      category: 'ของกิน',
+      merchant: 'โลตัสสาขาสีลม',
+    });
+
+    const summary = await service.summary(USER_ID, '2025-12');
+    expect(summary.missed_offer_count).toBe(1);
+  });
+
+  it('picks the exact brand rather than whichever row the scan reached first', async () => {
+    // "Shopee Mall" is listed first on purpose: an unordered first-match scan
+    // returned it for a purchase that names Shopee exactly.
+    const { service } = makeService(['Shopee Mall', 'Shopee']);
+
+    await service.addTx(USER_ID, {
+      amount_minor: 25000,
+      type: 'expense',
+      occurred_on: '2025-12-03',
+      category: 'ช้อปปิ้ง',
+      merchant: 'Shopee',
+    });
+
+    const [row] = await service.listTxs(USER_ID, '2025-12');
+    expect(row.missed_cashback?.offer_name).toBe('Shopee');
+  });
+
   it('counts a real expense at a cashback brand as a missed purchase', async () => {
     const { service } = makeService(['Shopee']);
 
@@ -398,12 +470,16 @@ function makeService(offerNames: string[] = []): {
   const offerModel = {
     find: jest.fn(() => ({
       select: () => ({
-        limit: () => ({
-          lean: async () =>
-            offerNames.map((offer_name) => ({
-              offer_name,
-              merchant_id: 1,
-            })),
+        sort: () => ({
+          limit: () => ({
+            // Returned in the order given, so a test can put the row an
+            // unordered scan used to reach first at the front on purpose.
+            lean: async () =>
+              offerNames.map((offer_name, index) => ({
+                offer_name,
+                merchant_id: index + 1,
+              })),
+          }),
         }),
       }),
     })),

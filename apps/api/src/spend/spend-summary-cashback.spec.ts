@@ -211,7 +211,9 @@ function makeService(
     ? {
         find: jest.fn(() => ({
           select: () => ({
-            limit: () => ({ lean: async () => options.offers }),
+            sort: () => ({
+              limit: () => ({ lean: async () => options.offers }),
+            }),
           }),
         })),
       }
