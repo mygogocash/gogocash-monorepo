@@ -204,6 +204,57 @@ describe("resolveInsightSeries", () => {
     });
   });
 
+  // Summing is a different question from counting, and PostHog answers it only
+  // when told WHICH number: a `sum` with no `math_property` silently returns the
+  // event count, so a referral spend tile would read as a bonus count and the
+  // chart would give no sign of it.
+  it("given a sum series > then carries the property being summed", () => {
+    const series = resolveInsightSeries(
+      {
+        kind: "event",
+        ref: "referral_signup_attributed",
+        math: "sum",
+        mathProperty: "bonus_amount",
+      },
+      new Map(),
+    );
+    expect(series).toEqual({
+      kind: "EventsNode",
+      event: "referral_signup_attributed",
+      name: "referral_signup_attributed",
+      math: "sum",
+      math_property: "bonus_amount",
+    });
+  });
+
+  // Omitted, not sent as undefined, for the reason `name` already is: an absent
+  // key and a null one are different payloads to the drift check (#1728).
+  it("given a counting series > then sends no math_property at all", () => {
+    const series = resolveInsightSeries(
+      { kind: "event", ref: "affiliate_link_opened", math: "total" },
+      new Map(),
+    );
+    expect(series).not.toHaveProperty("math_property");
+  });
+
+  it("given a sum on an action series > then carries the property too", () => {
+    const series = resolveInsightSeries(
+      {
+        kind: "action",
+        ref: "approved_cashback_earner",
+        math: "sum",
+        mathProperty: "payout_amount",
+      },
+      new Map([["approved_cashback_earner", 7]]),
+    );
+    expect(series).toMatchObject({
+      kind: "ActionsNode",
+      id: 7,
+      math: "sum",
+      math_property: "payout_amount",
+    });
+  });
+
   it("given an action series with no resolved id > then throws rather than silently dropping the series", () => {
     expect(() =>
       resolveInsightSeries({ kind: "action", ref: "missing_action" }, new Map()),

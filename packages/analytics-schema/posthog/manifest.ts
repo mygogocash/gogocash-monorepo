@@ -552,6 +552,29 @@ const insights: PosthogManifest["insights"] = [
     properties: [ENV_PRODUCTION],
   },
   {
+    key: "referral_spend_weekly",
+    name: "Referral Spend (Weekly, by currency)",
+    description:
+      "Weekly SUM of referral_signup_attributed.bonus_amount — what the programme cost, not how many bonuses were paid. Split by currency: a bonus is paid in the friend's own, so one combined total would add baht to dollars. Empty until the payout engine is switched on.",
+    kind: "trends",
+    series: [
+      {
+        kind: "event",
+        ref: "referral_signup_attributed",
+        math: "sum",
+        mathProperty: "bonus_amount",
+      },
+    ],
+    interval: "week",
+    // A breakdown, not a `currency = THB` filter. A filter would hide spend in
+    // any other market behind a tile that looks complete, and payouts written
+    // before the currency was recorded (#2610) would vanish rather than show up
+    // as their own bar — which is the signal that the field is missing, not
+    // that the money is.
+    breakdown: "currency",
+    properties: [ENV_PRODUCTION],
+  },
+  {
     key: "referral_invite_landed_weekly",
     name: "Invite landings (Weekly)",
     description: "Weekly total referral_invite_landed volume.",
@@ -976,7 +999,8 @@ const dashboards: PosthogManifest["dashboards"] = [
     key: "quest_referral_retention",
     name: "Quest, Referral & Retention",
     owner: "gamification",
-    description: "Quest completion funnel and referral attribution volume.",
+    description:
+      "Quest completion funnel, referral attribution volume, and what the referral programme costs.",
     sourceEvents: [
       "quest_started",
       "quest_completed",
@@ -991,6 +1015,7 @@ const dashboards: PosthogManifest["dashboards"] = [
       "quest_completion_weekly",
       "quest_started_vs_completed",
       "referral_attributed_weekly",
+      "referral_spend_weekly",
       "referral_invite_landed_weekly",
       "referral_signup_attached_weekly",
       "referral_invite_funnel",

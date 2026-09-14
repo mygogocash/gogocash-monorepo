@@ -36,6 +36,21 @@ export function validateManifest(manifest: PosthogManifest): string[] {
       if (series.kind === "action" && !actionKeys.has(series.ref)) {
         errors.push(`insight "${insight.key}" references unknown action "${series.ref}"`);
       }
+
+      // `sum` and the property it sums only mean anything together. PostHog
+      // given a `sum` with no property quietly counts the events instead — the
+      // tile renders, the number looks plausible, and it answers "how many"
+      // under a label that says "how much". The mirror case is just as quiet: a
+      // property named beside a counting math is ignored outright, so the
+      // manifest would state an intent the dashboard never carries out.
+      if (series.math === "sum" && !series.mathProperty) {
+        errors.push(`insight "${insight.key}" sums with math "sum" but names no mathProperty`);
+      }
+      if (series.mathProperty && series.math !== "sum") {
+        errors.push(
+          `insight "${insight.key}" names mathProperty "${series.mathProperty}" but its math is "${series.math ?? "total"}", which ignores it`,
+        );
+      }
     }
 
     // A retention insight without config would throw deep inside translate,

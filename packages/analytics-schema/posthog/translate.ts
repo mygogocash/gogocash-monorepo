@@ -166,6 +166,7 @@ export function resolveInsightSeries(
       event: series.ref,
       name: series.name ?? series.ref,
       ...(series.math ? { math: series.math } : {}),
+      ...(series.mathProperty ? { math_property: series.mathProperty } : {}),
     };
   }
 
@@ -183,6 +184,7 @@ export function resolveInsightSeries(
     // payload shape (#1728's second round of false drift).
     ...(series.name ? { name: series.name } : {}),
     ...(series.math ? { math: series.math } : {}),
+    ...(series.mathProperty ? { math_property: series.mathProperty } : {}),
   };
 }
 

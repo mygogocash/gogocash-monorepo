@@ -43,6 +43,47 @@ describe("validateManifest", () => {
     ]);
   });
 
+  // PostHog answers a `sum` with no property by counting the events instead, so
+  // the tile renders, the number looks plausible, and it is the wrong question.
+  it("given a sum series with no property to sum > then reports it", () => {
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "referral_spend_weekly",
+      name: "Referral Spend",
+      description: "d",
+      kind: "trends",
+      series: [{ kind: "event", ref: "referral_signup_attributed", math: "sum" }],
+      interval: "week",
+    });
+
+    expect(validateManifest(manifest)).toEqual([
+      'insight "referral_spend_weekly" sums with math "sum" but names no mathProperty',
+    ]);
+  });
+
+  it("given a property to sum on a counting series > then reports it", () => {
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "referral_spend_weekly",
+      name: "Referral Spend",
+      description: "d",
+      kind: "trends",
+      series: [
+        {
+          kind: "event",
+          ref: "referral_signup_attributed",
+          math: "total",
+          mathProperty: "bonus_amount",
+        },
+      ],
+      interval: "week",
+    });
+
+    expect(validateManifest(manifest)).toEqual([
+      'insight "referral_spend_weekly" names mathProperty "bonus_amount" but its math is "total", which ignores it',
+    ]);
+  });
+
   it("given a cohort property filter referencing a missing cohort > then reports it", () => {
     const manifest = emptyManifest();
     manifest.insights.push({

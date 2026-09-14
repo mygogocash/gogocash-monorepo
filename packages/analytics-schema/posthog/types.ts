@@ -155,7 +155,20 @@ export interface InsightSeriesDef {
   kind: "event" | "action";
   ref: EventName | string;
   name?: string;
-  math?: "dau" | "total" | "weekly_active" | "monthly_active";
+  /**
+   * `total` counts events, `dau`/`weekly_active`/`monthly_active` count people,
+   * and `sum` adds up a number those events carry — the only one that answers
+   * "how much" rather than "how many" or "how many people".
+   */
+  math?: "dau" | "total" | "weekly_active" | "monthly_active" | "sum";
+  /**
+   * WHICH number `math: "sum"` adds. Required with it and meaningless without:
+   * PostHog given a `sum` and no property quietly counts the events instead, so
+   * a spend tile would show a payout count under a money label. `validate.ts`
+   * pairs the two, so that can only ever be a manifest bug — never a chart an
+   * operator has to catch by eye.
+   */
+  mathProperty?: string;
 }
 
 export interface InsightEventOrPersonPropertyFilterDef {

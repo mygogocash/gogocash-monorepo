@@ -201,6 +201,27 @@ describe("PH-3.2 — production filtering and money-path insight definitions", (
     }
   });
 
+  // The only chart that answers what the referral programme COSTS. The volume
+  // tile beside it counts the same events, so a `sum` quietly reverted to a
+  // `total` would leave two tiles showing one number under two labels — one of
+  // them money.
+  it("referral_spend_weekly sums the bonus, and never adds two currencies together", () => {
+    const insight = MANIFEST.insights.find((i) => i.key === "referral_spend_weekly");
+    expect(insight?.series).toEqual([
+      { kind: "event", ref: "referral_signup_attributed", math: "sum", mathProperty: "bonus_amount" },
+    ]);
+    // A bonus is paid in the friend's own currency and the event records which.
+    // Without this split the tile sums baht and dollars into one number.
+    expect(insight?.breakdown).toBe("currency");
+  });
+
+  it("the referral dashboard carries the spend tile beside the volume one", () => {
+    const dashboard = MANIFEST.dashboards.find((d) => d.key === "quest_referral_retention");
+    expect(dashboard?.insightKeys).toEqual(
+      expect.arrayContaining(["referral_attributed_weekly", "referral_spend_weekly"]),
+    );
+  });
+
   it("weekly_verified_cashback_earners resolves to the verified_cashback_earner action, not a raw points event", () => {
     const insight = MANIFEST.insights.find((i) => i.key === "weekly_verified_cashback_earners");
     expect(insight?.series).toEqual([{ kind: "action", ref: "verified_cashback_earner", math: "dau" }]);
