@@ -3,6 +3,10 @@ import { UserService } from './user.service';
 import { UserController } from './user.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from './schemas/user.schema';
+import {
+  ReferralLinkOpen,
+  ReferralLinkOpenSchema,
+} from './schemas/referral-link-open.schema';
 import { JwtService } from '@nestjs/jwt';
 import {
   UserMyCashback,
@@ -68,6 +72,9 @@ import {
       // importing QuestTaskEngineModule (avoids a user↔quest cycle). Same
       // shallow pattern PartnerModule uses for identity reattribution.
       { name: QuestOutbox.name, schema: QuestOutboxSchema },
+      // #2608 — the invite-link funnel. Written from the public landing
+      // endpoint, which is the only moment the server learns a link was opened.
+      { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
     ]),
     MediaModule,
     EmailModule,

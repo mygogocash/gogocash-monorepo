@@ -8,7 +8,8 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { resolveReferrerCard } from './referrer-card';
+import { readReferrerCardRecordingOpen } from './referral-link-open';
+import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
@@ -270,15 +271,38 @@ export class UserService {
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
     @Optional() private readonly pdpaConsent?: PdpaConsentService,
+    /*
+     * Optional so every existing construction of this service — the module
+     * graph aside, there are many in tests — keeps working untouched. A missing
+     * model means the funnel loses rows, never that the landing page breaks.
+     */
+    @Optional()
+    @InjectModel(ReferralLinkOpen.name)
+    private readonly referralLinkOpenModel?: Model<ReferralLinkOpen>,
   ) {}
 
   /**
    * Public, pre-authentication: the card an invited friend sees on the landing
    * page — profile picture and username only. Delegates the projection and the
-   * junk rejection to `resolveReferrerCard`, which owns that security boundary.
+   * junk rejection to `resolveReferrerCard`, which owns that security
+   * boundary, and the recording to `readReferrerCardRecordingOpen`.
+   *
+   * This is also the only moment the server learns an invite link was OPENED
+   * (#2608). The open is written down here — counts and stages only, nothing
+   * about the person reading the page — because the funnel otherwise begins at
+   * signup and a friend who stopped short leaves no trace we own.
+   *
+   * Recorded AFTER the card resolves and awaited only for its own errors: the
+   * recorder never throws, so the page render cannot be delayed into failure by
+   * a funnel write. A `null` card is recorded too, and is the more interesting
+   * row — it means the friend was shown nothing.
    */
   async getReferrerCard(value?: string | null) {
-    return resolveReferrerCard(this.userModel, value);
+    return readReferrerCardRecordingOpen(
+      this.userModel,
+      this.referralLinkOpenModel,
+      value,
+    );
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
