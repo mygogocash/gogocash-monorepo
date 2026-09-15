@@ -7,6 +7,14 @@ import {
   ReferralLinkOpen,
   ReferralLinkOpenSchema,
 } from './schemas/referral-link-open.schema';
+import {
+  ReferralVisit,
+  ReferralVisitSchema,
+} from './schemas/referral-visit.schema';
+import {
+  ReferralFunnelDay,
+  ReferralFunnelDaySchema,
+} from './schemas/referral-funnel-day.schema';
 import { JwtService } from '@nestjs/jwt';
 import {
   UserMyCashback,
@@ -75,6 +83,11 @@ import {
       // #2608 — the invite-link funnel. Written from the public landing
       // endpoint, which is the only moment the server learns a link was opened.
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
+      // The same landing, threaded. `ReferralLinkOpen` counts opens and names
+      // nobody, so it cannot say how FAR one friend got; these two can, and
+      // pay for it with a pseudonymous id that deletes itself after 90 days.
+      { name: ReferralVisit.name, schema: ReferralVisitSchema },
+      { name: ReferralFunnelDay.name, schema: ReferralFunnelDaySchema },
     ]),
     MediaModule,
     EmailModule,

@@ -9,11 +9,17 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  normalizeReferralLinkValue,
   recordReferralLinkOpen,
   type ReferralLinkShape,
 } from './referral-link-open';
 import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
+import { ReferralVisit } from './schemas/referral-visit.schema';
+import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
+import { referralVisitDevice } from './referral-device';
+import { isReferralViewTrackingEnabled } from './referral-view-id';
+import { recordReferralVisitStep } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
@@ -283,6 +289,12 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralLinkOpen.name)
     private readonly referralLinkOpenModel?: Model<ReferralLinkOpen>,
+    @Optional()
+    @InjectModel(ReferralVisit.name)
+    private readonly referralVisitModel?: Model<ReferralVisit>,
+    @Optional()
+    @InjectModel(ReferralFunnelDay.name)
+    private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
   ) {}
 
   /**
@@ -311,6 +323,14 @@ export class UserService {
   async recordReferralLinkOpen(input: {
     value?: string | null;
     linkShape?: ReferralLinkShape | null;
+    /**
+     * Request context for the threaded funnel. Read, never stored: the consent
+     * id is used only to ask what this install agreed to, and the agent only to
+     * pick one word from a fixed device list.
+     */
+    consentId?: string | null;
+    viewId?: string | null;
+    userAgent?: string | null;
   }): Promise<void> {
     if (!this.referralLinkOpenModel) return;
     // `resolved` is decided HERE, never accepted from the caller. It is the
@@ -319,9 +339,87 @@ export class UserService {
     // write whichever answer they liked into the funnel.
     const card = await resolveReferrerCard(this.userModel, input.value);
     await recordReferralLinkOpen(this.referralLinkOpenModel, {
+      linkShape: input.linkShape,
+      resolved: card !== null,
+      value: input.value,
+    });
+    await this.recordReferralVisitArrival({
       ...input,
       resolved: card !== null,
     });
+  }
+
+  /**
+   * The same landing, threaded (2026-09-15).
+   *
+   * Two steps come out of one beacon, and the difference between them is the
+   * whole bad-link signal: everyone reaches `link_opened`, but only a friend
+   * whose invite actually resolved reaches `inviter_shown`. A code that is dead
+   * in the wild therefore shows up as a cliff between the two, on the funnel,
+   * without anyone having to go looking for it.
+   *
+   * Off unless `REFERRAL_VIEW_TRACKING_ENABLED` is literally "true": this
+   * writes rows about people who have no account, and a deploy must never be
+   * the thing that starts doing that.
+   */
+  private async recordReferralVisitArrival(input: {
+    value?: string | null;
+    linkShape?: ReferralLinkShape | null;
+    consentId?: string | null;
+    viewId?: string | null;
+    userAgent?: string | null;
+    resolved: boolean;
+  }): Promise<void> {
+    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!isReferralViewTrackingEnabled()) return;
+
+    const referralCode = normalizeReferralLinkValue(input.value);
+    if (!referralCode) return;
+
+    const deps = {
+      funnelModel: this.referralFunnelDayModel,
+      visitModel: this.referralVisitModel,
+    };
+    const base = {
+      consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+      device: referralVisitDevice(input.userAgent),
+      linkShape: input.linkShape ?? null,
+      referralCode,
+      viewId: input.viewId ?? null,
+    };
+
+    await recordReferralVisitStep(deps, { ...base, step: 'link_opened' });
+    if (input.resolved) {
+      await recordReferralVisitStep(deps, { ...base, step: 'inviter_shown' });
+    }
+  }
+
+  /**
+   * Whether this install agreed to be followed through the flow.
+   *
+   * Resolved server-side from our own consent records, never taken from the
+   * request body. The endpoint is unauthenticated, so a client that could
+   * assert its own consent could grant itself the full trail — the one claim on
+   * an open endpoint that must not be believed.
+   *
+   * Fails closed everywhere: no id, no service, no decision row, or a lookup
+   * that throws all mean the friend gets the minimal set. A friend who ticks
+   * the box in the same instant the beacon fires may land on the minimal set
+   * for that one step; the next step they take carries the full one.
+   */
+  private async hasReferralTrackingConsent(
+    consentId?: string | null,
+  ): Promise<boolean> {
+    const id = typeof consentId === 'string' ? consentId.trim() : '';
+    if (!id || !this.pdpaConsent) return false;
+    try {
+      const granted = await this.pdpaConsent.getGrantedPurposes({
+        consentId: id,
+      });
+      return granted.ok && granted.purposes.has('product_analytics');
+    } catch {
+      return false;
+    }
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {

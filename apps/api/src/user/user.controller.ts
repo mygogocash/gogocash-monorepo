@@ -21,6 +21,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { isReferralLinkShape } from './referral-link-open';
+import { resolveReferralViewId } from './referral-view-id';
 import { ReportReferralLinkOpenDto } from './dto/referral-link-open.dto';
 import {
   ClaimMyCashbackByPhoneDto,
@@ -96,18 +97,34 @@ export class UserController {
   @Post('referral-link-open')
   @HttpCode(202)
   @ApiResponse({ status: 202, description: 'Accepted; always the same body' })
-  async recordReferralLinkOpen(@Body() body: ReportReferralLinkOpenDto) {
+  async recordReferralLinkOpen(
+    @Body() body: ReportReferralLinkOpenDto,
+    @Req() req: Request,
+  ) {
     try {
       // Only two facts are taken from the caller, and neither is trusted: the
       // value is re-validated downstream, and the shape is checked against the
       // contract. Whether the code resolves to a member is decided by the
       // server — see the service — because it is the server's own fact and
       // the most load-bearing column in the funnel.
+      //
+      // The rest comes off the request rather than the body, and deliberately:
+      // consent is a claim a client on an open endpoint must not be able to
+      // make about itself, and the view id is derived here so the raw install
+      // id never travels further into the service than the consent lookup.
+      const headers = req?.headers as Record<string, unknown> | undefined;
+      const consentId = headers?.['x-pdpa-consent-id'];
       await this.userService.recordReferralLinkOpen({
+        consentId: typeof consentId === 'string' ? consentId : null,
         value: body?.value,
         linkShape: isReferralLinkShape(body?.link_shape)
           ? body.link_shape
           : null,
+        userAgent:
+          typeof headers?.['user-agent'] === 'string'
+            ? (headers['user-agent'] as string)
+            : null,
+        viewId: resolveReferralViewId({ headers }),
       });
     } catch {
       // The service already swallows write failures; this covers the rest

@@ -12,6 +12,19 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
+const BEACON_CONSENT_ID = 'c_m1x2y3_abcdef123456';
+
+/** The shape the beacon really arrives in: headers only, no session. */
+function beaconRequest() {
+  return {
+    headers: {
+      'user-agent':
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+      'x-pdpa-consent-id': BEACON_CONSENT_ID,
+    },
+  } as never;
+}
+
 describe('UserController', () => {
   let controller: UserController;
   const userService = {
@@ -305,16 +318,67 @@ describe('UserController', () => {
    * never receives the link shape, so LINE arrivals were filed as `ref`.
    */
   describe('POST /user/referral-link-open', () => {
-    it('forwards the value and the shape only the client can know', async () => {
-      await controller.recordReferralLinkOpen({
-        value: 'K7M2QX',
-        link_shape: 'liff_state',
-      });
+    /*
+     * The consent id arrives on the install header the whole app already sends.
+     * It reaches the service raw because only a consent LOOKUP may use it; what
+     * gets written down is the view id derived beside it.
+     */
+    it('takes the install identity off the headers, not the body', async () => {
+      await controller.recordReferralLinkOpen(
+        { value: 'K7M2QX', link_shape: 'ref' },
+        beaconRequest(),
+      );
 
-      expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith({
-        value: 'K7M2QX',
-        linkShape: 'liff_state',
-      });
+      const [call] = userService.recordReferralLinkOpen.mock.calls[0];
+      expect(call.consentId).toBe(BEACON_CONSENT_ID);
+      expect(call.userAgent).toContain('iPhone');
+      expect(call.viewId).toEqual(expect.stringMatching(/^c:/));
+    });
+
+    /*
+     * An unauthenticated caller must not be able to name itself. A consent id
+     * in the body is a claim about who you are on an open endpoint, and the one
+     * claim that would hand the claimant the full behavioural trail.
+     */
+    it('ignores an identity the body tries to assert', async () => {
+      await controller.recordReferralLinkOpen(
+        {
+          value: 'K7M2QX',
+          link_shape: 'ref',
+          consentId: 'c_forged_aaaaaaaaaaaa',
+          viewId: 'c:forged',
+        } as never,
+        beaconRequest(),
+      );
+
+      const [call] = userService.recordReferralLinkOpen.mock.calls[0];
+      expect(call.consentId).toBe(BEACON_CONSENT_ID);
+      expect(call.viewId).not.toBe('c:forged');
+    });
+
+    it('sends no identity at all when the caller sends no consent header', async () => {
+      await controller.recordReferralLinkOpen(
+        { value: 'K7M2QX', link_shape: 'ref' },
+        { headers: {} } as never,
+      );
+
+      const [call] = userService.recordReferralLinkOpen.mock.calls[0];
+      expect(call.consentId).toBeNull();
+      expect(call.viewId).toBeNull();
+    });
+
+    it('forwards the value and the shape only the client can know', async () => {
+      await controller.recordReferralLinkOpen(
+        { value: 'K7M2QX', link_shape: 'liff_state' },
+        beaconRequest(),
+      );
+
+      expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith(
+        expect.objectContaining({
+          value: 'K7M2QX',
+          linkShape: 'liff_state',
+        }),
+      );
     });
 
     /**
@@ -324,11 +388,10 @@ describe('UserController', () => {
      * let anyone write whichever answer they liked into the funnel.
      */
     it('ignores a resolved flag supplied by the caller', async () => {
-      await controller.recordReferralLinkOpen({
-        value: 'ZZZZZZ',
-        link_shape: 'ref',
-        resolved: true,
-      } as never);
+      await controller.recordReferralLinkOpen(
+        { value: 'ZZZZZZ', link_shape: 'ref', resolved: true } as never,
+        beaconRequest(),
+      );
 
       expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith(
         expect.not.objectContaining({ resolved: expect.anything() }),
@@ -336,10 +399,10 @@ describe('UserController', () => {
     });
 
     it('drops a shape outside the contract rather than passing it through', async () => {
-      await controller.recordReferralLinkOpen({
-        value: 'K7M2QX',
-        link_shape: 'qr_poster',
-      });
+      await controller.recordReferralLinkOpen(
+        { value: 'K7M2QX', link_shape: 'qr_poster' },
+        beaconRequest(),
+      );
 
       expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith(
         expect.objectContaining({ linkShape: null }),
@@ -357,10 +420,10 @@ describe('UserController', () => {
       );
 
       await expect(
-        controller.recordReferralLinkOpen({
-          value: 'K7M2QX',
-          link_shape: 'ref',
-        }),
+        controller.recordReferralLinkOpen(
+          { value: 'K7M2QX', link_shape: 'ref' },
+          beaconRequest(),
+        ),
       ).resolves.toEqual({ recorded: true });
     });
 

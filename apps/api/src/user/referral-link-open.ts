@@ -53,6 +53,31 @@ export function isReferralLinkShape(
   );
 }
 
+/**
+ * The one reading of an invite value, shared by everything that records one.
+ *
+ * Extracted so the visit funnel keys its rows on exactly the string the
+ * link-open row already carries. Two normalisers would drift, and the day they
+ * did, the same friend would appear under two codes and every count taken
+ * across them would silently halve.
+ *
+ * Returns '' for anything that was never a link this app produced — junk, a
+ * crawler, or a guess at the six-character space. Recording those would put
+ * noise in the funnel while teaching us nothing about a real invite.
+ *
+ * Note this reads the VALUE; it never derives the SHAPE. A LINE arrival
+ * carries an ordinary code and is told apart only by what the caller reports.
+ */
+export function normalizeReferralLinkValue(value?: string | null): string {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return '';
+  if (REFERRAL_ID_PATTERN.test(raw) && isValidObjectId(raw)) {
+    return new Types.ObjectId(raw).toHexString();
+  }
+  const normalized = normalizeReferralCode(raw);
+  return normalized.length === 6 ? normalized : '';
+}
+
 export type ReferralLinkOpenInput = {
   /** The invite value exactly as the link carried it. */
   value?: string | null;
@@ -83,23 +108,7 @@ export async function recordReferralLinkOpen(
   // rewrite exists to remove.
   if (!isReferralLinkShape(input.linkShape)) return;
 
-  /*
-   * The value still has to be one of the two things a real link carries. A
-   * value that is neither was never a link this app produced — junk, a crawler,
-   * or a guess at the six-character space — and recording it would put noise in
-   * the funnel while teaching us nothing about a real invite.
-   *
-   * Note this is a check on the VALUE, not a derivation of the shape: a LINE
-   * arrival carries an ordinary code, and is told apart only by what the caller
-   * reports.
-   */
-  let code = '';
-  if (REFERRAL_ID_PATTERN.test(raw) && isValidObjectId(raw)) {
-    code = new Types.ObjectId(raw).toHexString();
-  } else {
-    const normalized = normalizeReferralCode(raw);
-    if (normalized.length === 6) code = normalized;
-  }
+  const code = normalizeReferralLinkValue(raw);
   if (!code) return;
 
   const now = input.now ?? new Date();
