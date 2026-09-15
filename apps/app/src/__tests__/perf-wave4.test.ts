@@ -123,8 +123,10 @@ describe("perf wave 4 — query cache, carousel driver, expo-image", () => {
   it("BrandCard > given custom onPress > then it skips Link so search suggestions stay on-screen", () => {
     const brandCard = readMobileFile("src/components/BrandCard.tsx");
 
-    expect(brandCard).toContain("if (props.onPress)");
-    expect(brandCard).toMatch(/if \(props\.onPress\) \{[\s\S]*?return card;/);
+    expect(brandCard).toContain("props.onPress ? (");
+    expect(brandCard).toMatch(
+      /const linkedCard = props\.onPress \? \(\s*card\s*\) :/,
+    );
   });
 
   it("HomeHeroBanners > given remote hero art > then expo-image renders HD-safe hero banners", () => {

@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Link, useRouter } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -12,6 +12,7 @@ import {
   ChevronRight as ChevronRightIcon,
   FileText as FileTextIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -154,7 +155,7 @@ function createStyles(colors: ThemeColors) {
     body: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 23,
     },
     list: {
@@ -183,14 +184,14 @@ function createStyles(colors: ThemeColors) {
     rowTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: typography.labelWeight,
       lineHeight: 20,
     },
     meta: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       marginTop: 2,
     },
   });

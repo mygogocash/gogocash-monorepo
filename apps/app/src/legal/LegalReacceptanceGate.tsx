@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, StyleSheet, View } from "react-native";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
@@ -21,6 +21,7 @@ import {
 } from "@mobile/observability/exceptionIdentity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import {
   acceptCurrentTerms,
@@ -507,7 +508,7 @@ function createStyles(colors: ThemeColors) {
     body: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 21,
       marginTop: spacing.sm,
     },
@@ -522,7 +523,7 @@ function createStyles(colors: ThemeColors) {
     buttonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     card: {
@@ -545,13 +546,13 @@ function createStyles(colors: ThemeColors) {
     dismissButtonText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     link: {
       color: colors.link,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       textDecorationLine: "underline",
     },
     links: { gap: spacing.sm, marginTop: spacing.md },
@@ -567,13 +568,13 @@ function createStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700",
     },
     warning: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 19,
       marginTop: spacing.md,
     },

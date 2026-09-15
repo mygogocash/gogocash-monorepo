@@ -141,7 +141,7 @@ describe("withdraw-method empty-state copy contrast", () => {
   it("keeps the guidance at 15px body size (the shared body style)", () => {
     const body = routeStateSource.match(/\n  body: \{([\s\S]*?)\n  \},/)?.[1] ?? "";
     expect(body).toContain("fontSize: typography.body");
-    expect(typography.body).toBe(15);
+    expect(typography.body).toBe(17);
   });
 
   it.each([

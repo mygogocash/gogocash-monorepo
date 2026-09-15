@@ -1,10 +1,11 @@
 import { Link } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -106,7 +107,7 @@ function createBrandCategoryStyles(colors: ThemeColors) {
     cardTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: typography.labelWeight,
       lineHeight: 24,
       marginTop: 8,

@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Link } from "expo-router";
 
 import favoriteHeroBagImage from "../../assets/favorite-hero-bag.png";
@@ -8,6 +8,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { mobileShellLayout, webFavoriteBrandsPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -111,22 +112,22 @@ function createFavoriteBrandsHeroStyles(colors: ThemeColors) {
     heroTitle: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
       lineHeight: 22,
     },
     heroTitleDesktop: {
-      fontSize: 24,
+      fontSize: 28,
       lineHeight: 31,
     },
     heroDescription: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
     heroDescriptionDesktop: {
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 24,
       maxWidth: 400,
     },
@@ -152,12 +153,12 @@ function createFavoriteBrandsHeroStyles(colors: ThemeColors) {
     heroButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
       lineHeight: 20,
     },
     heroButtonTextDesktop: {
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 24,
     },
     heroBag: {

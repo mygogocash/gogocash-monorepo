@@ -1,4 +1,4 @@
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import {
   webProductDiscovery,
   type WebProductDiscoveryCashbackMin,
@@ -6,6 +6,7 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 import { createDiscoveryScreenStyles } from "./customerDiscoveryStyles";

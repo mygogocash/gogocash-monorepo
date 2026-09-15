@@ -4,7 +4,6 @@ import {
   Linking,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -34,6 +33,7 @@ import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 

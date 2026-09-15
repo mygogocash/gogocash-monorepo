@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import {
   ChevronDown as ChevronDownIcon,
   CircleHelp as HelpIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { minimumTapTargetStyle, TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
@@ -110,7 +111,7 @@ function createCustomerFaqAccordionStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "500",
       lineHeight: 21,
     },
@@ -118,7 +119,7 @@ function createCustomerFaqAccordionStyles(colors: ThemeColors) {
     faqAnswer: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 19,
       paddingLeft: 29,
       paddingTop: 8,

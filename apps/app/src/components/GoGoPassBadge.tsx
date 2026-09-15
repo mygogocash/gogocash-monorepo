@@ -1,9 +1,10 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { isGoGoPassSubscriber } from "@mobile/lib/membershipTier";
 import { typography } from "@mobile/theme/tokens";
+import { Text } from "@mobile/theme/AppText";
 
 // "GOGOPASS" gold pill shown next to the member name. Renders null unless subscribed.
 export function GoGoPassBadge({ tier }: { tier?: string }) {
@@ -37,7 +38,7 @@ const styles = StyleSheet.create({
   label: {
     color: "#1A1400",
     fontFamily: typography.family,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: "700",
     letterSpacing: 0.3,
   },

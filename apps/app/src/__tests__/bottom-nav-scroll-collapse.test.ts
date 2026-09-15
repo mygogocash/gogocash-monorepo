@@ -312,7 +312,7 @@ describe("shrunk-state geometry", () => {
       "utf8",
     );
 
-    expect(parity).toMatch(/bottomNavMinHeight: 62/);
+    expect(parity).toMatch(/bottomNavMinHeight: 76/);
     expect(parity).not.toMatch(/BOTTOM_NAV_COLLAPSED/);
   });
 });

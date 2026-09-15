@@ -75,7 +75,7 @@ describe("Favorite Brands — on the locked sub-page layout", () => {
     // title is the only thing naming the page on a wide screen. Adopting the layout must
     // not cost the page a heading it already had.
     expect(source).toMatch(/\{isDesktop \? \(\s*<Text style=\{styles\.pageTitle\}/);
-    expect(styleBody("pageTitle")).toContain("fontSize: 32");
+    expect(styleBody("pageTitle")).toContain("fontSize: 34");
   });
 
   it("content > keeps every section it had", () => {

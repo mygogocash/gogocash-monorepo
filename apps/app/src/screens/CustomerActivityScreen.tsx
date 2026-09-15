@@ -1,7 +1,7 @@
 import { Link } from "expo-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { NotificationActivityItem } from "@gogocash/contracts";
 
 import {
@@ -26,6 +26,7 @@ import {
   ShieldCheck as SecurityIcon,
   WalletCards as MoneyIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -292,18 +293,18 @@ function createActivityStyles(colors: ThemeColors) {
     rowTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     rowText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
     },
     rowDate: {
       color: colors.placeholder,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       marginTop: 2,
     },
     helperRow: {
@@ -314,7 +315,7 @@ function createActivityStyles(colors: ThemeColors) {
     helperText: {
       color: colors.link,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
   });

@@ -35,7 +35,7 @@ describe("sort-chip typography parity (14 / normal weight)", () => {
     const discovery = readDiscoverySources(mobileRoot);
     const block = styleBlock(discovery, "directorySortPillText");
     expect(block, "directorySortPillText style should exist").not.toBeNull();
-    expect(block).toContain("fontSize: 14");
+    expect(block).toContain("fontSize: 15");
     expect(block).toContain("fontWeight: typography.bodyWeight");
   });
 
@@ -43,7 +43,7 @@ describe("sort-chip typography parity (14 / normal weight)", () => {
     const category = readMobileFile("src/screens/CustomerCategoryDetailScreen.tsx");
     const block = styleBlock(category, "sortPillText");
     expect(block, "sortPillText style should exist").not.toBeNull();
-    expect(block).toContain("fontSize: 14");
+    expect(block).toContain("fontSize: 15");
     expect(block).toContain("fontWeight: typography.bodyWeight");
   });
 });

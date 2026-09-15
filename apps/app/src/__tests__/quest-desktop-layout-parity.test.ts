@@ -126,7 +126,7 @@ describe("Quest desktop two-column layout parity", () => {
   });
 
   // #1336 narrowed this contract to ROW GEOMETRY only. It used to also pin
-  // taskTitle / taskName / taskPointsText to `fontSize: 18` in the name of
+  // taskTitle / taskName / taskPointsText to `fontSize: 20` in the name of
   // "type match" with rank rows — which is precisely the flat, hierarchy-free
   // sizing reported as a bug: header, task title and points pill were all 18pt,
   // so the repeated dark task rows out-shouted the header.

@@ -87,7 +87,7 @@ export function createSpendSharedControlStyles(colors: ThemeColors): {
     segmentButtonLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12.5,
+      fontSize: 13,
       fontWeight: typography.captionWeight,
       lineHeight: 16,
     },

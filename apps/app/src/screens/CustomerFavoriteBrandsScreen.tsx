@@ -1,6 +1,7 @@
 import { Heart as HeartIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useCallback, useMemo, useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
@@ -334,7 +335,7 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
   pageTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: "700",
     lineHeight: 40,
   },

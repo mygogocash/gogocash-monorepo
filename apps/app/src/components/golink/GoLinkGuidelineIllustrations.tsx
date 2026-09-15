@@ -1,9 +1,10 @@
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import Svg, { Circle, Rect } from "react-native-svg";
 
 import logoMarkImage from "../../../assets/nav/logo.png";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ArrowRight, Link2, Share2 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -173,7 +174,7 @@ function createFlowStyles(colors: ThemeColors) {
     label: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 18,
     },
@@ -205,7 +206,7 @@ function createStepStyles(colors: ThemeColors) {
     stepBadgeText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "800",
       lineHeight: 14,
     },
@@ -235,7 +236,7 @@ function createStepStyles(colors: ThemeColors) {
     phoneGoMark: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "800",
     },
   });

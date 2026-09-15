@@ -1,7 +1,8 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 import {
@@ -49,19 +50,19 @@ export function ActivateConfirmSheet({
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700" as const,
     },
     body: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
     },
     meta: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600" as const,
     },
     row: {
@@ -78,7 +79,7 @@ export function ActivateConfirmSheet({
     confirmLabel: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700" as const,
     },
     cancel: {
@@ -91,7 +92,7 @@ export function ActivateConfirmSheet({
     cancelLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600" as const,
     },
   }));

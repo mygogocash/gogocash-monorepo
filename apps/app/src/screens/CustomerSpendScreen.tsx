@@ -16,8 +16,6 @@ import {
   ScrollView,
   Share,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,6 +28,7 @@ import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { BlurView } from "expo-blur";
 import { materialGlass } from "@mobile/theme/elevation";
@@ -1813,7 +1812,6 @@ export function CustomerSpendScreen() {
       </View>
       )}
 
-
       {/*
        * A sheet, not rows in the panel (owner call 2026-08-31, design A). The
        * panel is already the busiest thing on this page and naming a category
@@ -1863,7 +1861,6 @@ export function CustomerSpendScreen() {
     </View>
   );
 }
-
 
 function bangkokToday(): string {
   return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);

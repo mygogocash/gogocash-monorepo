@@ -49,7 +49,7 @@ describe("the page name", () => {
 
   it("keeps its size and weight — only the colour was the question", () => {
     const title = styleBlocks(frame).get("topBarTitle") as string;
-    expect(title).toContain("fontSize: 18");
+    expect(title).toContain("fontSize: 20");
     expect(title).toContain('fontWeight: "600"');
   });
 });

@@ -11,6 +11,7 @@ import {
   Share2 as ShareIcon,
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   AppState,
   Image,
@@ -18,7 +19,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -2184,7 +2184,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       minHeight: 48,
     },
     summaryTitleMobile: {
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 22,
       width: "100%",
     },
@@ -2244,12 +2244,12 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     shopNowText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
     // Owner, 2026-09-04: mobile only. Desktop is theirs to do later.
     shopNowTextCompact: {
-      fontSize: 14,
+      fontSize: 15,
     },
     detailGrid: {
       gap: 32,
@@ -2291,7 +2291,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     cashbackLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: typography.bodyWeight,
       lineHeight: 24,
     },
@@ -2335,13 +2335,13 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       paddingVertical: 8,
     },
     fireIcon: {
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 18,
     },
     tagText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 18,
     },
@@ -2358,7 +2358,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     disclaimer: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 24,
     },
@@ -2374,7 +2374,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     rateSummaryText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 20,
     },
@@ -2382,7 +2382,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     maxCapText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 20,
     },
@@ -2402,13 +2402,13 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     productRateName: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
     },
     productRateValue: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
     productRateToggle: {
@@ -2418,7 +2418,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     productRateToggleText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     // The chip sits in a column, not the tag row, so it has to stop itself from
@@ -2444,7 +2444,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     },
     productRateWas: {
       color: colors.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontVariant: ["tabular-nums"],
       fontWeight: typography.bodyWeight,
       opacity: 0.75,
@@ -2461,7 +2461,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     noteTitle: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
       letterSpacing: 0.4,
       lineHeight: 16,
@@ -2470,7 +2470,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     noteBody: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 22,
     },
@@ -2506,7 +2506,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     trackingLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
       lineHeight: 15,
       textAlign: "center",
@@ -2514,7 +2514,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     trackingDetail: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 15,
       textAlign: "center",
@@ -2522,7 +2522,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     trackingSubtitle: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 13,
       textAlign: "center",
@@ -2550,20 +2550,20 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     referralTitle: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700",
     },
     referralSubtitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
       lineHeight: 20,
     },
     referralBody: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 22,
     },
@@ -2580,7 +2580,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     shareButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     questBannerFrame: {
@@ -2605,7 +2605,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       gap: 12,
     },
     termsEmoji: {
-      fontSize: 24,
+      fontSize: 28,
       lineHeight: 28,
     },
     termsTitleWrap: {
@@ -2615,13 +2615,13 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     termsSubtitle: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
     },
     termsSectionTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
     termsList: {
@@ -2635,14 +2635,14 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     termBulletDot: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 22,
     },
     termBulletText: {
       color: colors.muted,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 22,
     },
@@ -2650,7 +2650,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     termsFreeformBody: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 22,
       ...(Platform.OS === "web"

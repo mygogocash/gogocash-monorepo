@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import {
   formatCompareAsOf,
@@ -9,6 +9,7 @@ import { compareCopy } from "@mobile/screens/compareCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 export function caveatCopy(
@@ -115,7 +116,7 @@ function createVsCardStyles(colors: ThemeColors) {
     heading: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
     },
     row: {
@@ -128,36 +129,36 @@ function createVsCardStyles(colors: ThemeColors) {
       color: colors.ink,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     ourRate: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700",
     },
     theirRate: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
     note: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
     metric: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
     },
     win: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
   });

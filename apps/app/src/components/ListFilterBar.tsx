@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Modal, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { configureStageChange } from "@mobile/theme/stageChange";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   // CalendarDays, not Calendar: they are different glyphs (PhCalendarBlank vs
@@ -247,7 +248,7 @@ export function createListFilterBarStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       outlineColor: "transparent",
       outlineWidth: 0,
       paddingVertical: 0,

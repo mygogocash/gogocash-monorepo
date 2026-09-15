@@ -93,7 +93,7 @@ describe("bottom nav frosted glass", () => {
     // change; what must never change is that getToastBottomClearance DERIVES
     // from this constant rather than hard-coding a number — that derivation is
     // what stops toasts sliding under the nav on notched devices (#1421).
-    expect(read("src/design/webDesignParity.ts")).toContain("bottomNavMinHeight: 62");
+    expect(read("src/design/webDesignParity.ts")).toContain("bottomNavMinHeight: 76");
     expect(read("src/design/webDesignParity.ts")).toContain(
       "mobileShellLayout.bottomNavMinHeight +",
     );

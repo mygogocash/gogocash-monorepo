@@ -12,6 +12,7 @@ import {
   Plus as PlusIcon,
   Search as SearchIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import type { ReactNode } from "react";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -21,8 +22,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -1840,7 +1839,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     formIntro: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 20,
     },
     disabledButton: {
@@ -1952,7 +1951,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     sectionHelp: {
       color: "#656565",
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 19,
     },
     fieldStack: {
@@ -1993,7 +1992,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       backgroundColor: colors.card,
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       left: 8,
       paddingHorizontal: 4,
       position: "absolute",
@@ -2042,7 +2041,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     attachmentRequired: {
@@ -2051,7 +2050,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 17,
     },
     attachmentButton: {
@@ -2072,7 +2071,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentButtonText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     dropdownRoot: {
@@ -2102,7 +2101,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     dropdownTitle: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
       paddingHorizontal: 12,
       paddingVertical: 8,
@@ -2121,7 +2120,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
     },
     dropdownOptionTextSelected: {
       color: colors.primaryDark,
@@ -2154,27 +2153,27 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     dropdownOptionHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       marginLeft: "auto",
       paddingLeft: 8,
     },
     dropdownEmptyText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       paddingHorizontal: 12,
       paddingVertical: 12,
     },
     fieldHelper: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       lineHeight: 16,
     },
     submitError: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
       lineHeight: 18,
     },
@@ -2266,7 +2265,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     submitButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
     },
     /**
@@ -2291,7 +2290,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     claimHistoryIntro: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 19,
     },
     claimHistoryList: {
@@ -2323,7 +2322,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     claimMerchant: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
     },
     claimOrderIdRow: {
@@ -2344,7 +2343,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       // Shrinks beside the copy button rather than pushing it off the row.
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       minWidth: 0,
     },
     claimMetaRow: {
@@ -2355,7 +2354,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     claimMetaText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     quickCardsGrid: {
       flexDirection: "row",
@@ -2419,7 +2418,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     // #1861: the PAINTED box meets the 24pt WCAG 2.5.8 floor. react-native-web
     // ignores hitSlop (theme/tapTarget.ts:8-10), so 18x18 + hitSlop was an 18px
@@ -2433,7 +2432,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentRemoveText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 18,
     },
     // #1861 slice 3 — the failed chip's mark: danger accents from the theme
@@ -2450,7 +2449,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentChipReason: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       lineHeight: 16,
     },
     successRoot: {
@@ -2481,7 +2480,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     successTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 26,
+      fontSize: 28,
       fontWeight: "700",
       lineHeight: 32,
       textAlign: "center",
@@ -2489,7 +2488,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     successBody: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
       maxWidth: 360,
       textAlign: "center",
@@ -2516,7 +2515,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     successOutlineButtonText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
     successPrimaryButton: {
@@ -2533,7 +2532,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     successPrimaryButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
   });

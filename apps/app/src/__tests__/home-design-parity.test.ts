@@ -912,10 +912,10 @@ describe("Expo home design parity", () => {
     const homeFile = readHomeFile();
 
     expect(homeFile).not.toContain("<Text numberOfLines={1} style={styles.sectionTitleSmall}>");
-    expect(homeFile).toMatch(/sectionTitle:\s*\{[\s\S]*?fontSize:\s*18,[\s\S]*?lineHeight:\s*24,/);
-    expect(homeFile).toMatch(/sectionTitleSmall:\s*\{[\s\S]*?fontSize:\s*18,[\s\S]*?lineHeight:\s*24,/);
-    expect(homeFile).toMatch(/sectionEmoji:\s*\{[\s\S]*?fontSize:\s*18,[\s\S]*?lineHeight:\s*24,/);
-    expect(homeFile).toMatch(/topBrandEmoji:\s*\{[\s\S]*?fontSize:\s*18,[\s\S]*?lineHeight:\s*24,/);
+    expect(homeFile).toMatch(/sectionTitle:\s*\{[\s\S]*?fontSize:\s*20,[\s\S]*?lineHeight:\s*24,/);
+    expect(homeFile).toMatch(/sectionTitleSmall:\s*\{[\s\S]*?fontSize:\s*20,[\s\S]*?lineHeight:\s*24,/);
+    expect(homeFile).toMatch(/sectionEmoji:\s*\{[\s\S]*?fontSize:\s*20,[\s\S]*?lineHeight:\s*24,/);
+    expect(homeFile).toMatch(/topBrandEmoji:\s*\{[\s\S]*?fontSize:\s*20,[\s\S]*?lineHeight:\s*24,/);
     expect(homeFile).toContain("flexShrink: 1");
   });
 

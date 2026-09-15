@@ -1,9 +1,10 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 

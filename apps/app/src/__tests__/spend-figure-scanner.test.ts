@@ -292,13 +292,13 @@ describe("the scanner sees through the two known evasions", () => {
         "#F0A868",
         "#33D9AD",
       ),
-      fontSize: 14,
+      fontSize: 15,
     },
 `;
   const NAMED_HUE = `
     frameValue: {
       color: pickThemed(colors, colors.ink, CATEGORY_FUN_HUE),
-      fontSize: 14,
+      fontSize: 15,
     },
 `;
 

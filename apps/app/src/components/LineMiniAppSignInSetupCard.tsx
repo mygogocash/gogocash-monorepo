@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import {
   lineMiniAppSetupAction,
@@ -9,6 +9,7 @@ import {
 } from "@mobile/account/lineAppSignInCompleteness";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -70,14 +71,14 @@ function createLineMiniAppSignInSetupStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
       lineHeight: 22,
     },
     body: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 20,
     },
@@ -93,7 +94,7 @@ function createLineMiniAppSignInSetupStyles(colors: ThemeColors) {
     actionText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
   });

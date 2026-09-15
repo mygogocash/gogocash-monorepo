@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import {
   formatCompareAsOf,
@@ -10,6 +10,7 @@ import { compareCopy } from "@mobile/screens/compareCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { Eye as EyeIcon, EyeSlash as EyeSlashIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
@@ -131,7 +132,7 @@ export function CompareShopSection({
 function createCompareSectionStyles(colors: ThemeColors) {
   const tableText = {
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600" as const,
     lineHeight: 20,
   };
@@ -177,7 +178,7 @@ function createCompareSectionStyles(colors: ThemeColors) {
     meta: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 20,
     },

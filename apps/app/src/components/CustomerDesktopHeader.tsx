@@ -1,6 +1,6 @@
 import { Link, usePathname } from "expo-router";
 import { useMemo, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Image, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
 
 import questHeaderImage from "../../assets/nav/quest-header.png";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -30,6 +30,7 @@ import {
   Storefront,
   type IconComponent,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -371,7 +372,7 @@ function createDesktopHeaderStyles(colors: ThemeColors, surfaces: ThemeSurfaces)
     desktopLocaleSectionTitle: {
       color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     letterSpacing: 0,
     lineHeight: 16,
@@ -394,13 +395,13 @@ function createDesktopHeaderStyles(colors: ThemeColors, surfaces: ThemeSurfaces)
       backgroundColor: colors.primarySoft,
     },
   desktopLocaleOptionFlag: {
-    fontSize: 18,
+    fontSize: 20,
     lineHeight: 20,
   },
     desktopLocaleOptionLabel: {
       color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 20,
   },
@@ -464,7 +465,7 @@ function createDesktopHeaderStyles(colors: ThemeColors, surfaces: ThemeSurfaces)
   desktopCategoryNavText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 21,
   },

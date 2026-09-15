@@ -1,5 +1,6 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { elevationCss } from "@mobile/theme/elevation";
+import { Text } from "@mobile/theme/AppText";
 import Svg, { Path } from "react-native-svg";
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -138,7 +139,7 @@ function createProfileBarStyles(colors: ThemeColors) {
   },
   name: {
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 16,
   },
   namePremium: {
@@ -152,7 +153,7 @@ function createProfileBarStyles(colors: ThemeColors) {
   balance: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontVariant: ["tabular-nums"],
     fontWeight: "500",
     lineHeight: 18,

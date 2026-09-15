@@ -8,14 +8,13 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
@@ -265,7 +264,7 @@ function createSheetStyles(colors: ThemeColors) {
     chipLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
     },
     /*

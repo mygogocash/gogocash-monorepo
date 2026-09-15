@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
 import { SquarePlus as AddIcon } from "@mobile/theme/icons";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Text } from "@mobile/theme/AppText";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -175,7 +176,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
   topBarTitle: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
   },
   headerRow: {
@@ -209,7 +210,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
   addButtonText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
   },
   methodGrid: {

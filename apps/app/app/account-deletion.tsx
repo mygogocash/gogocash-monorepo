@@ -1,8 +1,9 @@
 import { Link } from "expo-router";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -74,33 +75,33 @@ function createAccountDeletionStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "700",
       lineHeight: 30,
     },
     stepTitle: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
       lineHeight: 21,
     },
     body: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
     },
     link: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
     footnote: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
   });

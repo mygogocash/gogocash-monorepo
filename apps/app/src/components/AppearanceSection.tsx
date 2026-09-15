@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webAccountSettingsPage } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { DeviceMobile, Moon, Sun, type IconComponent } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import type { ThemePreference } from "@mobile/theme/themePreference";
@@ -118,7 +119,7 @@ function createStyles(colors: ThemeColors) {
     helper: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     segmentTrack: {
@@ -158,7 +159,7 @@ function createStyles(colors: ThemeColors) {
     segmentLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
       letterSpacing: 0.1,
       lineHeight: 16,

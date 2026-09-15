@@ -3,8 +3,9 @@ import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import {
   LockKeyhole as LockKeyholeIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { planAgeVerificationSubmit } from "@mobile/account/ageVerification";
 import { persistVerifiedBirthdate } from "@mobile/account/ageVerificationResource";
@@ -367,7 +368,7 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
   securityTagText: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
   copy: {
@@ -427,7 +428,7 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
   verifiedTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
     lineHeight: 20,
   },

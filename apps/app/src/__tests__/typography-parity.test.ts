@@ -31,23 +31,23 @@ function collectSourceFiles(dir: string): string[] {
 describe("Expo typography parity", () => {
   it("typography parity > given the Next text scale > then Expo exposes matching shared tokens", () => {
     expect(typography).toMatchObject({
-      action: 15,
-      actionLineHeight: 20,
+      action: 17,
+      actionLineHeight: 22,
       actionWeight: "700",
-      body: 15,
+      body: 17,
       bodyLineHeight: 23,
       bodyWeight: "400",
-      caption: 12,
-      captionLineHeight: 16,
+      caption: 13,
+      captionLineHeight: 18,
       captionWeight: "400",
-      label: 14,
+      label: 15,
       labelLineHeight: 20,
       labelWeight: "500",
       letterSpacing: 0,
-      pageTitle: 32,
-      pageTitleLineHeight: 40,
+      pageTitle: 34,
+      pageTitleLineHeight: 41,
       pageTitleWeight: "600",
-      title: 20,
+      title: 22,
       titleLineHeight: 28,
       titleWeight: "600",
     });
@@ -169,6 +169,6 @@ describe("Expo typography parity", () => {
     ).toBeGreaterThan(pill);
 
     // The reported deltas from the flat-18 baseline: +4 / -2 / -6.
-    expect({ header, pill, title }).toEqual({ header: 22, pill: 12, title: 16 });
+    expect({ header, pill, title }).toEqual({ header: 22, pill: 13, title: 17 });
   });
 });

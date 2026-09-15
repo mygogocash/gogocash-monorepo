@@ -3,7 +3,6 @@ import {
   AppState,
   Platform,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 
@@ -22,6 +21,7 @@ import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { haptics } from "@mobile/lib/haptics";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import {
   premiumCompactOutlineButtonStyle,
   premiumOutlineButtonTextStyle,
@@ -219,7 +219,7 @@ function createOsGrantChecklistStyles(colors: ThemeColors) {
     sectionHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 21,
     },
     stack: {
@@ -249,13 +249,13 @@ function createOsGrantChecklistStyles(colors: ThemeColors) {
     rowStatus: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     rowHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
     openButton: premiumCompactOutlineButtonStyle(colors),

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Globe as GlobeIcon, Search as SearchIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";

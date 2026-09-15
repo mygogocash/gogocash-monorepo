@@ -15,6 +15,40 @@ function normalizeSource(source: string) {
   return source.replace(/\s+/g, " ");
 }
 
+function collectProductionSources(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "__tests__" || entry.name === "test-support") {
+        continue;
+      }
+      files.push(...collectProductionSources(fullPath));
+      continue;
+    }
+    if (entry.isFile() && (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts"))) {
+      files.push(fullPath);
+    }
+  }
+  return files;
+}
+
+const productionFiles = collectProductionSources(path.join(mobileRoot, "src"));
+
+function relative(file: string) {
+  return path.relative(mobileRoot, file);
+}
+
+/**
+ * Token / ladder modules may *define* native shadow* objects. Applying those
+ * objects to a View on web logs the RN-web deprecation. Production UI must
+ * use `boxShadow` instead.
+ */
+const SHADOW_TOKEN_FILES = new Set([
+  "src/theme/tokens.ts",
+  "src/theme/elevation.ts",
+]);
+
 // react-native-web (0.21) deprecates the per-prop shadow* / textShadow* style props
 // in favor of the CSS `boxShadow` / `textShadow` shorthands, and logs a console warning
 // for each deprecated prop it processes. RN core (native) still uses the per-prop form,
@@ -32,37 +66,46 @@ describe("react-native-web style deprecation warnings stay fixed", () => {
     expect(toast).not.toContain("...shadows.bottomNav");
   });
 
+  it("production UI > given customer sources > then no file spreads native shadow tokens into styles", () => {
+    const offenders: string[] = [];
+    for (const file of productionFiles) {
+      const source = fs.readFileSync(file, "utf8");
+      if (source.includes("...shadows.card") || source.includes("...shadows.bottomNav")) {
+        offenders.push(relative(file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("production UI > given customer sources > then View styles do not apply per-prop shadow* (web deprecation)", () => {
+    const offenders: string[] = [];
+    for (const file of productionFiles) {
+      const rel = relative(file);
+      if (SHADOW_TOKEN_FILES.has(rel)) continue;
+      const source = fs.readFileSync(file, "utf8");
+      if (
+        /\bshadowOffset\s*:/.test(source) ||
+        /\bshadowOpacity\s*:/.test(source) ||
+        /\bshadowRadius\s*:/.test(source)
+      ) {
+        offenders.push(rel);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it("non-interactive overlays > given customer UI sources > then pointerEvents lives in style, not the deprecated prop", () => {
     // react-native-web 0.21 deprecates `pointerEvents` as a PROP (logs "props.pointerEvents
     // is deprecated. Use style.pointerEvents"). RN 0.85 supports `style.pointerEvents` on web
     // AND native, so the cross-platform fix moves it into the style object.
-    const srcRoot = path.join(mobileRoot, "src");
-    const files: string[] = [];
-
-    function walk(dir: string) {
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        const fullPath = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (entry.name === "__tests__" || entry.name === "test-support") {
-            continue;
-          }
-          walk(fullPath);
-          continue;
-        }
-        if (entry.isFile() && (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts"))) {
-          files.push(fullPath);
-        }
+    const offenders: string[] = [];
+    for (const file of productionFiles) {
+      const source = fs.readFileSync(file, "utf8");
+      if (/pointerEvents=/.test(source)) {
+        offenders.push(relative(file));
       }
     }
-
-    walk(srcRoot);
-
-    for (const file of files) {
-      const source = fs.readFileSync(file, "utf8");
-      expect(source, `${path.relative(mobileRoot, file)} must not pass pointerEvents as a prop`).not.toMatch(
-        /pointerEvents=/
-      );
-    }
+    expect(offenders).toEqual([]);
 
     // #1868 made the toast pill tap-to-dismiss, so its OVERLAY moved from
     // "none" to "box-none": touches pass through the band to the app, and only
@@ -93,5 +136,20 @@ describe("react-native-web style deprecation warnings stay fixed", () => {
     // (so it is never emitted on web), not applied unconditionally.
     expect(normalized).toContain("Platform.select");
     expect(normalized).toContain("textShadowColor:");
+  });
+
+  it("production UI > given textShadow* > then web always gets the CSS shorthand, never the per-prop form alone", () => {
+    const offenders: string[] = [];
+    for (const file of productionFiles) {
+      const source = fs.readFileSync(file, "utf8");
+      if (!/textShadow(Color|Offset|Radius)\s*:/.test(source)) {
+        continue;
+      }
+      const normalized = normalizeSource(source);
+      if (!normalized.includes("Platform.select") || !/web:\s*\{\s*textShadow:/.test(normalized)) {
+        offenders.push(relative(file));
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

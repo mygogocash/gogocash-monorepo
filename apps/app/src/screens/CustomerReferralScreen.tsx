@@ -3,12 +3,12 @@ import {
   ChevronDown as ChevronDownIcon,
   Copy as ContentCopyIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useState } from "react";
 import {
   Linking,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -198,8 +198,6 @@ function useCopyReferralLink(
   };
 }
 
-
-
 /*
  * The mint sweep under the two copy controls — the base layer of the My Wallet hero's
  * glass panel, which is the surface the owner pointed at.
@@ -225,7 +223,6 @@ const EARN_PANEL_TEST_ID = "referral-earn-panel";
  * the same radius — two literals here would drift and reopen the green corner wedges.
  */
 const EARN_PANEL_RADIUS = 20;
-
 
 function ReferralEarnCard({
   displayLink,
@@ -670,7 +667,6 @@ function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] |
   );
 }
 
-
 /**
  * One friend, as two stages and a counter.
  *
@@ -883,8 +879,6 @@ function ReferralFaqsSection() {
   );
 }
 
-
-
 function createReferralScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
   /*
@@ -1026,7 +1020,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   copyLabel: {
     color: colors.onPrimaryDark,
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "700",
     lineHeight: 26,
   },
@@ -1088,7 +1082,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   inviteUser: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   inviteMeta: {
@@ -1120,13 +1114,13 @@ function createReferralScreenStyles(colors: ThemeColors) {
   inviteProgressLabel: {
     color: colors.textSoft,
     fontFamily: typography.family,
-    fontSize: 11.5,
+    fontSize: 13,
   },
   inviteEarned: { alignItems: "flex-end" },
   inviteEarnedAmount: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   // A friend who has earned nothing yet: the number stays, quietly.
@@ -1134,7 +1128,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   inviteEarnedCaption: {
     color: colors.textSoft,
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
   },
   // #1864 — the empty-invites card/typography moved to the shared CustomerRouteState.
   /*
@@ -1192,7 +1186,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
      */
     color: pickThemed(colors, colors.accent, colors.primary),
     fontFamily: typography.family,
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "700",
   },
   rewardRowLabel: {
@@ -1221,7 +1215,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     color: pickThemed(colors, colors.ink, colors.muted),
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 11.5,
+    fontSize: 13,
     lineHeight: 16,
     minWidth: 0,
   },
@@ -1276,7 +1270,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     flexShrink: 1,
     minWidth: 0,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
   },
   stepsSection: {
@@ -1285,7 +1279,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   stepsKicker: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     letterSpacing: 0.3,
   },
@@ -1316,14 +1310,14 @@ function createReferralScreenStyles(colors: ThemeColors) {
   stepNumberText: {
     color: pickThemed(colors, "#00875A", colors.accentSoft),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "800",
   },
   stepCardText: {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     lineHeight: 22,
   },
   faqSection: {

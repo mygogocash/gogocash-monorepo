@@ -48,14 +48,13 @@ describe("the display scale", () => {
     expect(line).toBeGreaterThan(size);
   });
 
-  it("changes nothing in the shipped scale", () => {
-    // Additive only — 149 files import this module.
-    expect(typography.pageTitle).toBe(32);
-    expect(typography.pageTitleLineHeight).toBe(40);
+  it("keeps display steps above the heading scale", () => {
+    expect(typography.pageTitle).toBe(34);
+    expect(typography.pageTitleLineHeight).toBe(41);
     expect(typography.headline).toBe(28);
-    expect(typography.title).toBe(20);
+    expect(typography.title).toBe(22);
     expect(typography.titleLineHeight).toBe(28);
-    expect(typography.body).toBe(15);
+    expect(typography.body).toBe(17);
   });
 });
 
@@ -228,10 +227,6 @@ describe("display-size type in the app", () => {
    * spelling fails this test so somebody decides deliberately.
    */
   const UNRESOLVED_SPELLINGS = new Set([
-    "scaled(10.5)",
-    "scaled(19)",
-    "scaled(10)",
-    "scaled(9.5)",
     "SPEND_INTRO_CUP_LOOK.fontSize",
     "typography.caption + SPEND_INTRO_CAPTION_LIFT",
     "INTRO_HEADLINE_SIZE",

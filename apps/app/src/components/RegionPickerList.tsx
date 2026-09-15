@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { LocaleOption } from "@mobile/components/LocaleRegionPrimitives";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -8,6 +8,7 @@ import {
   type RegionPickerOption,
 } from "@mobile/i18n/regionPickerOptions";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { TextInput } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
@@ -81,7 +82,7 @@ function createRegionPickerListStyles(colors: ThemeColors) {
       borderWidth: 1,
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       marginTop: spacing.xs,
       minHeight: 40,
       paddingHorizontal: spacing.md,

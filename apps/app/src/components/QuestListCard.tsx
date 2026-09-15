@@ -1,10 +1,11 @@
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { QuestListCard as QuestListCardData } from "@mobile/quest/questListMapper";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, typography } from "@mobile/theme/tokens";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { questMediaAspectRatio } from "@gogocash/contracts";
 
@@ -193,7 +194,7 @@ const createStyles = (colors: ThemeColors) =>
     caption: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: scaled(10.5),
+      fontSize: 15,
     },
     prizeValue: {
       // The drawing paints this #17A673 in light mode, which is not one of the
@@ -201,7 +202,7 @@ const createStyles = (colors: ThemeColors) =>
       // and an exact match at #33D9AD in dark).
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: scaled(19),
+      fontSize: 28,
       // The drawing tightens this by -.02em; the app forbids negative letter
       // spacing in Expo text styles (typography parity), so it stays at zero.
       fontWeight: "800",
@@ -209,7 +210,7 @@ const createStyles = (colors: ThemeColors) =>
     intro: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: scaled(10),
+      fontSize: 15,
       lineHeight: scaled(14),
       marginTop: scaled(7),
     },
@@ -255,7 +256,7 @@ const createStyles = (colors: ThemeColors) =>
     trackFoot: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: scaled(9.5),
+      fontSize: 15,
       marginTop: scaled(6),
     },
     actionRow: {
@@ -271,7 +272,7 @@ const createStyles = (colors: ThemeColors) =>
     you: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: scaled(10),
+      fontSize: 15,
     },
     youRank: { color: colors.ink, fontWeight: "700" },
     playHit: {
@@ -295,7 +296,7 @@ const createStyles = (colors: ThemeColors) =>
       // carries it, so a lone near-black label here would read as a mistake.
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: scaled(10.5),
+      fontSize: 15,
       fontWeight: "700",
     },
   });

@@ -1,10 +1,11 @@
 import { Redirect } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { DualPaneLayout } from "@mobile/components/layout/DualPaneLayout";
 import { useWindowLayout } from "@mobile/hooks/useWindowLayout";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 
 /**
  * Foldable dual-pane lab (dev / explicit preview flag only).
@@ -116,11 +117,11 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   listTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "700",
   },
   meta: {
-    fontSize: 12,
+    fontSize: 13,
     marginBottom: 8,
   },
   row: {
@@ -131,11 +132,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   rowTitle: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   rowMeta: {
-    fontSize: 13,
+    fontSize: 15,
   },
   detail: {
     flex: 1,
@@ -147,12 +148,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   detailBody: {
-    fontSize: 15,
+    fontSize: 17,
     lineHeight: 22,
     maxWidth: 520,
   },
   detailRate: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
   },
 });

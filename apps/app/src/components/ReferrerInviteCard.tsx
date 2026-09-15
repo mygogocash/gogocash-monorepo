@@ -1,7 +1,8 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useCopy } from "@mobile/i18n/useCopy";
 
@@ -99,7 +100,7 @@ const createStyles = (colors: ThemeColors) =>
     text: {
       color: colors.muted,
       flexShrink: 1,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 20,
     },
   });

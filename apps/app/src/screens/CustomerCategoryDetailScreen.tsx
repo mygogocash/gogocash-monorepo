@@ -5,7 +5,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type ViewStyle,
@@ -41,12 +40,12 @@ import {
   webCategoryExploreHealthBeauty,
 } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
-
 
 // react-native-web leaves a persistent focus outline box on Pressable/anchor elements after a mouse
 // click; suppress it on the category sidebar items and sort pills (a11y role/label are unaffected).
@@ -536,7 +535,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
   title: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 29,
+    fontSize: 28,
     fontWeight: "800",
     lineHeight: 34,
   },
@@ -545,13 +544,13 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 44,
   },
   titleIcon: {
-    fontSize: 25,
+    fontSize: 28,
     lineHeight: 30,
   },
   subtitle: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     lineHeight: 26,
     maxWidth: 680,
@@ -629,7 +628,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     lineHeight: 20,
   },
@@ -669,7 +668,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     minWidth: 0,
     padding: 0,
@@ -709,7 +708,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
   sortPillText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 20,
   },
@@ -719,7 +718,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
   storeCount: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     lineHeight: 22,
     marginLeft: "auto",

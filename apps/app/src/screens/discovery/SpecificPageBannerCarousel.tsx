@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   ScrollView,
-  Text,
   View,
   type ImageSourcePropType,
   type StyleProp,
@@ -21,6 +20,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { prefetchRemoteImages } from "@mobile/lib/prefetchRemoteImages";
 import { getPagedScrollIndex } from "@mobile/screens/home/homeHelpers";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 

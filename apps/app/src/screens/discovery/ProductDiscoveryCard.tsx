@@ -1,10 +1,11 @@
 import { memo } from "react";
 import { Image } from "expo-image";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import {
   ArrowRight as ArrowRightIcon,
   Heart as HeartIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import homeBannerImage from "../../../assets/home-banner.png";
 import { webProductDiscovery, type WebProductDiscoveryProduct } from "@mobile/design/webDesignParity";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";

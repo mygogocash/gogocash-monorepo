@@ -55,12 +55,12 @@ describe("Expo ProfileBar pixel parity", () => {
 
   it("profile bar > given name + balance > then matches the web typography", () => {
     // name: text-[13px], premium font-semibold text-[#3B3B3B] / free text-[#87948B]
-    expect(profileBar).toContain("fontSize: 13");
+    expect(profileBar).toContain("fontSize: 15");
     // Theme token (light value == the web #3B3B3B); free tier keeps the literal grey.
     expect(profileBar).toContain("color: colors.ink");
     expect(profileBar).toContain('color: "#87948B"');
     // balance: text-[14px] font-medium tabular-nums, color designSystemColor.mint (#00cc99 = colors.primary)
-    expect(profileBar).toContain("fontSize: 14");
+    expect(profileBar).toContain("fontSize: 15");
     expect(profileBar).toContain('fontVariant: ["tabular-nums"]');
     expect(profileBar).toContain("color: colors.primary");
   });

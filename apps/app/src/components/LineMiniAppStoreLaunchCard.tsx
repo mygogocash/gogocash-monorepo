@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "expo-router";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, View } from "react-native";
 
 import { X as CloseIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
 import {
   APP_STORE_LISTING_URL,
@@ -207,7 +208,7 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
       lineHeight: 22,
     },
@@ -220,7 +221,7 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
     body: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 20,
     },
@@ -239,7 +240,7 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
     primaryActionText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     secondaryAction: {
@@ -255,7 +256,7 @@ function createLineMiniAppStoreLaunchStyles(colors: ThemeColors) {
     secondaryActionText: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     storeRow: {

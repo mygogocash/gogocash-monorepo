@@ -45,7 +45,7 @@ describe("Quest leaderboard row — two variants", () => {
   it("compact (C) > the GoGoQuest row is 52pt, not 72", () => {
     expect(styleBody("rankRow")).toContain("minHeight: 52");
     expect(styleBody("rankAvatarImage")).toContain("height: 34");
-    expect(styleBody("rankName")).toContain("fontSize: 15");
+    expect(styleBody("rankName")).toContain("fontSize: 17");
   });
 
   it("stacked (D) > the Quest History row is 64pt with the name on its own line", () => {

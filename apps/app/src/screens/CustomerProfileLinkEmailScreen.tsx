@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import {
   EmailLinkError,
@@ -29,6 +29,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useDeadlineCountdown } from "@mobile/auth/useDeadlineCountdown";
 import { haptics } from "@mobile/lib/haptics";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -314,7 +315,7 @@ function createLinkEmailStyles(colors: ThemeColors) {
     body: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 20,
     },
@@ -325,7 +326,7 @@ function createLinkEmailStyles(colors: ThemeColors) {
       borderWidth: 1,
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       minHeight: 48,
       paddingHorizontal: spacing.md,
     },
@@ -339,7 +340,7 @@ function createLinkEmailStyles(colors: ThemeColors) {
     primaryButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     secondaryButton: {
@@ -353,13 +354,13 @@ function createLinkEmailStyles(colors: ThemeColors) {
     secondaryButtonText: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     error: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 18,
     },

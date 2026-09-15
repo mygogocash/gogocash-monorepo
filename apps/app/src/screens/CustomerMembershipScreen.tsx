@@ -6,12 +6,12 @@ import {
   Sparkles as SparklesIcon,
   Wallet as WalletIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useEffect, useState } from "react";
 import {
   Linking,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -595,7 +595,7 @@ function createMembershipScreenStyles(colors: ThemeColors) {
     backLinkText: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "800",
     },
     hero: premiumPanelCardStyle(colors, {
@@ -877,7 +877,7 @@ function createMembershipScreenStyles(colors: ThemeColors) {
     statValue: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "800",
     },
     statCaption: {

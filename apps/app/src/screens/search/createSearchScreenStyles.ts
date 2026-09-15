@@ -46,7 +46,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
       padding: 0,
@@ -79,7 +79,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     sectionSubtitle: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 18,
       marginBottom: spacing.sm,
@@ -95,7 +95,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     clearHistoryLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     recentScrollContent: {
@@ -140,7 +140,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     recentChipText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 18,
       minWidth: 0,
@@ -192,7 +192,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     },
     trendingBrandLogoText: {
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "700",
     },
     trendingBrandCopy: {
@@ -202,14 +202,14 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     trendingBrandName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 18,
     },
     trendingBrandCategory: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 15,
     },
@@ -217,7 +217,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       color: colors.primaryDark,
       flexShrink: 0,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
     },
     sectionDivider: {
@@ -241,7 +241,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     seeAllLabel: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "400",
     },
     resultsSection: {
@@ -251,7 +251,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     resultsSubheading: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "500",
     },
     noMatchCard: {
@@ -259,7 +259,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       borderRadius: radii.md,
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,

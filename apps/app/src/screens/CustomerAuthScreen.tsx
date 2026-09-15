@@ -36,6 +36,7 @@ import {
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import {
   useCallback,
   useContext,
@@ -54,8 +55,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
   type ViewStyle,
@@ -1822,7 +1821,6 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       })();
       return;
     }
-
 
     if (provider.id === "wallet") {
       // MiniPay SIWE — web + MiniPay runtime only (#951).
@@ -3592,7 +3590,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   mockSignInKicker: {
     color: "#D97706",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     letterSpacing: 0.6,
   },
@@ -3608,12 +3606,12 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   mockSignInButtonText: {
     color: "#D97706",
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   mockSignInHint: {
     color: colors.muted,
-    fontSize: 11,
+    fontSize: 13,
     textAlign: "center",
   },
   cardInner: {
@@ -3664,14 +3662,14 @@ function createAuthScreenStyles(colors: ThemeColors) {
   lineAppLoginNoticeTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     lineHeight: 20,
   },
   lineAppLoginNoticeBody: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "500",
     lineHeight: 18,
   },
@@ -3695,21 +3693,21 @@ function createAuthScreenStyles(colors: ThemeColors) {
   authProviderErrorBannerTitle: {
     color: colors.danger,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     lineHeight: 20,
   },
   authProviderErrorBannerBody: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "500",
     lineHeight: 18,
   },
   authProviderErrorBannerDismiss: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 18,
     paddingTop: 2,
@@ -3725,7 +3723,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   formTitle: {
     color: "#00CC99",
     fontFamily: typography.family,
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "600",
     letterSpacing: 0,
     lineHeight: 32.5,
@@ -3733,7 +3731,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   formSubtitle: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 17.875,
   },
@@ -3771,7 +3769,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   fieldLabel: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "500",
     lineHeight: 19.25,
   },
@@ -3841,21 +3839,21 @@ function createAuthScreenStyles(colors: ThemeColors) {
     backgroundColor: pickThemed(colors, "#ECFDF5", colors.primarySoft),
   },
   countryMenuFlag: {
-    fontSize: 20,
+    fontSize: 22,
     lineHeight: 22,
   },
   countryMenuLabel: {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "500",
     lineHeight: 20,
   },
   countryMenuDial: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "500",
     lineHeight: 18,
   },
@@ -3864,14 +3862,14 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: 16,
   },
   countryFlag: {
-    fontSize: 20,
+    fontSize: 22,
     lineHeight: 22,
   },
   countryText: {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "400",
     lineHeight: 23,
   },
@@ -3899,7 +3897,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   dialCodeText: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "400",
     lineHeight: 23,
   },
@@ -3983,7 +3981,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   consentErrorText: {
     color: colors.danger,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
     lineHeight: 18,
   },
@@ -4050,14 +4048,14 @@ function createAuthScreenStyles(colors: ThemeColors) {
   privacyText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 18,
   },
   privacyLink: {
     color: pickThemed(colors, "#3E3E3E", colors.link),
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 18,
   },
@@ -4082,7 +4080,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   primaryActionText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 20,
   },
@@ -4102,7 +4100,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   otpIntro: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 21,
     textAlign: "center",
@@ -4114,13 +4112,13 @@ function createAuthScreenStyles(colors: ThemeColors) {
   otpSentTo: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
   },
   otpPhone: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "800",
   },
   changePhoneButton: {
@@ -4135,7 +4133,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   changePhoneText: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "400",
     textDecorationLine: "underline",
   },
@@ -4148,7 +4146,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   forgotPasswordText: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "500",
   },
   // #1865 — reset-sent confirmation. Styled as a quiet inset panel rather than an
@@ -4163,14 +4161,14 @@ function createAuthScreenStyles(colors: ThemeColors) {
   resetSentCooldownLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "400",
     lineHeight: 18,
   },
   resetSentCooldownValue: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     lineHeight: 18,
   },
@@ -4186,7 +4184,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   resetSentTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
     lineHeight: 19,
   },
@@ -4199,21 +4197,21 @@ function createAuthScreenStyles(colors: ThemeColors) {
   resetSentLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
     lineHeight: 18,
   },
   resetSentDestination: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "800",
     lineHeight: 18,
   },
   resetSentHint: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "400",
     lineHeight: 18,
   },
@@ -4261,13 +4259,13 @@ function createAuthScreenStyles(colors: ThemeColors) {
   otpBoxText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "800",
   },
   otpError: {
     color: colors.danger,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
     lineHeight: 18,
     textAlign: "center",
@@ -4281,7 +4279,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   resendText: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "400",
   },
   resendTextDisabled: {
@@ -4290,7 +4288,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   resendCountdown: {
     color: colors.textSoft,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontVariant: ["tabular-nums"],
     fontWeight: "400",
   },
@@ -4316,12 +4314,12 @@ function createAuthScreenStyles(colors: ThemeColors) {
   dividerText: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "400",
     lineHeight: 16,
   },
   dividerTextMobile: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "600",
     letterSpacing: 0.2,
   },
@@ -4371,7 +4369,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   consentStandingHintText: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 16,
     marginTop: 2,
   },
@@ -4411,7 +4409,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   socialLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "500",
     lineHeight: 16,
     textAlign: "center",
@@ -4420,7 +4418,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   socialLabelRow: {
     color: colors.ink,
     flex: 1,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "400",
     lineHeight: 20,
     textAlign: "left",

@@ -116,8 +116,8 @@ describe("hero meta rows — the SVG's field rects", () => {
   });
 
   it("sets the label and value type from the SVG", () => {
-    expect(styleBlock(hero, "rowLabel")).toContain("fontSize: 10"); // 42
-    expect(styleBlock(hero, "rowValue")).toContain("fontSize: 11.7"); // 50
+    expect(styleBlock(hero, "rowLabel")).toContain("fontSize: 13"); // 42
+    expect(styleBlock(hero, "rowValue")).toContain("fontSize: 13"); // 50
   });
 });
 
@@ -165,7 +165,7 @@ describe("owner amendment 2 — a paid member's pill reads only the product name
     expect(box).toContain("#075044");
     expect(box).toContain("#19C38E");
     expect(box).toContain("height: 18"); // 76
-    expect(styleBlock(pill, "label")).toContain("fontSize: 9.5"); // 40
+    expect(styleBlock(pill, "label")).toContain("fontSize: 13"); // 40
   });
 
   it("mounts in the hero under the name", () => {

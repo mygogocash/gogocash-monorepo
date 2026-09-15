@@ -11,7 +11,6 @@ import {
   type LayoutChangeEvent,
   Platform,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type ViewStyle,
@@ -31,6 +30,7 @@ import {
   Trophy as TrophyIcon,
   WalletCards as WalletIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import * as Haptics from "expo-haptics";
@@ -91,7 +91,7 @@ import { radii, shadows, typography } from "@mobile/theme/tokens";
 
 /**
  * Shrunk-state geometry (owner-approved 2026-08-06). The open values stay where they
- * are: `mobileShellLayout.bottomNavMinHeight` (62) is read by
+ * are: `mobileShellLayout.bottomNavMinHeight` (76) is read by
  * `getToastBottomClearance`, and toasts deliberately keep clearing the OPEN height —
  * sizing them to the shrunk bar would let a toast slide under the nav the moment it
  * re-expands.
@@ -439,7 +439,7 @@ export function CustomerMobileBottomNav({
               brand surface so labels keep their contrast over bright artwork.
               the clip wrapper below holds the 26pt radius — without it the blur
               renders as a square behind the rounded pill.
-              bottomNavMinHeight is now 62 (the approved design's bar height).
+              bottomNavMinHeight is now 76 (the approved design's bar height).
               getToastBottomClearance derives from that constant, so toasts
               follow automatically and the #1421 contract still holds. */}
           <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurClip]}>
@@ -1007,9 +1007,9 @@ function createBottomNavStyles(colors: ThemeColors) {
     bottomNavProfileInitialsText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 9,
+      fontSize: 13,
       fontWeight: "700",
-      lineHeight: 11,
+      lineHeight: 18,
       textAlign: "center",
     },
     bottomNavComingSoonIcon: {
@@ -1068,10 +1068,10 @@ function createBottomNavStyles(colors: ThemeColors) {
     bottomNavLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 9,
+      fontSize: 13,
       fontWeight: "600",
       // Thai labels (e.g. กระเป๋าเงิน) wrap to two lines instead of clipping (#1148).
-      lineHeight: 12,
+      lineHeight: 18,
       textAlign: "center",
       width: "100%",
     },

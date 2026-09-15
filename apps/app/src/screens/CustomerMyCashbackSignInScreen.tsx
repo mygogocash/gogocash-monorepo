@@ -6,8 +6,6 @@ import {
   Image,
   Pressable,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
   type ViewStyle,
@@ -42,6 +40,7 @@ import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webLinkMyCashbackIntro } from "@mobile/design/webDesignParity";
 import { Check, CheckCircle } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -919,14 +918,14 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   stepTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
     lineHeight: 22,
   },
   stepDescription: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 20,
   },
@@ -966,7 +965,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   radioLabel: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "400",
   },
   phoneRow: {
@@ -987,7 +986,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   phonePrefixText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
   },
   input: {
     backgroundColor: colors.field,
@@ -1044,13 +1043,13 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 18,
   },
   consentLink: {
     color: pickThemed(colors, colors.primaryDark, colors.link),
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
   },
   unavailableNotice: {
@@ -1066,14 +1065,14 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   unavailableTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 20,
   },
   unavailableDescription: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 18,
   },
   sentRow: {
@@ -1087,13 +1086,13 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   sentLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
   },
   sentDestination: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontVariant: ["tabular-nums"],
     fontWeight: "700",
     lineHeight: 20,
@@ -1142,13 +1141,13 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   otpCellText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "800",
   },
   otpErrorText: {
     color: colors.danger,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
     lineHeight: 18,
     textAlign: "center",
@@ -1162,7 +1161,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   resendText: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     textDecorationLine: "underline",
   },
   resendTextDisabled: {
@@ -1172,7 +1171,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   resendCountdown: {
     color: colors.link,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontVariant: ["tabular-nums"],
   },
   actionRow: {
@@ -1192,7 +1191,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   },
   actionButtonText: {
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     textAlign: "center",
   },
@@ -1225,7 +1224,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   successTitle: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "700",
     lineHeight: 26,
     textAlign: "center",
@@ -1233,7 +1232,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   successDescription: {
     color: pickThemed(colors, "#5B6B61", colors.muted),
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     lineHeight: 22,
     maxWidth: 400,
     textAlign: "center",
@@ -1257,13 +1256,13 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   successContinueText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "800",
   },
   successEditCodeText: {
     color: pickThemed(colors, colors.primaryDark, colors.primary),
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     textDecorationLine: "underline",
   },

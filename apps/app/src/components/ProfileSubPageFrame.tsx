@@ -3,7 +3,6 @@ import type { ReactNode, RefObject } from "react";
 import {
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type ScrollView,
@@ -12,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 
 import {
   AccountPageShell,
@@ -441,7 +441,7 @@ function createProfileSubPageFrameStyles(colors: ThemeColors) {
        */
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
   });

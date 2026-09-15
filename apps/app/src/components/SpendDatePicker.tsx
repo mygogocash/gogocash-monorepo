@@ -6,12 +6,12 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { CalendarDays } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   spendCalendarMonthLabel,
   spendCalendarWeeks,
@@ -430,14 +430,10 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.primary,
       borderRadius: radii.lg,
       borderWidth: 1,
-      elevation: 12,
+      boxShadow: "0px 14px 26px rgba(0, 0, 0, 0.42)",
       gap: 5,
       padding: CARD_PADDING,
       position: "absolute",
-      shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 14 },
-      shadowOpacity: 0.42,
-      shadowRadius: 26,
     },
     sheetHead: {
       alignItems: "center",

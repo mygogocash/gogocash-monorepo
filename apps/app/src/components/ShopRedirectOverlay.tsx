@@ -5,12 +5,12 @@ import {
   Image,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 
 import logoMarkImage from "../../assets/nav/logo.png";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import type { MintFailureKind } from "@mobile/features/mintFailureKind";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -330,13 +330,13 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
     partnerLogoFallbackText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "700",
     },
     heading: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 26,
+      fontSize: 28,
       fontWeight: "600",
       lineHeight: 34,
       textAlign: "center",
@@ -354,14 +354,14 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
     fallback: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
       textAlign: "center",
     },
     failureDisclosure: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
       marginTop: 16,
       textAlign: "center",
@@ -385,7 +385,7 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
     retryButtonText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
       textAlign: "center",
     },
@@ -400,7 +400,7 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
     cancelButtonText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
   });

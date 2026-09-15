@@ -9,8 +9,9 @@ import {
   UserPlus as InviteIcon,
   UserRound as ProfileIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
 import {
@@ -396,7 +397,6 @@ function getSessionWalletSummary(session: ReturnType<typeof useMobileSessionSnap
   };
 }
 
-
 function createProfileScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
   profileHubStack: {
@@ -430,7 +430,7 @@ function createProfileScreenStyles(colors: ThemeColors) {
     color: colors.white,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
   },
   profileSubNavGroup: {
@@ -448,7 +448,7 @@ function createProfileScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
   },
   profileNavGroup: {
@@ -467,7 +467,7 @@ function createProfileScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
   },
   inviteRow: {
@@ -523,7 +523,7 @@ function createProfileScreenStyles(colors: ThemeColors) {
   inviteTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.labelWeight,
     lineHeight: 20,
   },

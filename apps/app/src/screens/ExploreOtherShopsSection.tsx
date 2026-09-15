@@ -1,4 +1,4 @@
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Link } from "expo-router";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -9,6 +9,7 @@ import {
   minimumTapTargetStyle,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
+import { Text } from "@mobile/theme/AppText";
 import {
   getResponsiveHomeLayoutMetrics,
   getScaledCompactBrandCardMetrics,

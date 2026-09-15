@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@mobile/theme/AppText";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";

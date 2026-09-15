@@ -6,13 +6,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
@@ -206,12 +207,12 @@ function createGoGoTrackDetectionBannerStyles(colors: ThemeColors) {
   },
   title: {
     color: colors.accent,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
   },
   body: {
     color: colors.accent,
-    fontSize: 13,
+    fontSize: 15,
   },
   button: {
     alignItems: "center",
@@ -226,12 +227,12 @@ function createGoGoTrackDetectionBannerStyles(colors: ThemeColors) {
   },
   buttonText: {
     color: colors.onPrimary,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
   },
   error: {
     color: colors.danger,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     lineHeight: 16,
   },

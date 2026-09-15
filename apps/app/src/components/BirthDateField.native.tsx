@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
@@ -8,6 +8,7 @@ import type { BirthDateFieldProps } from "@mobile/components/BirthDateField.type
 import { dateToDmy, parseDmyDate } from "@mobile/lib/birthdate";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { typography } from "@mobile/theme/tokens";
 
 // Birthdate-shaped default, kept for the profile and age-verification screens
@@ -85,12 +86,12 @@ function createBirthDateFieldNativeStyles(colors: ThemeColors) {
     value: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
     },
     placeholder: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
     },
   });
 }

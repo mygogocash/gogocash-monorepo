@@ -5,8 +5,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -23,6 +21,7 @@ import {
   ChevronDown as ChevronDownIcon,
   HelpCircle as HelpIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -3005,7 +3004,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     infoTitle: {
       color: colors.accent,
-      fontSize: 26,
+      fontSize: 28,
       fontWeight: "700",
     },
     methodListCard: {
@@ -3038,13 +3037,13 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     methodRowTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     methodRowSub: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     defaultPill: {
       backgroundColor: colors.primarySoft,
@@ -3054,7 +3053,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     defaultPillText: {
       color: colors.primaryDark,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: "800",
     },
     tabStrip: {
@@ -3094,7 +3093,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     payoutCancelBtnText: {
       color: pickThemed(colors, colors.muted, "#C9D1CE"),
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
     },
     payoutSaveBtn: {
@@ -3113,7 +3112,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     payoutSaveBtnText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
     },
     tabPill: {
@@ -3132,7 +3131,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     tabText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
     },
     tabTextActive: {
       color: colors.primaryDark,
@@ -3156,7 +3155,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     inputLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "700",
     },
     inputBox: {
@@ -3179,7 +3178,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       minHeight: 48,
       // Web: suppress the orange OS-accent UA focus outline; focus is conveyed by the green border.
       outlineColor: "transparent",
@@ -3243,7 +3242,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     idTypeBtnText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
     },
     idTypeBtnTextActive: {
       color: colors.ink,
@@ -3291,7 +3290,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     errorText: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "500",
     },
     successBanner: {
@@ -3307,7 +3306,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     successText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     // --- Withdraw (web Withdraw page parity) ---
@@ -3351,7 +3350,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     helpLine: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 19,
     },
     innerSection: {
@@ -3369,7 +3368,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     amountLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       textAlign: "center",
     },
     amountInputWrap: {
@@ -3406,7 +3405,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     availableCaption: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       marginTop: 8,
       textAlign: "center",
     },
@@ -3415,7 +3414,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     amountProblem: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       marginTop: 6,
       textAlign: "center",
     },
@@ -3458,7 +3457,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     couponHelper: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 19,
     },
     optionalPill: {
@@ -3472,7 +3471,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     optionalPillText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "600",
     },
     couponInputRow: {
@@ -3549,7 +3548,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     couponActionText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     couponRemoveButton: {
@@ -3577,14 +3576,14 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       color: colors.danger,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "500",
     },
     couponAppliedText: {
       color: colors.primaryDark,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     myCashbackToggleRow: {
@@ -3609,7 +3608,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     fieldLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 17,
+      fontSize: 20,
       fontWeight: "600",
     },
     selectWrap: {
@@ -3643,7 +3642,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
     selectPlaceholder: {
       color: colors.muted,
@@ -3668,13 +3667,13 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     selectOptionLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     selectOptionSub: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     minRow: {
       alignItems: "center",
@@ -3686,7 +3685,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
     },
     manageButton: {
       alignItems: "center",
@@ -3700,7 +3699,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     manageButtonText: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
     },
     totalsBlock: {
@@ -3714,12 +3713,12 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     totalRowLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
     totalRowValue: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
     totalDivider: {
@@ -3730,7 +3729,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     receiveLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
     receiveValue: {
       /*
@@ -3742,7 +3741,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
        */
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 26,
+      fontSize: 28,
       fontWeight: "700",
     },
     withdrawActions: {
@@ -3764,7 +3763,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     withdrawPrimaryText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
   });

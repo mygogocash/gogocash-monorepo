@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -12,6 +12,7 @@ import {
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /**

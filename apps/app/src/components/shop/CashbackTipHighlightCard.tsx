@@ -1,10 +1,11 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CashbackTipIllustration } from "@mobile/components/shop/CashbackTipIllustration";
 import { catalogEnglish } from "@mobile/components/shop/catalogCopy";
 import type { ShopCashbackTipHighlight } from "@mobile/components/shop/shopCashbackTipsTypes";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
 
@@ -74,14 +75,14 @@ function createStyles(colors: ThemeColors) {
     badgeText: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "700",
       lineHeight: 16,
     },
     lead: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 22,
     },
@@ -105,7 +106,7 @@ function createStyles(colors: ThemeColors) {
     liveVideoLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
       lineHeight: 16,
     },

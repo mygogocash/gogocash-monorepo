@@ -1,9 +1,9 @@
 import { useRef } from "react";
 import { Check as CheckIcon, X as XIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -270,7 +270,7 @@ function createBrandedCheckoutStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       color: GOGOPASS_GOLD_INK,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "700",
       paddingHorizontal: spacing.sm,
       paddingVertical: 3,
@@ -289,7 +289,7 @@ function createBrandedCheckoutStyles(colors: ThemeColors) {
     planAmount: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 26,
+      fontSize: 28,
       fontVariant: ["tabular-nums"],
       fontWeight: "700",
     },

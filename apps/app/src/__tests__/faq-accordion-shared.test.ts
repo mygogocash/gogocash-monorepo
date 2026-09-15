@@ -88,9 +88,9 @@ describe("the shared accordion's design", () => {
   it("carries Missing Orders' row, question and answer scale", () => {
     const component = read(COMPONENT);
 
-    expect(component).toMatch(/faqQuestion:[\s\S]*?fontSize: 15/);
+    expect(component).toMatch(/faqQuestion:[\s\S]*?fontSize: 17/);
     expect(component).toMatch(/faqQuestion:[\s\S]*?fontWeight: "500"/);
-    expect(component).toMatch(/faqAnswer:[\s\S]*?fontSize: 13/);
+    expect(component).toMatch(/faqAnswer:[\s\S]*?fontSize: 15/);
     // The answer hangs under the question, clear of the icon.
     expect(component).toMatch(/faqAnswer:[\s\S]*?paddingLeft: 29/);
   });

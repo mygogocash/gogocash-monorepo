@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import {
   RefreshControl,
   ScrollView,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -28,6 +27,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { haptics } from "@mobile/lib/haptics";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 import { createDiscoveryScreenStyles } from "./customerDiscoveryStyles";

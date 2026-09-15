@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { ScrollView, Text } from "react-native";
+import { ScrollView } from "react-native";
 import {
   webBrowseShortcuts,
   webHomeSectionOrder,
@@ -7,6 +7,7 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { ShortcutIcon } from "./ShortcutIcon";
 import { useHomeScreenStyles } from "./homeScreenHooks";
 

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
@@ -20,6 +20,7 @@ import {
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { BadgePercent as CouponIcon } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -232,7 +233,7 @@ function createWalletCouponsStyles(colors: ThemeColors) {
     helper: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     inputRow: {
@@ -250,7 +251,7 @@ function createWalletCouponsStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       paddingVertical: spacing.sm,
     },
     primaryButton: {
@@ -263,7 +264,7 @@ function createWalletCouponsStyles(colors: ThemeColors) {
     primaryButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
     },
     secondaryButton: {
@@ -282,13 +283,13 @@ function createWalletCouponsStyles(colors: ThemeColors) {
     secondaryButtonText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
     },
     error: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     result: {
@@ -297,25 +298,25 @@ function createWalletCouponsStyles(colors: ThemeColors) {
     resultName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
     },
     resultCode: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       letterSpacing: 0.4,
     },
     resultValid: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     resultUses: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
   });
 }

@@ -1,4 +1,4 @@
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 
@@ -21,6 +21,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { ArrowRight as ArrowRightIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -485,14 +486,14 @@ function createStyles(colors: ThemeColors) {
     couponBrand: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700",
       textAlign: "center",
     },
     couponName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontStyle: "italic",
       fontWeight: "500",
       letterSpacing: 1.2,
@@ -528,14 +529,14 @@ function createStyles(colors: ThemeColors) {
       // 2.97:1 on a white card, well under the 4.5 floor. This one is 7.91:1.
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 13.5,
+      fontSize: 15,
       lineHeight: 19,
       textAlign: "center",
     },
     quantityText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 19,
+      fontSize: 20,
       fontStyle: "italic",
       fontWeight: "700",
       textAlign: "center",
@@ -543,7 +544,7 @@ function createStyles(colors: ThemeColors) {
     periodText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14.5,
+      fontSize: 15,
       fontStyle: "italic",
       fontVariant: ["tabular-nums"],
       textAlign: "center",
@@ -591,7 +592,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 19,
+      fontSize: 20,
       fontWeight: "700",
       textAlign: "center",
     },
@@ -610,7 +611,7 @@ function createStyles(colors: ThemeColors) {
     metaText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     codeRow: {
@@ -630,7 +631,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
       letterSpacing: 0.5,
     },
@@ -644,7 +645,7 @@ function createStyles(colors: ThemeColors) {
     copyText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     useButton: {
@@ -660,13 +661,13 @@ function createStyles(colors: ThemeColors) {
     useButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     unavailableText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       marginTop: spacing.xs,
     },
@@ -685,13 +686,13 @@ function createStyles(colors: ThemeColors) {
     termsButtonText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     termsText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     loadingCard: {
@@ -712,7 +713,7 @@ function createStyles(colors: ThemeColors) {
     statusText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       textAlign: "center",
     },
     retryButton: {
@@ -726,7 +727,7 @@ function createStyles(colors: ThemeColors) {
     retryText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     emptyCard: {
@@ -740,14 +741,14 @@ function createStyles(colors: ThemeColors) {
     emptyTitle: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "600",
       textAlign: "center",
     },
     emptySubtitle: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
       maxWidth: 360,
       textAlign: "center",

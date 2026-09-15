@@ -1,7 +1,8 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import { radii, typography } from "@mobile/theme/tokens";
 
 /** Inline Profile-row Beta pill (admin-togglable via app-chrome). */
@@ -30,9 +31,9 @@ const styles = StyleSheet.create({
   badgeText: {
     color: "#FFFFFF",
     fontFamily: typography.family,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: "700",
-    lineHeight: 12,
+    lineHeight: 18,
     textAlign: "center",
   },
 });

@@ -360,10 +360,10 @@ describe("Shop detail parity", () => {
     // They are secondary detail: muted 14px labels, 16px values.
     const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
     expect(shopFile).toMatch(/rateSummaryText: \{[^}]*color: colors\.muted/);
-    expect(shopFile).toMatch(/rateSummaryText: \{[^}]*fontSize: 14/);
+    expect(shopFile).toMatch(/rateSummaryText: \{[^}]*fontSize: 15/);
     expect(shopFile).toMatch(/productRateName: \{[^}]*color: colors\.muted/);
-    expect(shopFile).toMatch(/productRateName: \{[^}]*fontSize: 14/);
-    expect(shopFile).toMatch(/productRateValue: \{[^}]*fontSize: 16/);
+    expect(shopFile).toMatch(/productRateName: \{[^}]*fontSize: 15/);
+    expect(shopFile).toMatch(/productRateValue: \{[^}]*fontSize: 17/);
   });
 
   it("shop detail parity > given cashback headline row > then label and value align on baseline", () => {
