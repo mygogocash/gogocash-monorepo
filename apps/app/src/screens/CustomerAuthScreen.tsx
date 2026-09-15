@@ -119,6 +119,7 @@ import {
   requestTelegramLogin,
 } from "@mobile/auth/telegramLogin";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
+import { reportReferralStep } from "@mobile/auth/referralStep";
 import {
   beginMobileAuthIntent,
   buildDemoMobileSession,
@@ -1582,6 +1583,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   );
 
   const handleSocialSignIn = (provider: SocialProvider) => {
+    // An invited friend has started actually signing up. Reports nothing for a
+    // visit that came from no invitation.
+    reportReferralStep({ apiUrl: env.apiUrl, step: "signup_started" });
     if (socialBusyProviderId || isAuthOperationInFlight()) {
       return;
     }

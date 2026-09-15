@@ -23,6 +23,7 @@ import { MyCashbackClaimService } from './mycashback-claim.service';
 import { isReferralLinkShape } from './referral-link-open';
 import { resolveReferralViewId } from './referral-view-id';
 import { ReportReferralLinkOpenDto } from './dto/referral-link-open.dto';
+import { ReportReferralStepDto } from './dto/referral-step.dto';
 import {
   ClaimMyCashbackByPhoneDto,
   RequestMyCashbackEmailClaimDto,
@@ -129,6 +130,50 @@ export class UserController {
     } catch {
       // The service already swallows write failures; this covers the rest
       // (a missing model, a DI surprise) so a landing page never sees a 500.
+    }
+    return { recorded: true };
+  }
+
+  /**
+   * A friend got one step further through an invitation.
+   *
+   * Unauthenticated by necessity, exactly like the landing beacon: the friend
+   * has no account yet, and the steps worth measuring are the ones they take
+   * BEFORE getting one. The rate limiter is the only thing in front of it.
+   *
+   * What keeps that safe is the allow-list on `step`, not the guard: a caller
+   * can say a banner was shown or a button was tapped, and cannot say anybody
+   * became a member. That claim is written server-side at the real moment.
+   *
+   * Identity comes off the headers, never the body — same reasoning as the
+   * landing beacon, where consent is the one claim an open endpoint must not
+   * let a caller make about itself.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 40 })
+  @Post('referral-step')
+  @HttpCode(202)
+  @ApiResponse({ status: 202, description: 'Accepted; always the same body' })
+  async recordReferralStep(
+    @Body() body: ReportReferralStepDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const headers = req?.headers as Record<string, unknown> | undefined;
+      const consentId = headers?.['x-pdpa-consent-id'];
+      await this.userService.recordReferralStep({
+        consentId: typeof consentId === 'string' ? consentId : null,
+        step: body?.step,
+        userAgent:
+          typeof headers?.['user-agent'] === 'string'
+            ? (headers['user-agent'] as string)
+            : null,
+        value: body?.value,
+        viewId: resolveReferralViewId({ headers }),
+      });
+    } catch {
+      // The service already swallows write failures; this covers the rest so a
+      // landing page never sees a 500 from a funnel row.
     }
     return { recorded: true };
   }

@@ -1,5 +1,7 @@
 import {
+  CLIENT_REPORTABLE_REFERRAL_STEPS,
   REFERRAL_VISIT_STEPS,
+  isClientReportableReferralStep,
   isReferralVisitStep,
   recordReferralVisitStep,
   referralVisitFurthestStep,
@@ -74,6 +76,47 @@ describe('referral visit steps', () => {
     expect(isReferralVisitStep('link_opened')).toBe(true);
     expect(isReferralVisitStep('made_up')).toBe(false);
     expect(isReferralVisitStep(null)).toBe(false);
+  });
+});
+
+describe('client-reportable steps', () => {
+  it('given the list > then it is only what a browser can honestly observe', () => {
+    expect(CLIENT_REPORTABLE_REFERRAL_STEPS).toEqual([
+      'consent_shown',
+      'consent_declined',
+      'consent_accepted',
+      'signup_started',
+    ]);
+  });
+
+  /*
+   * The endpoint carrying these is public, so the allow-list IS the security
+   * boundary. `signup_completed` is the one claim that must never be takeable
+   * from a caller: it is the difference between a stranger and a member, and a
+   * client able to assert it could manufacture members in the funnel who never
+   * created an account.
+   */
+  it('given the two steps the server owns > then a client may not report them', () => {
+    expect(isClientReportableReferralStep('signup_completed')).toBe(false);
+    expect(isClientReportableReferralStep('inviter_shown')).toBe(false);
+  });
+
+  /*
+   * `link_opened` belongs to the landing beacon, which decides `resolved` at the
+   * same moment. Letting it in here would split one arrival across two writers.
+   */
+  it('given the landing step > then a client may not report it here either', () => {
+    expect(isClientReportableReferralStep('link_opened')).toBe(false);
+  });
+
+  it('given a step a browser can see > then it is allowed', () => {
+    expect(isClientReportableReferralStep('consent_declined')).toBe(true);
+    expect(isClientReportableReferralStep('signup_started')).toBe(true);
+  });
+
+  it('given junk > then it is refused', () => {
+    expect(isClientReportableReferralStep('made_up')).toBe(false);
+    expect(isClientReportableReferralStep(null)).toBe(false);
   });
 });
 

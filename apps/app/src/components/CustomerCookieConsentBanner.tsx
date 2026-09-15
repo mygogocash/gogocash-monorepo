@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+
+import { reportReferralStep } from "@mobile/auth/referralStep";
+import { getMobileEnv } from "@mobile/config/env";
 import { useRouter } from "expo-router";
 import {
   Cookie as CookieIcon,
@@ -158,7 +161,22 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     dispatchCookieDismissedEvent();
   }, []);
 
+  // The banner is on screen. Reported once per mount, and only for a visit that
+  // came from an invitation — this is the step every later one is measured
+  // against, so a friend who leaves without answering still counts as reaching
+  // it rather than disappearing between two bars.
+  useEffect(() => {
+    if (!hydrated || !visible) return;
+    reportReferralStep({ apiUrl: getMobileEnv().apiUrl, step: "consent_shown" });
+  }, [hydrated, visible]);
+
   const acceptCookieBanner = useCallback(() => {
+    // An invited friend answering the box IS the funnel's biggest step. Reports
+    // nothing for a visit that came from no invitation.
+    reportReferralStep({
+      apiUrl: getMobileEnv().apiUrl,
+      step: "consent_accepted",
+    });
     // prod-readiness F13: persist consent to the real API and only mark the
     // banner dismissed once the server confirms it — previously this POSTed to a
     // non-existent web-relative `/api/pdpa/consent`, swallowed the 404, and
@@ -228,6 +246,12 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   }, [router]);
 
   const rejectNonEssential = useCallback(() => {
+    // A refusal is the single most important row in the funnel: it is the
+    // largest drop-off, and gating it out would leave us blind exactly there.
+    reportReferralStep({
+      apiUrl: getMobileEnv().apiUrl,
+      step: "consent_declined",
+    });
     const surface = Platform.OS === "web" ? "web" : "app";
     void (async () => {
       let recorded = false;

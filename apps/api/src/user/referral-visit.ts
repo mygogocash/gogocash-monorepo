@@ -58,6 +58,38 @@ const MS_DAY = 86_400_000;
  */
 const REFERRAL_VISIT_TRAIL_CAP = 50;
 
+/**
+ * The only steps a BROWSER may report, and the security boundary of the public
+ * step endpoint.
+ *
+ * Three steps are deliberately missing:
+ *  - `link_opened` belongs to the landing beacon, which decides `resolved` in
+ *    the same breath; accepting it here would split one arrival across two
+ *    writers that could disagree.
+ *  - `inviter_shown` is the server's own answer about whether a code resolved.
+ *  - `signup_completed` is the difference between a stranger and a member. A
+ *    caller able to assert it could manufacture members in the funnel who never
+ *    created an account, so it is written server-side at the real moment.
+ */
+export const CLIENT_REPORTABLE_REFERRAL_STEPS = [
+  'consent_shown',
+  'consent_declined',
+  'consent_accepted',
+  'signup_started',
+] as const;
+
+export type ClientReportableReferralStep =
+  (typeof CLIENT_REPORTABLE_REFERRAL_STEPS)[number];
+
+export function isClientReportableReferralStep(
+  value: unknown,
+): value is ClientReportableReferralStep {
+  return (
+    typeof value === 'string' &&
+    (CLIENT_REPORTABLE_REFERRAL_STEPS as readonly string[]).includes(value)
+  );
+}
+
 export function isReferralVisitStep(
   value: unknown,
 ): value is ReferralVisitStep {
