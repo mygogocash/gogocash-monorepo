@@ -311,16 +311,49 @@ describe('ops alert catalog', () => {
     expect(offers.text).toContain('Offers:');
   });
 
-  it('points Involve quota warnings at the read-only admin endpoint (#2258)', () => {
+  /**
+   * The last alert still written for a developer (#2588).
+   *
+   * It ended with "Inspect with GET /admin/affiliate/involve-quota. Floors are
+   * env (INVOLVE_MINT_QUOTA_*). Plan B is a second network (#2257)" — an API
+   * path, an environment variable pattern and two issue numbers, sent to
+   * whoever reads the ops mailbox. `stuck_mint_reservations` had exactly this
+   * removed already, and asserts `not.toContain('GET /admin/affiliate')`; the
+   * same standard applies here.
+   */
+  it('says what is running out and what it costs, without the API path or the issue numbers', () => {
     const rendered = renderOpsAlertEvent(
       'ops.affiliate.involve_mint_quota_warn',
       { count: '720', reference: '1000' },
     );
+
     expect(rendered.subject).toBe(
-      'Involve mint quota 720/1000 in the rolling window',
+      'Tracking links — 720 of 1000 used, and they run out',
     );
-    expect(rendered.text).toContain('GET /admin/affiliate/involve-quota');
+    // The reader cannot act on any of these, and two of them are not even
+    // things they could look up.
+    expect(rendered.text).not.toContain('GET /admin/affiliate');
+    expect(rendered.text).not.toContain('INVOLVE_MINT_QUOTA');
+    expect(rendered.text).not.toMatch(/#\d{4}/);
+    expect(rendered.text).not.toContain('mint');
+    // What it costs, and who can do something about it.
+    expect(rendered.text).toContain('cashback');
+    expect(rendered.text).toContain('developer');
     expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('still reports the numbers in labelled rows, like every other alert', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.involve_mint_quota_warn',
+      { count: '720', reference: '1000' },
+    );
+
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Used so far', value: '720' }),
+        expect.objectContaining({ label: 'Limit', value: '1000' }),
+      ]),
+    );
   });
 
   // Restructured for a non-technical reader: a one-line headline, then labelled
@@ -821,25 +854,37 @@ describe('ops alert catalog', () => {
     ]);
   });
 
-  it('leaves the alerts we have not restructured yet without rows or a CTA', () => {
+  /**
+   * This replaces "leaves the alerts we have not restructured yet without rows
+   * or a CTA", whose skip list had grown to ten of eleven keys. #2588 moved the
+   * last one (`involve_mint_quota_warn`), which made that loop vacuous — it
+   * asserted nothing about anything.
+   *
+   * Inverted, it now does the job the old one was a placeholder for: a new
+   * alert cannot be added as a wall of prose. Every alert owes the reader
+   * either labelled facts or a button, because "what happened" without "what
+   * to do" is the complaint this ticket was opened about.
+   */
+  it('gives every alert labelled detail or an action, never bare prose', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
-      if (
-        key === 'ops.withdrawal.requested' ||
-        key === 'ops.withdrawal.paid' ||
-        key === 'ops.withdrawal.sla_due' ||
-        key === 'ops.offers.pending_review_batch' ||
-        key === 'ops.affiliate.stuck_mint_reservations' ||
-        key === 'ops.scheduler.heartbeat_conflict' ||
-        key === 'ops.scheduler.heartbeat_stale' ||
-        key === 'ops.affiliate.tracking_hop_hidden_batch' ||
-        key === 'ops.conversion.attributed_quarantine' ||
-        key === 'ops.scheduler.heartbeat_healthy'
-      ) {
-        continue;
-      }
-      const rendered = renderOpsAlertEvent(key, { count: '2' });
-      expect(rendered.rows).toBeUndefined();
-      expect(rendered.cta).toBeUndefined();
+      // The DEFINITION, not one render: several alerts build their rows from
+      // optional vars, so a fixture without those vars renders them away and
+      // would fail an alert that is perfectly well structured in production.
+      const definition = OPS_ALERT_EVENT_CATALOG[key];
+      const structured = Boolean(
+        definition.rows ??
+        definition.footerRows ??
+        definition.cta ??
+        definition.closingLines ??
+        definition.items,
+      );
+
+      // Named in the assertion rather than a second argument: jest's `expect`
+      // takes only one, so a bare `true` here would report "false !== true"
+      // without saying which alert.
+      expect(
+        structured ? key : `${key} is prose with no detail or action`,
+      ).toBe(key);
     }
   });
 

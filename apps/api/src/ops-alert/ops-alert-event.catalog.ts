@@ -576,22 +576,40 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   },
   'ops.affiliate.involve_mint_quota_warn': {
     key: 'ops.affiliate.involve_mint_quota_warn',
-    label: 'Involve mint quota warning (ops)',
+    label: 'Tracking links running low (ops)',
     tag: 'Affiliate',
+    // #2588 — the last alert still written for a developer. It used to end with
+    // an API path, an environment variable pattern and two issue numbers, sent
+    // to whoever reads the ops mailbox. `stuck_mint_reservations` had exactly
+    // that removed already and has a test forbidding it; this one was missed.
+    //
+    // "Mint" and "quota" are both internal words. The thing being counted is a
+    // tracking link, and the thing at stake is a member earning cashback.
     subject: (vars) => {
       const used = vars.count?.trim();
       const cap = vars.reference?.trim();
       return used && cap
-        ? `Involve mint quota ${used}/${cap} in the rolling window`
-        : 'Involve mint quota warning';
+        ? `Tracking links — ${used} of ${cap} used, and they run out`
+        : 'Tracking links are running low';
     },
-    lines: (vars) => [
-      'Rolling 30-day Involve /deeplink/generate use has crossed the warning line (#2258).',
-      'Cache hits are free. New unique member×brand×destination mints spend the cap.',
-      ...optionalLine('Used', vars.count),
-      ...optionalLine('Cap', vars.reference),
-      ...optionalLine('Observed at', vars.occurredAt),
-      'Inspect with GET /admin/affiliate/involve-quota. Floors are env (INVOLVE_MINT_QUOTA_*). Plan B is a second network (#2257).',
+    // What happened, what it costs, and the one thing that is reassuring —
+    // in that order, because the reader's second question is always "is anyone
+    // losing money right now".
+    lines: () => [
+      'Our partner gives us a limited number of new tracking links each month, and we are close to using them up.',
+      'Links we have already made keep working, so shopping at a brand someone has used before is unaffected.',
+      'If we run out, a member opening a brand for the FIRST time cannot be sent there with tracking, so that trip earns them no cashback.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Used so far', vars.count, 1),
+      ...optionalRow('Limit', vars.reference, 1),
+      ...optionalRow('Observed at', bangkokDateTime(vars.occurredAt), 2),
+    ],
+    // No CTA: there is no admin screen that raises this. Same shape as the two
+    // scheduler alerts, which also hand off rather than pretend the reader can
+    // fix it from the panel.
+    closingLines: () => [
+      'Nothing in the admin panel changes this. Send this email to a developer — the limit is a setting, and raising it or adding a second partner is their call.',
     ],
   },
 };
