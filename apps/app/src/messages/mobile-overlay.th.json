@@ -1319,5 +1319,12 @@
   "onboardingSkip": "ข้าม",
   "onboardingNext": "ถัดไป",
   "onboardingStartEarning": "เริ่มรับเงินคืน",
-  "onboardingCashbackTracked": "ติดตามเงินคืนแล้ว"
+  "onboardingCashbackTracked": "ติดตามเงินคืนแล้ว",
+  "inviteRecordTitle": "การเข้าชมจากคำเชิญของคุณ",
+  "inviteRecordDescription": "คุณเปิดคำเชิญจากเพื่อน เราเก็บบันทึกอุปกรณ์ที่คุณใช้และขั้นตอนที่คุณไปถึง เพื่อดูว่าคำเชิญหยุดทำงานตรงจุดใด บันทึกนี้ไม่มีชื่อ อีเมล หรือเบอร์โทรศัพท์",
+  "inviteRecordDeletesOn": "จะถูกลบเองในวันที่ {date}",
+  "inviteRecordAction": "ลบทันที",
+  "inviteRecordBusy": "กำลังลบ",
+  "inviteRecordDone": "ลบแล้ว เราไม่ได้เก็บข้อมูลใดเกี่ยวกับการเข้าชมจากคำเชิญของคุณ",
+  "inviteRecordError": "ดำเนินการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"
 }

@@ -4158,6 +4158,22 @@ export const webPrivacyCenterPage = {
       note: "Not offered yet — we do not record a consent decision for this use.",
     },
   ],
+  /**
+   * The temporary record kept when somebody opens an invitation before they
+   * have an account (C2). Shown ONLY when one exists — a section telling the
+   * overwhelming majority that we hold nothing about a visit they never made is
+   * noise on the one screen that has to be readable.
+   */
+  inviteRecord: {
+    title: "Your invite visit",
+    description:
+      "You opened an invitation from a friend. We kept a note of the device you used and how far you got, so we can see where invites stop working. It holds no name, email or phone number.",
+    deletesOnTemplate: "Deletes itself on {date}",
+    actionLabel: "Delete it now",
+    busyLabel: "Deleting",
+    doneLabel: "Deleted. We keep nothing about your invite visit.",
+    errorLabel: "That did not go through. Please try again.",
+  },
   required: {
     title: "Cashback tracking (required for service)",
     badge: "Always on",

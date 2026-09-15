@@ -454,13 +454,19 @@ describe('API route inventory', () => {
     // Then GET /admin/referral-funnel — where an invited friend stops, for the
     // admin screen (+1 path, +1 total, +1 role_gated). `viewer`, like every
     // other read on that controller.
+    // Then GET and DELETE /user/referral-view — what we still hold about a
+    // visitor's invite landings, and a way to be rid of it before the 90 days
+    // are up (+1 path shared by both methods, +2 total, +2 public). Public for
+    // the same reason as the beacons that wrote the rows: the person asking has
+    // no account. Identity comes off the consent header, so a caller can only
+    // ask about and delete what their own device wrote.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 541,
+      total: 543,
       controllers: 82,
-      paths: 468,
-      public: 90,
+      paths: 469,
+      public: 92,
       authenticated: 121,
       role_gated: 323,
       partner_scoped: 1,

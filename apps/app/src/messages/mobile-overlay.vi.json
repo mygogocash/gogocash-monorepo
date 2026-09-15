@@ -1231,5 +1231,12 @@
   "onboardingSkip": "Bỏ qua",
   "onboardingNext": "Tiếp theo",
   "onboardingStartEarning": "Bắt đầu nhận tiền",
-  "onboardingCashbackTracked": "Đã theo dõi hoàn tiền"
+  "onboardingCashbackTracked": "Đã theo dõi hoàn tiền",
+  "inviteRecordTitle": "Lượt truy cập từ lời mời của bạn",
+  "inviteRecordDescription": "Bạn đã mở một lời mời từ bạn bè. Chúng tôi ghi lại thiết bị bạn dùng và bạn đã đi được tới đâu, để biết lời mời ngừng hoạt động ở chỗ nào. Ghi chép này không chứa tên, email hay số điện thoại.",
+  "inviteRecordDeletesOn": "Tự động xoá vào ngày {date}",
+  "inviteRecordAction": "Xoá ngay",
+  "inviteRecordBusy": "Đang xoá",
+  "inviteRecordDone": "Đã xoá. Chúng tôi không giữ gì về lượt truy cập từ lời mời của bạn.",
+  "inviteRecordError": "Thao tác chưa thành công. Vui lòng thử lại."
 }

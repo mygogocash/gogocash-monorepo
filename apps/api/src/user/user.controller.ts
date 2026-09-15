@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Body,
   Patch,
@@ -221,6 +222,53 @@ export class UserController {
       // member tapping Share never sees an error from a funnel row.
     }
     return { recorded: true };
+  }
+
+  /*
+   * What we still hold about this visitor's invite landings, and a way to be
+   * rid of it early (C2).
+   *
+   * Unauthenticated for the same reason the beacons beside it are: the person
+   * asking has no account, and the record exists precisely because they never
+   * made one. Identity comes off the consent header, so a caller can only ever
+   * ask about — and delete — rows their own device wrote. A view id in the body
+   * would make this an endpoint for erasing other people's records.
+   *
+   * Both answer a constant shape rather than an error, because a privacy screen
+   * that fails reads as a refusal to the person standing in front of it.
+   *
+   * Neither is gated on the recording switch. Rows outlive the switch, and a
+   * screen that went quiet with it would claim we hold nothing while we do.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @Get('referral-view')
+  @ApiResponse({ status: 200, description: 'What is held for this device' })
+  async getReferralView(@Req() req: Request) {
+    const consentId = (req?.headers as Record<string, unknown> | undefined)?.[
+      'x-pdpa-consent-id'
+    ];
+    const summary = await this.userService.summariseReferralView({
+      consentId: typeof consentId === 'string' ? consentId : null,
+    });
+    return {
+      deletes_on: summary.deletesOn ? summary.deletesOn.toISOString() : null,
+      held: summary.held,
+    };
+  }
+
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @Delete('referral-view')
+  @ApiResponse({ status: 200, description: 'How many records were removed' })
+  async forgetReferralView(@Req() req: Request) {
+    const consentId = (req?.headers as Record<string, unknown> | undefined)?.[
+      'x-pdpa-consent-id'
+    ];
+    const { deleted } = await this.userService.forgetReferralView({
+      consentId: typeof consentId === 'string' ? consentId : null,
+    });
+    return { deleted, deletes_on: null, held: 0 };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

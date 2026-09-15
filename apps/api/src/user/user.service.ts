@@ -16,6 +16,10 @@ import {
 import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import {
+  forgetReferralView,
+  summariseReferralView,
+} from './referral-view-forget';
 import { ReferralShare } from './schemas/referral-share.schema';
 import {
   type ReferralShareChannel,
@@ -508,6 +512,44 @@ export class UserService {
         device: referralVisitDevice(input.userAgent),
         userId: input.userId,
       },
+    );
+  }
+
+  /**
+   * What we still hold about this visitor's invite landings, for the privacy
+   * screen (C2).
+   *
+   * Deliberately NOT gated on the recording switch. Rows outlive the switch:
+   * turning recording off stops new ones and erases nothing, so a screen that
+   * went quiet with the switch would tell a visitor we hold nothing while we
+   * still held their record.
+   */
+  async summariseReferralView(input: {
+    consentId?: string | null;
+  }): Promise<{ deletesOn: Date | null; held: number }> {
+    if (!this.referralVisitModel) return { deletesOn: null, held: 0 };
+
+    return summariseReferralView(
+      { visitModel: this.referralVisitModel },
+      { consentId: input.consentId },
+    );
+  }
+
+  /**
+   * The visitor asked us to forget them before the 90 days are up (C2).
+   *
+   * Ungated for the same reason as the summary above, and limited to rows that
+   * are still anonymous — see referral-view-forget for why a converted row is
+   * out of reach from here.
+   */
+  async forgetReferralView(input: {
+    consentId?: string | null;
+  }): Promise<{ deleted: number }> {
+    if (!this.referralVisitModel) return { deleted: 0 };
+
+    return forgetReferralView(
+      { visitModel: this.referralVisitModel },
+      { consentId: input.consentId },
     );
   }
 

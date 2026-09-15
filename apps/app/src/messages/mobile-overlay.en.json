@@ -1319,5 +1319,12 @@
   "onboardingSkip": "Skip",
   "onboardingNext": "Next",
   "onboardingStartEarning": "Start earning",
-  "onboardingCashbackTracked": "Cashback tracked"
+  "onboardingCashbackTracked": "Cashback tracked",
+  "inviteRecordTitle": "Your invite visit",
+  "inviteRecordDescription": "You opened an invitation from a friend. We kept a note of the device you used and how far you got, so we can see where invites stop working. It holds no name, email or phone number.",
+  "inviteRecordDeletesOn": "Deletes itself on {date}",
+  "inviteRecordAction": "Delete it now",
+  "inviteRecordBusy": "Deleting",
+  "inviteRecordDone": "Deleted. We keep nothing about your invite visit.",
+  "inviteRecordError": "That did not go through. Please try again."
 }

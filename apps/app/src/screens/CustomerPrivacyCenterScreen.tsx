@@ -17,6 +17,7 @@ import {
   resolvePrivacyCenterPurposes,
   resolvePrivacyCenterTurnAllOffGrants,
 } from "@mobile/pdpa/consentBannerCopy";
+import { InviteRecordSection } from "@mobile/components/InviteRecordSection";
 import { useConsentStore } from "@mobile/pdpa/consentStore";
 import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -164,6 +165,12 @@ export function CustomerPrivacyCenterScreen() {
         </View>
       </View>
       <RequiredConsentCard />
+      {/*
+       * The invite record sits after the PDPA purposes and before the OS
+       * grants: it is our own record of this device, not a consent decision and
+       * not a system permission. It renders nothing unless one exists.
+       */}
+      <InviteRecordSection />
       {/*
        * OS grants sit AFTER PDPA Consent Preferences on purpose (#2652):
        * in-app PDPA toggles and system permission status are separate layers.
