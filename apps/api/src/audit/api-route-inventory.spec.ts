@@ -447,15 +447,18 @@ describe('API route inventory', () => {
     // reason as the landing beacon: the steps worth measuring are the ones
     // taken BEFORE an account exists. Safety is the step allow-list, not a
     // guard — a caller cannot claim anybody became a member.
+    // Then GET /admin/referral-funnel — where an invited friend stops, for the
+    // admin screen (+1 path, +1 total, +1 role_gated). `viewer`, like every
+    // other read on that controller.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 539,
+      total: 540,
       controllers: 82,
-      paths: 466,
+      paths: 467,
       public: 90,
       authenticated: 120,
-      role_gated: 322,
+      role_gated: 323,
       partner_scoped: 1,
       internal: 6,
     });

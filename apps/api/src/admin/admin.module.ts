@@ -1,3 +1,15 @@
+import {
+  ReferralFunnelDay,
+  ReferralFunnelDaySchema,
+} from 'src/user/schemas/referral-funnel-day.schema';
+import {
+  ReferralVisit,
+  ReferralVisitSchema,
+} from 'src/user/schemas/referral-visit.schema';
+import {
+  ReferralLinkOpen,
+  ReferralLinkOpenSchema,
+} from 'src/user/schemas/referral-link-open.schema';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -292,6 +304,11 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       // The Referrals table reads what an inviter was actually paid for one
       // friend straight from the payout ledger.
       { name: ReferralPayout.name, schema: ReferralPayoutSchema },
+      // The invite funnel (B4). Read-only here — everything in these three is
+      // written by the customer app's landing and step beacons.
+      { name: ReferralFunnelDay.name, schema: ReferralFunnelDaySchema },
+      { name: ReferralVisit.name, schema: ReferralVisitSchema },
+      { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },

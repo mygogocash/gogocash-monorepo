@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -9,6 +9,25 @@ import { User } from 'src/user/schemas/user.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { dashboardRange } from '../dashboard/dashboard-range';
+import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
+import { ReferralFunnelDay } from 'src/user/schemas/referral-funnel-day.schema';
+import { ReferralVisit } from 'src/user/schemas/referral-visit.schema';
+import { ReferralLinkOpen } from 'src/user/schemas/referral-link-open.schema';
+import {
+  type ReferralFunnel,
+  type ReferralFunnelDeadLinkRow,
+  type ReferralFunnelTallyRow,
+  shapeReferralFunnel,
+} from './referral-funnel';
+
+/**
+ * A single miss on a busy code is noise, not a dead link — and one noisy row at
+ * the top of the panel is enough to stop anyone reading the real ones.
+ */
+const REFERRAL_DEAD_LINK_MIN_OPENS = 5;
+
+/** The panel is a worklist, not a report. Beyond this nobody acts on it. */
+const REFERRAL_DEAD_LINK_LIMIT = 20;
 import { summariseFriendEarnings } from './referral-friend-earnings';
 import { buildReferralReceipt } from './referral-receipt';
 import {
@@ -103,7 +122,134 @@ export class ReferralsService {
     @InjectModel(ReferralPayout.name)
     private readonly referralPayoutModel: Model<ReferralPayout>,
     private readonly referralProgramme: ReferralProgrammeService,
+    /*
+     * The invite funnel (B4), read-only. Optional so every existing
+     * construction of this service keeps working: a missing model means the
+     * funnel screen shows nothing, never that the Referral page breaks.
+     */
+    @Optional()
+    @InjectModel(ReferralFunnelDay.name)
+    private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
+    @Optional()
+    @InjectModel(ReferralVisit.name)
+    private readonly referralVisitModel?: Model<ReferralVisit>,
+    @Optional()
+    @InjectModel(ReferralLinkOpen.name)
+    private readonly referralLinkOpenModel?: Model<ReferralLinkOpen>,
   ) {}
+
+  /**
+   * The invite funnel: where an invited friend stops (B4).
+   *
+   * Four questions, one payload, because the screen asks them together and a
+   * page that fired four requests would render four times in four states.
+   *
+   * Thailand-only, like the insights above it and for the same reason: none of
+   * these rows carries a country, so there is no honest per-market split to
+   * offer. An empty country assignment gets an empty funnel rather than a
+   * filtered-looking one.
+   *
+   * EXPECT ZERO until REFERRAL_VIEW_TRACKING_ENABLED is switched on. That is
+   * the screen working, not failing: the reporting goes in before the recording
+   * starts, not after.
+   */
+  async getFunnel(
+    query: { range?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<ReferralFunnel> {
+    const window = dashboardRange(query.range, new Date());
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return shapeReferralFunnel({ range: window.range, tally: [] });
+    }
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+
+    if (
+      !this.referralFunnelDayModel ||
+      !this.referralVisitModel ||
+      !this.referralLinkOpenModel
+    ) {
+      return shapeReferralFunnel({ range: window.range, tally: [] });
+    }
+
+    // The tally is keyed by a Bangkok calendar day, so the window is compared
+    // as day strings rather than instants — the same clock the business uses,
+    // and the only one under which "yesterday" means one thing.
+    const dayFilter =
+      window.range === 'all'
+        ? {}
+        : {
+            day: {
+              $gte: bangkokDayKey(window.current.from),
+              $lte: bangkokDayKey(window.current.to),
+            },
+          };
+    const openedWindow =
+      window.range === 'all'
+        ? {}
+        : {
+            createdAt: { $gte: window.current.from, $lte: window.current.to },
+          };
+
+    const [tally, deadLinks, holdingRows] = await Promise.all([
+      this.referralFunnelDayModel.aggregate<ReferralFunnelTallyRow>([
+        { $match: dayFilter },
+        {
+          $group: {
+            _id: { device: '$device', step: '$step' },
+            count: { $sum: '$count' },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            count: 1,
+            device: '$_id.device',
+            step: '$_id.step',
+          },
+        },
+      ]),
+      this.referralLinkOpenModel.aggregate<ReferralFunnelDeadLinkRow>([
+        { $match: openedWindow },
+        {
+          $group: {
+            _id: '$referral_code',
+            opened: { $sum: 1 },
+            shown: { $sum: { $cond: ['$resolved', 1, 0] } },
+          },
+        },
+        // A single miss on a busy code is noise, not a dead link. The floor
+        // keeps the panel to codes worth acting on.
+        { $match: { opened: { $gte: REFERRAL_DEAD_LINK_MIN_OPENS } } },
+        { $project: { _id: 0, opened: 1, referralCode: '$_id', shown: 1 } },
+        { $limit: REFERRAL_DEAD_LINK_LIMIT },
+      ]),
+      this.referralVisitModel.aggregate<{
+        visitors?: number;
+        nextDeletion?: Date | null;
+      }>([
+        // Only rows that are still a stranger's. A converted row has no expiry
+        // and is no longer what the retention promise is about.
+        { $match: { expires_at: { $exists: true, $ne: null } } },
+        {
+          $group: {
+            _id: null,
+            nextDeletion: { $min: '$expires_at' },
+            visitors: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    return shapeReferralFunnel({
+      deadLinks,
+      holding: {
+        nextDeletion: holdingRows[0]?.nextDeletion ?? null,
+        visitors: holdingRows[0]?.visitors ?? 0,
+      },
+      range: window.range,
+      tally,
+    });
+  }
 
   async findAll(
     query: {

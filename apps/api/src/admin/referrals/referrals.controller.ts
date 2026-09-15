@@ -81,6 +81,33 @@ export class ReferralsController {
   }
 
   /*
+   * The invite funnel: where an invited friend stops (B4).
+   *
+   * Four answers in one payload — the steps and the loss between them, the same
+   * split by device, the codes losing people between "opened" and "saw who
+   * invited them", and what we are still holding. The screen asks them
+   * together, and a page firing four requests would render four times in four
+   * states.
+   *
+   * Read-only, so `viewer` — the same bar as everything else on this
+   * controller. Thailand-only, enforced in the service.
+   *
+   * Expect zeros until REFERRAL_VIEW_TRACKING_ENABLED is switched on. That is
+   * the screen working: the reporting goes in before the recording starts.
+   */
+  @Roles('viewer')
+  @Get('referral-funnel')
+  async getFunnel(
+    @Query() query: ReferralInsightsQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.getFunnel(
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
    * The Referrals tab on one member's own profile: who invited them, their own
    * invite code, and every friend they invited.
    *
