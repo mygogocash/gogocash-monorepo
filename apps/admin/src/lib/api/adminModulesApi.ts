@@ -9,6 +9,7 @@ import type {
   BlacklistKeyword,
   BoostRule,
   CreditScore,
+  CreditTier,
   DiscoverItem,
   DiscoverSectionType,
   FeaturedSearchTerm,
@@ -104,6 +105,74 @@ function numberOrDefault(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+const CREDIT_TIERS: readonly CreditTier[] = [
+  "bronze",
+  "silver",
+  "gold",
+  "platinum",
+];
+
+function creditTierFromApi(value: unknown): CreditTier {
+  // The API stores the tier capitalised ("Bronze"); the UI keys its badge map
+  // and its filter options off the lowercase union.
+  //
+  // An unrecognised tier passes through rather than snapping to the lowest one.
+  // The scoring config lets an operator rename tiers, so the union can drift
+  // from what is stored, and the badge renders this value as its own label and
+  // writes it to the CSV export — showing a member in a tier they are not in
+  // would be worse than the unstyled badge an unknown value degrades to. An
+  // absent tier stays empty, which is what the screen rendered before.
+  const normalised = String(value ?? "").toLowerCase();
+  return (
+    CREDIT_TIERS.find((tier) => tier === normalised) ??
+    (normalised as CreditTier)
+  );
+}
+
+/*
+ * The admin list endpoints hand back raw Mongo documents — snake_case, `_id`
+ * rather than `id`. These mappers are the one place that difference is
+ * reconciled, matching `membershipTierFromApi` above.
+ *
+ * Without them the row identity fields land as `undefined`, which React reports
+ * as "Each child in a list should have a unique key" (every row keyed
+ * `undefined`), and on the credit-score screen the CSV export throws outright
+ * on `userName.replace` of an absent field.
+ */
+function creditScoreFromApi(value: unknown): CreditScore {
+  const row = isRecord(value) ? value : {};
+  return {
+    userId: String(row.userId ?? row._id ?? ""),
+    userName: String(row.userName ?? row.username ?? ""),
+    email: String(row.email ?? ""),
+    currentScore: numberOrDefault(row.currentScore ?? row.credit_score, 0),
+    tier: creditTierFromApi(row.tier ?? row.credit_tier),
+    lastUpdated: String(
+      row.lastUpdated ?? row.updatedAt ?? row.createdAt ?? "",
+    ),
+    history: Array.isArray(row.history)
+      ? (row.history as CreditScore["history"])
+      : [],
+    factors: Array.isArray(row.factors)
+      ? (row.factors as CreditScore["factors"])
+      : [],
+  };
+}
+
+function transactionFromApi(value: unknown): Transaction {
+  const row = isRecord(value) ? value : {};
+  return {
+    ...(row as Partial<Transaction>),
+    id: String(row.id ?? row._id ?? ""),
+    userId: String(row.userId ?? row.user_id ?? ""),
+    merchantName: String(row.merchantName ?? row.offer_name ?? ""),
+    amount: numberOrDefault(row.amount, 0),
+    date: String(row.date ?? ""),
+    isFlagged:
+      typeof row.isFlagged === "boolean" ? row.isFlagged : row.flagged === true,
+  } as Transaction;
+}
+
 function emptyPage<T>(page = 1, limit = 10): Paginated<T> {
   return {
     data: [],
@@ -134,13 +203,19 @@ function paginated<T>(
   if (!isRecord(payload)) return emptyPage<T>(page, limit);
 
   const rows = dataArray<T>(payload);
+  // The Nest list endpoints answer `{ data, meta: { total, page, limit,
+  // totalPages } }`, so counts read from the top level are always absent and
+  // fall back to "however many rows this page happened to hold" — which renders
+  // as a single page no matter how deep the collection actually is. Prefer
+  // `meta`, keeping the flat reads for endpoints that do inline the counts.
+  const meta = isRecord(payload.meta) ? payload.meta : {};
   return {
     data: rows,
-    page: numberOrDefault(payload.page, page),
-    limit: numberOrDefault(payload.limit, limit),
-    total: numberOrDefault(payload.total, rows.length),
+    page: numberOrDefault(payload.page ?? meta.page, page),
+    limit: numberOrDefault(payload.limit ?? meta.limit, limit),
+    total: numberOrDefault(payload.total ?? meta.total, rows.length),
     totalPages: numberOrDefault(
-      payload.totalPages,
+      payload.totalPages ?? meta.totalPages,
       rows.length > 0 ? Math.ceil(rows.length / limit) : 0,
     ),
   };
@@ -168,7 +243,8 @@ export async function getCreditScores(params: {
       params: qp(params),
     },
   );
-  return paginated<CreditScore>(data, params);
+  const page = paginated<unknown>(data, params);
+  return { ...page, data: page.data.map(creditScoreFromApi) };
 }
 
 export async function getCreditScoreConfig() {
@@ -845,7 +921,8 @@ export async function getTransactions(params: {
       params: qp(params),
     },
   );
-  return data;
+  const page = paginated<unknown>(data, params);
+  return { ...page, data: page.data.map(transactionFromApi) };
 }
 
 export async function getTransactionExport() {
@@ -857,7 +934,7 @@ export async function getTransactionExport() {
 
 export async function getTransactionDetail(id: string) {
   const { data } = await client.get<Transaction>(`/admin/transactions/${id}`);
-  return data;
+  return transactionFromApi(data);
 }
 
 export async function putTransactionFlag(
@@ -874,14 +951,18 @@ export async function putTransactionFlag(
 
 /* Discover */
 export async function getDiscoverSections() {
-  const { data } = await client.get<{
-    sections: {
+  // GET /admin/discover/sections returns the section array itself, not a
+  // `{ sections }` envelope. Reading `.sections` yielded undefined on every
+  // call, which TanStack Query rejects outright ("Query data cannot be
+  // undefined"), so the Discover screen could never render a section.
+  const { data } = await client.get<
+    {
       id: string;
       type: DiscoverSectionType;
       items: DiscoverItem[];
-    }[];
-  }>("/admin/discover/sections");
-  return data.sections;
+    }[]
+  >("/admin/discover/sections");
+  return Array.isArray(data) ? data : [];
 }
 
 export async function putDiscoverReorder(
