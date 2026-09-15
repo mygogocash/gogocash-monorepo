@@ -1164,6 +1164,51 @@ export function tryMockAdminFeaturesRequest(
     });
   }
 
+  /* ---------- Invite funnel ---------- */
+  if (path[1] === "referral-funnel" && m === "GET") {
+    const window = mockInsightWindow(searchParams.get("range"));
+    /*
+     * Illustrative, like every other mock: the real endpoint reads collections
+     * the mock has no equivalent of. Shaped to exercise the readings the screen
+     * has to get right — a step nobody reached, a device with no opens, and a
+     * code that is dead in the wild.
+     */
+    const steps = [
+      { step: "link_opened", reached: 1284, lost: null, lost_percent: null },
+      { step: "inviter_shown", reached: 1097, lost: 187, lost_percent: 15 },
+      { step: "consent_shown", reached: 1041, lost: 56, lost_percent: 5 },
+      { step: "consent_declined", reached: 318, lost: 723, lost_percent: 69 },
+      { step: "consent_accepted", reached: 612, lost: 0, lost_percent: 0 },
+      { step: "signup_started", reached: 548, lost: 64, lost_percent: 10 },
+      { step: "signup_completed", reached: 431, lost: 117, lost_percent: 21 },
+    ];
+    return ok({
+      range: window.range,
+      steps,
+      devices: [
+        { device: "iphone", opened: 604, joined: 236, join_percent: 39 },
+        { device: "samsung", opened: 331, joined: 87, join_percent: 26 },
+        { device: "android", opened: 214, joined: 61, join_percent: 29 },
+        { device: "windows", opened: 51, joined: 20, join_percent: 39 },
+        { device: "ipad", opened: 47, joined: 19, join_percent: 40 },
+        { device: "mac", opened: 28, joined: 8, join_percent: 29 },
+        { device: "unknown", opened: 9, joined: 0, join_percent: 0 },
+      ],
+      dead_links: [
+        { referral_code: "K7M2QX", opened: 143, shown: 4, dead_percent: 97 },
+        { referral_code: "4PLZ8N", opened: 88, shown: 2, dead_percent: 98 },
+        { referral_code: "M8XK2P", opened: 54, shown: 11, dead_percent: 80 },
+        { referral_code: "R2D9WQ", opened: 31, shown: 9, dead_percent: 71 },
+      ],
+      holding: {
+        visitors: 2431,
+        next_deletion: new Date(
+          new Date(window.to).getTime() + 90 * 86_400_000,
+        ).toISOString(),
+      },
+    });
+  }
+
   /* ---------- Referral payout ledger ---------- */
   if (path[1] === "referral-payouts" && m === "GET") {
     let rows = payoutLedger();

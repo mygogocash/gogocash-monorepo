@@ -321,3 +321,50 @@ export type Paginated<T> = {
   total: number;
   totalPages: number;
 };
+
+/**
+ * The invite funnel: where an invited friend stops (B4/A1).
+ *
+ * `ReferralInsights` above counts MEMBERS — people who already joined. This
+ * counts the journey before that, including everyone who never arrived, which
+ * is the half the programme was blind to.
+ *
+ * Every nullable field below means "not measured", never zero. A rate out of
+ * nothing is a question nobody answered, and printing 0% would answer it with a
+ * claim the data does not support.
+ */
+export interface ReferralFunnelStep {
+  /** A step from the API's vocabulary; always all of them, in order. */
+  step: string;
+  /** How many people got this far. Zero is a real answer. */
+  reached: number;
+  /** Lost between the step above and this one. Null on the first step. */
+  lost: number | null;
+  lostPercent: number | null;
+}
+
+export interface ReferralFunnelDevice {
+  device: string;
+  opened: number;
+  joined: number;
+  /** Null when nobody opened on this device. */
+  joinPercent: number | null;
+}
+
+export interface ReferralFunnelDeadLink {
+  referralCode: string;
+  opened: number;
+  /** Of those, how many were shown who invited them. */
+  shown: number;
+  deadPercent: number;
+}
+
+export interface ReferralFunnel {
+  range: string;
+  steps: ReferralFunnelStep[];
+  devices: ReferralFunnelDevice[];
+  /** Only codes actually losing people, worst first. */
+  deadLinks: ReferralFunnelDeadLink[];
+  /** The retention proof: what is still held, and when the next row goes. */
+  holding: { visitors: number; nextDeletion: string | null };
+}

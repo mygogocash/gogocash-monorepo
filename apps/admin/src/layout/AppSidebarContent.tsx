@@ -121,6 +121,14 @@ export const navItems: NavItem[] = [
         permission: "users:view",
       },
       {
+        // Beside Referral rather than inside it: that page is about members who
+        // joined, this one is about everyone who did not (A1).
+        name: "Invite funnel",
+        path: "/invite-funnel",
+        pro: false,
+        permission: "users:view",
+      },
+      {
         name: "Customer inbox",
         path: "/customer-inbox",
         pro: false,

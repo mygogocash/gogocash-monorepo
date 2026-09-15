@@ -145,3 +145,39 @@ export function shapeReferralFunnel(input: {
     steps,
   };
 }
+
+/**
+ * The wire shape, snake_case like every other payload on this controller.
+ *
+ * The shaping above stays camelCase because it is domain logic and reads better
+ * that way; the translation happens once, here, at the boundary. Two casings on
+ * one controller is the kind of inconsistency that costs a reader five minutes
+ * every time they touch it.
+ */
+export function serializeReferralFunnel(funnel: ReferralFunnel) {
+  return {
+    range: funnel.range,
+    steps: funnel.steps.map((step) => ({
+      step: step.step,
+      reached: step.reached,
+      lost: step.lost,
+      lost_percent: step.lostPercent,
+    })),
+    devices: funnel.devices.map((device) => ({
+      device: device.device,
+      opened: device.opened,
+      joined: device.joined,
+      join_percent: device.joinPercent,
+    })),
+    dead_links: funnel.deadLinks.map((link) => ({
+      referral_code: link.referralCode,
+      opened: link.opened,
+      shown: link.shown,
+      dead_percent: link.deadPercent,
+    })),
+    holding: {
+      visitors: funnel.holding.visitors,
+      next_deletion: funnel.holding.nextDeletion,
+    },
+  };
+}

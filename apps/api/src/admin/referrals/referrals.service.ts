@@ -14,9 +14,9 @@ import { ReferralFunnelDay } from 'src/user/schemas/referral-funnel-day.schema';
 import { ReferralVisit } from 'src/user/schemas/referral-visit.schema';
 import { ReferralLinkOpen } from 'src/user/schemas/referral-link-open.schema';
 import {
-  type ReferralFunnel,
   type ReferralFunnelDeadLinkRow,
   type ReferralFunnelTallyRow,
+  serializeReferralFunnel,
   shapeReferralFunnel,
 } from './referral-funnel';
 
@@ -156,10 +156,12 @@ export class ReferralsService {
   async getFunnel(
     query: { range?: string } = {},
     access: AdminGeoAccess = HQ_ACCESS,
-  ): Promise<ReferralFunnel> {
+  ) {
     const window = dashboardRange(query.range, new Date());
     if (isEmptyCountryAssignment(access.countrySet)) {
-      return shapeReferralFunnel({ range: window.range, tally: [] });
+      return serializeReferralFunnel(
+        shapeReferralFunnel({ range: window.range, tally: [] }),
+      );
     }
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
 
@@ -168,7 +170,9 @@ export class ReferralsService {
       !this.referralVisitModel ||
       !this.referralLinkOpenModel
     ) {
-      return shapeReferralFunnel({ range: window.range, tally: [] });
+      return serializeReferralFunnel(
+        shapeReferralFunnel({ range: window.range, tally: [] }),
+      );
     }
 
     // The tally is keyed by a Bangkok calendar day, so the window is compared
@@ -240,15 +244,17 @@ export class ReferralsService {
       ]),
     ]);
 
-    return shapeReferralFunnel({
-      deadLinks,
-      holding: {
-        nextDeletion: holdingRows[0]?.nextDeletion ?? null,
-        visitors: holdingRows[0]?.visitors ?? 0,
-      },
-      range: window.range,
-      tally,
-    });
+    return serializeReferralFunnel(
+      shapeReferralFunnel({
+        deadLinks,
+        holding: {
+          nextDeletion: holdingRows[0]?.nextDeletion ?? null,
+          visitors: holdingRows[0]?.visitors ?? 0,
+        },
+        range: window.range,
+        tally,
+      }),
+    );
   }
 
   async findAll(

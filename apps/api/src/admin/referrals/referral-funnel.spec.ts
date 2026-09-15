@@ -1,4 +1,7 @@
-import { shapeReferralFunnel } from './referral-funnel';
+import {
+  serializeReferralFunnel,
+  shapeReferralFunnel,
+} from './referral-funnel';
 
 const TALLY = [
   { step: 'link_opened', device: 'iphone', count: 60 },
@@ -154,5 +157,42 @@ describe('shapeReferralFunnel', () => {
     expect(shaped.devices).toEqual([]);
     expect(shaped.deadLinks).toEqual([]);
     expect(shaped.holding).toEqual({ nextDeletion: null, visitors: 0 });
+  });
+});
+
+describe('serializeReferralFunnel', () => {
+  /*
+   * The sibling route on this controller answers in snake_case. Two casings on
+   * one controller is an inconsistency every reader pays for.
+   */
+  it('given a shaped funnel > then the wire shape matches its neighbours', () => {
+    const wire = serializeReferralFunnel(
+      shapeReferralFunnel({
+        deadLinks: [{ referralCode: 'DEAD', opened: 90, shown: 3 }],
+        holding: { nextDeletion: null, visitors: 7 },
+        range: '30d',
+        tally: TALLY,
+      }),
+    );
+
+    expect(wire.steps[1]).toEqual({
+      step: 'inviter_shown',
+      reached: 85,
+      lost: 15,
+      lost_percent: 15,
+    });
+    expect(wire.devices[0]).toEqual({
+      device: 'iphone',
+      opened: 60,
+      joined: 20,
+      join_percent: 33,
+    });
+    expect(wire.dead_links[0]).toEqual({
+      referral_code: 'DEAD',
+      opened: 90,
+      shown: 3,
+      dead_percent: 97,
+    });
+    expect(wire.holding).toEqual({ visitors: 7, next_deletion: null });
   });
 });

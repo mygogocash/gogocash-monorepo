@@ -16,6 +16,7 @@ import type {
   MissingOrderClaim,
   Paginated,
   Referral,
+  ReferralFunnel,
   ReferralInsights,
   ReferralPage,
   ReferralPayoutPage,
@@ -580,6 +581,71 @@ export async function getReferralInsights(params: {
         ? data.join_to_shop_percent
         : null,
     bonusPaid: num(data?.bonus_paid),
+  };
+}
+
+/**
+ * The invite funnel: where an invited friend stops.
+ *
+ * Reads zeros until the API's REFERRAL_VIEW_TRACKING_ENABLED is switched on.
+ * That is the screen working, not failing — the reporting shipped before the
+ * recording started, deliberately, because these rows describe people who have
+ * no account and have agreed to nothing.
+ */
+export async function getReferralFunnel(params: {
+  range?: string;
+}): Promise<ReferralFunnel> {
+  const { data } = await client.get<{
+    range?: string;
+    steps?: {
+      step?: string;
+      reached?: number;
+      lost?: number | null;
+      lost_percent?: number | null;
+    }[];
+    devices?: {
+      device?: string;
+      opened?: number;
+      joined?: number;
+      join_percent?: number | null;
+    }[];
+    dead_links?: {
+      referral_code?: string;
+      opened?: number;
+      shown?: number;
+      dead_percent?: number;
+    }[];
+    holding?: { visitors?: number; next_deletion?: string | null };
+  }>("/admin/referral-funnel", { params: qp(params) });
+
+  // `?? null` rather than `num()` on every rate: null means "not measured", and
+  // collapsing it to 0 would turn an unanswered question into a false answer.
+  return {
+    range: data?.range ?? params.range ?? "30d",
+    steps: (data?.steps ?? []).map((row) => ({
+      step: row?.step ?? "",
+      reached: num(row?.reached),
+      lost: typeof row?.lost === "number" ? row.lost : null,
+      lostPercent:
+        typeof row?.lost_percent === "number" ? row.lost_percent : null,
+    })),
+    devices: (data?.devices ?? []).map((row) => ({
+      device: row?.device ?? "unknown",
+      opened: num(row?.opened),
+      joined: num(row?.joined),
+      joinPercent:
+        typeof row?.join_percent === "number" ? row.join_percent : null,
+    })),
+    deadLinks: (data?.dead_links ?? []).map((row) => ({
+      referralCode: row?.referral_code ?? "",
+      opened: num(row?.opened),
+      shown: num(row?.shown),
+      deadPercent: num(row?.dead_percent),
+    })),
+    holding: {
+      visitors: num(data?.holding?.visitors),
+      nextDeletion: data?.holding?.next_deletion ?? null,
+    },
   };
 }
 
