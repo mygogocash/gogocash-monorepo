@@ -16,6 +16,11 @@ import {
 import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import { ReferralShare } from './schemas/referral-share.schema';
+import {
+  type ReferralShareChannel,
+  recordReferralShare,
+} from './referral-share';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { isReferralViewTrackingEnabled } from './referral-view-id';
@@ -295,7 +300,42 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralFunnelDay.name)
     private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
+    @Optional()
+    @InjectModel(ReferralShare.name)
+    private readonly referralShareModel?: Model<ReferralShare>,
   ) {}
+
+  /**
+   * Write down that a member sent their invite link.
+   *
+   * Only the CHANNEL comes from the caller. The member is resolved from the
+   * bearer and the code is read from their own account, because a body that
+   * could name either would let any signed-in member write sends into somebody
+   * else's funnel, or into a code that is not theirs.
+   *
+   * A member with no referral code yet simply records nothing: there was no
+   * link to send, so there is no send to record.
+   */
+  async recordReferralShare(input: {
+    userId: string;
+    channel: ReferralShareChannel;
+  }): Promise<void> {
+    if (!this.referralShareModel) return;
+    if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
+
+    const owner = await this.userModel
+      .findById(input.userId, { referral_code: 1 })
+      .lean<{ referral_code?: string } | null>()
+      .exec();
+    const referralCode = owner?.referral_code?.trim() ?? '';
+    if (!referralCode) return;
+
+    await recordReferralShare(this.referralShareModel, {
+      channel: input.channel,
+      referralCode,
+      referrerUserId: input.userId,
+    });
+  }
 
   /**
    * Public, pre-authentication: the card an invited friend sees on the landing

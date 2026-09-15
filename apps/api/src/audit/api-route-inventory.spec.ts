@@ -441,15 +441,19 @@ describe('API route inventory', () => {
     // whether a code exists. It replaces a write that hung off the card GET,
     // which counted auth-screen mounts rather than opens and could not see the
     // `liff_state` shape at all.
-    // +0 controllers / +1 path / +1 total / +1 public
+    // +0 controllers / +1 path / +1 total / +1 authenticated
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 538,
+      // Then POST /user/referral-share — a member reporting that they SENT
+      // their invite link (+1 path, +1 total, +1 authenticated). Authenticated
+      // rather than public, unlike the landing beacon beside it: the sender is
+      // a member and is resolved from the bearer, never from the body.
+      total: 539,
       controllers: 82,
-      paths: 465,
+      paths: 466,
       public: 89,
-      authenticated: 120,
+      authenticated: 121,
       role_gated: 322,
       partner_scoped: 1,
       internal: 6,

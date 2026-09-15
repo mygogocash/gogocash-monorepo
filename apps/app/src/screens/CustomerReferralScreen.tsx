@@ -30,6 +30,7 @@ import {
 } from "@mobile/auth/referralInviteUrl";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
+import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -148,6 +149,10 @@ export function CustomerReferralScreen() {
         inviteUrl={inviteLink.inviteUrl}
         isDesktop={isDesktop}
         onCopyCode={() => {
+          // Copying the CODE is a send too, and the only one the existing
+          // analytics event never covered. Recorded here rather than added to
+          // that event: this is our own database, on a different footing.
+          void reportReferralShare({ channel: "code_copy" });
           void copyWithToast(inviteLink.referralCode);
         }}
         onCopyLink={copyReferralLink}
@@ -190,10 +195,12 @@ function useCopyReferralLink(
   copyWithToast: (text: string) => Promise<boolean>,
 ): (options?: { shareChannel?: string }) => void {
   return (options?: { shareChannel?: string }) => {
-    trackReferralLinkShared(null, {
-      shareChannel: options?.shareChannel ?? "copy",
-      sourceSection: "referral",
-    });
+    const shareChannel = options?.shareChannel ?? "copy";
+    trackReferralLinkShared(null, { shareChannel, sourceSection: "referral" });
+    // The same send, written to our OWN database. The event above reaches us
+    // only if this member accepted analytics, and lands in a third party's
+    // store; the funnel needs every share, in ours.
+    void reportReferralShare({ channel: shareChannel });
     void copyWithToast(inviteUrl);
   };
 }
@@ -532,6 +539,7 @@ function openReferralShare(kind: Exclude<SocialLinkId, "instagram">, inviteUrl: 
     shareChannel: kind,
     sourceSection: "referral",
   });
+  void reportReferralShare({ channel: kind });
   const encodedUrl = shareUrlEncoded(inviteUrl);
   const urls = {
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
