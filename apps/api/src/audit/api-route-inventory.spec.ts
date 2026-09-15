@@ -434,13 +434,21 @@ describe('API route inventory', () => {
     // allowlist, eligibility rules and mapper, so it publishes no field that
     // was not already public. Not to be confused with the admin `get-coupon`.
     // +0 controllers / +1 path / +1 total / +1 public
+    // 2026-09-15: POST /user/referral-link-open — the client reports that an
+    // invite link was opened (#2739). Unauthenticated by necessity, since the
+    // friend has no account yet; rate-limited on the same terms as the landing
+    // card beside it, and it answers with a constant so a caller cannot learn
+    // whether a code exists. It replaces a write that hung off the card GET,
+    // which counted auth-screen mounts rather than opens and could not see the
+    // `liff_state` shape at all.
+    // +0 controllers / +1 path / +1 total / +1 public
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 537,
+      total: 538,
       controllers: 82,
-      paths: 464,
-      public: 88,
+      paths: 465,
+      public: 89,
       authenticated: 120,
       role_gated: 322,
       partner_scoped: 1,

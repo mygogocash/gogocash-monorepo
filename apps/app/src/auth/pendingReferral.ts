@@ -102,6 +102,34 @@ export function setReferralLandAnalytics(
   landAnalytics = fn;
 }
 
+/**
+ * Reports a real open to our OWN database (#2739), unlike the analytics hook
+ * above which reports to a third party.
+ *
+ * Deliberately a second hook rather than a wider first one. The analytics
+ * payload carries neither the code nor the referrer id (#2248); the durable row
+ * needs the code, because joining an open to a later signup is the entire point
+ * of keeping it. One callback carrying both would quietly put the code into a
+ * consent-gated third-party event.
+ *
+ * This is also the only place the shape is knowable: by the time a value
+ * reaches the server, a LINE arrival unwrapped from `liff.state` looks exactly
+ * like an ordinary `ref`.
+ */
+type ReferralLandRecorder = (input: {
+  linkShape: ReferralInviteLinkShape;
+  value: string;
+}) => void;
+
+let landRecorder: ReferralLandRecorder | undefined;
+
+/** App shell wires this so capture stays free of the network module. */
+export function setReferralLandRecorder(
+  fn: ReferralLandRecorder | undefined,
+): void {
+  landRecorder = fn;
+}
+
 /** The subset of Storage/AsyncStorage this module needs, sync or async. */
 export type ReferralStore = {
   getItem(key: string): Promise<string | null> | string | null;
@@ -272,10 +300,13 @@ export function captureReferralFromUrl(url: string | null | undefined): boolean 
   }
 
   let accepted = false;
+  let captured = raw;
   try {
-    accepted = captureReferralId(decodeURIComponent(raw));
+    captured = decodeURIComponent(raw);
+    accepted = captureReferralId(captured);
   } catch {
     // Malformed percent-encoding — fall back to the raw value.
+    captured = raw;
     accepted = captureReferralId(raw);
   }
   if (accepted) {
@@ -283,6 +314,12 @@ export function captureReferralFromUrl(url: string | null | undefined): boolean 
       landAnalytics?.({ linkShape });
     } catch {
       // Analytics must never block invite capture.
+    }
+    try {
+      landRecorder?.({ linkShape, value: captured });
+    } catch {
+      // Same guarantee as analytics: the funnel row is never worth costing a
+      // member the invite they actually came here for.
     }
   }
   return accepted;

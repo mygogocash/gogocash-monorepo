@@ -18,8 +18,11 @@ import { startMiniPaySiweAutoLogin } from "@mobile/auth/minipaySiwe";
 import { trackReferralInviteLanded } from "@mobile/analytics/events";
 import {
   setReferralLandAnalytics,
+  setReferralLandRecorder,
   startReferralCapture,
 } from "@mobile/auth/pendingReferral";
+import { reportReferralLinkOpen } from "@mobile/auth/referralLinkOpen";
+import { getMobileEnv } from "@mobile/config/env";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -62,6 +65,28 @@ void startMiniPaySiweAutoLogin();
 // every Firebase-path referral paid nobody. Never throws; no-op without a code.
 setReferralLandAnalytics((input) => {
   trackReferralInviteLanded(null, { linkShape: input.linkShape });
+});
+// Our own durable record of the same moment (#2739). Separate from the
+// analytics hook above because this one carries the code — it exists to be
+// joined to a later signup — while the event deliberately never does (#2248).
+setReferralLandRecorder((input) => {
+  // `getMobileEnv()` runs validateMobileEnv() and can throw. `startReferralCapture()`
+  // below fires this at MODULE SCOPE, before the first render, where a throw is an
+  // unrecoverable white screen — the same hazard the Observe config warns about a
+  // few lines down. Guarded rather than reading the raw variable, so native builds
+  // configured through `expo.extra` still resolve an apiUrl; a lost funnel row is
+  // never worth a blank app.
+  let apiUrl: string | null = null;
+  try {
+    apiUrl = getMobileEnv().apiUrl;
+  } catch {
+    return;
+  }
+  reportReferralLinkOpen({
+    apiUrl,
+    linkShape: input.linkShape,
+    value: input.value,
+  });
 });
 startReferralCapture();
 

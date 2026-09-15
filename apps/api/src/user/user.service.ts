@@ -8,7 +8,11 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { readReferrerCardRecordingOpen } from './referral-link-open';
+import {
+  recordReferralLinkOpen,
+  type ReferralLinkShape,
+} from './referral-link-open';
+import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -284,25 +288,40 @@ export class UserService {
   /**
    * Public, pre-authentication: the card an invited friend sees on the landing
    * page — profile picture and username only. Delegates the projection and the
-   * junk rejection to `resolveReferrerCard`, which owns that security
-   * boundary, and the recording to `readReferrerCardRecordingOpen`.
+   * junk rejection to `resolveReferrerCard`, which owns that security boundary.
    *
-   * This is also the only moment the server learns an invite link was OPENED
-   * (#2608). The open is written down here — counts and stages only, nothing
-   * about the person reading the page — because the funnel otherwise begins at
-   * signup and a friend who stopped short leaves no trace we own.
-   *
-   * Recorded AFTER the card resolves and awaited only for its own errors: the
-   * recorder never throws, so the page render cannot be delayed into failure by
-   * a funnel write. A `null` card is recorded too, and is the more interesting
-   * row — it means the friend was shown nothing.
+   * This deliberately records NOTHING (#2739). It used to write a link-open row,
+   * on the belief that a card read meant a link had just been opened. It does
+   * not: the only caller is an effect fed by persisted referral state, so it
+   * re-fires on every auth-screen mount for the life of the attribution window.
+   * Counting card reads counted mounts. Opens are now reported by the client at
+   * the moment of capture, which is also the only place the link shape exists.
    */
   async getReferrerCard(value?: string | null) {
-    return readReferrerCardRecordingOpen(
-      this.userModel,
-      this.referralLinkOpenModel,
-      value,
-    );
+    return resolveReferrerCard(this.userModel, value);
+  }
+
+  /**
+   * Write down that an invite link was opened (#2608, corrected by #2739).
+   *
+   * Reported by the client because the server structurally cannot observe it —
+   * neither the true landing moment nor the `liff_state` shape survives to
+   * `GET /user/referrer/:code`. Never throws: see `recordReferralLinkOpen`.
+   */
+  async recordReferralLinkOpen(input: {
+    value?: string | null;
+    linkShape?: ReferralLinkShape | null;
+  }): Promise<void> {
+    if (!this.referralLinkOpenModel) return;
+    // `resolved` is decided HERE, never accepted from the caller. It is the
+    // bad-link signal — a run of `false` on one code means that code is dead in
+    // the wild — so letting an unauthenticated body assert it would let anyone
+    // write whichever answer they liked into the funnel.
+    const card = await resolveReferrerCard(this.userModel, input.value);
+    await recordReferralLinkOpen(this.referralLinkOpenModel, {
+      ...input,
+      resolved: card !== null,
+    });
   }
 
   async createFromFirebase(createUserDto: CreateUserDto) {

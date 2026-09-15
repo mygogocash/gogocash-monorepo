@@ -26,6 +26,8 @@ describe('UserController', () => {
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
     }),
     getBalanceMyCashback: jest.fn().mockResolvedValue({ available: 0 }),
+    getReferrerCard: jest.fn().mockResolvedValue(null),
+    recordReferralLinkOpen: jest.fn().mockResolvedValue(undefined),
   };
   const adminActivity = {
     appendRead: jest.fn().mockResolvedValue(undefined),
@@ -292,6 +294,87 @@ describe('UserController', () => {
       );
       expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'image/png');
       expect(pipe).toHaveBeenCalledWith(res);
+    });
+  });
+
+  /**
+   * #2739 — the client reports opens, because the server cannot see them.
+   *
+   * `GET /user/referrer/:code` re-fires from persisted state on every
+   * auth-screen mount, so counting card reads counted mounts; and the route
+   * never receives the link shape, so LINE arrivals were filed as `ref`.
+   */
+  describe('POST /user/referral-link-open', () => {
+    it('forwards the value and the shape only the client can know', async () => {
+      await controller.recordReferralLinkOpen({
+        value: 'K7M2QX',
+        link_shape: 'liff_state',
+      });
+
+      expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith({
+        value: 'K7M2QX',
+        linkShape: 'liff_state',
+      });
+    });
+
+    /**
+     * Whether a code matches a member is the server's own fact, and the most
+     * valuable column in the table — a run of `false` on one code means that
+     * code is dead in the wild. Accepting it from an unauthenticated body would
+     * let anyone write whichever answer they liked into the funnel.
+     */
+    it('ignores a resolved flag supplied by the caller', async () => {
+      await controller.recordReferralLinkOpen({
+        value: 'ZZZZZZ',
+        link_shape: 'ref',
+        resolved: true,
+      } as never);
+
+      expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith(
+        expect.not.objectContaining({ resolved: expect.anything() }),
+      );
+    });
+
+    it('drops a shape outside the contract rather than passing it through', async () => {
+      await controller.recordReferralLinkOpen({
+        value: 'K7M2QX',
+        link_shape: 'qr_poster',
+      });
+
+      expect(userService.recordReferralLinkOpen).toHaveBeenCalledWith(
+        expect.objectContaining({ linkShape: null }),
+      );
+    });
+
+    /*
+     * A beacon, not a query. The friend is mid-signup; a funnel write must not
+     * be able to show them an error, and must not tell a caller anything about
+     * whether a code exists.
+     */
+    it('answers with nothing useful, even when the service throws', async () => {
+      userService.recordReferralLinkOpen.mockRejectedValueOnce(
+        new Error('mongo unreachable'),
+      );
+
+      await expect(
+        controller.recordReferralLinkOpen({
+          value: 'K7M2QX',
+          link_shape: 'ref',
+        }),
+      ).resolves.toEqual({ recorded: true });
+    });
+
+    it('is public and rate limited, like the landing card beside it', () => {
+      const guards =
+        (Reflect.getMetadata(
+          '__guards__',
+          UserController.prototype.recordReferralLinkOpen as object,
+        ) as unknown[]) ?? [];
+
+      // Unauthenticated by necessity: the friend has no account yet. The
+      // limiter is therefore the only thing standing in front of it.
+      expect(guards).not.toContain(FirebaseAuthGuard);
+      expect(guards.length).toBeGreaterThan(0);
     });
   });
 });

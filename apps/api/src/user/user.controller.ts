@@ -13,12 +13,15 @@ import {
   UseInterceptors,
   Res,
   BadRequestException,
+  HttpCode,
   Optional,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { MyCashbackClaimService } from './mycashback-claim.service';
+import { isReferralLinkShape } from './referral-link-open';
+import { ReportReferralLinkOpenDto } from './dto/referral-link-open.dto';
 import {
   ClaimMyCashbackByPhoneDto,
   RequestMyCashbackEmailClaimDto,
@@ -72,6 +75,45 @@ export class UserController {
   })
   async getReferrerCard(@Param('code') code: string) {
     return { referrer: await this.userService.getReferrerCard(code) };
+  }
+
+  /**
+   * Write down that an invite link was opened (#2608, corrected by #2739).
+   *
+   * A beacon, not a query. The client reports this because the server cannot
+   * see it: the card read beside this one re-fires from persisted state on
+   * every auth-screen mount, and never receives the link shape at all, so
+   * LINE arrivals were invisible.
+   *
+   * Unauthenticated by necessity — the friend has no account yet — so the
+   * limiter is the only thing in front of it, matching the card route. The
+   * reply is a constant: a caller must not be able to learn whether a code
+   * exists, and a funnel write must never surface an error to someone who is
+   * mid-signup.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @Post('referral-link-open')
+  @HttpCode(202)
+  @ApiResponse({ status: 202, description: 'Accepted; always the same body' })
+  async recordReferralLinkOpen(@Body() body: ReportReferralLinkOpenDto) {
+    try {
+      // Only two facts are taken from the caller, and neither is trusted: the
+      // value is re-validated downstream, and the shape is checked against the
+      // contract. Whether the code resolves to a member is decided by the
+      // server — see the service — because it is the server's own fact and
+      // the most load-bearing column in the funnel.
+      await this.userService.recordReferralLinkOpen({
+        value: body?.value,
+        linkShape: isReferralLinkShape(body?.link_shape)
+          ? body.link_shape
+          : null,
+      });
+    } catch {
+      // The service already swallows write failures; this covers the rest
+      // (a missing model, a DI surprise) so a landing page never sees a 500.
+    }
+    return { recorded: true };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

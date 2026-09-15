@@ -9,9 +9,14 @@ export type ReferralLinkOpenDocument = HydratedDocument<ReferralLinkOpen>;
  * Until this existed the referral funnel began at signup. A friend who opened a
  * link and did not finish left no trace anywhere we own, so "where does the flow
  * die" had no answer and a member who lost a bonus to a dropped link had nothing
- * to appeal with. The server was already being told about every open — the
- * landing page calls `GET /user/referrer/:code` to render the inviter's card —
- * and simply threw the fact away.
+ * to appeal with.
+ *
+ * Rows are written from the CLIENT's capture step, via
+ * `POST /user/referral-link-open` (#2739). The first version wrote them from
+ * `GET /user/referrer/:code` instead, believing a card read meant a link had
+ * just been opened. It does not: that endpoint is called from an effect fed by
+ * persisted referral state, so it re-fires on every auth-screen mount for the
+ * life of the attribution window, and it never receives the link shape at all.
  *
  * NOTHING HERE IDENTIFIES THE PERSON WHO OPENED IT. No id, no device, no
  * address, no fingerprint. The owner's call on 2026-09-14: counts and stages
@@ -34,8 +39,19 @@ export class ReferralLinkOpen {
   @Prop({ type: String, required: true })
   referral_code: string;
 
-  /** Which link shape it arrived on, so a failing shape can be told apart. */
-  @Prop({ type: String, required: true, enum: ['ref', 'referral_id'] })
+  /**
+   * Which link shape it arrived on, so a failing shape can be told apart.
+   *
+   * All three the client can produce. `liff_state` is a LINE arrival, whose
+   * code is unwrapped from `liff.state` on the device; by the time a value
+   * reaches the server it looks exactly like an ordinary `ref`, which is why
+   * this can only ever be reported rather than derived (#2739).
+   */
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['ref', 'referral_id', 'liff_state'],
+  })
   link_shape: string;
 
   /**
