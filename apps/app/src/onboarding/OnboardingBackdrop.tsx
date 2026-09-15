@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { Platform } from "react-native";
 import Svg, { Circle, G, Path } from "react-native-svg";
 
 /**
@@ -18,6 +19,27 @@ const SPARKLE_COLOR = "#FFFFFF";
 /** A four-point star with concave sides, drawn in a unit box around (0,0). */
 const SPARKLE_PATH =
   "M0,-1 C0.12,-0.34 0.34,-0.12 1,0 C0.34,0.12 0.12,0.34 0,1 C-0.12,0.34 -0.34,0.12 -1,0 C-0.34,-0.12 -0.12,-0.34 0,-1 Z";
+
+/*
+ * Pure decoration, so it is hidden from assistive tech — but the two platforms
+ * need different props and `Svg` cannot take both.
+ *
+ * On web this renders a real DOM `<svg>` and react-native-svg forwards unknown
+ * props to it verbatim, so the React-Native-only pair lands as invalid DOM
+ * attributes and React logs "does not recognize the prop ... on a DOM element".
+ * (A plain `View` is safe there: react-native-web strips them. That is why the
+ * sibling illustrations, which put the pair on a wrapping View, do not warn.)
+ * Web gets `aria-hidden`; native keeps the pair that actually drives
+ * VoiceOver/TalkBack. Same web-vs-native split the `pointerEvents` style below
+ * documents.
+ */
+const A11Y_HIDDEN = Platform.select({
+  default: {
+    accessibilityElementsHidden: true,
+    importantForAccessibility: "no-hide-descendants",
+  },
+  web: { "aria-hidden": true },
+} as const);
 
 const SPARKLES: ReadonlyArray<{ x: number; y: number; r: number; o: number }> =
   [
@@ -43,9 +65,8 @@ export const OnboardingBackdrop = memo(function OnboardingBackdrop({
   const originY = height * 1.42;
   return (
     <Svg
-      accessibilityElementsHidden
+      {...A11Y_HIDDEN}
       height={height}
-      importantForAccessibility="no-hide-descendants"
       style={{
         left: 0,
         // In `style`, not as a prop: react-native-web deprecated the prop form
