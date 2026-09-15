@@ -232,11 +232,6 @@ function bulletItems(value?: string): readonly string[] {
     .filter((name) => name.length > 0);
 }
 
-function optionalLine(label: string, value?: string): readonly string[] {
-  const trimmed = value?.trim();
-  return trimmed ? [`${label}: ${trimmed}`] : [];
-}
-
 /**
  * Operator sign-off. Distinct from the member one on purpose: there is nothing
  * for the recipient to opt out of, and the useful information is where to act.
