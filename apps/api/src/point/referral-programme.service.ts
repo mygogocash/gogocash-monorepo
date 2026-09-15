@@ -30,6 +30,10 @@ const REFERRAL_REWARD_FIELDS = [
   'inviter_reward_percent',
   'inviter_max_cap',
   'inviter_max_conversions',
+  'friend_purchase_window_days',
+  // Not a number, unlike its neighbours — see the save path, which must not
+  // coerce it. A brake read through Number() would be 0, i.e. never paused.
+  'referral_bonus_paused',
 ] as const;
 
 export interface ReferralProgrammeForAdmin {
@@ -84,22 +88,31 @@ export class ReferralProgrammeService {
   }
 
   /**
-   * The three numbers as stored, before resolution. Separate from `stored()`
+   * The reward settings as stored, before resolution. Separate from `stored()`
    * because that one is about sentences.
+   *
+   * A value of the wrong type is skipped rather than coerced, and the brake is
+   * checked as a boolean for that reason: run through the numeric branch it
+   * would never survive, so a paused programme would read as running. Every
+   * skipped field falls back in `resolveInviterRewardSettings`.
    */
   private async storedReward(): Promise<Partial<InviterRewardSettings>> {
     const row = (await this.programmeModel
       .findOne()
       .lean()) as unknown as Record<string, unknown> | null;
     if (!row) return {};
-    const out: Partial<InviterRewardSettings> = {};
+    const out: Record<string, unknown> = {};
     for (const field of REFERRAL_REWARD_FIELDS) {
       const value = row[field];
+      if (field === 'referral_bonus_paused') {
+        if (typeof value === 'boolean') out[field] = value;
+        continue;
+      }
       if (typeof value === 'number' && Number.isFinite(value)) {
         out[field] = value;
       }
     }
-    return out;
+    return out as Partial<InviterRewardSettings>;
   }
 
   /**
@@ -114,10 +127,13 @@ export class ReferralProgrammeService {
       this.storedReward(),
       this.percent(),
     ]);
+    // Spread the stored record rather than naming fields: listing them here
+    // meant a newly added setting was stored, validated and then silently
+    // dropped on the way to the engine. The rate keeps its own line because it
+    // alone falls back to the fee singleton before the shipped default.
     return resolveInviterRewardSettings({
+      ...stored,
       inviter_reward_percent: stored.inviter_reward_percent ?? feePercent,
-      inviter_max_cap: stored.inviter_max_cap,
-      inviter_max_conversions: stored.inviter_max_conversions,
     });
   }
 
@@ -242,9 +258,17 @@ export class ReferralProgrammeService {
      */
     const currentReward = await this.storedReward();
     const mergedReward: Partial<InviterRewardSettings> = { ...currentReward };
+    const mergedRewardFields = mergedReward as Record<string, unknown>;
     for (const field of REFERRAL_REWARD_FIELDS) {
       const value = input[field];
-      if (typeof value === 'number') mergedReward[field] = value;
+      // The brake is a boolean and must be taken as one. Through the numeric
+      // branch it would never be stored, so pausing the programme would appear
+      // to save and change nothing.
+      if (field === 'referral_bonus_paused') {
+        if (typeof value === 'boolean') mergedRewardFields[field] = value;
+        continue;
+      }
+      if (typeof value === 'number') mergedRewardFields[field] = value;
     }
     // Judged on the record the save would LEAVE, but only over the fields it
     // would actually hold — an absent one is answered by the fallback chain,

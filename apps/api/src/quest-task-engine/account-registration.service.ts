@@ -53,6 +53,20 @@ export const REFERRAL_FRIEND_JOINED_NOTIFY = Symbol(
   'REFERRAL_FRIEND_JOINED_NOTIFY',
 );
 
+/**
+ * Supplies the purchase window to stamp on a newly referred friend (#2598).
+ *
+ * Composed at the Nest call site — the same seam the notify hook above uses —
+ * so this service keeps no dependency on the point module. Optional: when it is
+ * absent no stamp is written, and an unstamped friend reads as the shipped 90,
+ * which is exactly what every friend referred before this existed already gets.
+ */
+export const REFERRAL_WINDOW_DAYS_PROVIDER = Symbol(
+  'REFERRAL_WINDOW_DAYS_PROVIDER',
+);
+
+export type ReferralWindowDaysProvider = () => Promise<number>;
+
 export type ReferralSignupAttachedAnalyticsHook = (input: {
   referrerId: string;
   signupSource: string;
@@ -198,7 +212,42 @@ export class AccountRegistrationService {
     @Optional()
     @Inject(REFERRAL_SIGNUP_ATTACHED_ANALYTICS)
     private readonly referralSignupAttached?: ReferralSignupAttachedAnalyticsHook,
+    @Optional()
+    @Inject(REFERRAL_WINDOW_DAYS_PROVIDER)
+    private readonly referralWindowDays?: ReferralWindowDaysProvider,
   ) {}
+
+  /**
+   * The referral fields to write on a newly created account.
+   *
+   * The window is stamped HERE, once, rather than read live when a purchase is
+   * judged (#2598). An operator lowering the setting must not shorten a window
+   * a friend was already promised — the number is shown to customers, so moving
+   * it under an existing friend would retract a stated promise.
+   *
+   * A failed or absent lookup stamps nothing, and an unstamped friend reads as
+   * the shipped 90. That is the same window every account referred before this
+   * existed already has, so the quiet path is the correct one rather than a
+   * degraded one.
+   */
+  private async referralFieldsFor(
+    referrerId: Types.ObjectId | null,
+  ): Promise<Record<string, unknown>> {
+    if (!referrerId) return {};
+    let windowDays: number | undefined;
+    try {
+      const days = await this.referralWindowDays?.();
+      if (typeof days === 'number' && Number.isInteger(days) && days >= 1) {
+        windowDays = days;
+      }
+    } catch {
+      // Never block a registration on a programme lookup.
+    }
+    return {
+      referred_by: referrerId.toHexString(),
+      ...(windowDays === undefined ? {} : { referral_window_days: windowDays }),
+    };
+  }
 
   async registerVerified(
     input: VerifiedRegistrationInput,
@@ -282,7 +331,7 @@ export class AccountRegistrationService {
           ...input.user,
           _id: userId,
           ...(referrerId
-            ? { referred_by: referrerId.toHexString() }
+            ? await this.referralFieldsFor(referrerId)
             : { referred_by: undefined }),
         };
         const [user] = await this.userModel.create([userDocument], { session });
@@ -492,7 +541,7 @@ export class AccountRegistrationService {
           {
             ...input.user,
             _id: requestedId,
-            ...(referrerId ? { referred_by: referrerId.toHexString() } : {}),
+            ...(await this.referralFieldsFor(referrerId)),
           },
           { upsert: true, returnDocument: 'after', session },
         );
@@ -562,7 +611,7 @@ export class AccountRegistrationService {
     const userDocument = {
       ...input.user,
       _id: requestedId,
-      ...(referrerId ? { referred_by: referrerId.toHexString() } : {}),
+      ...(await this.referralFieldsFor(referrerId)),
     };
 
     let user: UserDocument | Record<string, unknown>;

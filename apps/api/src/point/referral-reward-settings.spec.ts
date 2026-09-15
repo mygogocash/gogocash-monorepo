@@ -2,6 +2,7 @@ import {
   REFERRAL_REWARD_DEFAULTS,
   applyInviterCap,
   resolveInviterRewardSettings,
+  validateInviterRewardPatch,
   validateInviterRewardSettings,
 } from './referral-reward-settings';
 
@@ -28,6 +29,8 @@ describe('inviter reward settings > the defaults a fresh install runs on', () =>
       inviter_reward_percent: 15,
       inviter_max_cap: 0,
       inviter_max_conversions: 10,
+      friend_purchase_window_days: 90,
+      referral_bonus_paused: false,
     });
   });
 
@@ -75,6 +78,8 @@ describe('inviter reward settings > what an operator may save', () => {
     inviter_reward_percent: 15,
     inviter_max_cap: 0,
     inviter_max_conversions: 10,
+    friend_purchase_window_days: 90,
+    referral_bonus_paused: false,
   };
 
   it('accepts the shipped values', () => {
@@ -141,8 +146,10 @@ describe('inviter reward settings > what an operator may save', () => {
       inviter_reward_percent: 0,
       inviter_max_cap: -5,
       inviter_max_conversions: 0,
+      friend_purchase_window_days: 0,
     });
     expect(errors.map((e) => e.field).sort()).toEqual([
+      'friend_purchase_window_days',
       'inviter_max_cap',
       'inviter_max_conversions',
       'inviter_reward_percent',
@@ -162,6 +169,8 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_reward_percent: 12,
       inviter_max_cap: 250,
       inviter_max_conversions: 5,
+      friend_purchase_window_days: 90,
+      referral_bonus_paused: false,
     });
   });
 
@@ -170,6 +179,8 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_reward_percent: 15,
       inviter_max_cap: 250,
       inviter_max_conversions: 10,
+      friend_purchase_window_days: 90,
+      referral_bonus_paused: false,
     });
   });
 
@@ -214,4 +225,78 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_reward_percent: REFERRAL_REWARD_DEFAULTS.inviter_reward_percent,
     });
   });
+});
+
+/**
+ * The friend's purchase window (#2598).
+ *
+ * Stated to customers on the referral screen — "They have 90 days from signing
+ * up to shop" — so it reads as policy an operator sets, yet it was code-only.
+ */
+describe('inviter reward settings > the friend purchase window', () => {
+  it('defaults to the 90 days the customer copy already promises', () => {
+    expect(REFERRAL_REWARD_DEFAULTS.friend_purchase_window_days).toBe(90);
+  });
+
+  it('accepts a whole number of days from 1 up', () => {
+    expect(
+      validateInviterRewardPatch({ friend_purchase_window_days: 60 }),
+    ).toEqual([]);
+  });
+
+  it.each([0, -1, 2.5])(
+    'refuses %p, which no friend could ever satisfy',
+    (days) => {
+      expect(
+        validateInviterRewardPatch({ friend_purchase_window_days: days }),
+      ).toEqual([
+        expect.objectContaining({ field: 'friend_purchase_window_days' }),
+      ]);
+    },
+  );
+
+  it('falls back to 90 when the stored value is junk', () => {
+    expect(
+      resolveInviterRewardSettings({
+        friend_purchase_window_days: 'soon' as never,
+      }),
+    ).toMatchObject({ friend_purchase_window_days: 90 });
+  });
+});
+
+/**
+ * The operator brake (#2598).
+ *
+ * Named `paused` rather than `enabled` on purpose. `REFERRAL_BONUS_ENABLED` is
+ * deliberately OPT-IN — only the literal 'true' pays — so that a missing or
+ * mistyped variable can never silently start moving money. A database field
+ * called `enabled` would read as a second way to turn payouts ON, which would
+ * quietly undo that. This one can only ever stop them.
+ */
+describe('inviter reward settings > the operator brake', () => {
+  it('defaults to not paused, so introducing it changes no payout', () => {
+    expect(REFERRAL_REWARD_DEFAULTS.referral_bonus_paused).toBe(false);
+  });
+
+  it('reads a stored pause', () => {
+    expect(
+      resolveInviterRewardSettings({ referral_bonus_paused: true }),
+    ).toMatchObject({ referral_bonus_paused: true });
+  });
+
+  /*
+   * Anything that is not exactly `true` leaves payouts running. The inverse of
+   * the env var's idiom, and for the same reason: the unclear case must be the
+   * one that does not change what is already happening.
+   */
+  it.each([undefined, null, 'true', 1])(
+    'treats %p as not paused rather than guessing',
+    (stored) => {
+      expect(
+        resolveInviterRewardSettings({
+          referral_bonus_paused: stored as never,
+        }),
+      ).toMatchObject({ referral_bonus_paused: false });
+    },
+  );
 });

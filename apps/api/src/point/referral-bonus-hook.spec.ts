@@ -5,6 +5,7 @@ import {
   resolveReferrerId,
 } from './referral-bonus-hook';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
 import { isSyntheticPayoutConversion } from 'src/withdraw/synthetic-payout-conversion';
 import type { ReferralBonusResult } from './referral-bonus-writer';
 import {
@@ -674,5 +675,82 @@ describe('the bonus is a share of what the friend actually receives', () => {
     const audit = (d.referralPayoutModel as never as { updateOne: jest.Mock })
       .updateOne.mock.calls[0][1];
     expect(audit.$setOnInsert.source_net_cashback).toBe(140);
+  });
+});
+
+/**
+ * The operator brake (#2598).
+ *
+ * `REFERRAL_BONUS_ENABLED` is opt-in and deploy-gated, which makes it a poor
+ * emergency stop: turning payouts off needs a release. The database brake gives
+ * an operator an immediate one WITHOUT becoming a second way to turn payouts
+ * on — both must allow a payout, and either alone can stop one.
+ */
+describe('the operator can stop referral payouts without a deploy', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  const deps = (paused: boolean) => ({
+    userModel: {
+      findById: jest.fn(() => ({
+        lean: async () => ({ referred_by: REFERRER.toHexString() }),
+      })),
+    } as never,
+    feeRateModel: {
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_percent: 10 }),
+      })),
+    } as never,
+    referralPayoutModel: {
+      updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+      countDocuments: jest.fn(async () => 0),
+    } as never,
+    conversionModel: { updateOne: jest.fn(async () => ({})) } as never,
+    rewardSettings: async () => ({
+      ...REFERRAL_REWARD_DEFAULTS,
+      referral_bonus_paused: paused,
+    }),
+  });
+
+  const purchase = {
+    refereeUserId: REFEREE,
+    sourceRawPayout: 200,
+    sourceCurrency: 'THB',
+    sourceConversionId: 42,
+    sourcePayoutKey: 'legacy:purchase:conversion:42',
+  };
+
+  it('given the brake is on > then the friend purchase pays nothing', async () => {
+    const result = await buildReferralBonusHook(deps(true))(purchase);
+
+    expect(result.status).not.toBe('paid');
+  });
+
+  it('given the brake is off > then payouts run exactly as before', async () => {
+    const result = await buildReferralBonusHook(deps(false))(purchase);
+
+    expect(result.status).toBe('paid');
+  });
+
+  /**
+   * The property that must never be lost. The env var is opt-in precisely so a
+   * missing or mistyped value cannot start moving money; a database brake set
+   * to "not paused" must not be able to override that.
+   */
+  it('given the env kill-switch is off > then an unpaused brake cannot start payouts', async () => {
+    process.env.REFERRAL_BONUS_ENABLED = '';
+
+    const result = await buildReferralBonusHook(deps(false))(purchase);
+
+    expect(result.status).not.toBe('paid');
   });
 });

@@ -25,6 +25,24 @@ export interface InviterRewardSettings {
   inviter_max_cap: number;
   /** How many of one friend's approved conversions pay the inviter. */
   inviter_max_conversions: number;
+  /**
+   * Days a referred friend has, from signing up, to make a counting purchase.
+   *
+   * Stamped onto the friend at registration rather than read live, so changing
+   * it never shortens a window somebody was already promised (#2598). This is
+   * the value newly referred friends will be given.
+   */
+  friend_purchase_window_days: number;
+  /**
+   * The operator brake. `true` stops referral bonus payouts immediately.
+   *
+   * Deliberately a brake and not a switch. `REFERRAL_BONUS_ENABLED` is opt-in —
+   * only the literal 'true' pays — so a missing or mistyped variable can never
+   * silently start moving money. A database field called `enabled` would read
+   * as a second way to turn payouts ON and would quietly undo that guarantee.
+   * Both must allow a payout; either alone can stop one.
+   */
+  referral_bonus_paused: boolean;
 }
 
 export interface InviterRewardError {
@@ -40,6 +58,10 @@ export const REFERRAL_REWARD_DEFAULTS: InviterRewardSettings = {
   inviter_reward_percent: REFERRAL_BONUS_DEFAULT_PERCENT,
   inviter_max_cap: 0,
   inviter_max_conversions: 10,
+  // The number the customer copy already promises, so introducing the setting
+  // changes nothing a member was told.
+  friend_purchase_window_days: 90,
+  referral_bonus_paused: false,
 };
 
 function isNumber(value: unknown): value is number {
@@ -97,6 +119,19 @@ export function validateInviterRewardSettings(
     });
   }
 
+  const windowDays = input.friend_purchase_window_days;
+  if (
+    !isNumber(windowDays) ||
+    windowDays < 1 ||
+    !Number.isInteger(windowDays)
+  ) {
+    errors.push({
+      field: 'friend_purchase_window_days',
+      reason:
+        'This must be a whole number of days, 1 or more. A zero would close the window before the friend could shop at all.',
+    });
+  }
+
   return errors;
 }
 
@@ -116,8 +151,12 @@ export function validateInviterRewardPatch(
       (field) => patch[field] !== undefined,
     ),
   );
+  // Not all fields are numbers any more — the brake is a boolean — so the
+  // assignment is widened rather than cast to one shape.
   const filled: InviterRewardSettings = { ...REFERRAL_REWARD_DEFAULTS };
-  for (const field of present) filled[field] = patch[field] as number;
+  for (const field of present) {
+    (filled as unknown as Record<string, unknown>)[field] = patch[field];
+  }
   return validateInviterRewardSettings(filled).filter((error) =>
     present.has(error.field as keyof InviterRewardSettings),
   );
@@ -148,6 +187,7 @@ export function resolveInviterRewardSettings(
   const percent = stored?.inviter_reward_percent;
   const cap = stored?.inviter_max_cap;
   const conversions = stored?.inviter_max_conversions;
+  const windowDays = stored?.friend_purchase_window_days;
 
   return {
     inviter_reward_percent:
@@ -162,5 +202,13 @@ export function resolveInviterRewardSettings(
       isNumber(conversions) && Number.isInteger(conversions) && conversions >= 1
         ? conversions
         : REFERRAL_REWARD_DEFAULTS.inviter_max_conversions,
+    friend_purchase_window_days:
+      isNumber(windowDays) && Number.isInteger(windowDays) && windowDays >= 1
+        ? windowDays
+        : REFERRAL_REWARD_DEFAULTS.friend_purchase_window_days,
+    // Exactly `true` pauses; everything else leaves payouts running. The
+    // inverse of the env var's idiom, for the same reason — the unclear case
+    // must be the one that does not change what is already happening.
+    referral_bonus_paused: stored?.referral_bonus_paused === true,
   };
 }

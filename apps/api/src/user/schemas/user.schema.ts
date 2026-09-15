@@ -201,6 +201,21 @@ export class User {
   @Prop({ type: String, required: false })
   referred_by: string;
 
+  /**
+   * Days THIS friend has, from signing up, to make a purchase that counts
+   * toward their inviter's reward. Stamped once at registration (#2598).
+   *
+   * Stamped rather than read live so that changing the programme setting can
+   * never shorten a window somebody was already promised — the number is on
+   * screen to customers ("They have 90 days from signing up to shop"), so
+   * moving it under an existing friend would retract a stated promise.
+   *
+   * Absent on every account referred before this existed, and on accounts that
+   * arrived without an inviter. Absent reads as the shipped 90.
+   */
+  @Prop({ type: Number, required: false, min: 1 })
+  referral_window_days?: number;
+
   @Prop({ type: String, required: false })
   referral_code: string;
 

@@ -465,11 +465,28 @@ export function referralScopeKey(
 export function withinReferralPurchaseWindow(
   joinedAt: Date,
   purchasedAt: Date,
-  windowDays: number = REFERRAL_PURCHASE_WINDOW_DAYS,
+  windowDays?: number | null,
 ): boolean {
   const elapsedMs = purchasedAt.getTime() - joinedAt.getTime();
   if (elapsedMs < 0) return false;
-  return elapsedMs <= windowDays * 24 * 60 * 60 * 1000;
+  /*
+   * `windowDays` is the friend's OWN stamp (`User.referral_window_days`), set
+   * at registration from the programme setting of the day (#2598). It is read
+   * from the friend rather than live, so changing the setting can never shorten
+   * a window somebody was already promised — the number is on screen to
+   * customers, and moving it under an existing friend would retract that.
+   *
+   * Absent, or anything that is not a whole number of days, falls back to the
+   * shipped 90: every account referred before the setting existed carries no
+   * stamp, and 90 is precisely what those friends were told.
+   */
+  const days =
+    typeof windowDays === 'number' &&
+    Number.isInteger(windowDays) &&
+    windowDays >= 1
+      ? windowDays
+      : REFERRAL_PURCHASE_WINDOW_DAYS;
+  return elapsedMs <= days * 24 * 60 * 60 * 1000;
 }
 
 /**
@@ -886,7 +903,11 @@ export class QuestTaskProgressService {
     if (task.completion_rule !== 'first_earning_conversion') return null;
     const referee = (await this.userModel.findById(userId, null, {
       session,
-    })) as unknown as { referred_by?: string; createdAt?: unknown } | null;
+    })) as unknown as {
+      referred_by?: string;
+      createdAt?: unknown;
+      referral_window_days?: number;
+    } | null;
     const beneficiaryId = objectId(referee?.referred_by);
     if (!beneficiaryId || beneficiaryId.equals(userId)) return null;
     // The friend has REFERRAL_PURCHASE_WINDOW_DAYS from signing up to buy
@@ -900,7 +921,17 @@ export class QuestTaskProgressService {
     const joinedAt = validDate(referee?.createdAt);
     const purchasedAt = validDate(current.datetime_conversion);
     if (!joinedAt || !purchasedAt) return null;
-    if (!withinReferralPurchaseWindow(joinedAt, purchasedAt)) return null;
+    // The friend's own stamped window, not the current setting — see
+    // `withinReferralPurchaseWindow`. Unstamped friends keep the shipped 90.
+    if (
+      !withinReferralPurchaseWindow(
+        joinedAt,
+        purchasedAt,
+        referee?.referral_window_days,
+      )
+    ) {
+      return null;
+    }
     return {
       quest,
       task,

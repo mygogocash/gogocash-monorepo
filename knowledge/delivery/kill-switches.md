@@ -67,6 +67,36 @@ not-a-kill-switch with a reason in `apps/api/src/audit/kill-switch-inventory.spe
 That guard exists because this table silently missed six switches, three of
 which describe themselves as kill switches in their own doc comments.
 
+## Referral payouts — two gates, and only one can start them
+
+Referral bonus payouts are gated **twice**. Both must allow a payout; either
+alone stops one.
+
+| Gate | Where | Can stop payouts | Can start payouts |
+| --- | --- | --- | --- |
+| `REFERRAL_BONUS_ENABLED` | environment, needs a deploy | yes | **yes — the only one that can** |
+| `referral_bonus_paused` | `referralprogrammes` singleton, admin screen, immediate | yes | no |
+
+The database field is a **brake, not a switch**, and it is named `paused` rather
+than `enabled` for that reason. The environment variable is deliberately opt-in —
+only the literal `true` pays out — so that a missing or mistyped variable can
+never silently start moving money. A database field that could turn payouts ON
+would quietly destroy that property, and it would be an easy one to add by
+accident while "making the kill switch editable". It only ever subtracts.
+
+The point of it is response time: `REFERRAL_BONUS_ENABLED` needs a release to
+change, which makes it a poor emergency stop. An operator who needs payouts to
+end now sets the brake and does not wait for CI.
+
+It does not appear in the table above because that table and its inventory guard
+cover environment `*_ENABLED` flags, and this is stored state rather than a
+variable. It is documented here because it stops a money path, which is what
+this runbook is for.
+
+Enforced in `apps/api/src/point/referral-bonus-hook.ts`; the "an unpaused brake
+cannot start payouts" property is pinned by a test in
+`referral-bonus-hook.spec.ts` rather than left to the comment.
+
 ## GoGoPass rollout controls
 
 GoGoPass has separate client visibility and server-authority controls. Native

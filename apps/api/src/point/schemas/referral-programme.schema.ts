@@ -67,6 +67,29 @@ export class ReferralProgramme {
   @Prop({ type: Number, required: false, min: 1 })
   inviter_max_conversions?: number;
 
+  /**
+   * Days a NEWLY referred friend gets, from signing up, to make a purchase that
+   * counts. Was a constant of 90 (#2598).
+   *
+   * Changing this never moves a window somebody already has: the value is
+   * stamped onto the friend at registration and read from there afterwards. A
+   * friend referred before this existed carries no stamp and keeps 90, which is
+   * what they were promised on screen.
+   */
+  @Prop({ type: Number, required: false, min: 1 })
+  friend_purchase_window_days?: number;
+
+  /**
+   * The operator brake. `true` stops referral bonus payouts immediately.
+   *
+   * Deliberately NOT named `enabled`. `REFERRAL_BONUS_ENABLED` is opt-in, so a
+   * missing or mistyped variable can never silently start moving money; a field
+   * here that could turn payouts ON would undo that. Both must allow a payout,
+   * and either alone can stop one.
+   */
+  @Prop({ type: Boolean, required: false })
+  referral_bonus_paused?: boolean;
+
   /** Who last changed the words a member reads. Never blank on a real save. */
   @Prop({ type: String, required: false })
   updated_by?: string;

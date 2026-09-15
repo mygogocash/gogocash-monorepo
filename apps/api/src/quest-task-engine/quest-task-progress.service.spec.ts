@@ -944,6 +944,46 @@ describe('referral purchase window (#2352)', () => {
     );
   });
 
+  /*
+   * The operator-set window (#2598), stamped onto the friend at registration.
+   *
+   * Read from the FRIEND, never live from the programme setting, so changing
+   * the setting cannot shorten a window somebody was already promised. The
+   * number is on screen to customers, so moving it under an existing friend
+   * would retract a stated promise.
+   */
+  it('given the friend was stamped with a shorter window > honours their own', () => {
+    expect(
+      withinReferralPurchaseWindow(joinedAt, daysAfterJoining(45), 30),
+    ).toBe(false);
+    expect(
+      withinReferralPurchaseWindow(joinedAt, daysAfterJoining(29), 30),
+    ).toBe(true);
+  });
+
+  it('given a friend referred before the setting existed > keeps the 90 they were promised', () => {
+    expect(
+      withinReferralPurchaseWindow(joinedAt, daysAfterJoining(89), undefined),
+    ).toBe(true);
+  });
+
+  /*
+   * A stamp that is junk must not silently become "forever" or "never". Falling
+   * back to the shipped 90 is the only answer that matches what the friend was
+   * actually told.
+   */
+  it.each([0, -5, Number.NaN, 2.5])(
+    'given an unusable stamp of %p > falls back to the promised 90',
+    (stamped) => {
+      expect(
+        withinReferralPurchaseWindow(joinedAt, daysAfterJoining(89), stamped),
+      ).toBe(true);
+      expect(
+        withinReferralPurchaseWindow(joinedAt, daysAfterJoining(91), stamped),
+      ).toBe(false);
+    },
+  );
+
   it('holds the window the product agreed on', () => {
     expect(REFERRAL_PURCHASE_WINDOW_DAYS).toBe(90);
   });

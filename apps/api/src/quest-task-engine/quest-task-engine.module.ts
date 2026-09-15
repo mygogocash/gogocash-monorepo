@@ -1,12 +1,18 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { MongooseModule } from '@nestjs/mongoose';
+import { MongooseModule, getModelToken } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QUEST_TASK_STATE_INSPECTOR } from 'src/point/quest-task.contract';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
+import {
+  ReferralProgramme,
+  ReferralProgrammeSchema,
+} from 'src/point/schemas/referral-programme.schema';
+import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
@@ -21,6 +27,7 @@ import {
 import {
   AccountRegistrationService,
   REFERRAL_FRIEND_JOINED_NOTIFY,
+  REFERRAL_WINDOW_DAYS_PROVIDER,
   REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
 } from './account-registration.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -104,6 +111,10 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       { name: TermsDecision.name, schema: TermsDecisionSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Point.name, schema: PointSchema },
+      // Read-only here, for the referral window stamp (#2598). Registered off
+      // the raw model rather than by importing PointModule, which already
+      // imports THIS module — the dependency would be a cycle.
+      { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       { name: Quest.name, schema: QuestSchema },
       { name: Conversion.name, schema: ConversionSchema },
       {
@@ -159,6 +170,17 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       useFactory: (notifications: NotificationService) =>
         buildReferralFriendJoinedNotifyHook(notifications),
       inject: [NotificationService],
+    },
+    {
+      // The window a newly referred friend is stamped with (#2598). Reads the
+      // programme singleton directly and resolves through the shared fallback
+      // chain, so an absent or half-filled record yields the shipped 90.
+      provide: REFERRAL_WINDOW_DAYS_PROVIDER,
+      useFactory: (programmeModel: Model<ReferralProgramme>) => async () =>
+        resolveInviterRewardSettings(
+          (await programmeModel.findOne().lean()) as never,
+        ).friend_purchase_window_days,
+      inject: [getModelToken(ReferralProgramme.name)],
     },
     {
       provide: REFERRAL_SIGNUP_ATTACHED_ANALYTICS,

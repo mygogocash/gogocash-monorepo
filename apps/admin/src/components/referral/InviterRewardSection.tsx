@@ -38,7 +38,25 @@ interface RewardSettings {
   inviter_reward_percent: number;
   inviter_max_cap: number;
   inviter_max_conversions: number;
+  /**
+   * Days a NEWLY referred friend gets to make a purchase that counts (#2598).
+   *
+   * Changing this never moves a window a friend already has: the value is
+   * stamped on them at signup. The number is on screen to customers, so
+   * shortening it under an existing friend would retract a stated promise.
+   */
+  friend_purchase_window_days: number;
+  /**
+   * Stops referral payouts immediately, without waiting for a deploy (#2598).
+   *
+   * A brake, not a switch. `REFERRAL_BONUS_ENABLED` remains the only thing that
+   * can turn payouts ON — this can only ever stop them.
+   */
+  referral_bonus_paused: boolean;
 }
+
+/** The numeric fields, which share one parse-and-set path. */
+type RewardNumberField = Exclude<keyof RewardSettings, "referral_bonus_paused">;
 
 interface ProgrammeResponse {
   reward?: Partial<RewardSettings>;
@@ -49,6 +67,8 @@ const FALLBACK: RewardSettings = {
   inviter_reward_percent: 15,
   inviter_max_cap: 0,
   inviter_max_conversions: 10,
+  friend_purchase_window_days: 90,
+  referral_bonus_paused: false,
 };
 
 function num(value: unknown, fallback: number): number {
@@ -88,6 +108,11 @@ export default function InviterRewardSection() {
             res?.reward?.inviter_max_conversions,
             FALLBACK.inviter_max_conversions,
           ),
+          friend_purchase_window_days: num(
+            res?.reward?.friend_purchase_window_days,
+            FALLBACK.friend_purchase_window_days,
+          ),
+          referral_bonus_paused: res?.reward?.referral_bonus_paused === true,
         };
         setSaved(next);
         setDraft(next);
@@ -108,16 +133,24 @@ export default function InviterRewardSection() {
     () =>
       draft.inviter_reward_percent !== saved.inviter_reward_percent ||
       draft.inviter_max_cap !== saved.inviter_max_cap ||
-      draft.inviter_max_conversions !== saved.inviter_max_conversions,
+      draft.inviter_max_conversions !== saved.inviter_max_conversions ||
+      draft.friend_purchase_window_days !== saved.friend_purchase_window_days ||
+      draft.referral_bonus_paused !== saved.referral_bonus_paused,
     [draft, saved],
   );
 
-  const set = (field: keyof RewardSettings, raw: string) => {
+  const set = (field: RewardNumberField, raw: string) => {
     const parsed = Number(raw);
     setDraft((current) => ({
       ...current,
       [field]: Number.isFinite(parsed) ? parsed : 0,
     }));
+  };
+
+  // The brake is a boolean, so it cannot go through `set`, which parses a
+  // number and would turn every toggle into 0.
+  const setPaused = (paused: boolean) => {
+    setDraft((current) => ({ ...current, referral_bonus_paused: paused }));
   };
 
   const cancel = () => {
@@ -147,6 +180,11 @@ export default function InviterRewardSection() {
           res?.reward?.inviter_max_cap,
           draft.inviter_max_cap,
         ),
+        friend_purchase_window_days: num(
+          res?.reward?.friend_purchase_window_days,
+          draft.friend_purchase_window_days,
+        ),
+        referral_bonus_paused: res?.reward?.referral_bonus_paused === true,
         inviter_max_conversions: num(
           res?.reward?.inviter_max_conversions,
           draft.inviter_max_conversions,
@@ -266,6 +304,64 @@ export default function InviterRewardSection() {
             <p className={valueClass}>{saved.inviter_max_conversions}</p>
           )}
           <p className={footClass}>First approved conversion(s)</p>
+        </div>
+
+        <div className={tileClass}>
+          <p className={labelClass}>Friend purchase window</p>
+          {editing ? (
+            <div className="mt-1 flex items-center gap-2">
+              <Input
+                type="number"
+                min="1"
+                value={String(draft.friend_purchase_window_days)}
+                onChange={(e) =>
+                  set("friend_purchase_window_days", e.target.value)
+                }
+              />
+              <span className="text-head-md-desc shrink-0 text-gray-600 dark:text-gray-400">
+                days
+              </span>
+            </div>
+          ) : (
+            <p className={valueClass}>{saved.friend_purchase_window_days}</p>
+          )}
+          {/* Says plainly that this is forward-only, because the obvious reading
+              of a settings field is that it applies to everyone. */}
+          <p className={footClass}>
+            From signing up. Applies to friends referred from now on; anyone
+            already invited keeps the window they were given.
+          </p>
+        </div>
+
+        <div className={tileClass}>
+          <p className={labelClass}>Payouts</p>
+          {editing ? (
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="size-4"
+                id="referral-bonus-paused"
+                checked={draft.referral_bonus_paused}
+                onChange={(e) => setPaused(e.target.checked)}
+              />
+              <label
+                htmlFor="referral-bonus-paused"
+                className="text-head-md-desc text-gray-600 dark:text-gray-400"
+              >
+                Pause payouts
+              </label>
+            </div>
+          ) : (
+            <p className={valueClass}>
+              {saved.referral_bonus_paused ? "Paused" : "Running"}
+            </p>
+          )}
+          {/* An operator who pauses will eventually want to un-pause, and the
+              honest answer is that clearing this may not be enough on its own. */}
+          <p className={footClass}>
+            Stops new referral bonuses immediately. Resuming also needs
+            REFERRAL_BONUS_ENABLED to be on.
+          </p>
         </div>
       </div>
     </section>

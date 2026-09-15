@@ -9,6 +9,7 @@ import {
 import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import type { InviterRewardSettings } from './referral-reward-settings';
 import {
   cappedConversionNet,
   effectiveMaxCap,
@@ -202,11 +203,7 @@ export function buildReferralBonusHook(deps: {
    * singleton's rate, no ceiling, ten conversions. That is what makes this
    * deployable before anybody opens the page.
    */
-  rewardSettings?: () => Promise<{
-    inviter_reward_percent: number;
-    inviter_max_cap: number;
-    inviter_max_conversions: number;
-  }>;
+  rewardSettings?: () => Promise<InviterRewardSettings>;
   notify?: ReferralBonusNotifyHook;
   onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusHookInput) => Promise<ReferralBonusResult> {
@@ -218,7 +215,16 @@ export function buildReferralBonusHook(deps: {
     const result = await awardReferralBonusForConversion(
       { ...input, sourceNetCashback },
       {
-        enabled: isReferralBonusEnabled(),
+        // BOTH gates must allow a payout; either alone can stop one (#2598).
+        // The env var stays opt-in and deploy-gated, so it remains the only
+        // thing that can turn payouts ON — a database field must never be able
+        // to do that, or the guarantee that a missing/mistyped variable cannot
+        // silently start moving money would quietly be gone. The brake only
+        // ever subtracts, which is what gives an operator an immediate stop
+        // without waiting for a release.
+        enabled:
+          isReferralBonusEnabled() &&
+          !(await deps.rewardSettings?.())?.referral_bonus_paused,
         referrerLookup: (refereeId) =>
           resolveReferrerId(deps.userModel, refereeId),
         feeRatePercentProvider: async () =>

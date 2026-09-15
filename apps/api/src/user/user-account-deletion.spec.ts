@@ -608,6 +608,13 @@ describe('UserService account deletion', () => {
       // person. Pseudonymous on its own.
       referral_code: "other accounts' referred_by points at this",
       referred_by: 'pseudonymous code, not an identifier of this person',
+      // A count of days, stamped at signup, that decides whether THIS account's
+      // purchases still earn their inviter a bonus (#2598). Blanking it would
+      // silently move the survivor's deadline to the shipped 90 — damaging the
+      // inviter's provenance, exactly as blanking `referral_code` would. It
+      // describes a deadline, not a person.
+      referral_window_days:
+        "decides the INVITER's deadline, says nothing about this person",
 
       // Non-identifying account state.
       country: 'coarse geography, not identifying alone',

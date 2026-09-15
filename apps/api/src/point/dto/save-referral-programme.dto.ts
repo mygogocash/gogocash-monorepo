@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsNumber,
   IsOptional,
   IsString,
@@ -104,4 +105,23 @@ export class SaveReferralProgrammeDto {
   @IsNumber()
   @Min(1)
   inviter_max_conversions?: number;
+
+  @ApiPropertyOptional({
+    example: 90,
+    description:
+      'Days a NEWLY referred friend gets to make a counting purchase. Stamped at signup, so a change never shortens a window an existing friend already has.',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  friend_purchase_window_days?: number;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Stops referral payouts immediately. A brake only — REFERRAL_BONUS_ENABLED remains the only thing that can turn payouts on.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  referral_bonus_paused?: boolean;
 }
