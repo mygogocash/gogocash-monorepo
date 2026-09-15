@@ -123,7 +123,7 @@ describe('buildReferralBonusHook notify', () => {
     notify,
   });
 
-  it('given the bonus is paid > then it notifies the REFERRER with the bonus points', async () => {
+  it('given the bonus is paid > then it notifies the REFERRER with the cash credited', async () => {
     const notify = jest.fn(async () => undefined);
     const hook = buildReferralBonusHook(deps(notify));
 
@@ -139,7 +139,10 @@ describe('buildReferralBonusHook notify', () => {
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify).toHaveBeenCalledWith({
       userId: REFERRER.toHexString(),
-      points: 20,
+      // Cash into the inviter's withdrawable wallet, with the currency it was
+      // credited in — not points (#2588).
+      amount: 20,
+      currency: 'THB',
       idempotencyKey: expect.stringContaining('legacy:purchase:conversion:42'),
     });
   });

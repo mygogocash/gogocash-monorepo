@@ -178,3 +178,58 @@ describe('notification copy catalog', () => {
     }
   });
 });
+
+/**
+ * Two statements these emails made that the code does not (#2588).
+ *
+ * Copy is not just tone. Both of these told a member something factually wrong
+ * about their own money, in all three languages, and no test noticed because
+ * every existing assertion checked that copy RESOLVES, not that it is true.
+ */
+describe('notification copy catalog > says what actually happens', () => {
+  /**
+   * The inviter is paid CASH into their withdrawable wallet by
+   * `creditReferrerCash`, not points. Points are a quest score and a different
+   * system — the payout writer says so in its own comment. Every locale
+   * rendered the cash figure as a points balance.
+   */
+  it.each([...USER_LOCALES])(
+    'referral.bonus_credited in %s > describes cash, never points',
+    (locale) => {
+      const rendered = renderNotificationCopy(
+        'referral.bonus_credited',
+        FULL_VARS,
+        locale,
+      );
+      const body = [rendered.subject, ...rendered.lines].join('\n');
+
+      expect(body).toContain('1,250.75');
+      expect(body).not.toMatch(/points/i);
+      expect(body).not.toContain('คะแนน');
+      expect(body).not.toContain('điểm');
+    },
+  );
+
+  /**
+   * `resolveReferrerId` reads `User.referred_by`, which carries no phone gate —
+   * the gate belonged to the flat 50-point signup row that was deleted with the
+   * flat bonus, and its removal is why a LINE-only referral now counts. The
+   * email still told the inviter their bonus waits on a phone verification that
+   * nothing checks.
+   */
+  it.each([...USER_LOCALES])(
+    'referral.friend_joined in %s > does not promise a phone-verification gate',
+    (locale) => {
+      const rendered = renderNotificationCopy(
+        'referral.friend_joined',
+        FULL_VARS,
+        locale,
+      );
+      const body = [rendered.subject, ...rendered.lines].join('\n');
+
+      expect(body).not.toMatch(/phone/i);
+      expect(body).not.toContain('เบอร์โทร');
+      expect(body).not.toContain('số điện thoại');
+    },
+  );
+});

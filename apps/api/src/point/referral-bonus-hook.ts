@@ -120,7 +120,15 @@ async function creditReferrerCash(
  */
 export type ReferralBonusNotifyHook = (input: {
   userId: string;
-  points: number;
+  /**
+   * The CASH credited to the inviter's wallet, in `currency` — not points.
+   *
+   * Named `points` until #2588, which is how all three locales came to email an
+   * inviter paid ฿21 that they had earned "21 points". Points are a quest score
+   * and a different system entirely; see `creditReferrerCash`.
+   */
+  amount: number;
+  currency: string;
   idempotencyKey: string;
 }) => Promise<unknown>;
 
@@ -256,7 +264,10 @@ export function buildReferralBonusHook(deps: {
       try {
         await deps.notify({
           userId: result.referrerId,
-          points: result.bonus,
+          amount: result.bonus,
+          // The friend's conversion currency, which is what the bonus was
+          // credited in — the payout is a share of their cashback.
+          currency: input.sourceCurrency,
           idempotencyKey: result.idempotency_key,
         });
       } catch {

@@ -30,12 +30,23 @@ describe('buildCashbackConfirmedNotifyHook', () => {
 });
 
 describe('buildReferralBonusNotifyHook', () => {
-  it('given a paid referral bonus > then it dispatches referral.bonus_credited to the referrer', async () => {
+  /**
+   * The inviter's share is CASH, not points (#2588).
+   *
+   * `creditReferrerCash` mints a conversion into their withdrawable wallet, and
+   * the writer says so outright: "It is paid as CASH into the inviter's wallet,
+   * alongside their own approved cashback — not as points. Points are a quest
+   * score." The hook parameter was nonetheless named `points`, and all three
+   * locales rendered it as points, so an inviter paid ฿21 was emailed
+   * "Your referral earned you 21 points".
+   */
+  it('given a paid referral bonus > then it dispatches the cash amount and its currency', async () => {
     const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
 
     await buildReferralBonusNotifyHook({ dispatch })({
       userId: 'referrer-1',
-      points: 20,
+      amount: 20,
+      currency: 'THB',
       idempotencyKey: 'legacy:referral-bonus:legacy:purchase:conversion:42',
     });
 
@@ -43,7 +54,20 @@ describe('buildReferralBonusNotifyHook', () => {
       userId: 'referrer-1',
       event: 'referral.bonus_credited',
       occurrenceId: 'legacy:referral-bonus:legacy:purchase:conversion:42',
-      vars: { points: '20' },
+      vars: { amount: '20', currency: 'THB' },
     });
+  });
+
+  it('given a paid referral bonus > then it never sends a points var', async () => {
+    const dispatch = jest.fn().mockResolvedValue({ status: 'sent' });
+
+    await buildReferralBonusNotifyHook({ dispatch })({
+      userId: 'referrer-1',
+      amount: 20,
+      currency: 'THB',
+      idempotencyKey: 'k',
+    });
+
+    expect(dispatch.mock.calls[0][0].vars).not.toHaveProperty('points');
   });
 });

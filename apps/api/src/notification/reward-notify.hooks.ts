@@ -48,7 +48,9 @@ export function buildReferralBonusNotifyHook(
       userId: input.userId,
       event: 'referral.bonus_credited',
       occurrenceId: input.idempotencyKey,
-      vars: { points: String(input.points) },
+      // Cash, with its currency. Sent as `points` until #2588, which is what
+      // made every locale describe a wallet credit as a points balance.
+      vars: { amount: String(input.amount), currency: input.currency },
     });
 }
 

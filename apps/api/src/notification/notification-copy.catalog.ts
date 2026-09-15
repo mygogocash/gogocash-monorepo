@@ -161,20 +161,25 @@ const en: NotificationLocaleCopy = {
       ...enReference(vars),
     ],
   },
+  // #2588 — the phone-verification gate belonged to the flat 50-point signup
+  // row, which was deleted with the flat bonus. `resolveReferrerId` reads
+  // `User.referred_by`, which carries no such gate, so the old sentence named a
+  // condition nothing checks and made the bonus sound further away than it is.
   'referral.friend_joined': {
     subject: () => 'Your friend joined GoGoCash',
     lines: (vars) => [
       'Someone you invited just created their account.',
-      'Your referral bonus follows once they verify a phone number and start earning cashback.',
+      'You earn your share once they shop and their cashback is approved by the store.',
       ...enReference(vars),
     ],
   },
+  // #2588 — CASH, not points. `creditReferrerCash` credits the inviter's
+  // withdrawable wallet; points are a quest score and a different system.
   'referral.bonus_credited': {
-    subject: (vars) =>
-      `Your referral earned you ${vars.points?.trim() || 'a bonus'} points`,
+    subject: (vars) => `Your referral earned you ${enMoney(vars)} cashback`,
     lines: (vars) => [
-      'A friend you referred just earned cashback, so we credited your referral bonus.',
-      `Bonus points: ${vars.points?.trim() || 'see your balance'}.`,
+      'A friend you referred just earned cashback, so we credited your share.',
+      `Added to your withdrawable balance: ${enMoney(vars)}.`,
       ...enReference(vars),
     ],
   },
@@ -269,16 +274,15 @@ const th: Partial<NotificationLocaleCopy> = {
     subject: () => 'เพื่อนของคุณเข้าร่วม GoGoCash แล้ว',
     lines: (vars) => [
       'เพื่อนที่คุณชวนเพิ่งสมัครบัญชีเรียบร้อยแล้ว',
-      'โบนัสแนะนำเพื่อนจะเข้าเมื่อเพื่อนยืนยันเบอร์โทรศัพท์และเริ่มได้รับเงินคืน',
+      'คุณจะได้รับส่วนแบ่งเมื่อเพื่อนช้อปและร้านค้าอนุมัติเงินคืนของเขา',
       ...thReference(vars),
     ],
   },
   'referral.bonus_credited': {
-    subject: (vars) =>
-      `การแนะนำเพื่อนทำให้คุณได้รับ ${vars.points?.trim() || 'คะแนนโบนัส'} คะแนน`,
+    subject: (vars) => `การแนะนำเพื่อนทำให้คุณได้รับเงินคืน ${thMoney(vars)}`,
     lines: (vars) => [
-      'เพื่อนที่คุณแนะนำเพิ่งได้รับเงินคืน เราจึงเพิ่มโบนัสแนะนำเพื่อนให้คุณแล้ว',
-      `คะแนนโบนัส: ${vars.points?.trim() || 'ดูได้ที่ยอดคะแนนของคุณ'}`,
+      'เพื่อนที่คุณแนะนำเพิ่งได้รับเงินคืน เราจึงเพิ่มส่วนแบ่งของคุณให้แล้ว',
+      `เพิ่มเข้ายอดที่ถอนได้: ${thMoney(vars)}`,
       ...thReference(vars),
     ],
   },
@@ -374,16 +378,16 @@ const vi: Partial<NotificationLocaleCopy> = {
     subject: () => 'Bạn bè của bạn đã tham gia GoGoCash',
     lines: (vars) => [
       'Người bạn mời vừa tạo tài khoản.',
-      'Điểm thưởng giới thiệu sẽ đến khi họ xác minh số điện thoại và bắt đầu nhận hoàn tiền.',
+      'Bạn sẽ nhận phần của mình khi họ mua sắm và cửa hàng duyệt hoàn tiền cho họ.',
       ...viReference(vars),
     ],
   },
   'referral.bonus_credited': {
     subject: (vars) =>
-      `Giới thiệu bạn bè mang về cho bạn ${vars.points?.trim() || 'điểm thưởng'} điểm`,
+      `Giới thiệu bạn bè mang về cho bạn ${viMoney(vars)} hoàn tiền`,
     lines: (vars) => [
-      'Một người bạn giới thiệu vừa nhận hoàn tiền, nên chúng tôi đã cộng điểm thưởng giới thiệu cho bạn.',
-      `Điểm thưởng: ${vars.points?.trim() || 'xem số dư điểm của bạn'}.`,
+      'Một người bạn giới thiệu vừa nhận hoàn tiền, nên chúng tôi đã cộng phần của bạn.',
+      `Đã cộng vào số dư có thể rút: ${viMoney(vars)}.`,
       ...viReference(vars),
     ],
   },
