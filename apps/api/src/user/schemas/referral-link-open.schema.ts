@@ -33,9 +33,10 @@ export type ReferralLinkOpenDocument = HydratedDocument<ReferralLinkOpen>;
  * a visiting friend now also gets a temporary, self-deleting identity so the
  * dead spot in the flow can actually be found. That lives in `ReferralVisit`,
  * beside this, and everything above still describes THIS collection exactly —
- * it identifies nobody and it never will. What is no longer true is the last
- * consequence: an open CAN now be followed to a signup, within the ninety days,
- * for a friend whose phone sent the consent header.
+ * it identifies nobody and it never will. What is no longer certain is the last
+ * consequence: for a friend whose phone sent the consent header, repeat opens
+ * can now be told from repeat people, and joining an open to a later signup
+ * becomes possible rather than structurally impossible.
  */
 @Schema({ timestamps: true, collection: 'referrallinkopens' })
 export class ReferralLinkOpen {

@@ -28,15 +28,24 @@ import { resolveAnalyticsActor } from '../analytics/actor-key';
  * returning visitor starts a fresh trail. That is the right trade for a funnel
  * and would be the wrong one for money, which is why no money is keyed on this.
  *
- * Signed-in wins over the install header, and that is the conversion the
- * founder picked: when a friend finally creates an account the thread stops
- * being keyed on a stranger's phone and becomes keyed on the member.
+ * A view id names a VISITOR, and only ever a visitor. Owner's correction on
+ * 2026-09-15: there is ONE id for a person who has not created an account, and
+ * it stops existing the moment they do. A signed-in caller therefore resolves
+ * to null here rather than to some member-shaped view id.
+ *
+ * That is what "convert the temporary id to the user id" actually means. An
+ * earlier pass of this file borrowed `resolveAnalyticsActor` whole, which hands
+ * back a HASHED user id for a signed-in caller — quietly inventing a third
+ * identifier for the same human, one more thing to store, leak and forget to
+ * erase. The conversion belongs on the row, as the real user id, not in the
+ * shape of this string.
  */
 export function resolveReferralViewId(req: {
   headers?: Record<string, unknown>;
   user?: { sub?: unknown } | null;
 }): string | null {
-  return resolveAnalyticsActor(req)?.actorKey ?? null;
+  const actor = resolveAnalyticsActor(req);
+  return actor?.actorKind === 'anonymous' ? actor.actorKey : null;
 }
 
 /**

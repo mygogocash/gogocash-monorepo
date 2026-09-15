@@ -35,9 +35,18 @@ export type ReferralVisitDocument = HydratedDocument<ReferralVisit>;
 @Schema({ timestamps: true, collection: 'referralvisits' })
 export class ReferralVisit {
   /**
-   * The pseudonymous thread. `c:…` while they are a stranger, `u:…` once they
-   * have an account — the conversion the owner chose over deleting and
-   * restarting, so one invitation stays one story from click to first purchase.
+   * The pseudonymous thread, and the ONE id a visitor ever has.
+   *
+   * Owner's correction 2026-09-15: a view id names somebody without a GoGoCash
+   * account, and only that. It does not change shape when they sign up and
+   * there is no member-flavoured variant of it — a member already has a user
+   * id, and a second identifier for the same person is one more thing to hold,
+   * leak, and forget to erase.
+   *
+   * The conversion the owner chose therefore lands on the ROW rather than in
+   * this string: the row keeps its trail and gains the real user id, which is
+   * how one invitation stays one story from click to first purchase. That step
+   * is not wired yet; nothing writes a member onto a visit today.
    */
   @Prop({ type: String, required: true })
   view_id: string;
@@ -101,13 +110,13 @@ export class ReferralVisit {
    * Deletion point, ninety days from the LATEST click rather than the first —
    * silence expires a trail, not age. Owner's decision 2026-09-15.
    *
-   * ABSENT means never: the writer unsets it once the friend has an account,
-   * because the self-destruct exists to clear away strangers and they have
-   * stopped being one. Mongo's TTL ignores a document whose field is missing,
-   * so "no expiry" needs no second mechanism to be true.
+   * Every row carries one, with no exception to remember, because every row
+   * here belongs to a visitor. Whatever eventually records a friend who signed
+   * up will have to clear this deliberately; nothing gets to keep a stranger's
+   * record simply by never setting the field.
    */
-  @Prop({ type: Date })
-  expires_at?: Date;
+  @Prop({ type: Date, required: true })
+  expires_at: Date;
 }
 
 export const ReferralVisitSchema = SchemaFactory.createForClass(ReferralVisit);

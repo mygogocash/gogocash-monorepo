@@ -58,9 +58,6 @@ const MS_DAY = 86_400_000;
  */
 const REFERRAL_VISIT_TRAIL_CAP = 50;
 
-/** Member-shaped view ids: the friend signed up and is no longer a stranger. */
-const CONVERTED_VIEW_ID_PREFIX = 'u:';
-
 export function isReferralVisitStep(
   value: unknown,
 ): value is ReferralVisitStep {
@@ -148,11 +145,16 @@ export async function recordReferralVisitStep(
     let firstTimeAtThisStep = true;
 
     if (viewId) {
-      const converted = viewId.startsWith(CONVERTED_VIEW_ID_PREFIX);
-
       const set: Record<string, unknown> = {
         consent_granted: input.consentGranted,
         device: input.device,
+        // Rolling, not fixed: ninety days of SILENCE expires a trail, not
+        // ninety days of age. Founder's decision — a friend who opens the link
+        // again on day eighty is still deciding. Every row gets one, because
+        // every row here is a visitor's: a member is never threaded at all.
+        expires_at: new Date(
+          now.getTime() + REFERRAL_VIEW_RETENTION_DAYS * MS_DAY,
+        ),
         last_seen_at: now,
       };
       const update: Record<string, unknown> = {
@@ -165,19 +167,6 @@ export async function recordReferralVisitStep(
           link_shape: input.linkShape ?? null,
         },
       };
-
-      if (converted) {
-        // The self-destruct exists to clear away strangers. This row stopped
-        // describing one the moment they created an account.
-        update.$unset = { expires_at: '' };
-      } else {
-        // Rolling, not fixed: ninety days of SILENCE expires a trail, not
-        // ninety days of age. Founder's decision — a friend who opens the link
-        // again on day eighty is still deciding.
-        set.expires_at = new Date(
-          now.getTime() + REFERRAL_VIEW_RETENTION_DAYS * MS_DAY,
-        );
-      }
 
       if (input.consentGranted) {
         update.$push = {

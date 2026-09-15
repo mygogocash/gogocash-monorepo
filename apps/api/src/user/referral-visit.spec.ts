@@ -237,18 +237,17 @@ describe('recordReferralVisitStep', () => {
   });
 
   /*
-   * Once the friend has an account the row stops describing a stranger, so the
-   * self-destruct that exists to clean up strangers must stop applying to it.
+   * Every visit row is a stranger's row, so every visit row expires. There is
+   * no shape of view id that opts out of the ninety days — a member is never
+   * threaded here at all (see `resolveReferralViewId`), which is what makes
+   * "a visitor's record deletes itself" true with no exceptions to remember.
    */
-  it('given a converted member view id > then the row no longer expires', async () => {
+  it('given any visitor > then the row always carries an expiry', async () => {
     const deps = models();
-    await recordReferralVisitStep(deps, {
-      ...baseInput(),
-      viewId: 'u:abc123def456',
-    });
+    await recordReferralVisitStep(deps, baseInput());
 
     const [, update] = deps.visitModel.findOneAndUpdate.mock.calls[0];
-    expect(update.$set.expires_at).toBeUndefined();
-    expect(update.$unset).toEqual({ expires_at: '' });
+    expect(update.$set.expires_at).toBeInstanceOf(Date);
+    expect(update.$unset).toBeUndefined();
   });
 });

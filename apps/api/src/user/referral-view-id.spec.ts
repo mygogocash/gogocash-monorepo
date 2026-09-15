@@ -79,20 +79,25 @@ describe('resolveReferralViewId', () => {
   });
 
   /*
-   * The conversion the founder chose: a friend who signs up keeps one thread,
-   * and from that moment it is keyed on the member. Signed-in must therefore
-   * win over the install header even when both arrive on the same request.
+   * A view id names a VISITOR — someone with no GoGoCash account. Owner's
+   * correction, 2026-09-15: there is exactly one id for that person and it
+   * stops the moment they become a member, because a member is already
+   * identified by their user id and a third identifier for the same human is
+   * one more thing to keep, leak, and forget to erase.
    */
-  it('given a signed-in caller > then the view id follows the member, not the install', () => {
-    const signedIn = resolveReferralViewId({
-      headers: { 'x-pdpa-consent-id': CONSENT_ID },
-      user: { sub: '507f1f77bcf86cd799439011' },
-    });
-    const anonymous = resolveReferralViewId({
-      headers: { 'x-pdpa-consent-id': CONSENT_ID },
-    });
-    expect(signedIn).not.toBe(anonymous);
-    expect(signedIn).toEqual(expect.any(String));
+  it('given a signed-in caller > then there is no view id, because they are not a visitor', () => {
+    expect(
+      resolveReferralViewId({
+        headers: { 'x-pdpa-consent-id': CONSENT_ID },
+        user: { sub: '507f1f77bcf86cd799439011' },
+      }),
+    ).toBeNull();
+  });
+
+  it('given any visitor at all > then the view id is only ever the one shape', () => {
+    expect(
+      resolveReferralViewId({ headers: { 'x-pdpa-consent-id': CONSENT_ID } }),
+    ).toEqual(expect.stringMatching(/^c:/));
   });
 
   it('given no consent id at all > then returns null rather than inventing one', () => {
