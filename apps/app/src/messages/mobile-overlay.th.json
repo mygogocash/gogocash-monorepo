@@ -48,6 +48,7 @@
   "mobileCouponCodeUnavailable": "รหัสคูปองไม่พร้อมใช้งาน",
   "mobileCouponReadTermsFor": "อ่านข้อกำหนดและเงื่อนไขสำหรับ",
   "mobileCouponBrowseTitle": "คูปอง",
+  "mobileCouponBrowseLink": "ดูคูปองทั้งหมด",
   "mobileCouponBrowseEmptyTitle": "ยังไม่มีคูปองในขณะนี้",
   "mobileCouponBrowseEmptySubtitle": "กลับมาดูใหม่เร็ว ๆ นี้ เพื่อรับดีลใหม่จากแบรนด์ที่คุณชื่นชอบ",
   "mobileCouponHideTerms": "ซ่อนข้อกำหนดและเงื่อนไข",

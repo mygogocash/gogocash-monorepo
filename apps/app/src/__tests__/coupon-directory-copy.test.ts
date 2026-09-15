@@ -13,7 +13,10 @@ import { translateCopy } from "@mobile/i18n/messages";
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(
-  path.resolve(testDir, "../screens/discovery/CustomerCouponDirectoryScreen.tsx"),
+  path.resolve(
+    testDir,
+    "../screens/discovery/CustomerCouponDirectoryScreen.tsx",
+  ),
   "utf8",
 );
 
@@ -55,6 +58,35 @@ describe("the coupon browse speaks every language", () => {
         (line) => translateCopy(line, locale) === line,
       );
       expect(untranslated).toEqual([]);
+    },
+  );
+});
+
+/*
+ * The entry point lives on the Discover screen, not on the browse screen, so
+ * the reader above cannot see it. Without a link nothing reaches /coupons at
+ * all, which is the whole complaint in #2611 — so it is pinned separately.
+ */
+describe("the Discover entry into the coupon catalogue", () => {
+  const discoverSource = fs.readFileSync(
+    path.resolve(
+      testDir,
+      "../screens/discovery/CustomerProductDiscoveryScreen.tsx",
+    ),
+    "utf8",
+  );
+
+  it("renders a link that actually navigates to the browse route", () => {
+    expect(discoverSource).toContain('router.push("/coupons")');
+    expect(discoverSource).toContain('tc("Browse coupons")');
+  });
+
+  it.each(["th", "vi"] as const)(
+    "locale %s > the link is translated",
+    (locale) => {
+      expect(translateCopy("Browse coupons", locale)).not.toBe(
+        "Browse coupons",
+      );
     },
   );
 });

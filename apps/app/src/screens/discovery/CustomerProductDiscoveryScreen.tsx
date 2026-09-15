@@ -7,6 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search as SearchIcon } from "@mobile/theme/icons";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -59,6 +60,7 @@ export function CustomerProductDiscoveryScreen() {
   const styles = useThemedStyles(createDiscoveryScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const router = useRouter();
   const region = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -182,6 +184,23 @@ export function CustomerProductDiscoveryScreen() {
           {tc(webProductDiscovery.title)}
         </Text>
         <Text style={styles.productDiscoverySubtitle}>{tc(webProductDiscovery.subtitle)}</Text>
+        {/*
+          The only way into the coupon catalogue (#2611). Before this, brand
+          coupons lived exclusively inside a shop's own detail page, so a member
+          without a brand in mind could not reach one. Discover is where someone
+          with nothing specific in mind already is.
+        */}
+        <MotionPressable
+          accessibilityRole="link"
+          onPress={() => router.push("/coupons")}
+          pressScale={motion.scale.subtlePress}
+          style={styles.productDiscoveryCouponLink}
+          testID="discover-coupon-browse-link"
+        >
+          <Text style={styles.productDiscoveryCouponLinkText}>
+            {tc("Browse coupons")}
+          </Text>
+        </MotionPressable>
       </View>
 
       <View

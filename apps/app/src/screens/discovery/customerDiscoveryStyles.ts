@@ -99,6 +99,19 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       fontWeight: typography.bodyWeight,
       lineHeight: 24,
     },
+    // #2611 — the entry into the coupon catalogue. Aligned to the start so it
+    // reads as a link under the subtitle rather than a full-width button.
+    productDiscoveryCouponLink: {
+      alignSelf: "flex-start",
+      paddingVertical: 6,
+    },
+    productDiscoveryCouponLinkText: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+      lineHeight: 24,
+    },
     productDiscoveryLayout: {
       width: "100%",
     },
