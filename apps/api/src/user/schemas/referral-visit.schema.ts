@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 import { REFERRAL_VISIT_STEPS } from '../referral-visit';
 
@@ -107,16 +107,30 @@ export class ReferralVisit {
   last_seen_at: Date;
 
   /**
+   * The member this visitor turned into, set once at sign-in (B2).
+   *
+   * The conversion the owner chose lands HERE, as the real user id, rather than
+   * in the shape of the view id — a view id names a visitor and only ever a
+   * visitor. Absent means they are still a stranger.
+   */
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  converted_user_id?: Types.ObjectId;
+
+  /** When they stopped being a visitor. */
+  @Prop({ type: Date })
+  converted_at?: Date;
+
+  /**
    * Deletion point, ninety days from the LATEST click rather than the first —
    * silence expires a trail, not age. Owner's decision 2026-09-15.
    *
-   * Every row carries one, with no exception to remember, because every row
-   * here belongs to a visitor. Whatever eventually records a friend who signed
-   * up will have to clear this deliberately; nothing gets to keep a stranger's
-   * record simply by never setting the field.
+   * Every visitor row carries one: the writer always sets it, so no stranger's
+   * record can survive by the field simply never being written. It is REMOVED
+   * exactly once, at conversion, because the self-destruct exists to clear away
+   * strangers and a member has stopped being one.
    */
-  @Prop({ type: Date, required: true })
-  expires_at: Date;
+  @Prop({ type: Date })
+  expires_at?: Date;
 }
 
 export const ReferralVisitSchema = SchemaFactory.createForClass(ReferralVisit);

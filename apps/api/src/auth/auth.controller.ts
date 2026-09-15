@@ -16,6 +16,7 @@ import {
   UnauthorizedException,
   UseGuards,
   ValidationPipe,
+  Optional,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import {
@@ -57,6 +58,7 @@ import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
+import { UserService } from 'src/user/user.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
@@ -88,6 +90,13 @@ export class AuthController {
     private readonly analytics: AnalyticsService,
     private readonly notifications: NotificationService,
     private readonly consentService: PdpaConsentService,
+    /**
+     * Optional so every existing construction of this controller — the module
+     * graph aside, there are many in tests — keeps working untouched. A missing
+     * service means the referral funnel loses a conversion, never that a
+     * sign-in fails.
+     */
+    @Optional() private readonly users?: UserService,
   ) {}
 
   /**
@@ -101,6 +110,22 @@ export class AuthController {
     if (!userId) return;
     const consentId = extractAnalyticsContext(req).consentId;
     if (!consentId) return;
+    /*
+     * The same pair, used for the referral funnel (B2): this is equally the one
+     * moment the server certainly holds an install id and a user id together,
+     * so a visitor's rows become a member's here. Fired without awaiting the
+     * race below — a funnel conversion must never share a timeout budget with
+     * the consent link, which is the one that actually matters to a sign-in.
+     */
+    void this.users?.convertReferralVisitOnSignIn({
+      consentId,
+      userAgent:
+        typeof req?.headers?.['user-agent'] === 'string'
+          ? req.headers['user-agent']
+          : null,
+      userId,
+    });
+
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

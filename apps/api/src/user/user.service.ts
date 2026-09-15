@@ -18,6 +18,7 @@ import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
+import { convertReferralVisitToMember } from './referral-visit-conversion';
 import { isReferralViewTrackingEnabled } from './referral-view-id';
 import {
   type ClientReportableReferralStep,
@@ -436,6 +437,36 @@ export class UserService {
         referralCode,
         step: input.step as ClientReportableReferralStep,
         viewId: input.viewId ?? null,
+      },
+    );
+  }
+
+  /**
+   * A visitor became a member (B2).
+   *
+   * Called from the one moment the server certainly holds an install id and a
+   * user id together — the sign-in that mints a session. Best-effort by the same
+   * contract as the consent account-link beside it: identity plumbing must never
+   * block or roll back a sign-in.
+   */
+  async convertReferralVisitOnSignIn(input: {
+    consentId?: string | null;
+    userId?: string | null;
+    userAgent?: string | null;
+  }): Promise<void> {
+    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!isReferralViewTrackingEnabled()) return;
+
+    await convertReferralVisitToMember(
+      {
+        funnelModel: this.referralFunnelDayModel,
+        visitModel: this.referralVisitModel,
+      },
+      {
+        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+        consentId: input.consentId,
+        device: referralVisitDevice(input.userAgent),
+        userId: input.userId,
       },
     );
   }
