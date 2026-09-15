@@ -156,21 +156,21 @@ describe("Expo auth design parity", () => {
     );
 
     expectStyleBlock(desktopBrandLinkFile, "logoText", [
-      "fontSize: 20",
+      "fontSize: 22",
       'fontWeight: "700"',
       "letterSpacing: 0",
       "lineHeight: 28",
     ]);
     expectStyleBlock(authFile, "formTitle", [
       'color: "#00CC99"',
-      "fontSize: 26",
+      "fontSize: 28",
       'fontWeight: "600"',
       "lineHeight: 32.5",
     ]);
     // Theme tokens (light value == the web hex): muted #7F7F7F, ink #3B3B3B.
     expectStyleBlock(authFile, "formSubtitle", [
       "color: colors.muted",
-      "fontSize: 13",
+      "fontSize: 15",
       'fontWeight: "400"',
       "lineHeight: 17.875",
     ]);
@@ -185,53 +185,53 @@ describe("Expo auth design parity", () => {
     ]);
     // Owner 2026-08-12: the Sign in button label is normal weight.
     expectStyleBlock(authFile, "primaryActionText", [
-      "fontSize: 14",
+      "fontSize: 15",
       'fontWeight: "400"',
       "lineHeight: 20",
     ]);
     expectStyleBlock(authFile, "dividerText", [
       "color: colors.muted",
-      "fontSize: 12",
+      "fontSize: 13",
       'fontWeight: "400"',
       "lineHeight: 16",
     ]);
     expectStyleBlock(authFile, "otpIntro", [
       "color: colors.ink",
-      "fontSize: 14",
+      "fontSize: 15",
       'fontWeight: "400"',
       "lineHeight: 21",
     ]);
     expectStyleBlock(authFile, "changePhoneText", [
-      "fontSize: 13",
+      "fontSize: 15",
       'fontWeight: "400"',
     ]);
     expectStyleBlock(authFile, "resendText", [
-      "fontSize: 13",
+      "fontSize: 15",
       'fontWeight: "400"',
     ]);
     expectStyleBlock(authFile, "resendCountdown", [
-      "fontSize: 13",
+      "fontSize: 15",
       'fontWeight: "400"',
     ]);
     expectStyleBlock(authFile, "socialLabel", [
       "color: colors.muted",
-      "fontSize: 12",
+      "fontSize: 13",
       'fontWeight: "500"',
       "lineHeight: 16",
     ]);
     expectStyleBlock(authFile, "socialLabelRow", [
-      "fontSize: 15",
+      "fontSize: 17",
       'fontWeight: "400"',
       "lineHeight: 20",
     ]);
     expectStyleBlock(authFile, "socialLabelRow", [
-      "fontSize: 15",
+      "fontSize: 17",
       'fontWeight: "400"',
       "lineHeight: 20",
     ]);
     expectStyleBlock(authFile, "privacyLink", [
       'pickThemed(colors, "#3E3E3E", colors.link)',
-      "fontSize: 13",
+      "fontSize: 15",
       'fontWeight: "600"',
     ]);
     expectStyleBlock(authFile, "modeLinkText", [

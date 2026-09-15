@@ -9,6 +9,7 @@ import {
   LogOut as LogOutIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   useCallback,
   useMemo,
@@ -21,7 +22,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
@@ -813,7 +813,6 @@ function useAccountPageShellStyles() {
   );
 }
 
-
 export function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
   return StyleSheet.create({
   viewport: {
@@ -900,7 +899,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     flex: 1,
     fontFamily: typography.family,
     // Web parity: SubProfile menu rows use `text-base` (16px) + leading-normal.
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     lineHeight: 24,
   },
@@ -958,7 +957,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   mobileTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "600",
     letterSpacing: 0,
   },
@@ -1040,19 +1039,19 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   walletHeroName: {
     color: colors.white,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     textAlign: "right",
   },
   walletHeroNameCompact: {
-    fontSize: 17,
+    fontSize: 20,
     lineHeight: 22,
   },
   // ENG.svg: the id sits under the username in reference mint, copy-only.
   walletHeroId: {
     color: "#83F2D6",
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontVariant: ["tabular-nums"],
     fontWeight: "600",
     letterSpacing: 0.4,
@@ -1093,7 +1092,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   walletKicker: {
     color: pickThemed(colors, "#2F4A41", colors.muted),
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "500",
     textAlign: "center",
   },
@@ -1111,20 +1110,20 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     lineHeight: 40,
   },
   walletAmountCompact: {
-    fontSize: 32,
+    fontSize: 34,
     lineHeight: 38,
   },
   walletCurrency: {
     color: pickThemed(colors, "#123B30", colors.ink),
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "800",
     paddingBottom: 5,
   },
   walletUpdated: {
     color: pickThemed(colors, "rgba(47, 74, 65, 0.8)", "rgba(232,236,234,0.72)"),
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "500",
   },
   walletWithdrawButton: {
@@ -1142,7 +1141,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   walletWithdrawText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   cashbackSummaryCard: {
@@ -1211,13 +1210,13 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   metricTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
   },
   metricHint: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
     lineHeight: 15,
   },
   metricAmountWrap: {

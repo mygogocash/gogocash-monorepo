@@ -1,8 +1,9 @@
-import { Text, TextInput, View } from "react-native";
+import { View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Search as SearchIcon } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";

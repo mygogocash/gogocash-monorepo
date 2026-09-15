@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { ArrowRight as ArrowRightIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import homeBannerImage from "../../../assets/home-banner.png";
 import { webCategoryDirectory } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";

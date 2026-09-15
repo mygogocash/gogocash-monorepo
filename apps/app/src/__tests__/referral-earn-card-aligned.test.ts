@@ -40,9 +40,9 @@ describe("the Refer & Earn card, aligned", () => {
   it("takes the locked section heading, not a 32pt outlier", () => {
     expect(styleBody("earnTitle")).toContain("sectionHeaderStyle(colors)");
     // The old scale, gone: nothing in this card sets its own oversized type any more.
-    expect(source).not.toMatch(/earnTitle:[\s\S]{0,200}fontSize: 32/);
-    expect(source).not.toMatch(/earnSubtitle:[\s\S]{0,200}fontSize: 21/);
-    expect(source).not.toMatch(/shareTitle:[\s\S]{0,200}fontSize: 21/);
+    expect(source).not.toMatch(/earnTitle:[\s\S]{0,200}fontSize: 34/);
+    expect(source).not.toMatch(/earnSubtitle:[\s\S]{0,200}fontSize: 22/);
+    expect(source).not.toMatch(/shareTitle:[\s\S]{0,200}fontSize: 22/);
   });
 
   it("gives BOTH copy controls the app's default box shape", () => {

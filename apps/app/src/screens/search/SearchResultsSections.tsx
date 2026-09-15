@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -8,6 +8,7 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 

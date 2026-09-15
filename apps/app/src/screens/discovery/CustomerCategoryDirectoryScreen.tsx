@@ -2,13 +2,12 @@ import { useCallback, useMemo, useState } from "react";
 import {
   RefreshControl,
   ScrollView,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Search as SearchIcon } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveCategoryDirectoryCards } from "@mobile/account/directoryCatalogResource";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";

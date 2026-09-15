@@ -161,6 +161,11 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
  * Search controls, not form boxes. These are a 48-tall pill by design and are outside the
  * default — founder call 2026-08-14, made when the default was set.
  */
+/** Shared TextInput wrapper — not a form screen. */
+const TEXT_INPUT_INFRASTRUCTURE: readonly string[] = [
+  "src/theme/AppText.tsx",
+];
+
 const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/CustomerHomeScreen.tsx",
   // The wallet's search box moved here on 2026-08-14 when the Missing Orders claim list
@@ -240,6 +245,7 @@ describe("Mobile default text box — Personal Information sets the shape", () =
       ...ADOPTED.map((entry) => entry.file),
       ...NOT_YET_ADOPTED.map((entry) => entry.file),
       ...SEARCH_CONTROLS,
+      ...TEXT_INPUT_INFRASTRUCTURE,
     ]);
     const unaccounted = filesWithTextInput().filter(
       (file) => !accounted.has(file),
@@ -254,6 +260,7 @@ describe("Mobile default text box — Personal Information sets the shape", () =
       ...ADOPTED.map((entry) => entry.file),
       ...NOT_YET_ADOPTED.map((entry) => entry.file),
       ...SEARCH_CONTROLS,
+      ...TEXT_INPUT_INFRASTRUCTURE,
     ];
 
     expect(all).toHaveLength(new Set(all).size);
@@ -266,6 +273,7 @@ describe("Mobile default text box — Personal Information sets the shape", () =
       ...ADOPTED.map((entry) => entry.file),
       ...NOT_YET_ADOPTED.map((entry) => entry.file),
       ...SEARCH_CONTROLS,
+      ...TEXT_INPUT_INFRASTRUCTURE,
     ]) {
       expect(
         fs.existsSync(path.join(mobileRoot, file)),

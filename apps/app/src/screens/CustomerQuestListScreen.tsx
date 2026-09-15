@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { QuestListCard as QuestListCardView } from "@mobile/components/QuestListCard";
@@ -6,6 +6,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import type { QuestListCard } from "@mobile/quest/questListMapper";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { spacing, typography } from "@mobile/theme/tokens";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /**

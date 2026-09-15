@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { ShieldCheck as ShieldIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { webGoGoTrackPermissionsPage } from "@mobile/design/webDesignParity";
 import { useToast } from "@mobile/hooks/useToast";
@@ -289,7 +290,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     microNotice: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 17,
+      fontSize: 20,
       lineHeight: 27,
     },
     heroCard: premiumPanelCardStyle(colors, {
@@ -331,7 +332,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     heroHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
     },
     permissionsSection: {
@@ -340,7 +341,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     permissionsTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 21,
+      fontSize: 22,
       fontWeight: "500",
       lineHeight: 28,
     },
@@ -365,7 +366,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     permissionCardDescription: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 25,
     },
     permissionStatus: {
@@ -383,7 +384,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
       overflow: "hidden",
       paddingHorizontal: spacing.md,
@@ -392,7 +393,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     blockedHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontStyle: "italic",
       lineHeight: 20,
     },
@@ -405,7 +406,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     toggleLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 22,
     },
     toggleTrack: {
@@ -439,7 +440,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     disclosureTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "800",
       lineHeight: 24,
     },

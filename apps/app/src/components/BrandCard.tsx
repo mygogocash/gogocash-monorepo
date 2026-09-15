@@ -6,7 +6,6 @@ import { Link } from "expo-router";
 import {
   Pressable,
   StyleSheet,
-  Text,
   View,
   type GestureResponderEvent,
   type ImageSourcePropType,
@@ -27,6 +26,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getTopBrandHref } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Heart as HeartIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -207,6 +207,12 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
       </View>
     ) : null;
 
+  const heartMetrics = wantsFavoriteHeart
+    ? props.size === "L"
+      ? largeMetrics
+      : compactMetrics
+    : null;
+
   const card = (
     <MotionPressable
       accessibilityLabel={props.accessibilityLabel ?? brand}
@@ -232,33 +238,6 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             tint={tint}
           >
             {couponChip}
-            <Pressable
-              accessibilityLabel={
-                isFavorite
-                  ? `${tc("Remove from saved brands")}: ${brand}`
-                  : `${tc("Save brand")}: ${brand}`
-              }
-              accessibilityRole="button"
-              accessibilityState={{ selected: isFavorite }}
-              hitSlop={largeMetrics!.heartHitSlop}
-              onPress={onToggleFavorite}
-              style={[
-                styles.heartCircle,
-                {
-                  bottom: largeMetrics!.heartInset,
-                  height: largeMetrics!.heartSize,
-                  right: largeMetrics!.heartInset,
-                  width: largeMetrics!.heartSize,
-                },
-              ]}
-            >
-              <HeartIcon
-                color={isFavorite ? colors.primary : colors.primaryDark}
-                fill={isFavorite ? colors.primary : undefined}
-                size={largeMetrics!.heartIconSize}
-                strokeWidth={isFavorite ? 0 : 2}
-              />
-            </Pressable>
           </BrandLogoTile>
         ) : (
           <BrandLogoTile
@@ -271,35 +250,6 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             tint={tint}
           >
             {couponChip}
-            {props.showFavoriteHeart ? (
-              <Pressable
-                accessibilityLabel={
-                  isFavorite
-                    ? `${tc("Remove from saved brands")}: ${brand}`
-                    : `${tc("Save brand")}: ${brand}`
-                }
-                accessibilityRole="button"
-                accessibilityState={{ selected: isFavorite }}
-                hitSlop={compactMetrics!.heartHitSlop}
-                onPress={onToggleFavorite}
-                style={[
-                  styles.heartCircle,
-                  {
-                    bottom: compactMetrics!.heartInset,
-                    height: compactMetrics!.heartSize,
-                    right: compactMetrics!.heartInset,
-                    width: compactMetrics!.heartSize,
-                  },
-                ]}
-              >
-                <HeartIcon
-                  color={isFavorite ? colors.primary : colors.primaryDark}
-                  fill={isFavorite ? colors.primary : undefined}
-                  size={compactMetrics!.heartIconSize}
-                  strokeWidth={isFavorite ? 0 : 2}
-                />
-              </Pressable>
-            ) : null}
           </BrandLogoTile>
         )}
         <Text
@@ -390,26 +340,65 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
       </MotionPressable>
   );
 
-  if (props.onPress) {
-    return card;
-  }
-
   const cardHref = href ?? brandHref(brand);
-  if (props.brandDetailSourceSection) {
-    return (
-      <BrandDetailLink
-        href={cardHref}
-        sourceSection={props.brandDetailSourceSection}
-      >
-        {card}
-      </BrandDetailLink>
-    );
-  }
-
-  return (
+  const linkedCard = props.onPress ? (
+    card
+  ) : props.brandDetailSourceSection ? (
+    <BrandDetailLink
+      href={cardHref}
+      sourceSection={props.brandDetailSourceSection}
+    >
+      {card}
+    </BrandDetailLink>
+  ) : (
     <Link asChild href={cardHref as never}>
       {card}
     </Link>
+  );
+
+  if (!heartMetrics) {
+    return linkedCard;
+  }
+
+  // Heart is a sibling of the card button, not a child. Nesting a <button>
+  // (favorite) inside the Link/Pressable <button> logs a React hydration
+  // error on react-native-web and is invalid HTML.
+  const logoSize = props.cardWidth - chrome.padding * 2;
+  return (
+    <View style={{ height: props.cardHeight, width: props.cardWidth }}>
+      {linkedCard}
+      <Pressable
+        accessibilityLabel={
+          isFavorite
+            ? `${tc("Remove from saved brands")}: ${brand}`
+            : `${tc("Save brand")}: ${brand}`
+        }
+        accessibilityRole="button"
+        accessibilityState={{ selected: isFavorite }}
+        hitSlop={heartMetrics.heartHitSlop}
+        onPress={onToggleFavorite}
+        style={[
+          styles.heartCircle,
+          {
+            height: heartMetrics.heartSize,
+            right: chrome.padding + heartMetrics.heartInset,
+            top:
+              chrome.padding +
+              logoSize -
+              heartMetrics.heartSize -
+              heartMetrics.heartInset,
+            width: heartMetrics.heartSize,
+          },
+        ]}
+      >
+        <HeartIcon
+          color={isFavorite ? colors.primary : colors.primaryDark}
+          fill={isFavorite ? colors.primary : undefined}
+          size={heartMetrics.heartIconSize}
+          strokeWidth={isFavorite ? 0 : 2}
+        />
+      </Pressable>
+    </View>
   );
 });
 
@@ -447,31 +436,29 @@ function createBrandCardStyles(colors: ThemeColors) {
       zIndex: 2,
     },
     couponIcon: {
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 14,
     },
     couponText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
     },
     heartCircle: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "rgba(255,255,255,0.92)", colors.card),
       borderRadius: radii.chip,
-      bottom: 8,
       height: 28,
       justifyContent: "center",
       position: "absolute",
-      right: 8,
       width: 28,
       zIndex: 2,
     },
     lShopCardTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.labelWeight,
       lineHeight: 20,
       marginTop: spacing.xs,
@@ -487,20 +474,20 @@ function createBrandCardStyles(colors: ThemeColors) {
       color: colors.muted,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
     },
     brandCashback: {
       color: colors.primaryDark,
       flexShrink: 0,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "700",
-      lineHeight: 18,
+      lineHeight: 25,
     },
     brandCashbackLarge: {
-      fontSize: 18,
-      lineHeight: 18,
+      fontSize: 20,
+      lineHeight: 25,
     },
     compactBrandCard: {
       backgroundColor: colors.card,
@@ -513,7 +500,7 @@ function createBrandCardStyles(colors: ThemeColors) {
     compactBrandLogoFallback: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.bodyWeight,
       lineHeight: 24,
       width: "72%",
@@ -522,7 +509,7 @@ function createBrandCardStyles(colors: ThemeColors) {
       color: colors.ink,
       flexShrink: 0,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.labelWeight,
       lineHeight: 17.5,
     },
@@ -537,17 +524,17 @@ function createBrandCardStyles(colors: ThemeColors) {
       color: colors.muted,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
-      lineHeight: 10,
+      lineHeight: 18,
     },
     compactCashbackValue: {
       color: colors.primaryDark,
       flexShrink: 0,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
-      lineHeight: 16,
+      lineHeight: 22,
     },
   });
 }

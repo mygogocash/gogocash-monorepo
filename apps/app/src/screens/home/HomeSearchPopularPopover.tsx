@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Pressable, ScrollView, Text, View } from "react-native";
+import { Animated, Pressable, ScrollView, View } from "react-native";
 import type { LiveCompactBrandCard } from "@mobile/account/brandCatalogResource";
 import {
   orderPopularSearchTerms,
@@ -20,6 +20,7 @@ import {
 } from "@mobile/search/searchHistory";
 import { SearchRecentChips } from "@mobile/screens/search/SearchRecentChips";
 import { pickThemed } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { runFadeSlideTiming } from "@mobile/theme/animatedMotion";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";

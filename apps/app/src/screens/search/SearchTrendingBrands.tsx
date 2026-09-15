@@ -1,10 +1,11 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { Image } from "expo-image";
 
 import type { ResolvedSearchSuggestionItem } from "@mobile/account/searchSuggestionResource";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 
 import { createSearchScreenStyles } from "./createSearchScreenStyles";

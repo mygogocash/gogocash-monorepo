@@ -101,7 +101,7 @@ describe("Search bar — one locked design", () => {
     // 18px glyph and caption text, not the 16/15 the favorites copy used.
     expect(filterBarSource).toMatch(/<SearchIcon[\s\S]{0,120}size=\{18\}/);
     expect(styleBody(filterBarSource, "searchInput")).toContain(
-      "fontSize: 16",
+      "fontSize: 17",
     );
   });
 

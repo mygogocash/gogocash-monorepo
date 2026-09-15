@@ -10,6 +10,7 @@ import {
   Storefront as StorefrontIcon,
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import type { IconComponent } from "@mobile/theme/icons";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -18,7 +19,6 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -1865,13 +1865,13 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyDaysLeftText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "600",
     },
     historyScoreValue: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 32,
+      fontSize: 34,
       fontWeight: "700",
     },
     historyMonthlyCard: {
@@ -1891,7 +1891,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyMonthlyLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       width: 96,
     },
     historyMonthlyBarTrack: {
@@ -1909,7 +1909,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyMonthlyPoints: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
       textAlign: "right",
       width: 64,
@@ -1935,7 +1935,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     historyRewardNewBadge: {
@@ -1947,18 +1947,18 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyRewardNewText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "700",
     },
     historyRewardDesc: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     historyRewardDate: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     historyRewardPointsPill: {
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
@@ -1969,7 +1969,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyRewardPoints: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     historyInsightCard: {
@@ -1990,13 +1990,13 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyInsightBody: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     historyInsightStrip: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     historyPickerCard: {
@@ -2011,7 +2011,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyPickerLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
     },
     historyPickerChips: {
@@ -2046,7 +2046,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyChipText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     historyChipTextActive: {
@@ -2055,7 +2055,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historyPickerSelected: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
     },
     // #1864 — the empty/loading/error lines moved to the shared CustomerRouteState.
     heroBanner: {
@@ -2333,7 +2333,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.labelWeight,
       lineHeight: 22,
     },
@@ -2453,7 +2453,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     myRankTargetText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
     },
     myRankTargetStrong: {
       color: colors.primaryDark,
@@ -2490,7 +2490,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     myRankLabel: {
       color: colors.muted,
@@ -2573,7 +2573,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     rankNameStacked: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     /** The member's place, on EVERY row — see RankBadge. */
@@ -2592,7 +2592,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     rankBadgeText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "700",
     },
     rankBadgeTextPodium: {
@@ -2607,7 +2607,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       minWidth: 0,
     },
     // Same footprint as the trophy image so rank 6+ points stay column-aligned.
@@ -2634,19 +2634,19 @@ function createQuestScreenStyles(colors: ThemeColors) {
     dialogTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
     },
     dialogClose: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     dialogPlayerName: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "700",
     },
     dialogStatsRow: {
@@ -2663,7 +2663,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     dialogStatLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
     },
     dialogStatValue: {
       color: colors.ink,
@@ -2674,13 +2674,13 @@ function createQuestScreenStyles(colors: ThemeColors) {
     dialogRewardsTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     dialogNoRewards: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
     rankPointRow: {
@@ -2691,7 +2691,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     rankPoint: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
   });

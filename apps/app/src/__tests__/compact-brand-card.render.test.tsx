@@ -54,4 +54,10 @@ describe("compact BrandCard (#496)", () => {
     expect(screen.getByText("Grab Coupon")).toBeTruthy();
     expect(screen.getByLabelText(/Save brand: Supersports/)).toBeTruthy();
   });
+
+  it("given the favorite heart > then it is not a button nested inside the card button", () => {
+    const { container } = renderCompact({ showFavoriteHeart: true });
+    const nested = container.querySelector("button button");
+    expect(nested).toBeNull();
+  });
 });

@@ -1,12 +1,19 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from "react-native";
+import {
+  Platform,
+  StyleSheet,
+  View,
+  type TextInput as RNTextInput,
+  type ViewStyle,
+} from "react-native";
 
 import { trackSearchOpen } from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { normalizeSearchQuery, recordSearchQuery } from "@mobile/search/searchHistory";
 import { webHomeSearchPlaceholder } from "@mobile/design/webDesignParity";
 import { Search } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -47,7 +54,7 @@ export function DesktopHeaderSearch({
   const tc = useCopy();
   const { colors } = useTheme();
   const styles = useThemedStyles(createDesktopHeaderSearchStyles);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<RNTextInput>(null);
   const shellRef = useRef<View>(null);
   const pendingFocusSourceRef = useRef<string | null>(null);
   const [focused, setFocused] = useState(false);
@@ -218,7 +225,7 @@ function createDesktopHeaderSearchStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
       padding: 0,
@@ -226,7 +233,7 @@ function createDesktopHeaderSearchStyles(colors: ThemeColors) {
     shortcutHint: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       userSelect: "none",
     },

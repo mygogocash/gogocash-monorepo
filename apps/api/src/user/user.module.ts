@@ -15,6 +15,10 @@ import {
   ReferralFunnelDay,
   ReferralFunnelDaySchema,
 } from './schemas/referral-funnel-day.schema';
+import {
+  ReferralShare,
+  ReferralShareSchema,
+} from './schemas/referral-share.schema';
 import { JwtService } from '@nestjs/jwt';
 import {
   UserMyCashback,
@@ -88,6 +92,10 @@ import {
       // pay for it with a pseudonymous id that deletes itself after 90 days.
       { name: ReferralVisit.name, schema: ReferralVisitSchema },
       { name: ReferralFunnelDay.name, schema: ReferralFunnelDaySchema },
+      // The top of the same funnel: an invite link a member actually SENT.
+      // Without it, "shared ten, nobody opened" and "never shared at all" are
+      // the same empty space above the first bar.
+      { name: ReferralShare.name, schema: ReferralShareSchema },
     ]),
     MediaModule,
     EmailModule,

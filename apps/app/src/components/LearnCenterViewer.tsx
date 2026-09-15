@@ -4,7 +4,6 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -17,6 +16,7 @@ import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { X as XIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { runFadeSlideTiming } from "@mobile/theme/animatedMotion";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -218,7 +218,7 @@ function createLearnCenterViewerStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 17,
+      fontSize: 20,
       fontWeight: typography.actionWeight,
     },
     viewerEscapeHatch: {

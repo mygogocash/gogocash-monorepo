@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@mobile/features/homePrimaryCta";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 
 import { useHomeScreenStyles } from "./homeScreenHooks";
 

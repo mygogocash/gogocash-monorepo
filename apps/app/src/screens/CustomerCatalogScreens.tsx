@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import {
@@ -21,6 +21,7 @@ import {
   isExpectedClientException,
 } from "@mobile/observability/exceptionIdentity";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { radii } from "@mobile/theme/tokens";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
@@ -446,7 +447,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   bodyText: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
   },
   price: {
@@ -460,7 +461,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   headerButtonText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
   },
   hero: {
@@ -520,7 +521,7 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   tileTitle: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "800",
   },
   rowCard: {
@@ -543,7 +544,7 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: "#FFFFFF",
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "800",
   },
 });

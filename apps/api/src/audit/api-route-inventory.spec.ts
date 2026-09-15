@@ -442,6 +442,10 @@ describe('API route inventory', () => {
     // which counted auth-screen mounts rather than opens and could not see the
     // `liff_state` shape at all.
     // +0 controllers / +1 path / +1 total / +1 public
+    // Then POST /user/referral-share — a member reporting that they SENT their
+    // invite link (+1 path, +1 total, +1 authenticated). Authenticated rather
+    // than public, unlike the landing beacon beside it: the sender is a member
+    // and is resolved from the bearer, never from the body.
     // Then POST /user/referral-step — a friend reporting how far they got
     // through an invitation (+1 path, +1 total, +1 public). Public for the same
     // reason as the landing beacon: the steps worth measuring are the ones
@@ -453,11 +457,11 @@ describe('API route inventory', () => {
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 540,
+      total: 541,
       controllers: 82,
-      paths: 467,
+      paths: 468,
       public: 90,
-      authenticated: 120,
+      authenticated: 121,
       role_gated: 323,
       partner_scoped: 1,
       internal: 6,

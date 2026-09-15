@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import {
@@ -12,6 +12,7 @@ import { useLocale } from "@mobile/i18n/LocaleProvider";
 import type { LiveSponsoredMission } from "@mobile/quest/sponsoredMissionsResource";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 type SponsoredMissionCardProps = {

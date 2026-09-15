@@ -4,6 +4,7 @@ import {
   Mail as MailIcon,
   Trash as TrashIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { Link } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { UserProfileResponse } from "@mobile/api/profileTypes";
@@ -16,8 +17,6 @@ import {
   Pressable,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -1653,7 +1652,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     topBarTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
     /**
@@ -1695,7 +1694,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     subscriptionDescription: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     subscriptionButton: {
@@ -1711,7 +1710,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     subscriptionButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     passwordField: {
@@ -1743,7 +1742,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     subscriptionDisabledNote: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 18,
     },
     notificationStack: {
@@ -1777,13 +1776,13 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       minWidth: 0,
     },
     notificationNote: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 18,
     },
     pushNotificationRow: {
@@ -1815,7 +1814,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     pushNotificationButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     comingSoonPill: {
@@ -1827,7 +1826,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     comingSoonText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
     },
     communityGrid: {
@@ -1882,13 +1881,13 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     pdpaCardTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
     pdpaCardBody: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     deletionBillingWarning: {
@@ -1919,7 +1918,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     pdpaPrimaryButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     // #1429 — the typed-DELETE confirmation field.
@@ -1952,13 +1951,13 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     pdpaDangerButtonText: {
       color: PDPA_DANGER,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     pdpaFootnote: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 18,
       textAlign: "center",
     },

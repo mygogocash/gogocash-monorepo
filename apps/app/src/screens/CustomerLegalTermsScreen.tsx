@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -14,6 +14,7 @@ import {
   useLegalGroupChildren,
 } from "@mobile/legal/legalNavigation";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import {
   ChevronRight as ChevronRightIcon,
 } from "@mobile/theme/icons";
@@ -66,7 +67,6 @@ export function CustomerLegalTermsScreen() {
     </ProfileSubPageFrame>
   );
 }
-
 
 /** One headed group of menu rows. Renders nothing at all when it has no rows. */
 function LegalMenuGroup({
@@ -123,7 +123,7 @@ function createLegalTermsStyles(colors: ThemeColors) {
     groupHeading: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "700",
       letterSpacing: 0.6,
       paddingBottom: 6,
@@ -152,7 +152,7 @@ function createLegalTermsStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "500",
       lineHeight: 20,
     },

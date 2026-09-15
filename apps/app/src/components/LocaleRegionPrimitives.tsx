@@ -1,7 +1,8 @@
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -59,7 +60,7 @@ function createLocaleRegionOptionStyles(
     sectionTitle: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "700",
       letterSpacing: 0,
       lineHeight: 16,
@@ -78,13 +79,13 @@ function createLocaleRegionOptionStyles(
       backgroundColor: pickThemed(colors, "#E8FAF5", colors.primarySoft),
     },
     optionFlag: {
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 20,
     },
     optionLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 20,
     },

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "expo-router";
-import { Animated, Text, View } from "react-native";
+import { Animated, View } from "react-native";
 import { BrandCard } from "@mobile/components/BrandCard";
 import { CarouselDots } from "@mobile/components/CarouselDots";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -8,6 +8,7 @@ import {
   minimumTapTargetStyle,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
+import { Text } from "@mobile/theme/AppText";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
 import {

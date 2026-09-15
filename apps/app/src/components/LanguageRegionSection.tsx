@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ChevronRight } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   LocaleOption,
 } from "@mobile/components/LocaleRegionPrimitives";
@@ -125,7 +126,7 @@ function createStyles(colors: ThemeColors) {
     helper: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     // #1428 — each control gets its own labelled group, so the two settings read
@@ -136,7 +137,7 @@ function createStyles(colors: ThemeColors) {
     settingLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 18,
     },
@@ -155,14 +156,14 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     countryFlag: {
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 20,
     },
     countryLabel: {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 20,
       minWidth: 0,

@@ -1,10 +1,11 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -141,14 +142,14 @@ function createDailyBonusCardStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
       lineHeight: 22,
     },
     body: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 20,
     },
@@ -187,7 +188,7 @@ function createDailyBonusCardStyles(colors: ThemeColors) {
     primaryActionText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "700",
     },
   });

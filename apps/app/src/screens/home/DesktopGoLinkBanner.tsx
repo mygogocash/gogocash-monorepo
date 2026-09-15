@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import {
   ClipboardText as ClipboardIcon,
   Copy as CopyIcon,
@@ -7,6 +7,7 @@ import {
   Link2 as LinkIcon,
   ShoppingBag as ShoppingBagIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { readClipboardResult } from "@mobile/lib/clipboard";
 import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -311,7 +312,7 @@ const comingSoonStyles = StyleSheet.create({
   },
   badgeText: {
     color: "#FFFFFF",
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
   dimmed: {

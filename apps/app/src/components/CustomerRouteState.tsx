@@ -8,10 +8,10 @@ import {
   Lock as LockIcon,
   WifiOff as OfflineIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   ActivityIndicator,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";

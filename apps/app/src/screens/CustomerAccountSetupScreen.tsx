@@ -5,14 +5,13 @@ import {
   ShieldCheck as ShieldCheckIcon,
   Wallet as CryptoIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { useState } from "react";
 import {
   Image,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -863,7 +862,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   formTitle: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "600",
     letterSpacing: 0,
     lineHeight: 32.5,
@@ -871,7 +870,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   formSubtitle: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 18,
     textAlign: "center",
@@ -890,19 +889,19 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   promptPayPrimary: {
     color: "#002F6C",
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "800",
   },
   promptPaySecondary: {
     color: "#00A1D6",
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "800",
   },
   promptPayThai: {
     color: "#002F6C",
     fontFamily: typography.thaiFamily,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
     marginLeft: 4,
   },
@@ -921,7 +920,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   sectionDescription: {
     color: "#5B6B61",
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 21,
   },
@@ -974,14 +973,14 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
     color: pickThemed(colors, "#103522", colors.accent),
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 19,
   },
   statusText: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
     lineHeight: 18,
   },
@@ -1001,7 +1000,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   primaryActionText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
     lineHeight: 20,
     textAlign: "center",
@@ -1020,7 +1019,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   secondaryActionText: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
     lineHeight: 20,
     textAlign: "center",
@@ -1039,7 +1038,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
     color: "#8D9B93",
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     lineHeight: 16,
     textAlign: "center",
@@ -1065,7 +1064,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   altMethodLabel: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 18,
     textAlign: "center",
@@ -1090,7 +1089,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   errorText: {
     color: colors.danger,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 18,
   },
@@ -1114,7 +1113,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   otpBoxText: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
   },
 });

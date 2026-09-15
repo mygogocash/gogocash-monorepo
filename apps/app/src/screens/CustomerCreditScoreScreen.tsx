@@ -4,10 +4,11 @@ import {
   Lock as LockIcon,
   Star as StarIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 import type { DimensionValue } from "react-native";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 
@@ -33,7 +34,6 @@ import {
   fillRowSubLabel,
   fillTier,
 } from "@mobile/rating/ratingCopy";
-
 
 const RatingViewContext = createContext<RatingViewModel | null>(null);
 
@@ -575,7 +575,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   topBarTitle: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
   },
   contentDesktop: {
@@ -603,7 +603,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   heroLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     marginTop: 10,
     textAlign: "center",
   },
@@ -642,7 +642,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   tierLabel: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
     marginTop: spacing.md,
     textAlign: "center",
@@ -650,7 +650,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   mutedCenter: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
     marginTop: 4,
     textAlign: "center",
@@ -667,14 +667,14 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   progressTitle: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "600",
     textAlign: "center",
   },
   progressLabel: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "600",
     textAlign: "center",
   },
@@ -719,18 +719,18 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
   },
   ladderRange: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
   },
   sectionLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
     textTransform: "uppercase",
   },
@@ -767,13 +767,13 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     // row with the state icon instead of holding the tick inline (#1426).
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
   },
   scoreRowSub: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
   },
   pointsWrap: {
     alignItems: "flex-end",
@@ -782,7 +782,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   pointsText: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
   },
   rowCta: {
@@ -798,7 +798,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   rowCtaText: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
   benefitsSection: {
@@ -830,25 +830,25 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     minWidth: 0,
   },
   benefitIcon: {
-    fontSize: 16,
+    fontSize: 17,
   },
   benefitTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "500",
   },
   benefitNote: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
   },
   statusPill: {
     backgroundColor: colors.background,
     borderRadius: radii.chip,
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     overflow: "hidden",
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -859,7 +859,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     fontWeight: "700",
   },
   lockIcon: {
-    fontSize: 15,
+    fontSize: 17,
   },
   boostCard: {
     backgroundColor: colors.primarySoft,
@@ -871,14 +871,14 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   boostTitle: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     textAlign: "center",
   },
   boostBody: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 21,
     marginTop: spacing.sm,
     textAlign: "center",
@@ -894,7 +894,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   boostButtonText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
   },
   // Loading / error states. Deliberately plain rather than a shimmering
@@ -911,14 +911,14 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   stateTitle: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     textAlign: "center",
   },
   stateBody: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 21,
     marginTop: spacing.sm,
     textAlign: "center",
@@ -935,7 +935,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   stateButtonText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
   },
 });

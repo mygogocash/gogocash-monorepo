@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CashbackTipHighlightCard } from "@mobile/components/shop/CashbackTipHighlightCard";
 import { CashbackTipTextCard } from "@mobile/components/shop/CashbackTipTextCard";
@@ -9,6 +9,7 @@ import {
 } from "@mobile/components/shop/shopCashbackTipsTypes";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
 
@@ -61,7 +62,7 @@ function createStyles(colors: ThemeColors) {
       width: "100%",
     },
     emoji: {
-      fontSize: 20,
+      fontSize: 22,
       height: 24,
       lineHeight: 24,
       textAlign: "center",
@@ -70,7 +71,7 @@ function createStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "600",
       lineHeight: 30,
     },

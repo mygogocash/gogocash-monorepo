@@ -7,13 +7,13 @@ import {
   Hourglass as HourglassIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import {
   findNodeHandle,
   Image,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -722,7 +722,6 @@ export function WalletTransactions({
   );
 }
 
-
 /**
  * The wallet's statuses onto the shared tag's tones. A total Record, so a new transaction
  * status fails the typecheck here rather than rendering an unstyled tag.
@@ -732,7 +731,6 @@ const WALLET_STATUS_TONE: Record<WalletTxStatus, StatusPillTone> = {
   pending: "pending",
   failed: "failed",
 };
-
 
 // #1158 — help lines match the four wallet metric rows.
 const cashbackHelpLines = [
@@ -1136,7 +1134,6 @@ function WalletMetricCard({
   );
 }
 
-
 function createWalletScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
   /**
@@ -1212,7 +1209,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     color: colors.muted,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
   },
   phoneMetricValue: {
@@ -1222,7 +1219,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     // 20, not 22: at 375pt a grid cell is ~134pt of usable width, and "3,187.25 THB"
     // at 22 wraps the currency onto its own line. Never truncate a money figure to fit
     // — a six-figure balance has to stay readable, so the type gives way instead.
-    fontSize: 20,
+    fontSize: 22,
     fontVariant: ["tabular-nums"],
     fontWeight: "800",
   },
@@ -1240,7 +1237,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   },
   phoneMetricCurrency: {
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "600",
   },
   cashbackSummaryCard: {
@@ -1264,7 +1261,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   cashbackTitle: {
     color: pickThemed(colors, "#314761", colors.ink),
     fontFamily: typography.family,
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "800",
   },
   cashbackSubtitle: {
@@ -1296,7 +1293,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   cashbackHelpLine: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 19,
   },
   couponLink: {
@@ -1308,7 +1305,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   couponLinkText: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   walletMetricLayout: {
@@ -1383,7 +1380,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   metricWithdrawText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
   },
   metricCardCompact: {
@@ -1416,12 +1413,12 @@ function createWalletScreenStyles(colors: ThemeColors) {
   // Normal-weight label — in the compact row only the amount + currency carry
   // the bold emphasis (design feedback 2026-07-10).
   metricLabelCompact: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "400",
     lineHeight: 17,
   },
   metricLabelFeatured: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     lineHeight: 22,
   },
@@ -1433,10 +1430,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     marginLeft: "auto",
   },
   metricAmountCompact: {
-    fontSize: 18,
+    fontSize: 20,
   },
   metricCurrencyCompact: {
-    fontSize: 11,
+    fontSize: 13,
   },
   metricTopRow: {
     alignItems: "flex-start",
@@ -1460,7 +1457,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   metricLabel: {
     color: pickThemed(colors, "#1B3854", colors.ink),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
   },
   metricHint: {
@@ -1470,7 +1467,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     lineHeight: 22,
   },
   metricHintFeatured: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
   },
   metricAmountRow: {
@@ -1510,7 +1507,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     textAlign: "right",
   },
   metricCurrencyFeatured: {
-    fontSize: 14,
+    fontSize: 15,
     paddingBottom: 5,
     textAlign: "left",
   },
@@ -1527,7 +1524,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   metricTrustText: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
   },
   transactionArea: {

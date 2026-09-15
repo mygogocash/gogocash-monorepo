@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -13,6 +13,7 @@ import {
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { spacing, typography } from "@mobile/theme/tokens";
 
 export function CustomerLegalDocumentScreen({ slug }: { slug: string }) {
@@ -115,7 +116,7 @@ function createStyles(colors: ThemeColors) {
     meta: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
     },
   });
 }

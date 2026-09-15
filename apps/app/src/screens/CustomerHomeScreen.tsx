@@ -5,13 +5,13 @@ import {
   ChevronUp as ChevronUpIcon,
   Search as SearchIcon,
 } from "@mobile/theme/icons";
+import { TextInput } from "@mobile/theme/AppText";
 import {
   Animated,
   findNodeHandle,
   Platform,
   RefreshControl,
   ScrollView,
-  TextInput,
   useWindowDimensions,
   View,
   type NativeScrollEvent,

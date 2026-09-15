@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
 
@@ -79,7 +80,7 @@ function createStatusPillStyles(colors: ThemeColors) {
     },
     text: {
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "400",
     },
     successPill: {

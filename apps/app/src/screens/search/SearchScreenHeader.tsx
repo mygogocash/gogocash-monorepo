@@ -1,10 +1,11 @@
-import { TextInput, View } from "react-native";
+import { View } from "react-native";
 import { useState } from "react";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webHomeSearchPlaceholder } from "@mobile/design/webDesignParity";
 import { ChevronLeft as ChevronLeftIcon, Search as SearchIcon } from "@mobile/theme/icons";
+import { TextInput } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";

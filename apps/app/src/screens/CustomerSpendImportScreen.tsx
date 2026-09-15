@@ -1,9 +1,10 @@
 import { Redirect, useRouter } from "expo-router";
 import { SPEND_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, View } from "react-native";
 
 import { ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -718,7 +719,7 @@ function createStyles(colors: ThemeColors) {
     shelfCode: {
       color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.titleWeight,
       letterSpacing: 0.6,
     },
@@ -774,7 +775,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
     selectMenu: {
       /*
@@ -835,7 +836,7 @@ function createStyles(colors: ThemeColors) {
     selectOptionLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
     /* Hugs its steps (owner call 2026-08-30) — no floor, so the card is as tall
        as the app it is describing and no taller. */
@@ -858,7 +859,7 @@ function createStyles(colors: ThemeColors) {
     },
     whereTagLabel: {
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.actionWeight,
     },
     whereTagLabelHere: {
@@ -945,7 +946,7 @@ function createStyles(colors: ThemeColors) {
     bankCode: {
       color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.titleWeight,
       letterSpacing: 0.6,
     },
@@ -957,7 +958,7 @@ function createStyles(colors: ThemeColors) {
     bankName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
     },
     bankMinute: {

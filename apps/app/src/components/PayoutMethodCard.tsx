@@ -1,9 +1,10 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 
 /* Through the theme's adapter, like every other icon in the app — `src/theme/icons.tsx` is
    the only module that imports phosphor directly, so a glyph swap lands in one place. */
 import { Landmark as BankIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webWithdrawMethodPage } from "@mobile/design/webDesignParity";
@@ -270,14 +271,14 @@ function createPayoutMethodCardStyles(colors: ThemeColors) {
     numberOnDark: {
       color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "600",
       letterSpacing: 3,
     },
     numberOnLight: {
       color: "#0C2119",
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "600",
       letterSpacing: 3,
     },
@@ -285,7 +286,7 @@ function createPayoutMethodCardStyles(colors: ThemeColors) {
       color: "rgba(255,255,255,0.82)",
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
       letterSpacing: 1.2,
     },
@@ -293,7 +294,7 @@ function createPayoutMethodCardStyles(colors: ThemeColors) {
       color: "#3D6B5C",
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
       letterSpacing: 1.2,
     },
@@ -301,7 +302,7 @@ function createPayoutMethodCardStyles(colors: ThemeColors) {
       color: "#FFFFFF",
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
     issuerOnLight: {
@@ -311,7 +312,7 @@ function createPayoutMethodCardStyles(colors: ThemeColors) {
       color: "#006B4C",
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
     },
 
@@ -334,7 +335,7 @@ function createPayoutMethodCardStyles(colors: ThemeColors) {
     defaultBadgeText: {
       color: pickThemed(colors, colors.white, colors.onPrimaryDark),
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "700",
       letterSpacing: 0.4,
     },

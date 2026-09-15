@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from "react";
 import { Link } from "expo-router";
-import { Animated, Text, View } from "react-native";
+import { Animated, View } from "react-native";
 import {
   resolveTopBrands,
   type TopBrandsPayload,
@@ -13,6 +13,7 @@ import {
   minimumTapTargetStyle,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
+import { Text } from "@mobile/theme/AppText";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -158,7 +159,6 @@ export function TopBrandSection({
           onLayout={(event) => setRailVisibleWidth(event.nativeEvent.layout.width)}
           scrollEventThrottle={16}
           showsHorizontalScrollIndicator={false}
-
 
           style={[styles.topBrandScroll, { height: homeLayout.topBrandGridHeight }]}
         >

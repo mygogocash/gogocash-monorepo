@@ -7,11 +7,11 @@ import {
   Cookie as CookieIcon,
   ShieldCheck as ShieldCheckIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -528,25 +528,25 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
   cookieTitle: {
     color: darkColors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     lineHeight: 20,
     marginBottom: 6,
   },
   cookieTitleMobile: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 19,
     marginBottom: 4,
   },
   cookieBody: {
     color: darkColors.muted,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     lineHeight: 24,
   },
   cookieBodyMobile: {
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 19,
   },
   cookiePrivacyLink: {
@@ -560,7 +560,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     // darkColors regardless of the active theme.
     color: darkColors.danger,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 18,
   },
@@ -634,13 +634,13 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     width: "auto",
   },
   cookieDecisionText: {
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 17,
   },
   cookieSettingsText: {
     color: "rgba(255,255,255,0.92)",
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 17,
   },
@@ -664,7 +664,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
   cookieAcceptText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
     lineHeight: 19,
   },

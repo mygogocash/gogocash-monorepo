@@ -1,10 +1,11 @@
 import { resolveProfileDisplayName, resolveProfileUserId } from "@mobile/account/profileIdentity";
 import { useId } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { Copy as CopyIcon, Link2 as LinkIcon, User as UserIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 
 import { resolveReferralInviteLink } from "@mobile/auth/referralInviteUrl";
 import type { MobileSession } from "@mobile/auth/session";
@@ -384,7 +385,7 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
     avatarUploadBadgeText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "600",
     },
     identityHeader: {
@@ -397,12 +398,12 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
     name: {
       color: pickThemed(colors, colors.ink, "#FAFAFA"),
       fontFamily: typography.family,
-      fontSize: 21,
+      fontSize: 22,
       fontWeight: "700",
       lineHeight: 26,
     },
     nameCompact: {
-      fontSize: 17.5, // 74
+      fontSize: 20, // 74
       lineHeight: 22,
     },
     metaStack: {
@@ -463,24 +464,24 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
     rowLabel: {
       color: foregrounds.rowLabel,
       fontFamily: typography.family,
-      fontSize: 10, // 42
+      fontSize: 13, // 42
       fontWeight: "700",
       letterSpacing: 0.8,
       textTransform: "uppercase",
     },
     rowLabelWide: {
-      fontSize: 11,
+      fontSize: 13,
     },
     rowValue: {
       color: foregrounds.rowValue,
       fontFamily: typography.family,
-      fontSize: 11.7, // 50
+      fontSize: 13, // 50
       fontVariant: ["tabular-nums"],
       fontWeight: "500",
       minWidth: 0,
     },
     rowValueWide: {
-      fontSize: 14,
+      fontSize: 15,
     },
     // rx 28 solid button, 120x116.
     iconButton: {

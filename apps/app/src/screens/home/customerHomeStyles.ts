@@ -83,14 +83,14 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   mobileTabletHeaderGreeting: {
     color: "#FFFFFF",
     fontFamily: typography.family,
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: "800",
     lineHeight: 38,
   },
   mobileTabletHeaderSubcopy: {
     color: "rgba(255, 255, 255, 0.88)",
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 20,
     marginTop: 2,
@@ -117,7 +117,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   },
   mobileHeaderRegionFlagBadge: {
     bottom: -2,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 14,
     position: "absolute",
     right: -2,
@@ -140,7 +140,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     flex: 1,
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "600",
     minWidth: 0,
     width: 0,
@@ -221,7 +221,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     height: 42,
     minWidth: 0,
@@ -267,24 +267,24 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchPopoverTitle: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "400",
     lineHeight: 24,
   },
   searchPopoverTitleCompact: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 18,
   },
   searchPopoverSubtitle: {
     color: pickThemed(colors, "#5C7A9A", colors.muted),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: typography.bodyWeight,
     lineHeight: 26,
     marginTop: 6,
   },
   searchPopoverSubtitleCompact: {
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
     marginTop: 2,
   },
@@ -298,7 +298,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     borderWidth: 1,
     color: pickThemed(colors, "#64748B", colors.muted),
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
     lineHeight: 26,
     paddingHorizontal: 12,
@@ -310,7 +310,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchResultsTitle: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
     letterSpacing: 0,
     lineHeight: 17,
@@ -319,7 +319,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchResultsSubtitle: {
     color: pickThemed(colors, "#64748B", colors.muted),
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 19,
   },
@@ -374,13 +374,13 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   },
   searchResultLogoText: {
     fontFamily: typography.family,
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: "800",
     letterSpacing: 0,
     lineHeight: 36,
   },
   searchResultLogoTextCompact: {
-    fontSize: 20,
+    fontSize: 22,
     lineHeight: 24,
   },
   searchResultCopy: {
@@ -390,12 +390,12 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchResultName: {
     color: pickThemed(colors, "#1E3A5F", colors.ink),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     lineHeight: 23,
   },
   searchResultNameCompact: {
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 18,
   },
   // #494 — no flexWrap and a tight gap so "Cashback upto" and the percentage read as one
@@ -409,21 +409,21 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchResultCaption: {
     color: pickThemed(colors, "#7195B8", colors.muted),
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
   },
   searchResultCaptionCompact: {
-    fontSize: 11,
+    fontSize: 13,
   },
   searchResultCashback: {
     color: colors.primaryDark,
     flexShrink: 0,
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "700",
   },
   searchResultCashbackCompact: {
-    fontSize: 14,
+    fontSize: 15,
   },
   searchResultAction: {
     alignItems: "center",
@@ -442,11 +442,11 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   searchResultActionText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: typography.bodyWeight,
   },
   searchResultActionTextCompact: {
-    fontSize: 11,
+    fontSize: 13,
   },
   page: {
     gap: spacing.homeStackGap,
@@ -695,7 +695,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   desktopGoLinkGoBadgeText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "800",
     letterSpacing: 0.5,
   },
@@ -720,7 +720,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   desktopGoLinkEyebrowText: {
     color: pickThemed(colors, "#0A5C4A", colors.accent),
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: typography.bodyWeight,
     letterSpacing: 1.3,
     textTransform: "uppercase",
@@ -728,7 +728,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   desktopGoLinkTitle: {
     color: pickThemed(colors, "#14252B", colors.ink),
     fontFamily: typography.family,
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "700",
     lineHeight: 32,
   },
@@ -757,27 +757,27 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     borderColor: pickThemed(colors, "rgba(10, 92, 74, 0.28)", colors.borderStrong),
     borderRadius: 8,
     borderWidth: 1,
-    height: 16,
+    height: 22,
     justifyContent: "center",
-    width: 16,
+    width: 22,
   },
   desktopGoLinkStepNumText: {
     color: pickThemed(colors, "rgba(10, 92, 74, 0.7)", colors.muted),
     fontFamily: typography.family,
-    fontSize: 9,
+    fontSize: 13,
     fontWeight: "600",
-    lineHeight: 11,
+    lineHeight: 18,
   },
   desktopGoLinkStepText: {
     color: pickThemed(colors, "rgba(10, 92, 74, 0.62)", colors.muted),
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: typography.bodyWeight,
   },
   desktopGoLinkStepArrow: {
     color: pickThemed(colors, "rgba(10, 92, 74, 0.45)", colors.accentSoft),
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
   },
   desktopGoLinkControls: {
@@ -864,7 +864,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   desktopGoLinkActionText: {
     color: colors.primary,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "600",
   },
   mobileTabletGoLinkActionText: {
@@ -873,7 +873,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   desktopGoLinkError: {
     color: "#B91C1C",
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 17,
   },
@@ -897,7 +897,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     color: pickThemed(colors, "#103522", colors.primary),
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: typography.sectionTitleWeight,
     lineHeight: 24,
   },
@@ -905,16 +905,16 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     color: pickThemed(colors, "#103522", colors.primary),
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: typography.sectionTitleWeight,
     lineHeight: 24,
   },
   sectionEmoji: {
-    fontSize: 18,
+    fontSize: 20,
     lineHeight: 24,
   },
   topBrandEmoji: {
-    fontSize: 18,
+    fontSize: 20,
     lineHeight: 24,
   },
   sectionAction: {
@@ -1073,7 +1073,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   homePrimaryShopCtaText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "700",
     textAlign: "center",
   },

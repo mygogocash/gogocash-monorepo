@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { X as CloseIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
@@ -103,7 +104,7 @@ function createDetectedRegionBannerStyles(colors: ThemeColors) {
       color: "rgba(255, 255, 255, 0.88)",
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
     },
@@ -113,7 +114,7 @@ function createDetectedRegionBannerStyles(colors: ThemeColors) {
     bannerChangeText: {
       color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     bannerDismissButton: {

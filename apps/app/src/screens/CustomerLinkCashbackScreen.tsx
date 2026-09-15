@@ -3,7 +3,6 @@ import {
   Image,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -16,6 +15,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webLinkMyCashbackIntro } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -143,7 +143,7 @@ function createLinkCashbackScreenStyles(colors: ThemeColors) {
   cardTitle: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: typography.titleWeight,
     lineHeight: 24,
     marginTop: 36,

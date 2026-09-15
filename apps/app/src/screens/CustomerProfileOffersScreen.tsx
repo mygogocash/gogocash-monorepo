@@ -1,6 +1,7 @@
 import { Link } from "expo-router";
 import { ChevronLeft as ChevronLeftIcon, Copy as CopyIcon } from "@mobile/theme/icons";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Text } from "@mobile/theme/AppText";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -168,7 +169,7 @@ function createProfileOffersScreenStyles(colors: ThemeColors) {
   topBarTitle: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "700",
   },
   content: {
@@ -178,7 +179,7 @@ function createProfileOffersScreenStyles(colors: ThemeColors) {
   title: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "700",
   },
   body: {

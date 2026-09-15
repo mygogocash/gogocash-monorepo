@@ -1,10 +1,11 @@
 import { Image } from "expo-image";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { brandHref } from "./homeHelpers";
 import { useHomeScreenStyles } from "./homeScreenHooks";

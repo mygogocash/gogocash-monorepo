@@ -142,7 +142,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoverySidebarTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "600",
       lineHeight: 28,
     },
@@ -211,7 +211,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
     },
@@ -224,7 +224,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoverySortLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
       marginRight: spacing.xs,
     },
@@ -249,7 +249,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryPillText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "700",
       lineHeight: 16,
     },
@@ -262,7 +262,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryResultsCount: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       marginLeft: "auto",
     },
@@ -304,7 +304,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryDiscountText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "800",
       lineHeight: 13,
     },
@@ -333,7 +333,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryCardTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 20,
       minHeight: 40,
@@ -348,7 +348,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: "600",
       letterSpacing: 0,
       lineHeight: 13,
@@ -362,7 +362,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryOriginalPrice: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: "500",
       lineHeight: 13,
       textDecorationLine: "line-through",
@@ -370,7 +370,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryPrice: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "800",
       lineHeight: 22,
     },
@@ -391,7 +391,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryShopNowText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     productDiscoveryTermsButton: {
@@ -402,7 +402,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryTermsText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       textAlign: "center",
       textDecorationLine: "underline",
     },
@@ -482,7 +482,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productDiscoveryTermsCloseText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
     shopDirectoryPage: {
@@ -562,7 +562,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 48,
     },
     shopDirectoryTitleIcon: {
-      fontSize: 24,
+      fontSize: 28,
       lineHeight: 32,
     },
     shopDirectorySubtitle: {
@@ -593,13 +593,13 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectoryCategoryTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "600",
       lineHeight: 24,
     },
     shopDirectoryCategoryTitleDesktop: {
       color: colors.accent,
-      fontSize: 24,
+      fontSize: 28,
       lineHeight: 28,
     },
     shopDirectoryCategoryDivider: {
@@ -647,7 +647,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectoryCategoryText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 18,
     },
@@ -686,7 +686,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
     },
@@ -711,7 +711,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectoryPillText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 16,
     },
@@ -723,7 +723,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     directorySortPillText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 20,
     },
@@ -736,7 +736,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectorySortLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "500",
     },
     shopDirectorySortRow: {
@@ -748,7 +748,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectoryResultsCount: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       marginLeft: "auto",
     },
@@ -813,16 +813,16 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       boxShadow: shadows.cardCss,
     },
     shopDirectoryCouponIcon: {
-      fontSize: 11,
+      fontSize: 13,
       lineHeight: 14,
     },
     shopDirectoryCouponText: {
       color: colors.ink,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
-      lineHeight: 12,
+      lineHeight: 18,
     },
     shopDirectoryFavoriteButton: {
       alignItems: "center",
@@ -847,7 +847,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectoryStoreName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 19,
       minHeight: 38,
@@ -863,21 +863,21 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 14,
     },
     shopDirectoryCashbackValue: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "800",
       lineHeight: 22,
     },
     shopDirectoryStoreCategory: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 14,
     },
@@ -929,7 +929,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopDirectoryPageButtonText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     shopDirectoryPageButtonTextActive: {
@@ -960,7 +960,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     categoryDirectoryTitle: {
       color: pickThemed(colors, "#103522", colors.accent),
       fontFamily: typography.family,
-      fontSize: 26.4,
+      fontSize: 28,
       fontWeight: "800",
       lineHeight: 30,
     },
@@ -969,14 +969,14 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 48,
     },
     categoryDirectoryTitleIcon: {
-      fontSize: 32,
+      fontSize: 34,
       lineHeight: 34,
       transform: [{ rotate: "-5deg" }],
     },
     categoryDirectoryCount: {
       color: pickThemed(colors, "#5B6B61", colors.muted),
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "400",
       lineHeight: 26,
     },
@@ -1013,7 +1013,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
     },
@@ -1063,7 +1063,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     categoryDirectoryBadgeText: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "800",
       lineHeight: 16,
     },
@@ -1076,13 +1076,13 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     categoryDirectoryCardTitle: {
       color: pickThemed(colors, "#102217", colors.accent),
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
       lineHeight: 24,
       minHeight: 24,
     },
     categoryDirectoryCardTitleDesktop: {
-      fontSize: 17,
+      fontSize: 20,
       lineHeight: 24,
     },
     categoryDirectoryCardFooter: {
@@ -1096,7 +1096,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       color: pickThemed(colors, "#5B6B61", colors.muted),
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "500",
       lineHeight: 18,
     },
@@ -1397,13 +1397,13 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "600",
       lineHeight: 20,
       minHeight: 40,
     },
     productTitleDesktop: {
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 21,
     },
     productPriceRow: {
@@ -1415,7 +1415,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productPriceLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: "600",
       letterSpacing: 0.8,
       textTransform: "uppercase",
@@ -1423,18 +1423,18 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     productPrice: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700",
       lineHeight: 22,
     },
     productPriceDesktop: {
-      fontSize: 24,
-      lineHeight: 26,
+      fontSize: 28,
+      lineHeight: 34,
     },
     productTermsText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       textAlign: "center",
       textDecorationLine: "underline",
     },
@@ -1458,7 +1458,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
     shopXtraBadgeText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: "700",
     },
   });

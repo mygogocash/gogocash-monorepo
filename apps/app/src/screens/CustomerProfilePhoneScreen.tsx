@@ -3,14 +3,13 @@ import {
   ChevronLeft as ChevronLeftIcon,
   Smartphone as PhoneIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from "react-native";
 
@@ -571,7 +570,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
     topBarTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "700",
     },
     content: {
@@ -581,7 +580,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
     title: {
       color: pickThemed(colors, "#00B14F", colors.primary),
       fontFamily: typography.family,
-      fontSize: 26,
+      fontSize: 28,
       fontWeight: "800",
     },
     sectionTitle: sectionHeaderStyle(colors),

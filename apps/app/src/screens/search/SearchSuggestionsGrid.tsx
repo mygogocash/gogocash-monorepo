@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
 
 import type { LiveCompactBrandCard } from "@mobile/account/brandCatalogResource";
 import { resolveSearchSuggestionItem } from "@mobile/account/searchSuggestionResource";
@@ -7,6 +7,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { getScaledCompactBrandCardMetrics } from "@mobile/design/webDesignParity";
 import { pickThemed } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { spacing } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";

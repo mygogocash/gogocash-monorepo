@@ -506,12 +506,12 @@ export function createSpendStyles(colors: ThemeColors) {
       borderStyle: "dashed",
     },
     chipEmoji: {
-      fontSize: 14,
+      fontSize: 15,
     },
     chipLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
     },
     /*
@@ -620,14 +620,14 @@ export function createSpendStyles(colors: ThemeColors) {
     historyTitle: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
       lineHeight: 22,
     },
     historyLine: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
     /*
@@ -912,7 +912,7 @@ export function createSpendStyles(colors: ThemeColors) {
     monthDropdownLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },
@@ -970,14 +970,14 @@ export function createSpendStyles(colors: ThemeColors) {
     frameLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.captionWeight,
       lineHeight: 14,
     },
     frameValue: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
       lineHeight: 18,
@@ -1170,7 +1170,7 @@ export function createSpendStyles(colors: ThemeColors) {
     donutLegendText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: typography.bodyWeight,
       lineHeight: 16,
     },

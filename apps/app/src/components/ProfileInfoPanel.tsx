@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
   CheckCircle2 as SuccessIcon,
@@ -9,6 +9,7 @@ import {
   Save as SaveIcon,
   WalletCards as WalletIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { Link } from "expo-router";
 
 import {
@@ -1368,7 +1369,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     color: colors.accent,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
     lineHeight: 21,
     minWidth: 0,
@@ -1376,7 +1377,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackConditionsLine: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 19,
     paddingLeft: 28,
   },
@@ -1421,13 +1422,13 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackTitle: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
   },
   profileCashbackHint: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
   },
   profileCashbackWithdrawButton: {
@@ -1446,7 +1447,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackWithdrawText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "500",
   },
   profileCashbackAvailableBox: {
@@ -1464,7 +1465,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackAvailableLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
   profileCashbackAvailableAmountRow: {
@@ -1489,7 +1490,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     borderRadius: radii.chip,
     color: pickThemed(colors, "#0F5132", colors.accent),
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     overflow: "hidden",
     paddingHorizontal: 10,
@@ -1502,7 +1503,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackBreakdownTitle: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
   profileCashbackBreakdownRow: {
@@ -1525,13 +1526,13 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackBreakdownLabel: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "500",
   },
   profileCashbackBreakdownSubtitle: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
   },
   profileCashbackBreakdownAmountWrap: {
     alignItems: "flex-end",
@@ -1539,13 +1540,13 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   profileCashbackBreakdownAmount: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "600",
   },
   profileCashbackBreakdownCurrency: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
   },
   personalInfoPanel: {
     backgroundColor: colors.card,
@@ -1580,21 +1581,21 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
     minWidth: 220,
   },
   myCashbackLinkCta: {
     color: colors.link,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
     textDecorationLine: "underline",
   },
   myCashbackDescription: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 21,
   },
   linkedAccountRow: {
@@ -1618,14 +1619,14 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     color: colors.ink,
     flexShrink: 0,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "600",
   },
   linkedAccountMasked: {
     color: colors.muted,
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontVariant: ["tabular-nums"],
     fontWeight: "500",
     minWidth: 0,
@@ -1655,7 +1656,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     // light, 9.7:1 dark).
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
   },
   // #1225 — a real secondary control. Was `colors.link` + underline, i.e. a
@@ -1676,7 +1677,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   unlinkText: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
   },
   socialHeading: sectionHeaderStyle(colors),
@@ -1719,7 +1720,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "500",
   },
   socialLinkButton: {
@@ -1741,7 +1742,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   socialLinkButtonText: {
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "600",
   },
   headerRow: {
@@ -1799,12 +1800,12 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     // the primary action beside it. `muted` read as dim rather than secondary.
     color: pickThemed(colors, colors.muted, "#C9D1CE"),
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
   },
   editBtnText: {
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
   },
   editBtnTextActive: {
     color: colors.primary,
@@ -1852,7 +1853,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   lockedTagText: {
     color: pickThemed(colors, colors.muted, "#7C8A85"),
     fontFamily: typography.family,
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: "700",
     letterSpacing: 0.8,
     textTransform: "uppercase",
@@ -1957,19 +1958,19 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   dropdownOptionText: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
   },
   dropdownValue: {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
   },
   dropdownPlaceholder: {
     color: colors.muted,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
   },
   linkGrid: {
     flexDirection: "row",
@@ -1990,7 +1991,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     ...minimumTapTargetStyle,
     color: colors.link,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     textAlign: "right",
   },
   readOnlyList: {
@@ -2009,25 +2010,25 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   readOnlyLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     lineHeight: 18,
   },
   readOnlyValue: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     lineHeight: 22,
   },
   readOnlyValueEmpty: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     lineHeight: 22,
   },
   privacyDisclaimer: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
   },
   errorBanner: {
@@ -2046,7 +2047,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   errorText: {
     color: colors.danger,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "500",
   },
   successBanner: {
@@ -2062,7 +2063,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   successText: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
   },
 });

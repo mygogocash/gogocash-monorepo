@@ -1,7 +1,8 @@
 import { Link } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { X as CloseIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 
 import {
   isMyCashbackLinkFlowAvailable,
@@ -110,7 +111,7 @@ function createMyCashbackSetupNudgeStyles(colors: ThemeColors) {
       color: "rgba(255, 255, 255, 0.88)",
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
     },
@@ -120,7 +121,7 @@ function createMyCashbackSetupNudgeStyles(colors: ThemeColors) {
     bannerChangeText: {
       color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     bannerDismissButton: {

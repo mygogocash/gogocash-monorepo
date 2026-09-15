@@ -194,7 +194,7 @@ describe("the home rail headers are held OUT, pending a founder call", () => {
     for (const name of ["sectionTitle", "sectionTitleSmall"]) {
       const body = styleBody(home, name)!;
 
-      expect(body).toContain("fontSize: 18");
+      expect(body).toContain("fontSize: 20");
       expect(body).toContain("lineHeight: 24");
       expect(body).toContain("flexShrink: 1");
       expect(body).toContain('pickThemed(colors, "#103522", colors.primary)');

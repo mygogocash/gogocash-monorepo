@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { Lock as LockIcon } from "@mobile/theme/icons";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Text } from "@mobile/theme/AppText";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -173,8 +174,6 @@ export function CustomerPrivacyCenterScreen() {
   );
 }
 
-
-
 /**
  * The hero (founder call 2026-08-14, option 3 of three shown in preview).
  *
@@ -335,7 +334,7 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   microNotice: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 17,
+    fontSize: 20,
     lineHeight: 27,
   },
   heroCard: premiumPanelCardStyle(colors, {
@@ -354,7 +353,7 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   heroHint: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     lineHeight: 22,
   },
   heroStateRow: {
@@ -374,7 +373,7 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   heroStateText: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 13,
+    fontSize: 15,
   },
   /** The turn-everything-off face of the same button: same size, quieter edge. */
   acceptButtonQuiet: {
@@ -414,7 +413,7 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
     borderRadius: radii.chip,
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "700",
     overflow: "hidden",
     paddingHorizontal: 8,
@@ -438,13 +437,13 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   optionalCardDescription: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     lineHeight: 25,
   },
   unavailableNote: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontStyle: "italic",
     lineHeight: 21,
   },
@@ -504,13 +503,13 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   requiredBadgeText: {
     color: colors.primaryDark,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
   requiredBody: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 21,
   },
 });

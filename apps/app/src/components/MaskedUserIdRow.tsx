@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   Pressable,
   StyleSheet,
-  Text,
   View,
   type StyleProp,
   type TextStyle,
@@ -14,6 +13,7 @@ import { useToast } from "@mobile/hooks/useToast";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { webProfileHeroCard } from "@mobile/design/webDesignParity";
 import { Copy as CopyIcon, Eye as EyeIcon, EyeSlash as EyeSlashIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { radii, typography } from "@mobile/theme/tokens";
 
 type MaskedUserIdRowProps = {

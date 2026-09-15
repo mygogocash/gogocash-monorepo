@@ -1,8 +1,9 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import { radii, typography } from "@mobile/theme/tokens";
 
 // Shared GoLink coming-soon nav helpers so BOTH bottom-nav components (the home
@@ -35,8 +36,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: radii.chip,
     justifyContent: "center",
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     position: "absolute",
     right: -12,
     top: -8,
@@ -44,12 +45,12 @@ const styles = StyleSheet.create({
   badgeText: {
     color: "#FFFFFF",
     fontFamily: typography.family,
-    fontSize: 9,
+    fontSize: 13,
     fontWeight: "700",
     // Explicit: an unset lineHeight is platform-dependent, so 1pt of vertical
     // padding cannot centre the glyph reliably. 11 leaves 1pt above and below a
     // 9px cap height, which the padding then mirrors.
-    lineHeight: 11,
+    lineHeight: 18,
     textAlign: "center",
   },
 });

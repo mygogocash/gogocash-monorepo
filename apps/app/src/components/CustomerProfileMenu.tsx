@@ -5,7 +5,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   type TextStyle,
 } from "react-native";
@@ -38,6 +37,7 @@ import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/app
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ExternalLink as ExternalLinkIcon, LogOut as LogOutIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -397,7 +397,7 @@ function createProfileMenuStyles(colors: ThemeColors) {
     // text-base font-medium leading-normal text-white, textShadow 2px 2px 4px rgba(0,0,0,0.3)
     color: colors.white,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
     lineHeight: 24,
     // react-native-web deprecates the per-prop textShadow* in favor of the CSS
@@ -417,7 +417,7 @@ function createProfileMenuStyles(colors: ThemeColors) {
     // text-xs font-normal leading-normal text-[#83F2D6]
     color: "#83F2D6",
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "400",
     lineHeight: 16,
   },
@@ -444,7 +444,7 @@ function createProfileMenuStyles(colors: ThemeColors) {
     // text-xs font-normal leading-normal, text-[#3B3B3B]
     color: heroGlassInk,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "400",
     lineHeight: 16,
     textAlign: "center",
@@ -471,15 +471,15 @@ function createProfileMenuStyles(colors: ThemeColors) {
     // text-lg font-semibold leading-none
     color: heroGlassInk,
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
-    lineHeight: 18,
+    lineHeight: 25,
   },
   heroUpdated: {
     // text-xs font-normal text-[#3B3B3B]
     color: heroGlassInk,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "400",
     textAlign: "center",
   },
@@ -499,7 +499,7 @@ function createProfileMenuStyles(colors: ThemeColors) {
     // text-base font-medium text-white
     color: colors.onPrimary,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "500",
   },
   // --- Menu list ---
@@ -520,7 +520,7 @@ function createProfileMenuStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: "400",
   },
   divider: {

@@ -6,12 +6,12 @@ import {
   ShieldCheck as ShieldIcon,
   Store as StoreIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { type ComponentType } from "react";
 import {
   Platform,
   StyleSheet,
   Switch,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -761,7 +761,7 @@ function createGoGoTrackScreenStyles(colors: ThemeColors) {
     backLinkText: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "700",
     },
     hero: {

@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
@@ -14,6 +14,7 @@ import { useCustomerAccountResource } from "@mobile/account/customerAccountResou
 import { mobileShellLayout, profileHubSubNavItems } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 // Re-exported from the shared panel (which now owns the personal-info form) so existing

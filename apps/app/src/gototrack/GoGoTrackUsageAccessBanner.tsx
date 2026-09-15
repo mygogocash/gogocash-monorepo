@@ -1,10 +1,11 @@
 import { useCallback, useEffect } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
@@ -98,12 +99,12 @@ function createUsageAccessBannerStyles(colors: ThemeColors) {
     },
     title: {
       color: colors.danger,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "800",
     },
     body: {
       color: colors.ink,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 18,
     },
     button: {
@@ -116,7 +117,7 @@ function createUsageAccessBannerStyles(colors: ThemeColors) {
     },
     buttonText: {
       color: colors.onPrimary,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
     },
   });

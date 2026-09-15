@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { resolveProfileStatusLabel } from "@mobile/account/profileStatusLabel";
@@ -6,6 +6,7 @@ import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { isGoGoPassSubscriber } from "@mobile/lib/membershipTier";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { resolveProfileStatusPillForegroundColors } from "@mobile/theme/profileHeroContrast";
 import { radii, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -88,12 +89,12 @@ function createProfileStatusPillStyles(colors: ThemeColors) {
       color: foregrounds.label,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 9.5,
+      fontSize: 13,
       fontWeight: "500",
       letterSpacing: 0.1,
     },
     labelWide: {
-      fontSize: 11,
+      fontSize: 13,
     },
     // Not a rendered box — the gold the star is filled with. On the dark pill
     // that is the GoGoPass #D4AF37; on the near-white light pill the same gold

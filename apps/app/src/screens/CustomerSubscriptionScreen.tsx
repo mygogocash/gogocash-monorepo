@@ -6,13 +6,13 @@ import {
   CheckCircle2 as CheckIcon,
   CreditCard as CreditCardIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useState } from "react";
 import {
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -525,7 +525,7 @@ function createSubscriptionScreenStyles(colors: ThemeColors) {
     saveBadge: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 10,
+      fontSize: 13,
       fontWeight: "700",
     },
     planStack: {
@@ -552,7 +552,7 @@ function createSubscriptionScreenStyles(colors: ThemeColors) {
     planPrice: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "700",
     },
     planBenefitRow: {

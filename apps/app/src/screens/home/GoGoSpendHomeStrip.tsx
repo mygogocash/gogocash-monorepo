@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
@@ -7,6 +7,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -63,7 +64,7 @@ function createGoGoSpendHomeStripStyles(colors: ThemeColors) {
       color: "rgba(255, 255, 255, 0.88)",
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
     },
@@ -73,7 +74,7 @@ function createGoGoSpendHomeStripStyles(colors: ThemeColors) {
     bannerChangeText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600" as const,
     },
   };

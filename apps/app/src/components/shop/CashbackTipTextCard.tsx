@@ -1,10 +1,11 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CashbackTipIllustration } from "@mobile/components/shop/CashbackTipIllustration";
 import { catalogEnglish } from "@mobile/components/shop/catalogCopy";
 import type { ShopCashbackTipText } from "@mobile/components/shop/shopCashbackTipsTypes";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
 
@@ -47,14 +48,14 @@ function createStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
       lineHeight: 20,
     },
     body: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: typography.bodyWeight,
       lineHeight: 22,
     },

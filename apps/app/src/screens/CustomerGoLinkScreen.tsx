@@ -7,6 +7,7 @@ import {
   Link2 as LinkIcon,
   X as CloseIcon,
 } from "@mobile/theme/icons";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import {
   ActivityIndicator,
   Animated,
@@ -14,8 +15,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -1286,7 +1285,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   title: {
     color: colors.accent,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     lineHeight: 25,
     paddingRight: spacing.xl,
@@ -1337,7 +1336,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   primaryActionText: {
     color: colors.onPrimary,
-    fontSize: 17,
+    fontSize: 20,
     fontWeight: "800",
   },
   resultOverlay: {
@@ -1430,7 +1429,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   resultTitle: {
     color: colors.ink,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "400",
     lineHeight: 25,
     paddingRight: 32,
@@ -1447,13 +1446,13 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   resultPriceAmount: {
     color: colors.ink,
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: "600",
     lineHeight: 29,
   },
   resultPriceCurrency: {
     color: colors.ink,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
     lineHeight: 24,
   },
@@ -1474,7 +1473,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   resultCashbackText: {
     color: colors.ink,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "600",
     lineHeight: 24,
   },
@@ -1500,7 +1499,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   resultDisclaimer: {
     alignSelf: "stretch",
     color: colors.muted,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 17,
   },
   successBar: {
@@ -1517,7 +1516,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   successText: {
     color: colors.white,
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
   },
   successDismissButton: {
@@ -1568,7 +1567,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   termsTitle: {
     color: colors.ink,
     flex: 1,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "600",
     lineHeight: 27,
   },
@@ -1599,7 +1598,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   termsHelpText: {
     color: colors.primaryDark,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
   },
   termsItemTitle: {
@@ -1726,13 +1725,13 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   guidelineTitle: {
     color: colors.ink,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "600",
     lineHeight: 27,
   },
   guidelineSubtitle: {
     color: colors.muted,
-    fontSize: 16,
+    fontSize: 17,
     lineHeight: 22,
   },
   guidelineStepList: {
@@ -1759,7 +1758,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   guidelineStepText: {
     color: colors.ink,
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
   },
 });

@@ -441,7 +441,7 @@ describe("Account hub route parity", () => {
     expect(shellFile).not.toContain("walletHeroIdChip");
     expect(shellFile).toMatch(/walletHeroId:[\s\S]*?color: "#83F2D6"/);
     expect(shellFile).toContain("showReveal={false}");
-    expect(shellFile).toMatch(/walletHeroId:[\s\S]*?fontSize: 13/);
+    expect(shellFile).toMatch(/walletHeroId:[\s\S]*?fontSize: 15/);
     const maskedRow = readMobileFile("src/components/MaskedUserIdRow.tsx");
     expect(maskedRow).toContain("showReveal");
     expect(shellFile).toContain("profileContentMobile");
@@ -470,8 +470,8 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("profileNavGroup");
     expect(profileFile).toContain("minHeight: 52");
     expect(profileFile).toContain("minHeight: 44");
-    expect(profileFile).toContain("fontSize: 16");
-    expect(profileFile).toContain("fontSize: 14");
+    expect(profileFile).toContain("fontSize: 17");
+    expect(profileFile).toContain("fontSize: 15");
     expect(profileFile).toContain("paddingHorizontal: 16");
     expect(profileFile).toMatch(/<InviteIcon[\s\S]{0,120}size=\{24\}/);
     // Redesign 2026-07-11 (founder): the 52pt cap truncated "Invite your
@@ -827,7 +827,7 @@ describe("Account hub route parity", () => {
      * `sectionHeaderStyle` and is pinned once by `section-header-lock` for every page.
      */
     expect(referralFile).toContain("earnTitle: sectionHeaderStyle(colors)");
-    expect(referralFile).not.toMatch(/fontSize: 32/);
+    expect(referralFile).not.toMatch(/fontSize: 34/);
     // The 56pt green copy fill became the app's default box — 44 tall, bordered, white —
     // when the card was aligned to the locked systems (founder call 2026-08-14).
     expect(referralFile).toMatch(/copyField:[\s\S]*minHeight: 44/);
@@ -1009,7 +1009,7 @@ describe("Account hub route parity", () => {
     // mobile already shows the title in the top bar.
     expect(favoriteFile).toContain('from "@mobile/components/FavoriteBrandsHero"');
     expect(favoriteFile).toMatch(/\{isDesktop \? \(\s*<Text style=\{styles\.pageTitle\}/);
-    expect(favoriteFile).toMatch(/pageTitle:[\s\S]*fontSize: 32,[\s\S]*lineHeight: 40/);
+    expect(favoriteFile).toMatch(/pageTitle:[\s\S]*fontSize: 34,[\s\S]*lineHeight: 40/);
 
     const heroFile = readMobileFile("src/components/FavoriteBrandsHero.tsx");
     // Compact mobile banner: text + small illustration in ONE ROW (~ a third

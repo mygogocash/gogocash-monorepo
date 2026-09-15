@@ -2,11 +2,11 @@ import { Link } from "expo-router";
 import {
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { ProfileCashbackSummaryCard } from "@mobile/components/ProfileInfoPanel";
@@ -102,7 +102,7 @@ function createMyCashbackSetupStyles(colors: ThemeColors) {
     backText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "500",
     },
     content: {
@@ -119,7 +119,7 @@ function createMyCashbackSetupStyles(colors: ThemeColors) {
     intro: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       lineHeight: 22,
     },
   });

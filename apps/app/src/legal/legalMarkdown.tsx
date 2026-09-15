@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, View } from "react-native";
 import {
   parseLegalMarkdown,
   type LegalMarkdownBlock,
@@ -7,6 +7,7 @@ import {
 
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { spacing, typography } from "@mobile/theme/tokens";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /**
@@ -73,52 +74,52 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
     legalH1: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 28,
       fontWeight: "600",
       lineHeight: 32,
       marginBottom: 12,
       marginTop: 2,
     },
     legalH1Desktop: {
-      fontSize: 30,
+      fontSize: 28,
       lineHeight: 38,
     },
     legalH2: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "600",
       lineHeight: 28,
       marginBottom: 12,
       marginTop: 32,
     },
     legalH2Desktop: {
-      fontSize: 24,
+      fontSize: 28,
       lineHeight: 32,
     },
     legalH3: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
       lineHeight: 24,
       marginBottom: 8,
       marginTop: 20,
     },
     legalH3Desktop: {
-      fontSize: 18,
+      fontSize: 20,
       lineHeight: 26,
     },
     legalBody: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "400",
       lineHeight: 22,
       marginVertical: 4,
     },
     legalBodyDesktop: {
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 27,
     },
     legalStrong: {
@@ -128,7 +129,7 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
       backgroundColor: "rgba(48, 65, 85, 0.08)",
       borderRadius: 4,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       paddingHorizontal: 4,
       paddingVertical: 1,
     },
@@ -150,23 +151,23 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
     legalBullet: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 22,
       width: 10,
     },
     legalBulletDesktop: {
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 27,
     },
     legalOrderedMarker: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 22,
       minWidth: 24,
     },
     legalOrderedMarkerDesktop: {
-      fontSize: 16,
+      fontSize: 17,
       lineHeight: 27,
     },
     legalRule: {
@@ -205,13 +206,13 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
       flex: 1,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       lineHeight: 20,
       paddingHorizontal: 8,
       paddingVertical: 8,
     },
     legalTableCellDesktop: {
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 22,
     },
     /**

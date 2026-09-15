@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 
 import {
   openSponsorGoDestination,
@@ -23,6 +23,7 @@ import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getMobileEnv } from "@mobile/config/env";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import { useCopy } from "@mobile/i18n/useCopy";
 
 /**

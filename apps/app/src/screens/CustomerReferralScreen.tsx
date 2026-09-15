@@ -3,12 +3,12 @@ import {
   ChevronDown as ChevronDownIcon,
   Copy as ContentCopyIcon,
 } from "@mobile/theme/icons";
+import { Text } from "@mobile/theme/AppText";
 import { useState } from "react";
 import {
   Linking,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -30,6 +30,7 @@ import {
 } from "@mobile/auth/referralInviteUrl";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
+import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -148,6 +149,10 @@ export function CustomerReferralScreen() {
         inviteUrl={inviteLink.inviteUrl}
         isDesktop={isDesktop}
         onCopyCode={() => {
+          // Copying the CODE is a send too, and the only one the existing
+          // analytics event never covered. Recorded here rather than added to
+          // that event: this is our own database, on a different footing.
+          void reportReferralShare({ channel: "code_copy" });
           void copyWithToast(inviteLink.referralCode);
         }}
         onCopyLink={copyReferralLink}
@@ -190,15 +195,15 @@ function useCopyReferralLink(
   copyWithToast: (text: string) => Promise<boolean>,
 ): (options?: { shareChannel?: string }) => void {
   return (options?: { shareChannel?: string }) => {
-    trackReferralLinkShared(null, {
-      shareChannel: options?.shareChannel ?? "copy",
-      sourceSection: "referral",
-    });
+    const shareChannel = options?.shareChannel ?? "copy";
+    trackReferralLinkShared(null, { shareChannel, sourceSection: "referral" });
+    // The same send, written to our OWN database. The event above reaches us
+    // only if this member accepted analytics, and lands in a third party's
+    // store; the funnel needs every share, in ours.
+    void reportReferralShare({ channel: shareChannel });
     void copyWithToast(inviteUrl);
   };
 }
-
-
 
 /*
  * The mint sweep under the two copy controls — the base layer of the My Wallet hero's
@@ -225,7 +230,6 @@ const EARN_PANEL_TEST_ID = "referral-earn-panel";
  * the same radius — two literals here would drift and reopen the green corner wedges.
  */
 const EARN_PANEL_RADIUS = 20;
-
 
 function ReferralEarnCard({
   displayLink,
@@ -532,6 +536,7 @@ function openReferralShare(kind: Exclude<SocialLinkId, "instagram">, inviteUrl: 
     shareChannel: kind,
     sourceSection: "referral",
   });
+  void reportReferralShare({ channel: kind });
   const encodedUrl = shareUrlEncoded(inviteUrl);
   const urls = {
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
@@ -669,7 +674,6 @@ function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] |
     </View>
   );
 }
-
 
 /**
  * One friend, as two stages and a counter.
@@ -883,8 +887,6 @@ function ReferralFaqsSection() {
   );
 }
 
-
-
 function createReferralScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
   /*
@@ -1026,7 +1028,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   copyLabel: {
     color: colors.onPrimaryDark,
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: "700",
     lineHeight: 26,
   },
@@ -1088,7 +1090,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   inviteUser: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   inviteMeta: {
@@ -1120,13 +1122,13 @@ function createReferralScreenStyles(colors: ThemeColors) {
   inviteProgressLabel: {
     color: colors.textSoft,
     fontFamily: typography.family,
-    fontSize: 11.5,
+    fontSize: 13,
   },
   inviteEarned: { alignItems: "flex-end" },
   inviteEarnedAmount: {
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "600",
   },
   // A friend who has earned nothing yet: the number stays, quietly.
@@ -1134,7 +1136,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   inviteEarnedCaption: {
     color: colors.textSoft,
     fontFamily: typography.family,
-    fontSize: 11,
+    fontSize: 13,
   },
   // #1864 — the empty-invites card/typography moved to the shared CustomerRouteState.
   /*
@@ -1192,7 +1194,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
      */
     color: pickThemed(colors, colors.accent, colors.primary),
     fontFamily: typography.family,
-    fontSize: 26,
+    fontSize: 28,
     fontWeight: "700",
   },
   rewardRowLabel: {
@@ -1221,7 +1223,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     color: pickThemed(colors, colors.ink, colors.muted),
     flexShrink: 1,
     fontFamily: typography.family,
-    fontSize: 11.5,
+    fontSize: 13,
     lineHeight: 16,
     minWidth: 0,
   },
@@ -1276,7 +1278,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     flexShrink: 1,
     minWidth: 0,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
   },
   stepsSection: {
@@ -1285,7 +1287,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   stepsKicker: {
     color: colors.accent,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     letterSpacing: 0.3,
   },
@@ -1316,14 +1318,14 @@ function createReferralScreenStyles(colors: ThemeColors) {
   stepNumberText: {
     color: pickThemed(colors, "#00875A", colors.accentSoft),
     fontFamily: typography.family,
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "800",
   },
   stepCardText: {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 17,
     lineHeight: 22,
   },
   faqSection: {

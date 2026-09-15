@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
@@ -8,6 +8,7 @@ import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /**
@@ -162,7 +163,7 @@ function createSignOutEverywhereSectionStyles(colors: ThemeColors) {
     cancelButtonText: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
     },
     confirmActions: {
       flexDirection: "row",
@@ -179,7 +180,7 @@ function createSignOutEverywhereSectionStyles(colors: ThemeColors) {
     confirmText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 20,
     },
     dangerButton: {
@@ -196,13 +197,13 @@ function createSignOutEverywhereSectionStyles(colors: ThemeColors) {
     dangerButtonText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
     note: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 18,
     },
     section: {
@@ -211,7 +212,7 @@ function createSignOutEverywhereSectionStyles(colors: ThemeColors) {
     sectionTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
     triggerButton: {
@@ -227,7 +228,7 @@ function createSignOutEverywhereSectionStyles(colors: ThemeColors) {
     triggerButtonText: {
       color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: "600",
     },
   });

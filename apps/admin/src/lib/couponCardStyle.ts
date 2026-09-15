@@ -23,8 +23,8 @@ export const COUPON_CARD_STYLE = {
     radius: 26,
     shadow: "0 4px 20px rgba(0,0,0,0.12)",
   },
-  brand: { color: "#3B3B3B", size: 20, weight: 700 },
-  name: { color: "#3B3B3B", letterSpacing: 1.2, size: 15, weight: 500 },
+  brand: { color: "#3B3B3B", size: 22, weight: 700 },
+  name: { color: "#3B3B3B", letterSpacing: 1.2, size: 17, weight: 500 },
   band: {
     background: "#00CC99",
     paddingX: 14,
@@ -33,9 +33,9 @@ export const COUPON_CARD_STYLE = {
     rotate: -2,
   },
   headline: { color: "#04231B", rotate: 1, size: 22, weight: 700 },
-  conditions: { color: "#005D46", lineHeight: 19, size: 13.5 },
-  quantity: { color: "#00AA80", size: 19, weight: 700 },
-  period: { color: "#7F7F7F", size: 14.5 },
+  conditions: { color: "#005D46", lineHeight: 19, size: 15 },
+  quantity: { color: "#00AA80", size: 20, weight: 700 },
+  period: { color: "#7F7F7F", size: 15 },
   perforation: { color: "#E4E4E4", marginBottom: 4, marginTop: 14 },
   /** Two circles bitten out of the card's edges, painted the page colour. */
   notch: { background: "#F1F1F1", offset: 28, size: 16, top: -8 },
@@ -46,7 +46,7 @@ export const COUPON_CARD_STYLE = {
     paddingLeft: 18,
     paddingRight: 6,
   },
-  label: { color: "#3B3B3B", size: 19, weight: 700 },
+  label: { color: "#3B3B3B", size: 20, weight: 700 },
   arrow: { background: "#00CC99", color: "#04231B", icon: 18, size: 40 },
 } as const;
 

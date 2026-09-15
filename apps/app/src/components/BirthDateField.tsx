@@ -78,7 +78,7 @@ export function BirthDateField({
         cursor: editable ? "pointer" : "default",
         flex: 1,
         fontFamily: typography.family,
-        fontSize: 16,
+        fontSize: 17,
         minHeight: 24,
         minWidth: 0,
         outline: "none",

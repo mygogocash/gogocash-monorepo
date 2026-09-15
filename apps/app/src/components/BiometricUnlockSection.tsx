@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Platform, StyleSheet, Switch, Text, View } from "react-native";
+import { Platform, StyleSheet, Switch, View } from "react-native";
 
 import {
   biometricUnlockPromptCopy,
@@ -14,6 +14,7 @@ import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
@@ -200,13 +201,13 @@ function createBiometricUnlockSectionStyles(colors: ThemeColors) {
       color: colors.muted,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       minWidth: 0,
     },
     note: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       lineHeight: 18,
     },
     row: {
@@ -229,7 +230,7 @@ function createBiometricUnlockSectionStyles(colors: ThemeColors) {
     sectionTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: "600",
     },
     switchDisabled: {

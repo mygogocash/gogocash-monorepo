@@ -1,11 +1,12 @@
 import { Link } from "expo-router";
 import { useState } from "react";
-import { Image, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Image, StyleSheet, View, type ViewStyle } from "react-native";
 
 import logoMarkImage from "../../assets/nav/logo.png";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getInteractionTransformStyle, motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -85,7 +86,7 @@ function createBrandLinkStyles(colors: ThemeColors) {
     logoText: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: "700",
       letterSpacing: 0,
       lineHeight: 28,

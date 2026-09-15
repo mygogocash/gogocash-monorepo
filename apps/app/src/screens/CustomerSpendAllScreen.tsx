@@ -1,7 +1,7 @@
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { IntlContext } from "react-intl";
-import { Animated, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, Pressable, StyleSheet, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
@@ -9,6 +9,7 @@ import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { elevationCss } from "@mobile/theme/elevation";
@@ -976,7 +977,7 @@ function createStyles(colors: ThemeColors) {
     monthDropdownLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: 17,
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },
@@ -1034,14 +1035,14 @@ function createStyles(colors: ThemeColors) {
     frameLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.captionWeight,
       lineHeight: 14,
     },
     frameValue: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
       lineHeight: 18,
@@ -1057,7 +1058,7 @@ function createStyles(colors: ThemeColors) {
     },
     rowChipEmoji: {
       fontFamily: typography.family,
-      fontSize: 19,
+      fontSize: 20,
       lineHeight: 24,
     },
     rowCategory: {
@@ -1103,7 +1104,7 @@ function createStyles(colors: ThemeColors) {
     rowDate: {
       color: colors.placeholder,
       fontFamily: typography.family,
-      fontSize: 11,
+      fontSize: 13,
       fontWeight: typography.captionWeight,
       lineHeight: 15,
     },
@@ -1232,12 +1233,12 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.primary,
     },
     chipEmoji: {
-      fontSize: 14,
+      fontSize: 15,
     },
     chipLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
     },
     /*

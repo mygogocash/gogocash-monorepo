@@ -1,6 +1,6 @@
 import { Link } from "expo-router";
 import { useMemo } from "react";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import {
@@ -19,6 +19,7 @@ import {
   webDesktopFooter,
 } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
+import { Text } from "@mobile/theme/AppText";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -309,7 +310,7 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
     columnHeading: {
       color: surfaces.footerHeading,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "600",
     lineHeight: 20,
   },
@@ -325,7 +326,7 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
     textLink: {
       color: surfaces.footerLink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 22,
   },
@@ -344,7 +345,7 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
     cloudflareLabel: {
       color: surfaces.footerLink,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "500",
     lineHeight: 16,
   },
@@ -374,7 +375,7 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
     copyright: {
       color: surfaces.footerLink,
     fontFamily: typography.family,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: typography.bodyWeight,
     lineHeight: 22,
   },
@@ -395,7 +396,7 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
     disclaimer: {
       color: surfaces.footerMuted,
     fontFamily: typography.family,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: typography.bodyWeight,
     lineHeight: 20,
     marginTop: 32,

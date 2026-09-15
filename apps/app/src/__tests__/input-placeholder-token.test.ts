@@ -128,11 +128,15 @@ describe("input placeholder token", () => {
     }
   });
 
-  it("search fields > given LINE Mini App auto-zoom > then sit at 16px so iOS does not zoom on focus", () => {
-    expect(fontSizeOf("src/screens/search/createSearchScreenStyles.ts", "searchInput")).toBe("16");
-    expect(fontSizeOf("src/screens/home/customerHomeStyles.ts", "searchInput")).toBe("16");
-    expect(fontSizeOf("src/components/DesktopHeaderSearch.tsx", "input")).toBe("16");
-    expect(fontSizeOf("src/components/RegionPickerList.tsx", "searchInput")).toBe("16");
+  it("search fields > given LINE Mini App auto-zoom > then sit at 16px or above so iOS does not zoom on focus", () => {
+    for (const [file, styleKey] of [
+      ["src/screens/search/createSearchScreenStyles.ts", "searchInput"],
+      ["src/screens/home/customerHomeStyles.ts", "searchInput"],
+      ["src/components/DesktopHeaderSearch.tsx", "input"],
+      ["src/components/RegionPickerList.tsx", "searchInput"],
+    ] as const) {
+      expect(Number(fontSizeOf(file, styleKey)), `${file} → ${styleKey}`).toBeGreaterThanOrEqual(16);
+    }
   });
 
   it("text boxes > given the money amount or OTP field > then the large size is preserved", () => {

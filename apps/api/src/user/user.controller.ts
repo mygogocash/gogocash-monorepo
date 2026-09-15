@@ -24,6 +24,8 @@ import { isReferralLinkShape } from './referral-link-open';
 import { resolveReferralViewId } from './referral-view-id';
 import { ReportReferralLinkOpenDto } from './dto/referral-link-open.dto';
 import { ReportReferralStepDto } from './dto/referral-step.dto';
+import { ReportReferralShareDto } from './dto/referral-share.dto';
+import { isReferralShareChannel } from './referral-share';
 import {
   ClaimMyCashbackByPhoneDto,
   RequestMyCashbackEmailClaimDto,
@@ -174,6 +176,49 @@ export class UserController {
     } catch {
       // The service already swallows write failures; this covers the rest so a
       // landing page never sees a 500 from a funnel row.
+    }
+    return { recorded: true };
+  }
+
+  /**
+   * The member sent their invite link.
+   *
+   * Authenticated, unlike the landing beacon beside it, and that changes what
+   * the body is allowed to say: who is sharing comes from the bearer and the
+   * code from their own account, so the only field left is the channel. A body
+   * that could name a referrer or a code would let any signed-in member write
+   * sends into somebody else's funnel.
+   *
+   * `essential` terms access on purpose. A funnel row is not worth blocking
+   * behind a terms re-acceptance the member has not been shown yet.
+   *
+   * Answers a constant, like the landing beacon: nothing a member sees depends
+   * on this, and a failed write must never interrupt a share.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('referral-share')
+  @HttpCode(202)
+  @ApiResponse({ status: 202, description: 'Accepted; always the same body' })
+  async recordReferralShare(
+    @Body() body: ReportReferralShareDto,
+    @Req() req: Request,
+  ) {
+    try {
+      const user = req['user'] as { sub?: string } | undefined;
+      if (isReferralShareChannel(body?.channel)) {
+        await this.userService.recordReferralShare({
+          channel: body.channel,
+          userId: typeof user?.sub === 'string' ? user.sub : '',
+        });
+      }
+    } catch {
+      // The service already swallows write failures; this covers the rest so a
+      // member tapping Share never sees an error from a funnel row.
     }
     return { recorded: true };
   }

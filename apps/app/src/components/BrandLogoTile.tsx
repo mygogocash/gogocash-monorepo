@@ -2,7 +2,6 @@ import { Image } from "expo-image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   StyleSheet,
-  Text,
   View,
   type ImageSourcePropType,
   type StyleProp,
@@ -16,6 +15,7 @@ import {
   shouldScheduleLogoRetry,
 } from "@mobile/components/logoRetryPolicy";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
+import { Text } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
 
@@ -195,7 +195,7 @@ function createBrandLogoTileStyles(colors: ThemeColors) {
     logoFallback: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "700",
       paddingHorizontal: 8,
       textAlign: "center",

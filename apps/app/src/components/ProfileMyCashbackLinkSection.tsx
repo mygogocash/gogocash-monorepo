@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import {
   isMyCashbackLinkFlowAvailable,
@@ -11,6 +11,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { Text } from "@mobile/theme/AppText";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 // Fixtures keep this demo row; live builds use GET /user/balance/me/mycashback (#957).
@@ -114,7 +115,7 @@ function createMyCashbackLinkSectionStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "500",
       minWidth: 0,
     },
@@ -125,14 +126,14 @@ function createMyCashbackLinkSectionStyles(colors: ThemeColors) {
     myCashbackLinkCta: {
       color: colors.link,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "500",
       textDecorationLine: "underline",
     },
     myCashbackDescription: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 21,
     },
     linkedAccountRow: {
@@ -156,14 +157,14 @@ function createMyCashbackLinkSectionStyles(colors: ThemeColors) {
       color: colors.ink,
       flexShrink: 0,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontWeight: "600",
     },
     linkedAccountMasked: {
       color: colors.muted,
       flexShrink: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: 17,
       fontVariant: ["tabular-nums"],
       fontWeight: "500",
       minWidth: 0,
@@ -184,13 +185,13 @@ function createMyCashbackLinkSectionStyles(colors: ThemeColors) {
     linkedPillText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: 15,
       fontWeight: "600",
     },
     unlinkText: {
       color: colors.link,
       fontFamily: typography.family,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "500",
       textDecorationLine: "underline",
     },

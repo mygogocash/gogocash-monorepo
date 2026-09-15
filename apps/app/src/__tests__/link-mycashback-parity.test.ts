@@ -103,7 +103,7 @@ describe("Link MyCashback parity", () => {
     ]);
     expectStyleBlock(screenFile, "cardTitle", [
       "fontFamily: typography.family",
-      "fontSize: 18",
+      "fontSize: 20",
       "fontWeight: typography.titleWeight",
       "lineHeight: 24",
     ]);
