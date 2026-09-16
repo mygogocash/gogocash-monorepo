@@ -17,6 +17,7 @@ import type {
   Paginated,
   Referral,
   ReferralFunnel,
+  ReferralJourney,
   ReferralInsights,
   ReferralPage,
   ReferralPayoutPage,
@@ -592,6 +593,44 @@ export async function getReferralInsights(params: {
  * recording started, deliberately, because these rows describe people who have
  * no account and have agreed to nothing.
  */
+export async function getFriendJourney(
+  friendId: string,
+): Promise<ReferralJourney[]> {
+  const { data } = await client.get<{
+    journeys?: {
+      referral_code?: string;
+      device?: string;
+      link_shape?: string | null;
+      consent_granted?: boolean;
+      first_seen_at?: string | null;
+      last_seen_at?: string | null;
+      converted_at?: string | null;
+      stopped_at?: string | null;
+      steps?: {
+        step?: string;
+        reached?: boolean;
+        reached_at?: string | null;
+      }[];
+    }[];
+  }>(`/admin/referrals/${encodeURIComponent(friendId)}/journey`);
+
+  return (data?.journeys ?? []).map((row) => ({
+    referralCode: row?.referral_code ?? "",
+    device: row?.device ?? "unknown",
+    linkShape: row?.link_shape ?? null,
+    consentGranted: row?.consent_granted === true,
+    firstSeenAt: row?.first_seen_at ?? null,
+    lastSeenAt: row?.last_seen_at ?? null,
+    convertedAt: row?.converted_at ?? null,
+    stoppedAt: row?.stopped_at ?? null,
+    steps: (row?.steps ?? []).map((step) => ({
+      step: step?.step ?? "",
+      reached: step?.reached === true,
+      reachedAt: step?.reached_at ?? null,
+    })),
+  }));
+}
+
 export async function getReferralFunnel(params: {
   range?: string;
 }): Promise<ReferralFunnel> {

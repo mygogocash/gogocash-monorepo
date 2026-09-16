@@ -12,6 +12,11 @@ import { dashboardRange } from '../dashboard/dashboard-range';
 import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
 import { ReferralFunnelDay } from 'src/user/schemas/referral-funnel-day.schema';
 import { ReferralVisit } from 'src/user/schemas/referral-visit.schema';
+import {
+  buildReferralJourney,
+  serializeReferralJourney,
+  type ReferralJourneyVisit,
+} from './referral-journey';
 import { ReferralLinkOpen } from 'src/user/schemas/referral-link-open.schema';
 import {
   type ReferralFunnelDeadLinkRow,
@@ -481,6 +486,56 @@ export class ReferralsService {
       },
       max_conversions: reward.inviter_max_conversions,
       ...receipt,
+    };
+  }
+
+  /**
+   * How one invited friend actually got here (A2).
+   *
+   * The funnel page answers "where do invited friends stop" for a whole market.
+   * This answers it for the one person whose row an operator just opened: which
+   * invite they came through, on what, what they agreed to, every step in order
+   * and when they became a member.
+   *
+   * Only a friend who created an account can be read this way, and that is the
+   * design rather than a limitation. A visitor who never signed up has no name
+   * and no member page; they exist as a temporary view id that erases itself,
+   * and they are counted on the funnel screen, never listed one by one.
+   *
+   * Scoped like the receipt it sits beside: the friend has to be inside this
+   * operator's markets before anything is read about them.
+   *
+   * Answers an empty list rather than a 404 when nothing was recorded. Tracking
+   * has an off switch and a ninety-day expiry, so "no trail" is an ordinary
+   * state for a real member, not a missing person.
+   */
+  async getFriendJourney(friendId: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const friendObjectId = requireObjectId(friendId, 'friend id');
+
+    const friend = await this.userModel
+      .findById(friendObjectId)
+      .select('username')
+      .lean()
+      .exec();
+    if (!friend) {
+      throw new NotFoundException(`User ${friendId} not found`);
+    }
+    assertInScope(marketCodesOf(friend), access.countrySet);
+
+    if (!this.referralVisitModel) return { journeys: [] };
+
+    const visits = await this.referralVisitModel
+      .find({ converted_user_id: friendObjectId })
+      .select(
+        'consent_granted converted_at device first_seen_at last_seen_at link_shape referral_code steps_reached trail',
+      )
+      .lean()
+      .exec();
+
+    return {
+      journeys: serializeReferralJourney(
+        buildReferralJourney(visits as unknown as ReferralJourneyVisit[]),
+      ),
     };
   }
 

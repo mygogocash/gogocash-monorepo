@@ -5,7 +5,11 @@ import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useQuery } from "@tanstack/react-query";
-import { getReferralReceipt, getReferrals } from "@/lib/api/adminModulesApi";
+import {
+  getFriendJourney,
+  getReferralReceipt,
+  getReferrals,
+} from "@/lib/api/adminModulesApi";
 import type { Referral } from "@/types/adminModules";
 import ReferralPersonCell from "@/components/referral/ReferralPersonCell";
 import {
@@ -19,6 +23,7 @@ import {
 } from "@/components/referral/referralTableStyle";
 import InviterRewardSection from "@/components/referral/InviterRewardSection";
 import ReferralInsightsPanel from "@/components/referral/ReferralInsightsPanel";
+import FriendJourneyPanel from "@/components/referral/FriendJourneyPanel";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import SearchBar from "@/components/ui/button/SearchBar";
@@ -116,6 +121,20 @@ export default function ReferralManagement() {
   const receiptQ = useQuery({
     queryKey: ["admin", "ref", "receipt", openFriend],
     queryFn: () => getReferralReceipt(openFriend!),
+    enabled: Boolean(openFriend),
+  });
+  /*
+   * Fetched alongside the receipt rather than behind a tab: both answer the
+   * same "who is this friend" question, and an operator who has to click again
+   * to see how somebody arrived mostly does not.
+   *
+   * Its own query, so a friend with no trail — the ordinary state while
+   * recording is off — still gets a receipt. One request failing must not blank
+   * the other.
+   */
+  const journeyQ = useQuery({
+    queryKey: ["admin", "ref", "journey", openFriend],
+    queryFn: () => getFriendJourney(openFriend!),
     enabled: Boolean(openFriend),
   });
 
@@ -354,7 +373,12 @@ export default function ReferralManagement() {
             Could not load this referral&apos;s conversions.
           </p>
         ) : receiptQ.data ? (
-          <ReferralReceiptPanel receipt={receiptQ.data} />
+          <>
+            <ReferralReceiptPanel receipt={receiptQ.data} />
+            <div className="mt-6 border-t border-gray-200 pt-5 dark:border-gray-800">
+              <FriendJourneyPanel journeys={journeyQ.data ?? []} />
+            </div>
+          </>
         ) : (
           <p className="text-head-sm text-gray-600 dark:text-gray-400">
             Loading…

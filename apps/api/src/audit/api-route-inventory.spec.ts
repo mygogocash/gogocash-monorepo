@@ -460,15 +460,18 @@ describe('API route inventory', () => {
     // the same reason as the beacons that wrote the rows: the person asking has
     // no account. Identity comes off the consent header, so a caller can only
     // ask about and delete what their own device wrote.
+    // Then GET /admin/referrals/:friendId/journey — how one invited friend got
+    // here, beside the receipt that says what they earned (+1 path, +1 total,
+    // +1 role_gated). `viewer`, and it names no one the receipt does not.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 543,
+      total: 544,
       controllers: 82,
-      paths: 469,
+      paths: 470,
       public: 92,
       authenticated: 121,
-      role_gated: 323,
+      role_gated: 324,
       partner_scoped: 1,
       internal: 6,
     });

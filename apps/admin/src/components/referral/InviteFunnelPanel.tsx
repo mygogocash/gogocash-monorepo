@@ -23,6 +23,10 @@ import {
 } from "@/components/referral/referralTableStyle";
 import { getReferralFunnel } from "@/lib/api/adminModulesApi";
 import type { DashboardInsightRangeValue } from "@/types/api";
+import {
+  REFERRAL_DEVICE_LABELS,
+  REFERRAL_STEP_LABELS,
+} from "@/components/referral/referralFunnelLabels";
 
 /**
  * Where an invited friend stops (A1).
@@ -41,34 +45,6 @@ import type { DashboardInsightRangeValue } from "@/types/api";
  */
 
 const DEFAULT_RANGE: DashboardInsightRangeValue = "30d";
-
-/**
- * Plain words for the API's step names, in its order.
- *
- * Kept as a list rather than a lookup so the screen renders the funnel in the
- * order the API means, and an unknown step still appears (as its raw name)
- * rather than silently vanishing from a chart people count on.
- */
-const STEP_LABELS: Record<string, string> = {
-  link_opened: "Opened the link",
-  inviter_shown: "Link worked",
-  consent_shown: "Saw the cookie banner",
-  consent_declined: "Said no",
-  consent_accepted: "Accepted",
-  signup_started: "Started signing up",
-  signup_completed: "Created an account",
-};
-
-const DEVICE_LABELS: Record<string, string> = {
-  iphone: "iPhone",
-  ipad: "iPad",
-  samsung: "Samsung",
-  android: "Other Android",
-  mac: "Mac",
-  windows: "Windows",
-  other: "Other",
-  unknown: "Unknown",
-};
 
 function count(value: number | null | undefined): string {
   return (value ?? 0).toLocaleString();
@@ -166,7 +142,7 @@ export default function InviteFunnelPanel() {
               <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 py-2">
                 <div className="min-w-0">
                   <p className="text-head-sm mb-1.5 font-medium text-gray-900 dark:text-white">
-                    {STEP_LABELS[step.step] ?? step.step}
+                    {REFERRAL_STEP_LABELS[step.step] ?? step.step}
                   </p>
                   <div className="h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/[0.02]">
                     <div
@@ -235,7 +211,7 @@ export default function InviteFunnelPanel() {
                       <td
                         className={`${REFERRAL_TD} text-head-sm text-gray-900 dark:text-white`}
                       >
-                        {DEVICE_LABELS[row.device] ?? row.device}
+                        {REFERRAL_DEVICE_LABELS[row.device] ?? row.device}
                       </td>
                       <td
                         className={`${REFERRAL_TD} text-head-sm text-right text-gray-900 tabular-nums dark:text-white`}

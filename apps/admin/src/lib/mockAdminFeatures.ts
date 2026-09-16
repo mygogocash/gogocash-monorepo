@@ -1046,6 +1046,54 @@ export function tryMockAdminFeaturesRequest(
         },
       });
     }
+    if (m === "GET" && path[3] === "journey" && path[2]) {
+      // How one friend arrived (A2), beside the receipt above. Illustrative,
+      // like every other mock: the real endpoint reads a collection the mock
+      // has no equivalent of. Shaped to exercise the two readings the panel has
+      // to get right — a step reached with no time, and a step never reached.
+      const friend = findReferralRow(path[2]);
+      if (!friend) return jsonErr(404, { message: "User not found" });
+      const landed = "2026-09-10T02:00:00.000Z";
+      return ok({
+        journeys: [
+          {
+            referral_code: "K7M2QX",
+            device: "iphone",
+            link_shape: "ref",
+            consent_granted: true,
+            first_seen_at: landed,
+            last_seen_at: "2026-09-10T02:03:00.000Z",
+            converted_at: "2026-09-10T02:03:00.000Z",
+            stopped_at: "signup_completed",
+            steps: [
+              { step: "link_opened", reached: true, reached_at: landed },
+              {
+                step: "inviter_shown",
+                reached: true,
+                reached_at: "2026-09-10T02:00:02.000Z",
+              },
+              {
+                step: "consent_shown",
+                reached: true,
+                reached_at: "2026-09-10T02:00:05.000Z",
+              },
+              { step: "consent_declined", reached: false, reached_at: null },
+              { step: "consent_accepted", reached: true, reached_at: null },
+              {
+                step: "signup_started",
+                reached: true,
+                reached_at: "2026-09-10T02:01:40.000Z",
+              },
+              {
+                step: "signup_completed",
+                reached: true,
+                reached_at: "2026-09-10T02:03:00.000Z",
+              },
+            ],
+          },
+        ],
+      });
+    }
     if (m === "GET" && path[3] === "receipt" && path[2]) {
       // Either list: the same pop-up opens from the main table and from the
       // Referrals tab on one member's page.

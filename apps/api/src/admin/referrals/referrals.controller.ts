@@ -130,6 +130,29 @@ export class ReferralsController {
   }
 
   /*
+   * How one invited friend got here (A2).
+   *
+   * The companion to the receipt below it: that one answers what this friend
+   * earned, this one answers how they arrived. Declared with a literal second
+   * segment for the same reason as the routes above — a member id can never be
+   * read as the word "journey".
+   *
+   * Read-only, so `viewer` — the same bar as the receipt it opens beside, and
+   * it names no one the receipt does not already name.
+   */
+  @Roles('viewer')
+  @Get('referrals/:friendId/journey')
+  async getFriendJourney(
+    @Param('friendId') friendId: string,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.getFriendJourney(
+      friendId,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
    * The receipt behind one row: why this friend earned their inviter what the
    * table says. Read-only, so `viewer` — the same bar as the list it opens
    * from; an operator who can see the total can see the lines that made it.

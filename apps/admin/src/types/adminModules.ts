@@ -359,6 +359,36 @@ export interface ReferralFunnelDeadLink {
   deadPercent: number;
 }
 
+/**
+ * One invited friend's own path (A2).
+ *
+ * `ReferralFunnel` above counts a whole market. This is the same question asked
+ * about the single person whose row an operator opened.
+ *
+ * Only a friend who created an account can be read this way. A visitor who
+ * never signed up has no member page — they are counted on the funnel screen
+ * and never listed one by one.
+ */
+export interface ReferralJourneyStep {
+  step: string;
+  reached: boolean;
+  /** Null when reached but untimed: the trail needs the friend's agreement. */
+  reachedAt: string | null;
+}
+
+export interface ReferralJourney {
+  referralCode: string;
+  device: string;
+  linkShape: string | null;
+  consentGranted: boolean;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  convertedAt: string | null;
+  /** The furthest step reached — this friend's own stopping point. */
+  stoppedAt: string | null;
+  steps: ReferralJourneyStep[];
+}
+
 export interface ReferralFunnel {
   range: string;
   steps: ReferralFunnelStep[];
