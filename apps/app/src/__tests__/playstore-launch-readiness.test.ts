@@ -345,7 +345,7 @@ describe("Play Store launch readiness", () => {
 
   it("target sdk > given Play's 35+ requirement > then the target is pinned explicitly", () => {
     expect(appConfig).toMatch(/targetSdkVersion: 36/);
-    expect(appConfig).toMatch(/compileSdkVersion: 36/);
+    expect(appConfig).toMatch(/compileSdkVersion: 37/);
   });
 
   it("launch runbook > given the console checklist > then docs/PLAYSTORE_LAUNCH.md exists", () => {

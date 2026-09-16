@@ -195,7 +195,7 @@ describe("GoGoCash mobile launch contract", () => {
     });
   });
 
-  it("expo config > given SDK 57 native config plugins > then includes the status bar plugin", () => {
+  it("expo config > given SDK 58 native config plugins > then includes the status bar plugin", () => {
     const config = mobileExpoConfig({ config: {} } as Parameters<
       typeof mobileExpoConfig
     >[0]);

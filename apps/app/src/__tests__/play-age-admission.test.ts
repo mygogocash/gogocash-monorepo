@@ -289,7 +289,7 @@ describe("Play Age Signals wiring contract", () => {
       dependencies?: Record<string, string>;
       expo?: { autolinking?: { ios?: { exclude?: string[] } } };
     };
-    expect(pkg.dependencies?.["expo-age-range"]).toMatch(/^[\^~]?57\./);
+    expect(pkg.dependencies?.["expo-age-range"]).toMatch(/^[\^~]?58\./);
     expect(pkg.expo?.autolinking?.ios?.exclude).toContain("expo-age-range");
   });
 

@@ -2,7 +2,8 @@
 //
 // WHY THIS EXISTS
 //
-// metro@0.84.5 (Expo SDK 57.0.19) dropped `image-size`. The 1.2.1 waiver for
+// metro@0.84.5 (Expo SDK 57.0.19) dropped `image-size`; SDK 58 hoists
+// metro@0.87.1 and still has no copy. The 1.2.1 waiver for
 // CVE-2025-71329 / CVE-2025-71330 was deleted because a stale purl silently
 // re-opens the CVE if any parent reintroduces that version. This suite is
 // the derivation, rerun on every security/Trivy job: if Metro or the lockfile
@@ -36,7 +37,7 @@ function imageSizeCopies(packages) {
     .map(([path, pkg]) => ({ path, version: pkg.version }));
 }
 
-test('lockfile has no image-size copy after metro 0.84.5 dropped it', () => {
+test('lockfile has no image-size copy after metro dropped it', () => {
   const lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual(
     imageSizeCopies(lock.packages ?? {}),
@@ -45,11 +46,11 @@ test('lockfile has no image-size copy after metro 0.84.5 dropped it', () => {
   );
 });
 
-test('hoisted metro 0.84.5 does not depend on image-size', () => {
+test('hoisted metro 0.87.1 does not depend on image-size', () => {
   const lock = JSON.parse(read('package-lock.json'));
   const metro = lock.packages?.['node_modules/metro'];
   assert.ok(metro, 'metro must remain a hoisted lockfile package');
-  assert.equal(metro.version, '0.84.5');
+  assert.equal(metro.version, '0.87.1');
   assert.equal(metro.dependencies?.['image-size'], undefined);
 });
 

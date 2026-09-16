@@ -132,7 +132,7 @@ describe("native firebase config > app.config.js", () => {
       | undefined;
 
     expect(buildProperties?.[1].ios).toEqual({ useFrameworks: "static" });
-    expect(buildProperties?.[1].android.compileSdkVersion).toBe(36);
+    expect(buildProperties?.[1].android.compileSdkVersion).toBe(37);
     expect(buildProperties?.[1].android.targetSdkVersion).toBe(36);
     expect(buildProperties?.[1].android.enableMinifyInReleaseBuilds).toBe(true);
   });

@@ -1,16 +1,18 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  // Single-extends chain, kept deliberately. The original reason was that
-  // admin ran TS 5.9 and must never be asked to parse an extends array via a
-  // shared file; admin moved to TS 7 on 2026-08-08, so that specific reason
-  // has lapsed — the shape is retained rather than churned, and any change
-  // needs its own justification. Expo's base provides the RN
-  // bundler/module defaults; the three shared flags below mirror base.json —
-  // keep them in sync with it.
-  "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "skipLibCheck": true,
+    "allowJs": true,
+    "allowSyntheticDefaultImports": true,
+    "customConditions": ["react-native", "react-native-legacy-deep-imports"],
     "esModuleInterop": true,
-    "allowSyntheticDefaultImports": true
+    "jsx": "react-jsx",
+    "lib": ["DOM", "ESNext"],
+    "module": "preserve",
+    "moduleDetection": "force",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "target": "ESNext"
   }
 }

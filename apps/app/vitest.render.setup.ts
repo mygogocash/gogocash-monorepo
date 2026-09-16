@@ -98,7 +98,9 @@ vi.mock("@testing-library/react", async (importOriginal) => {
       const localized = createElement(LocaleProvider, {}, favorites);
       const themed = createElement(ThemeProvider, {}, localized);
       const queried = createElement(QueryClientProvider, { client: queryClient }, themed);
-      return UserWrapper ? createElement(UserWrapper, {}, queried) : queried;
+      return UserWrapper
+        ? createElement(UserWrapper, { children: queried })
+        : queried;
     };
     return actual.render(ui, { ...options, wrapper: Wrapper });
   }
