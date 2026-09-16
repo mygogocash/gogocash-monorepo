@@ -48,6 +48,19 @@ describe("the invite record section", () => {
   });
 
   /*
+   * The date follows the app's own language, not the browser's. A Thai screen
+   * with an English month beside Thai words reads as a half-translated page,
+   * which is what the first pass shipped.
+   */
+  it("given the app is in English > then the date is not the browser's format", async () => {
+    renderSection();
+
+    await waitFor(() =>
+      expect(screen.getByText(/14 December 2026/)).toBeTruthy(),
+    );
+  });
+
+  /*
    * Most people on this screen never opened an invitation. Telling them we hold
    * nothing about a visit they never made is noise on the one screen that has
    * to stay readable.

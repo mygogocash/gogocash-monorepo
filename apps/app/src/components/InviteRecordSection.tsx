@@ -5,7 +5,7 @@ import { Text } from "@mobile/theme/AppText";
 
 import { webPrivacyCenterPage } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
-import { useCopy } from "@mobile/i18n/useCopy";
+import { useActiveLocale, useCopy } from "@mobile/i18n/useCopy";
 import {
   forgetReferralViewRecord,
   readReferralViewRecord,
@@ -47,15 +47,28 @@ export type InviteRecordSectionProps = {
   readRecord?: typeof readReferralViewRecord;
 };
 
-function formatDeletesOn(iso: string | null): string | null {
+/**
+ * The deletion date in the language the screen is actually rendering in.
+ *
+ * The app's own locale, not the browser's: a Thai screen with an English month
+ * beside Thai words reads as a half-translated page, which is exactly what the
+ * first pass shipped.
+ */
+function formatDeletesOn(iso: string | null, locale: string): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
+  try {
+    const dateLocale =
+      locale === "th" ? "th-TH" : locale === "vi" ? "vi-VN" : "en-GB";
+    return date.toLocaleDateString(dateLocale, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  } catch {
+    return iso.slice(0, 10);
+  }
 }
 
 export function InviteRecordSection({
@@ -63,6 +76,7 @@ export function InviteRecordSection({
   readRecord = readReferralViewRecord,
 }: InviteRecordSectionProps) {
   const styles = useThemedStyles(createInviteRecordStyles);
+  const locale = useActiveLocale();
   const tc = useCopy();
   const [record, setRecord] = useState<ReferralViewRecord | null>(null);
   const [state, setState] = useState<SectionState>("idle");
@@ -108,7 +122,7 @@ export function InviteRecordSection({
   // placeholder that would briefly claim we keep a record we may not have.
   if (!record || record.held <= 0) return null;
 
-  const deletesOn = formatDeletesOn(record.deletesOn);
+  const deletesOn = formatDeletesOn(record.deletesOn, locale);
 
   return (
     <View style={styles.card}>
