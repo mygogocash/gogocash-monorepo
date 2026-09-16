@@ -16,6 +16,7 @@ import type {
   MissingOrderClaim,
   Paginated,
   Referral,
+  ReferralClaim,
   ReferralFunnel,
   ReferralJourney,
   ReferralInsights,
@@ -593,6 +594,63 @@ export async function getReferralInsights(params: {
  * recording started, deliberately, because these rows describe people who have
  * no account and have agreed to nothing.
  */
+export async function getReferralClaims(params: {
+  status?: string;
+  page?: string;
+  limit?: string;
+}): Promise<{ items: ReferralClaim[]; total: number }> {
+  const { data } = await client.get<{
+    items?: {
+      id?: string;
+      claimant_id?: string;
+      claimant_name?: string;
+      inviter_id?: string;
+      inviter_name?: string;
+      referral_code?: string;
+      status?: string;
+      filed_at?: string | null;
+      decided_at?: string | null;
+      decided_by?: string | null;
+      decided_reason?: string | null;
+    }[];
+    total?: number;
+  }>("/admin/referral-claims", { params: qp(params) });
+
+  return {
+    items: (data?.items ?? []).map((row) => ({
+      id: row?.id ?? "",
+      claimantId: row?.claimant_id ?? "",
+      claimantName: row?.claimant_name ?? "",
+      inviterId: row?.inviter_id ?? "",
+      inviterName: row?.inviter_name ?? "",
+      referralCode: row?.referral_code ?? "",
+      status: row?.status ?? "",
+      filedAt: row?.filed_at ?? null,
+      decidedAt: row?.decided_at ?? null,
+      decidedBy: row?.decided_by ?? null,
+      decidedReason: row?.decided_reason ?? null,
+    })),
+    total: num(data?.total),
+  };
+}
+
+/**
+ * Settle one claim. The ONLY write in the referral admin surface, and the
+ * reason it answers a status rather than throwing on refusal: "the friend
+ * gained an inviter while this waited" is a real outcome an operator has to
+ * read, not an error.
+ */
+export async function decideReferralClaim(
+  claimId: string,
+  body: { approve: boolean; reason?: string },
+): Promise<{ settled: boolean; status: string }> {
+  const { data } = await client.post<{ settled?: boolean; status?: string }>(
+    `/admin/referral-claims/${encodeURIComponent(claimId)}/decide`,
+    body,
+  );
+  return { settled: data?.settled === true, status: data?.status ?? "" };
+}
+
 export async function getFriendJourney(
   friendId: string,
 ): Promise<ReferralJourney[]> {

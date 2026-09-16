@@ -76,6 +76,7 @@ import { spacing, typography } from "@mobile/theme/tokens";
 import { premiumPanelCardStyle } from "@mobile/theme/premiumPanelCard";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
+import { MissingInviterClaimCard } from "@mobile/components/MissingInviterClaimCard";
 // referral-step-banner.png is no longer used — the steps render as numbered cards.
 
 type SocialLink = (typeof webReferralPage.earn.socialLinks)[number];
@@ -159,6 +160,10 @@ export function CustomerReferralScreen() {
         referralCode={inviteLink.referralCode}
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} />
+      {/* After the invite activity, before the how-it-works steps: a member
+          only looks for this once they have noticed a friend missing from the
+          list above. */}
+      <MissingInviterClaimCard />
       <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}

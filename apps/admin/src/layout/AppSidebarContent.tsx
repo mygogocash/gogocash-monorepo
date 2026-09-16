@@ -129,6 +129,15 @@ export const navItems: NavItem[] = [
         permission: "users:view",
       },
       {
+        // Beside the funnel rather than inside it: the funnel is a report, this
+        // is a work queue, and a queue buried in a report stops being worked
+        // (A3).
+        name: "Invite claims",
+        path: "/invite-claims",
+        pro: false,
+        permission: "users:view",
+      },
+      {
         name: "Customer inbox",
         path: "/customer-inbox",
         pro: false,

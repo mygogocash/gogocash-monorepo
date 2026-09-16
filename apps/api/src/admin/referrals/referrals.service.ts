@@ -12,6 +12,12 @@ import { dashboardRange } from '../dashboard/dashboard-range';
 import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
 import { ReferralFunnelDay } from 'src/user/schemas/referral-funnel-day.schema';
 import { ReferralVisit } from 'src/user/schemas/referral-visit.schema';
+import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
+import { REFERRAL_CLAIM_STATUSES } from 'src/user/referral-claim';
+import {
+  settleReferralClaim,
+  type ReferralClaimSettleDeps,
+} from 'src/user/referral-claim-settle';
 import {
   buildReferralJourney,
   serializeReferralJourney,
@@ -141,6 +147,11 @@ export class ReferralsService {
     @Optional()
     @InjectModel(ReferralLinkOpen.name)
     private readonly referralLinkOpenModel?: Model<ReferralLinkOpen>,
+    /* The missing-inviter queue (A3). Optional like the rest: without it the
+     * queue is empty, never that the Referral page breaks. */
+    @Optional()
+    @InjectModel(ReferralClaim.name)
+    private readonly referralClaimModel?: Model<ReferralClaim>,
   ) {}
 
   /**
@@ -487,6 +498,119 @@ export class ReferralsService {
       max_conversions: reward.inviter_max_conversions,
       ...receipt,
     };
+  }
+
+  /**
+   * The missing-inviter claim queue (A3).
+   *
+   * Oldest first, because the alternative is that somebody waits behind newer
+   * claims forever. Pending only by default: a settled claim is audit, not
+   * work.
+   *
+   * Both members are named because an operator cannot judge a claim without
+   * them — but nothing here says what either of them earns, and nothing here
+   * can approve anything. Deciding is the separate, `admin`-gated call below.
+   */
+  async listReferralClaims(
+    query: { status?: string; page?: string; limit?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    if (!this.referralClaimModel) return { items: [], total: 0 };
+
+    const status = REFERRAL_CLAIM_STATUSES.includes(
+      query?.status as (typeof REFERRAL_CLAIM_STATUSES)[number],
+    )
+      ? (query.status as string)
+      : 'pending';
+    const limit = Math.min(Math.max(Number(query?.limit) || 20, 1), 100);
+    const page = Math.max(Number(query?.page) || 1, 1);
+
+    const [rows, total] = await Promise.all([
+      this.referralClaimModel
+        .find({ status })
+        .sort({ createdAt: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean()
+        .exec(),
+      this.referralClaimModel.countDocuments({ status }).exec(),
+    ]);
+
+    const ids = (rows as unknown as Record<string, unknown>[]).flatMap((row) =>
+      [row.claimant_id, row.inviter_id].filter(Boolean),
+    );
+    const people = await this.userModel
+      .find({ _id: { $in: ids } })
+      .select('username referral_code')
+      .lean()
+      .exec();
+    const nameOf = new Map(
+      (people as unknown as Record<string, unknown>[]).map((person) => [
+        String(person._id),
+        String(person.username ?? ''),
+      ]),
+    );
+
+    return {
+      items: (rows as unknown as Record<string, unknown>[]).map((row) => ({
+        claimant_id: String(row.claimant_id ?? ''),
+        claimant_name: nameOf.get(String(row.claimant_id ?? '')) ?? '',
+        decided_at:
+          row.decided_at instanceof Date ? row.decided_at.toISOString() : null,
+        decided_by: typeof row.decided_by === 'string' ? row.decided_by : null,
+        decided_reason:
+          typeof row.decided_reason === 'string' ? row.decided_reason : null,
+        filed_at:
+          row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
+        id: String(row._id ?? ''),
+        inviter_id: String(row.inviter_id ?? ''),
+        inviter_name: nameOf.get(String(row.inviter_id ?? '')) ?? '',
+        referral_code: String(row.referral_code ?? ''),
+        status: String(row.status ?? ''),
+      })),
+      total,
+    };
+  }
+
+  /**
+   * Settle one claim (A3).
+   *
+   * `admin`, not `viewer`, and it is the only route on this controller above
+   * `viewer`: everything else here reads, and this one changes who a member's
+   * future bonuses belong to.
+   *
+   * The rules live in `settleReferralClaim` — approval writes
+   * `User.referred_by` and nothing else, never overwrites an inviter the friend
+   * gained in the meantime, and pays nobody. The inviter earns from the
+   * friend's NEXT approved conversion, exactly as if the link had worked;
+   * purchases already settled are not reopened.
+   */
+  async decideReferralClaim(
+    claimId: string,
+    input: { adminId: string; approve: boolean; reason?: string | null },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+    if (!this.referralClaimModel) {
+      return { settled: false, status: 'not_found' as const };
+    }
+
+    return settleReferralClaim(
+      {
+        claimModel: this
+          .referralClaimModel as unknown as ReferralClaimSettleDeps['claimModel'],
+        userModel: this
+          .userModel as unknown as ReferralClaimSettleDeps['userModel'],
+      },
+      {
+        adminId: input.adminId,
+        approve: input.approve,
+        claimId,
+        now: new Date(),
+        reason: input.reason ?? null,
+      },
+    );
   }
 
   /**

@@ -16,6 +16,11 @@ import {
 import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import { ReferralClaim } from './schemas/referral-claim.schema';
+import {
+  decideReferralClaimEligibility,
+  type ReferralClaimRefusal,
+} from './referral-claim';
 import {
   forgetReferralView,
   summariseReferralView,
@@ -52,7 +57,7 @@ import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
-import { Model, Types } from 'mongoose';
+import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -312,6 +317,14 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralShare.name)
     private readonly referralShareModel?: Model<ReferralShare>,
+    /*
+     * Missing-inviter claims (C3). Optional like the funnel models beside it:
+     * without it the claim screen reports that claims are unavailable, never
+     * that the app breaks.
+     */
+    @Optional()
+    @InjectModel(ReferralClaim.name)
+    private readonly referralClaimModel?: Model<ReferralClaim>,
   ) {}
 
   /**
@@ -513,6 +526,122 @@ export class UserService {
         userId: input.userId,
       },
     );
+  }
+
+  /**
+   * "Somebody invited me, and it was not counted" (C3).
+   *
+   * Files a request; it pays nothing and changes nothing about who earns from
+   * whom. A person settles it in the admin queue, and only an approval writes
+   * the inviter — see referral-claim-settle for why nothing here can.
+   *
+   * The claimant comes from the bearer and never from the body. A body that
+   * could name the claimant would let any member file claims for other people.
+   */
+  async fileReferralClaim(input: {
+    userId?: string | null;
+    value?: string | null;
+  }): Promise<{ filed: boolean; reason?: ReferralClaimRefusal }> {
+    if (!this.referralClaimModel) {
+      return { filed: false, reason: 'unknown_code' };
+    }
+
+    const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
+    if (!userId || !isValidObjectId(userId)) {
+      return { filed: false, reason: 'unknown_code' };
+    }
+
+    const referralCode = normalizeReferralLinkValue(input.value);
+    if (!referralCode) return { filed: false, reason: 'unknown_code' };
+
+    const claimant = await this.userModel
+      .findById(userId)
+      .select('createdAt referred_by')
+      .lean()
+      .exec();
+    if (!claimant) return { filed: false, reason: 'unknown_code' };
+
+    const inviter = await this.findMemberByInvite(referralCode);
+
+    const pending = this.referralClaimModel
+      ? await this.referralClaimModel
+          .exists({
+            claimant_id: new Types.ObjectId(userId),
+            status: 'pending',
+          })
+          .catch(() => null)
+      : null;
+
+    const decision = decideReferralClaimEligibility({
+      claimantId: userId,
+      claimantJoinedAt: (claimant as { createdAt?: Date }).createdAt ?? null,
+      claimantReferredBy:
+        (claimant as { referred_by?: string }).referred_by ?? null,
+      hasPendingClaim: Boolean(pending),
+      inviterId: inviter,
+      now: new Date(),
+    });
+    if (decision.ok !== true) {
+      return { filed: false, reason: decision.reason };
+    }
+
+    try {
+      await this.referralClaimModel.create({
+        claimant_id: new Types.ObjectId(userId),
+        inviter_id: new Types.ObjectId(inviter as string),
+        referral_code: referralCode,
+        status: 'pending',
+      });
+    } catch {
+      // The partial unique index is the real guard against two requests landing
+      // together; losing that race reads as the claim already waiting, which is
+      // exactly what it is.
+      return { filed: false, reason: 'already_pending' };
+    }
+
+    return { filed: true };
+  }
+
+  /** Where this member's own claim stands, for the screen that filed it. */
+  async getReferralClaim(input: {
+    userId?: string | null;
+  }): Promise<{ status: string | null }> {
+    const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
+    if (!this.referralClaimModel || !userId || !isValidObjectId(userId)) {
+      return { status: null };
+    }
+
+    const latest = await this.referralClaimModel
+      .findOne({ claimant_id: new Types.ObjectId(userId) })
+      .sort({ createdAt: -1 })
+      .select('status')
+      .lean()
+      .exec()
+      .catch(() => null);
+
+    return { status: (latest as { status?: string } | null)?.status ?? null };
+  }
+
+  /**
+   * The member an invite value names, whether it arrived as a code or an id.
+   *
+   * Both shapes reach us in the wild — the funnel's own normaliser accepts each
+   * — so the claim screen accepts whatever a friend pasted rather than telling
+   * somebody holding a real invitation that it is not one.
+   */
+  private async findMemberByInvite(value: string): Promise<string | null> {
+    try {
+      const found = isValidObjectId(value)
+        ? await this.userModel.findById(value).select('_id').lean().exec()
+        : await this.userModel
+            .findOne({ referral_code: value })
+            .select('_id')
+            .lean()
+            .exec();
+      return found?._id ? String(found._id) : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

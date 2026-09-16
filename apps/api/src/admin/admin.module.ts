@@ -7,6 +7,10 @@ import {
   ReferralVisitSchema,
 } from 'src/user/schemas/referral-visit.schema';
 import {
+  ReferralClaim,
+  ReferralClaimSchema,
+} from 'src/user/schemas/referral-claim.schema';
+import {
   ReferralLinkOpen,
   ReferralLinkOpenSchema,
 } from 'src/user/schemas/referral-link-open.schema';
@@ -308,6 +312,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       // written by the customer app's landing and step beacons.
       { name: ReferralFunnelDay.name, schema: ReferralFunnelDaySchema },
       { name: ReferralVisit.name, schema: ReferralVisitSchema },
+      { name: ReferralClaim.name, schema: ReferralClaimSchema },
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },

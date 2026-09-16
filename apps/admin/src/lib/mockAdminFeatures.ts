@@ -1212,6 +1212,68 @@ export function tryMockAdminFeaturesRequest(
     });
   }
 
+  /* ---------- Invite claims (A3) ---------- */
+  if (path[1] === "referral-claims" && m === "GET") {
+    // Illustrative, like every other mock. Two waiting so the queue is not a
+    // single row, and one already settled so the decided view has something to
+    // show without an operator having to decide first.
+    const status = searchParams.get("status") ?? "pending";
+    const waiting = [
+      {
+        id: "507f1f77bcf86cd799439044",
+        claimant_id: "507f1f77bcf86cd799439022",
+        claimant_name: "Kittipong R.",
+        inviter_id: "507f1f77bcf86cd799439011",
+        inviter_name: "Nattaporn S.",
+        referral_code: "K7M2QX",
+        status: "pending",
+        filed_at: "2026-09-14T02:00:00.000Z",
+        decided_at: null,
+        decided_by: null,
+        decided_reason: null,
+      },
+      {
+        id: "507f1f77bcf86cd799439045",
+        claimant_id: "507f1f77bcf86cd799439023",
+        claimant_name: "Siriporn W.",
+        inviter_id: "507f1f77bcf86cd799439012",
+        inviter_name: "Anucha P.",
+        referral_code: "4PLZ8N",
+        status: "pending",
+        filed_at: "2026-09-15T06:30:00.000Z",
+        decided_at: null,
+        decided_by: null,
+        decided_reason: null,
+      },
+    ];
+    const settled = [
+      {
+        id: "507f1f77bcf86cd799439046",
+        claimant_id: "507f1f77bcf86cd799439024",
+        claimant_name: "Thanaporn K.",
+        inviter_id: "507f1f77bcf86cd799439013",
+        inviter_name: "Somchai L.",
+        referral_code: "M8XK2P",
+        status: "rejected",
+        filed_at: "2026-09-02T04:00:00.000Z",
+        decided_at: "2026-09-03T08:15:00.000Z",
+        decided_by: "ops@gogocash.co",
+        decided_reason: "No evidence of an invitation.",
+      },
+    ];
+    const items =
+      status === "pending"
+        ? waiting
+        : settled.filter((row) => row.status === status);
+    return ok({ items, total: items.length });
+  }
+  if (path[1] === "referral-claims" && path[3] === "decide" && m === "POST") {
+    // The mock always settles. The refusal paths that matter — a friend who
+    // gained an inviter while the claim waited — need real records to produce,
+    // and inventing one here would teach an operator a shape the mock made up.
+    return ok({ settled: true, status: "approved" });
+  }
+
   /* ---------- Invite funnel ---------- */
   if (path[1] === "referral-funnel" && m === "GET") {
     const window = mockInsightWindow(searchParams.get("range"));

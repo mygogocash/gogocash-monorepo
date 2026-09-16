@@ -1326,5 +1326,18 @@
   "inviteRecordAction": "Delete it now",
   "inviteRecordBusy": "Deleting",
   "inviteRecordDone": "Deleted. We keep nothing about your invite visit.",
-  "inviteRecordError": "That did not go through. Please try again."
+  "inviteRecordError": "That did not go through. Please try again.",
+  "referralClaimTitle": "Someone invited me",
+  "referralClaimDescription": "If a friend invited you and it was never counted, enter their invite code here. We will check it by hand. Nothing is paid for this — it only sets who your invite is credited to from your next approved purchase.",
+  "referralClaimInputLabel": "Their invite code",
+  "referralClaimAction": "Send for checking",
+  "referralClaimBusy": "Sending",
+  "referralClaimFiled": "Sent. Someone will check it, and your invite code stays as it is until then.",
+  "referralClaimPending": "You already have a request waiting to be checked.",
+  "referralClaimApproved": "Checked and accepted. Your inviter is set.",
+  "referralClaimRejected": "Checked, and we could not confirm the invitation.",
+  "referralClaimAlreadyReferred": "Your account already has an inviter, so nothing needs changing.",
+  "referralClaimSelfReferral": "That is your own invite code.",
+  "referralClaimUnknownCode": "We do not recognise that invite code. Check it and try again.",
+  "referralClaimWindowClosed": "This can only be fixed within 30 days of joining."
 }

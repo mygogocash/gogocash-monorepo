@@ -19,6 +19,10 @@ import {
   ReferralShare,
   ReferralShareSchema,
 } from './schemas/referral-share.schema';
+import {
+  ReferralClaim,
+  ReferralClaimSchema,
+} from './schemas/referral-claim.schema';
 import { JwtService } from '@nestjs/jwt';
 import {
   UserMyCashback,
@@ -96,6 +100,7 @@ import {
       // Without it, "shared ten, nobody opened" and "never shared at all" are
       // the same empty space above the first bar.
       { name: ReferralShare.name, schema: ReferralShareSchema },
+      { name: ReferralClaim.name, schema: ReferralClaimSchema },
     ]),
     MediaModule,
     EmailModule,

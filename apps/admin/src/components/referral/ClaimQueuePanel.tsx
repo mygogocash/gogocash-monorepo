@@ -1,0 +1,150 @@
+"use client";
+
+import { useState } from "react";
+
+import type { ReferralClaim } from "@/types/adminModules";
+
+/**
+ * The missing-inviter claim queue (A3).
+ *
+ * A friend says somebody invited them and it was not counted. That happens for
+ * real — a link opened in one browser and finished in another, or an app that
+ * strips the code — so the queue exists to let a person judge it.
+ *
+ * THE PANEL SAYS WHAT APPROVING DOES, beside the button. An operator who thinks
+ * they are paying a bonus will approve differently from one who knows they are
+ * setting who earns from this friend's NEXT purchase. Approval writes the
+ * inviter onto the friend's account and nothing else; settled purchases are not
+ * reopened.
+ *
+ * Oldest first, from the server, so nobody waits behind a newer claim.
+ */
+
+function dateOf(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export type ClaimDecision = {
+  approve: boolean;
+  claimId: string;
+  reason: string;
+};
+
+function ClaimRow({
+  claim,
+  onDecide,
+}: {
+  claim: ReferralClaim;
+  onDecide: (decision: ClaimDecision) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const waiting = claim.status === "pending";
+
+  return (
+    <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-head-sm font-semibold text-gray-900 dark:text-white">
+          {claim.claimantName || "—"}
+        </span>
+        <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+          says they were invited by
+        </span>
+        <span className="text-head-sm font-semibold text-gray-900 dark:text-white">
+          {claim.inviterName || "—"}
+        </span>
+        <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+          {claim.referralCode}
+        </span>
+      </div>
+      <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+        Filed {dateOf(claim.filedAt)}
+      </p>
+
+      {waiting ? (
+        <>
+          <p className="text-head-sm-desc mt-3 text-gray-600 dark:text-gray-400">
+            Approving pays nothing now. It sets who earns from this
+            friend&apos;s next approved purchase; anything already paid stays as
+            it is.
+          </p>
+          <label
+            className="text-head-sm-desc mt-3 block text-gray-600 dark:text-gray-400"
+            htmlFor={`claim-reason-${claim.id}`}
+          >
+            Reason (optional)
+          </label>
+          <input
+            className="text-head-sm mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-gray-900 dark:border-gray-800 dark:text-white"
+            id={`claim-reason-${claim.id}`}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Why, in your own words"
+            value={reason}
+          />
+          <div className="mt-3 flex gap-2">
+            <button
+              className="bg-brand-500 text-head-sm rounded-lg px-4 py-2 font-medium text-white"
+              onClick={() =>
+                onDecide({ approve: true, claimId: claim.id, reason })
+              }
+              type="button"
+            >
+              Approve
+            </button>
+            <button
+              className="text-head-sm rounded-lg border border-gray-200 px-4 py-2 font-medium text-gray-900 dark:border-gray-800 dark:text-white"
+              onClick={() =>
+                onDecide({ approve: false, claimId: claim.id, reason })
+              }
+              type="button"
+            >
+              Reject
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="text-head-sm-desc mt-3 text-gray-600 dark:text-gray-400">
+          {claim.status === "approved" ? "Approved" : "Rejected"} on{" "}
+          {dateOf(claim.decidedAt)} by {claim.decidedBy || "—"}
+        </p>
+      )}
+
+      {claim.decidedReason ? (
+        <p className="text-head-sm mt-1 text-gray-900 dark:text-white">
+          {claim.decidedReason}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export default function ClaimQueuePanel({
+  claims,
+  onDecide,
+}: {
+  claims: ReferralClaim[];
+  onDecide: (decision: ClaimDecision) => void;
+}) {
+  return (
+    <div className="min-w-0">
+      {claims.length === 0 ? (
+        <p className="text-head-sm-desc rounded-xl border border-dashed border-gray-200 p-5 text-center text-gray-600 dark:border-gray-800 dark:text-gray-400">
+          Nobody is waiting. Claims appear here when a member says an invitation
+          of theirs was not counted.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {claims.map((claim) => (
+            <ClaimRow claim={claim} key={claim.id} onDecide={onDecide} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

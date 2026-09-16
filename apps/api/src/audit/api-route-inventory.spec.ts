@@ -463,15 +463,26 @@ describe('API route inventory', () => {
     // Then GET /admin/referrals/:friendId/journey — how one invited friend got
     // here, beside the receipt that says what they earned (+1 path, +1 total,
     // +1 role_gated). `viewer`, and it names no one the receipt does not.
+    // Then the missing-inviter claim (C3/A3), four routes over three paths:
+    // POST and GET /user/referral-claim, where a member says somebody invited
+    // them and reads where that stands (+1 path, +2 total, +2 authenticated —
+    // the claimant is read from the bearer, never the body); GET
+    // /admin/referral-claims, the queue (+1 path, +1 total, +1 role_gated,
+    // `viewer`); and POST /admin/referral-claims/:claimId/decide (+1 path, +1
+    // total, +1 role_gated). The decide route is `approver` rather than
+    // `viewer` — the only route on that controller above it — because it is the
+    // one that changes who a member's future bonuses belong to. It still pays
+    // nobody: approval writes `User.referred_by`, so the inviter earns from the
+    // friend's NEXT approved conversion and settled purchases stay settled.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 544,
+      total: 548,
       controllers: 82,
-      paths: 470,
+      paths: 473,
       public: 92,
-      authenticated: 121,
-      role_gated: 324,
+      authenticated: 123,
+      role_gated: 326,
       partner_scoped: 1,
       internal: 6,
     });

@@ -360,6 +360,28 @@ export interface ReferralFunnelDeadLink {
 }
 
 /**
+ * One member saying "somebody invited me, and it was not counted" (C3/A3).
+ *
+ * A request, never a payment. Approving one writes the inviter onto the
+ * friend's account, which is what the bonus engine reads at conversion time —
+ * so the inviter earns from the friend's NEXT approved conversion. Settled
+ * purchases are not reopened.
+ */
+export interface ReferralClaim {
+  id: string;
+  claimantId: string;
+  claimantName: string;
+  inviterId: string;
+  inviterName: string;
+  referralCode: string;
+  status: string;
+  filedAt: string | null;
+  decidedAt: string | null;
+  decidedBy: string | null;
+  decidedReason: string | null;
+}
+
+/**
  * One invited friend's own path (A2).
  *
  * `ReferralFunnel` above counts a whole market. This is the same question asked

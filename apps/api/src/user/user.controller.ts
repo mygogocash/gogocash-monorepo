@@ -25,6 +25,7 @@ import { isReferralLinkShape } from './referral-link-open';
 import { resolveReferralViewId } from './referral-view-id';
 import { ReportReferralLinkOpenDto } from './dto/referral-link-open.dto';
 import { ReportReferralStepDto } from './dto/referral-step.dto';
+import { FileReferralClaimDto } from './dto/referral-claim.dto';
 import { ReportReferralShareDto } from './dto/referral-share.dto';
 import { isReferralShareChannel } from './referral-share';
 import {
@@ -222,6 +223,54 @@ export class UserController {
       // member tapping Share never sees an error from a funnel row.
     }
     return { recorded: true };
+  }
+
+  /*
+   * "Somebody invited me, and it was not counted" (C3).
+   *
+   * Authenticated, unlike the landing beacons: a claim is made BY a member
+   * ABOUT their own account, and the claimant is read from the bearer so a body
+   * can never file a claim for somebody else.
+   *
+   * `essential` terms access, like the share beacon: a member trying to fix a
+   * lost invitation must not be stopped by a terms re-acceptance they have not
+   * been shown.
+   *
+   * Nothing here pays anybody or changes who earns from whom. It files a
+   * request that a person settles in the admin queue, and the refusal reason is
+   * returned so the screen can say WHY rather than "something went wrong".
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('referral-claim')
+  @ApiResponse({ status: 201, description: 'Whether the claim was filed' })
+  async fileReferralClaim(
+    @Body() body: FileReferralClaimDto,
+    @Req() req: Request,
+  ) {
+    const user = req['user'] as { sub?: string } | undefined;
+    const result = await this.userService.fileReferralClaim({
+      userId: typeof user?.sub === 'string' ? user.sub : '',
+      value: body?.value,
+    });
+    return { filed: result.filed, reason: result.reason ?? null };
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('referral-claim')
+  @ApiResponse({ status: 200, description: "Where this member's claim stands" })
+  async getReferralClaim(@Req() req: Request) {
+    const user = req['user'] as { sub?: string } | undefined;
+    return this.userService.getReferralClaim({
+      userId: typeof user?.sub === 'string' ? user.sub : '',
+    });
   }
 
   /*

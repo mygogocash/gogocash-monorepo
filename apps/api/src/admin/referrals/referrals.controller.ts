@@ -1,6 +1,8 @@
 import {
+  Body,
   Controller,
   Get,
+  Post,
   Optional,
   Param,
   Query,
@@ -20,6 +22,10 @@ import {
   ReferralPayoutQueryDto,
   ReferralQueryDto,
 } from './dto/referral.dto';
+import {
+  DecideReferralClaimDto,
+  ReferralClaimQueueDto,
+} from './dto/referral-claim.dto';
 
 @ApiTags('Admin Referrals')
 @Controller('admin')
@@ -125,6 +131,57 @@ export class ReferralsController {
     return this.referralsService.getUserSummary(
       userId,
       query,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
+   * The missing-inviter claim queue (A3).
+   *
+   * Read-only, so `viewer` — the same bar as every other read here. It names
+   * both members because an operator cannot judge a claim without them, and it
+   * says nothing about what either of them earns.
+   */
+  @Roles('viewer')
+  @Get('referral-claims')
+  async listReferralClaims(
+    @Query() query: ReferralClaimQueueDto,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.listReferralClaims(
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
+   * Settling one claim — the only route on this controller above `viewer`.
+   *
+   * `approver`, because everything else here reads and this one changes who a
+   * member's future bonuses belong to — the same bar the other money decisions
+   * on this panel sit behind. It still pays nobody: approval writes
+   * `User.referred_by`, which is the field the bonus engine reads at conversion
+   * time, so the inviter earns from the friend's NEXT approved conversion.
+   * Settled purchases are not reopened.
+   *
+   * The deciding operator comes from their own session, never from the body:
+   * this is the audit trail for that change.
+   */
+  @Roles('approver')
+  @Post('referral-claims/:claimId/decide')
+  async decideReferralClaim(
+    @Param('claimId') claimId: string,
+    @Body() body: DecideReferralClaimDto,
+    @Req() req?: Request,
+  ) {
+    const operator = req?.['user'] as { sub?: string } | undefined;
+    return this.referralsService.decideReferralClaim(
+      claimId,
+      {
+        adminId: typeof operator?.sub === 'string' ? operator.sub : '',
+        approve: body?.approve === true,
+        reason: body?.reason ?? null,
+      },
       await this.resolveAccess(req),
     );
   }

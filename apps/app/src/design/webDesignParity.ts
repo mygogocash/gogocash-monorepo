@@ -1457,6 +1457,37 @@ export const profileInviteUrl = "https://gogocash.co/ref/mock-user-001";
 
 export const webReferralPage = {
   title: "Referral",
+  /**
+   * "Somebody invited me, and it was not counted" (C3).
+   *
+   * Every line says what a claim IS: a request to correct a record, settled by
+   * a person, paying nobody. A member who thinks they are claiming money reads
+   * a rejection very differently from one who knows they asked us to check
+   * something.
+   *
+   * The refusals are separate strings rather than one apology, because each is
+   * a different next action for the member.
+   */
+  claim: {
+    title: "Someone invited me",
+    description:
+      "If a friend invited you and it was never counted, enter their invite code here. We will check it by hand. Nothing is paid for this — it only sets who your invite is credited to from your next approved purchase.",
+    inputLabel: "Their invite code",
+    actionLabel: "Send for checking",
+    busyLabel: "Sending",
+    filedLabel: "Sent. Someone will check it, and your invite code stays as it is until then.",
+    pendingLabel: "You already have a request waiting to be checked.",
+    approvedLabel: "Checked and accepted. Your inviter is set.",
+    rejectedLabel: "Checked, and we could not confirm the invitation.",
+    refusals: {
+      already_pending: "You already have a request waiting to be checked.",
+      already_referred: "Your account already has an inviter, so nothing needs changing.",
+      self_referral: "That is your own invite code.",
+      unknown_code: "We do not recognise that invite code. Check it and try again.",
+      window_closed: "This can only be fixed within 30 days of joining.",
+    },
+    errorLabel: "That did not go through. Please try again.",
+  },
   hero: {
     imageAsset: "referral-hero-banner",
     // Reworded 2026-09-09: the ฿20 bonus was deleted from the payout engine.

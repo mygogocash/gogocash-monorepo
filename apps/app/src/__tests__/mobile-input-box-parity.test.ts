@@ -104,6 +104,12 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/screens/CustomerWalletCouponsScreen.tsx",
     styles: ["inputRow"],
   },
+  {
+    // Born adopted (2026-09-16): the missing-inviter claim card is new, so
+    // there was never an older shape to migrate from.
+    file: "src/components/MissingInviterClaimCard.tsx",
+    styles: ["input"],
+  },
 ];
 
 /**
