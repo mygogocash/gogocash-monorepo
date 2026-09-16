@@ -76,7 +76,6 @@ import { spacing, typography } from "@mobile/theme/tokens";
 import { premiumPanelCardStyle } from "@mobile/theme/premiumPanelCard";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
-import { MissingInviterClaimCard } from "@mobile/components/MissingInviterClaimCard";
 // referral-step-banner.png is no longer used — the steps render as numbered cards.
 
 type SocialLink = (typeof webReferralPage.earn.socialLinks)[number];
@@ -160,14 +159,15 @@ export function CustomerReferralScreen() {
         referralCode={inviteLink.referralCode}
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} />
-      {/* After the invite activity, before the how-it-works steps: a member
-          only looks for this once they have noticed a friend missing from the
-          list above. */}
-      <MissingInviterClaimCard />
       <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}
-      <ShortcutCardGroup cards={["withdraw"]} />
+      {/* "Report your Missing Invite" joins Withdraw here rather than sitting
+          as a form in the middle of the page (owner call 2026-09-16): this is a
+          share-and-earn page, and the very large majority have nothing to
+          report. Same route the missing-orders claim takes from its own host
+          page. */}
+      <ShortcutCardGroup cards={["withdraw", "missingInvite"]} />
       <ReferralFaqsSection />
     </ProfileSubPageFrame>
   );

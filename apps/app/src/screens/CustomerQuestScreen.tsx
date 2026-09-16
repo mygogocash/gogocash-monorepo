@@ -251,7 +251,7 @@ function CustomerQuestHistoryScreen() {
       tabletContentMode="fluid"
       activeRouteId="quest"
       onBackPress={goBackToQuest}
-      title={tc("Quest History")}
+      title={tc("GoGoQuest History")}
     >
       <QuestHistoryView />
     </ProfileSubPageFrame>

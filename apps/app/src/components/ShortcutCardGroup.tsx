@@ -46,6 +46,7 @@ const SHORTCUT_CARD_ROUTES = {
   withdraw: "/withdraw",
   missingOrders: ORDER_ID_CLAIM_ROUTE,
   inviteFriends: "/referral",
+  missingInvite: "/missing-invite",
 } as const;
 
 const SHORTCUT_CARD_ART = {
@@ -55,6 +56,12 @@ const SHORTCUT_CARD_ART = {
   /* The asset is named for the picture (a tracked parcel), the card for the job. */
   missingOrders: missingOrdersShortcutArt,
   inviteFriends: inviteFriendsShortcutArt,
+  /*
+   * Shares the invite-friends picture (owner call 2026-09-16). The two never
+   * appear together: the invite-friends card exists to send a member TO the
+   * Referral page, and this one only sits ON it.
+   */
+  missingInvite: inviteFriendsShortcutArt,
 } as const;
 
 export type ShortcutCardId = "support" | keyof typeof SHORTCUT_CARD_ART;

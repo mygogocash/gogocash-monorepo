@@ -52,7 +52,13 @@ describe("Quest History — on the locked sub-page layout", () => {
   it("title > the page finally names itself", () => {
     // `title` was already passed to the shell, but the shell's QUEST branch renders no
     // title at all — so it has never appeared. The frame's back bar draws it.
-    expect(historyScreenBlock()).toMatch(/title=\{tc\("Quest History"\)\}/);
+    //
+    // The words are the PROFILE MENU LABEL for this route (owner rule
+    // 2026-09-16), not a name of the page's own — see
+    // profile-menu-headline-parity.
+    expect(historyScreenBlock()).toMatch(
+      /title=\{tc\("GoGoQuest History"\)\}/,
+    );
   });
 
   it("rhythm > takes the locked 24 rather than its own 32", () => {

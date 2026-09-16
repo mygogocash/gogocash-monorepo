@@ -1327,7 +1327,6 @@
   "inviteRecordBusy": "กำลังลบ",
   "inviteRecordDone": "ลบแล้ว เราไม่ได้เก็บข้อมูลใดเกี่ยวกับการเข้าชมจากคำเชิญของคุณ",
   "inviteRecordError": "ดำเนินการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
-  "referralClaimTitle": "มีคนชวนฉันมา",
   "referralClaimDescription": "ถ้าเพื่อนชวนคุณมาแต่ระบบไม่ได้บันทึกไว้ กรอกรหัสเชิญของเพื่อนที่นี่ เราจะตรวจสอบด้วยตนเอง การส่งคำขอนี้ไม่มีการจ่ายเงินใด ๆ เพียงกำหนดว่าใครจะได้รับเครดิตจากการซื้อครั้งถัดไปที่ได้รับอนุมัติของคุณ",
   "referralClaimInputLabel": "รหัสเชิญของเพื่อน",
   "referralClaimAction": "ส่งให้ตรวจสอบ",
@@ -1339,5 +1338,6 @@
   "referralClaimAlreadyReferred": "บัญชีของคุณมีผู้ชวนอยู่แล้ว จึงไม่ต้องแก้ไขอะไร",
   "referralClaimSelfReferral": "นั่นคือรหัสเชิญของคุณเอง",
   "referralClaimUnknownCode": "เราไม่รู้จักรหัสเชิญนี้ กรุณาตรวจสอบแล้วลองใหม่",
-  "referralClaimWindowClosed": "แก้ไขได้ภายใน 30 วันนับจากวันสมัครเท่านั้น"
+  "referralClaimWindowClosed": "แก้ไขได้ภายใน 30 วันนับจากวันสมัครเท่านั้น",
+  "shortcutCardMissingInviteAccent": "คำเชิญที่หายไป"
 }

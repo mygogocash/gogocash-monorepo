@@ -33,8 +33,9 @@ describe("isOver20 (exported validator)", () => {
 describe("CustomerAgeVerificationScreen (render)", () => {
   it("renders the real PDPA age-gate copy and the Verify control", () => {
     render(createElement(CustomerAgeVerificationScreen));
-    // "Age verification" is the topbar + card title
-    expect(screen.getAllByText("Age verification").length).toBeGreaterThan(0);
+    // "Age Verification" is the topbar + card title, and it is the profile
+    // menu's label for this route (owner rule 2026-09-16).
+    expect(screen.getAllByText("Age Verification").length).toBeGreaterThan(0);
     expect(
       screen.getByText(
         "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.",

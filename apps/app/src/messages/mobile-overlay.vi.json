@@ -1239,7 +1239,6 @@
   "inviteRecordBusy": "Đang xoá",
   "inviteRecordDone": "Đã xoá. Chúng tôi không giữ gì về lượt truy cập từ lời mời của bạn.",
   "inviteRecordError": "Thao tác chưa thành công. Vui lòng thử lại.",
-  "referralClaimTitle": "Có người đã mời tôi",
   "referralClaimDescription": "Nếu một người bạn đã mời bạn nhưng hệ thống không ghi nhận, hãy nhập mã mời của họ tại đây. Chúng tôi sẽ kiểm tra thủ công. Việc này không thanh toán khoản nào — nó chỉ xác định ai được ghi nhận từ giao dịch được duyệt tiếp theo của bạn.",
   "referralClaimInputLabel": "Mã mời của họ",
   "referralClaimAction": "Gửi để kiểm tra",
@@ -1251,5 +1250,6 @@
   "referralClaimAlreadyReferred": "Tài khoản của bạn đã có người mời, nên không cần thay đổi gì.",
   "referralClaimSelfReferral": "Đó là mã mời của chính bạn.",
   "referralClaimUnknownCode": "Chúng tôi không nhận ra mã mời này. Hãy kiểm tra lại và thử lần nữa.",
-  "referralClaimWindowClosed": "Chỉ có thể sửa trong vòng 30 ngày kể từ khi tham gia."
+  "referralClaimWindowClosed": "Chỉ có thể sửa trong vòng 30 ngày kể từ khi tham gia.",
+  "shortcutCardMissingInviteAccent": "Lời mời bị thiếu"
 }

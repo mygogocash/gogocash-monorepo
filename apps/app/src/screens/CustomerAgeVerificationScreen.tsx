@@ -27,7 +27,8 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
-const pdpaAgeVerifyTitle = "Age verification";
+/* The profile menu label for this route — see profile-menu-headline-parity. */
+const pdpaAgeVerifyTitle = "Age Verification";
 const pdpaAgeVerifyBody =
   "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.";
 const pdpaAgeVerifyPlaceholder = "Birth date";

@@ -1456,7 +1456,13 @@ export const webCreditScorePage = {
 export const profileInviteUrl = "https://gogocash.co/ref/mock-user-001";
 
 export const webReferralPage = {
-  title: "Referral",
+  /*
+   * The page headline is the PROFILE MENU LABEL for this route, not a name of
+   * its own (owner rule 2026-09-16). It read "Referral" while the menu that
+   * opens it read "Invite your Friends" — two names for one page, and the menu
+   * is the one a member met first.
+   */
+  title: "Invite your Friends",
   /**
    * "Somebody invited me, and it was not counted" (C3).
    *
@@ -1469,7 +1475,15 @@ export const webReferralPage = {
    * a different next action for the member.
    */
   claim: {
-    title: "Someone invited me",
+    /*
+     * ONE title, rendered in three places: the sub-page's back bar, the heading
+     * above the explanation, and the shortcut card's accent.
+     *
+     * That is the shape Missing Orders set and this page follows — it puts the
+     * same string in its own back bar and above its intro, from this one source,
+     * so the two can never drift into different names for one page.
+     */
+    title: "Missing Invite",
     description:
       "If a friend invited you and it was never counted, enter their invite code here. We will check it by hand. Nothing is paid for this — it only sets who your invite is credited to from your next approved purchase.",
     inputLabel: "Their invite code",
@@ -1793,6 +1807,20 @@ export const shortcutCardCatalog = {
     title: "Share and",
     accent: "Invite Friends",
     icon: "inviteFriends",
+  },
+  /*
+   * "Somebody invited me and it was not counted" (C3), moved off the Referral
+   * page to its own sub-page (owner call 2026-09-16).
+   *
+   * Worded as the sibling of the missing-orders card on purpose: that one is
+   * "my cashback did not track", this one is "my invitation did not track", and
+   * a member who has met one should recognise the other. Accent names the
+   * destination, like every card here.
+   */
+  missingInvite: {
+    title: "Report your",
+    accent: "Missing Invite",
+    icon: "missingInvite",
   },
 } as const;
 

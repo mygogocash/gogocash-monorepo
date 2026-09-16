@@ -716,7 +716,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/age-verification.tsx",
     expectedLinks: ["/profile"],
-    landmarks: ["Age verification", "Birth date", "Verification complete"],
+    landmarks: ["Age Verification", "Birth date", "Verification complete"],
     routeId: "ageVerification",
     routeMarkers: ["CustomerAgeVerificationScreen"],
     screenFiles: ["src/screens/CustomerAgeVerificationScreen.tsx"],
@@ -787,7 +787,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: [
       "CustomerQuestHistoryScreen",
       "QuestHistoryView",
-      "Quest History",
+      "GoGoQuest History",
     ],
     routeId: "questHistory",
     routeMarkers: ["CustomerQuestScreen", "history"],

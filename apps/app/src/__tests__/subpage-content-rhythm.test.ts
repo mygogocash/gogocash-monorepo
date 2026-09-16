@@ -117,6 +117,10 @@ const FRAME_PAGES: ReadonlyArray<{
   { file: "src/screens/CustomerLegalTermsScreen.tsx", contentStyle: null },
   // Joined 2026-08-14. Its own rhythm was gap 28 / paddingBottom 112.
   { file: "src/screens/CustomerPrivacyCenterScreen.tsx", contentStyle: null },
+  // Born on the frame (2026-09-16): the missing-invite claim moved off the
+  // Referral page to its own sub-page, so it never had a rhythm of its own to
+  // un-drift. One card, on the frame's 24/16.
+  { file: "src/screens/CustomerMissingInviteScreen.tsx", contentStyle: null },
   // Joined 2026-08-14. It carried TWO rhythms — gap 26 / paddingBottom 118 on mobile and
   // gap 32 on desktop — plus its own ScrollView nested inside the frame's, and a 1040pt
   // minHeight standing in for the frame's fill chain.

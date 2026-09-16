@@ -431,7 +431,7 @@ describe("i18n screen copy coverage — CustomerAgeVerificationScreen", () => {
   it("translates all age-verification prose copy to Thai", () => {
     // All copy lives in local PDPA consts in the screen; values reused from the web catalog's pdpa* keys.
     expectAllTranslatedToThai([
-      "Age verification",
+      "Age Verification",
       "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.",
       "Birth date",
       "Verify",
