@@ -30,10 +30,26 @@ export type ReferralClaimResult = {
   reason: ReferralClaimRefusal | null;
 };
 
+/**
+ * Only the one method this module calls, typed the way the real client types
+ * it: `post` resolves to the PARSED BODY, not to a wrapper around it.
+ *
+ * Written against the client's own signature rather than a hand-rolled shape,
+ * because the first pass invented `{ data }` — a shape the client has never
+ * returned — and a test built on the same invention agreed with it. The screen
+ * showed "please try again" for every refusal the server spelled out.
+ */
+export type ReferralClaimPoster = Pick<
+  ReturnType<typeof getSharedMobileApiClient> extends Promise<infer C>
+    ? NonNullable<C>
+    : never,
+  "post"
+>;
+
 export type FileReferralClaimInput = {
   apiUrl: string | null | undefined;
   value: string;
-  client?: { post: (url: string, body: unknown) => Promise<unknown> };
+  client?: ReferralClaimPoster;
 };
 
 function refusalOf(value: unknown): ReferralClaimRefusal | null {
@@ -58,12 +74,13 @@ export async function fileReferralClaim({
   try {
     const api = client ?? (await getSharedMobileApiClient(apiUrl ?? ""));
     if (!api) return { filed: false, reason: null };
-    const response = (await api.post("/user/referral-claim", {
-      value: trimmed,
-    })) as { data?: { filed?: boolean; reason?: unknown } } | undefined;
 
-    const body = response?.data ?? {};
-    return { filed: body.filed === true, reason: refusalOf(body.reason) };
+    const body = await api.post<{ filed?: boolean; reason?: unknown }>(
+      "/user/referral-claim",
+      { value: trimmed },
+    );
+
+    return { filed: body?.filed === true, reason: refusalOf(body?.reason) };
   } catch {
     // A network failure is not a refusal, and must not be shown as one: telling
     // somebody their invitation was rejected when we never asked is worse than
