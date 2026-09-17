@@ -221,7 +221,7 @@ describe("lineLogin", () => {
     expect(replaceFn).not.toHaveBeenCalled();
   });
 
-  it("LINE auth URL builders > given nested ? in query values > then URLSearchParams percent-encodes them (LIFF v2.31.1, 7 Oct 2026)", () => {
+  it("buildLineAuthCallbackHandoffUrl > given nested ? in LIFF query values > then URLSearchParams percent-encodes them (LIFF v2.31.1, 7 Oct 2026)", () => {
     const nestedRedirect =
       "https://app.gogocash.co/auth/line-callback?callbackUrl=/wallet";
     const nestedLiffState = "?ref=K7M2QX";
@@ -231,29 +231,45 @@ describe("lineLogin", () => {
       "https://app.gogocash.co/?code=abc" +
       `&liffRedirectUri=${nestedRedirect}` +
       `&liff.state=${nestedLiffState}`;
+    const naiveHandoff =
+      "https://app.gogocash.co/auth/line-callback?code=abc" +
+      `&liffRedirectUri=${nestedRedirect}` +
+      `&liff.state=${nestedLiffState}`;
 
     const handoff = buildLineAuthCallbackHandoffUrl(endpointReturn);
-    expect(handoff).toEqual(expect.any(String));
+    expect(typeof handoff).toBe("string");
+    if (typeof handoff !== "string") {
+      throw new Error("expected LINE callback handoff URL");
+    }
 
+    expectNoRawQuestionMarkInQueryValues(handoff);
+    expect(naiveHandoff.slice(naiveHandoff.indexOf("?") + 1)).toContain("?");
+
+    const parsedHandoff = new URL(handoff);
+    expect(parsedHandoff.searchParams.get("liffRedirectUri")).toBe(
+      nestedRedirect,
+    );
+    expect(parsedHandoff.searchParams.get("liff.state")).toBe(nestedLiffState);
+    expect(parsedHandoff.searchParams.get("callbackUrl")).toBe(
+      LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
+    );
+    expect(handoff).toContain("%3F");
+    expect(handoff).not.toMatch(/liffRedirectUri=[^&]*\?/);
+    expect(handoff).not.toMatch(/liff\.state=[^&]*\?/);
+  });
+
+  it("LINE login/link callback URL builders > serialize via URLSearchParams and never emit a raw nested ?", () => {
+    // Login/link sanitize callback paths (strip `?query`) before set, so they
+    // never copy a nested URL the way handoff copies liffRedirectUri. Pin the
+    // serializer anyway: a `${base}?callbackUrl=${path}` rewrite would leak a
+    // second `?` if sanitization were skipped, and would skip encoding.
     const login = buildLineLoginCallbackUrl(
       "https://app-staging.gogocash.co/login?callbackUrl=%2Fwallet%3Futm%3Dx",
     );
     const link = buildLineLinkCallbackUrl(
       "https://app-staging.gogocash.co/profile/info",
+      "/profile/info?next=/wallet",
     );
-
-    for (const href of [handoff as string, login, link]) {
-      expectNoRawQuestionMarkInQueryValues(href);
-    }
-
-    const parsedHandoff = new URL(handoff as string);
-    expect(parsedHandoff.searchParams.get("liffRedirectUri")).toBe(
-      nestedRedirect,
-    );
-    expect(parsedHandoff.searchParams.get("liff.state")).toBe(nestedLiffState);
-    expect(handoff).toContain("%3F");
-    expect(handoff).not.toMatch(/liffRedirectUri=[^&]*\?/);
-    expect(handoff).not.toMatch(/liff\.state=[^&]*\?/);
 
     expect(login).toBe(
       "https://app-staging.gogocash.co/auth/line-callback?callbackUrl=%2Fwallet",
@@ -261,6 +277,8 @@ describe("lineLogin", () => {
     expect(link).toBe(
       "https://app-staging.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile%2Finfo&intent=link",
     );
+    expectNoRawQuestionMarkInQueryValues(login);
+    expectNoRawQuestionMarkInQueryValues(link);
 
     const moduleSource = readFileSync(
       new URL("../auth/lineLogin.ts", import.meta.url),
@@ -274,7 +292,8 @@ describe("lineLogin", () => {
       const body = extractExportedFunction(moduleSource, name);
       expect(body, name).toContain("new URL(");
       expect(body, name).toContain("searchParams.set");
-      expect(body, name).not.toMatch(/`[^`]*\?\$\{/);
+      expect(body, name).not.toMatch(/\?\$\{/);
+      expect(body, name).not.toMatch(/\?callbackUrl=\$\{/);
     }
   });
 
@@ -735,8 +754,22 @@ function expectNoRawQuestionMarkInQueryValues(href: string): void {
 function extractExportedFunction(source: string, name: string): string {
   const start = source.indexOf(`export function ${name}(`);
   expect(start, name).toBeGreaterThan(-1);
-  const next = source.indexOf("\nexport function", start + 1);
-  return source.slice(start, next === -1 ? source.length : next);
+  const from = source.slice(start);
+  const brace = from.indexOf("{");
+  expect(brace, name).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let index = brace; index < from.length; index += 1) {
+    const character = from[index];
+    if (character === "{") {
+      depth += 1;
+    } else if (character === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return from.slice(0, index + 1);
+      }
+    }
+  }
+  throw new Error(`could not extract ${name}`);
 }
 
 function createMemoryStorage(): Storage {
