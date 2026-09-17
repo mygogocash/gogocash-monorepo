@@ -37,9 +37,11 @@ describe("withdraw review modal > presentation", () => {
       join(__dirname, "..", "ui", "modal", "index.tsx"),
       "utf8",
     );
-    // The guard picked up a second full-bleed variant in owner, 2026-09-05. What this
-    // protects is unchanged: a centred modal — neither variant — still gets a
-    // backdrop that closes it on click.
+    // Centred reviews use <dialog closedby="any"> plus a geometry fallback
+    // for engines without closedBy (Safari). Content-area editors stay a
+    // portal panel and still get the click-to-close dimmer.
+    expect(modal).toContain('closedby="any"');
+    expect(modal).toContain("shouldLightDismissDialog");
     expect(modal).toMatch(/\{!isFullscreen &&[^(]*\(/);
     expect(modal).toContain("onClick={onClose}");
   });

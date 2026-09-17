@@ -17,6 +17,7 @@ import {
 } from "@mobile/theme/colorPalettes";
 import { resolveTheme, type ResolvedTheme } from "@mobile/theme/resolveTheme";
 import {
+  colorSchemeMetaContent,
   DEFAULT_THEME_PREFERENCE,
   type ThemePreference,
 } from "@mobile/theme/themePreference";
@@ -43,12 +44,19 @@ function resolveInitialPreference(): ThemePreference | null {
   return null;
 }
 
-function applyWebColorScheme(resolved: ResolvedTheme) {
+function applyWebColorScheme(
+  resolved: ResolvedTheme,
+  preference: ThemePreference,
+) {
   if (Platform.OS !== "web" || typeof document === "undefined") {
     return;
   }
   document.documentElement.style.colorScheme = resolved;
   document.documentElement.dataset.theme = resolved;
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) {
+    meta.setAttribute("content", colorSchemeMetaContent(preference));
+  }
 }
 
 export function ThemeProvider({ children }: PropsWithChildren) {
@@ -86,8 +94,8 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const colors = useMemo(() => getColorsForTheme(resolved), [resolved]);
 
   useEffect(() => {
-    applyWebColorScheme(resolved);
-  }, [resolved]);
+    applyWebColorScheme(resolved, preference);
+  }, [resolved, preference]);
 
   const setPreference = useCallback((next: ThemePreference) => {
     preferenceVersionRef.current += 1;

@@ -123,6 +123,8 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('name="keywords"');
     expect(html).toContain("แคชแบ็ก");
     expect(html).toContain('<meta name="theme-color" content="#00B14F"');
+    expect(html).toContain('<meta name="color-scheme" content="light dark"');
+    expect(html).toContain("color-scheme: light dark");
     expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('<link rel="manifest" href="/site.webmanifest"');
     expect(html).toContain(

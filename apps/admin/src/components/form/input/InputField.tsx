@@ -1,6 +1,7 @@
 "use client";
 
-import React, { FC } from "react";
+import React, { FC, useState } from "react";
+import { isUserInvalid } from "@/lib/userInvalidAria";
 
 interface InputProps {
   type?: "text" | "number" | "email" | "password" | "date" | "time" | string;
@@ -63,8 +64,16 @@ const Input: FC<InputProps> = ({
   title,
   lang,
 }) => {
+  const hintId = id && hint ? `${id}-hint` : undefined;
+  const [userInvalid, setUserInvalid] = useState(false);
+  const showA11yError = Boolean(error || userInvalid);
+
+  const syncUserInvalid = (el: HTMLInputElement) => {
+    setUserInvalid(isUserInvalid(el));
+  };
+
   // Determine input styles based on state (disabled, success, error)
-  let inputClasses = `h-11 w-full rounded-lg border appearance-none px-4 py-2.5 text-sm shadow-theme-xs placeholder:text-gray-400 focus:outline-hidden focus:ring-3 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800 ${className}`;
+  let inputClasses = `h-11 w-full rounded-lg border appearance-none px-4 py-2.5 text-sm shadow-theme-xs placeholder:text-gray-400 focus:outline-hidden focus:ring-3 user-invalid:border-error-500 user-invalid:text-error-800 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30 dark:focus:border-brand-800 dark:user-invalid:border-error-500 dark:user-invalid:text-error-400 ${className}`;
 
   // Add styles for the different states
   if (disabled) {
@@ -93,9 +102,15 @@ const Input: FC<InputProps> = ({
         name={name}
         placeholder={placeholder}
         {...valueProps}
-        onChange={onChange}
+        onChange={(event) => {
+          if (userInvalid) syncUserInvalid(event.currentTarget);
+          onChange?.(event);
+        }}
         onFocus={onFocus}
-        onBlur={onBlur}
+        onBlur={(event) => {
+          syncUserInvalid(event.currentTarget);
+          onBlur?.(event);
+        }}
         min={min}
         max={max}
         step={step}
@@ -108,6 +123,9 @@ const Input: FC<InputProps> = ({
         autoComplete={autoComplete}
         accept={accept}
         aria-label={ariaLabel}
+        aria-invalid={showA11yError ? true : undefined}
+        aria-describedby={hintId}
+        aria-errormessage={showA11yError ? hintId : undefined}
         title={title}
         lang={lang ?? (type === "time" ? "en-GB" : undefined)}
       />
@@ -115,8 +133,9 @@ const Input: FC<InputProps> = ({
       {/* Optional Hint Text */}
       {hint && (
         <p
+          id={hintId}
           className={`mt-1.5 text-xs ${
-            error
+            error || userInvalid
               ? "text-error-500"
               : success
                 ? "text-success-500"

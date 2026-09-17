@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  colorSchemeMetaContent,
   DEFAULT_THEME_PREFERENCE,
   parseThemePreference,
   type ThemePreference,
@@ -28,6 +29,17 @@ describe("parseThemePreference", () => {
 describe("DEFAULT_THEME_PREFERENCE", () => {
   it("is system", () => {
     expect(DEFAULT_THEME_PREFERENCE).toBe("system");
+  });
+});
+
+describe("colorSchemeMetaContent", () => {
+  it("given system > then light dark so UA chrome follows the OS", () => {
+    expect(colorSchemeMetaContent("system")).toBe("light dark");
+  });
+
+  it("given a pinned preference > then that scheme only", () => {
+    expect(colorSchemeMetaContent("light")).toBe("light");
+    expect(colorSchemeMetaContent("dark")).toBe("dark");
   });
 });
 
