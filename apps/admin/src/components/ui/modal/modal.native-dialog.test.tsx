@@ -15,6 +15,7 @@ describe("Modal native dialog", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog).toHaveAttribute("role", "dialog");
     expect(dialog).toHaveAttribute("closedby", "any");
     expect((dialog as HTMLDialogElement).open).toBe(true);
   });

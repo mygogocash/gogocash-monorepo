@@ -149,6 +149,7 @@ export const Modal: React.FC<ModalProps> = ({
       ref={dialogRef}
       closedby="any"
       className={`${contentClasses} ${className ?? ""}`}
+      role="dialog"
       aria-modal="true"
       onClick={(event) => {
         if (
