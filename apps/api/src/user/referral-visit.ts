@@ -46,6 +46,15 @@ export const REFERRAL_VISIT_STEPS = [
   'consent_accepted',
   'signup_started',
   'signup_completed',
+  // Everything below happens after the friend stops being a visitor, and is
+  // written by the server against their account rather than their install —
+  // see `referral-member-step.ts`. They extend the same ranked list because
+  // the furthest step a friend reached is still the answer to "where did this
+  // invitation stop", and for a converted friend that answer now runs all the
+  // way to the purchase the inviter is actually paid for.
+  'phone_verified',
+  'first_activation',
+  'first_conversion_approved',
 ] as const;
 
 export type ReferralVisitStep = (typeof REFERRAL_VISIT_STEPS)[number];
@@ -56,7 +65,7 @@ const MS_DAY = 86_400_000;
  * A trail is evidence of a journey, not a log. Fifty entries is far past any
  * real landing and stops a stuck client growing one document without bound.
  */
-const REFERRAL_VISIT_TRAIL_CAP = 50;
+export const REFERRAL_VISIT_TRAIL_CAP = 50;
 
 /**
  * The only steps a BROWSER may report, and the security boundary of the public

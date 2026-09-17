@@ -1,0 +1,159 @@
+/**
+ * One answer to "who invited this person, and how do we know?"
+ *
+ * Four systems can each believe they know the inviter: the link the friend's
+ * phone remembered, the funnel row our own server wrote, a code the friend
+ * typed, and a report the inviter filed afterwards. Before this module every
+ * one of them was read separately, and nothing said which won when they
+ * disagreed. Four definitions of who earns from whom is four ways to pay the
+ * wrong person.
+ *
+ * This decides, once, and every caller reads the same answer.
+ *
+ * PURE ON PURPOSE. It takes rows and returns a verdict, so the ordering rules
+ * below can be tested exhaustively without a database. Resolving a code to an
+ * account is the caller's job — that is a lookup, not a judgement.
+ *
+ * NOTHING HERE PAYS ANYBODY. It names a candidate. Writing `referred_by` stays
+ * with `creditReferralClaimNow`, which is the one place that refuses to
+ * overwrite an existing inviter.
+ */
+
+/**
+ * Evidence, strongest first. Position IS rank.
+ *
+ *  - `route`            our own funnel watched this friend arrive on an invite
+ *                       and become a member. Nobody outside can fabricate it.
+ *  - `typed_code`       the friend typed the inviter's code themselves. Weaker
+ *                       than an observation because it is a claim — but it is a
+ *                       claim by the one person with nothing to gain from it.
+ *  - `friend_named`     the same thing, said after signing up.
+ *  - `inviter_reported` the inviter named the friend. The friend is never
+ *                       asked, so this is the only kind nobody vouches for.
+ *  - `none`             we do not know, and should not guess.
+ */
+export const REFERRAL_EVIDENCE = [
+  'route',
+  'typed_code',
+  'friend_named',
+  'inviter_reported',
+  'none',
+] as const;
+
+export type ReferralEvidence = (typeof REFERRAL_EVIDENCE)[number];
+
+export interface ReferralAttributionRow {
+  referral_code?: unknown;
+  converted_at?: unknown;
+}
+
+export interface ReferralTypedCodeRow {
+  code?: unknown;
+  at?: unknown;
+}
+
+export interface ReferralAttributionInput {
+  /** `User.referred_by` exactly as stored. */
+  referredBy?: unknown;
+  /** This friend's funnel rows — only converted ones are theirs. */
+  visits?: ReferralAttributionRow[];
+  /** Codes this friend typed, whenever they typed them. */
+  typedCodes?: ReferralTypedCodeRow[];
+}
+
+export interface ReferralAttribution {
+  /** Who is credited today. Null when nobody is. */
+  inviterId: string | null;
+  /** How we know, for whoever is credited or proposed. */
+  evidence: ReferralEvidence;
+  /**
+   * Who could be credited, when nobody is yet. Always null once an inviter
+   * exists: an existing inviter is never replaced, here or anywhere.
+   */
+  candidate: { inviterCode: string; evidence: ReferralEvidence } | null;
+}
+
+export function resolveReferralAttribution(
+  input: ReferralAttributionInput,
+): ReferralAttribution {
+  const existing =
+    typeof input.referredBy === 'string' ? input.referredBy.trim() : '';
+
+  if (existing) {
+    /*
+     * Already credited. We still say what the evidence looks like, because
+     * "credited on nothing but a report" and "credited because we watched it"
+     * are different facts about the same row — and the difference is the whole
+     * value of the backward check.
+     */
+    return {
+      candidate: null,
+      evidence: strongestEvidence(input),
+      inviterId: existing,
+    };
+  }
+
+  const fromRoute = mostRecent(
+    (input.visits ?? [])
+      // A row that never converted belongs to an install that is not this
+      // member's. Crediting from one would hand an inviter somebody else's
+      // friend.
+      .filter((row) => Boolean(row.converted_at))
+      .map((row) => ({ at: row.converted_at, code: text(row.referral_code) })),
+  );
+  if (fromRoute) {
+    return {
+      candidate: { evidence: 'route', inviterCode: fromRoute },
+      evidence: 'route',
+      inviterId: null,
+    };
+  }
+
+  const fromTyped = mostRecent(
+    (input.typedCodes ?? []).map((row) => ({
+      at: row.at,
+      code: text(row.code),
+    })),
+  );
+  if (fromTyped) {
+    return {
+      candidate: { evidence: 'typed_code', inviterCode: fromTyped },
+      evidence: 'typed_code',
+      inviterId: null,
+    };
+  }
+
+  return { candidate: null, evidence: 'none', inviterId: null };
+}
+
+function strongestEvidence(input: ReferralAttributionInput): ReferralEvidence {
+  const hasRoute = (input.visits ?? []).some(
+    (row) => Boolean(row.converted_at) && text(row.referral_code) !== '',
+  );
+  if (hasRoute) return 'route';
+  const hasTyped = (input.typedCodes ?? []).some(
+    (row) => text(row.code) !== '',
+  );
+  return hasTyped ? 'typed_code' : 'none';
+}
+
+/**
+ * Most recent wins — the founder's rule for links since 2026-08-11. The
+ * backward check has to agree with the forward one, or the same friend would
+ * be credited to different inviters depending on which system was asked.
+ */
+function mostRecent(rows: { at: unknown; code: string }[]): string | null {
+  const usable = rows.filter((row) => row.code !== '');
+  if (!usable.length) return null;
+  return [...usable].sort((a, b) => dateValue(b.at) - dateValue(a.at))[0].code;
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function dateValue(value: unknown): number {
+  const at = value instanceof Date ? value : new Date(String(value ?? ''));
+  const ms = at.getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}

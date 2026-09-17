@@ -40,6 +40,9 @@ describe('referral visit steps', () => {
       'consent_accepted',
       'signup_started',
       'signup_completed',
+      'phone_verified',
+      'first_activation',
+      'first_conversion_approved',
     ]);
   });
 

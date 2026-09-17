@@ -19,6 +19,8 @@ import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { ReferralVisit } from './schemas/referral-visit.schema';
+import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 
 describe('UserService', () => {
   const originalQuestTaskV2Enabled = process.env.QUEST_TASK_V2_ENABLED;
@@ -28,6 +30,9 @@ describe('UserService', () => {
   let find: jest.Mock;
   let countDocuments: jest.Mock;
   let outboxUpdateOne: jest.Mock;
+  let visitUpdateMany: jest.Mock;
+  let visitModel: Record<string, unknown>;
+  let funnelModel: Record<string, unknown>;
   let storedMediaService: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
@@ -51,6 +56,26 @@ describe('UserService', () => {
       exec: jest.fn().mockResolvedValue(0),
     });
     outboxUpdateOne = jest.fn().mockResolvedValue({ upsertedCount: 1 });
+    visitUpdateMany = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+    visitModel = {
+      find: jest.fn().mockReturnValue({
+        lean: () => ({
+          exec: () =>
+            Promise.resolve([
+              {
+                consent_granted: false,
+                device: 'iphone',
+                last_seen_at: new Date('2026-09-16T00:00:00.000Z'),
+                steps_reached: ['signup_completed'],
+              },
+            ]),
+        }),
+      }),
+      updateMany: visitUpdateMany,
+      updateOne: jest.fn().mockResolvedValue({}),
+      findOneAndUpdate: jest.fn().mockResolvedValue(null),
+    };
+    funnelModel = { updateOne: jest.fn().mockResolvedValue({}) };
     storedMediaService = {
       replace: jest.fn().mockResolvedValue('local-media:avatar.jpg'),
       getReadableStream: jest.fn().mockResolvedValue({
@@ -84,6 +109,14 @@ describe('UserService', () => {
         {
           provide: getModelToken(QuestOutbox.name),
           useValue: { updateOne: outboxUpdateOne },
+        },
+        {
+          provide: getModelToken(ReferralVisit.name),
+          useValue: visitModel,
+        },
+        {
+          provide: getModelToken(ReferralFunnelDay.name),
+          useValue: funnelModel,
         },
         { provide: StoredMediaService, useValue: storedMediaService },
         {
@@ -249,6 +282,64 @@ describe('UserService', () => {
         },
         { upsert: true },
       );
+    });
+
+    /*
+     * The forward funnel has to reach past signup or an invitation that
+     * produced a dormant account looks identical to one that produced a
+     * shopper. Verifying a phone is the first step after signup that decides
+     * whether the inviter can ever be paid at all.
+     */
+    it('claimVerifiedPhone > given tracking is on > then the invited friend advances to phone_verified', async () => {
+      const previous = process.env.REFERRAL_VIEW_TRACKING_ENABLED;
+      process.env.REFERRAL_VIEW_TRACKING_ENABLED = 'true';
+      try {
+        findByIdAndUpdate.mockResolvedValue({
+          _id: id,
+          mobile: phoneE164,
+          verified_phone_e164: phoneE164,
+        });
+
+        await service.claimVerifiedPhone(id, phoneE164);
+
+        expect(visitUpdateMany).toHaveBeenCalledWith(
+          { converted_user_id: id },
+          expect.objectContaining({
+            $addToSet: { steps_reached: 'phone_verified' },
+          }),
+        );
+      } finally {
+        if (previous === undefined) {
+          delete process.env.REFERRAL_VIEW_TRACKING_ENABLED;
+        } else {
+          process.env.REFERRAL_VIEW_TRACKING_ENABLED = previous;
+        }
+      }
+    });
+
+    /*
+     * The switch is the whole privacy contract of this funnel: off means no
+     * thread is written at all, and a member step must obey it exactly as the
+     * visitor steps do.
+     */
+    it('claimVerifiedPhone > given tracking is off > then no funnel row is touched', async () => {
+      const previous = process.env.REFERRAL_VIEW_TRACKING_ENABLED;
+      delete process.env.REFERRAL_VIEW_TRACKING_ENABLED;
+      try {
+        findByIdAndUpdate.mockResolvedValue({
+          _id: id,
+          mobile: phoneE164,
+          verified_phone_e164: phoneE164,
+        });
+
+        await service.claimVerifiedPhone(id, phoneE164);
+
+        expect(visitUpdateMany).not.toHaveBeenCalled();
+      } finally {
+        if (previous !== undefined) {
+          process.env.REFERRAL_VIEW_TRACKING_ENABLED = previous;
+        }
+      }
     });
 
     it('claimVerifiedPhone > given recovery outbox upsert fails > then still returns the claimed user (#2345)', async () => {

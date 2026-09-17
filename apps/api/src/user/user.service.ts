@@ -41,6 +41,10 @@ import {
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
+import {
+  type ReferralMemberStep,
+  recordReferralMemberStep,
+} from './referral-member-step';
 import { isReferralViewTrackingEnabled } from './referral-view-id';
 import {
   type ClientReportableReferralStep,
@@ -537,6 +541,44 @@ export class UserService {
   }
 
   /**
+   * How far an invited friend got AFTER signing up.
+   *
+   * The visitor funnel ends at `signup_completed`, which is one step short of
+   * the only outcome that pays anybody: nobody earns at signup, the inviter
+   * earns a share of the friend's approved cashback. These steps carry the same
+   * thread forward to that moment, so an invitation can be told apart from an
+   * invitation that was worth something.
+   *
+   * Keyed by the member rather than the install, because by now the install may
+   * be long gone — a friend verifying a phone a week later is usually on a
+   * fresh session. Best-effort by the same contract as every other write here:
+   * a member is moving money, and no part of that may fail for a funnel row.
+   */
+  async recordReferralMemberStepFor(
+    userId: Types.ObjectId | string | undefined | null,
+    step: ReferralMemberStep,
+  ): Promise<void> {
+    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!isReferralViewTrackingEnabled()) return;
+
+    const id =
+      userId instanceof Types.ObjectId
+        ? userId
+        : typeof userId === 'string' && Types.ObjectId.isValid(userId)
+          ? new Types.ObjectId(userId)
+          : null;
+    if (!id) return;
+
+    await recordReferralMemberStep(
+      {
+        funnelModel: this.referralFunnelDayModel,
+        visitModel: this.referralVisitModel,
+      },
+      { step, userId: id },
+    );
+  }
+
+  /**
    * "Somebody invited me, and it was not counted" (C3).
    *
    * Files a request; it pays nothing and changes nothing about who earns from
@@ -985,6 +1027,16 @@ export class UserService {
       );
       if (updated) {
         await this.enqueueReferralPhoneVerifiedRecovery(updated);
+        /*
+         * Recorded for EVERY verified friend, not only one who already has an
+         * inviter. A friend who verified a phone and still has nobody credited
+         * is precisely the row the backward check exists to find, so gating
+         * this on `referred_by` would hide the cases worth looking at.
+         */
+        await this.recordReferralMemberStepFor(
+          (updated as { _id?: Types.ObjectId })._id,
+          'phone_verified',
+        );
       }
       return updated;
     } catch (error) {
