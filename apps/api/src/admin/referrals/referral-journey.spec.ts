@@ -35,7 +35,7 @@ describe('buildReferralJourney', () => {
    * gap is visible as a gap. A list that only printed what happened would make
    * "they never saw the banner" look identical to "we never recorded it".
    */
-  it('given three steps reached > then all seven still appear, in order', () => {
+  it('given three steps reached > then all ten still appear, in order', () => {
     const [journey] = buildReferralJourney([visit()]);
 
     expect(journey.steps.map((s) => s.step)).toEqual([
@@ -46,6 +46,9 @@ describe('buildReferralJourney', () => {
       'consent_accepted',
       'signup_started',
       'signup_completed',
+      'phone_verified',
+      'first_activation',
+      'first_conversion_approved',
     ]);
     expect(journey.steps.filter((s) => s.reached).map((s) => s.step)).toEqual([
       'link_opened',

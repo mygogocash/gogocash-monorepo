@@ -25,6 +25,9 @@ describe('shapeReferralFunnel', () => {
       'consent_accepted',
       'signup_started',
       'signup_completed',
+      'phone_verified',
+      'first_activation',
+      'first_conversion_approved',
     ]);
   });
 
@@ -153,7 +156,7 @@ describe('shapeReferralFunnel', () => {
     const shaped = shapeReferralFunnel({ range: 'all', tally: [] });
 
     expect(shaped.range).toBe('all');
-    expect(shaped.steps).toHaveLength(7);
+    expect(shaped.steps).toHaveLength(10);
     expect(shaped.devices).toEqual([]);
     expect(shaped.deadLinks).toEqual([]);
     expect(shaped.holding).toEqual({ nextDeletion: null, visitors: 0 });

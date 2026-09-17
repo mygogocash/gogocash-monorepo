@@ -474,14 +474,22 @@ describe('API route inventory', () => {
     // one that changes who a member's future bonuses belong to. It still pays
     // nobody: approval writes `User.referred_by`, so the inviter earns from the
     // friend's NEXT approved conversion and settled purchases stay settled.
+    // "Who invited you?" adds POST /user/referral-inviter (+1 path, +1 total,
+    // +1 authenticated). It is the friend's own answer, and the counterpart to
+    // POST /user/referral-claim above it: that one has the inviter name a
+    // friend who is never asked, this one has the person with nothing to gain
+    // say who invited them. Authenticated rather than role-gated because the
+    // caller is an ordinary member answering about their own account — the
+    // friend comes from the bearer, never the body, or it would be a route for
+    // naming inviters onto other people's accounts.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 548,
+      total: 549,
       controllers: 82,
-      paths: 473,
+      paths: 474,
       public: 92,
-      authenticated: 123,
+      authenticated: 124,
       role_gated: 326,
       partner_scoped: 1,
       internal: 6,

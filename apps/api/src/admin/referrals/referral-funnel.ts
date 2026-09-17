@@ -58,7 +58,20 @@ export type ReferralFunnel = {
 };
 
 const FIRST_STEP = REFERRAL_VISIT_STEPS[0];
-const LAST_STEP = REFERRAL_VISIT_STEPS[REFERRAL_VISIT_STEPS.length - 1];
+
+/**
+ * "Joined" means joined, and is pinned to the step rather than to the end of
+ * the list.
+ *
+ * It used to read `REFERRAL_VISIT_STEPS[length - 1]`, which was the same thing
+ * only for as long as signing up was the last thing we tracked. Extending the
+ * vocabulary to the purchase the inviter is actually paid for would have
+ * silently redefined every device's join rate as "bought something", collapsing
+ * the numbers on this screen with no code change anywhere near it — a
+ * regression that reads as a real-world crash rather than a definition moving
+ * underfoot.
+ */
+const JOINED_STEP = 'signup_completed';
 
 function percentOf(part: number, whole: number): number | null {
   // Unknown, not zero. A rate out of nothing is a question nobody measured, and
@@ -85,7 +98,7 @@ export function shapeReferralFunnel(input: {
     const device = row.device || 'unknown';
     if (row.step === FIRST_STEP) {
       openedByDevice.set(device, (openedByDevice.get(device) ?? 0) + count);
-    } else if (row.step === LAST_STEP) {
+    } else if (row.step === JOINED_STEP) {
       joinedByDevice.set(device, (joinedByDevice.get(device) ?? 0) + count);
     }
   }
