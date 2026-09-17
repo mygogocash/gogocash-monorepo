@@ -41,6 +41,7 @@ import {
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
+import { routeConfirmsInviter } from './referral-attribution';
 import {
   type ReferralMemberStep,
   recordReferralMemberStep,
@@ -668,9 +669,25 @@ export class UserService {
      * The write itself lives beside the settle path — one readable place for
      * every change to who earns from whom.
      */
+    /*
+     * Ask our own funnel before writing this down as somebody's word.
+     *
+     * An inviter naming a friend is the only attribution nobody vouches for —
+     * the friend is never asked. The owner chose to credit it anyway AND to
+     * record which ones were proven, so abuse would be visible rather than
+     * invisible. This is the only moment that difference can be established:
+     * afterwards the row looks identical either way.
+     *
+     * A failed lookup answers `inviter_reported`, never an error. The evidence
+     * label is a note on an audit row; it must not be able to stop a credit
+     * the rules already allowed.
+     */
+    const evidence = await this.routeEvidenceFor(friendId, inviterId);
+
     const { credited } = await creditReferralClaimNow(
       { claimModel: this.referralClaimModel, userModel: this.userModel },
       {
+        evidence,
         friendId,
         inviterId,
         masked,
@@ -681,6 +698,49 @@ export class UserService {
     if (!credited) return { filed: false, reason: 'already_referred' };
 
     return { filed: true };
+  }
+
+  /**
+   * `route` when our own funnel watched this friend arrive on this inviter's
+   * invite, `inviter_reported` otherwise.
+   *
+   * Reads the inviter's own code and compares it against the friend's
+   * converted funnel rows. Both link shapes are checked: the newer `?ref=`
+   * links carry the six-character code and the older `?referral_id=` links
+   * carry the raw id, and plenty of the second are still in circulation.
+   *
+   * Never throws and never blocks. If the funnel is off, unreachable, or has
+   * no row, the honest answer is that nobody vouched for this — which is
+   * exactly what `inviter_reported` says.
+   */
+  private async routeEvidenceFor(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<'route' | 'inviter_reported'> {
+    if (!this.referralVisitModel) return 'inviter_reported';
+    try {
+      const inviter = await this.userModel
+        .findById(inviterId)
+        .select('referral_code')
+        .lean()
+        .exec();
+      const visits = await this.referralVisitModel
+        .find({ converted_user_id: friendId })
+        .select('referral_code converted_at')
+        .lean()
+        .exec();
+
+      return routeConfirmsInviter({
+        inviterCode: (inviter as { referral_code?: string } | null)
+          ?.referral_code,
+        inviterId,
+        visits: visits as { converted_at?: unknown; referral_code?: unknown }[],
+      })
+        ? 'route'
+        : 'inviter_reported';
+    } catch {
+      return 'inviter_reported';
+    }
   }
 
   /**

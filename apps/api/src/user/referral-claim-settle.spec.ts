@@ -196,6 +196,49 @@ describe('creditReferralClaimNow', () => {
     now: NOW,
   };
 
+  /*
+   * The owner chose to credit a report AND to record which ones were proven,
+   * so abuse of the trusted kind would be visible instead of invisible. The
+   * label is only establishable at the moment of crediting — afterwards the
+   * row looks identical either way.
+   */
+  it('given the funnel confirmed the invite > then the credit records it as proven', async () => {
+    const { deps: d, create } = deps(1);
+
+    await creditReferralClaimNow(d, { ...input, evidence: 'route' });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ evidence: 'route' }),
+    );
+  });
+
+  it('given only the inviter word > then the credit records that instead', async () => {
+    const { deps: d, create } = deps(1);
+
+    await creditReferralClaimNow(d, {
+      ...input,
+      evidence: 'inviter_reported',
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ evidence: 'inviter_reported' }),
+    );
+  });
+
+  /*
+   * Rows written before the label existed must stay readable, so an absent
+   * evidence is absent rather than an empty string the enum would refuse.
+   */
+  it('given no evidence given > then the field is left off entirely', async () => {
+    const { deps: d, create } = deps(1);
+
+    await creditReferralClaimNow(d, input);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ evidence: expect.anything() }),
+    );
+  });
+
   it('given a friend with no inviter > then they are credited and it is recorded', async () => {
     const { deps: d, create } = deps(1);
 

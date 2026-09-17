@@ -1,6 +1,7 @@
 import {
   REFERRAL_EVIDENCE,
   resolveReferralAttribution,
+  routeConfirmsInviter,
 } from './referral-attribution';
 
 const INVITER = '6a78a0fa0b79a708a0801115';
@@ -141,5 +142,70 @@ describe('referral attribution', () => {
     });
 
     expect(answer.candidate).toBeNull();
+  });
+
+  /*
+   * The report form's own check. An inviter naming a friend is the one kind of
+   * attribution nobody vouches for, so before it is written down as trusted we
+   * ask whether our own funnel happened to watch it happen.
+   */
+  describe('routeConfirmsInviter', () => {
+    it('given a converted row carrying the inviter code > then the route confirms it', () => {
+      expect(
+        routeConfirmsInviter({
+          inviterCode: 'K7M2QX',
+          inviterId: INVITER,
+          visits: [visit()],
+        }),
+      ).toBe(true);
+    });
+
+    /*
+     * Older `?referral_id=` links carry the inviter's raw id instead of a code,
+     * and plenty are still in circulation. Reading only the code form would
+     * file every one of those arrivals as unproven.
+     */
+    it('given a legacy row carrying the raw inviter id > then the route still confirms it', () => {
+      expect(
+        routeConfirmsInviter({
+          inviterCode: 'K7M2QX',
+          inviterId: INVITER,
+          visits: [visit({ referral_code: INVITER })],
+        }),
+      ).toBe(true);
+    });
+
+    it('given a row naming somebody else > then the route confirms nothing', () => {
+      expect(
+        routeConfirmsInviter({
+          inviterCode: 'K7M2QX',
+          inviterId: INVITER,
+          visits: [visit({ referral_code: 'AAAAAA' })],
+        }),
+      ).toBe(false);
+    });
+
+    it('given a matching row that never converted > then it is not confirmation', () => {
+      expect(
+        routeConfirmsInviter({
+          inviterCode: 'K7M2QX',
+          inviterId: INVITER,
+          visits: [visit({ converted_at: undefined })],
+        }),
+      ).toBe(false);
+    });
+
+    it('given no rows or no code > then it confirms nothing', () => {
+      expect(routeConfirmsInviter({ inviterId: INVITER, visits: [] })).toBe(
+        false,
+      );
+      expect(
+        routeConfirmsInviter({
+          inviterCode: '',
+          inviterId: '',
+          visits: [visit()],
+        }),
+      ).toBe(false);
+    });
   });
 });

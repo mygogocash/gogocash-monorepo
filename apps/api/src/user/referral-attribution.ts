@@ -126,6 +126,42 @@ export function resolveReferralAttribution(
   return { candidate: null, evidence: 'none', inviterId: null };
 }
 
+/**
+ * Did our own funnel watch this friend arrive on THIS inviter's invite?
+ *
+ * The report form is the one route where nobody vouches for the attribution:
+ * the inviter names a friend, and the friend is never asked. The owner chose to
+ * credit those anyway and to record which ones were proven rather than trusted
+ * — so that if this is ever abused, the abuse is visible. This is the check
+ * that tells the two apart.
+ *
+ * Both link shapes count. `?ref=K7M2QX` stores the six-character code and the
+ * older `?referral_id=` stores the inviter's raw id; plenty of the second are
+ * still in circulation, and reading only the first would file every one of
+ * those real arrivals as unproven.
+ */
+export function routeConfirmsInviter(input: {
+  visits?: ReferralAttributionRow[];
+  inviterId: string;
+  inviterCode?: string | null;
+}): boolean {
+  const id = text(input.inviterId).toLowerCase();
+  const code = text(input.inviterCode).toUpperCase();
+  if (!id && !code) return false;
+
+  return (input.visits ?? []).some((row) => {
+    // A row that never converted belongs to an install this member never
+    // became, so it says nothing about who invited them.
+    if (!row.converted_at) return false;
+    const carried = text(row.referral_code);
+    if (!carried) return false;
+    return (
+      (code !== '' && carried.toUpperCase() === code) ||
+      (id !== '' && carried.toLowerCase() === id)
+    );
+  });
+}
+
 function strongestEvidence(input: ReferralAttributionInput): ReferralEvidence {
   const hasRoute = (input.visits ?? []).some(
     (row) => Boolean(row.converted_at) && text(row.referral_code) !== '',

@@ -153,6 +153,17 @@ export interface CreditReferralClaimInput {
   masked: string;
   namedBy: string;
   now: Date;
+  /**
+   * Why this attribution should be believed — `route` when our own funnel
+   * watched the friend arrive on this inviter's invite, `inviter_reported`
+   * when the only source is the inviter's own word.
+   *
+   * The owner chose to credit both and to record the difference, so that if
+   * the trusted kind is ever abused the abuse is visible rather than
+   * invisible. It is only recordable at the moment of crediting, which is
+   * here.
+   */
+  evidence?: string;
 }
 
 /**
@@ -195,6 +206,7 @@ export async function creditReferralClaimNow(
       // Not an operator id: the trail has to say a rule did this, not a person,
       // or the next reader goes looking for who approved it.
       decided_by: 'auto',
+      ...(input.evidence ? { evidence: input.evidence } : {}),
       inviter_id: input.inviterId,
       masked: input.masked,
       named_by: input.namedBy,
