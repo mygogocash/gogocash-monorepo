@@ -26,6 +26,7 @@ import { resolveReferralViewId } from './referral-view-id';
 import { ReportReferralLinkOpenDto } from './dto/referral-link-open.dto';
 import { ReportReferralStepDto } from './dto/referral-step.dto';
 import { FileReferralClaimDto } from './dto/referral-claim.dto';
+import { NameMyInviterDto } from './dto/referral-name-inviter.dto';
 import { ReportReferralShareDto } from './dto/referral-share.dto';
 import { isReferralShareChannel } from './referral-share';
 import {
@@ -271,6 +272,44 @@ export class UserController {
       value: body?.value,
     });
     return { filed: result.filed, reason: result.reason ?? null };
+  }
+
+  /**
+   * "Who invited you?" — answered by the friend themselves.
+   *
+   * The counterpart to `POST referral-claim` and the stronger half of it. That
+   * one has the inviter name a friend who is never asked; this has the one
+   * person with nothing to gain say who invited them. Both credit, and the two
+   * are told apart afterwards by the evidence recorded on the row.
+   *
+   * Identity comes from the bearer. A body carrying the friend would let
+   * anybody name an inviter onto somebody else's account.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  /*
+   * A code is six characters of Crockford Base32, so the space is small enough
+   * to walk if nothing stops it — and a hit would credit a stranger's account
+   * to whoever was guessing. Ten a day is far past a friend reading one code
+   * off a chat message and mistyping it twice.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 86_400_000,
+    max: 10,
+    authenticatedPrincipal: { maxPerClient: 100 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('referral-inviter')
+  @ApiResponse({ status: 201, description: 'Whether the inviter was recorded' })
+  async nameMyInviter(@Body() body: NameMyInviterDto, @Req() req: Request) {
+    const user = req['user'] as { sub?: string } | undefined;
+    const result = await this.userService.nameMyInviter({
+      code: body?.code,
+      userId: typeof user?.sub === 'string' ? user.sub : '',
+    });
+    return { named: result.named, reason: result.reason ?? null };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

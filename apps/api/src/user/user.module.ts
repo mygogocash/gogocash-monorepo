@@ -23,6 +23,10 @@ import {
   ReferralClaim,
   ReferralClaimSchema,
 } from './schemas/referral-claim.schema';
+import {
+  ReferralCodeEntry,
+  ReferralCodeEntrySchema,
+} from './schemas/referral-code-entry.schema';
 import { JwtService } from '@nestjs/jwt';
 import {
   UserMyCashback,
@@ -101,6 +105,10 @@ import {
       // the same empty space above the first bar.
       { name: ReferralShare.name, schema: ReferralShareSchema },
       { name: ReferralClaim.name, schema: ReferralClaimSchema },
+      {
+        name: ReferralCodeEntry.name,
+        schema: ReferralCodeEntrySchema,
+      },
     ]),
     MediaModule,
     EmailModule,

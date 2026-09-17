@@ -42,6 +42,16 @@ import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
 import { routeConfirmsInviter } from './referral-attribution';
+import { recordReferralCodeEntry } from './referral-code-entry';
+import { resolveReferralCodeToUserId } from './referral-code.util';
+import {
+  type ReferralNameInviterRefusal,
+  decideNameInviter,
+} from './referral-name-inviter';
+import {
+  ReferralCodeEntry,
+  type ReferralCodeEntryDocument,
+} from './schemas/referral-code-entry.schema';
 import {
   type ReferralMemberStep,
   recordReferralMemberStep,
@@ -327,6 +337,9 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralFunnelDay.name)
     private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
+    @Optional()
+    @InjectModel(ReferralCodeEntry.name)
+    private readonly referralCodeEntryModel?: Model<ReferralCodeEntryDocument>,
     @Optional()
     @InjectModel(ReferralShare.name)
     private readonly referralShareModel?: Model<ReferralShare>,
@@ -698,6 +711,94 @@ export class UserService {
     if (!credited) return { filed: false, reason: 'already_referred' };
 
     return { filed: true };
+  }
+
+  /**
+   * "Who invited you?" — the friend's own answer (owner call 2026-09-17).
+   *
+   * The strongest attribution we can collect. A route row is an observation and
+   * cannot be faked from outside, but it is still a coincidence of clicks; the
+   * inviter's report has nobody vouching for it at all. This is the one person
+   * with no incentive to lie, deliberately saying so.
+   *
+   * EVERY ATTEMPT IS RECORDED, right or wrong. A code one character off a real
+   * one is an invitation that happened and was missed, and it is only findable
+   * afterwards if it was written down at the time — the owner's call, and the
+   * reason a refusal still leaves a row behind.
+   *
+   * The credit goes through `creditReferralClaimNow` like every other path, so
+   * an existing inviter is never overwritten and the condition rides in the
+   * update filter rather than only in a read before it.
+   */
+  async nameMyInviter(input: { userId: string; code: string }): Promise<{
+    named: boolean;
+    reason?: ReferralNameInviterRefusal | 'already_pending';
+  }> {
+    const friendIdRaw = typeof input.userId === 'string' ? input.userId : '';
+    if (!Types.ObjectId.isValid(friendIdRaw)) {
+      return { named: false, reason: 'not_found' };
+    }
+    const friendId = new Types.ObjectId(friendIdRaw);
+
+    const friend = await this.userModel
+      .findById(friendId)
+      .select('referred_by createdAt')
+      .lean()
+      .exec();
+
+    const resolvedInviterId = await resolveReferralCodeToUserId(
+      this.userModel,
+      input.code,
+    );
+
+    /*
+     * Written before the decision, not after. The evidence the owner asked for
+     * is precisely the attempt that FAILS, so recording it only on success
+     * would keep the rows nobody needs and throw away the ones that matter.
+     */
+    if (this.referralCodeEntryModel) {
+      await recordReferralCodeEntry(
+        { entryModel: this.referralCodeEntryModel },
+        {
+          resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
+          source: 'named_after',
+          typed: input.code,
+          userId: friendId,
+        },
+      );
+    }
+
+    const decision = decideNameInviter({
+      accountCreatedAt: (friend as { createdAt?: unknown } | null)?.createdAt,
+      friendId: friendId.toHexString(),
+      now: new Date(),
+      referredBy: (friend as { referred_by?: unknown } | null)?.referred_by,
+      resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
+    });
+    if (decision.ok !== true) {
+      return { named: false, reason: decision.reason };
+    }
+
+    if (!this.referralClaimModel) {
+      return { named: false, reason: 'not_found' };
+    }
+
+    const { credited } = await creditReferralClaimNow(
+      { claimModel: this.referralClaimModel, userModel: this.userModel },
+      {
+        evidence: 'friend_named',
+        friendId,
+        inviterId: resolvedInviterId!.toHexString(),
+        // No detail of anybody is masked here: the friend named a CODE, which
+        // is the inviter's own public identifier, so there is nothing to hide.
+        masked: '',
+        namedBy: '',
+        now: new Date(),
+      },
+    );
+    if (!credited) return { named: false, reason: 'already_referred' };
+
+    return { named: true };
   }
 
   /**
