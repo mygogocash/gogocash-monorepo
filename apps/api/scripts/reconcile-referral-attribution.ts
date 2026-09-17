@@ -37,6 +37,7 @@ import {
   type ReferralReconcileSummary,
   reconcileReferralAttribution,
 } from '../src/user/referral-reconcile';
+import { advanceReferralMemberSteps } from '../src/user/referral-step-advance';
 
 export type ReferralReconcileOptions = { apply: boolean; limit: number };
 
@@ -116,12 +117,66 @@ async function main(): Promise<void> {
         { apply: options.apply, limit: options.limit },
       );
 
+    /*
+     * The forward half. Each of these moments lives in a different module —
+     * phone verification, the affiliate mint, the payout worker — so the
+     * funnel reads their state rather than being hooked into all three. That
+     * keeps it entirely downstream of the money paths it describes, and it
+     * fills in every friend who converted before any of this existed.
+     */
+    const steps = await advanceReferralMemberSteps(
+      {
+        friendState: async (friendId) => {
+          const [member, activation, conversion] = await Promise.all([
+            users.findOne(
+              { _id: friendId },
+              { projection: { verified_phone_e164: 1 } },
+            ),
+            db.collection('affiliate_mint_reservations').findOne({
+              status: { $in: ['provider_succeeded', 'committed'] },
+              user_id: friendId,
+            }),
+            db.collection('conversions').findOne({
+              conversion_status: { $in: ['approved', 'paid'] },
+              user_id: friendId,
+            }),
+          ]);
+          return {
+            activated: Boolean(activation),
+            conversionApproved: Boolean(conversion),
+            phoneVerified: Boolean(
+              (member as { verified_phone_e164?: unknown } | null)
+                ?.verified_phone_e164,
+            ),
+          };
+        },
+        funnelModel: {
+          updateOne: (filter, update, opts) =>
+            db
+              .collection('referralfunneldays')
+              .updateOne(filter, update, opts ?? {}),
+        },
+        visitModel: {
+          distinct: (field, filter) => visits.distinct(field, filter),
+          find: (filter) => ({
+            lean: () => ({ exec: () => visits.find(filter).toArray() }),
+          }),
+          updateMany: (filter, update) => visits.updateMany(filter, update),
+        },
+      },
+      { apply: options.apply },
+    );
+
     const mode = options.apply ? 'applied' : 'dry run';
     console.log(
       `[reconcile-referral-attribution] ${mode} — examined ${summary.examined}, ` +
         `creditable ${summary.creditable}, credited ${summary.credited}, ` +
         `unknown code ${summary.unknownCode}, self-referral ${summary.selfReferral}, ` +
         `already referred ${summary.alreadyReferred}`,
+    );
+    console.log(
+      `[reconcile-referral-attribution] ${mode} — forward funnel: ` +
+        `${steps.examined} invited friends examined, ${steps.stepsClaimed} steps claimed`,
     );
     if (!options.apply && summary.creditable > 0) {
       console.log(
