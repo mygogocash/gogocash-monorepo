@@ -63,11 +63,19 @@ describe("the invitation list", () => {
 
   it("keeps the meta line uniform, per the founder's pick", () => {
     // "Plain, same as the date" — the points get no separate emphasis in the row.
-    const meta = source.match(/\n(\s*)inviteMeta: \{([\s\S]*?)\n\1\},/);
+    //
+    // The style moved into the shared data-list row on 2026-09-17 so the
+    // missing-friend list could be the same list rather than a lookalike. The
+    // rule is asserted where the value now lives.
+    const shared = read("src/theme/dataListRow.ts");
+    const meta = shared.match(
+      /export function dataListRowMetaStyle\([\s\S]*?\n\}/,
+    );
 
     expect(meta).toBeTruthy();
-    expect(meta![2]).toContain("color: colors.muted");
-    expect(meta![2]).not.toContain("fontWeight");
+    expect(meta![0]).toContain("color: colors.muted");
+    expect(meta![0]).not.toContain("fontWeight");
+    expect(source).toContain("inviteMeta: dataListRowMetaStyle(colors)");
   });
 
   it("uses the shared StatusPill rather than its own green tag", () => {

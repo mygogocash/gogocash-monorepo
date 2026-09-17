@@ -1344,5 +1344,8 @@
   "referralClaimMethodUserIdHelp": "They can read it on their own profile page",
   "referralClaimAlreadyPending": "A request about that friend is already waiting to be checked.",
   "referralClaimNotFound": "We could not find an account with those details. Check them again, and check that your friend finished creating their account.",
-  "referralClaimInstruction": "If your friend has already created a GoGoCash account, just enter one of their details below."
+  "referralClaimInstruction": "If your friend has already created a GoGoCash account, just enter one of their details below.",
+  "referralClaimReportsTitle": "Friends we could not find",
+  "referralClaimReportsNotFound": "Not found",
+  "referralClaimReportsNoMatch": "Nothing matches that."
 }

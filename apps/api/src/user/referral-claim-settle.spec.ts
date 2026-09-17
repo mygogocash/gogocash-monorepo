@@ -1,5 +1,9 @@
 import { Types } from 'mongoose';
-import { settleReferralClaim } from './referral-claim-settle';
+import {
+  creditReferralClaimNow,
+  NO_INVITER_YET,
+  settleReferralClaim,
+} from './referral-claim-settle';
 
 const CLAIM_ID = '507f1f77bcf86cd799439044';
 const CLAIMANT = '507f1f77bcf86cd799439022';
@@ -166,5 +170,119 @@ describe('settleReferralClaim', () => {
     ).resolves.toEqual({ settled: false, status: 'already_referred' });
 
     expect(d.claimModel.updateOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('creditReferralClaimNow', () => {
+  const FRIEND = new Types.ObjectId();
+  const INVITER = '6a78a0fa0b79a708a0801115';
+  const NOW = new Date('2026-09-17T03:00:00.000Z');
+
+  function deps(modifiedCount: number) {
+    const create = jest.fn().mockResolvedValue({});
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount });
+    return {
+      create,
+      updateOne,
+      deps: { claimModel: { create }, userModel: { updateOne } },
+    };
+  }
+
+  const input = {
+    friendId: FRIEND,
+    inviterId: INVITER,
+    masked: 'friend•••',
+    namedBy: 'email',
+    now: NOW,
+  };
+
+  it('given a friend with no inviter > then they are credited and it is recorded', async () => {
+    const { deps: d, create } = deps(1);
+
+    await expect(creditReferralClaimNow(d, input)).resolves.toEqual({
+      credited: true,
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        claimant_id: FRIEND,
+        decided_by: 'auto',
+        inviter_id: INVITER,
+        masked: 'friend•••',
+        status: 'approved',
+      }),
+    );
+  });
+
+  /*
+   * The money rule, and the reason it is a FILTER rather than a read before the
+   * write: between any read and any write another request can arrive. A test
+   * that only checked a prior read would pass on code that could double-credit.
+   */
+  it('given the write > then the no-inviter condition travels in the filter itself', async () => {
+    const { deps: d, updateOne } = deps(1);
+
+    await creditReferralClaimNow(d, input);
+
+    const [filter, update] = updateOne.mock.calls[0];
+    expect(filter).toEqual({ $or: NO_INVITER_YET, _id: FRIEND });
+    expect(update).toEqual({ $set: { referred_by: INVITER } });
+  });
+
+  it('given somebody won the race > then nobody is credited and nothing is recorded', async () => {
+    const { deps: d, create } = deps(0);
+
+    await expect(creditReferralClaimNow(d, input)).resolves.toEqual({
+      credited: false,
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Order matters more than either write. Recording first and crediting second
+   * would leave an approval that moved nothing, and nothing would notice.
+   */
+  it('given both writes > then the member is credited before the record is made', async () => {
+    const order: string[] = [];
+    const updateOne = jest.fn().mockImplementation(() => {
+      order.push('credit');
+      return Promise.resolve({ modifiedCount: 1 });
+    });
+    const create = jest.fn().mockImplementation(() => {
+      order.push('record');
+      return Promise.resolve({});
+    });
+
+    await creditReferralClaimNow(
+      { claimModel: { create }, userModel: { updateOne } },
+      input,
+    );
+
+    expect(order).toEqual(['credit', 'record']);
+  });
+
+  /* The credit is the thing that matters; a failed record must not undo it. */
+  it('given the record fails > then the credit still stands', async () => {
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+    const create = jest.fn().mockRejectedValue(new Error('mongo down'));
+
+    await expect(
+      creditReferralClaimNow(
+        { claimModel: { create }, userModel: { updateOne } },
+        input,
+      ),
+    ).resolves.toEqual({ credited: true });
+  });
+
+  /* Never the typed address — the mask is the only form that is stored. */
+  it('given the record > then it holds the mask, never a contact detail', async () => {
+    const { deps: d, create } = deps(1);
+
+    await creditReferralClaimNow(d, {
+      ...input,
+      masked: 'friend•••',
+    });
+
+    const [doc] = create.mock.calls[0];
+    expect(JSON.stringify(doc)).not.toContain('@');
   });
 });

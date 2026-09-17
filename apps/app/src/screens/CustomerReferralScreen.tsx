@@ -73,6 +73,13 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { spacing, typography } from "@mobile/theme/tokens";
+import {
+  dataListCardStyle,
+  dataListRowCopyStyle,
+  dataListRowMetaStyle,
+  dataListRowStyle,
+  dataListRowTitleStyle,
+} from "@mobile/theme/dataListRow";
 import { premiumPanelCardStyle } from "@mobile/theme/premiumPanelCard";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
@@ -1071,38 +1078,15 @@ function createReferralScreenStyles(colors: ThemeColors) {
     gap: spacing.md,
   },
   invitationTitle: sectionHeaderStyle(colors),
-  tableCard: {
-    backgroundColor: pickThemed(colors, "rgba(255,255,255,0.36)", colors.card),
-    borderColor: pickThemed(colors, "#B8D4EF", colors.border),
-    borderRadius: 24,
-    borderWidth: 1,
-    overflow: "hidden",
-  },
+  tableCard: dataListCardStyle(colors),
   tableCellRight: {
     textAlign: "right",
   },
-  /* The Wallet transaction row's rhythm, reused. */
-  inviteRow: {
-    alignItems: "center",
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-  },
-  inviteCopy: { flex: 1, gap: 2, minWidth: 0 },
-  inviteUser: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 17,
-    fontWeight: "600",
-  },
-  inviteMeta: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-  },
+  /* The Wallet transaction row's rhythm, now shared rather than held here. */
+  inviteRow: dataListRowStyle(colors),
+  inviteCopy: dataListRowCopyStyle(),
+  inviteUser: dataListRowTitleStyle(colors),
+  inviteMeta: dataListRowMetaStyle(colors),
   /*
    * The two-stage row. Every value here is an existing token: the dot fill is
    * the brand green, the empty dot and the pill outline are the palette's own

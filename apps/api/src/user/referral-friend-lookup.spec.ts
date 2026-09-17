@@ -1,4 +1,7 @@
-import { referralFriendQuery } from './referral-friend-lookup';
+import {
+  maskReferralClaimValue,
+  referralFriendQuery,
+} from './referral-friend-lookup';
 
 describe('referralFriendQuery', () => {
   describe('email', () => {
@@ -18,12 +21,15 @@ describe('referralFriendQuery', () => {
       });
     });
 
-    it.each(['friend', 'friend@', '@example.com', 'friend@example', 'a b@c.com'])(
-      'given %p > then it is not a usable address',
-      (typed) => {
-        expect(referralFriendQuery('email', typed)).toBeNull();
-      },
-    );
+    it.each([
+      'friend',
+      'friend@',
+      '@example.com',
+      'friend@example',
+      'a b@c.com',
+    ])('given %p > then it is not a usable address', (typed) => {
+      expect(referralFriendQuery('email', typed)).toBeNull();
+    });
   });
 
   describe('phone', () => {
@@ -77,5 +83,56 @@ describe('referralFriendQuery', () => {
     expect(referralFriendQuery('email', undefined)).toBeNull();
     expect(referralFriendQuery('phone', 812345678)).toBeNull();
     expect(referralFriendQuery('user_id', null)).toBeNull();
+  });
+});
+
+describe('maskReferralClaimValue', () => {
+  it('given an email > then the domain is gone and only a little local part stays', () => {
+    expect(maskReferralClaimValue('email', 'friend@example.com')).toBe(
+      'friend•••',
+    );
+    expect(maskReferralClaimValue('email', 'jo@example.com')).toBe('jo•••');
+  });
+
+  it('given a phone > then the prefix and last four stay, the middle does not', () => {
+    expect(maskReferralClaimValue('phone', '0812345678')).toBe('081•••5678');
+    expect(maskReferralClaimValue('phone', '+66 81-234 5678')).toBe(
+      '668•••5678',
+    );
+  });
+
+  it('given a user id > then it reads like the invitations list already does', () => {
+    expect(maskReferralClaimValue('user_id', '6a78a0fa0b79a708a0801115')).toBe(
+      '•••1115',
+    );
+  });
+
+  /* Recognisable, never deliverable: nothing here may be turned back into a
+     way to contact somebody. */
+  it.each([
+    ['email', 'friend@example.com'],
+    ['phone', '0812345678'],
+    ['user_id', '6a78a0fa0b79a708a0801115'],
+  ] as const)(
+    'given %s > then the mask cannot reach the person',
+    (method, typed) => {
+      const masked = maskReferralClaimValue(method, typed);
+
+      expect(masked).not.toContain('@');
+      expect(masked).not.toContain('example.com');
+      // The whole value never survives, and neither does enough of it to
+      // reconstruct one. Length is NOT the test — "081•••5678" is exactly as long
+      // as the number it masks, and reveals seven of its ten digits.
+      expect(masked).not.toContain(typed);
+      const kept = masked.replace(/•/g, '');
+      expect(kept.length).toBeLessThan(
+        typed.replace(/\D|@|\./g, '').length || typed.length,
+      );
+    },
+  );
+
+  it('given nothing usable > then there is nothing to show', () => {
+    expect(maskReferralClaimValue('email', '   ')).toBe('');
+    expect(maskReferralClaimValue('phone', '12')).toBe('•••');
   });
 });

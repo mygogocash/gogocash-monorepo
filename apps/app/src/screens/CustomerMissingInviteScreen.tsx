@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
+import { MissingFriendReportList } from "@mobile/components/MissingFriendReportList";
 import { MissingInviterClaimCard } from "@mobile/components/MissingInviterClaimCard";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { webReferralPage } from "@mobile/design/webDesignParity";
@@ -18,7 +19,11 @@ import { useCopy } from "@mobile/i18n/useCopy";
  * beside Withdraw — the same route the missing-orders claim takes from its own
  * host page, so a member who has met one recognises the other.
  *
- * Behind the auth guard like every other shortcut destination: the claimant is
+ * TWO PARTS, and the frame holds only the first (owner call 2026-09-17): the
+ * card is the submission, and the record of what has already been sent sits
+ * below it, unframed, built like the invitations list on the Referral page.
+ *
+ * Behind the auth guard like every other shortcut destination: the inviter is
  * read from the session, so there is nothing here for a signed-out visitor.
  *
  * THE BACK BAR NAMES THE SECTION, not this page: "Invite your Friends", the
@@ -33,6 +38,12 @@ import { useCopy } from "@mobile/i18n/useCopy";
 export function CustomerMissingInviteScreen() {
   const router = useRouter();
   const tc = useCopy();
+  /*
+   * Bumped after each send so the list re-reads. A send is the only thing on
+   * this page that can change what the list holds, so it is the only thing that
+   * needs to tell it.
+   */
+  const [sent, setSent] = useState(0);
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -49,7 +60,8 @@ export function CustomerMissingInviteScreen() {
       onBackPress={goBack}
       title={tc(webReferralPage.title)}
     >
-      <MissingInviterClaimCard />
+      <MissingInviterClaimCard onSent={() => setSent((count) => count + 1)} />
+      <MissingFriendReportList refreshToken={sent} />
     </ProfileSubPageFrame>
   );
 }

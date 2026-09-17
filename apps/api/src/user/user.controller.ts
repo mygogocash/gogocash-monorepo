@@ -278,10 +278,10 @@ export class UserController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('referral-claim')
-  @ApiResponse({ status: 200, description: "Where this member's claim stands" })
+  @ApiResponse({ status: 200, description: 'Reports this member filed' })
   async getReferralClaim(@Req() req: Request) {
     const user = req['user'] as { sub?: string } | undefined;
-    return this.userService.getReferralClaim({
+    return this.userService.listReferralReports({
       userId: typeof user?.sub === 'string' ? user.sub : '',
     });
   }

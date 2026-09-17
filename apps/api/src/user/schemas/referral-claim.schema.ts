@@ -1,7 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
-import { REFERRAL_CLAIM_METHODS, REFERRAL_CLAIM_STATUSES } from '../referral-claim';
+import {
+  REFERRAL_CLAIM_METHODS,
+  REFERRAL_CLAIM_STATUSES,
+} from '../referral-claim';
 
 export type ReferralClaimDocument = HydratedDocument<ReferralClaim>;
 
@@ -40,9 +43,12 @@ export class ReferralClaim {
    *
    * Named `claimant_id` because it is the account being claimed, and because
    * `settleReferralClaim` and the one-open-claim index both already key on it.
+   *
+   * ABSENT on a `not_found` row, which is the whole point of that status: the
+   * inviter named somebody we could not match, so there is no account to hold.
    */
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true })
-  claimant_id: Types.ObjectId;
+  @Prop({ type: Types.ObjectId, ref: 'User', required: false })
+  claimant_id?: Types.ObjectId;
 
   /**
    * Which detail the inviter gave, never the detail itself.
@@ -54,6 +60,17 @@ export class ReferralClaim {
    */
   @Prop({ type: String, required: true, enum: REFERRAL_CLAIM_METHODS })
   named_by: string;
+
+  /**
+   * What the inviter's own list shows back to them — `friend•••`, `081•••5678`.
+   *
+   * The masked form is what is STORED. The typed value never is: we already
+   * hold the friend's email and phone on their own account, and for a row that
+   * matched nobody we would otherwise be keeping a contact detail for somebody
+   * who is not even a member.
+   */
+  @Prop({ type: String, required: false })
+  masked?: string;
 
   /**
    * The code typed on the friend-side form this replaced (owner call

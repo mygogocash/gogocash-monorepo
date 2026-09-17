@@ -62,8 +62,14 @@ export interface ReferralClaimSettleInput {
   reason?: string | null;
 }
 
-/** The three shapes an unreferred member can be stored as. */
-const NO_INVITER_YET = [
+/**
+ * The three shapes an unreferred member can be stored as.
+ *
+ * Exported so the automatic approval on the filing path uses THIS condition
+ * rather than a second copy of it. Two copies of "who may be credited" is two
+ * places to get the money wrong.
+ */
+export const NO_INVITER_YET = [
   { referred_by: { $exists: false } },
   { referred_by: '' },
   { referred_by: null },
@@ -127,4 +133,74 @@ export async function settleReferralClaim(
   );
 
   return { settled: true, status };
+}
+
+export interface CreditReferralClaimDeps {
+  claimModel: {
+    create(doc: Record<string, unknown>): Promise<unknown>;
+  };
+  userModel: {
+    updateOne(
+      filter: Record<string, unknown>,
+      update: Record<string, unknown>,
+    ): Promise<{ modifiedCount?: number } | null>;
+  };
+}
+
+export interface CreditReferralClaimInput {
+  friendId: Types.ObjectId;
+  inviterId: string;
+  masked: string;
+  namedBy: string;
+  now: Date;
+}
+
+/**
+ * Crediting an inviter the moment their friend is found (owner call 2026-09-17).
+ *
+ * The same write the operator queue performs, on the filing path instead of
+ * behind a person. It lives beside `settleReferralClaim` rather than inside the
+ * service because it moves money, and money writes should be readable — and
+ * testable — without standing a Nest module up around them.
+ *
+ * Every invariant the settle path states holds here, for the same reasons:
+ *
+ * AN EXISTING INVITER IS NEVER OVERWRITTEN, and the condition travels in the
+ * update filter rather than only in a read before it, so nothing can slip in
+ * between. `NO_INVITER_YET` is shared with the settle path: one definition of
+ * who may be credited.
+ *
+ * THE MEMBER WRITE GOES FIRST. If the record afterwards fails, the credit
+ * stands and a retry reads `already_referred` — the safe end state. The
+ * opposite order would file an approval that never moved anything.
+ *
+ * NOTHING IS PAID HERE either. It writes `referred_by`, which is what the bonus
+ * engine reads at the friend's NEXT approved conversion. Settled purchases are
+ * not reopened.
+ */
+export async function creditReferralClaimNow(
+  deps: CreditReferralClaimDeps,
+  input: CreditReferralClaimInput,
+): Promise<{ credited: boolean }> {
+  const written = await deps.userModel.updateOne(
+    { $or: NO_INVITER_YET, _id: input.friendId },
+    { $set: { referred_by: input.inviterId } },
+  );
+  if (!Number(written?.modifiedCount ?? 0)) return { credited: false };
+
+  await deps.claimModel
+    .create({
+      claimant_id: input.friendId,
+      decided_at: input.now,
+      // Not an operator id: the trail has to say a rule did this, not a person,
+      // or the next reader goes looking for who approved it.
+      decided_by: 'auto',
+      inviter_id: input.inviterId,
+      masked: input.masked,
+      named_by: input.namedBy,
+      status: 'approved',
+    })
+    .catch(() => null);
+
+  return { credited: true };
 }

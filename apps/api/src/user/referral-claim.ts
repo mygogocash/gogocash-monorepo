@@ -24,10 +24,16 @@
  * had worked. Purchases already settled are not reopened: money that has been
  * paid out is not recalculated here or anywhere else.
  *
- * Every claim is decided by a person in the admin queue. There is deliberately
- * no automatic approval: the whole reason a claim exists is that the evidence
- * is missing, and a rule that could settle it without evidence would settle the
- * fraudulent ones too.
+ * APPROVAL IS AUTOMATIC once the account is found (owner call 2026-09-17).
+ * Finding the account IS the check: the details came from the friend, and an
+ * account that already has an inviter is refused by the rules below rather than
+ * overwritten. The admin queue stays wired for the rows that predate this and
+ * for a future route that needs a person, but nothing new waits in it.
+ *
+ * The owner was told, twice, what that costs: somebody who knows a member's
+ * email can name them and take a share of their cashback, and the friend is
+ * never asked. They chose it knowingly, and this comment is here so the next
+ * person to read the rules does not have to rediscover the trade.
  *
  * NO TIME LIMIT (owner call 2026-09-17). The friend-side form had a 30-day
  * window from sign-up, which worked while the friend filed it at the moment
@@ -40,6 +46,13 @@ export const REFERRAL_CLAIM_STATUSES = [
   'pending',
   'approved',
   'rejected',
+  /*
+   * Nobody was found. Stored rather than discarded so the inviter's own list
+   * can show which details did not work — the one reason a row exists for an
+   * attempt that credited nobody. Never reaches the admin queue: there is
+   * nothing for an operator to decide about an account that does not exist.
+   */
+  'not_found',
 ] as const;
 
 /**
@@ -55,14 +68,10 @@ export const REFERRAL_CLAIM_METHODS = ['email', 'phone', 'user_id'] as const;
 export type ReferralClaimMethod = (typeof REFERRAL_CLAIM_METHODS)[number];
 
 export type ReferralClaimRefusal =
-  | 'already_pending'
-  | 'already_referred'
-  | 'not_found'
-  | 'self_referral';
+  'already_pending' | 'already_referred' | 'not_found' | 'self_referral';
 
 export type ReferralClaimDecision =
-  | { ok: true }
-  | { ok: false; reason: ReferralClaimRefusal };
+  { ok: true } | { ok: false; reason: ReferralClaimRefusal };
 
 export interface ReferralClaimEligibilityInput {
   /** The member the typed detail resolves to, or null when it resolves to none. */

@@ -35,10 +35,20 @@ describe("customer referral dark mode surfaces", () => {
      * The four-column table became a mobile list on 2026-08-14, so the cell and header
      * tokens went with it. The rule this guards — themed ink, no hardcoded light values —
      * now applies to the row's two lines.
+     *
+     * Those three values moved into the shared data-list row on 2026-09-17, when
+     * the missing-friend list needed the same shape. The rule did not move: it
+     * is asserted where the values now live, and the screen is checked for
+     * still taking them from there rather than growing its own again.
      */
-    expect(source).toMatch(/inviteUser:[\s\S]*color: colors\.ink/);
-    expect(source).toMatch(/inviteMeta:[\s\S]*color: colors\.muted/);
-    expect(source).toMatch(/inviteRow:[\s\S]*borderTopColor: colors\.border/);
+    const rowSource = readMobileFile("src/theme/dataListRow.ts");
+
+    expect(rowSource).toMatch(/dataListRowTitleStyle[\s\S]*color: colors\.ink/);
+    expect(rowSource).toMatch(/dataListRowMetaStyle[\s\S]*color: colors\.muted/);
+    expect(rowSource).toMatch(/dataListRowStyle[\s\S]*borderTopColor: colors\.border/);
+    expect(source).toMatch(/inviteUser: dataListRowTitleStyle\(colors\)/);
+    expect(source).toMatch(/inviteMeta: dataListRowMetaStyle\(colors\)/);
+    expect(source).toMatch(/inviteRow: dataListRowStyle\(colors\)/);
   });
 
   it("referral code label > given dark theme > then it is readable on its own surface", () => {

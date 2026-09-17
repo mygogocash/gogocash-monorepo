@@ -24,9 +24,11 @@ import {
   type ReferralClaimRefusal,
 } from './referral-claim';
 import {
+  maskReferralClaimValue,
   referralFriendQuery,
   type ReferralFriendQuery,
 } from './referral-friend-lookup';
+import { creditReferralClaimNow } from './referral-claim-settle';
 import {
   forgetReferralView,
   summariseReferralView,
@@ -593,23 +595,48 @@ export class UserService {
       hasPendingClaim: Boolean(pending),
       inviterId,
     });
+
+    const masked = maskReferralClaimValue(method, input.value);
+
     if (decision.ok !== true) {
+      /*
+       * Only a MISS is recorded. The other refusals are answers, not reports:
+       * "that is you" and "they already have an inviter" are settled the moment
+       * they are read, and a row for either would be a list of things the
+       * member cannot act on.
+       */
+      if (decision.reason === 'not_found' && masked) {
+        await this.referralClaimModel
+          .create({
+            inviter_id: new Types.ObjectId(inviterId),
+            masked,
+            named_by: method,
+            status: 'not_found',
+          })
+          .catch(() => null);
+      }
       return { filed: false, reason: decision.reason };
     }
 
-    try {
-      await this.referralClaimModel.create({
-        claimant_id: new Types.ObjectId((friend as { id: string }).id),
-        inviter_id: new Types.ObjectId(inviterId),
-        named_by: method,
-        status: 'pending',
-      });
-    } catch {
-      // The partial unique index is the real guard against two requests landing
-      // together; losing that race reads as a claim already waiting on that
-      // friend, which is exactly what it is.
-      return { filed: false, reason: 'already_pending' };
-    }
+    const friendId = new Types.ObjectId((friend as { id: string }).id);
+
+    /*
+     * APPROVED ON THE SPOT (owner call 2026-09-17). Finding the account is the
+     * check, so the credit happens here rather than in an operator's queue.
+     * The write itself lives beside the settle path — one readable place for
+     * every change to who earns from whom.
+     */
+    const { credited } = await creditReferralClaimNow(
+      { claimModel: this.referralClaimModel, userModel: this.userModel },
+      {
+        friendId,
+        inviterId,
+        masked,
+        namedBy: method,
+        now: new Date(),
+      },
+    );
+    if (!credited) return { filed: false, reason: 'already_referred' };
 
     return { filed: true };
   }
@@ -654,31 +681,39 @@ export class UserService {
   }
 
   /**
-   * Where the latest claim THIS member filed stands.
+   * The reports THIS member filed that are still worth showing them.
    *
-   * Keyed on `inviter_id` since the reversal (owner call 2026-09-17): the rows
-   * a member cares about are the ones they filed, not the ones filed about
-   * them. Nothing shows this yet — the inviter-facing status view is deliberately
-   * a later build — but a route that answered about somebody else's claim on
-   * your account would be wrong the moment anything did read it.
+   * Only the misses. A found friend was credited on the spot and now appears in
+   * the ordinary invitations list, so leaving a second copy here would be the
+   * same person in two places saying two different things (owner call
+   * 2026-09-17: found ones move to คำเชิญ and leave this page).
+   *
+   * Returns the MASKED detail, which is the only form we stored.
    */
-  async getReferralClaim(input: {
-    userId?: string | null;
-  }): Promise<{ status: string | null }> {
+  async listReferralReports(input: { userId?: string | null }): Promise<{
+    reports: { at: string | null; masked: string; status: string }[];
+  }> {
     const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
     if (!this.referralClaimModel || !userId || !isValidObjectId(userId)) {
-      return { status: null };
+      return { reports: [] };
     }
 
-    const latest = await this.referralClaimModel
-      .findOne({ inviter_id: new Types.ObjectId(userId) })
+    const rows = await this.referralClaimModel
+      .find({ inviter_id: new Types.ObjectId(userId), status: 'not_found' })
       .sort({ createdAt: -1 })
-      .select('status')
+      .limit(50)
+      .select('createdAt masked status')
       .lean()
       .exec()
-      .catch(() => null);
+      .catch(() => []);
 
-    return { status: (latest as { status?: string } | null)?.status ?? null };
+    return {
+      reports: (rows as unknown as Record<string, unknown>[]).map((row) => ({
+        at: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
+        masked: typeof row.masked === 'string' ? row.masked : '',
+        status: String(row.status ?? ''),
+      })),
+    };
   }
 
   /**

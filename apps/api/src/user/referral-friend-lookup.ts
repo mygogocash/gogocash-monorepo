@@ -68,3 +68,41 @@ export function referralFriendQuery(
   if (!isValidObjectId(typed)) return null;
   return { by: 'user_id', userId: typed };
 }
+
+/**
+ * What the inviter's own list shows back to them, instead of the detail itself.
+ *
+ * A report has to be recognisable — somebody with two open reports must be able
+ * to tell which is which — but the list is the only reason we would keep a
+ * contact detail at all, and "recognisable" needs far less than the whole
+ * thing. So the mask is what gets stored; the typed value never is.
+ *
+ * It is deliberately lossy in the direction that matters: enough of the front
+ * of an address to recognise, never enough to send anything to.
+ */
+export function maskReferralClaimValue(
+  method: ReferralClaimMethod,
+  value: unknown,
+): string {
+  const typed = typeof value === 'string' ? value.trim() : '';
+  if (!typed) return '';
+
+  if (method === 'phone') {
+    // The shape a Thai number is recognised by: the operator prefix and the
+    // last four. The middle is the part that identifies a person.
+    const digits = typed.replace(/\D/g, '');
+    if (digits.length < 7) return '•••';
+    return `${digits.slice(0, 3)}•••${digits.slice(-4)}`;
+  }
+
+  if (method === 'user_id') {
+    // Matches the mask the invitations list already shows for a member with no
+    // username, so the two read as the same kind of thing.
+    return `•••${typed.slice(-4)}`;
+  }
+
+  // Email: the local part is what somebody recognises, the domain is what makes
+  // it deliverable. Keep a little of the first, none of the second.
+  const [local = ''] = typed.split('@');
+  return `${local.slice(0, 6)}•••`;
+}

@@ -69,10 +69,13 @@ const METHODS: ReadonlyArray<{
 export type MissingInviterClaimCardProps = {
   /** Injectable for tests; production talks to our own backend. */
   file?: typeof fileReferralClaim;
+  /** Told after every send that reached the server, refused or not. */
+  onSent?: () => void;
 };
 
 export function MissingInviterClaimCard({
   file = fileReferralClaim,
+  onSent,
 }: MissingInviterClaimCardProps) {
   const styles = useThemedStyles(createClaimCardStyles);
   const tc = useCopy();
@@ -109,6 +112,9 @@ export function MissingInviterClaimCard({
       .then(() => file({ apiUrl: getMobileEnv().apiUrl, method, value }))
       .then((result) => {
         setBusy(false);
+        // Either way the list below may have changed: a miss is recorded there,
+        // and a success removes the friend from the reasons to report them.
+        onSent?.();
         if (result.filed) {
           setFiled(true);
           setMessage(webReferralPage.claim.filedLabel);
@@ -126,7 +132,7 @@ export function MissingInviterClaimCard({
         setBusy(false);
         setMessage(webReferralPage.claim.errorLabel);
       });
-  }, [file, method, value]);
+  }, [file, method, onSent, value]);
 
   return (
     <View style={styles.card}>

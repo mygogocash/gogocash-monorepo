@@ -1344,5 +1344,8 @@
   "referralClaimMethodUserIdHelp": "เพื่อนดูได้ที่หน้าโปรไฟล์ของตัวเอง",
   "referralClaimAlreadyPending": "มีคำขอเกี่ยวกับเพื่อนคนนี้รอตรวจสอบอยู่แล้ว",
   "referralClaimNotFound": "เราไม่พบบัญชีที่ตรงกับข้อมูลนี้ ตรวจสอบอีกครั้ง และเช็กว่าเพื่อนของคุณสมัครเสร็จเรียบร้อยแล้ว",
-  "referralClaimInstruction": "หากเพื่อนของคุณสร้างบัญชีกับ GoGoCash แล้ว ใส่ข้อมูลเพื่อนของคุณ อย่างใดอย่างหนึ่ง ข้างล่างนี้ได้เลย"
+  "referralClaimInstruction": "หากเพื่อนของคุณสร้างบัญชีกับ GoGoCash แล้ว ใส่ข้อมูลเพื่อนของคุณ อย่างใดอย่างหนึ่ง ข้างล่างนี้ได้เลย",
+  "referralClaimReportsTitle": "เพื่อนที่เราหาไม่พบ",
+  "referralClaimReportsNotFound": "ไม่พบบัญชี",
+  "referralClaimReportsNoMatch": "ไม่พบรายการที่ตรงกัน"
 }

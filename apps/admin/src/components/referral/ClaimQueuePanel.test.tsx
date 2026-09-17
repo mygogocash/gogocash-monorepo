@@ -48,7 +48,10 @@ describe("ClaimQueuePanel", () => {
    */
   it("given a User ID was quoted > then the row says so rather than 'by email'", () => {
     render(
-      <ClaimQueuePanel claims={[claim({ namedBy: "user_id" })]} onDecide={vi.fn()} />,
+      <ClaimQueuePanel
+        claims={[claim({ namedBy: "user_id" })]}
+        onDecide={vi.fn()}
+      />,
     );
 
     expect(screen.getByText("by User ID")).toBeTruthy();

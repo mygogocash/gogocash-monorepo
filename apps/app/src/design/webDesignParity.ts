@@ -1537,6 +1537,14 @@ export const webReferralPage = {
       self_referral: "Those are your own details.",
     },
     errorLabel: "That did not go through. Please try again.",
+    /*
+     * The list below the card. Only misses reach it — a found friend was
+     * credited and moved to the invitations list — so it reads as "details
+     * worth checking again" rather than a status board.
+     */
+    reportsTitle: "Friends we could not find",
+    reportsNotFoundPill: "Not found",
+    reportsNoMatch: "Nothing matches that.",
   },
   hero: {
     imageAsset: "referral-hero-banner",
@@ -4268,6 +4276,14 @@ export const webPrivacyCenterPage = {
     busyLabel: "Deleting",
     doneLabel: "Deleted. We keep nothing about your invite visit.",
     errorLabel: "That did not go through. Please try again.",
+    /*
+     * The list below the card. Only misses reach it — a found friend was
+     * credited and moved to the invitations list — so it reads as "details
+     * worth checking again" rather than a status board.
+     */
+    reportsTitle: "Friends we could not find",
+    reportsNotFoundPill: "Not found",
+    reportsNoMatch: "Nothing matches that.",
   },
   required: {
     title: "Cashback tracking (required for service)",
