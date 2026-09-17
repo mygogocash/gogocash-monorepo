@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import { REFERRAL_EVIDENCE } from '../referral-attribution';
 import {
   REFERRAL_CLAIM_METHODS,
   REFERRAL_CLAIM_STATUSES,
@@ -58,8 +59,25 @@ export class ReferralClaim {
    * know how the friend was named — a User ID is a stronger claim than a phone
    * number somebody could have guessed — and that is what this records.
    */
-  @Prop({ type: String, required: true, enum: REFERRAL_CLAIM_METHODS })
-  named_by: string;
+  @Prop({ type: String, required: false, enum: REFERRAL_CLAIM_METHODS })
+  named_by?: string;
+
+  /**
+   * How we know this attribution is true (owner call 2026-09-17).
+   *
+   * `named_by` answers "which detail did a person type"; this answers "why
+   * should anyone believe it", and they are not the same question. A row the
+   * reconciler wrote because our own funnel watched the friend arrive has no
+   * typed detail at all and the strongest evidence there is — so `named_by` is
+   * optional and this is what carries the weight.
+   *
+   * The owner's decision was to credit on a report AND record which rows were
+   * proven rather than trusted, so that if this is ever abused the abuse is
+   * visible instead of invisible. That is only possible if the difference is
+   * written down at the moment of crediting. This is where it is written down.
+   */
+  @Prop({ type: String, required: false, enum: REFERRAL_EVIDENCE })
+  evidence?: string;
 
   /**
    * What the inviter's own list shows back to them — `friend•••`, `081•••5678`.

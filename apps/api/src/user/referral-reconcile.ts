@@ -1,0 +1,188 @@
+import { Types } from 'mongoose';
+
+import { resolveReferralAttribution } from './referral-attribution';
+import { NO_INVITER_YET } from './referral-claim-settle';
+
+/**
+ * Credit the inviters our own funnel already knows about (owner call
+ * 2026-09-17).
+ *
+ * An invitation is remembered in two places that fail INDEPENDENTLY: the
+ * friend's phone, which is what writes `referred_by` at signup, and our own
+ * funnel row, which the server writes from the install's consent id. A friend
+ * who opened the link in LINE and finished in Safari loses the first and keeps
+ * the second — and until this existed, nobody read the second.
+ *
+ * So the ordinary case is a route row sitting beside an empty `referred_by`,
+ * with an inviter who earned nothing and a friend who never noticed. This walks
+ * those and credits them, with no form to fill in and no operator to wait for.
+ *
+ * WHY A RECONCILER AND NOT A HOOK. The same job repairs accounts that converted
+ * before any of this existed, which a hook on the signup path structurally
+ * cannot. It is also the only shape that can be run once, read, and only then
+ * trusted with money — see `apply`.
+ *
+ * EVERY INVARIANT OF THE OPERATOR QUEUE HOLDS HERE, because it performs the
+ * same write through the same function: an existing inviter is never
+ * overwritten, the condition travels in the update filter rather than only in a
+ * read before it, and the member write goes first so a failed audit row leaves
+ * the safe end state rather than a phantom approval.
+ *
+ * NOTHING IS PAID HERE. It writes `referred_by`, which is what the bonus engine
+ * reads at the friend's NEXT approved conversion. Settled purchases are never
+ * reopened.
+ */
+
+export interface ReferralReconcileDeps {
+  userModel: {
+    find(filter: Record<string, unknown>): {
+      limit(count: number): {
+        lean(): { exec(): Promise<Record<string, unknown>[]> };
+      };
+    };
+    updateOne(
+      filter: Record<string, unknown>,
+      update: Record<string, unknown>,
+    ): Promise<{ modifiedCount?: number } | null>;
+  };
+  visitModel: {
+    find(filter: Record<string, unknown>): {
+      lean(): { exec(): Promise<Record<string, unknown>[]> };
+    };
+  };
+  claimModel: {
+    create(doc: Record<string, unknown>): Promise<unknown>;
+  };
+  /** Turns an invite code or raw inviter id into an account id, or null. */
+  resolveCode(code: string): Promise<string | null>;
+}
+
+export interface ReferralReconcileInput {
+  /**
+   * False reports what it WOULD do and writes nothing. Default, and the only
+   * mode anybody should reach for first: this moves money, and a run nobody has
+   * read is a run nobody can defend.
+   */
+  apply?: boolean;
+  /** How many un-credited members to examine in one pass. */
+  limit?: number;
+  now?: Date;
+}
+
+export interface ReferralReconcileSummary {
+  examined: number;
+  /** Had a candidate we could have credited. */
+  creditable: number;
+  credited: number;
+  /** The route named a code no account owns any more. */
+  unknownCode: number;
+  /** The route named the friend themselves. */
+  selfReferral: number;
+  /** Somebody else credited them between the read and the write. */
+  alreadyReferred: number;
+}
+
+const DEFAULT_LIMIT = 500;
+
+export async function reconcileReferralAttribution(
+  deps: ReferralReconcileDeps,
+  input: ReferralReconcileInput = {},
+): Promise<ReferralReconcileSummary> {
+  const now = input.now ?? new Date();
+  const apply = input.apply === true;
+  const summary: ReferralReconcileSummary = {
+    alreadyReferred: 0,
+    creditable: 0,
+    credited: 0,
+    examined: 0,
+    selfReferral: 0,
+    unknownCode: 0,
+  };
+
+  const friends = await deps.userModel
+    .find({ $or: NO_INVITER_YET })
+    .limit(input.limit ?? DEFAULT_LIMIT)
+    .lean()
+    .exec();
+
+  for (const friend of friends ?? []) {
+    summary.examined += 1;
+
+    const friendId = objectId((friend as { _id?: unknown })._id);
+    if (!friendId) continue;
+
+    const visits = await deps.visitModel
+      .find({ converted_user_id: friendId })
+      .lean()
+      .exec();
+
+    const attribution = resolveReferralAttribution({
+      referredBy: (friend as { referred_by?: unknown }).referred_by,
+      visits: visits ?? [],
+    });
+    if (!attribution.candidate) continue;
+
+    const inviterId = await deps.resolveCode(attribution.candidate.inviterCode);
+    if (!inviterId) {
+      summary.unknownCode += 1;
+      continue;
+    }
+    /*
+     * People do open their own invite link — to check it works, or straight
+     * out of a screenshot of their own share sheet. Crediting that would let
+     * anyone take a share of their own cashback.
+     */
+    if (inviterId === friendId.toHexString()) {
+      summary.selfReferral += 1;
+      continue;
+    }
+
+    summary.creditable += 1;
+    if (!apply) continue;
+
+    /*
+     * The condition rides in the filter, not only in the read above. Between
+     * that read and this write the friend may have gained an inviter by the
+     * ordinary route, and replacing it would move a bonus from one member to
+     * another with no record of why.
+     */
+    const written = await deps.userModel.updateOne(
+      { $or: NO_INVITER_YET, _id: friendId },
+      { $set: { referred_by: inviterId } },
+    );
+    if (!Number(written?.modifiedCount ?? 0)) {
+      summary.alreadyReferred += 1;
+      continue;
+    }
+
+    summary.credited += 1;
+
+    /*
+     * The audit row goes second on purpose. If it fails the credit still
+     * stands and the next run reads the friend as already referred, which is
+     * the safe end state; the opposite order would file an approval that never
+     * moved anything.
+     */
+    await deps.claimModel
+      .create({
+        claimant_id: friendId,
+        decided_at: now,
+        // Not an operator id: the trail has to say a rule did this, not a
+        // person, or the next reader goes looking for who approved it.
+        decided_by: 'auto',
+        evidence: attribution.candidate.evidence,
+        inviter_id: new Types.ObjectId(inviterId),
+        referral_code: attribution.candidate.inviterCode,
+        status: 'approved',
+      })
+      .catch(() => null);
+  }
+
+  return summary;
+}
+
+function objectId(value: unknown): Types.ObjectId | null {
+  if (value instanceof Types.ObjectId) return value;
+  const raw = typeof value === 'string' ? value.trim() : '';
+  return Types.ObjectId.isValid(raw) ? new Types.ObjectId(raw) : null;
+}
