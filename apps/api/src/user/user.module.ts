@@ -60,6 +60,8 @@ import {
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { ReferralReconcileCron } from './referral-reconcile.cron';
+import { ReferralReconcileService } from './referral-reconcile.service';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
@@ -128,6 +130,8 @@ import {
     MyCashbackLinkingClosedGuard,
     UserIdentityService,
     GoGoPassAccountLifecycleService,
+    ReferralReconcileService,
+    ReferralReconcileCron,
   ],
   exports: [UserService, UserIdentityService],
 })
