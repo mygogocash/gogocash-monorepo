@@ -7,7 +7,9 @@ afterEach(cleanup);
 
 describe("InputField user-invalid", () => {
   it("given a required empty field on first paint > then it is not aria-invalid", () => {
-    render(<Input id="email" type="email" required hint="Format: you@example.com" />);
+    render(
+      <Input id="email" type="email" required hint="Format: you@example.com" />,
+    );
 
     const input = screen.getByRole("textbox");
     expect(input).not.toHaveAttribute("aria-invalid");

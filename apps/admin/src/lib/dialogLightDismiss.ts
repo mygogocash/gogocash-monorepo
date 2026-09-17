@@ -8,7 +8,10 @@
  */
 
 type ContentBox = {
-  getBoundingClientRect: () => Pick<DOMRect, "top" | "left" | "width" | "height">;
+  getBoundingClientRect: () => Pick<
+    DOMRect,
+    "top" | "left" | "width" | "height"
+  >;
 };
 
 export function shouldLightDismissDialog(
