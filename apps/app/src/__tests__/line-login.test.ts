@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import {
   buildLineAuthCallbackHandoffUrl,
+  buildLineLinkCallbackUrl,
   buildLineLoginCallbackUrl,
   captureLineAuthReturnHref,
   exchangeLineAuth,
@@ -218,6 +219,63 @@ describe("lineLogin", () => {
 
     expect(locationReplace).toHaveBeenCalledWith("/wallet");
     expect(replaceFn).not.toHaveBeenCalled();
+  });
+
+  it("LINE auth URL builders > given nested ? in query values > then URLSearchParams percent-encodes them (LIFF v2.31.1, 7 Oct 2026)", () => {
+    const nestedRedirect =
+      "https://app.gogocash.co/auth/line-callback?callbackUrl=/wallet";
+    const nestedLiffState = "?ref=K7M2QX";
+    // Unencoded `?` inside a value (the 7 Oct 2026 LIFF risk). `&` still splits
+    // params; `?` does not — so URL parses the nested query as part of the value.
+    const endpointReturn =
+      "https://app.gogocash.co/?code=abc" +
+      `&liffRedirectUri=${nestedRedirect}` +
+      `&liff.state=${nestedLiffState}`;
+
+    const handoff = buildLineAuthCallbackHandoffUrl(endpointReturn);
+    expect(handoff).toEqual(expect.any(String));
+
+    const login = buildLineLoginCallbackUrl(
+      "https://app-staging.gogocash.co/login?callbackUrl=%2Fwallet%3Futm%3Dx",
+    );
+    const link = buildLineLinkCallbackUrl(
+      "https://app-staging.gogocash.co/profile/info",
+    );
+
+    for (const href of [handoff as string, login, link]) {
+      expectNoRawQuestionMarkInQueryValues(href);
+    }
+
+    const parsedHandoff = new URL(handoff as string);
+    expect(parsedHandoff.searchParams.get("liffRedirectUri")).toBe(
+      nestedRedirect,
+    );
+    expect(parsedHandoff.searchParams.get("liff.state")).toBe(nestedLiffState);
+    expect(handoff).toContain("%3F");
+    expect(handoff).not.toMatch(/liffRedirectUri=[^&]*\?/);
+    expect(handoff).not.toMatch(/liff\.state=[^&]*\?/);
+
+    expect(login).toBe(
+      "https://app-staging.gogocash.co/auth/line-callback?callbackUrl=%2Fwallet",
+    );
+    expect(link).toBe(
+      "https://app-staging.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile%2Finfo&intent=link",
+    );
+
+    const moduleSource = readFileSync(
+      new URL("../auth/lineLogin.ts", import.meta.url),
+      "utf8",
+    );
+    for (const name of [
+      "buildLineLoginCallbackUrl",
+      "buildLineLinkCallbackUrl",
+      "buildLineAuthCallbackHandoffUrl",
+    ]) {
+      const body = extractExportedFunction(moduleSource, name);
+      expect(body, name).toContain("new URL(");
+      expect(body, name).toContain("searchParams.set");
+      expect(body, name).not.toMatch(/`[^`]*\?\$\{/);
+    }
   });
 
   it("buildLineLoginCallbackUrl > preserves only a sanitized in-app callback on the same origin", () => {
@@ -665,6 +723,20 @@ function createLiffStub({ isLoggedIn }: { isLoggedIn: boolean }) {
     isLoggedIn: vi.fn(() => isLoggedIn),
     login: vi.fn(),
   };
+}
+
+/** The only raw `?` in a LIFF/OAuth URL must be the query delimiter. */
+function expectNoRawQuestionMarkInQueryValues(href: string): void {
+  const queryStart = href.indexOf("?");
+  expect(queryStart).toBeGreaterThan(-1);
+  expect(href.slice(queryStart + 1)).not.toContain("?");
+}
+
+function extractExportedFunction(source: string, name: string): string {
+  const start = source.indexOf(`export function ${name}(`);
+  expect(start, name).toBeGreaterThan(-1);
+  const next = source.indexOf("\nexport function", start + 1);
+  return source.slice(start, next === -1 ? source.length : next);
 }
 
 function createMemoryStorage(): Storage {

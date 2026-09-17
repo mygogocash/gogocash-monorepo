@@ -137,6 +137,10 @@ export function isLineLoginConfigured(): boolean {
 /**
  * Builds the browser handoff URL without forwarding LIFF/OAuth parameters from
  * the login page. Only a known relative in-app destination survives.
+ *
+ * Query values are assigned with URLSearchParams so nested `?` is `%3F`.
+ * LIFF v2.31.1 (7 Oct 2026) stopped rewriting raw `?` in values to `&` in the
+ * LIFF browser; encoding is still required.
  */
 export function buildLineLoginCallbackUrl(currentHref: string): string {
   const currentUrl = new URL(currentHref);
