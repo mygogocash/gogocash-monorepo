@@ -19,8 +19,14 @@ import { ReferralVisit } from './schemas/referral-visit.schema';
 import { ReferralClaim } from './schemas/referral-claim.schema';
 import {
   decideReferralClaimEligibility,
+  REFERRAL_CLAIM_METHODS,
+  type ReferralClaimMethod,
   type ReferralClaimRefusal,
 } from './referral-claim';
+import {
+  referralFriendQuery,
+  type ReferralFriendQuery,
+} from './referral-friend-lookup';
 import {
   forgetReferralView,
   summariseReferralView,
@@ -539,47 +545,53 @@ export class UserService {
    * could name the claimant would let any member file claims for other people.
    */
   async fileReferralClaim(input: {
+    method?: string | null;
     userId?: string | null;
     value?: string | null;
   }): Promise<{ filed: boolean; reason?: ReferralClaimRefusal }> {
-    if (!this.referralClaimModel) {
-      return { filed: false, reason: 'unknown_code' };
+    /*
+     * Every early exit answers `not_found`, the same thing a real miss gets.
+     * A form that distinguished "we are not configured" or "that is not a valid
+     * email" from "no such member" would be a slightly better oracle for
+     * somebody probing, and no better for an inviter who mistyped.
+     */
+    if (!this.referralClaimModel) return { filed: false, reason: 'not_found' };
+
+    const inviterId =
+      typeof input.userId === 'string' ? input.userId.trim() : '';
+    if (!inviterId || !isValidObjectId(inviterId)) {
+      return { filed: false, reason: 'not_found' };
     }
 
-    const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
-    if (!userId || !isValidObjectId(userId)) {
-      return { filed: false, reason: 'unknown_code' };
-    }
+    const method = (REFERRAL_CLAIM_METHODS as readonly string[]).includes(
+      typeof input.method === 'string' ? input.method : '',
+    )
+      ? (input.method as ReferralClaimMethod)
+      : null;
+    if (!method) return { filed: false, reason: 'not_found' };
 
-    const referralCode = normalizeReferralLinkValue(input.value);
-    if (!referralCode) return { filed: false, reason: 'unknown_code' };
+    const query = referralFriendQuery(method, input.value);
+    const friend = query ? await this.findMemberByDetail(query) : null;
 
-    const claimant = await this.userModel
-      .findById(userId)
-      .select('createdAt referred_by')
-      .lean()
-      .exec();
-    if (!claimant) return { filed: false, reason: 'unknown_code' };
-
-    const inviter = await this.findMemberByInvite(referralCode);
-
-    const pending = this.referralClaimModel
+    /*
+     * Keyed on the FRIEND, not the inviter: an inviter may be missing several
+     * friends and must be able to report each one, but two inviters must never
+     * both have an open claim on the same account.
+     */
+    const pending = friend
       ? await this.referralClaimModel
           .exists({
-            claimant_id: new Types.ObjectId(userId),
+            claimant_id: new Types.ObjectId(friend.id),
             status: 'pending',
           })
           .catch(() => null)
       : null;
 
     const decision = decideReferralClaimEligibility({
-      claimantId: userId,
-      claimantJoinedAt: (claimant as { createdAt?: Date }).createdAt ?? null,
-      claimantReferredBy:
-        (claimant as { referred_by?: string }).referred_by ?? null,
+      friendId: friend?.id ?? null,
+      friendReferredBy: friend?.referredBy ?? null,
       hasPendingClaim: Boolean(pending),
-      inviterId: inviter,
-      now: new Date(),
+      inviterId,
     });
     if (decision.ok !== true) {
       return { filed: false, reason: decision.reason };
@@ -587,22 +599,69 @@ export class UserService {
 
     try {
       await this.referralClaimModel.create({
-        claimant_id: new Types.ObjectId(userId),
-        inviter_id: new Types.ObjectId(inviter as string),
-        referral_code: referralCode,
+        claimant_id: new Types.ObjectId((friend as { id: string }).id),
+        inviter_id: new Types.ObjectId(inviterId),
+        named_by: method,
         status: 'pending',
       });
     } catch {
       // The partial unique index is the real guard against two requests landing
-      // together; losing that race reads as the claim already waiting, which is
-      // exactly what it is.
+      // together; losing that race reads as a claim already waiting on that
+      // friend, which is exactly what it is.
       return { filed: false, reason: 'already_pending' };
     }
 
     return { filed: true };
   }
 
-  /** Where this member's own claim stands, for the screen that filed it. */
+  /**
+   * The friend one typed detail names, or null.
+   *
+   * Exact stored values only — no regex, no prefix match, nothing that could
+   * widen a lookup past the single account the inviter was actually given. Each
+   * of the three columns is indexed, so this is a point read rather than a scan.
+   *
+   * Reads `_id` and `referred_by` and nothing else. Whether that friend already
+   * has an inviter decides the claim; the rest of their record is none of the
+   * caller's business, and a wider projection would be one line away from
+   * putting it in a response.
+   */
+  private async findMemberByDetail(
+    query: ReferralFriendQuery,
+  ): Promise<{ id: string; referredBy: string | null } | null> {
+    const filter =
+      query.by === 'email'
+        ? { email: { $in: query.candidates } }
+        : query.by === 'phone'
+          ? { verified_phone_e164: query.e164 }
+          : { _id: new Types.ObjectId(query.userId) };
+
+    try {
+      const found = await this.userModel
+        .findOne(filter)
+        .select('_id referred_by')
+        .lean()
+        .exec();
+      if (!found) return null;
+      const referredBy = (found as { referred_by?: unknown }).referred_by;
+      return {
+        id: String((found as { _id?: unknown })._id ?? ''),
+        referredBy: typeof referredBy === 'string' ? referredBy : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Where the latest claim THIS member filed stands.
+   *
+   * Keyed on `inviter_id` since the reversal (owner call 2026-09-17): the rows
+   * a member cares about are the ones they filed, not the ones filed about
+   * them. Nothing shows this yet — the inviter-facing status view is deliberately
+   * a later build — but a route that answered about somebody else's claim on
+   * your account would be wrong the moment anything did read it.
+   */
   async getReferralClaim(input: {
     userId?: string | null;
   }): Promise<{ status: string | null }> {
@@ -612,7 +671,7 @@ export class UserService {
     }
 
     const latest = await this.referralClaimModel
-      .findOne({ claimant_id: new Types.ObjectId(userId) })
+      .findOne({ inviter_id: new Types.ObjectId(userId) })
       .sort({ createdAt: -1 })
       .select('status')
       .lean()

@@ -566,6 +566,13 @@ export class ReferralsService {
         id: String(row._id ?? ''),
         inviter_id: String(row.inviter_id ?? ''),
         inviter_name: nameOf.get(String(row.inviter_id ?? '')) ?? '',
+        /*
+         * WHICH detail the inviter gave, never the detail itself — an operator
+         * judging a claim needs to know a User ID was quoted rather than a phone
+         * number somebody could have guessed. Empty on rows written by the
+         * friend-side form this replaced, which carried a code instead.
+         */
+        named_by: typeof row.named_by === 'string' ? row.named_by : '',
         referral_code: String(row.referral_code ?? ''),
         status: String(row.status ?? ''),
       })),

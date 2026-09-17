@@ -688,6 +688,7 @@ export async function getReferralClaims(params: {
       decided_at?: string | null;
       decided_by?: string | null;
       decided_reason?: string | null;
+      named_by?: string | null;
     }[];
     total?: number;
   }>("/admin/referral-claims", { params: qp(params) });
@@ -699,6 +700,7 @@ export async function getReferralClaims(params: {
       claimantName: row?.claimant_name ?? "",
       inviterId: row?.inviter_id ?? "",
       inviterName: row?.inviter_name ?? "",
+      namedBy: row?.named_by ?? "",
       referralCode: row?.referral_code ?? "",
       status: row?.status ?? "",
       filedAt: row?.filed_at ?? null,

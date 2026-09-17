@@ -18,6 +18,60 @@ export function premiumPanelCardStyle(
   };
 }
 
+/**
+ * The locked PRIMARY button: a filled mint pill, 44 tall (founder, UI system).
+ *
+ * An outline button is the secondary shape — it reads as a panel when it is the
+ * only control on a card, which is exactly what the missing-friend form looked
+ * like before this existed. Use this one when the card has a single action the
+ * member came to take.
+ *
+ * The shape was already locked but had no home: `CustomerProfileMenu`'s own
+ * `heroWithdraw` (the wallet's ถอนเงิน pill) carried the only copy. This is that
+ * copy, moved somewhere callable. The profile menu is deliberately NOT migrated
+ * here — that is a separate change to a screen this one does not touch.
+ */
+export function premiumPrimaryButtonStyle(
+  colors: ThemeColors,
+  overrides: ViewStyle = {},
+): ViewStyle {
+  return {
+    alignItems: "center",
+    alignSelf: "stretch",
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: spacing.xs,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+    ...overrides,
+  };
+}
+
+/** Still a pill, still 44 tall — only the fill says it cannot be pressed yet. */
+export function premiumPrimaryButtonDisabledStyle(colors: ThemeColors): ViewStyle {
+  return {
+    backgroundColor: pickThemed(colors, colors.primarySoft, colors.fieldMuted),
+  };
+}
+
+export function premiumPrimaryButtonTextStyle(colors: ThemeColors): TextStyle {
+  return {
+    color: colors.onPrimary,
+    fontFamily: typography.family,
+    fontSize: typography.action,
+    fontWeight: "600",
+    textAlign: "center",
+  };
+}
+
+export function premiumPrimaryButtonTextDisabledStyle(colors: ThemeColors): TextStyle {
+  return {
+    color: colors.muted,
+  };
+}
+
 export function premiumOutlineButtonStyle(
   colors: ThemeColors,
   overrides: ViewStyle = {},

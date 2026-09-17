@@ -1,19 +1,21 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
-import { REFERRAL_CLAIM_STATUSES } from '../referral-claim';
+import { REFERRAL_CLAIM_METHODS, REFERRAL_CLAIM_STATUSES } from '../referral-claim';
 
 export type ReferralClaimDocument = HydratedDocument<ReferralClaim>;
 
 /**
- * One member saying "somebody invited me, and it was not counted" (C3/A3).
+ * One member saying "I invited this friend, and it was never counted" (C3/A3).
  *
  * An invitation is lost more often than it looks — a link opened in one browser
  * and finished in another, or an app that strips the code. The invitation
  * happened; we never saw it.
  *
- * A row here is a REQUEST, never a payment. It is created by the friend, and
- * settled by a person in the admin queue. There is no automatic approval: the
+ * A row here is a REQUEST, never a payment. It is created by the INVITER
+ * (owner call 2026-09-17 — the friend gains nothing by filing it, so the person
+ * whose earnings went missing is the one who reports it), and settled by a
+ * person in the admin queue. There is no automatic approval: the
  * reason a claim exists at all is that the evidence is missing, and a rule that
  * could settle it without evidence would settle the fraudulent ones too.
  *
@@ -27,21 +29,41 @@ export type ReferralClaimDocument = HydratedDocument<ReferralClaim>;
  */
 @Schema({ timestamps: true, collection: 'referralclaims' })
 export class ReferralClaim {
-  /** The member filing it, taken from the bearer and never from the body. */
+  /**
+   * The FRIEND — the account an approval would write `referred_by` onto.
+   *
+   * Resolved from the detail the inviter typed WHEN THE CLAIM WAS FILED, and
+   * stored rather than re-derived at approval time: an email or phone can move
+   * to another account, and an operator must approve the person the inviter
+   * actually named, not whoever holds that detail by the time somebody reaches
+   * the queue.
+   *
+   * Named `claimant_id` because it is the account being claimed, and because
+   * `settleReferralClaim` and the one-open-claim index both already key on it.
+   */
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   claimant_id: Types.ObjectId;
 
-  /** The code they typed, normalised by the one normaliser the funnel uses. */
-  @Prop({ type: String, required: true })
-  referral_code: string;
+  /**
+   * Which detail the inviter gave, never the detail itself.
+   *
+   * We already hold the friend's email and phone on their own account, so a
+   * second copy here would add PDPA surface for no gain. An operator needs to
+   * know how the friend was named — a User ID is a stronger claim than a phone
+   * number somebody could have guessed — and that is what this records.
+   */
+  @Prop({ type: String, required: true, enum: REFERRAL_CLAIM_METHODS })
+  named_by: string;
 
   /**
-   * The member that code resolved to WHEN THE CLAIM WAS FILED.
-   *
-   * Stored rather than re-derived at approval time: a code can be reassigned,
-   * and an operator must approve the person the friend actually named, not
-   * whoever holds that code by the time somebody gets to the queue.
+   * The code typed on the friend-side form this replaced (owner call
+   * 2026-09-17). Optional so rows written by that shape still read, and never
+   * written by the inviter route: the inviter types a friend, not a code.
    */
+  @Prop({ type: String, required: false })
+  referral_code?: string;
+
+  /** The member filing it, taken from the bearer and never from the body. */
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
   inviter_id: Types.ObjectId;
 
@@ -71,10 +93,14 @@ export class ReferralClaim {
 export const ReferralClaimSchema = SchemaFactory.createForClass(ReferralClaim);
 
 /*
- * One open claim per member, enforced by the database rather than by the check
+ * One open claim per FRIEND, enforced by the database rather than by the check
  * in `decideReferralClaimEligibility` alone. Two requests landing together
  * would both read "no pending claim" and both insert; a partial index over
  * pending rows is the only thing that actually stops it.
+ *
+ * Keyed on the friend rather than the filer on purpose: an inviter may be
+ * missing several friends and must be able to report each, but two inviters
+ * must never both have an open claim on the same account.
  */
 ReferralClaimSchema.index(
   { claimant_id: 1 },

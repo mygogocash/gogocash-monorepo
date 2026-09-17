@@ -30,19 +30,21 @@ describe("filing a missing-inviter claim", () => {
     };
   }
 
-  it("sends the code the member typed", async () => {
+  it("sends the detail the inviter typed, with which kind it is", async () => {
     const api = client({ filed: true, reason: null });
 
     await expect(
       fileReferralClaim({
         apiUrl: "https://api.example.test",
         client: api,
-        value: " k7m2qx ",
+        method: "email",
+        value: " friend@example.com ",
       }),
     ).resolves.toEqual({ filed: true, reason: null });
 
     expect(api.post).toHaveBeenCalledWith("/user/referral-claim", {
-      value: "k7m2qx",
+      method: "email",
+      value: "friend@example.com",
     });
   });
 
@@ -57,6 +59,7 @@ describe("filing a missing-inviter claim", () => {
       fileReferralClaim({
         apiUrl: "https://api.example.test",
         client: api,
+        method: "email",
         value: "K7M2QX",
       }),
     ).resolves.toEqual({ filed: false, reason: "already_referred" });
@@ -69,6 +72,7 @@ describe("filing a missing-inviter claim", () => {
       fileReferralClaim({
         apiUrl: "https://api.example.test",
         client: api,
+        method: "email",
         value: "K7M2QX",
       }),
     ).resolves.toEqual({ filed: false, reason: null });
@@ -85,6 +89,7 @@ describe("filing a missing-inviter claim", () => {
       fileReferralClaim({
         apiUrl: "https://api.example.test",
         client: api,
+        method: "email",
         value: "K7M2QX",
       }),
     ).resolves.toEqual({ filed: false, reason: null });
@@ -97,9 +102,12 @@ describe("filing a missing-inviter claim", () => {
       fileReferralClaim({
         apiUrl: "https://api.example.test",
         client: api,
+        method: "email",
         value: "   ",
       }),
-    ).resolves.toEqual({ filed: false, reason: "unknown_code" });
+      // The same answer an unmatchable value gets, so the member reads one
+      // sentence about their details rather than two.
+    ).resolves.toEqual({ filed: false, reason: "not_found" });
     expect(api.post).not.toHaveBeenCalled();
   });
 });

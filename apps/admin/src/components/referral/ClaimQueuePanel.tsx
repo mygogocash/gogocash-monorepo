@@ -5,11 +5,18 @@ import { useState } from "react";
 import type { ReferralClaim } from "@/types/adminModules";
 
 /**
- * The missing-inviter claim queue (A3).
+ * The missing-friend claim queue (A3).
  *
- * A friend says somebody invited them and it was not counted. That happens for
- * real — a link opened in one browser and finished in another, or an app that
- * strips the code — so the queue exists to let a person judge it.
+ * An INVITER says they invited somebody and it was never counted (owner call
+ * 2026-09-17; the friend-side form it replaced had the friend naming their own
+ * inviter). That happens for real — a link opened in one browser and finished
+ * in another, or an app that strips the code — so the queue exists to let a
+ * person judge it.
+ *
+ * THE ROW SAYS HOW THE FRIEND WAS NAMED. An inviter who quoted a User ID was
+ * given it by the friend; one who typed a phone number might have guessed it.
+ * That difference is most of the judgement, so it sits in the sentence rather
+ * than behind a click.
  *
  * THE PANEL SAYS WHAT APPROVING DOES, beside the button. An operator who thinks
  * they are paying a bonus will approve differently from one who knows they are
@@ -19,6 +26,20 @@ import type { ReferralClaim } from "@/types/adminModules";
  *
  * Oldest first, from the server, so nobody waits behind a newer claim.
  */
+
+/** How the inviter named their friend, in an operator's words. */
+const NAMED_BY_LABELS: Record<string, string> = {
+  email: "by email",
+  phone: "by phone number",
+  user_id: "by User ID",
+};
+
+function namedByOf(claim: ReferralClaim): string {
+  const label = NAMED_BY_LABELS[claim.namedBy];
+  if (label) return label;
+  // Filed through the friend-side form this replaced, which carried a code.
+  return claim.referralCode ? `with code ${claim.referralCode}` : "";
+}
 
 function dateOf(iso: string | null): string {
   if (!iso) return "—";
@@ -51,16 +72,16 @@ function ClaimRow({
     <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-head-sm font-semibold text-gray-900 dark:text-white">
-          {claim.claimantName || "—"}
-        </span>
-        <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-          says they were invited by
-        </span>
-        <span className="text-head-sm font-semibold text-gray-900 dark:text-white">
           {claim.inviterName || "—"}
         </span>
         <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
-          {claim.referralCode}
+          says they invited
+        </span>
+        <span className="text-head-sm font-semibold text-gray-900 dark:text-white">
+          {claim.claimantName || "—"}
+        </span>
+        <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+          {namedByOf(claim)}
         </span>
       </div>
       <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">

@@ -373,6 +373,9 @@ export interface ReferralClaim {
   claimantName: string;
   inviterId: string;
   inviterName: string;
+  /** Which detail the inviter gave: email, phone, or user_id. */
+  namedBy: string;
+  /** Only on rows filed through the friend-side form this replaced. */
   referralCode: string;
   status: string;
   filedAt: string | null;

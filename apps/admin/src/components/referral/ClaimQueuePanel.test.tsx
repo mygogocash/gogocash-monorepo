@@ -18,7 +18,8 @@ function claim(extra: Partial<ReferralClaim> = {}): ReferralClaim {
     id: "507f1f77bcf86cd799439044",
     inviterId: "507f1f77bcf86cd799439011",
     inviterName: "Nattaporn S.",
-    referralCode: "K7M2QX",
+    namedBy: "email",
+    referralCode: "",
     status: "pending",
     ...extra,
   };
@@ -31,12 +32,38 @@ describe("ClaimQueuePanel", () => {
     expect(screen.getByText(/Nobody is waiting/i)).toBeTruthy();
   });
 
-  it("given a waiting claim > then it names both members and the code", () => {
+  it("given a waiting claim > then it names both members and how the friend was named", () => {
     render(<ClaimQueuePanel claims={[claim()]} onDecide={vi.fn()} />);
 
-    expect(screen.getByText("Kittipong R.")).toBeTruthy();
     expect(screen.getByText("Nattaporn S.")).toBeTruthy();
-    expect(screen.getByText("K7M2QX")).toBeTruthy();
+    expect(screen.getByText(/says they invited/i)).toBeTruthy();
+    expect(screen.getByText("Kittipong R.")).toBeTruthy();
+    expect(screen.getByText("by email")).toBeTruthy();
+  });
+
+  /*
+   * A User ID was handed over by the friend; a phone number could have been
+   * guessed. Most of an operator's judgement is that difference, so it has to
+   * read differently on the row.
+   */
+  it("given a User ID was quoted > then the row says so rather than 'by email'", () => {
+    render(
+      <ClaimQueuePanel claims={[claim({ namedBy: "user_id" })]} onDecide={vi.fn()} />,
+    );
+
+    expect(screen.getByText("by User ID")).toBeTruthy();
+  });
+
+  /* Rows filed through the friend-side form this replaced carried a code. */
+  it("given an older row with only a code > then the code still reads", () => {
+    render(
+      <ClaimQueuePanel
+        claims={[claim({ namedBy: "", referralCode: "K7M2QX" })]}
+        onDecide={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/with code K7M2QX/i)).toBeTruthy();
   });
 
   /*

@@ -242,8 +242,20 @@ export class UserController {
    */
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @TermsAccess('essential')
+  /*
+   * A DAILY per-account ceiling, not just a per-minute one (owner call
+   * 2026-09-17). The inviter route answers whether a typed email or phone
+   * belongs to a member, which is the answer somebody enumerating wants. A real
+   * inviter files one report, occasionally three; thirty a day is far past any
+   * honest use and far short of useful probing. The per-client ceiling sits
+   * above it so members behind one NAT do not share the small budget.
+   */
   @UseGuards(RateLimitGuard)
-  @RateLimit({ windowMs: 60_000, max: 5 })
+  @RateLimit({
+    windowMs: 86_400_000,
+    max: 30,
+    authenticatedPrincipal: { maxPerClient: 200 },
+  })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('referral-claim')
@@ -254,6 +266,7 @@ export class UserController {
   ) {
     const user = req['user'] as { sub?: string } | undefined;
     const result = await this.userService.fileReferralClaim({
+      method: body?.method,
       userId: typeof user?.sub === 'string' ? user.sub : '',
       value: body?.value,
     });

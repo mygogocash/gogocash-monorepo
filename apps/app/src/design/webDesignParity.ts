@@ -1476,29 +1476,65 @@ export const webReferralPage = {
    */
   claim: {
     /*
-     * ONE title, rendered in three places: the sub-page's back bar, the heading
-     * above the explanation, and the shortcut card's accent.
+     * ONE title, rendered in three places: the sub-page's heading, the shortcut
+     * card's accent, and nowhere a fourth copy could drift from it.
      *
-     * That is the shape Missing Orders set and this page follows — it puts the
-     * same string in its own back bar and above its intro, from this one source,
-     * so the two can never drift into different names for one page.
+     * "Missing Friend", not "Missing Invite", since the reversal (owner call
+     * 2026-09-17): the inviter reports a friend who never appeared in their
+     * list. The old name described the friend's side of the same loss, and the
+     * friend no longer files this.
      */
-    title: "Missing Invite",
-    description:
-      "If a friend invited you and it was never counted, enter their invite code here. We will check it by hand. Nothing is paid for this — it only sets who your invite is credited to from your next approved purchase.",
-    inputLabel: "Their invite code",
+    title: "Missing Friend",
+    /*
+     * Two lines, because the owner wrote two (2026-09-17): the first says we
+     * are on their side about it, the second says what to do. One paragraph
+     * carrying both read as a wall of instructions.
+     *
+     * The first line does NOT repeat that a friend is missing. `title` says
+     * that directly above it, and the owner cut the repetition the moment they
+     * saw the two stacked. Saying it twice also tempted a rename of the page to
+     * the longer sentence — which would have renamed the shortcut card that
+     * opens it, since the two are one constant on purpose.
+     */
+    description: "We will help track them down.",
+    instruction:
+      "If your friend has already created a GoGoCash account, just enter one of their details below.",
+    /*
+     * Three ways in, because no single one reaches everybody: a friend who
+     * joined through LINE may never have verified a phone, and one who joined by
+     * phone may have no email on file. The User ID always exists — which is why
+     * its help line says where the friend can read it.
+     */
+    methods: {
+      email: {
+        tab: "Email",
+        label: "Your friend's email",
+        help: "The email they signed up with",
+      },
+      phone: {
+        tab: "Phone",
+        label: "Your friend's phone number",
+        help: "The number on their account",
+      },
+      userId: {
+        /* Already translated by the web catalog (the profile hero's own "User
+           ID" row owns that string), so this carries no overlay entry of its
+           own — a second one would be dead weight the i18n gate rejects. */
+        tab: "User ID",
+        label: "Your friend's User ID",
+        help: "They can read it on their own profile page",
+      },
+    },
     actionLabel: "Send for checking",
     busyLabel: "Sending",
-    filedLabel: "Sent. Someone will check it, and your invite code stays as it is until then.",
-    pendingLabel: "You already have a request waiting to be checked.",
-    approvedLabel: "Checked and accepted. Your inviter is set.",
-    rejectedLabel: "Checked, and we could not confirm the invitation.",
+    filedLabel:
+      "Sent. We will check it and let you know. Nothing is paid for this — it only sets who is credited from your friend's next approved purchase.",
     refusals: {
-      already_pending: "You already have a request waiting to be checked.",
-      already_referred: "Your account already has an inviter, so nothing needs changing.",
-      self_referral: "That is your own invite code.",
-      unknown_code: "We do not recognise that invite code. Check it and try again.",
-      window_closed: "This can only be fixed within 30 days of joining.",
+      already_pending: "A request about that friend is already waiting to be checked.",
+      already_referred: "That account already has an inviter, so nothing needs changing.",
+      not_found:
+        "We could not find an account with those details. Check them again, and check that your friend finished creating their account.",
+      self_referral: "Those are your own details.",
     },
     errorLabel: "That did not go through. Please try again.",
   },
@@ -1819,7 +1855,7 @@ export const shortcutCardCatalog = {
    */
   missingInvite: {
     title: "Report your",
-    accent: "Missing Invite",
+    accent: "Missing Friend",
     icon: "missingInvite",
   },
 } as const;
