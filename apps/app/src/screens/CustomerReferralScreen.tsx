@@ -15,7 +15,10 @@ import {
 
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
-import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import {
+  useCustomerAccountResource,
+  type CustomerAccountResourceResult,
+} from "@mobile/account/customerAccountResource";
 import { StatusPill } from "@mobile/components/StatusPill";
 import { ShoppingBag as ShoppingBagIcon } from "@mobile/theme/icons";
 import {
@@ -137,16 +140,22 @@ export function CustomerReferralScreen() {
         ? mapReferralPointsToInviteRows(referralResource.data)
         : null;
 
-  if (isReferralResourceBlocking(referralResource.status)) {
-    return (
-      <CustomerAccountResourceState
-        loadingSkeleton={<WalletSkeleton />}
-        resource={referralResource}
-        resourceLabel="referral activity"
-      />
-    );
-  }
-
+  /*
+   * GGC-388 — the blocking states are scoped to the invitation panel, not to the
+   * page.
+   *
+   * This used to early-return the bare resource card, so one failed
+   * `GET /point/referral-list` took the invite link, the copy controls, the
+   * steps, the shortcuts and even the page title with it. None of those come
+   * from that call: the link is built above from the `profile` resource and the
+   * session. A member who opened this page to share a link was left with an
+   * error card and no link to share.
+   *
+   * `empty` was already treated this way (#1864 renders the zero-state inside
+   * the table, not over the page); `loading`/`error`/`offline`/`disabled` now
+   * agree with it. The failure is still surfaced, in the one section that
+   * actually depends on the call.
+   */
   return (
     <ProfileSubPageFrame onRefresh={referralResource.retry} title={tc(webReferralPage.title)}>
       {/* Direct children of the frame, not wrapped: a single gapless wrapper swallows the
@@ -165,7 +174,7 @@ export function CustomerReferralScreen() {
         onCopyLink={copyReferralLink}
         referralCode={inviteLink.referralCode}
       />
-      <ReferralInvitationPanel liveRows={liveInviteRows} />
+      <ReferralInvitationPanel liveRows={liveInviteRows} resource={referralResource} />
       <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}
@@ -635,12 +644,19 @@ const REFERRAL_INVITE_ROWS: readonly ReferralInviteRow[] = [
  */
 const referralInvitationTabIds = ["all", "createdAccount", "shoppedWithUs"] as const;
 
-function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] | null }) {
+function ReferralInvitationPanel({
+  liveRows,
+  resource,
+}: {
+  liveRows: ReferralInviteRow[] | null;
+  resource: CustomerAccountResourceResult<unknown>;
+}) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const blocking = isReferralResourceBlocking(resource.status);
   /*
    * Every narrowing control sends the member back to page 1. `paginateWalletTransactions`
    * clamps an out-of-range page as a backstop, but someone on page 3 who types a search
@@ -653,36 +669,57 @@ function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] |
   return (
     <View style={styles.invitationSection}>
       <Text style={styles.invitationTitle}>{tc(webReferralPage.invitation.title)}</Text>
-      {/* The shared strip is keyed by id; the table still filters by POSITION through
-          REFERRAL_TAB_CATEGORIES, so the two are mapped here rather than reworking the
-          filter — the design changed, the behaviour did not. */}
-      <CustomerSectionTabs
-        items={webReferralPage.invitation.tabs.map((label, index) => ({
-          id: referralInvitationTabIds[index],
-          label: tc(label),
-        }))}
-        onValueChange={(id) =>
-          applyFilter(() => setActiveTab(referralInvitationTabIds.indexOf(id)))
-        }
-        value={referralInvitationTabIds[activeTab]}
-      />
-      {/* Search only: the tabs above already filter by category, so a pill row would be a
-          second control doing the same job. ListFilterBar draws none when handed []. */}
-      <ListFilterBar
-        filters={[]}
-        onSearchChange={(next) => applyFilter(() => setSearch(next))}
-        searchValue={search}
-      />
-      <ReferralInvitationTable
-        activeTab={activeTab}
-        liveRows={liveRows}
-        onChangePage={setPage}
-        // The reset closure lives with the state it clears (the bar and the table own no
-        // filter state); the table only decides WHEN to offer it (#1864).
-        onClearSearch={() => applyFilter(() => setSearch(""))}
-        page={page}
-        search={search}
-      />
+      {/* The tabs and the search box are hidden while the list is unavailable: both
+          narrow rows that do not exist yet, and a search field over an error card
+          tells a member their invites are there and merely filtered out. */}
+      {blocking ? null : (
+        <>
+          {/* The shared strip is keyed by id; the table still filters by POSITION through
+              REFERRAL_TAB_CATEGORIES, so the two are mapped here rather than reworking the
+              filter — the design changed, the behaviour did not. */}
+          <CustomerSectionTabs
+            items={webReferralPage.invitation.tabs.map((label, index) => ({
+              id: referralInvitationTabIds[index],
+              label: tc(label),
+            }))}
+            onValueChange={(id) =>
+              applyFilter(() => setActiveTab(referralInvitationTabIds.indexOf(id)))
+            }
+            value={referralInvitationTabIds[activeTab]}
+          />
+          {/* Search only: the tabs above already filter by category, so a pill row would be a
+              second control doing the same job. ListFilterBar draws none when handed []. */}
+          <ListFilterBar
+            filters={[]}
+            onSearchChange={(next) => applyFilter(() => setSearch(next))}
+            searchValue={search}
+          />
+        </>
+      )}
+      {blocking ? (
+        /* GGC-388 — the list's own loading/error/offline state, in the list's own
+           card. `embedded` is the same treatment the #1864 zero-state takes, so
+           the section keeps its heading and the page above it keeps working. */
+        <View style={styles.tableCard}>
+          <CustomerAccountResourceState
+            embedded
+            loadingSkeleton={<WalletSkeleton />}
+            resource={resource}
+            resourceLabel="referral activity"
+          />
+        </View>
+      ) : (
+        <ReferralInvitationTable
+          activeTab={activeTab}
+          liveRows={liveRows}
+          onChangePage={setPage}
+          // The reset closure lives with the state it clears (the bar and the table own no
+          // filter state); the table only decides WHEN to offer it (#1864).
+          onClearSearch={() => applyFilter(() => setSearch(""))}
+          page={page}
+          search={search}
+        />
+      )}
     </View>
   );
 }
