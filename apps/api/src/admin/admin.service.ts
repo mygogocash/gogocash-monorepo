@@ -845,7 +845,7 @@ export class AdminService {
             previousStatus,
             nextStatus,
           });
-          if (!ready.ok) {
+          if (ready.ok === false) {
             throw dualPayoutIncompleteConflict(ready);
           }
         }
@@ -933,7 +933,7 @@ export class AdminService {
             nextStatus,
             companionUpdateMatchedCount: companionStatusChanges,
           });
-          if (!settled.ok) {
+          if (settled.ok === false) {
             throw dualPayoutIncompleteConflict(settled);
           }
         }

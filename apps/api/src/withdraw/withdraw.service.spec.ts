@@ -4642,6 +4642,8 @@ describe('WithdrawService', () => {
         { session: expect.anything() },
       );
     });
+
+    it('markWithdrawPaid > given the payout tuple changes while receipt verification is in flight > then the tuple-bound CAS refuses settlement', async () => {
       const userId = new Types.ObjectId();
       const before = {
         _id: VALID_WITHDRAW_ID,

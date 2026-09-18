@@ -2836,7 +2836,7 @@ export class WithdrawService {
       previousStatus,
       nextStatus,
     });
-    if (!ready.ok) {
+    if (ready.ok === false) {
       throw dualPayoutIncompleteConflict(ready);
     }
     return companions;
@@ -2860,7 +2860,7 @@ export class WithdrawService {
       nextStatus: settledStatus,
       companionUpdateMatchedCount: 0,
     });
-    if (!replay.ok) {
+    if (replay.ok === false) {
       throw dualPayoutIncompleteConflict(replay);
     }
   }
@@ -2885,7 +2885,7 @@ export class WithdrawService {
       previousStatus,
       nextStatus,
     });
-    if (!before.ok) {
+    if (before.ok === false) {
       throw dualPayoutIncompleteConflict(before);
     }
     const updated = await this.withdrawModel.updateMany(
@@ -2906,7 +2906,7 @@ export class WithdrawService {
       nextStatus,
       companionUpdateMatchedCount: matchedCount,
     });
-    if (!after.ok) {
+    if (after.ok === false) {
       throw dualPayoutIncompleteConflict(after);
     }
     return matchedCount;

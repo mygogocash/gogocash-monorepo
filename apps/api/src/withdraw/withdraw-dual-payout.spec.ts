@@ -101,6 +101,8 @@ describe('evaluateDualPayoutSettlement', () => {
       reason: 'companion_not_pending',
     });
   });
+
+  it('given the companion update matches nothing > then refuses to mark complete', () => {
     const result = evaluateDualPayoutSettlement({
       expectedCompanionAmount: 88,
       companions: [companion],
@@ -146,7 +148,7 @@ describe('evaluateDualPayoutSettlement', () => {
       nextStatus: 'paid',
     });
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok !== false) return;
     const error = dualPayoutIncompleteConflict(result);
     expect(error.getStatus()).toBe(409);
     expect(error.getResponse()).toMatchObject({
