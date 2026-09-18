@@ -5262,7 +5262,11 @@ export class WithdrawService {
               message: decision.message,
             });
           }
-          return { record: existingCommand, replayed: true, companionAmount: 0 };
+          return {
+            record: existingCommand,
+            replayed: true,
+            companionAmount: 0,
+          };
         }
 
         const fee = await this.feeRateModel.findOne().exec();

@@ -45,8 +45,7 @@ export type DualPayoutSettlementFail = {
 };
 
 export type DualPayoutSettlementResult =
-  | DualPayoutSettlementOk
-  | DualPayoutSettlementFail;
+  DualPayoutSettlementOk | DualPayoutSettlementFail;
 
 /** Money is compared at 2dp so binary drift never settles a shortfall. */
 export function money2(value: unknown): number {
@@ -194,10 +193,7 @@ export function evaluateDualPayoutSettlement(input: {
 
   if (input.companionUpdateMatchedCount != null) {
     const needUpdate = pending.length;
-    if (
-      needUpdate > 0 &&
-      input.companionUpdateMatchedCount !== needUpdate
-    ) {
+    if (needUpdate > 0 && input.companionUpdateMatchedCount !== needUpdate) {
       return fail(
         'partial_update',
         requiredAmount,
