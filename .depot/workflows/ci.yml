@@ -124,6 +124,10 @@ jobs:
               # out of sync the way a list can.
               - 'scripts/**'
               - 'package.json'
+              # export:web lives here, and the Depot image lane depends on what
+              # that one script forwards to expo — a change to it must run this
+              # job, not just the app's own suite.
+              - 'apps/app/package.json'
               - '.githooks/pre-push'
               - '.depot/workflows/ci.yml'
               - '.depot/workflows/devsecops.yml'

@@ -13,6 +13,7 @@ import {
 import {
   buildRouteHtml,
   routeHtmlFilename,
+  stampRouteUrls,
 } from "../../scripts/webRouteHtml.mjs";
 
 const mobileRoot = path.resolve(
@@ -219,6 +220,56 @@ describe("web route html", () => {
       fs.rmSync(outputDir, { recursive: true, force: true });
     });
 
+    it("then the homepage keeps its authored bilingual description", () => {
+      // PUBLIC_PAGE_METADATA["/"].description is the ENGLISH OG copy. The
+      // shell's <meta name="description"> is bilingual and the Thai half is the
+      // apex's Thai-SERP copy, so the root route is stamped for URLs only.
+      // Rewriting it from the metadata would silently delete the Thai.
+      const outputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "gogocash-route-html-root-copy-"),
+      );
+      const shell = exportedShell();
+      fs.writeFileSync(path.join(outputDir, "index.html"), shell);
+
+      finalizeWebRoutes({ outputDir, siteUrl: SITE_URL });
+
+      const description = (html: string) =>
+        html.match(/<meta\s+name="description"[\s\S]*?\/>/)?.[0];
+      const index = fs.readFileSync(path.join(outputDir, "index.html"), "utf8");
+      expect(description(index)).toBe(description(shell));
+      expect(index.match(/<title>[\s\S]*?<\/title>/)?.[0]).toBe(
+        shell.match(/<title>[\s\S]*?<\/title>/)?.[0],
+      );
+      // ...while a non-root route does take the metadata copy.
+      const shops = fs.readFileSync(path.join(outputDir, "shops.html"), "utf8");
+      expect(description(shops)).toBe(
+        `<meta name="description" content="${PUBLIC_PAGE_METADATA["/shops"].description}" />`,
+      );
+      fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+
+    it("then stamping the root rewrites its URLs and nothing else", () => {
+      const shell = exportedShell();
+      const stamped = stampRouteUrls(shell, "https://app-staging.gogocash.co", "/");
+
+      expect(stamped).toContain(
+        '<link rel="canonical" href="https://app-staging.gogocash.co/" />',
+      );
+      expect(stamped).toContain(
+        '<meta property="og:url" content="https://app-staging.gogocash.co/" />',
+      );
+      // Everything that is not a URL-identity tag survives byte-for-byte.
+      const copy = (html: string) =>
+        [
+          html.match(/<title>[\s\S]*?<\/title>/)?.[0],
+          html.match(/<meta\s+name="description"[\s\S]*?\/>/)?.[0],
+          html.match(/<meta\s+property="og:title"[\s\S]*?\/>/)?.[0],
+          html.match(/<meta\s+property="og:description"[\s\S]*?\/>/)?.[0],
+          html.match(/<meta\s+name="twitter:description"[\s\S]*?\/>/)?.[0],
+        ];
+      expect(copy(stamped)).toEqual(copy(shell));
+    });
+
     it("then a staging export never claims to be the production apex", () => {
       const outputDir = fs.mkdtempSync(
         path.join(os.tmpdir(), "gogocash-route-html-staging-"),
@@ -235,6 +286,55 @@ describe("web route html", () => {
         expect(html, file).not.toContain('href="https://gogocash.co/"');
         expect(html, file).toContain("https://app-staging.gogocash.co");
       }
+      fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+
+    it("then a duplicated head tag fails the build instead of picking one", () => {
+      const doubled = exportedShell().replace(
+        /(<link rel="canonical"[^>]*\/>)/,
+        "$1\n    $1",
+      );
+      expect(() =>
+        buildRouteHtml(doubled, SITE_URL, "/shops", PUBLIC_PAGE_METADATA["/shops"]),
+      ).toThrow(/found 2/);
+    });
+
+    it("then copy with HTML-significant characters is escaped, not injected", () => {
+      const html = buildRouteHtml(exportedShell(), SITE_URL, "/shops", {
+        title: 'Deals " & <b>now</b>',
+        description: 'Save " & <script>alert(1)</script> more',
+      });
+
+      expect(html).toContain(
+        '<meta name="description" content="Save &quot; &amp; &lt;script&gt;alert(1)&lt;/script&gt; more" />',
+      );
+      expect(html).toContain("<title>Deals \" &amp; &lt;b&gt;now&lt;/b&gt;</title>");
+      expect(html).not.toContain("<script>alert(1)</script>");
+    });
+
+    it("then a route path that escapes the output dir is rejected", () => {
+      expect(() => routeHtmlFilename("/../evil")).toThrow(/must not traverse/);
+      for (const webPath of XML_SITEMAP_PATHS) {
+        expect(webPath, webPath).toMatch(/^\/[a-z-]*$/);
+      }
+      expect(() => routeHtmlFilename("https://evil.example/x")).toThrow(
+        /root-relative/,
+      );
+      expect(() => routeHtmlFilename("//evil.example/x")).toThrow(
+        /root-relative/,
+      );
+    });
+
+    it("then a route that would overwrite an exported asset fails the build", () => {
+      const outputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "gogocash-route-html-collision-"),
+      );
+      fs.writeFileSync(path.join(outputDir, "index.html"), exportedShell());
+      fs.writeFileSync(path.join(outputDir, "shops.html"), "<!-- emitted -->");
+
+      expect(() => finalizeWebRoutes({ outputDir, siteUrl: SITE_URL })).toThrow(
+        /refusing to overwrite an emitted asset/,
+      );
       fs.rmSync(outputDir, { recursive: true, force: true });
     });
 

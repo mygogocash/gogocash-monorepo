@@ -45,7 +45,9 @@ function escapeText(value) {
     .replaceAll(">", "&gt;");
 }
 
-export function absolutePageUrl(siteUrl, webPath) {
+// Module-private: stampRouteUrls and routeHtmlFilename are the only callers, and
+// knip fails the dead-code gate on an export nothing outside this file consumes.
+function absolutePageUrl(siteUrl, webPath) {
   if (
     typeof webPath !== "string" ||
     !webPath.startsWith("/") ||
@@ -61,67 +63,29 @@ export function absolutePageUrl(siteUrl, webPath) {
 }
 
 /**
+ * The tags that carry the page's IDENTITY as a URL: canonical, og:url and all
+ * three hreflang alternates. Split out from the copy replacements because the
+ * root route needs these — a staging export must not claim to be the apex —
+ * while its title and description must stay exactly as authored in the shell.
+ *
  * @param shellHtml the EXPORTED index.html (Expo has already injected the
  *   bundle <script> tags — building from public/index.html would ship a page
  *   with a correct <head> and no app).
  */
-export function buildRouteHtml(shellHtml, siteUrl, webPath, metadata) {
-  if (!metadata || !metadata.title || !metadata.description) {
-    throw new Error(`Missing title/description for route ${webPath}`);
-  }
-  const url = absolutePageUrl(siteUrl, webPath);
-  const href = escapeAttribute(url);
-  const title = escapeAttribute(metadata.title);
-  const description = escapeAttribute(metadata.description);
+export function stampRouteUrls(shellHtml, siteUrl, webPath) {
+  const href = escapeAttribute(absolutePageUrl(siteUrl, webPath));
 
-  let html = shellHtml;
-  html = replaceOnce(
-    html,
-    /<title>[\s\S]*?<\/title>/g,
-    `<title>${escapeText(metadata.title)}</title>`,
-    "<title>",
-  );
-  html = replaceOnce(
-    html,
-    /<meta\s+name="description"[\s\S]*?\/>/g,
-    `<meta name="description" content="${description}" />`,
-    'meta name="description"',
-  );
-  html = replaceOnce(
-    html,
+  let html = replaceOnce(
+    shellHtml,
     /<link\s+rel="canonical"[^>]*\/>/g,
     `<link rel="canonical" href="${href}" />`,
     'link rel="canonical"',
   );
   html = replaceOnce(
     html,
-    /<meta\s+property="og:title"[\s\S]*?\/>/g,
-    `<meta property="og:title" content="${title}" />`,
-    'meta property="og:title"',
-  );
-  html = replaceOnce(
-    html,
-    /<meta\s+property="og:description"[\s\S]*?\/>/g,
-    `<meta property="og:description" content="${description}" />`,
-    'meta property="og:description"',
-  );
-  html = replaceOnce(
-    html,
     /<meta\s+property="og:url"[^>]*\/>/g,
     `<meta property="og:url" content="${href}" />`,
     'meta property="og:url"',
-  );
-  html = replaceOnce(
-    html,
-    /<meta\s+name="twitter:title"[\s\S]*?\/>/g,
-    `<meta name="twitter:title" content="${title}" />`,
-    'meta name="twitter:title"',
-  );
-  html = replaceOnce(
-    html,
-    /<meta\s+name="twitter:description"[\s\S]*?\/>/g,
-    `<meta name="twitter:description" content="${description}" />`,
-    'meta name="twitter:description"',
   );
   // Both locales render from the same URL (the SPA switches language in place),
   // so every hreflang on a route points at that route, never at the homepage.
@@ -137,6 +101,61 @@ export function buildRouteHtml(shellHtml, siteUrl, webPath, metadata) {
 }
 
 /**
+ * URL stamping plus the route's own <head> copy. Only for non-root routes:
+ * index.html already carries the homepage's authored copy, which is bilingual
+ * (the Thai half targets Thai SERPs) and deliberately longer than the English
+ * OG text, so rewriting it from PUBLIC_PAGE_METADATA would delete the Thai.
+ *
+ * @param shellHtml the EXPORTED index.html — see stampRouteUrls.
+ */
+export function buildRouteHtml(shellHtml, siteUrl, webPath, metadata) {
+  if (!metadata || !metadata.title || !metadata.description) {
+    throw new Error(`Missing title/description for route ${webPath}`);
+  }
+  const title = escapeAttribute(metadata.title);
+  const description = escapeAttribute(metadata.description);
+
+  let html = stampRouteUrls(shellHtml, siteUrl, webPath);
+  html = replaceOnce(
+    html,
+    /<title>[\s\S]*?<\/title>/g,
+    `<title>${escapeText(metadata.title)}</title>`,
+    "<title>",
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="description"[\s\S]*?\/>/g,
+    `<meta name="description" content="${description}" />`,
+    'meta name="description"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:title"[\s\S]*?\/>/g,
+    `<meta property="og:title" content="${title}" />`,
+    'meta property="og:title"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:description"[\s\S]*?\/>/g,
+    `<meta property="og:description" content="${description}" />`,
+    'meta property="og:description"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/g,
+    `<meta name="twitter:title" content="${title}" />`,
+    'meta name="twitter:title"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/g,
+    `<meta name="twitter:description" content="${description}" />`,
+    'meta name="twitter:description"',
+  );
+  return html;
+}
+
+/**
  * `/shops` -> `shops.html`, matching the `$uri.html` leg of the nginx
  * try_files chain. `/` keeps the shell's own index.html and is never restamped.
  */
@@ -145,5 +164,11 @@ export function routeHtmlFilename(webPath) {
     throw new Error("The root route is served by index.html itself");
   }
   absolutePageUrl("https://example.invalid", webPath);
+  // The allowlist is a frozen in-repo constant, so this is not attacker
+  // reachable — it is here so that adding a path with a `..` segment fails the
+  // build instead of writing a file outside the export directory.
+  if (webPath.split("/").includes("..")) {
+    throw new Error(`Route path must not traverse, got ${JSON.stringify(webPath)}`);
+  }
   return `${webPath.slice(1)}.html`;
 }

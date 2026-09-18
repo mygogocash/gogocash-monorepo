@@ -115,6 +115,7 @@ DELIVERY_SCRIPTS=0
 # The enumerated entries below stay for documentation of intent.
 touched '^scripts/' && DELIVERY_SCRIPTS=1
 touched '^package\.json$' && DELIVERY_SCRIPTS=1
+touched '^apps/app/package\.json$' && DELIVERY_SCRIPTS=1
 touched '^\.githooks/pre-push$' && DELIVERY_SCRIPTS=1
 touched '^\.depot/workflows/ci\.yml$' && DELIVERY_SCRIPTS=1
 touched '^\.depot/workflows/devsecops\.yml$' && DELIVERY_SCRIPTS=1

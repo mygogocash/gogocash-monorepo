@@ -160,7 +160,12 @@ RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 # are generated for private PostHog symbolication and removed before the runtime
 # stage; they are never part of the public nginx image.
 COPY apps/app ./apps/app
-RUN npm run export:web -w @gogocash/mobile -- --source-maps
+# `npm run X -- --flag` appends to the END of the script string, and export:web
+# ends in the route-stamping step, so a trailing `-- --source-maps` would reach
+# finalize-web-routes.mjs (which ignores unknown argv) instead of expo, and the
+# map_count assertion below would fail the bake. Pass the intent as an env var,
+# the same way WEB_EXPORT_DIR is passed.
+RUN WEB_EXPORT_SOURCE_MAPS=1 npm run export:web -w @gogocash/mobile
 
 # BuildKit intentionally excludes secret values from cache keys. Depot deploy
 # targets replace this non-secret nonce on every workflow attempt so the

@@ -15,7 +15,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PUBLIC_PAGE_METADATA } from "./webPublicContent.mjs";
-import { buildRouteHtml, routeHtmlFilename } from "./webRouteHtml.mjs";
+import {
+  buildRouteHtml,
+  routeHtmlFilename,
+  stampRouteUrls,
+} from "./webRouteHtml.mjs";
 
 const mobileRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -42,13 +46,16 @@ export function finalizeWebRoutes({
     if (webPath === "/") {
       // The shell hardcodes the production apex in its canonical, og:url and
       // hreflang, so a preview or staging export shipped a homepage claiming to
-      // BE https://gogocash.co/. Restamping it from siteUrl is a no-op for the
-      // production build (siteUrl IS the apex there) and keeps every other
-      // environment honest.
-      fs.writeFileSync(
-        shellPath,
-        buildRouteHtml(shellHtml, siteUrl, webPath, page),
-      );
+      // BE https://gogocash.co/. Restamping those three from siteUrl is a no-op
+      // for the production build (siteUrl IS the apex there) and keeps every
+      // other environment honest.
+      //
+      // URLs only: the homepage's own <title> and <meta name="description"> are
+      // authored in public/index.html and the description is BILINGUAL, with a
+      // Thai half that PUBLIC_PAGE_METADATA["/"] deliberately does not carry
+      // (that entry pins the English OG copy). Running the full copy rewrite
+      // here would delete the Thai from our highest-value indexed page.
+      fs.writeFileSync(shellPath, stampRouteUrls(shellHtml, siteUrl, webPath));
       written.push("index.html");
       continue;
     }

@@ -17,10 +17,11 @@ test("Railway web image strips maps without BuildKit secret mounts", () => {
   const dockerfile = read("apps/app/Dockerfile.web.railway");
 
   assert.match(dockerfile, /npm run export:web -w @gogocash\/mobile/);
-  assert.doesNotMatch(
-    dockerfile,
-    /npm run export:web -w @gogocash\/mobile -- --source-maps/,
-  );
+  // Railway exports WITHOUT maps. The switch is the env var export:web reads,
+  // not a trailing `-- --source-maps`, which npm would append to the LAST
+  // command of the chain (the route-stamping step) rather than to expo.
+  assert.doesNotMatch(dockerfile, /WEB_EXPORT_SOURCE_MAPS/);
+  assert.doesNotMatch(dockerfile, /^RUN[^\n]*--source-maps/m);
   // Railway Metal rejects RUN --mount=type=secret at parse time.
   assert.doesNotMatch(dockerfile, /--mount=type=secret/);
   assert.doesNotMatch(dockerfile, /^RUN --mount=type=secret/m);
@@ -52,7 +53,7 @@ test("Depot web image generates, injects, uploads, then removes exact source map
   );
   assert.match(
     dockerfile,
-    /npm run export:web -w @gogocash\/mobile -- --source-maps/,
+    /WEB_EXPORT_SOURCE_MAPS=1 npm run export:web -w @gogocash\/mobile$/m,
   );
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_API_KEY/);
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_PROJECT_ID/);
@@ -91,6 +92,34 @@ test("Depot web image generates, injects, uploads, then removes exact source map
       inject < upload &&
       upload < remove &&
       remove < copy,
+  );
+});
+
+test("export:web hands --source-maps to expo, not to the route-stamping tail", () => {
+  // Regression guard. `npm run X -- --flag` appends to the END of the script
+  // string, so when export:web grew a `&& node scripts/finalize-web-routes.mjs`
+  // tail, the Dockerfile's trailing `-- --source-maps` started landing on the
+  // stamping script — which ignores unknown argv — and expo silently emitted
+  // zero maps. The Dockerfile text was unchanged, so a grep-only assertion
+  // stayed green. Assert the mechanism instead.
+  const script = JSON.parse(read("apps/app/package.json")).scripts[
+    "export:web"
+  ];
+
+  const flag = script.indexOf("${WEB_EXPORT_SOURCE_MAPS:+--source-maps}");
+  const expo = script.indexOf("expo export --platform web");
+  const stamp = script.indexOf("node scripts/finalize-web-routes.mjs");
+
+  assert.ok(expo > -1, "export:web must run the expo web export");
+  assert.ok(stamp > -1, "export:web must stamp the per-route shells");
+  assert.ok(
+    flag > expo && flag < stamp,
+    "the --source-maps switch must sit on the expo command, before the stamping step",
+  );
+  // And nothing may reintroduce the trailing-argv form.
+  assert.doesNotMatch(
+    read("apps/app/Dockerfile.web.depot"),
+    /npm run export:web[^\n]*-- --source-maps/,
   );
 });
 
