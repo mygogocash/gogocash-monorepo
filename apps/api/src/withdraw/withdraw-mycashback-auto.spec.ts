@@ -188,7 +188,7 @@ describe('withdraw-mycashback-auto', () => {
       expect(built.fields).not.toHaveProperty('parent_withdraw_id');
     });
 
-    it('given zero available MCB > then returns null fields', () => {
+    it('given zero available MCB with include requested > then gate-blocks rather than silently skipping', () => {
       const built = buildAutoMyCashbackWithdrawFields(
         { currency: 'THB', amount_total: 25 },
         new Types.ObjectId(),
@@ -201,6 +201,8 @@ describe('withdraw-mycashback-auto', () => {
         { availableGgcThb: 50, ggcWithdrawFeeThb: 20 },
       );
       expect(built.fields).toBeNull();
+      expect(built.gateBlocked).toBe(true);
+      expect(built.gateMessage).toMatch(/available MyCashback/i);
     });
 
     it('given available GGC below floor > then returns gateBlocked', () => {

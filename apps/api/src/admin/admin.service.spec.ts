@@ -42,6 +42,7 @@ import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-r
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { CountriesService } from 'src/countries/countries.service';
+import { WITHDRAW_MCB_HALF_INCOMPLETE } from 'src/withdraw/withdraw-dual-payout';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
 function makeQuery<T>(value: T) {
@@ -145,7 +146,7 @@ describe('AdminService', () => {
       countDocuments: jest.fn(),
     };
     withdrawModel = {
-      find: jest.fn(),
+      find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn().mockReturnValue(
         makeQuery({
           status: 'pending',
@@ -1327,6 +1328,7 @@ describe('AdminService', () => {
             _id: id,
             user_id: ownerId,
             slip_file: 'stored-evidence',
+            mycashback_companion_amount: 88,
           }),
         ),
       );
@@ -1337,6 +1339,15 @@ describe('AdminService', () => {
         makeQuery(
           bankWithdraw({ _id: id, user_id: ownerId, status: 'approved' }),
         ),
+      );
+      withdrawModel.find.mockReturnValue(
+        makeQuery([
+          {
+            amount_net: 88,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ]),
       );
       withdrawModel.updateMany.mockReturnValue(
         makeQuery({ acknowledged: true, matchedCount: 1, modifiedCount: 1 }),
@@ -1362,13 +1373,97 @@ describe('AdminService', () => {
       expect(withdrawModel.updateMany).toHaveBeenCalledWith(
         {
           parent_withdraw_id: expect.any(Types.ObjectId),
-          method: 'bank_transfer',
+          mycashback_voided_at: null,
           status: 'pending',
         },
         { $set: { status: 'approved' } },
         { session },
       );
       expect(storedMediaService.upload).not.toHaveBeenCalled();
+    });
+
+    it('updateRequestWithdraw > given expected MCB half and no companion (#2766) > then refuses and does not mark complete', async () => {
+      const id = new Types.ObjectId().toString();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            slip_file: 'stored-evidence',
+            mycashback_companion_amount: 88,
+          }),
+        ),
+      );
+      userModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: ownerId, wallet_frozen: false }),
+      );
+      withdrawModel.find.mockReturnValue(makeQuery([]));
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: WITHDRAW_MCB_HALF_INCOMPLETE,
+          reason: 'missing_companion',
+          expected_mcb: 88,
+          actual_mcb: 0,
+        }),
+      });
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateRequestWithdraw > given companion update matches nothing (#2766) > then refuses to mark complete', async () => {
+      const id = new Types.ObjectId().toString();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            slip_file: 'stored-evidence',
+            mycashback_companion_amount: 40,
+          }),
+        ),
+      );
+      userModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: ownerId, wallet_frozen: false }),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(
+          bankWithdraw({ _id: id, user_id: ownerId, status: 'approved' }),
+        ),
+      );
+      withdrawModel.find.mockReturnValue(
+        makeQuery([
+          {
+            amount_net: 40,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ]),
+      );
+      withdrawModel.updateMany.mockReturnValue(
+        makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+      );
+
+      await expect(
+        service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: WITHDRAW_MCB_HALF_INCOMPLETE,
+          reason: 'partial_update',
+        }),
+      });
     });
 
     describe('ask member to update payout details', () => {
@@ -1753,7 +1848,7 @@ describe('AdminService', () => {
       expect(withdrawModel.updateMany).toHaveBeenCalledWith(
         {
           parent_withdraw_id: expect.any(Types.ObjectId),
-          method: 'bank_transfer',
+          mycashback_voided_at: null,
           status: 'pending',
         },
         { $set: { status: 'rejected' } },

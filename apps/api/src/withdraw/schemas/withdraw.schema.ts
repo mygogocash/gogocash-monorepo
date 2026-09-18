@@ -129,6 +129,15 @@ export class Withdraw {
   @Prop({ required: false, ref: 'Withdraw', type: Types.ObjectId })
   parent_withdraw_id?: Types.ObjectId;
 
+  /**
+   * #2766 — snapshot of the MyCashback companion amount booked with this
+   * parent. `0` means the request was GGC-only. A positive value is the amount
+   * the matching MCB half MUST settle before this parent may be marked
+   * complete. Absent on legacy rows written before the snapshot existed.
+   */
+  @Prop({ required: false, type: Number })
+  mycashback_companion_amount?: number;
+
   @Prop({ required: false })
   rate: number;
 

@@ -112,6 +112,14 @@ import {
   buildAutoMyCashbackWithdrawFields,
   shouldAutoIncludeMyCashback,
 } from './withdraw-mycashback-auto';
+import {
+  bankTransferPayoutAmount,
+  dualPayoutIncompleteConflict,
+  evaluateDualPayoutSettlement,
+  liveCompanionMongoFilter,
+  type DualPayoutCompanionRow,
+  WITHDRAW_MCB_HALF_INCOMPLETE,
+} from './withdraw-dual-payout';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import {
   Conversion,
@@ -2737,7 +2745,7 @@ export class WithdrawService {
        */
       market?: string;
     },
-  ): Promise<Types.ObjectId | undefined> {
+  ): Promise<{ id: Types.ObjectId; amount: number }> {
     const myCashback = await this.checkWithdrawMyCashback(userId);
     let availableGgcThb = options.availableGgcThb;
     if (availableGgcThb == null) {
@@ -2762,14 +2770,146 @@ export class WithdrawService {
       });
     }
     if (!built.fields) {
-      return undefined;
+      // #2766 — include_mycashback true must never silently skip the MCB half.
+      throw new BadRequestException({
+        statusCode: 400,
+        code: WITHDRAW_MCB_HALF_INCOMPLETE,
+        message:
+          'MyCashback was requested but the matching companion could not be booked.',
+      });
     }
     const [created] = await this.withdrawModel.create(
       // #1890 — inherit the parent's market so one payout is one bucket.
       [{ ...built.fields, market: options.market }],
       { session },
     );
-    return created?._id;
+    if (!created?._id) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: WITHDRAW_MCB_HALF_INCOMPLETE,
+        message:
+          'MyCashback was requested but the matching companion could not be booked.',
+      });
+    }
+    const companionAmount = Number(built.fields.amount_net);
+    const stamped = await this.withdrawModel.updateOne(
+      { _id: parentWithdrawId },
+      { $set: { mycashback_companion_amount: companionAmount } },
+      { session },
+    );
+    if (Number(stamped.matchedCount ?? 0) !== 1) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: WITHDRAW_MCB_HALF_INCOMPLETE,
+        message:
+          'MyCashback was requested but the parent withdrawal could not record the matching half.',
+      });
+    }
+    return { id: created._id, amount: companionAmount };
+  }
+
+  private async loadLiveCompanionRows(
+    parentId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<DualPayoutCompanionRow[]> {
+    const query = this.withdrawModel.find(liveCompanionMongoFilter(parentId));
+    if (session) query.session(session);
+    return (await query.lean()) as DualPayoutCompanionRow[];
+  }
+
+  /**
+   * #2766 — refuse before the parent write when the matching MCB half is
+   * missing or not payable. Unit tests can observe that the parent CAS never
+   * ran; the transaction still rolls the pair back if a later write fails.
+   */
+  private async assertDualPayoutReady(
+    parentId: Types.ObjectId,
+    previousStatus: string,
+    nextStatus: string,
+    expectedCompanionAmount: number | null | undefined,
+    session?: ClientSession,
+  ): Promise<DualPayoutCompanionRow[]> {
+    const companions = await this.loadLiveCompanionRows(parentId, session);
+    const ready = evaluateDualPayoutSettlement({
+      expectedCompanionAmount,
+      companions,
+      previousStatus,
+      nextStatus,
+    });
+    if (!ready.ok) {
+      throw dualPayoutIncompleteConflict(ready);
+    }
+    return companions;
+  }
+
+  /**
+   * Idempotent replay of an already-settled parent. Pending companions must
+   * not be promoted here — that would mark the MCB half complete without a
+   * payout decision. Shortfall stays a 409.
+   */
+  private async assertDualPayoutReplaySettled(
+    parentId: Types.ObjectId,
+    settledStatus: string,
+    expectedCompanionAmount: number | null | undefined,
+  ): Promise<void> {
+    const companions = await this.loadLiveCompanionRows(parentId);
+    const replay = evaluateDualPayoutSettlement({
+      expectedCompanionAmount,
+      companions,
+      previousStatus: settledStatus,
+      nextStatus: settledStatus,
+      companionUpdateMatchedCount: 0,
+    });
+    if (!replay.ok) {
+      throw dualPayoutIncompleteConflict(replay);
+    }
+  }
+
+  /**
+   * #2766 — settle live MyCashback companions with the parent, or refuse.
+   * Must run in the same transaction as the parent status write.
+   */
+  private async assertAndSettleCompanions(
+    parentId: Types.ObjectId,
+    previousStatus: string,
+    nextStatus: string,
+    expectedCompanionAmount: number | null | undefined,
+    session: ClientSession,
+    companions?: DualPayoutCompanionRow[],
+  ): Promise<number> {
+    const live =
+      companions ?? (await this.loadLiveCompanionRows(parentId, session));
+    const before = evaluateDualPayoutSettlement({
+      expectedCompanionAmount,
+      companions: live,
+      previousStatus,
+      nextStatus,
+    });
+    if (!before.ok) {
+      throw dualPayoutIncompleteConflict(before);
+    }
+    const updated = await this.withdrawModel.updateMany(
+      {
+        ...liveCompanionMongoFilter(parentId),
+        status: previousStatus,
+      },
+      { $set: { status: nextStatus } },
+      { session },
+    );
+    const matchedCount = Number(
+      updated.matchedCount ?? updated.modifiedCount ?? 0,
+    );
+    const after = evaluateDualPayoutSettlement({
+      expectedCompanionAmount,
+      companions: live,
+      previousStatus,
+      nextStatus,
+      companionUpdateMatchedCount: matchedCount,
+    });
+    if (!after.ok) {
+      throw dualPayoutIncompleteConflict(after);
+    }
+    return matchedCount;
   }
 
   async checkWithdrawMyCashback(
@@ -3551,7 +3691,7 @@ export class WithdrawService {
             shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
           ) {
             const feeRate = await this.feeRateModel.findOne().exec();
-            autoRecordId = await this.createGatedMyCashbackCompanion(
+            const companion = await this.createGatedMyCashbackCompanion(
               id,
               new Types.ObjectId(user._id),
               {
@@ -3567,6 +3707,7 @@ export class WithdrawService {
                 market: this.denormalisedRowMarket(user),
               },
             );
+            autoRecordId = companion.id;
           }
           return {
             record: promoted,
@@ -3646,6 +3787,7 @@ export class WithdrawService {
               conversion_id: normalizedConversionIds,
               rate: createWithdrawDto?.rate || 0,
               mycashback_id: [],
+              mycashback_companion_amount: 0,
               idempotency_key: idempotencyKey,
               idempotency_effect_hash: idempotencyEffectHash,
               // `reserved` proves no external submission owner has claimed the
@@ -3660,7 +3802,7 @@ export class WithdrawService {
         let autoRecordId: Types.ObjectId | undefined;
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
           const feeRate = await this.feeRateModel.findOne().exec();
-          autoRecordId = await this.createGatedMyCashbackCompanion(
+          const companion = await this.createGatedMyCashbackCompanion(
             id,
             new Types.ObjectId(user._id),
             {
@@ -3676,6 +3818,7 @@ export class WithdrawService {
               market: this.denormalisedRowMarket(user),
             },
           );
+          autoRecordId = companion.id;
         }
         return { record, autoRecordId, replayed: false };
       });
@@ -4575,6 +4718,11 @@ export class WithdrawService {
       before.status === 'paid' &&
       String(before.tx_hash ?? '').toLowerCase() === canonicalTxHash
     ) {
+      await this.assertDualPayoutReplaySettled(
+        withdrawObjectId,
+        'paid',
+        before.mycashback_companion_amount,
+      );
       return { success: true, data: before };
     }
     if (before.status !== 'pending') {
@@ -4623,6 +4771,13 @@ export class WithdrawService {
               'This tx_hash is already recorded on another withdrawal',
             );
           }
+          const companions = await this.assertDualPayoutReady(
+            withdrawObjectId,
+            'pending',
+            'paid',
+            before.mycashback_companion_amount,
+            session,
+          );
           const paid = await this.withdrawModel.findOneAndUpdate(
             {
               _id: withdrawObjectId,
@@ -4645,6 +4800,14 @@ export class WithdrawService {
             { returnDocument: 'after', session },
           );
           if (!paid) return null;
+          await this.assertAndSettleCompanions(
+            withdrawObjectId,
+            'pending',
+            'paid',
+            before.mycashback_companion_amount,
+            session,
+            companions,
+          );
           await this.adminActivity.appendRequired(
             {
               actor_type: 'admin',
@@ -4786,9 +4949,10 @@ export class WithdrawService {
       );
     }
     if (before.status === 'approved') {
-      await this.withdrawModel.updateMany(
-        { parent_withdraw_id: withdrawObjectId, status: 'pending' },
-        { $set: { status: 'approved' } },
+      await this.assertDualPayoutReplaySettled(
+        withdrawObjectId,
+        'approved',
+        before.mycashback_companion_amount,
       );
       return { success: true, data: before };
     }
@@ -4805,6 +4969,13 @@ export class WithdrawService {
     const approval = await this.runSerializedWithdraw(
       String(before.user_id),
       async (session) => {
+        const companions = await this.assertDualPayoutReady(
+          withdrawObjectId,
+          'pending',
+          'approved',
+          before.mycashback_companion_amount,
+          session,
+        );
         const primary = await this.withdrawModel.findOneAndUpdate(
           {
             _id: withdrawObjectId,
@@ -4823,12 +4994,14 @@ export class WithdrawService {
           { returnDocument: 'after', session },
         );
         if (!primary) return { companionCount: 0, primary: null };
-        const companions = await this.withdrawModel.updateMany(
-          { parent_withdraw_id: withdrawObjectId, status: 'pending' },
-          { $set: { status: 'approved' } },
-          { session },
+        const companionCount = await this.assertAndSettleCompanions(
+          withdrawObjectId,
+          'pending',
+          'approved',
+          before.mycashback_companion_amount,
+          session,
+          companions,
         );
-        const companionCount = Number(companions.modifiedCount ?? 0);
         await this.adminActivity.appendRequired(
           {
             actor_type: 'admin',
@@ -5034,6 +5207,9 @@ export class WithdrawService {
           bank_name: bankName,
           coupon_code: couponCode,
           currency,
+          ...(shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
+            ? { include_mycashback: true }
+            : {}),
         }),
       )
       .digest('hex');
@@ -5042,7 +5218,11 @@ export class WithdrawService {
     // V-2 + P1-TX: balance gate, coupon eligibility, inventory, and writes all
     // run inside the per-user serialized transaction so concurrent redeems cannot
     // bypass usage_per_user / quantity checks with a stale pre-txn count.
-    let command: { record: WithdrawDocument; replayed: boolean };
+    let command: {
+      record: WithdrawDocument;
+      replayed: boolean;
+      companionAmount: number;
+    };
     try {
       command = await this.runSerializedWithdraw(id, async (session) => {
         const existingCommand = await this.withdrawModel
@@ -5082,7 +5262,7 @@ export class WithdrawService {
               message: decision.message,
             });
           }
-          return { record: existingCommand, replayed: true };
+          return { record: existingCommand, replayed: true, companionAmount: 0 };
         }
 
         const fee = await this.feeRateModel.findOne().exec();
@@ -5235,6 +5415,7 @@ export class WithdrawService {
               currency,
               conversion_id: createWithdrawDto.conversion_ids || [],
               mycashback_id: [],
+              mycashback_companion_amount: 0,
               idempotency_key: idempotencyKey,
               idempotency_effect_hash: idempotencyEffectHash,
               withdraw_fee_base: preview.base_fee,
@@ -5295,8 +5476,9 @@ export class WithdrawService {
             { session },
           );
         }
+        let companionAmount = 0;
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
-          await this.createGatedMyCashbackCompanion(
+          const companion = await this.createGatedMyCashbackCompanion(
             id,
             new Types.ObjectId(user._id),
             {
@@ -5312,6 +5494,7 @@ export class WithdrawService {
               market: this.denormalisedRowMarket(user),
             },
           );
+          companionAmount = companion.amount;
         }
 
         const actorLabel = user.username || user.email || String(user._id);
@@ -5379,23 +5562,28 @@ export class WithdrawService {
           );
         }
 
-        return { record, replayed: false };
+        return { record, replayed: false, companionAmount };
       });
     } catch (err: unknown) {
       this.rethrowAfterWithdrawBlock(id, err);
     }
     if (!command.replayed) {
+      const transferAmount = bankTransferPayoutAmount(
+        amountNet,
+        command.companionAmount,
+        command.record.withdraw_fee_final,
+      );
       this.captureWithdrawRequested({
         userId: id,
         withdrawMethod: 'bank_transfer',
-        amount: amountNet,
+        amount: transferAmount,
         currency,
         withdrawalId: String(command.record._id),
       });
       this.alertOpsWithdrawRequested({
         userId: id,
         withdrawMethod: 'bank_transfer',
-        amount: amountNet,
+        amount: transferAmount,
         currency,
         withdrawalId: String(command.record._id),
       });

@@ -39,16 +39,14 @@ export function resolveAutoMyCashbackWithdrawAmount(
   const available =
     currency === 'THB' ? snapshot.availableTHB : snapshot.availableUSD;
 
-  if (!Number.isFinite(available) || available <= 0) {
-    return { amount: 0 };
-  }
-
   const commandAmount =
     typeof amountTotal === 'number' &&
     Number.isFinite(amountTotal) &&
     amountTotal > 0
       ? amountTotal
-      : available;
+      : Number.isFinite(available) && available > 0
+        ? available
+        : 0;
 
   const currencyNorm = String(currency ?? '')
     .trim()
@@ -56,6 +54,8 @@ export function resolveAutoMyCashbackWithdrawAmount(
 
   // Earn-to-unlock applies to THB (and rejects non-THB when a gate context is
   // supplied — create paths always pass context when include_mycashback is on).
+  // Run the gate BEFORE the zero-available short-circuit: include_mycashback
+  // true + no MCB must fail closed (`no_mcb_available`), not silently skip.
   if (gateContext) {
     const gate = evaluateMyCashbackWithdrawGate({
       includeMyCashback: true,
@@ -73,6 +73,10 @@ export function resolveAutoMyCashbackWithdrawAmount(
       };
     }
     return { amount: gate.includedMcbThb };
+  }
+
+  if (!Number.isFinite(available) || available <= 0) {
+    return { amount: 0 };
   }
 
   // Legacy pairing (tests / callers without gate context).

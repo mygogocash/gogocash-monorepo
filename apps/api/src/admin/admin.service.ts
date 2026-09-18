@@ -53,6 +53,12 @@ import {
 } from './restore-withdraw-fee-coupon';
 import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
 import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
+import {
+  dualPayoutIncompleteConflict,
+  evaluateDualPayoutSettlement,
+  liveCompanionMongoFilter,
+  type DualPayoutCompanionRow,
+} from 'src/withdraw/withdraw-dual-payout';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
@@ -826,6 +832,24 @@ export class AdminService {
           return;
         }
 
+        let liveCompanions: DualPayoutCompanionRow[] = [];
+        if (statusChanged) {
+          liveCompanions = (await this.withdrawModel
+            .find(liveCompanionMongoFilter(withdrawId))
+            .session(session)
+            .lean()
+            .exec()) as DualPayoutCompanionRow[];
+          const ready = evaluateDualPayoutSettlement({
+            expectedCompanionAmount: existing.mycashback_companion_amount,
+            companions: liveCompanions,
+            previousStatus,
+            nextStatus,
+          });
+          if (!ready.ok) {
+            throw dualPayoutIncompleteConflict(ready);
+          }
+        }
+
         const withdrawCas: Record<string, unknown> = {
           _id: withdrawId,
           status: existing.status,
@@ -880,8 +904,7 @@ export class AdminService {
           const companions = await this.withdrawModel
             .updateMany(
               {
-                parent_withdraw_id: withdrawId,
-                method: 'bank_transfer',
+                ...liveCompanionMongoFilter(withdrawId),
                 status: existing.status,
               },
               mongoSetUpdate({
@@ -900,7 +923,19 @@ export class AdminService {
               { session },
             )
             .exec();
-          companionStatusChanges = companions.modifiedCount;
+          companionStatusChanges = Number(
+            companions.matchedCount ?? companions.modifiedCount ?? 0,
+          );
+          const settled = evaluateDualPayoutSettlement({
+            expectedCompanionAmount: existing.mycashback_companion_amount,
+            companions: liveCompanions,
+            previousStatus,
+            nextStatus,
+            companionUpdateMatchedCount: companionStatusChanges,
+          });
+          if (!settled.ok) {
+            throw dualPayoutIncompleteConflict(settled);
+          }
         }
 
         if (statusChanged && nextStatus === 'rejected') {

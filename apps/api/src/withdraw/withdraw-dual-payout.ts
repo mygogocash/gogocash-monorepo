@@ -1,0 +1,230 @@
+/**
+ * Dual-payout (GGC + MyCashback companion) settlement contract (#2766).
+ *
+ * Booking still stays opt-in (`include_mycashback: true`, #1159). Once that
+ * companion is requested, both legs are one payout: either half failing must
+ * refuse to mark the parent complete, and the shortfall must be visible.
+ */
+
+import { ConflictException } from '@nestjs/common';
+
+import {
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
+} from './withdraw-status';
+
+export const WITHDRAW_MCB_HALF_INCOMPLETE = 'WITHDRAW_MCB_HALF_INCOMPLETE';
+
+export type DualPayoutCompanionRow = {
+  amount_net?: number;
+  amount_total?: number;
+  status?: string;
+  mycashback_voided_at?: Date | string | null;
+};
+
+export type DualPayoutSettlementReason =
+  | 'missing_companion'
+  | 'amount_mismatch'
+  | 'companion_not_pending'
+  | 'partial_update';
+
+export type DualPayoutSettlementOk = {
+  ok: true;
+  requiredAmount: number;
+  companionCount: number;
+};
+
+export type DualPayoutSettlementFail = {
+  ok: false;
+  code: typeof WITHDRAW_MCB_HALF_INCOMPLETE;
+  reason: DualPayoutSettlementReason;
+  message: string;
+  expectedAmount: number;
+  actualAmount: number;
+  companionCount: number;
+};
+
+export type DualPayoutSettlementResult =
+  | DualPayoutSettlementOk
+  | DualPayoutSettlementFail;
+
+/** Money is compared at 2dp so binary drift never settles a shortfall. */
+export function money2(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.round((parsed + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Pairing rule: withdraw X pays min(X, available MCB) on the companion leg.
+ * Returns 0 when either side is missing or non-positive.
+ */
+export function expectedMyCashbackCompanionAmount(
+  requestAmount: number,
+  availableMcb: number,
+): number {
+  const request = money2(requestAmount);
+  const available = money2(availableMcb);
+  if (request <= 0 || available <= 0) return 0;
+  return Math.min(request, available);
+}
+
+/**
+ * Bank-transfer wire amount: GGC + MCB − fee. Same formula the SLA reminder
+ * and admin amount cell already use so ops cannot be told to pay GGC only.
+ */
+export function bankTransferPayoutAmount(
+  ggc: unknown,
+  mcb: unknown,
+  fee: unknown,
+): number {
+  return Math.max(0, money2(money2(ggc) + money2(mcb) - money2(fee)));
+}
+
+export function liveCompanions<T extends DualPayoutCompanionRow>(
+  companions: readonly T[],
+): T[] {
+  return companions.filter((row) => row.mycashback_voided_at == null);
+}
+
+export function companionLegAmount(row: DualPayoutCompanionRow): number {
+  const net = Number(row.amount_net);
+  if (Number.isFinite(net)) return money2(net);
+  return money2(row.amount_total);
+}
+
+export function liveCompanionMongoFilter(parentWithdrawId: unknown): {
+  parent_withdraw_id: unknown;
+  mycashback_voided_at: null;
+} {
+  return {
+    parent_withdraw_id: parentWithdrawId,
+    mycashback_voided_at: null,
+  };
+}
+
+function fail(
+  reason: DualPayoutSettlementReason,
+  expectedAmount: number,
+  actualAmount: number,
+  companionCount: number,
+  message: string,
+): DualPayoutSettlementFail {
+  return {
+    ok: false,
+    code: WITHDRAW_MCB_HALF_INCOMPLETE,
+    reason,
+    message,
+    expectedAmount,
+    actualAmount,
+    companionCount,
+  };
+}
+
+/**
+ * Fail-closed check before a parent may be marked settled (approved/paid).
+ *
+ * `expectedCompanionAmount`:
+ * - `> 0`: the matching MCB half MUST exist at that amount
+ * - `0`: opt-out / no MCB half required
+ * - `null`/`undefined`: legacy row — any live companion still has to settle
+ *
+ * Pass `companionUpdateMatchedCount` AFTER the companion `updateMany` so a
+ * no-op write cannot look like both halves paid.
+ */
+export function evaluateDualPayoutSettlement(input: {
+  expectedCompanionAmount?: number | null;
+  companions: readonly DualPayoutCompanionRow[];
+  previousStatus: string;
+  nextStatus: string;
+  companionUpdateMatchedCount?: number;
+}): DualPayoutSettlementResult {
+  const next = canonicalWithdrawStatus(input.nextStatus);
+  const previous = canonicalWithdrawStatus(input.previousStatus);
+  const live = liveCompanions(input.companions);
+  const actualAmount = money2(
+    live.reduce((sum, row) => sum + companionLegAmount(row), 0),
+  );
+  const expected =
+    input.expectedCompanionAmount == null
+      ? null
+      : money2(input.expectedCompanionAmount);
+  const requiredAmount = expected ?? actualAmount;
+
+  if (!isSettledWithdrawStatus(next)) {
+    return { ok: true, requiredAmount, companionCount: live.length };
+  }
+
+  if (expected != null && expected > 0) {
+    if (live.length === 0) {
+      return fail(
+        'missing_companion',
+        expected,
+        0,
+        0,
+        'This withdrawal cannot be marked complete because the matching MyCashback half was not booked.',
+      );
+    }
+    if (actualAmount !== expected) {
+      return fail(
+        'amount_mismatch',
+        expected,
+        actualAmount,
+        live.length,
+        `This withdrawal cannot be marked complete because the MyCashback half is ${actualAmount.toFixed(2)}, expected ${expected.toFixed(2)}.`,
+      );
+    }
+  }
+
+  const pending = live.filter(
+    (row) => canonicalWithdrawStatus(row.status) === previous,
+  );
+  const alreadySettled = live.filter((row) =>
+    isSettledWithdrawStatus(row.status),
+  );
+  if (pending.length + alreadySettled.length !== live.length) {
+    return fail(
+      'companion_not_pending',
+      requiredAmount,
+      actualAmount,
+      live.length,
+      'This withdrawal cannot be marked complete because a MyCashback companion is not in a payable state.',
+    );
+  }
+
+  if (input.companionUpdateMatchedCount != null) {
+    const needUpdate = pending.length;
+    if (
+      needUpdate > 0 &&
+      input.companionUpdateMatchedCount !== needUpdate
+    ) {
+      return fail(
+        'partial_update',
+        requiredAmount,
+        actualAmount,
+        live.length,
+        'This withdrawal cannot be marked complete because the MyCashback half did not settle with the GoGoCash half.',
+      );
+    }
+  }
+
+  return {
+    ok: true,
+    requiredAmount,
+    companionCount: live.length,
+  };
+}
+
+export function dualPayoutIncompleteConflict(
+  result: DualPayoutSettlementFail,
+): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: result.code,
+    message: result.message,
+    expected_mcb: result.expectedAmount,
+    actual_mcb: result.actualAmount,
+    companion_count: result.companionCount,
+    reason: result.reason,
+  });
+}

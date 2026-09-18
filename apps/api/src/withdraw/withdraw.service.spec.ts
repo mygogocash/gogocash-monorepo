@@ -44,6 +44,7 @@ import {
 } from 'src/tasks/legacy-reward-manifest';
 import { legacyRankPayoutKey } from 'src/tasks/legacy-reward-identity';
 import { ChainRecordRejectedError } from './withdraw-chain';
+import { WITHDRAW_MCB_HALF_INCOMPLETE } from './withdraw-dual-payout';
 import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
@@ -146,6 +147,18 @@ async function buildService(): Promise<Mocks> {
       : undefined,
   );
   const withdrawModel = makeModelMock();
+  // Dual-payout settlement reads companions via find().session().lean() and
+  // stamps the parent snapshot with updateOne. Default to GGC-only so tests
+  // that never book a companion stay green.
+  withdrawModel.find.mockReturnValue(queryResult([]));
+  withdrawModel.updateOne.mockResolvedValue({
+    matchedCount: 1,
+    modifiedCount: 1,
+  });
+  withdrawModel.updateMany.mockResolvedValue({
+    matchedCount: 0,
+    modifiedCount: 0,
+  });
   const feeRateModel = makeModelMock();
   // MiniPay intake now resolves the same withdraw fee preview as bank transfer
   // (#2185 Phase 1a). Default a USD-lane scalar so happy-path tests outside the
@@ -2725,6 +2738,165 @@ describe('WithdrawService', () => {
       expect(companion.mycashback_id.map(String)).toEqual([
         String(myCashbackId),
       ]);
+      expect(mocks.withdrawModel.updateOne).toHaveBeenCalledWith(
+        { _id: primaryId },
+        { $set: { mycashback_companion_amount: 50 } },
+        { session: expect.anything() },
+      );
+    });
+
+    it('createBankTransfer > given include_mycashback and MCB ≥ X (#2766) > then books X on both legs', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      const myCashbackId = new Types.ObjectId();
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({
+          minimum_withdraw_thb: 1,
+          minimum_withdraw_usd: 1,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 0,
+        }),
+      );
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 200, netAmountTHB: 200 } as never);
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 130,
+        availableUSD: 0,
+        conversionIdMyCashback: [myCashbackId],
+      } as never);
+      const primaryId = new Types.ObjectId();
+      mocks.withdrawModel.create
+        .mockResolvedValueOnce([
+          { _id: primaryId, withdraw_fee_final: 20, amount_net: 88 },
+        ])
+        .mockResolvedValueOnce([{ _id: new Types.ObjectId() }]);
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          amount_net: 88,
+          bank_name: 'KBANK',
+          currency: 'THB',
+          include_mycashback: true,
+        } as never,
+        VALID_USER_ID,
+        'idem-bank-mcb-ge-x',
+      );
+
+      const companion = mocks.withdrawModel.create.mock.calls[1][0][0];
+      expect(companion.amount_net).toBe(88);
+      expect(mocks.withdrawModel.updateOne).toHaveBeenCalledWith(
+        { _id: primaryId },
+        { $set: { mycashback_companion_amount: 88 } },
+        { session: expect.anything() },
+      );
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.withdrawal.requested',
+          vars: expect.objectContaining({ amount: '156.00' }),
+        }),
+      );
+    });
+
+    it('createBankTransfer > given include_mycashback and MCB < X (#2766) > then books X GGC and the full MCB balance', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      const myCashbackId = new Types.ObjectId();
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({
+          minimum_withdraw_thb: 1,
+          minimum_withdraw_usd: 1,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 0,
+        }),
+      );
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 200, netAmountTHB: 200 } as never);
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 40,
+        availableUSD: 0,
+        conversionIdMyCashback: [myCashbackId],
+      } as never);
+      const primaryId = new Types.ObjectId();
+      mocks.withdrawModel.create
+        .mockResolvedValueOnce([
+          { _id: primaryId, withdraw_fee_final: 20, amount_net: 88 },
+        ])
+        .mockResolvedValueOnce([{ _id: new Types.ObjectId() }]);
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          amount_net: 88,
+          bank_name: 'KBANK',
+          currency: 'THB',
+          include_mycashback: true,
+        } as never,
+        VALID_USER_ID,
+        'idem-bank-mcb-lt-x',
+      );
+
+      const companion = mocks.withdrawModel.create.mock.calls[1][0][0];
+      expect(companion.amount_net).toBe(40);
+      expect(mocks.withdrawModel.updateOne).toHaveBeenCalledWith(
+        { _id: primaryId },
+        { $set: { mycashback_companion_amount: 40 } },
+        { session: expect.anything() },
+      );
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          vars: expect.objectContaining({ amount: '108.00' }),
+        }),
+      );
+    });
+
+    it('createBankTransfer > given include_mycashback and no MCB (#2766) > then rejects instead of booking GGC only', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({
+          minimum_withdraw_thb: 1,
+          minimum_withdraw_usd: 1,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 0,
+        }),
+      );
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 200, netAmountTHB: 200 } as never);
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+      } as never);
+      mocks.withdrawModel.create.mockResolvedValueOnce([
+        { _id: new Types.ObjectId(), withdraw_fee_final: 20, amount_net: 88 },
+      ]);
+
+      await expect(
+        mocks.service.createBankTransfer(
+          {
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 88,
+            bank_name: 'KBANK',
+            currency: 'THB',
+            include_mycashback: true,
+          } as never,
+          VALID_USER_ID,
+          'idem-bank-mcb-zero',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('createBankTransfer > given an exact command replay > then returns the original before fee or balance work', async () => {
@@ -3026,6 +3198,7 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.updateMany).toHaveBeenCalledWith(
         {
           parent_withdraw_id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          mycashback_voided_at: null,
           status: 'pending',
         },
         { $set: { status: 'approved' } },
@@ -3040,6 +3213,176 @@ describe('WithdrawService', () => {
         expect.anything(),
       );
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('approveWithdrawRequest > given expected MCB half and no companion (#2766) > then refuses and does not mark complete', async () => {
+      jest
+        .spyOn(mocks.service, 'assertAutoPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.withdrawModel.findById.mockResolvedValue({
+        address: VALID_ADDRESS,
+        amount_net: 88,
+        authorization_contract: `0x${'1'.repeat(40)}`,
+        chain_record_chain_id: 137,
+        _id: VALID_WITHDRAW_ID,
+        mycashback_companion_amount: 88,
+        status: 'pending',
+        tx_hash: VALID_TX_HASH,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
+
+      await expect(
+        mocks.service.approveWithdrawRequest(
+          VALID_WITHDRAW_ID,
+          adminActor('admin-7'),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: WITHDRAW_MCB_HALF_INCOMPLETE,
+          expected_mcb: 88,
+          actual_mcb: 0,
+        }),
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('approveWithdrawRequest > given the companion update matches nothing (#2766) > then refuses to mark complete', async () => {
+      jest
+        .spyOn(mocks.service, 'assertAutoPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.withdrawModel.findById.mockResolvedValue({
+        address: VALID_ADDRESS,
+        amount_net: 88,
+        authorization_contract: `0x${'1'.repeat(40)}`,
+        chain_record_chain_id: 137,
+        _id: VALID_WITHDRAW_ID,
+        mycashback_companion_amount: 88,
+        status: 'pending',
+        tx_hash: VALID_TX_HASH,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.find.mockReturnValue(
+        queryResult([
+          {
+            amount_net: 88,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ]),
+      );
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        status: 'approved',
+      });
+      mocks.withdrawModel.updateMany.mockResolvedValue({
+        matchedCount: 0,
+        modifiedCount: 0,
+      });
+
+      await expect(
+        mocks.service.approveWithdrawRequest(
+          VALID_WITHDRAW_ID,
+          adminActor('admin-7'),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: WITHDRAW_MCB_HALF_INCOMPLETE,
+          reason: 'partial_update',
+        }),
+      });
+    });
+
+    it('approveWithdrawRequest > given booked MCB ≥ X companion (#2766) > then settles both legs', async () => {
+      jest
+        .spyOn(mocks.service, 'assertAutoPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.withdrawModel.findById.mockResolvedValue({
+        address: VALID_ADDRESS,
+        amount_net: 88,
+        authorization_contract: `0x${'1'.repeat(40)}`,
+        chain_record_chain_id: 137,
+        _id: VALID_WITHDRAW_ID,
+        mycashback_companion_amount: 88,
+        status: 'pending',
+        tx_hash: VALID_TX_HASH,
+        user_id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.find.mockReturnValue(
+        queryResult([
+          {
+            amount_net: 88,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ]),
+      );
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        status: 'approved',
+      });
+      mocks.withdrawModel.updateMany.mockResolvedValue({
+        matchedCount: 1,
+        modifiedCount: 1,
+      });
+
+      const result = await mocks.service.approveWithdrawRequest(
+        VALID_WITHDRAW_ID,
+        adminActor('admin-7'),
+      );
+
+      expect(result).toMatchObject({ success: true });
+      expect(mocks.withdrawModel.updateMany).toHaveBeenCalledWith(
+        {
+          parent_withdraw_id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          mycashback_voided_at: null,
+          status: 'pending',
+        },
+        { $set: { status: 'approved' } },
+        { session: expect.anything() },
+      );
+    });
+
+    it('approveWithdrawRequest > given already-approved parent with pending companion (#2766) > then refuses replay', async () => {
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        mycashback_companion_amount: 88,
+        status: 'approved',
+      });
+      mocks.withdrawModel.find.mockReturnValue(
+        queryResult([
+          {
+            amount_net: 88,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ]),
+      );
+
+      await expect(
+        mocks.service.approveWithdrawRequest(
+          VALID_WITHDRAW_ID,
+          adminActor('admin-7'),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: WITHDRAW_MCB_HALF_INCOMPLETE,
+        }),
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
     });
 
     it('approveWithdrawRequest > given only the server recordConversionId receipt > then rejects because it is not payout settlement evidence', async () => {
@@ -4203,7 +4546,102 @@ describe('WithdrawService', () => {
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
     });
 
-    it('markWithdrawPaid > given the payout tuple changes while receipt verification is in flight > then the tuple-bound CAS refuses settlement', async () => {
+    it('markWithdrawPaid > given expected MCB half and no companion (#2766) > then refuses and does not mark paid', async () => {
+      const userId = new Types.ObjectId();
+      jest
+        .spyOn(mocks.service, 'assertManualPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
+        withdraw_mode: 'manual',
+        status: 'pending',
+        mycashback_companion_amount: 50,
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
+
+      await expect(
+        mocks.service.markWithdrawPaid(
+          VALID_WITHDRAW_ID,
+          paidDto,
+          adminActor('admin-99'),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: WITHDRAW_MCB_HALF_INCOMPLETE,
+          reason: 'missing_companion',
+        }),
+      });
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('markWithdrawPaid > given booked companion and a matching settle (#2766) > then marks both legs paid', async () => {
+      const userId = new Types.ObjectId();
+      jest
+        .spyOn(mocks.service, 'assertManualPayoutEvidence')
+        .mockResolvedValue(undefined);
+      const updated = {
+        _id: VALID_WITHDRAW_ID,
+        user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
+        method: 'minipay_manual',
+        paid_at: new Date(),
+      };
+      mocks.withdrawModel.findById.mockResolvedValue({
+        _id: VALID_WITHDRAW_ID,
+        user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
+        withdraw_mode: 'manual',
+        status: 'pending',
+        mycashback_companion_amount: 50,
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.find.mockReturnValue(
+        queryResult([
+          {
+            amount_net: 50,
+            status: 'pending',
+            mycashback_voided_at: null,
+          },
+        ]),
+      );
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(updated);
+      mocks.withdrawModel.updateMany.mockResolvedValue({
+        matchedCount: 1,
+        modifiedCount: 1,
+      });
+
+      const result = await mocks.service.markWithdrawPaid(
+        VALID_WITHDRAW_ID,
+        paidDto,
+        adminActor('admin-99'),
+      );
+
+      expect(result).toEqual({ success: true, data: updated });
+      expect(mocks.withdrawModel.updateMany).toHaveBeenCalledWith(
+        {
+          parent_withdraw_id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          mycashback_voided_at: null,
+          status: 'pending',
+        },
+        { $set: { status: 'paid' } },
+        { session: expect.anything() },
+      );
+    });
       const userId = new Types.ObjectId();
       const before = {
         _id: VALID_WITHDRAW_ID,
