@@ -5580,7 +5580,7 @@ export class WithdrawService {
       this.captureWithdrawRequested({
         userId: id,
         withdrawMethod: 'bank_transfer',
-        amount: transferAmount,
+        amount: amountNet,
         currency,
         withdrawalId: String(command.record._id),
       });
