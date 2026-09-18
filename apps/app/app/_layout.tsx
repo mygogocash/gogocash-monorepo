@@ -170,6 +170,7 @@ const PROTECTED_SCREEN_NAMES = [
   "membership",
   "credit-score",
   "missing-orders",
+  "missing-invite",
   "spend",
   "age-verification",
   "language",

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { shortcutCardCatalog } from "@mobile/design/webDesignParity";
+import { ORDER_ID_CLAIM_ROUTE } from "@mobile/features/orderIdClaim";
 import { translateCopy } from "@mobile/i18n/messages";
 
 const mobileRoot = path.resolve(
@@ -71,5 +72,69 @@ describe("the missing-invite sub-page", () => {
     ].filter((line) => translateCopy(line, "th") === line);
 
     expect(untranslated).toEqual([]);
+  });
+
+  /*
+   * ShortcutCardGroup states the invariant itself: "The pages that host these
+   * are behind the auth guard, and so are the routed destinations, so a member
+   * seeing a card can always reach it — no card ever bounces someone to the
+   * sign-in screen."
+   *
+   * `/missing-invite` shipped breaking it (#2757): it mounts the session-bound
+   * claim form, and it was in neither PROTECTED_SCREEN_NAMES nor routes.ts, so a
+   * signed-out deep link reached the form instead of `/login`.
+   *
+   * Derived from the destination map rather than a list of names, so the next
+   * card added cannot arrive unguarded. Public destinations are named here with
+   * a reason instead of being silently skipped.
+   */
+  it("every shortcut-card destination is auth-guarded, or publicly reachable on purpose", () => {
+    const group = read("src/components/ShortcutCardGroup.tsx");
+    const layout = read("app/_layout.tsx");
+
+    const mapBody =
+      group.match(/SHORTCUT_CARD_ROUTES = \{([\s\S]*?)\} as const;/)?.[1] ?? "";
+    expect(mapBody).not.toBe("");
+
+    // `missingOrders` routes through ORDER_ID_CLAIM_ROUTE, so resolve the
+    // constant rather than reading a literal that is not there.
+    const destinations = [
+      ...mapBody.matchAll(/^\s*\w+:\s*(?:"([^"]+)"|ORDER_ID_CLAIM_ROUTE)/gm),
+    ].map(([, literal]) => literal ?? ORDER_ID_CLAIM_ROUTE);
+    expect(destinations.length).toBeGreaterThan(0);
+
+    // Legal pages are readable before sign-in by design — a member cannot be
+    // asked to accept Terms they must authenticate to read.
+    const DELIBERATELY_PUBLIC = new Set(["/terms-of-service"]);
+
+    const protectedNames =
+      layout.match(/PROTECTED_SCREEN_NAMES = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
+    expect(protectedNames).not.toBe("");
+
+    const unguarded = destinations.filter((destination) => {
+      if (DELIBERATELY_PUBLIC.has(destination)) return false;
+      const screen = destination.replace(/^\//, "");
+      // A directory route is listed as `<name>/index`; a leaf as `<name>`.
+      if (
+        protectedNames.includes(`"${screen}"`) ||
+        protectedNames.includes(`"${screen}/index"`)
+      ) {
+        return false;
+      }
+      // Wallet/Favorites precedent: a screen may self-guard with a Redirect.
+      const routeFile = (() => {
+        for (const candidate of [`app/${screen}.tsx`, `app/${screen}/index.tsx`]) {
+          try {
+            return read(candidate);
+          } catch {
+            continue;
+          }
+        }
+        return "";
+      })();
+      return !routeFile.includes("buildProtectedLoginRedirect");
+    });
+
+    expect(unguarded).toEqual([]);
   });
 });
