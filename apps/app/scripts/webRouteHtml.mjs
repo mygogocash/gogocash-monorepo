@@ -1,0 +1,149 @@
+/**
+ * Stamps one crawlable HTML shell per public route.
+ *
+ * `expo export --platform web` emits a SINGLE `index.html`, and nginx answers
+ * every unmatched path with it (`try_files $uri $uri/ $uri.html /index.html`).
+ * That shell carries a hardcoded homepage `<title>`, description and
+ * `rel="canonical"`, so every route served a byte-identical document claiming
+ * to BE `https://gogocash.co/`. Google honours that claim: the routes we submit
+ * in sitemap.xml were reported as "Alternate page with proper canonical tag"
+ * and never indexed on their own terms.
+ *
+ * The `$uri.html` leg of that try_files chain is the fix. Writing `shops.html`
+ * next to `index.html` makes nginx serve it for `/shops` — same bundle, same
+ * inline scripts (so the pinned CSP hashes still match), different <head>. No
+ * app-runtime change and no reliance on Googlebot executing JavaScript.
+ *
+ * Pure builders only: finalize-web-routes.mjs does the file I/O so these can be
+ * asserted directly in web-route-html.test.ts.
+ */
+
+/** Every tag below must appear EXACTLY once in the shell. */
+function replaceOnce(html, pattern, replacement, label) {
+  const matches = html.match(pattern);
+  if (!matches || matches.length !== 1) {
+    throw new Error(
+      `Expected exactly one ${label} in the exported shell, found ${matches ? matches.length : 0}. ` +
+        `public/index.html changed shape — update webRouteHtml.mjs rather than shipping a page that keeps the homepage's <head>.`,
+    );
+  }
+  return html.replace(pattern, () => replacement);
+}
+
+function escapeAttribute(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeText(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+export function absolutePageUrl(siteUrl, webPath) {
+  if (
+    typeof webPath !== "string" ||
+    !webPath.startsWith("/") ||
+    webPath.startsWith("//") ||
+    webPath.includes("://")
+  ) {
+    throw new Error(
+      `Route path must be root-relative, got ${JSON.stringify(webPath)}`,
+    );
+  }
+  const base = String(siteUrl).replace(/\/+$/, "");
+  return webPath === "/" ? `${base}/` : `${base}${webPath}`;
+}
+
+/**
+ * @param shellHtml the EXPORTED index.html (Expo has already injected the
+ *   bundle <script> tags — building from public/index.html would ship a page
+ *   with a correct <head> and no app).
+ */
+export function buildRouteHtml(shellHtml, siteUrl, webPath, metadata) {
+  if (!metadata || !metadata.title || !metadata.description) {
+    throw new Error(`Missing title/description for route ${webPath}`);
+  }
+  const url = absolutePageUrl(siteUrl, webPath);
+  const href = escapeAttribute(url);
+  const title = escapeAttribute(metadata.title);
+  const description = escapeAttribute(metadata.description);
+
+  let html = shellHtml;
+  html = replaceOnce(
+    html,
+    /<title>[\s\S]*?<\/title>/g,
+    `<title>${escapeText(metadata.title)}</title>`,
+    "<title>",
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="description"[\s\S]*?\/>/g,
+    `<meta name="description" content="${description}" />`,
+    'meta name="description"',
+  );
+  html = replaceOnce(
+    html,
+    /<link\s+rel="canonical"[^>]*\/>/g,
+    `<link rel="canonical" href="${href}" />`,
+    'link rel="canonical"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:title"[\s\S]*?\/>/g,
+    `<meta property="og:title" content="${title}" />`,
+    'meta property="og:title"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:description"[\s\S]*?\/>/g,
+    `<meta property="og:description" content="${description}" />`,
+    'meta property="og:description"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+property="og:url"[^>]*\/>/g,
+    `<meta property="og:url" content="${href}" />`,
+    'meta property="og:url"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/g,
+    `<meta name="twitter:title" content="${title}" />`,
+    'meta name="twitter:title"',
+  );
+  html = replaceOnce(
+    html,
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/g,
+    `<meta name="twitter:description" content="${description}" />`,
+    'meta name="twitter:description"',
+  );
+  // Both locales render from the same URL (the SPA switches language in place),
+  // so every hreflang on a route points at that route, never at the homepage.
+  for (const hreflang of ["th", "en", "x-default"]) {
+    html = replaceOnce(
+      html,
+      new RegExp(`<link\\s+rel="alternate"\\s+hreflang="${hreflang}"[^>]*/>`, "g"),
+      `<link rel="alternate" hreflang="${hreflang}" href="${href}" />`,
+      `link rel="alternate" hreflang="${hreflang}"`,
+    );
+  }
+  return html;
+}
+
+/**
+ * `/shops` -> `shops.html`, matching the `$uri.html` leg of the nginx
+ * try_files chain. `/` keeps the shell's own index.html and is never restamped.
+ */
+export function routeHtmlFilename(webPath) {
+  if (webPath === "/") {
+    throw new Error("The root route is served by index.html itself");
+  }
+  absolutePageUrl("https://example.invalid", webPath);
+  return `${webPath.slice(1)}.html`;
+}

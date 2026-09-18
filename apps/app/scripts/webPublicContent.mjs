@@ -10,6 +10,75 @@
  * or public product announcements. Keep ids and publishedAt stable.
  */
 
+/**
+ * Per-page <head> copy for the crawlable routes. The web export is a single
+ * Expo SPA shell, so without this every route shipped the homepage's title,
+ * description and canonical — which told Google that `/shops` IS the homepage
+ * and folded all of them into one result ("Alternate page with proper canonical
+ * tag"). finalize-web-routes.mjs stamps one prerendered shell per entry.
+ *
+ * Keys MUST equal XML_SITEMAP_PATHS exactly: a sitemap entry with no copy would
+ * fall back to the shared shell and re-create the duplicate, and copy for a
+ * path we do not submit would ship a page nothing links to. Pinned by
+ * web-route-html.test.ts.
+ *
+ * Titles stay English to match the shell and the OG cards even though the apex
+ * targets Thai SERPs (see app.config.js `web.lang`). Aim for <=60 characters of
+ * title and 120-160 of description so neither is truncated in results.
+ */
+export const PUBLIC_PAGE_METADATA = Object.freeze({
+  "/": {
+    title: "GoGoCash \u2014 Earn Cashback on Every Spend",
+    description:
+      "Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA.",
+  },
+  "/brand": {
+    title: "Cashback Brands A to Z | GoGoCash",
+    description:
+      "Every brand paying cashback through GoGoCash, listed alphabetically. Find a brand, check its current rate, and open a tracked link before checkout.",
+  },
+  "/category": {
+    title: "Shop Cashback by Category | GoGoCash",
+    description:
+      "Fashion, electronics, travel, beauty and groceries. Browse cashback rates by category to find the best rate before you shop in Thailand and SEA.",
+  },
+  "/shops": {
+    title: "Cashback Shops \u2014 Shopee, Lazada, Agoda | GoGoCash",
+    description:
+      "Browse every shop paying cashback through GoGoCash. Compare current rates across Shopee, Lazada, Agoda and hundreds more before you buy.",
+  },
+  "/discover": {
+    title: "Discover Today's Cashback Deals | GoGoCash",
+    description:
+      "Today's highest cashback rates, new partner shops and limited-time boosts, updated as offers change. Find a deal worth shopping before it ends.",
+  },
+  "/quest": {
+    title: "Quests and Rewards | GoGoCash",
+    description:
+      "Complete quests to earn bonus rewards on top of your cashback. See what is open now, what it pays, and how close you are to finishing each one.",
+  },
+  "/golink": {
+    title: "GoGoLink \u2014 Cashback on Any Shop Link | GoGoCash",
+    description:
+      "Paste a product link and GoGoLink turns it into a tracked link that earns cashback. Works for shops you find anywhere, not just from our catalog.",
+  },
+  "/legal": {
+    title: "Legal Center | GoGoCash",
+    description:
+      "Policies and agreements that govern GoGoCash: terms of service, privacy, cashback rules and the disclosures behind how tracked shopping works.",
+  },
+  "/privacy-notice": {
+    title: "Privacy Notice | GoGoCash",
+    description:
+      "How GoGoCash collects, uses, stores and shares your personal data, the choices you have over it, and how to reach us about a privacy request.",
+  },
+  "/terms-of-service": {
+    title: "Terms of Service | GoGoCash",
+    description:
+      "The terms you agree to when you use GoGoCash: account rules, how cashback is earned and paid, withdrawal conditions, and our mutual obligations.",
+  },
+});
+
 export const XML_SITEMAP_PATHS = Object.freeze([
   "/",
   "/brand",

@@ -1,0 +1,251 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import { finalizeWebRoutes } from "../../scripts/finalize-web-routes.mjs";
+import {
+  PUBLIC_PAGE_METADATA,
+  XML_SITEMAP_PATHS,
+} from "../../scripts/webPublicContent.mjs";
+import {
+  buildRouteHtml,
+  routeHtmlFilename,
+} from "../../scripts/webRouteHtml.mjs";
+
+const mobileRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const SITE_URL = "https://gogocash.co";
+
+/**
+ * The real shell plus the bundle tags Expo injects on export, so the builders
+ * are asserted against the shape they actually receive in CI — not against
+ * public/index.html, which never reaches a browser as-is.
+ */
+function exportedShell(): string {
+  const shell = fs.readFileSync(
+    path.join(mobileRoot, "public", "index.html"),
+    "utf8",
+  );
+  return shell.replace(
+    "</head>",
+    '  <script src="/_expo/static/js/web/entry-deadbeef.js" defer></script>\n  </head>',
+  );
+}
+
+function tagValues(html: string, pattern: RegExp): string[] {
+  return [...html.matchAll(pattern)].map((match) => match[1]);
+}
+
+describe("web route html", () => {
+  describe("given the crawlable route allowlist", () => {
+    it("then every sitemap path has head copy, in the same order", () => {
+      expect(Object.keys(PUBLIC_PAGE_METADATA)).toEqual([...XML_SITEMAP_PATHS]);
+    });
+
+    it("then the root entry still matches the shell it describes", () => {
+      // `/` is served by index.html itself and is never restamped, so this is
+      // the only thing stopping the root entry drifting away from reality.
+      const shell = fs.readFileSync(
+        path.join(mobileRoot, "public", "index.html"),
+        "utf8",
+      );
+      const title = shell.match(/<title>([\s\S]*?)<\/title>/)?.[1];
+      const ogDescription = shell.match(
+        /<meta\s+property="og:description"[\s\S]*?content="([\s\S]*?)"[\s\S]*?\/>/,
+      )?.[1];
+      expect(title).toBe(PUBLIC_PAGE_METADATA["/"].title);
+      expect(ogDescription).toBe(PUBLIC_PAGE_METADATA["/"].description);
+    });
+
+    it("then titles and descriptions stay inside the length Google renders", () => {
+      for (const [webPath, page] of Object.entries(PUBLIC_PAGE_METADATA)) {
+        expect(page.title.length, `${webPath} title`).toBeLessThanOrEqual(60);
+        if (webPath === "/") continue; // pinned to the shell above.
+        expect(page.description.length, `${webPath} description`).toBeGreaterThanOrEqual(120);
+        expect(page.description.length, `${webPath} description`).toBeLessThanOrEqual(160);
+      }
+    });
+
+    it("then no two routes share a title or a description", () => {
+      const titles = Object.values(PUBLIC_PAGE_METADATA).map((p) => p.title);
+      const descriptions = Object.values(PUBLIC_PAGE_METADATA).map(
+        (p) => p.description,
+      );
+      expect(new Set(titles).size).toBe(titles.length);
+      expect(new Set(descriptions).size).toBe(descriptions.length);
+    });
+  });
+
+  describe("given a stamped route shell", () => {
+    it("then the canonical, og:url and every hreflang point at that route", () => {
+      const html = buildRouteHtml(
+        exportedShell(),
+        SITE_URL,
+        "/shops",
+        PUBLIC_PAGE_METADATA["/shops"],
+      );
+
+      expect(tagValues(html, /<link rel="canonical" href="([^"]*)" \/>/g)).toEqual([
+        "https://gogocash.co/shops",
+      ]);
+      expect(
+        tagValues(html, /<meta property="og:url" content="([^"]*)" \/>/g),
+      ).toEqual(["https://gogocash.co/shops"]);
+      expect(
+        tagValues(
+          html,
+          /<link rel="alternate" hreflang="(?:th|en|x-default)" href="([^"]*)" \/>/g,
+        ),
+      ).toEqual([
+        "https://gogocash.co/shops",
+        "https://gogocash.co/shops",
+        "https://gogocash.co/shops",
+      ]);
+    });
+
+    it("then no tag still claims the page is the homepage", () => {
+      const html = buildRouteHtml(
+        exportedShell(),
+        SITE_URL,
+        "/privacy-notice",
+        PUBLIC_PAGE_METADATA["/privacy-notice"],
+      );
+      // The bug this whole path exists to kill: any of these pointing at `/`
+      // tells Google the route is a duplicate of the homepage.
+      expect(html).not.toContain('rel="canonical" href="https://gogocash.co/"');
+      expect(html).not.toContain('property="og:url" content="https://gogocash.co/"');
+      expect(html).not.toContain('hreflang="th" href="https://gogocash.co/"');
+    });
+
+    it("then the title and description are the route's own", () => {
+      const page = PUBLIC_PAGE_METADATA["/quest"];
+      const html = buildRouteHtml(exportedShell(), SITE_URL, "/quest", page);
+
+      expect(html).toContain(`<title>${page.title}</title>`);
+      expect(html).toContain(
+        `<meta name="description" content="${page.description}" />`,
+      );
+      expect(html).toContain(
+        `<meta property="og:title" content="${page.title}" />`,
+      );
+      expect(html).toContain(
+        `<meta name="twitter:title" content="${page.title}" />`,
+      );
+      // og:image:alt / twitter:image:alt keep the homepage wording on purpose:
+      // they describe the shared brand OG card, which every route still uses.
+      // What must not survive are the tags Google reads as page identity.
+      const homepage = PUBLIC_PAGE_METADATA["/"];
+      for (const identityTag of [
+        `<title>${homepage.title}</title>`,
+        `<meta property="og:title" content="${homepage.title}" />`,
+        `<meta name="twitter:title" content="${homepage.title}" />`,
+        `<meta property="og:description" content="${homepage.description}" />`,
+        `<meta name="twitter:description" content="${homepage.description}" />`,
+      ]) {
+        expect(html).not.toContain(identityTag);
+      }
+    });
+
+    it("then the inline scripts are untouched, so the pinned CSP hashes still match", () => {
+      // nginx.conf.template pins a sha256 per inline <script> in index.html
+      // (web-csp.test.ts). A stamped route serves under that same policy, so a
+      // single byte of drift here would blank the page in production.
+      const shell = exportedShell();
+      const inline = (html: string) =>
+        [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(
+          (match) => match[1],
+        );
+      const before = inline(shell);
+      expect(before.length).toBeGreaterThan(0);
+      for (const [webPath, page] of Object.entries(PUBLIC_PAGE_METADATA)) {
+        if (webPath === "/") continue;
+        const html = buildRouteHtml(shell, SITE_URL, webPath, page);
+        expect(inline(html), webPath).toEqual(before);
+        expect(html).toContain("/_expo/static/js/web/entry-deadbeef.js");
+      }
+    });
+
+    it("then a shell whose head tags moved fails the build instead of shipping", () => {
+      const withoutCanonical = exportedShell().replace(
+        /<link rel="canonical"[^>]*\/>/,
+        "",
+      );
+      expect(() =>
+        buildRouteHtml(
+          withoutCanonical,
+          SITE_URL,
+          "/shops",
+          PUBLIC_PAGE_METADATA["/shops"],
+        ),
+      ).toThrow(/exactly one link rel="canonical"/);
+    });
+  });
+
+  describe("given the nginx try_files chain", () => {
+    it("then each route maps to the $uri.html file nginx looks for", () => {
+      expect(routeHtmlFilename("/shops")).toBe("shops.html");
+      expect(routeHtmlFilename("/privacy-notice")).toBe("privacy-notice.html");
+      expect(() => routeHtmlFilename("/")).toThrow(/index\.html/);
+    });
+
+    it("then finalize writes one file per non-root route beside the shell", () => {
+      const outputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "gogocash-route-html-"),
+      );
+      fs.writeFileSync(path.join(outputDir, "index.html"), exportedShell());
+
+      const written = finalizeWebRoutes({ outputDir, siteUrl: SITE_URL });
+
+      expect(written).toEqual([
+        "index.html",
+        ...XML_SITEMAP_PATHS.filter((p: string) => p !== "/").map((p: string) =>
+          routeHtmlFilename(p),
+        ),
+      ]);
+      const shops = fs.readFileSync(path.join(outputDir, "shops.html"), "utf8");
+      expect(shops).toContain(
+        '<link rel="canonical" href="https://gogocash.co/shops" />',
+      );
+      // index.html keeps the homepage copy but takes its host from siteUrl, so
+      // a staging export stops claiming to be the production apex.
+      const index = fs.readFileSync(path.join(outputDir, "index.html"), "utf8");
+      expect(index).toContain(`<title>${PUBLIC_PAGE_METADATA["/"].title}</title>`);
+      expect(index).toContain('<link rel="canonical" href="https://gogocash.co/" />');
+      fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+
+    it("then a staging export never claims to be the production apex", () => {
+      const outputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "gogocash-route-html-staging-"),
+      );
+      fs.writeFileSync(path.join(outputDir, "index.html"), exportedShell());
+
+      finalizeWebRoutes({
+        outputDir,
+        siteUrl: "https://app-staging.gogocash.co",
+      });
+
+      for (const file of ["index.html", "shops.html"]) {
+        const html = fs.readFileSync(path.join(outputDir, file), "utf8");
+        expect(html, file).not.toContain('href="https://gogocash.co/"');
+        expect(html, file).toContain("https://app-staging.gogocash.co");
+      }
+      fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+
+    it("then finalize refuses to run before the export", () => {
+      const outputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "gogocash-route-html-empty-"),
+      );
+      expect(() => finalizeWebRoutes({ outputDir, siteUrl: SITE_URL })).toThrow(
+        /must run after/,
+      );
+      fs.rmSync(outputDir, { recursive: true, force: true });
+    });
+  });
+});
