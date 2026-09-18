@@ -48,7 +48,7 @@ export type DualPayoutSettlementResult =
   DualPayoutSettlementOk | DualPayoutSettlementFail;
 
 /** Money is compared at 2dp so binary drift never settles a shortfall. */
-export function money2(value: unknown): number {
+function money2(value: unknown): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return 0;
   return Math.round((parsed + Number.EPSILON) * 100) / 100;
@@ -80,13 +80,13 @@ export function bankTransferPayoutAmount(
   return Math.max(0, money2(money2(ggc) + money2(mcb) - money2(fee)));
 }
 
-export function liveCompanions<T extends DualPayoutCompanionRow>(
+function liveCompanions<T extends DualPayoutCompanionRow>(
   companions: readonly T[],
 ): T[] {
   return companions.filter((row) => row.mycashback_voided_at == null);
 }
 
-export function companionLegAmount(row: DualPayoutCompanionRow): number {
+function companionLegAmount(row: DualPayoutCompanionRow): number {
   const net = Number(row.amount_net);
   if (Number.isFinite(net)) return money2(net);
   return money2(row.amount_total);
