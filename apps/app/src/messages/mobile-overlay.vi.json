@@ -1259,5 +1259,10 @@
   "referralClaimInstruction": "Nếu bạn của bạn đã tạo tài khoản GoGoCash, hãy nhập một trong các thông tin của họ bên dưới.",
   "referralClaimReportsTitle": "Bạn bè chúng tôi không tìm thấy",
   "referralClaimReportsNotFound": "Không tìm thấy",
-  "referralClaimReportsNoMatch": "Không có mục nào khớp."
+  "referralClaimReportsNoMatch": "Không có mục nào khớp.",
+  "inviteCodeFieldToggle": "Bạn có mã mời từ bạn bè?",
+  "inviteCodeFieldPlaceholder": "Mã mời của bạn bè",
+  "inviteCodeFieldChecking": "Đang kiểm tra…",
+  "inviteCodeFieldMissed": "Không tìm thấy mã này. Hãy kiểm tra lại với bạn của bạn.",
+  "inviteCodeFieldHelp": "Người mời bạn sẽ nhận thưởng thêm từ việc mua sắm của bạn."
 }

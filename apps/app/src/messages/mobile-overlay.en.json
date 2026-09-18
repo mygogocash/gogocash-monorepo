@@ -1347,5 +1347,10 @@
   "referralClaimInstruction": "If your friend has already created a GoGoCash account, just enter one of their details below.",
   "referralClaimReportsTitle": "Friends we could not find",
   "referralClaimReportsNotFound": "Not found",
-  "referralClaimReportsNoMatch": "Nothing matches that."
+  "referralClaimReportsNoMatch": "Nothing matches that.",
+  "inviteCodeFieldToggle": "Have an invite code from a friend?",
+  "inviteCodeFieldPlaceholder": "Your friend's invite code",
+  "inviteCodeFieldChecking": "Checking…",
+  "inviteCodeFieldMissed": "We don't know that code. Check it with your friend.",
+  "inviteCodeFieldHelp": "Whoever invited you earns a bonus from your shopping."
 }

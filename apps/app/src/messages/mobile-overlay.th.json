@@ -1347,5 +1347,10 @@
   "referralClaimInstruction": "หากเพื่อนของคุณสร้างบัญชีกับ GoGoCash แล้ว ใส่ข้อมูลเพื่อนของคุณ อย่างใดอย่างหนึ่ง ข้างล่างนี้ได้เลย",
   "referralClaimReportsTitle": "เพื่อนที่เราหาไม่พบ",
   "referralClaimReportsNotFound": "ไม่พบบัญชี",
-  "referralClaimReportsNoMatch": "ไม่พบรายการที่ตรงกัน"
+  "referralClaimReportsNoMatch": "ไม่พบรายการที่ตรงกัน",
+  "inviteCodeFieldToggle": "มีรหัสเชิญจากเพื่อน?",
+  "inviteCodeFieldPlaceholder": "รหัสเชิญของเพื่อน",
+  "inviteCodeFieldChecking": "กำลังตรวจสอบ…",
+  "inviteCodeFieldMissed": "ไม่พบรหัสนี้ ลองตรวจสอบกับเพื่อนอีกครั้ง",
+  "inviteCodeFieldHelp": "คนทีชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ"
 }

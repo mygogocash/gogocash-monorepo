@@ -67,6 +67,7 @@ import logoMarkImage from "../../assets/nav/logo.png";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
+import { InviteCodeField } from "@mobile/components/InviteCodeField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ToastContext } from "@mobile/hooks/useToast";
@@ -2730,6 +2731,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       </View>
                       {phoneErrorNotice}
                     </View>
+
+                    {/*
+                      "Did a friend invite you?" — with the FIELDS, directly
+                      under the number, because it is another thing you type.
+                      The first attempt put it below the button among the links,
+                      where three dividing rules already stack; it read as
+                      clutter because it was. Never on the OTP step: a second
+                      code field beside the six-digit one is confusing.
+                    */}
+                    <InviteCodeField />
 
                     {privacyConsentRow}
                     {ageAttestationRow}

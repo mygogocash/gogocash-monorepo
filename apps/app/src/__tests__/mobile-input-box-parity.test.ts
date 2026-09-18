@@ -118,6 +118,14 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
  */
 const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   {
+    // Deliberately matches its NEIGHBOURS rather than the app default: the
+    // owner pointed at the control beside it on the live screen and set that as
+    // the reference (2026-09-18). It lives inside the sign-in form, which is
+    // itself listed below for the same reason.
+    file: "src/components/InviteCodeField.tsx",
+    why: "Sign-in invite code: 44 at 2px, copied from the country control beside it.",
+  },
+  {
     file: "src/screens/CustomerAuthScreen.tsx",
     why: "Sign-in: 48 (54 on phone). First screen a new member sees; own design-parity suite.",
   },

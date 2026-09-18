@@ -88,6 +88,26 @@
         "EXPO_PUBLIC_API_URL=http://localhost:8080 npm run web -w @gogocash/mobile -- --port 19006"
       ],
       "port": 19006
+    },
+    {
+      "comment": "Second API on 8090 with the referral visit funnel switched on, so the chain can be proved without restarting the shared 8080 server.",
+      "name": "api-referral-on",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "PORT=8090 REFERRAL_VIEW_TRACKING_ENABLED=true CORS_EXTRA_ORIGINS=http://localhost:19007 npm run start:dev -w gogocash-api"
+      ],
+      "port": 8090
+    },
+    {
+      "comment": "Customer app pointed at the api-referral-on server (8090), for reviewing the invite screens against merged code.",
+      "name": "expo-web-referral",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "EXPO_PUBLIC_API_URL=http://localhost:8090 npm run web -w @gogocash/mobile -- --port 19007"
+      ],
+      "port": 19007
     }
   ]
 }
