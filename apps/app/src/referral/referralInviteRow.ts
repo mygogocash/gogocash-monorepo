@@ -79,3 +79,30 @@ export function formatReferralEarned(amount: number, currency: string): string {
   const suffix = currency.trim();
   return suffix ? `${money} ${suffix}` : money;
 }
+
+export type ReferralFriendTally = { invited: number; shopped: number };
+
+/**
+ * The two numbers above the invitation list.
+ *
+ * The owner's call on 2026-09-18: invited friends and shopped friends, and
+ * nothing about link opens. Dropping opens made this honest as well as smaller
+ * — an open was counted per device, so one friend on a phone and a laptop read
+ * as two people. Both numbers here are rows the member can already scroll to.
+ *
+ * Count the WHOLE list, never the filtered page. A summary that moved when
+ * somebody switched tabs or typed a search would be reporting the filter rather
+ * than the programme.
+ *
+ * "Shopped" is the row's own category, not its earnings. A friend past their
+ * tenth purchase, or one who shopped while the bonus was off, earns nothing and
+ * has still shopped — the row already refuses to call that "Not shopped".
+ */
+export function referralFriendTally(
+  rows: readonly { category: "account" | "shop" }[],
+): ReferralFriendTally {
+  return {
+    invited: rows.length,
+    shopped: rows.reduce((count, row) => count + (row.category === "shop" ? 1 : 0), 0),
+  };
+}

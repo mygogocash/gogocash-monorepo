@@ -1352,5 +1352,8 @@
   "inviteCodeFieldPlaceholder": "Your friend's invite code",
   "inviteCodeFieldChecking": "Checking…",
   "inviteCodeFieldMissed": "We don't know that code. Check it with your friend.",
-  "inviteCodeFieldHelp": "Whoever invited you earns a bonus from your shopping."
+  "inviteCodeFieldHelp": "Whoever invited you earns a bonus from your shopping.",
+  "referralTallyLine": "{count} of {total} friends have shopped",
+  "referralTallyShopped": "shopped",
+  "referralTallyNotYet": "not yet"
 }

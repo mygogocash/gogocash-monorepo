@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatReferralEarned,
+  referralFriendTally,
   referralInviteProgress,
 } from "@mobile/referral/referralInviteRow";
 import { REFERRAL_BONUS_FRIEND_PURCHASE_LIMIT } from "@mobile/referral/referralRewardCards";
@@ -148,5 +149,38 @@ describe("referral invite row > every line reaches Thai and Vietnamese", () => {
       expect(mine, `no Thai written for "${english}"`).toBeTruthy();
       expect(translateCopy(english, "th"), english).toBe(mine);
     }
+  });
+});
+
+/**
+ * The two numbers above the list (owner's call, 2026-09-18: invited friends and
+ * shopped friends, and nothing about link opens). Both are counts of rows the
+ * member can already see, which is what makes them safe to show — no new
+ * tracking, no strangers, nothing a friend did not do with an account.
+ */
+describe("referral friend tally > the summary above the list", () => {
+  const joined = { category: "account" as const, bonusConversionCount: 0 };
+  const shopped = { category: "shop" as const, bonusConversionCount: 3 };
+
+  it("given nobody yet > then both counts are zero", () => {
+    expect(referralFriendTally([])).toEqual({ invited: 0, shopped: 0 });
+  });
+
+  it("given friends who only joined > then none of them counts as shopped", () => {
+    expect(referralFriendTally([joined, joined])).toEqual({ invited: 2, shopped: 0 });
+  });
+
+  it("given a mix > then invited is everyone and shopped is the shoppers", () => {
+    expect(referralFriendTally([joined, shopped, joined, shopped])).toEqual({
+      invited: 4,
+      shopped: 2,
+    });
+  });
+
+  it("given a friend who shops but earns nothing > then they still count as shopped", () => {
+    // Past their tenth purchase, or shopping while the bonus was off. The row
+    // already refuses to call that "Not shopped", and neither does this.
+    const shopsButEarnsNothing = { category: "shop" as const, bonusConversionCount: 0 };
+    expect(referralFriendTally([shopsButEarnsNothing])).toEqual({ invited: 1, shopped: 1 });
   });
 });

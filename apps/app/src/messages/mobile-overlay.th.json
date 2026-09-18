@@ -1352,5 +1352,8 @@
   "inviteCodeFieldPlaceholder": "รหัสเชิญของเพื่อน",
   "inviteCodeFieldChecking": "กำลังตรวจสอบ…",
   "inviteCodeFieldMissed": "ไม่พบรหัสนี้ ลองตรวจสอบกับเพื่อนอีกครั้ง",
-  "inviteCodeFieldHelp": "คนทีชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ"
+  "inviteCodeFieldHelp": "คนทีชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ",
+  "referralTallyLine": "เพื่อน {count} จาก {total} คนเริ่มช้อปแล้ว",
+  "referralTallyShopped": "ช้อปแล้ว",
+  "referralTallyNotYet": "ยังไม่ช้อป"
 }

@@ -23,6 +23,7 @@ import { StatusPill } from "@mobile/components/StatusPill";
 import { ShoppingBag as ShoppingBagIcon } from "@mobile/theme/icons";
 import {
   formatReferralEarned,
+  referralFriendTally,
   referralInviteProgress,
 } from "@mobile/referral/referralInviteRow";
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
@@ -644,6 +645,91 @@ const REFERRAL_INVITE_ROWS: readonly ReferralInviteRow[] = [
  */
 const referralInvitationTabIds = ["all", "createdAccount", "shoppedWithUs"] as const;
 
+/*
+ * #2348 — demo rows are fixtures-only. In backend mode a malformed 200 used to
+ * land here as `liveRows === null` and invent four Success invites. The resource
+ * layer now errors those payloads; this empty fallback is belt and braces so a
+ * future regression cannot render fake points as real money.
+ *
+ * Shared by the table and the two numbers above it: a summary resolved
+ * separately would say "0 friends" over a table showing four.
+ */
+function resolveInviteRows(
+  liveRows: ReferralInviteRow[] | null,
+): readonly ReferralInviteRow[] {
+  if (liveRows) return liveRows;
+  return getMobileEnv().accountDataSource === "fixtures" ? REFERRAL_INVITE_ROWS : [];
+}
+
+/**
+ * Two numbers above the invitation list: friends invited, and how many of them
+ * have shopped. Design 03, chosen by the owner on 2026-09-18.
+ *
+ * The list underneath answers "how is each friend doing?". This answers the one
+ * that comes first — "is any of this working?" — without making the member count
+ * rows across pages. Link opens were deliberately left out: they were counted
+ * per device, so one friend on a phone and a laptop read as two people.
+ *
+ * It takes the WHOLE list, never the filtered page, so switching tabs or typing
+ * a search cannot move it.
+ */
+function ReferralFriendTallyCard({ rows }: { rows: readonly ReferralInviteRow[] }) {
+  const styles = useThemedStyles(createReferralScreenStyles);
+  const tc = useCopy();
+  const tally = referralFriendTally(rows);
+
+  /* Nobody yet: two zeroes and an empty bar read as a scoreboard they are
+     losing, and a member who has only just arrived has done nothing wrong. */
+  if (tally.invited === 0) return null;
+
+  /*
+   * Split rather than substituted. The two numbers carry their own weight
+   * inside a sentence whose word order moves with the language — Thai puts the
+   * count in the middle — and a string that has already been formatted cannot
+   * have part of it styled afterwards.
+   */
+  const parts = tc("{count} of {total} friends have shopped").split(
+    /(\{count\}|\{total\})/,
+  );
+  const notYet = tally.invited - tally.shopped;
+
+  return (
+    <View style={styles.tallyCard}>
+      <Text style={styles.tallyLine}>
+        {parts.map((part, index) =>
+          part === "{count}" || part === "{total}" ? (
+            <Text key={index} style={styles.tallyCount}>
+              {part === "{count}" ? tally.shopped : tally.invited}
+            </Text>
+          ) : (
+            part
+          ),
+        )}
+      </Text>
+
+      {/* One track, filled by proportion — the same shape the wallet uses for a
+          share of a whole, rather than a second bar convention. */}
+      <View style={styles.tallyTrack}>
+        {tally.shopped > 0 ? (
+          <View style={[styles.tallyFill, { flex: tally.shopped }]} />
+        ) : null}
+        {notYet > 0 ? <View style={{ flex: notYet }} /> : null}
+      </View>
+
+      <View style={styles.tallyLegend}>
+        {tally.shopped > 0 ? (
+          <Text style={styles.tallyLegendText}>{tc("shopped")}</Text>
+        ) : null}
+        {notYet > 0 ? (
+          <Text style={[styles.tallyLegendText, styles.tallyLegendRight]}>
+            {tc("not yet")}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
 function ReferralInvitationPanel({
   liveRows,
   resource,
@@ -674,6 +760,10 @@ function ReferralInvitationPanel({
           tells a member their invites are there and merely filtered out. */}
       {blocking ? null : (
         <>
+          {/* Above the narrowing controls on purpose: it counts the whole
+              programme, and a summary sitting under a tab would read as a
+              description of that tab. */}
+          <ReferralFriendTallyCard rows={resolveInviteRows(liveRows)} />
           {/* The shared strip is keyed by id; the table still filters by POSITION through
               REFERRAL_TAB_CATEGORIES, so the two are mapped here rather than reworking the
               filter — the design changed, the behaviour did not. */}
@@ -825,10 +915,7 @@ function ReferralInvitationTable({
   // to land here as `liveRows === null` and invent four Success invites. The
   // resource layer now errors those payloads; this empty fallback is belt and
   // braces so a future regression cannot render fake points as real money.
-  const useFixtureInviteRows =
-    getMobileEnv().accountDataSource === "fixtures";
-  const sourceRows: readonly ReferralInviteRow[] =
-    liveRows ?? (useFixtureInviteRows ? REFERRAL_INVITE_ROWS : []);
+  const sourceRows = resolveInviteRows(liveRows);
   const byCategory = category
     ? sourceRows.filter((row) => row.category === category)
     : sourceRows;
@@ -1115,6 +1202,55 @@ function createReferralScreenStyles(colors: ThemeColors) {
     gap: spacing.md,
   },
   invitationTitle: sectionHeaderStyle(colors),
+  /* The table's own card, reused rather than redrawn, so the summary and the
+     list it summarises read as one object instead of two. */
+  tallyCard: {
+    ...dataListCardStyle(colors),
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  tallyLine: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "600" as const,
+    /* Set for the 17 sitting inside it: the default 15 line clips the numbers. */
+    lineHeight: 23,
+  },
+  tallyCount: {
+    color: colors.primary,
+    fontSize: 17,
+    fontWeight: "700" as const,
+  },
+  /* One track filled by proportion. `overflow` keeps the fill inside the
+     rounded ends, so a single shopper does not square off the left corner. */
+  tallyTrack: {
+    backgroundColor: colors.border,
+    borderRadius: 999,
+    flexDirection: "row" as const,
+    height: 8,
+    overflow: "hidden" as const,
+  },
+  tallyFill: {
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+  },
+  tallyLegend: {
+    flexDirection: "row" as const,
+    justifyContent: "space-between" as const,
+  },
+  tallyLegendText: {
+    color: colors.textSoft,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: 13,
+  },
+  /* Its own rule rather than the old table's `tableCellRight`: that name belongs
+     to the four-column table this screen dropped, and a guard fails the build if
+     it comes back. */
+  tallyLegendRight: {
+    textAlign: "right" as const,
+  },
   tableCard: dataListCardStyle(colors),
   tableCellRight: {
     textAlign: "right",
