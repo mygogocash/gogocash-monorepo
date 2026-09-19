@@ -273,7 +273,7 @@ export function CustomerGoLinkScreen({
     }
     if (remedy === "notice") {
       showToast(
-        "Cashback tracking could not be activated. Please try again.",
+        tc("Cashback tracking could not be activated. Please try again."),
         { durationMs: motion.duration.toastLong },
       );
     }

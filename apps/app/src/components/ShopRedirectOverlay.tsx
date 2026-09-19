@@ -383,7 +383,9 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
       backgroundColor: REDIRECT_BRAND_GREEN,
     },
     retryButtonText: {
-      color: colors.white,
+      // UX-01: white on the #00B14F retry fill is 2.84:1; the near-black
+      // onPrimaryDark clears 5.87:1 on the same fill in both themes.
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: 17,
       fontWeight: "700",

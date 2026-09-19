@@ -1562,7 +1562,7 @@ function ShopCashbackRail({
         <Text style={styles.cashbackLabel}>{tc("Cashback up to")}</Text>
         <Text style={styles.cashbackValue}>{shop.cashback}</Text>
       </View>
-      <View style={styles.tagRow} accessibilityLabel="Offer highlights">
+      <View style={styles.tagRow} accessibilityLabel={tc("Offer highlights")}>
         <Link
           asChild
           href={`/category/${encodeURIComponent(shop.category)}` as never}

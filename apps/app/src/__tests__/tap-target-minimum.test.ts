@@ -8,6 +8,8 @@ import {
   TAP_TARGET_HIT_SLOP,
   minimumTapTargetStyle,
 } from "@mobile/theme/tapTarget";
+import { premiumCompactOutlineButtonStyle } from "@mobile/theme/premiumPanelCard";
+import { lightColors } from "@mobile/theme/colorPalettes";
 
 /**
  * #1749 — ten controls painted boxes under the 24pt WCAG 2.2 SC 2.5.8 floor,
@@ -83,6 +85,24 @@ describe("#1749 — every measured call site adopts it", () => {
     const source = read("screens/CustomerWalletScreen.tsx");
     // The icon may stay small; the CONTROL may not.
     expect(source).toContain("minimumTapTargetStyle");
+  });
+});
+
+describe("UX-04 — the shared compact outline button keeps the 44 floor", () => {
+  it("resolves minHeight 44 so every consumer inherits it", () => {
+    expect(premiumCompactOutlineButtonStyle(lightColors).minHeight).toBe(44);
+    expect(
+      premiumCompactOutlineButtonStyle(lightColors, { minHeight: 44 }).minHeight,
+    ).toBe(44);
+  });
+
+  it("the OS-grant Open Settings button rides that style (UX-04-AC01)", () => {
+    // #2669 adjacent: the checklist's recovery CTA must not regress to a
+    // sub-floor painted box. (The 36pt button in that issue is the GoGoSpend
+    // slip-media surface — out of scope for the UX plan, tracked there.)
+    const source = read("components/OsGrantChecklistSection.tsx");
+    expect(source).toContain("premiumCompactOutlineButtonStyle");
+    expect(source).toContain("styles.openButton");
   });
 });
 
