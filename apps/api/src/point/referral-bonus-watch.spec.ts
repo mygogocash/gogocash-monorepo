@@ -1,4 +1,8 @@
-import { bonusOwedSatang, classifyBonusDebt } from './referral-bonus-watch';
+import {
+  bonusOwedSatang,
+  classifyBonusDebt,
+  readBonusHeartbeat,
+} from './referral-bonus-watch';
 
 const NOW = new Date('2026-09-19T00:00:00.000Z');
 
@@ -171,5 +175,46 @@ describe('bonusOwedSatang > refusing to guess', () => {
 
   it('given a percentage we cannot read > then it refuses rather than reporting zero', () => {
     expect(() => bonusOwedSatang(200, NaN)).toThrow();
+  });
+});
+
+describe('readBonusHeartbeat', () => {
+  it('given purchases finished but not one was marked > then the machinery is dead and it is an alarm', () => {
+    /*
+     * The reason a heartbeat exists at all. The owed figure is counted from
+     * marks, and marks only exist on purchases that got far enough to be
+     * marked. If the step before stalls — which is exactly what happened last
+     * time — nothing is marked, the count reads zero, and a naive watcher
+     * reports all clear on the very night the money stopped.
+     */
+    expect(
+      readBonusHeartbeat({ purchasesFinished: 140, recordsWritten: 0 }),
+    ).toEqual({
+      verdict: 'not_marking',
+      trustworthy: false,
+    });
+  });
+
+  it('given records were written > then the machinery is demonstrably alive', () => {
+    expect(
+      readBonusHeartbeat({ purchasesFinished: 140, recordsWritten: 140 }),
+    ).toEqual({
+      verdict: 'healthy',
+      trustworthy: true,
+    });
+  });
+
+  it('given a night where nothing happened at all > then zero proves nothing, and it does not claim all clear', () => {
+    /*
+     * Zero over zero is not the all-clear. It is also not worth waking anybody
+     * for — a genuinely quiet night looks identical. So it says the one honest
+     * thing: tonight's figure proves nothing either way.
+     */
+    expect(
+      readBonusHeartbeat({ purchasesFinished: 0, recordsWritten: 0 }),
+    ).toEqual({
+      verdict: 'unproven',
+      trustworthy: false,
+    });
   });
 });

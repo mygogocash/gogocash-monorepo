@@ -122,3 +122,47 @@ export function bonusOwedSatang(netCashback: number, percent: number): number {
   const clampedPercent = Math.min(100, Math.max(0, percent));
   return Math.round(netCashback * clampedPercent);
 }
+
+export type BonusHeartbeat = {
+  verdict: 'healthy' | 'not_marking' | 'unproven';
+  /** Whether tonight's owed figure is worth believing. */
+  trustworthy: boolean;
+};
+
+/**
+ * Whether tonight's owed figure can be believed at all.
+ *
+ * The figure is counted from marks, and marks only exist on purchases that got
+ * far enough to be marked. So a zero has two completely different meanings:
+ * nobody is owed anything, or the step that writes the marks has stopped. Last
+ * time it was the second one, and it went unnoticed for months precisely
+ * because a broken pipeline and a quiet night produce the same number.
+ *
+ * Reporting a count without this beside it would rebuild that trap.
+ */
+export function readBonusHeartbeat(counts: {
+  purchasesFinished: number;
+  recordsWritten: number;
+}): BonusHeartbeat {
+  /*
+   * Something was written, so the machinery demonstrably ran. The nightly
+   * retry also writes to older rows, so this can be true on a night when no
+   * new purchase finished at all — and that still proves the job is alive.
+   */
+  if (counts.recordsWritten > 0) {
+    return { verdict: 'healthy', trustworthy: true };
+  }
+  /*
+   * Purchases finished and not one of them was marked. This is the alarm: the
+   * count will read zero tonight and every night after, and it will be wrong.
+   */
+  if (counts.purchasesFinished > 0) {
+    return { verdict: 'not_marking', trustworthy: false };
+  }
+  /*
+   * Nothing happened at all. A genuinely quiet night looks exactly like a
+   * pipeline that stalled one step earlier, so this is not worth waking anyone
+   * for — but it must not be reported as all clear either.
+   */
+  return { verdict: 'unproven', trustworthy: false };
+}
