@@ -111,6 +111,11 @@ async function main(): Promise<void> {
           visitModel: {
             find: (filter) => ({
               lean: () => ({ exec: () => visits.find(filter).toArray() }),
+              limit: (count: number) => ({
+                lean: () => ({
+                  exec: () => visits.find(filter).limit(count).toArray(),
+                }),
+              }),
             }),
           },
         },

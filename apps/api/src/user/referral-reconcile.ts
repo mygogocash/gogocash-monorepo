@@ -48,6 +48,9 @@ export interface ReferralReconcileDeps {
   visitModel: {
     find(filter: Record<string, unknown>): {
       lean(): { exec(): Promise<Record<string, unknown>[]> };
+      limit(count: number): {
+        lean(): { exec(): Promise<Record<string, unknown>[]> };
+      };
     };
   };
   claimModel: {
@@ -80,9 +83,29 @@ export interface ReferralReconcileSummary {
   selfReferral: number;
   /** Somebody else credited them between the read and the write. */
   alreadyReferred: number;
+  /** Invitation records read this pass. */
+  invitationsScanned: number;
+  /**
+   * The invitation scan filled up, so some records were not read at all.
+   *
+   * Reported rather than swallowed. The defect this whole pass was rewritten to
+   * fix was a cap nobody could see; a second silent cap would be the same
+   * mistake in a different place.
+   */
+  invitationScanCapped: boolean;
 }
 
 const DEFAULT_LIMIT = 500;
+
+/**
+ * How many invitation records one pass will read.
+ *
+ * Far above the real number: there is one row per friend who arrived on a link
+ * and became a member. It exists so a runaway collection cannot turn this into
+ * an unbounded read, not as a working limit — if it is ever actually reached,
+ * the summary says so rather than quietly examining a slice.
+ */
+export const INVITATION_SCAN_LIMIT = 10_000;
 
 export async function reconcileReferralAttribution(
   deps: ReferralReconcileDeps,
@@ -97,13 +120,58 @@ export async function reconcileReferralAttribution(
     examined: 0,
     selfReferral: 0,
     unknownCode: 0,
+    invitationsScanned: 0,
+    invitationScanCapped: false,
   };
 
-  const friends = await deps.userModel
-    .find({ $or: NO_INVITER_YET })
-    .limit(input.limit ?? DEFAULT_LIMIT)
+  /*
+   * START FROM THE EVIDENCE, NOT FROM THE MEMBERS.
+   *
+   * This used to read "every member with no inviter", which is very nearly
+   * every member we have, take the first 500 in no particular order, and stop.
+   * Members nobody ever invited never change, so they held those 500 places for
+   * good and the whole nightly budget went on them. A friend whose invitation
+   * we actually hold, sitting further down the list, was never examined — not
+   * that night and not any night after. The job reported a calm zero while
+   * doing nothing.
+   *
+   * The invitation records are the only rows that can ever produce a credit,
+   * and there is one per friend who arrived on a link, so the list is small and
+   * bounded by real invitations rather than by how many members we have.
+   */
+  const invitations = await deps.visitModel
+    .find({
+      converted_user_id: { $ne: null },
+      referral_code: { $type: 'string', $gt: '' },
+    })
+    .limit(INVITATION_SCAN_LIMIT)
     .lean()
     .exec();
+
+  // One entry per friend: a friend who opened the link twice is still one
+  // person, and `$in` with duplicates would just make the query longer.
+  summary.invitationsScanned = (invitations ?? []).length;
+  summary.invitationScanCapped =
+    summary.invitationsScanned >= INVITATION_SCAN_LIMIT;
+
+  const candidateIds = [
+    ...new Map(
+      (invitations ?? [])
+        .map(
+          (row) => (row as { converted_user_id?: unknown }).converted_user_id,
+        )
+        .filter((id): id is object => Boolean(id))
+        .map((id) => [String(id), id] as const),
+    ).values(),
+  ];
+
+  const friends = candidateIds.length
+    ? await deps.userModel
+        .find({ _id: { $in: candidateIds }, $or: NO_INVITER_YET })
+        .limit(input.limit ?? DEFAULT_LIMIT)
+        .lean()
+        .exec()
+    : [];
 
   for (const friend of friends ?? []) {
     summary.examined += 1;

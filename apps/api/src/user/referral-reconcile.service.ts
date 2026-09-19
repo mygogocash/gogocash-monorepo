@@ -94,7 +94,8 @@ export class ReferralReconcileService {
         `Referral reconcile (${mode}): examined=${credited.examined} ` +
           `creditable=${credited.creditable} credited=${credited.credited} ` +
           `unknownCode=${credited.unknownCode} selfReferral=${credited.selfReferral} ` +
-          `alreadyReferred=${credited.alreadyReferred} | ` +
+          `alreadyReferred=${credited.alreadyReferred} ` +
+          `invitations=${credited.invitationsScanned}${credited.invitationScanCapped ? ' (CAPPED)' : ''} | ` +
           `friends=${steps.examined} stepsClaimed=${steps.stepsClaimed}`,
       );
       if (!apply && credited.creditable > 0) {

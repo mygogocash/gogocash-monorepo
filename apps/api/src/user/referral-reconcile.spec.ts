@@ -1,10 +1,21 @@
 import { Types } from 'mongoose';
 
-import { reconcileReferralAttribution } from './referral-reconcile';
+import {
+  INVITATION_SCAN_LIMIT,
+  reconcileReferralAttribution,
+} from './referral-reconcile';
 
 const FRIEND = new Types.ObjectId('6a78a0fa0b79a708a0801115');
 const INVITER = new Types.ObjectId('6a78a0fa0b79a708a0801999');
 const NOW = new Date('2026-09-17T04:00:00.000Z');
+
+const VISITS = [
+  {
+    converted_at: new Date('2026-09-10T00:00:00.000Z'),
+    converted_user_id: FRIEND,
+    referral_code: 'K7M2QX',
+  },
+];
 
 function deps(over: Record<string, unknown> = {}) {
   return {
@@ -22,15 +33,9 @@ function deps(over: Record<string, unknown> = {}) {
     },
     visitModel: {
       find: jest.fn().mockReturnValue({
-        lean: () => ({
-          exec: () =>
-            Promise.resolve([
-              {
-                converted_at: new Date('2026-09-10T00:00:00.000Z'),
-                converted_user_id: FRIEND,
-                referral_code: 'K7M2QX',
-              },
-            ]),
+        lean: () => ({ exec: () => Promise.resolve(VISITS) }),
+        limit: () => ({
+          lean: () => ({ exec: () => Promise.resolve(VISITS) }),
         }),
       }),
     },
@@ -156,6 +161,7 @@ describe('referral reconciliation', () => {
       visitModel: {
         find: jest.fn().mockReturnValue({
           lean: () => ({ exec: () => Promise.resolve([]) }),
+          limit: () => ({ lean: () => ({ exec: () => Promise.resolve([]) }) }),
         }),
       },
     });
@@ -165,6 +171,124 @@ describe('referral reconciliation', () => {
       now: NOW,
     });
 
-    expect(summary).toMatchObject({ credited: 0, examined: 1, creditable: 0 });
+    /*
+     * `examined` is 0 rather than 1 on purpose, changed 19 September. The pass
+     * now starts from the invitation records, so a member we hold no invitation
+     * for is never picked up in the first place — which is the entire point of
+     * the change. What the test is really guarding is unchanged: nobody without
+     * evidence is ever credited.
+     */
+    expect(summary).toMatchObject({ credited: 0, examined: 0, creditable: 0 });
+  });
+});
+
+describe('referral reconciliation > reaching everybody it could fix', () => {
+  /*
+   * The cap used to be a lottery. It read "every member with no inviter",
+   * which is nearly every member we have, took the first 500 of them in no
+   * particular order, and stopped.
+   *
+   * Members who were never invited by anybody never change, so they sat in
+   * that first 500 for good and the whole nightly budget went on them. A
+   * friend whose invitation we actually hold, but who happened to fall
+   * further down the list, was never examined — not that night, and not any
+   * night after.
+   *
+   * So the pass starts from the evidence instead: the members we hold an
+   * invitation record for. That list is small, it is the only list that can
+   * produce a credit, and it fits inside the budget many times over.
+   */
+  it('given the invited friend sits past the first five hundred un-credited members > then they are still credited', async () => {
+    const decoys = Array.from({ length: 500 }, (_, i) => ({
+      _id: new Types.ObjectId(),
+      referred_by: '',
+      note: `member ${i} nobody ever invited`,
+    }));
+    const everyone = [...decoys, { _id: FRIEND, referred_by: '' }];
+
+    const d = deps({
+      /*
+       * Only the real friend has an invitation on record. The decoys are
+       * members nobody ever invited, which is what makes them decoys — a fake
+       * that handed every member a route row would prove nothing.
+       */
+      visitModel: {
+        find: jest.fn((filter: Record<string, unknown>) => {
+          const wanted = (filter as { converted_user_id?: unknown })
+            .converted_user_id;
+          const rows =
+            wanted && String(wanted) !== String(FRIEND)
+              ? typeof wanted === 'object' && wanted !== null && '$ne' in wanted
+                ? VISITS
+                : []
+              : VISITS;
+          return {
+            lean: () => ({ exec: () => Promise.resolve(rows) }),
+            limit: () => ({
+              lean: () => ({ exec: () => Promise.resolve(rows) }),
+            }),
+          };
+        }),
+      },
+      userModel: {
+        find: jest.fn((filter: Record<string, unknown>) => {
+          const scoped = (filter as { _id?: { $in?: unknown[] } })._id?.$in;
+          const rows = scoped
+            ? everyone.filter((u) =>
+                scoped.some((id) => String(id) === String(u._id)),
+              )
+            : everyone;
+          return {
+            limit: (n: number) => ({
+              lean: () => ({ exec: () => Promise.resolve(rows.slice(0, n)) }),
+            }),
+          };
+        }),
+        updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(summary.credited).toBe(1);
+    expect(d.userModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: INVITER.toHexString() } },
+    );
+  });
+});
+
+describe('referral reconciliation > the cap says when it is reached', () => {
+  /*
+   * The bug this whole change exists to fix was a cap nobody could see. A
+   * second invisible cap would be the same mistake wearing a different hat, so
+   * when the invitation scan fills up, the summary says so and the nightly log
+   * carries it.
+   */
+  it('given more invitation records than one pass reads > then the summary reports the cap was hit', async () => {
+    const rows = Array.from({ length: INVITATION_SCAN_LIMIT }, () => ({
+      converted_at: NOW,
+      converted_user_id: new Types.ObjectId(),
+      referral_code: 'K7M2QX',
+    }));
+
+    const summary = await reconcileReferralAttribution(
+      deps({
+        visitModel: {
+          find: jest.fn().mockReturnValue({
+            lean: () => ({ exec: () => Promise.resolve(rows) }),
+            limit: () => ({
+              lean: () => ({ exec: () => Promise.resolve(rows) }),
+            }),
+          }),
+        },
+      }),
+      { now: NOW },
+    );
+
+    expect(summary.invitationScanCapped).toBe(true);
   });
 });
