@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
@@ -12,6 +12,13 @@ import {
   awardReconciledPurchaseConversion,
   legacyPurchaseReadyFilter,
 } from 'src/tasks/legacy-purchase-writer';
+import {
+  PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+  planPurchasePayoutStamp,
+  purchaseAwardWindow,
+  purchasePayoutRepairMode,
+  type PurchasePayoutRepairMode,
+} from './purchase-payout-repair';
 import { Point } from './schemas/point.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from './schemas/referral-payout.schema';
@@ -28,6 +35,8 @@ import {
 
 @Injectable()
 export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
   constructor(
     private readonly pointService: PointService,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
@@ -67,11 +76,140 @@ export class TasksService {
       : this.handleCron());
   }
 
+  /**
+   * Stamp approved, unpaid purchases as payable, so the scan below can see them.
+   *
+   * `ready` is an idempotency fence, not an approval: the writer recomputes the
+   * payout key and refuses to pay unless the stored one matches, so a re-run
+   * cannot mint a second identity for the same purchase. Stamping it is
+   * therefore safe to schedule — it is the hand-run step that was missing, not
+   * a decision about whether anyone should be paid.
+   *
+   * In `dry` it writes nothing and reports what it WOULD make payable. That
+   * number is the backlog, and somebody should read it before it becomes money.
+   */
+  private async repairPurchasePayoutEligibility(
+    now: Date,
+    mode: Exclude<PurchasePayoutRepairMode, 'off'>,
+  ) {
+    const refused: Record<string, number> = {};
+    let stamped = 0;
+
+    try {
+      const candidates = await this.conversionModel
+        .find({
+          conversion_status: approvedConversionStatusMongoMatch(),
+          add_point: { $ne: true },
+          payout: { $gt: 0 },
+          legacy_point_reconciliation_status: { $ne: 'ready' },
+          ...purchaseAwardWindow({
+            now,
+            windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+          }),
+        })
+        .lean();
+
+      for (const candidate of candidates) {
+        const plan = planPurchasePayoutStamp(
+          candidate as unknown as Record<string, unknown>,
+          now,
+        );
+        if (!plan.ok) {
+          const reason = 'reason' in plan ? plan.reason : 'unknown';
+          refused[reason] = (refused[reason] ?? 0) + 1;
+          continue;
+        }
+        stamped += 1;
+        if (mode !== 'apply') continue;
+
+        /*
+         * The refusals ride in the filter rather than only in the read above,
+         * so a row paid or quarantined between the two is not stamped anyway.
+         */
+        await this.conversionModel.updateOne(
+          {
+            _id: (candidate as { _id: unknown })._id,
+            add_point: { $ne: true },
+            legacy_point_reconciliation_status: { $ne: 'quarantined' },
+          },
+          { $set: plan.update },
+        );
+      }
+
+      const detail = Object.entries(refused)
+        .map(([reason, count]) => `${reason}=${count}`)
+        .join(' ');
+      this.logger.log(
+        `Purchase payout repair (${mode}): made payable=${stamped} ` +
+          `skipped=${detail || 'none'}`,
+      );
+      if (mode !== 'apply' && stamped > 0) {
+        this.logger.warn(
+          `Purchase payout repair is reporting only: ${stamped} purchase(s) ` +
+            'would become payable, releasing their cashback points and any ' +
+            'referral bonus. Set PURCHASE_PAYOUT_REPAIR=apply to write.',
+        );
+      }
+    } catch (error) {
+      // Loud, unlike the bonus hook below it. A repair that cannot run must not
+      // look like a repair that found nothing.
+      this.logger.error(
+        'Purchase payout repair failed.',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
   // Also invoked manually via GET /point/save-points (superadmin) — keep the
   // CRON_ENABLED gate on the scheduled wrapper only.
   async handleCron() {
     // Conversion points are awarded from conversions already ingested into the
     // local store (the network pull lives in withdraw/cronjob/job.service.ts).
+    const now = new Date();
+    /*
+     * Audited 2026-09-18: this scan had been finding nothing to pay, because
+     * nothing scheduled ever stamps a conversion `ready` and the window looked
+     * back from the SHOPPING date rather than the approval. Both are repaired
+     * behind one switch, and `off` reproduces the old filter exactly so merging
+     * the repair moves no money on its own.
+     */
+    const repairMode = purchasePayoutRepairMode({
+      cronEnabled: isLegacyCronEnabled(),
+      repair: process.env.PURCHASE_PAYOUT_REPAIR,
+    });
+    if (repairMode !== 'off') {
+      await this.repairPurchasePayoutEligibility(now, repairMode);
+    }
+
+    const identity = [
+      { user_id: { $exists: true, $ne: null } },
+      { aff_sub1: { $regex: '^user_id:' } },
+    ];
+    /*
+     * `off` reproduces the original filter OBJECT, not merely the original
+     * results: a top-level $or for identity and a plain shopping-date window.
+     * The repaired shape needs $and, because its window carries its own $or and
+     * a second top-level one would silently replace the identity clause.
+     */
+    const scope =
+      repairMode === 'off'
+        ? {
+            $or: identity,
+            datetime_conversion: {
+              $gte: new Date(new Date().setDate(new Date().getDate() - 10)),
+              $lt: now,
+            },
+          }
+        : {
+            $and: [
+              { $or: identity },
+              purchaseAwardWindow({
+                now,
+                windowDays: PURCHASE_PAYOUT_REPAIR_WINDOW_DAYS,
+              }),
+            ],
+          };
+
     const filterApproved = await this.conversionModel
       .find({
         // Every stored spelling — a legacy `paid` row is cashback the member
@@ -81,14 +219,7 @@ export class TasksService {
         add_point: { $ne: true },
         payout: { $gt: 0 },
         ...legacyPurchaseReadyFilter,
-        $or: [
-          { user_id: { $exists: true, $ne: null } },
-          { aff_sub1: { $regex: '^user_id:' } },
-        ],
-        datetime_conversion: {
-          $gte: new Date(new Date().setDate(new Date().getDate() - 10)),
-          $lt: new Date(),
-        },
+        ...scope,
       })
       .lean();
     const rate = await rateCurrencyUSD();

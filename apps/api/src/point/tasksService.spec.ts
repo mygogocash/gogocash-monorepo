@@ -336,3 +336,145 @@ describe('Point TasksService legacy purchase writer', () => {
     });
   });
 });
+
+/**
+ * The nightly scan had been paying nobody: it only considers conversions
+ * stamped `ready`, which only a hand-run script ever writes, and its window
+ * looked back ten days from the SHOPPING date while networks confirm weeks
+ * later (audited 2026-09-18).
+ *
+ * Repairing both can make a backlog of genuinely-owed payments payable in one
+ * night, so the repair is off unless asked for. These tests exist to prove that
+ * merging it moved no money — a promise worth a test rather than a comment.
+ */
+describe('Point TasksService purchase payout repair', () => {
+  const originalRepair = process.env.PURCHASE_PAYOUT_REPAIR;
+  const originalCron = process.env.CRON_ENABLED;
+
+  let service: TasksService;
+  let conversionModel: { find: jest.Mock; updateOne: jest.Mock };
+
+  beforeEach(() => {
+    delete process.env.CRON_ENABLED;
+    conversionModel = {
+      find: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      }),
+      updateOne: jest
+        .fn()
+        .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
+    };
+    const bare = { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) };
+    service = new TasksService(
+      { addPointsToUser: jest.fn() } as never,
+      conversionModel as never,
+      bare as never,
+      { findById: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+      bare as never,
+      { updateOne: jest.fn() } as never,
+      { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) } as never,
+      { capture: jest.fn().mockResolvedValue(undefined) } as never,
+    );
+  });
+
+  afterEach(() => {
+    if (originalRepair === undefined) delete process.env.PURCHASE_PAYOUT_REPAIR;
+    else process.env.PURCHASE_PAYOUT_REPAIR = originalRepair;
+    if (originalCron === undefined) delete process.env.CRON_ENABLED;
+    else process.env.CRON_ENABLED = originalCron;
+  });
+
+  it('given the repair is unset > then the scan is the one it always was', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    await service.handleCron();
+
+    // One query only: no repair pass ran at all.
+    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    const filter = conversionModel.find.mock.calls[0][0] as Record<string, any>;
+    // The original shape, not merely the original results.
+    expect(Array.isArray(filter.$or)).toBe(true);
+    expect(filter.datetime_conversion.$gte).toBeInstanceOf(Date);
+    expect(filter.$and).toBeUndefined();
+    expect(JSON.stringify(filter)).not.toContain('lifecycle_occurred_at');
+  });
+
+  it('given the repair is unset > then nothing is ever stamped payable', async () => {
+    delete process.env.PURCHASE_PAYOUT_REPAIR;
+    await service.handleCron();
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given report mode > then it looks for work but writes nothing', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+    // Only the repair pass sees the unstamped row. The award scan's own filter
+    // demands `ready`, so in life it could never hand one back — and if it did,
+    // the writer's identity fence would refuse to pay it.
+    conversionModel.find
+      .mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: 'c1',
+            conversion_id: 991,
+            source: 'involve',
+            provider_account: 'default',
+            payout: 1000,
+          },
+        ]),
+      })
+      .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+    await service.handleCron();
+
+    // The repair pass plus the award scan.
+    expect(conversionModel.find).toHaveBeenCalledTimes(2);
+    // A payable purchase was found and deliberately not written.
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given report mode > then the award scan is anchored on approval, not shopping', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'dry';
+    await service.handleCron();
+
+    const award = conversionModel.find.mock.calls[1][0] as Record<string, any>;
+    expect(JSON.stringify(award)).toContain('lifecycle_occurred_at');
+    // The identity clause must survive: a second top-level $or would drop it.
+    const identity = award.$and[0].$or as Record<string, unknown>[];
+    expect(identity).toHaveLength(2);
+  });
+
+  it('given apply > then a payable purchase is stamped, guarded against a race', async () => {
+    process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    // Only the repair pass sees the unstamped row. The award scan's own filter
+    // demands `ready`, so in life it could never hand one back — and if it did,
+    // the writer's identity fence would refuse to pay it.
+    conversionModel.find
+      .mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: 'c1',
+            conversion_id: 991,
+            source: 'involve',
+            provider_account: 'default',
+            payout: 1000,
+          },
+        ]),
+      })
+      .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+    await service.handleCron();
+
+    expect(conversionModel.updateOne).toHaveBeenCalled();
+    const [filter, update] = conversionModel.updateOne.mock.calls[0];
+    // Paid and quarantined ride in the FILTER, so a row that changed between
+    // the read and the write is not stamped anyway.
+    expect(filter).toMatchObject({
+      _id: 'c1',
+      add_point: { $ne: true },
+      legacy_point_reconciliation_status: { $ne: 'quarantined' },
+    });
+    expect(update.$set).toMatchObject({
+      legacy_point_reconciliation_status: 'ready',
+      legacy_point_reconciliation_version: 1,
+    });
+  });
+});
