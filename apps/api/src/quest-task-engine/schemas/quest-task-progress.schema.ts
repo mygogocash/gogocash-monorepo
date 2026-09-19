@@ -82,3 +82,14 @@ QuestTaskProgressSchema.index(
   { beneficiary_user_id: 1, quest_id: 1 },
   { name: 'quest_progress_customer_read' },
 );
+
+/*
+ * The scope key names a pair of people and a stage, and carries no quest. The
+ * unique index above has it as a SUFFIX, so a lookup by scope alone cannot use
+ * it — and the referral fence asks exactly that, on every signup event, to stop
+ * one friend paying their inviter under a second quest.
+ */
+QuestTaskProgressSchema.index(
+  { progress_scope_key: 1 },
+  { name: 'quest_progress_scope_lookup' },
+);

@@ -19,6 +19,7 @@ import {
   withinReferralPurchaseWindow,
   questTaskWindowDate,
   REFERRAL_PURCHASE_WINDOW_DAYS,
+  referralJoinedAlreadyPaid,
 } from './quest-task-progress.service';
 
 describe('QuestTaskProgressService pure contracts', () => {
@@ -1632,5 +1633,47 @@ describe('friend_referral getCustomerProgress aggregation (#2349)', () => {
       current: 1,
       target: null,
     });
+  });
+});
+
+describe('referralJoinedAlreadyPaid', () => {
+  const QUEST_A = '507f1f77bcf86cd799439011';
+  const QUEST_B = '507f191e810c19729de860ea';
+
+  it('given no earlier award > then the inviter is paid', () => {
+    expect(referralJoinedAlreadyPaid(null, QUEST_A)).toBe(false);
+    expect(referralJoinedAlreadyPaid(undefined, QUEST_A)).toBe(false);
+  });
+
+  it('given the award already exists under ANOTHER quest > then it is refused', () => {
+    // The double-pay: friend joined during quest A, signed in by phone during
+    // quest B, and the quest-scoped index let the second award through.
+    expect(referralJoinedAlreadyPaid({ quest_id: QUEST_A }, QUEST_B)).toBe(
+      true,
+    );
+  });
+
+  it('given the award exists under THIS quest > then it is not blocked here', () => {
+    // Left to the unique index and the normal progress path, which legitimately
+    // updates the same row — refusing here would break the joined-then-purchased
+    // progression inside one quest.
+    expect(referralJoinedAlreadyPaid({ quest_id: QUEST_A }, QUEST_A)).toBe(
+      false,
+    );
+  });
+
+  it('given ids of different shapes for the same quest > then it is still the same quest', () => {
+    // Mongo hands these back as ObjectIds, the payload carries strings.
+    const asObjectId = { toString: () => QUEST_A };
+    expect(referralJoinedAlreadyPaid({ quest_id: asObjectId }, QUEST_A)).toBe(
+      false,
+    );
+  });
+
+  it('given an unreadable id on either side > then it does not block the award', () => {
+    // Fails OPEN on purpose. Blocking on a value we cannot read would silently
+    // stop paying inviters, which is the failure this whole audit is about.
+    expect(referralJoinedAlreadyPaid({ quest_id: null }, QUEST_A)).toBe(false);
+    expect(referralJoinedAlreadyPaid({ quest_id: QUEST_A }, null)).toBe(false);
   });
 });

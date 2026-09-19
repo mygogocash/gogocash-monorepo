@@ -242,6 +242,45 @@ export function questEventSelectionDate(
   return validDate(current?.datetime_conversion) ?? transitionOccurredAt;
 }
 
+/**
+ * Whether an inviter has ALREADY been paid the "joined" half for this friend,
+ * under some other quest.
+ *
+ * A referral is one event between two specific people: the friend joined, once.
+ * The uniqueness index behind the award is
+ * `{ quest_id, task_key, progress_scope_key }` — quest-scoped — so the same
+ * inviter and the same friend under a DIFFERENT quest is a different row and
+ * the index does not stop it.
+ *
+ * That gap is reachable (audited 2026-09-18). `claimVerifiedPhone` runs on every
+ * phone sign-in and enqueues the #2345 phone-verified recovery, whose event is
+ * dated NOW, and a non-conversion event picks whatever quest is live at that
+ * moment. So a friend who joined during one quest and signed in again during
+ * the next earned their inviter the joined points twice.
+ *
+ * The recovery itself is still needed: a sign-up with no phone OTP settles as
+ * `ignored` and pays nobody, which is the case it was written for. The
+ * difference is whether an award already exists — so that, not the event, is
+ * what this asks.
+ */
+export function referralJoinedAlreadyPaid(
+  existing: { quest_id?: unknown } | null | undefined,
+  currentQuestId: unknown,
+): boolean {
+  if (!existing) return false;
+  const prior = String(existing.quest_id ?? '').trim();
+  const current = String(currentQuestId ?? '').trim();
+  /*
+   * Fails OPEN. An id we cannot read must not block a payment: not paying an
+   * inviter who is owed is the failure this audit was about, and it is the one
+   * nobody notices. A duplicate is visible in the ledger; a miss is not.
+   */
+  if (!prior || !current) return false;
+  // Same quest is not this fence's business — the unique index owns that, and
+  // the row is legitimately updated as joined progresses to purchased.
+  return prior !== current;
+}
+
 export function requalificationCanAward(
   event: Pick<ConversionEventPayload, 'event_type' | 'occurred_at'>,
   questEnd: Date,
@@ -810,12 +849,26 @@ export class QuestTaskProgressService {
       // signup bonus was farmable, and it made every sign-up method that
       // cannot prove a phone — LINE, Google, Apple, wallet — silently worth
       // nothing to the referrer. Every sign-up method now counts.
+      const scopeKey = referralScopeKey(beneficiaryId, refereeId, 'joined');
+      /*
+       * One friend earns their inviter the joined points ONCE, ever. The scope
+       * key names the pair and the stage and carries no quest, so this asks the
+       * real question across every quest that has ever run — which the
+       * quest-scoped unique index cannot.
+       */
+      const priorAward = await this.progressModel.findOne(
+        { progress_scope_key: scopeKey },
+        null,
+        { session },
+      );
+      if (referralJoinedAlreadyPaid(priorAward, quest._id)) return null;
+
       return {
         quest,
         task,
         beneficiaryId,
         refereeId,
-        scopeKey: referralScopeKey(beneficiaryId, refereeId, 'joined'),
+        scopeKey,
         target: 1,
         awardPoints: referralStageAwardPoints(task, 'joined'),
         sourceAggregateId,

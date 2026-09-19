@@ -132,6 +132,18 @@ export const QUEST_TASK_V2_REQUIRED_INDEXES: ReadonlyArray<RequiredQuestTaskInde
       unique: false,
     },
     {
+      /*
+       * The referral fence reads by scope alone — the pair of people and the
+       * stage, with no quest — so the unique index above cannot serve it: the
+       * scope sits at the END of that key. Without this the lookup is a
+       * collection scan on every signup event.
+       */
+      collection: 'quest_task_progress',
+      name: 'quest_progress_scope_lookup',
+      key: { progress_scope_key: 1 },
+      unique: false,
+    },
+    {
       collection: 'quest_task_contributions',
       name: 'uniq_quest_contribution_transition',
       key: {
