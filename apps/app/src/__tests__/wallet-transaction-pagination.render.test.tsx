@@ -18,7 +18,10 @@ import { WALLET_TX_PAGE_SIZE } from "@mobile/wallet/transactionPagination";
 // so the paged behaviour can only be proven against a history with real depth.
 // 38 rows = 3 pages: a full first page, a full middle page, a short last one.
 const DAY_MS = 86400000;
-const BASE_TS = 1774656000000; // ~Mar 28, 2026 — matches the screen's anchor.
+// UX-02: the date window is calendar time anchored on the clock, so fixtures
+// stay current relative to Date.now() — stale rows would all fall outside
+// "Last 7 days" and the count below would stop proving the page reset.
+const NOW_TS = Date.now();
 
 function txRow(index: number): WalletTxRow {
   const earn = index % 4 !== 0;
@@ -36,9 +39,10 @@ function txRow(index: number): WalletTxRow {
     kind: earn ? "earn" : "withdraw",
     status: "success",
     statusLabel: "Success",
-    // Same day for every row: the Date Range filter is not under test here, and
-    // a spread would let "Last 7 days" silently change the row count.
-    ts: BASE_TS - (index % 3) * DAY_MS,
+    // Within the last 3 days: the Date Range filter is not under test here,
+    // and a stale spread would let "Last 7 days" empty the list instead of
+    // keeping the count that proves the page reset below.
+    ts: NOW_TS - (index % 3) * DAY_MS,
   };
 }
 

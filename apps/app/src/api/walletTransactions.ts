@@ -150,7 +150,9 @@ function mapStatus(raw: string): WalletTxStatus {
   // while admin reported it settled. Unknown values still fall through to
   // "pending": never claim a payout arrived on a status we do not understand.
   if (s === "approved" || s === "paid" || s === "completed") return "success";
-  if (s === "rejected" || s === "failed" || s === "cancelled") return "failed";
+  // UX-12-AC03 — a network reversal claws the cashback back: it must read as
+  // a ended state ("Order cancelled"), never as "Awaiting store confirmation".
+  if (s === "rejected" || s === "failed" || s === "cancelled" || s === "reversed") return "failed";
   // #1874 leftover — quarantined cashback cannot become withdrawable. Map to
   // the Failed filter (no fourth status) and label separately below.
   if (s === "quarantined") return "failed";

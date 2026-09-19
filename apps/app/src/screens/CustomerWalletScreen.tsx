@@ -27,6 +27,7 @@ import {
   paginateWalletTransactions,
   shouldShowWalletPagination,
 } from "@mobile/wallet/transactionPagination";
+import { isTxInDateWindow } from "@mobile/wallet/transactionDateFilter";
 import { ListPagination } from "@mobile/components/ListPagination";
 import {
   scrollWalletListIntoView,
@@ -456,15 +457,17 @@ export function WalletTransactions({
   const [dateDays, setDateDays] = useState<number>(0);
   const [page, setPage] = useState(1);
 
-  // Date-window anchor: newest row (live data) rather than the mock's fixed base.
-  const maxTs = allRows.length ? Math.max(...allRows.map((row) => row.ts)) : Date.now();
+  // UX-02 — date window is calendar time in the reporting timezone, anchored
+  // on the clock (never on the newest row, which would recenter stale
+  // activity into "Last 7 days").
+  const nowMs = Date.now();
 
   // Tab → kind, plus the Search / Status / Date Range filters (web parity: substring + status + day window).
   const rows = allRows.filter((row) => {
     if (activeTab === "earning" && row.kind !== "earn") return false;
     if (activeTab === "withdraw" && row.kind !== "withdraw") return false;
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
-    if (dateDays > 0 && row.ts < maxTs - dateDays * WALLET_TX_DAY_MS) return false;
+    if (!isTxInDateWindow(row.ts, dateDays, nowMs)) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       const idBlob = row.identifiers.map((id) => id.value).join(" ");

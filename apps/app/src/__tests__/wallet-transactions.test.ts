@@ -279,6 +279,20 @@ describe("mapListCheckToWalletTxRows", () => {
     expect(rows.map((r) => r.status)).toEqual(["success", "pending", "failed", "success"]);
   });
 
+  it("maps a network-reversed conversion to failed, never pending (UX-12-AC03)", () => {
+    // A reversal means the money is gone — rendering "Awaiting store
+    // confirmation" promises cashback that cannot arrive.
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [conv({ conversion_status: "reversed" })],
+      withdrawList: [],
+    });
+    expect(row.status).toBe("failed");
+    expect(row.statusLabel).toBe("Failed");
+    // #1019: with a Conversion ID present the info line stays empty and the
+    // identifiers carry the reference — the pill carries the verdict.
+    expect(row.identifiers).toEqual([{ title: "Conversion ID", value: "1" }]);
+  });
+
   /**
    * #1874 leftover — quarantined rows used to fall through mapStatus to
    * pending, so the wallet promised cashback that can still become

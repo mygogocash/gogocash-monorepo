@@ -215,16 +215,22 @@ describe("CustomerWalletScreen (render)", () => {
     expect(screen.queryByText("Orbit Airways")).toBeNull();
   });
 
-  it("date range dropdown: opening it and picking a window filters the rows", () => {
+  it("date range dropdown: a stale window matches nothing and offers Clear filters (UX-02-AC04)", () => {
+    // Replaced contract: the window used to anchor on the newest row, so the
+    // newest fixture always survived "Last 7 days". UX-02 anchors it on the
+    // calendar clock instead — fixture history is months old, so the window
+    // must match nothing (not recenter) and offer a Clear filters recovery.
     renderScreen();
     // Quick Cart is the oldest row (Jan 28) — visible on All time.
     expect(screen.getByText("Quick Cart")).toBeTruthy();
     // Open the Date Range dropdown, then choose "Last 7 days".
     fireEvent.click(screen.getByText("Date Range"));
     fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
-    // The newest row stays; the oldest drops out of the 7-day window.
-    expect(screen.getByText("Glow Theory")).toBeTruthy();
+    // Even the newest row (Glow Theory) is outside the calendar window.
     expect(screen.queryByText("Quick Cart")).toBeNull();
+    expect(screen.queryByText("Glow Theory")).toBeNull();
+    expect(screen.getByText("No transactions match")).toBeTruthy();
+    expect(screen.getByText("Clear filters")).toBeTruthy();
   });
 
   it("shows the no-results state — not the zero-state — when filters match no rows", () => {
