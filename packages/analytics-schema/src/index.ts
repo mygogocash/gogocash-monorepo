@@ -360,6 +360,17 @@ export interface SearchSubmitProps {
   has_results: boolean;
 }
 
+/**
+ * UX-06-AC01 — the explicit user action. `search_submit` fires when results
+ * resolve (a refresh alone can emit it); this fires on submission, before
+ * results exist, so funnels can separate intent from render.
+ */
+export interface SearchSubmittedProps {
+  /** Coarse query length band — never the raw search string. */
+  query_length_band: string;
+  source_section?: string;
+}
+
 export interface SearchResultClickedProps {
   query_length_band?: string;
   result_id: string;
@@ -1100,6 +1111,7 @@ export interface EventPayloadMap {
   shop_click: ShopClickProps;
   search_open: SearchOpenProps;
   search_submit: SearchSubmitProps;
+  search_submitted: SearchSubmittedProps;
   search_result_clicked: SearchResultClickedProps;
   search_abandoned: SearchAbandonedProps;
   filter_applied: FilterAppliedProps;
@@ -1273,6 +1285,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   shop_click: ["PH", "GA"],
   search_open: ["PH"],
   search_submit: ["PH", "GA"],
+  search_submitted: ["PH", "GA"],
   search_result_clicked: ["PH"],
   search_abandoned: ["PH"],
   filter_applied: ["PH"],

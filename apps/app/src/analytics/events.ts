@@ -528,6 +528,24 @@ export function trackSearchSubmit(
   });
 }
 
+/**
+ * UX-06-AC01 — the explicit submission signal. Fires on user submit, before
+ * results exist; `trackSearchSubmit` stays the results-resolved signal. Bands
+ * only, never the raw query string (PDPA).
+ */
+export function trackSearchSubmitted(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    source: string;
+    queryLength: number;
+  },
+): void {
+  trackClientEvent(ANALYTICS_EVENTS.searchSubmitted, {
+    query_length_band: queryLengthBand(args.queryLength),
+    source_section: args.source,
+  });
+}
+
 export function trackSearchResultClicked(
   _client: MobileAnalyticsClient | null | undefined,
   args: {

@@ -141,6 +141,7 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   shop_click: ["shop_id", "cashback", "shop_position", "source_section", "is_xtra"],
   search_open: ["source_section"],
   search_submit: ["query_length_band", "source_section", "result_count", "has_results"],
+  search_submitted: ["query_length_band", "source_section"],
   search_result_clicked: ["query_length_band", "result_id", "result_position", "result_type"],
   search_abandoned: ["query_length_band", "result_count", "dwell_ms"],
   filter_applied: ["filter_type", "filter_value", "result_count_before", "result_count_after"],

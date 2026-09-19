@@ -25,6 +25,7 @@ export const ANALYTICS_EVENTS = {
   completeRegistration: "complete_registration",
   searchOpen: "search_open",
   searchSubmit: "search_submit",
+  searchSubmitted: "search_submitted",
   searchResultClicked: "search_result_clicked",
   walletViewed: "wallet_viewed",
   appInstalled: "app_installed",

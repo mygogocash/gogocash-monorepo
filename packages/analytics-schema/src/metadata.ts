@@ -79,6 +79,8 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "page_view",
   "brand_detail_opened",
   "search_submit",
+  // UX-06-AC01 — explicit-submission signal, distinct from results-resolved.
+  "search_submitted",
   "api_request_failed",
   "api_slow_response",
   "$exception",
@@ -405,7 +407,15 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "product",
     description:
-      "Search results resolved (bounded metadata only — no raw query string)",
+      "Search results resolved (bounded metadata only — no raw query string). Results signal only: use search_submitted for the explicit user submission.",
+  },
+  search_submitted: {
+    source: "client",
+    destinations: ["PH", "GA"],
+    pii: "none",
+    owner: "product",
+    description:
+      "Explicit search submission, before results exist (bounded metadata only — no raw query string)",
   },
   search_result_clicked: {
     source: "client",
