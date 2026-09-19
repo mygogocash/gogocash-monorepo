@@ -70,6 +70,7 @@ import {
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { normalizeSearchQuery } from "@mobile/search/searchHistoryCore";
+import { parseSearchRouteQuery } from "@mobile/search/searchRoute";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -142,8 +143,9 @@ export function CustomerHomeScreen() {
   const region = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { section: homeSectionParam } = useLocalSearchParams<{
+  const { section: homeSectionParam, q: homeQueryParam } = useLocalSearchParams<{
     section?: string | string[];
+    q?: string | string[];
   }>();
   const { width } = useWindowDimensions();
   const brandRailDensity = useUiFlag<"control" | "test">(
@@ -177,6 +179,20 @@ export function CustomerHomeScreen() {
   const [searchPopoverMounted, setSearchPopoverMounted] = useState(false);
   const [searchAnchorFrame, setSearchAnchorFrame] = useState<SearchAnchorFrame | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchQuerySeededRef = useRef(false);
+  // UX-03: a desktop /search?q=… redirect lands here with the query intact —
+  // seed the header field once so the intent stays visible. Mount-only (never
+  // clobbers typing) and never auto-opens the popover.
+  useEffect(() => {
+    if (searchQuerySeededRef.current) {
+      return;
+    }
+    searchQuerySeededRef.current = true;
+    const seeded = parseSearchRouteQuery(homeQueryParam);
+    if (seeded) {
+      setSearchQuery(seeded);
+    }
+  }, [homeQueryParam]);
   // GoLink 3-state: "hidden" removes the surface, "comingSoon" shows it disabled.
   const goLinkMode = useMarketGoLinkMode();
   const homeComposer = useSessionHomeComposer();
@@ -336,9 +352,12 @@ export function CustomerHomeScreen() {
         return;
       }
       if (remedy === "notice") {
-        showToast("Cashback tracking could not be activated. Please try again.", {
-          durationMs: motion.duration.toastLong,
-        });
+        showToast(
+          tc("Cashback tracking could not be activated. Please try again."),
+          {
+            durationMs: motion.duration.toastLong,
+          },
+        );
       }
     });
     // `region`, `tc`, and the preview are captured above; omitting them keeps a

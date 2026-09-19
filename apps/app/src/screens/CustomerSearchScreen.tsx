@@ -13,7 +13,11 @@ import {
 } from "@mobile/account/searchSuggestionResource";
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
-import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
+import {
+  trackSearchOpen,
+  trackSearchSubmit,
+  trackSearchSubmitted,
+} from "@mobile/analytics/events";
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { getResponsiveHomeLayoutMetrics, webHomePromoSections } from "@mobile/design/webDesignParity";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -24,6 +28,10 @@ import {
   recordSearchQuery,
   removeSearchHistoryItem,
 } from "@mobile/search/searchHistory";
+import {
+  SEARCH_QUERY_PARAM_KEY,
+  parseSearchRouteQuery,
+} from "@mobile/search/searchRoute";
 import { dedupeSearchTerms } from "@mobile/search/searchHistoryCore";
 import { spacing } from "@mobile/theme/tokens";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -50,8 +58,8 @@ export function CustomerSearchScreen() {
   const router = useRouter();
   const searchOpenTrackedRef = useRef(false);
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ q?: string }>();
-  const paramQuery = typeof params.q === "string" ? params.q : "";
+  const params = useLocalSearchParams<{ q?: string | string[] }>();
+  const paramQuery = parseSearchRouteQuery(params.q);
   const [query, setQuery] = useState(paramQuery);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
@@ -94,8 +102,15 @@ export function CustomerSearchScreen() {
     if (!homeLayout.isDesktop) {
       return;
     }
-    router.replace("/" as never);
-  }, [homeLayout.isDesktop, router]);
+    // UX-03: the desktop search surface is home — but the query must survive
+    // the trip so home can seed its search field (dropping it strands deep
+    // links and shared URLs on an empty home).
+    router.replace(
+      (paramQuery
+        ? { pathname: "/", params: { [SEARCH_QUERY_PARAM_KEY]: paramQuery } }
+        : "/") as never,
+    );
+  }, [homeLayout.isDesktop, paramQuery, router]);
 
   useEffect(() => {
     setQuery(paramQuery);
@@ -124,7 +139,9 @@ export function CustomerSearchScreen() {
     trackSearchOpen(null, { source: "mobile_search" });
   }, [homeLayout.isDesktop]);
 
-  // search_submit after results resolve — bounded metadata only (no raw term).
+  // Results-resolved signal (UX-06-AC01) — bounded metadata only (no raw
+  // term). Explicit submissions emit trackSearchSubmitted in commitSearch, so
+  // dashboards must not read this as submission intent.
   useEffect(() => {
     if (homeLayout.isDesktop || !hasQuery || status === "loading") {
       return;
@@ -150,15 +167,29 @@ export function CustomerSearchScreen() {
     router.replace("/" as never);
   }, [router]);
 
-  const commitSearch = useCallback(async (nextQuery: string) => {
-    const normalized = normalizeSearchQuery(nextQuery);
-    if (!normalized) {
-      return;
-    }
-    setQuery(normalized);
-    const history = await recordSearchQuery(normalized);
-    setRecentSearches(history);
-  }, []);
+  const commitSearch = useCallback(
+    async (nextQuery: string) => {
+      const normalized = normalizeSearchQuery(nextQuery);
+      if (!normalized) {
+        return;
+      }
+      setQuery(normalized);
+      // UX-06-AC01: the explicit-submission signal — distinct from the
+      // results-resolved trackSearchSubmit below, so a refresh can never
+      // masquerade as a submission.
+      trackSearchSubmitted(null, {
+        source: "mobile_search",
+        queryLength: normalized.length,
+      });
+      // UX-03-AC06: one explicit submission syncs the URL in place — no push,
+      // so typing never writes a history entry per character and Back still
+      // returns to a meaningful origin.
+      router.setParams({ [SEARCH_QUERY_PARAM_KEY]: normalized });
+      const history = await recordSearchQuery(normalized);
+      setRecentSearches(history);
+    },
+    [router],
+  );
 
   const handleSubmit = useCallback(() => {
     void commitSearch(query);

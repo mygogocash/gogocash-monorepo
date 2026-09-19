@@ -1,9 +1,10 @@
 import { createElement, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const replaceMock = vi.fn();
+const setParamsMock = vi.fn();
 const localSearchParamsMock = vi.fn<() => { q?: string }>(() => ({}));
 const useWindowDimensionsMock = vi.fn(() => ({
   fontScale: 1,
@@ -31,6 +32,7 @@ vi.mock("expo-router", () => ({
     canGoBack: () => true,
     push: vi.fn(),
     replace: replaceMock,
+    setParams: setParamsMock,
   }),
 }));
 
@@ -164,6 +166,44 @@ describe("CustomerSearchScreen (render)", () => {
     renderSearchScreen();
     expect(replaceMock).toHaveBeenCalled();
     expect(screen.queryByTestId("mobile-search-input")).toBeNull();
+  });
+
+  it("given desktop width with a query > then the redirect carries it home (UX-03-AC01)", () => {
+    replaceMock.mockClear();
+    localSearchParamsMock.mockReturnValue({ q: "Shopee" });
+    useWindowDimensionsMock.mockReturnValue({
+      fontScale: 1,
+      height: 900,
+      scale: 1,
+      width: 1280,
+    });
+    renderSearchScreen();
+    expect(replaceMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: expect.objectContaining({ q: "Shopee" }),
+      }),
+    );
+  });
+
+  it("submitting syncs the query to the URL without history churn (UX-03-AC06)", () => {
+    setParamsMock.mockClear();
+    localSearchParamsMock.mockReturnValue({});
+    useWindowDimensionsMock.mockReturnValue({
+      fontScale: 1,
+      height: 800,
+      scale: 1,
+      width: 390,
+    });
+    renderSearchScreen();
+    // Typing must not write navigation entries per character.
+    fireEvent.change(screen.getByTestId("mobile-search-input"), {
+      target: { value: "Shopee" },
+    });
+    expect(setParamsMock).not.toHaveBeenCalled();
+    // One explicit submission syncs the URL in place (no push).
+    fireEvent.click(screen.getByLabelText("Search"));
+    expect(setParamsMock).toHaveBeenCalledTimes(1);
+    expect(setParamsMock).toHaveBeenCalledWith({ q: "Shopee" });
   });
 });
 
