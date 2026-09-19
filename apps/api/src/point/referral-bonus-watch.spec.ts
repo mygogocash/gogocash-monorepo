@@ -2,6 +2,7 @@ import {
   bonusOwedSatang,
   classifyBonusDebt,
   readBonusHeartbeat,
+  summariseBonusDebt,
 } from './referral-bonus-watch';
 
 const NOW = new Date('2026-09-19T00:00:00.000Z');
@@ -216,5 +217,119 @@ describe('readBonusHeartbeat', () => {
       verdict: 'unproven',
       trustworthy: false,
     });
+  });
+});
+
+describe('summariseBonusDebt', () => {
+  const counts = { purchasesFinished: 40, recordsWritten: 40 };
+
+  it('given a normal night of rows > then it totals only what is owed, split by reason', () => {
+    /*
+     * The whole question in one batch. Most rows are correct answers and must
+     * not be counted; the ones that are owed have to be valued and kept apart,
+     * because "฿12 of rounding" and "฿12 that broke" call for completely
+     * different reactions.
+     */
+    const summary = summariseBonusDebt({
+      livePercent: 15,
+      counts,
+      now: NOW,
+      rows: [
+        // Paid. Not owed.
+        {
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'paid',
+          netCashback: 500,
+        },
+        // Never had an inviter. Not owed.
+        {
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'no_referrer',
+          netCashback: 500,
+        },
+        // Rounded away: friend earned ฿4, so ฿0.60 owed and invisible today.
+        {
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'zero_bonus',
+          netCashback: 4,
+        },
+        // Gave up after eight nights: friend earned ฿200, so ฿30 owed.
+        {
+          referral_bonus_dispatch_status: 'exhausted',
+          netCashback: 200,
+        },
+        // Due tonight. Working as designed, not owed.
+        {
+          referral_bonus_dispatch_status: 'failed',
+          referral_bonus_dispatch_next_attempt_at: new Date(
+            '2026-09-18T23:45:00.000Z',
+          ),
+          netCashback: 90,
+        },
+      ],
+    });
+
+    expect(summary.owedSatang).toBe(3060);
+    expect(summary.byReasonSatang).toEqual({ rounded_away: 60, gave_up: 3000 });
+    expect(summary.owedCount).toBe(2);
+    expect(summary.unvaluedCount).toBe(0);
+  });
+
+  it('given the rate that applied on the night > then it is used instead of the rate today', () => {
+    /*
+     * Your decision on the rate, carried through to the report. If somebody
+     * edits the percentage on the admin screen, a bonus earned before that
+     * edit is still owed at the old rate — so the figure has to be worked out
+     * the same way the payment will be.
+     */
+    const summary = summariseBonusDebt({
+      livePercent: 10,
+      counts,
+      now: NOW,
+      rows: [
+        {
+          referral_bonus_dispatch_status: 'exhausted',
+          referral_bonus_dispatch_percent: 15,
+          netCashback: 200,
+        },
+      ],
+    });
+
+    expect(summary.owedSatang).toBe(3000);
+  });
+
+  it('given a row it cannot value > then it is counted separately, never quietly as zero', () => {
+    /*
+     * A row missing its cashback figure is not a row worth ฿0. Folding it in
+     * as zero would understate the debt silently, which is the exact failure
+     * this step exists to end. It gets counted where somebody can see it.
+     */
+    const summary = summariseBonusDebt({
+      livePercent: 15,
+      counts,
+      now: NOW,
+      rows: [{ referral_bonus_dispatch_status: 'exhausted' }],
+    });
+
+    expect(summary.owedSatang).toBe(0);
+    expect(summary.unvaluedCount).toBe(1);
+  });
+
+  it('given nothing was marked all night > then the summary carries the alarm with it', () => {
+    /*
+     * The figure and the reason to doubt it travel together. A total that can
+     * be read without its heartbeat is a total that will eventually be read
+     * on the night it means nothing.
+     */
+    const summary = summariseBonusDebt({
+      livePercent: 15,
+      counts: { purchasesFinished: 140, recordsWritten: 0 },
+      now: NOW,
+      rows: [],
+    });
+
+    expect(summary.owedSatang).toBe(0);
+    expect(summary.heartbeat.trustworthy).toBe(false);
+    expect(summary.heartbeat.verdict).toBe('not_marking');
   });
 });

@@ -166,3 +166,86 @@ export function readBonusHeartbeat(counts: {
    */
   return { verdict: 'unproven', trustworthy: false };
 }
+
+/** One purchase's referral record, with the money figure already resolved. */
+export type BonusDebtRow = {
+  referral_bonus_dispatch_status?: string;
+  referral_bonus_dispatch_outcome?: string;
+  referral_bonus_dispatch_next_attempt_at?: Date;
+  referral_bonus_dispatch_percent?: number;
+  updatedAt?: Date;
+  /**
+   * The friend's cashback after the fee and the ceiling. Resolved by the
+   * caller, because working it out needs the fee singleton and that knowledge
+   * belongs with the payment engine, not with the watcher.
+   */
+  netCashback?: number;
+};
+
+export type BonusDebtSummary = {
+  /** Total owed, in satang, so a night of rows adds up without drift. */
+  owedSatang: number;
+  /** The same total split by why — the split is what decides the reaction. */
+  byReasonSatang: Record<string, number>;
+  owedCount: number;
+  /** Rows that are owed but could not be valued. Never folded in as zero. */
+  unvaluedCount: number;
+  heartbeat: BonusHeartbeat;
+};
+
+/**
+ * One night's answer: how much is owed, split by why, and whether to believe it.
+ *
+ * The split matters as much as the total. "฿12 of rounding" and "฿12 that
+ * broke" are the same number and call for completely different reactions, and
+ * a single figure would flatten them into one shrug.
+ */
+export function summariseBonusDebt(input: {
+  rows: readonly BonusDebtRow[];
+  /** The rate in force now, for rows from before the rate was pinned. */
+  livePercent: number;
+  counts: { purchasesFinished: number; recordsWritten: number };
+  now: Date;
+}): BonusDebtSummary {
+  const byReasonSatang: Record<string, number> = {};
+  let owedSatang = 0;
+  let owedCount = 0;
+  let unvaluedCount = 0;
+
+  for (const row of input.rows) {
+    const { verdict, reason } = classifyBonusDebt(row, input.now);
+    if (verdict !== 'owed') continue;
+    owedCount += 1;
+    /*
+     * The rate pinned on the night it was earned, where there is one. An
+     * operator editing the percentage must not reach backwards into a bonus
+     * somebody already earned, so the report has to value it the same way the
+     * payment will.
+     */
+    const percent = Number.isFinite(row.referral_bonus_dispatch_percent)
+      ? Number(row.referral_bonus_dispatch_percent)
+      : input.livePercent;
+    let satang: number;
+    try {
+      satang = bonusOwedSatang(Number(row.netCashback), percent);
+    } catch {
+      /*
+       * Owed, but we cannot say how much. Counted where somebody can see it
+       * rather than folded in as zero, which would understate the debt in
+       * exactly the silent way this whole step exists to end.
+       */
+      unvaluedCount += 1;
+      continue;
+    }
+    owedSatang += satang;
+    byReasonSatang[reason] = (byReasonSatang[reason] ?? 0) + satang;
+  }
+
+  return {
+    owedSatang,
+    byReasonSatang,
+    owedCount,
+    unvaluedCount,
+    heartbeat: readBonusHeartbeat(input.counts),
+  };
+}
