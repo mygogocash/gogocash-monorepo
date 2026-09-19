@@ -246,6 +246,14 @@ export function shouldStackWithdrawMyCashbackToggle(width: number): boolean {
 
 const WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB = 3180.24;
 const WITHDRAW_METHOD_DUPLICATE_CODE = "WITHDRAW_METHOD_DUPLICATE";
+/*
+ * UX-14-AC04 — accept-then-timeout copy. The request may have reached the
+ * server, so this must read as uncertainty, never as a refusal: retry reuses
+ * the effect-bound idempotency key, which is what makes "before trying again"
+ * safe rather than brave.
+ */
+const withdrawUncertainCopy =
+  "Connection interrupted. Your withdrawal may have been received — check your wallet before trying again.";
 const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
   "This withdrawal method is already saved. Edit the existing method or use a different account.";
 const LEGACY_WITHDRAW_METHOD_DUPLICATE_MESSAGES = new Set([
@@ -1566,13 +1574,19 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               $exception_fingerprint: `withdraw_failed:${classifyClientError(error)}`,
             });
           }
+          const uncertainNetworkFailure =
+            !catalogCopy &&
+            mapWithdrawClientFailure(error) ===
+              WITHDRAW_CLIENT_FAILURE_REASON.NETWORK;
           setErrors([
             tc(
-              catalogCopy ??
-                userErrorMessageFromUnknown(
-                  error,
-                  toastErrorMessages.withdrawalFailed,
-                ),
+              uncertainNetworkFailure
+                ? withdrawUncertainCopy
+                : (catalogCopy ??
+                  userErrorMessageFromUnknown(
+                    error,
+                    toastErrorMessages.withdrawalFailed,
+                  )),
             ),
           ]);
         } finally {

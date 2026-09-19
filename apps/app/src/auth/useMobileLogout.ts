@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { trackLogout } from "@mobile/analytics/events";
+import { clearPendingShopNowIntent } from "@mobile/auth/shopNowIntent";
 import {
   clearMobileAppSession,
   didClearAuthoritativeMobileSession,
@@ -85,6 +86,9 @@ export function useMobileLogout(): {
         // protected screens. Suppress success telemetry/haptics because a
         // provider or background credential still needs operator diagnosis.
         queryClient.clear();
+        // UX-10-AC06 — a pending Shop Now must not survive into the next
+        // account's session on a shared handset.
+        clearPendingShopNowIntent();
         resetObservabilityIdentity();
         router.replace("/login" as never);
         return;
@@ -97,6 +101,8 @@ export function useMobileLogout(): {
       trackLogout(null, { trigger: "user" });
       void haptics.success();
       queryClient.clear();
+      // UX-10-AC06 — same teardown as the partial-cleanup path above.
+      clearPendingShopNowIntent();
       resetObservabilityIdentity();
       router.replace("/login" as never);
     } finally {

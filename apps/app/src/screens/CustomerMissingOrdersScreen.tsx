@@ -49,6 +49,7 @@ import {
   type MissingOrderEvidenceRejection,
   readMissingOrderEvidenceRejection,
   resolveMissingOrderHistoryQueryKey,
+  readMissingOrderClaimId,
   submitMissingOrder,
   submitMissingOrderWithEvidence,
 } from "@mobile/account/missingOrderResource";
@@ -485,6 +486,10 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedOpen, setSubmittedOpen] = useState(false);
+  // UX-13-AC05 — the reference the server returned for the accepted claim, or
+  // null when the transport answered without one (the row is then omitted —
+  // never invented).
+  const [submittedClaimId, setSubmittedClaimId] = useState<string | null>(null);
   // #1861 slice 2 — ONE aggregate progress figure for the claim: the server
   // contract is one atomic multipart request that succeeds or 400s whole, so
   // per-file progress would be fiction (per-file status is slice 3's contract).
@@ -664,9 +669,13 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
               },
             );
             uploadAbortRef.current = handle.abort;
-            await handle.promise;
+            setSubmittedClaimId(readMissingOrderClaimId(await handle.promise));
           } else {
-            await submitMissingOrder({ ...claim, files: [] });
+            setSubmittedClaimId(
+              readMissingOrderClaimId(
+                await submitMissingOrder({ ...claim, files: [] }),
+              ),
+            );
           }
           if (
             !sessionStore ||
@@ -1050,6 +1059,11 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
               <Text style={styles.successBody}>
                 {tc("You can track the result on order transaction in wallet.")}
               </Text>
+              {submittedClaimId ? (
+                <Text style={styles.successBody} testID="missing-order-claim-reference">
+                  {tc("Reference ID: {id}", { id: submittedClaimId })}
+                </Text>
+              ) : null}
               <View style={styles.successActions}>
                 <Link asChild href="/wallet">
                   <MotionPressable

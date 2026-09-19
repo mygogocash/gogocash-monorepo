@@ -81,6 +81,25 @@ export function consumePendingShopNowIntent(shopId: string): boolean {
   return consumePendingShopNowIntentDetails(shopId) !== null;
 }
 
+/**
+ * UX-10-AC06 — drop the pending intent, e.g. on sign-out / account switch, so
+ * it can never resume minting under the next account's session. Clears both
+ * the in-memory flag and the sessionStorage backstop.
+ */
+export function clearPendingShopNowIntent(): void {
+  pendingShopNowId = null;
+  pendingCouponId = null;
+
+  if (typeof window !== "undefined" && window.sessionStorage) {
+    try {
+      window.sessionStorage.removeItem(SESSION_KEY);
+      window.sessionStorage.removeItem(COUPON_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 /** @internal Test helper */
 export function resetPendingShopNowIntentForTests(): void {
   pendingShopNowId = null;

@@ -130,6 +130,26 @@ export function formatMissingOrderStatus(
   return MISSING_ORDER_STATUS_LABELS[status];
 }
 
+/**
+ * UX-13-AC05 — pull the claim reference out of a submit response. The API
+ * answers a CustomerMissionOrderClaim (`id`); legacy shapes may carry `_id`.
+ * Anything else yields null — the acknowledgment then omits the row rather
+ * than inventing an identifier.
+ */
+export function readMissingOrderClaimId(response: unknown): string | null {
+  if (typeof response !== "object" || response === null) {
+    return null;
+  }
+  const record = response as Record<string, unknown>;
+  for (const key of ["id", "_id"] as const) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return null;
+}
+
 /** The one claim body both transports send — metadata fields exactly as always. */
 function buildMissingOrderFormData(payload: MissingOrderSubmission): FormData {
   const formData = new FormData();
