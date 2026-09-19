@@ -1,4 +1,4 @@
-import { classifyBonusDebt } from './referral-bonus-watch';
+import { bonusOwedSatang, classifyBonusDebt } from './referral-bonus-watch';
 
 const NOW = new Date('2026-09-19T00:00:00.000Z');
 
@@ -120,5 +120,56 @@ describe('classifyBonusDebt > a bonus nothing is moving', () => {
         NOW,
       ).verdict,
     ).toBe('waiting');
+  });
+});
+
+describe('bonusOwedSatang', () => {
+  it('given the worked example > then the inviter is owed thirty baht', () => {
+    /*
+     * The owner's own example, kept here as the anchor: a friend earns ฿200 of
+     * cashback, so their inviter is owed ฿30. If this line ever changes, the
+     * promise made to customers has changed with it.
+     */
+    expect(bonusOwedSatang(200, 15)).toBe(3000);
+  });
+
+  it('given a friend who earned one baht > then fifteen satang is owed, not nothing', () => {
+    /*
+     * The pile nobody can see. The payment engine floors the bonus to whole
+     * baht, so this pays ฿0 and records it as a correct settlement. A member
+     * can earn ฿0.15 of cashback in their own right, so ฿0.15 of bonus is
+     * exactly as real. Counting it un-floored is the entire reason this
+     * function does not reuse the engine's own maths.
+     */
+    expect(bonusOwedSatang(1, 15)).toBe(15);
+  });
+});
+
+describe('bonusOwedSatang > refusing to guess', () => {
+  it('given a reversed purchase > then nobody is owed anything, and the total never goes backwards', () => {
+    /*
+     * A reversed purchase carries a negative cashback. Nobody is owed a bonus
+     * on it — but a negative number here would SUBTRACT from the nightly
+     * total and quietly hide real debt sitting on other rows. Zero is both
+     * the true answer and the safe one.
+     */
+    expect(bonusOwedSatang(-200, 15)).toBe(0);
+  });
+
+  it.each([[NaN], [Infinity]])(
+    'given a cashback figure we cannot read (%p) > then it refuses rather than reporting zero',
+    (bad) => {
+      /*
+       * The difference that matters: "we know it is nothing" is not the same
+       * as "we could not work it out". Returning zero for an unreadable row
+       * would understate the debt, which is the exact failure this whole step
+       * exists to end. The caller has to see it and count it as unvalued.
+       */
+      expect(() => bonusOwedSatang(bad, 15)).toThrow();
+    },
+  );
+
+  it('given a percentage we cannot read > then it refuses rather than reporting zero', () => {
+    expect(() => bonusOwedSatang(200, NaN)).toThrow();
   });
 });

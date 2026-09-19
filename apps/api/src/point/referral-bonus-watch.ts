@@ -84,3 +84,41 @@ export function classifyBonusDebt(
   }
   return { verdict: 'waiting', reason: status ?? 'unknown' };
 }
+
+/**
+ * What an inviter is owed for one purchase, in satang, before any rounding.
+ *
+ * This deliberately does NOT reuse the payment engine's own maths. The engine
+ * floors the bonus to whole baht, and that flooring is precisely what this step
+ * exists to make visible: a friend who earned under about ฿6.67 of cashback
+ * leaves their inviter ฿0, recorded as a perfectly correct settlement. A member
+ * can earn ฿0.15 of cashback in their own right, so ฿0.15 of bonus is exactly
+ * as real.
+ *
+ * Satang, not baht, because this gets summed across thousands of rows and baht
+ * would carry a fraction into every addition. A percentage of a baht figure is
+ * already a whole number of satang, so there is no division here at all and
+ * only one rounding, at the end.
+ */
+export function bonusOwedSatang(netCashback: number, percent: number): number {
+  /*
+   * "We know it is nothing" and "we could not work it out" are different
+   * answers, and a report that blurs them understates the debt — the exact
+   * failure this step exists to end. An unreadable figure refuses, so the
+   * caller has to count it as unvalued instead of silently as zero.
+   */
+  if (!Number.isFinite(netCashback)) {
+    throw new Error('Referral bonus source cashback must be a finite number');
+  }
+  if (!Number.isFinite(percent)) {
+    throw new Error('Referral bonus percent must be a finite number');
+  }
+  /*
+   * A reversed purchase carries a negative cashback and owes nobody anything.
+   * Left negative it would subtract from the nightly total and hide real debt
+   * sitting on other rows.
+   */
+  if (netCashback <= 0) return 0;
+  const clampedPercent = Math.min(100, Math.max(0, percent));
+  return Math.round(netCashback * clampedPercent);
+}
