@@ -1,4 +1,5 @@
 import {
+  bonusDebtRowFrom,
   bonusOwedSatang,
   classifyBonusDebt,
   readBonusHeartbeat,
@@ -331,5 +332,37 @@ describe('summariseBonusDebt', () => {
     expect(summary.owedSatang).toBe(0);
     expect(summary.heartbeat.trustworthy).toBe(false);
     expect(summary.heartbeat.verdict).toBe('not_marking');
+  });
+});
+
+describe('bonusDebtRowFrom', () => {
+  it('given a purchase row > then the cashback it reports is the one the payment would use', () => {
+    /*
+     * The figure on the nightly report has to be the figure that will actually
+     * be paid. It gets there by calling the payment engine's own formula
+     * rather than repeating the arithmetic here — a second copy would drift,
+     * and a report that quietly disagrees with the payment is worse than no
+     * report.
+     *
+     * Brand pays ฿1,000, GoGoCash takes 20%, so the friend keeps ฿800 and
+     * their inviter is owed 15% of that: ฿120.
+     */
+    const row = bonusDebtRowFrom(
+      { system: 20 },
+      {
+        payout: 1000,
+        referral_bonus_dispatch_status: 'exhausted',
+      },
+    );
+
+    expect(row.netCashback).toBe(800);
+    expect(
+      summariseBonusDebt({
+        rows: [row],
+        livePercent: 15,
+        counts: { purchasesFinished: 1, recordsWritten: 1 },
+        now: NOW,
+      }).owedSatang,
+    ).toBe(12000);
   });
 });

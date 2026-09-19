@@ -184,14 +184,27 @@ export type ReferralBonusHookInput = Omit<
  * purpose: the customer copy promises a share of the cashback a member can see,
  * so a second formula here would make the promise wrong for anyone who checks.
  */
-async function resolveFriendNetCashback(
-  feeRateModel: Pick<Model<FeeRate>, 'findOne'>,
-  input: ReferralBonusHookInput,
-): Promise<number> {
-  const fee = (await feeRateModel.findOne().lean()) as {
-    system?: unknown;
-    max_cap?: unknown;
-  } | null;
+export type FeeSingleton = { system?: unknown; max_cap?: unknown } | null;
+
+/** The three things on a purchase that the formula below reads. */
+export type FriendCashbackSource = {
+  sourceRawPayout: number;
+  sourceMaxCap?: number | null;
+  sourceDatetimeConversion?: Date | string | number | null;
+};
+
+/**
+ * The formula on its own, with the fee settings already in hand.
+ *
+ * Split out from the lookup so that anything counting a batch of purchases can
+ * read the fee singleton ONCE and still get a figure identical to the one the
+ * payment engine works out per purchase. A second copy of this arithmetic is
+ * the specific thing the note above forbids.
+ */
+export function friendNetCashbackFrom(
+  fee: FeeSingleton,
+  input: FriendCashbackSource,
+): number {
   const systemPercent = Number.isFinite(Number(fee?.system))
     ? Number(fee?.system)
     : 0;
@@ -207,6 +220,16 @@ async function resolveFriendNetCashback(
     feeMaxCap,
   });
   return cappedConversionNet(input.sourceRawPayout, systemPercent, maxCap);
+}
+
+async function resolveFriendNetCashback(
+  feeRateModel: Pick<Model<FeeRate>, 'findOne'>,
+  input: ReferralBonusHookInput,
+): Promise<number> {
+  return friendNetCashbackFrom(
+    (await feeRateModel.findOne().lean()) as FeeSingleton,
+    input,
+  );
 }
 
 /**

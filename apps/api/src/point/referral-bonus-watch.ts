@@ -1,3 +1,8 @@
+import {
+  friendNetCashbackFrom,
+  type FeeSingleton,
+} from './referral-bonus-hook';
+
 /**
  * Deciding which unpaid inviter bonuses are actually money owed.
  *
@@ -247,5 +252,44 @@ export function summariseBonusDebt(input: {
     owedCount,
     unvaluedCount,
     heartbeat: readBonusHeartbeat(input.counts),
+  };
+}
+
+/**
+ * One purchase, as the watcher needs to see it.
+ *
+ * The cashback figure comes from the payment engine's own formula rather than
+ * being worked out again here. A second copy of that arithmetic would drift,
+ * and a report that quietly disagrees with the payment would be worse than no
+ * report at all. The three fields it reads are the same three the payout
+ * writer hands the bonus engine.
+ */
+export function bonusDebtRowFrom(
+  fee: FeeSingleton,
+  doc: {
+    payout?: number;
+    catalog_max_cap?: number | null;
+    datetime_conversion?: Date | string | null;
+    referral_bonus_dispatch_status?: string;
+    referral_bonus_dispatch_outcome?: string;
+    referral_bonus_dispatch_next_attempt_at?: Date;
+    referral_bonus_dispatch_percent?: number;
+    updatedAt?: Date;
+  },
+): BonusDebtRow {
+  return {
+    referral_bonus_dispatch_status: doc.referral_bonus_dispatch_status,
+    referral_bonus_dispatch_outcome: doc.referral_bonus_dispatch_outcome,
+    referral_bonus_dispatch_next_attempt_at:
+      doc.referral_bonus_dispatch_next_attempt_at,
+    referral_bonus_dispatch_percent: doc.referral_bonus_dispatch_percent,
+    updatedAt: doc.updatedAt,
+    netCashback: friendNetCashbackFrom(fee, {
+      // Missing payout reads as zero here exactly as it does in the payout
+      // writer, so the report cannot disagree with the payment about it.
+      sourceRawPayout: Number(doc.payout ?? 0),
+      sourceMaxCap: doc.catalog_max_cap,
+      sourceDatetimeConversion: doc.datetime_conversion,
+    }),
   };
 }
