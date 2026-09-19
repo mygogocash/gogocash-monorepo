@@ -75,6 +75,45 @@ describe('Point TasksService legacy purchase writer', () => {
     );
   });
 
+  it('given a purchase still owes its inviter and payouts are off > then the nightly pass waits without spending an attempt', async () => {
+    /*
+     * End to end through the real cron entry point, because the risk here is
+     * wiring rather than arithmetic: a sweep composed into a module the worker
+     * never boots would pass every unit test and retry nothing forever.
+     *
+     * Payouts are off in this harness (REFERRAL_BONUS_ENABLED unset), which is
+     * the case that matters most. An operator who switches payouts off for a
+     * week must not come back to find a week of real money marked permanently
+     * unpayable, so a pause has to cost time and never one of the eight tries.
+     */
+    const owed = {
+      ...conversion,
+      _id: 'owed-conversion-id',
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_attempts: 2,
+      referral_bonus_dispatch_percent: 15,
+    };
+    conversionModel.find.mockImplementation((filter: any) => ({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          filter?.referral_bonus_dispatch_status ? [owed] : [],
+        ),
+    }));
+
+    await service.handleCron();
+
+    const sweepWrite = conversionModel.updateOne.mock.calls.find(
+      ([filter]: any[]) => filter?._id === 'owed-conversion-id',
+    );
+    expect(sweepWrite).toBeDefined();
+    const [, update] = sweepWrite as [unknown, any];
+    expect(update.$set.referral_bonus_dispatch_status).toBe('pending');
+    expect(update.$inc).toBeUndefined();
+  });
+
   describe('scheduledHandleCron CRON_ENABLED gate', () => {
     const originalCronEnabled = process.env.CRON_ENABLED;
 
@@ -388,8 +427,8 @@ describe('Point TasksService purchase payout repair', () => {
     delete process.env.PURCHASE_PAYOUT_REPAIR;
     await service.handleCron();
 
-    // One query only: no repair pass ran at all.
-    expect(conversionModel.find).toHaveBeenCalledTimes(1);
+    // The award scan plus the unsettled-bonus sweep. No repair pass ran.
+    expect(conversionModel.find).toHaveBeenCalledTimes(2);
     const filter = conversionModel.find.mock.calls[0][0] as Record<string, any>;
     // The original shape, not merely the original results.
     expect(Array.isArray(filter.$or)).toBe(true);
@@ -425,8 +464,8 @@ describe('Point TasksService purchase payout repair', () => {
 
     await service.handleCron();
 
-    // The repair pass plus the award scan.
-    expect(conversionModel.find).toHaveBeenCalledTimes(2);
+    // The repair pass, the award scan, and the unsettled-bonus sweep.
+    expect(conversionModel.find).toHaveBeenCalledTimes(3);
     // A payable purchase was found and deliberately not written.
     expect(conversionModel.updateOne).not.toHaveBeenCalled();
   });

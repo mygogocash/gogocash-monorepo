@@ -1,0 +1,160 @@
+/**
+ * Coming back for an inviter bonus that has not settled.
+ *
+ * The payout writer marks every completed purchase with whether its inviter has
+ * been paid, BEFORE the payment is attempted, so a crash cannot lose one. This
+ * is the other half: the nightly pass that picks those marks up again.
+ *
+ * Deliberately not an outbox. This repo has four, and they exist to manufacture
+ * exactly-once delivery for effects that are not themselves idempotent. The
+ * bonus writer already keys every payout off a deterministic receipt number, so
+ * a replay cannot pay twice — the conversion IS the row, and a second
+ * collection would only add a way for the two to disagree.
+ */
+
+/** Stop retrying after this many attempts and leave the row on the record. */
+export const REFERRAL_DISPATCH_MAX_ATTEMPTS = 8;
+
+/**
+ * How many unsettled bonuses one nightly pass will pick up.
+ *
+ * A ceiling on attempts stops ONE row spinning; it does nothing about a mistake
+ * that makes every row look unsettled. This bounds that worst case to a visible
+ * batch rather than the whole history in a single night.
+ */
+export const REFERRAL_DISPATCH_SWEEP_LIMIT = 200;
+
+/** How long to wait after a failure before the next attempt. */
+const REFERRAL_DISPATCH_RETRY_MS = 15 * 60 * 1000;
+
+/** How long to stand off while payouts are switched off entirely. */
+const REFERRAL_DISPATCH_PAUSED_MS = 60 * 60 * 1000;
+
+export type ReferralSweepPlan = {
+  $set: Record<string, unknown>;
+  $inc?: Record<string, number>;
+};
+
+export function planReferralBonusSweep(input: {
+  outcome?: string;
+  failed?: boolean;
+  errorKind?: string;
+  attempts: number;
+  now: Date;
+}): ReferralSweepPlan {
+  const attempts = Math.max(0, Math.floor(input.attempts));
+  /*
+   * 'disabled' is not a failure and not a settlement — it is the kill switch or
+   * the admin pause saying "not now". Spending an attempt on it would let an
+   * operator who switches payouts off for a week come back to find real money
+   * marked permanently unpayable. A pause costs time, never budget.
+   */
+  if (input.outcome === 'disabled') {
+    return {
+      $set: {
+        referral_bonus_dispatch_status: 'pending',
+        referral_bonus_dispatch_next_attempt_at: new Date(
+          input.now.getTime() + REFERRAL_DISPATCH_PAUSED_MS,
+        ),
+      },
+    };
+  }
+  if (input.failed) {
+    const next = attempts + 1;
+    if (next >= REFERRAL_DISPATCH_MAX_ATTEMPTS) {
+      return {
+        $set: {
+          referral_bonus_dispatch_status: 'exhausted',
+          referral_bonus_dispatch_last_error: input.errorKind ?? 'UnknownError',
+        },
+        $inc: { referral_bonus_dispatch_attempts: 1 },
+      };
+    }
+    return {
+      $set: {
+        referral_bonus_dispatch_status: 'failed',
+        referral_bonus_dispatch_last_error: input.errorKind ?? 'UnknownError',
+        referral_bonus_dispatch_next_attempt_at: new Date(
+          input.now.getTime() + REFERRAL_DISPATCH_RETRY_MS,
+        ),
+      },
+      $inc: { referral_bonus_dispatch_attempts: 1 },
+    };
+  }
+  return {
+    $set: {
+      referral_bonus_dispatch_status: 'settled',
+      referral_bonus_dispatch_outcome: input.outcome ?? 'unknown',
+      referral_bonus_dispatch_settled_at: input.now,
+    },
+  };
+}
+
+/** Which completed purchases still owe their inviter, and are due another go. */
+export function unsettledBonusFilter(
+  now: Date,
+  skip: ReadonlySet<string> = new Set(),
+): Record<string, unknown> {
+  return {
+    /*
+     * Not the ones this very pass just attempted. A purchase completed minutes
+     * ago is marked owed and completed, so without this the sweep would retry a
+     * bonus the loop above tried seconds earlier — harmless, because the receipt
+     * number makes a replay a no-op, but pointless work on a money path.
+     */
+    ...(skip.size ? { _id: { $nin: [...skip] } } : {}),
+    /*
+     * The source fence. A cashback can be REVERSED between the failed attempt
+     * and the retry, and without this a refunded purchase would quietly grow
+     * its inviter a bonus days after the refund.
+     *
+     * `legacy_point_reconciliation_status` is the fence that actually holds:
+     * the reversal path moves it to 'quarantined'. `add_point` is a second,
+     * weaker one — nothing sets it back to false, so do not relax the status
+     * clause trusting it to cover this.
+     */
+    add_point: true,
+    legacy_point_reconciliation_status: 'completed',
+    referral_bonus_dispatch_status: { $in: ['pending', 'failed'] },
+    /*
+     * A range test never matches a field that is not there. The completion
+     * write starts this counter at zero so it always exists — this clause
+     * tolerates a row written before that, rather than silently skipping it
+     * forever.
+     */
+    $and: [
+      {
+        $or: [
+          {
+            referral_bonus_dispatch_attempts: {
+              $lt: REFERRAL_DISPATCH_MAX_ATTEMPTS,
+            },
+          },
+          { referral_bonus_dispatch_attempts: { $exists: false } },
+        ],
+      },
+    ],
+    $or: [
+      { referral_bonus_dispatch_next_attempt_at: { $lte: now } },
+      { referral_bonus_dispatch_next_attempt_at: { $exists: false } },
+    ],
+  };
+}
+
+/**
+ * The KIND of a failure, safe to store and to show an operator.
+ *
+ * Never the message. A database or provider error on this path routinely
+ * carries a member id, a phone number or a document fragment, and this value
+ * lands in a durable record that somebody reads.
+ */
+export function referralDispatchErrorKind(error: unknown): string {
+  if (error instanceof Error && typeof error.name === 'string' && error.name) {
+    return error.name.slice(0, 80);
+  }
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' || typeof code === 'number') {
+    return `code:${String(code).slice(0, 40)}`;
+  }
+  return 'UnknownError';
+}

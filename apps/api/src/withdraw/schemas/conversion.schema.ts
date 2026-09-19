@@ -278,6 +278,91 @@ export class Conversion {
   @Prop({ type: Number, required: false })
   referral_bonus_source_conversion_id?: number;
 
+  /**
+   * Whether this purchase still owes its buyer's INVITER a referral bonus.
+   *
+   * Set to 'pending' in the same write that completes the purchase, BEFORE the
+   * bonus is attempted, so that a killed process, an evicted pod or a throwing
+   * failure handler all still leave something to come back to. Without this the
+   * conversion is stamped `add_point: true`, drops out of the payout scan
+   * forever, and a bonus that failed to pay is lost with no trace — which is
+   * exactly how it went unnoticed for months.
+   *
+   * Declared because the schema is strict: without a @Prop the write is dropped
+   * silently and the mark never reaches the database, which would restore the
+   * very bug it was added to fix while every unit test kept passing.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['pending', 'settled', 'failed', 'exhausted'],
+  })
+  referral_bonus_dispatch_status?:
+    'pending' | 'settled' | 'failed' | 'exhausted';
+
+  /**
+   * WHY the dispatch settled, straight from the bonus writer's own result:
+   * paid, no_referrer, self_referral, zero_bonus, friend_limit_reached or
+   * disabled.
+   *
+   * Step 2 must count by THIS, never by counting rows. A conversion that failed
+   * once and then settled is not money owed, and a settled 'zero_bonus' is not
+   * a missed payment — reading the mark alone cannot tell those apart, and
+   * guessing at it is how the original problem stayed invisible.
+   *
+   * Free-form string rather than an enum: the writer's result union is allowed
+   * to grow, and a schema that rejects a new reason would drop the record and
+   * make the conversion look permanently unsettled.
+   */
+  @Prop({ type: String, required: false })
+  referral_bonus_dispatch_outcome?: string;
+
+  /** When the dispatch reached a final answer, paid or not. */
+  @Prop({ type: Date, required: false })
+  referral_bonus_dispatch_settled_at?: Date;
+
+  /**
+   * How many times paying this inviter has been attempted.
+   *
+   * Incremented atomically ($inc), never recomputed, so two writers cannot
+   * agree on a stale count. The sweep stops at a ceiling and marks the row
+   * 'exhausted' rather than retrying a poisoned record forever.
+   *
+   * A payout PAUSE must never consume this budget: when the bonus comes back
+   * 'disabled' the retry is pushed out without incrementing, or an operator
+   * switching payouts off for a week silently turns a temporary stop into
+   * permanent non-payment.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  referral_bonus_dispatch_attempts?: number;
+
+  /**
+   * The KIND of the last failure — an error name or code, never its message.
+   * Messages on this path carry member ids and phone numbers, and this value is
+   * shown to an operator.
+   */
+  @Prop({ type: String, required: false })
+  referral_bonus_dispatch_last_error?: string;
+
+  /** Not before this time. Grace after completion, backoff after a failure. */
+  @Prop({ type: Date, required: false })
+  referral_bonus_dispatch_next_attempt_at?: Date;
+
+  /**
+   * The referral rate, in percent, that applied when this purchase completed.
+   *
+   * The inviter earns this % of what their friend earned. The friend's side is
+   * recomputed live, deliberately, using the very same calculation the wallet
+   * uses — that is what keeps the bonus and the friend's own balance in step.
+   *
+   * The rate is the one thing that does NOT move: an operator edits it from the
+   * admin Fee Structure screen, and that edit must never reach backwards into a
+   * bonus somebody has already earned. Pinned at completion, so every attempt —
+   * the first, and a retry eight nights later — pays the same rate.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  referral_bonus_dispatch_percent?: number;
+
   /** Durable authorization/state for the legacy purchase Point writer. */
   @Prop({
     type: String,

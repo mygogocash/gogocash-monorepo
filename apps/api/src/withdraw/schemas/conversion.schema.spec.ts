@@ -37,6 +37,52 @@ describe('Conversion schema source default', () => {
     expect(makeDoc().network_account).toBeUndefined();
   });
 
+  /*
+   * The strict-schema trap, and the reason this test exists at all. Mongoose
+   * silently DROPS a field the schema does not declare, so a payout writer can
+   * set a mark, every unit test with a fake model can pass, and the mark never
+   * reaches the database. For this field that failure is invisible and
+   * expensive: the mark is what says an inviter is still owed their bonus, so
+   * losing it silently restores exactly the bug it was added to fix.
+   */
+  it('Conversion > keeps the referral bonus dispatch mark the payout writer sets', () => {
+    expect(
+      makeDoc({ referral_bonus_dispatch_status: 'pending' })
+        .referral_bonus_dispatch_status,
+    ).toBe('pending');
+  });
+
+  it('Conversion > keeps the whole referral bonus dispatch record, not just the mark', () => {
+    const settledAt = new Date('2026-09-19T00:00:00.000Z');
+    const doc = makeDoc({
+      referral_bonus_dispatch_status: 'settled',
+      referral_bonus_dispatch_outcome: 'friend_limit_reached',
+      referral_bonus_dispatch_settled_at: settledAt,
+    });
+    expect(doc.referral_bonus_dispatch_outcome).toBe('friend_limit_reached');
+    expect(doc.referral_bonus_dispatch_settled_at).toEqual(settledAt);
+  });
+
+  it('Conversion > keeps the retry bookkeeping for a bonus that failed', () => {
+    const retryAt = new Date('2026-09-19T00:15:00.000Z');
+    const doc = makeDoc({
+      referral_bonus_dispatch_status: 'failed',
+      referral_bonus_dispatch_attempts: 3,
+      referral_bonus_dispatch_last_error: 'MongoServerError',
+      referral_bonus_dispatch_next_attempt_at: retryAt,
+    });
+    expect(doc.referral_bonus_dispatch_attempts).toBe(3);
+    expect(doc.referral_bonus_dispatch_last_error).toBe('MongoServerError');
+    expect(doc.referral_bonus_dispatch_next_attempt_at).toEqual(retryAt);
+  });
+
+  it('Conversion > keeps the referral rate pinned to the purchase', () => {
+    expect(
+      makeDoc({ referral_bonus_dispatch_percent: 15 })
+        .referral_bonus_dispatch_percent,
+    ).toBe(15);
+  });
+
   it('Conversion > preserves verified manual catalogue attribution fields', () => {
     const activationId = new mongoose.Types.ObjectId();
     const doc = makeDoc({

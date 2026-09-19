@@ -256,6 +256,35 @@ describe('the bonus row records the friend purchase that earned it', () => {
     );
   });
 
+  it('pays at the rate pinned to the purchase, not tonight\u2019s rate', async () => {
+    /*
+     * The inviter earns a % of what their friend earned. That % is a referral
+     * rate an operator edits from the admin screen, and editing it must not
+     * reach backwards into a bonus already earned — so the payout writer pins
+     * the rate in force when the purchase completed and hands it back here.
+     *
+     * The fee singleton below says 10%. The purchase was earned at 15%. A
+     * retry eight nights later still owes 15%.
+     */
+    const conversions = conversionModel();
+    const hook = buildReferralBonusHook(depsWith(conversions));
+
+    await hook({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 771733281,
+      sourcePayoutKey: 'legacy:purchase:conversion:771733281',
+      percentOverride: 15,
+    });
+
+    const [, update] = conversions.updateOne.mock.calls[0] as unknown as [
+      unknown,
+      { $setOnInsert: Record<string, unknown> },
+    ];
+    expect(update.$setOnInsert.payout).toBe(15);
+  });
+
   it('keeps the older adv_sub1 form so rows already written still resolve', async () => {
     const conversions = conversionModel();
     const hook = buildReferralBonusHook(depsWith(conversions));

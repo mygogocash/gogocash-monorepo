@@ -324,6 +324,244 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(state.legacy_point_reconciliation_status).toBe('completed');
   });
 
+  it('given the purchase completes > then the inviter bonus is marked owed in that same write', async () => {
+    /*
+     * The guarantee this whole change rests on. Today a bonus that fails to pay
+     * leaves no trace: the conversion is already stamped `add_point: true`, so
+     * the payout scan never returns to it and the inviter is never paid.
+     *
+     * Writing "owed" from the failure handler would not be enough — the failures
+     * that matter most are the ones where the handler never runs (the process is
+     * killed, the pod is evicted, the handler itself throws). So the mark has to
+     * ride in the completion write that ALREADY happens, before the bonus is
+     * attempted at all. Asserting on that same `$set` is what pins it there.
+     */
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const writes: Array<Record<string, unknown>> = [];
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set: any }) => {
+        writes.push(update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    // Stands in for the process dying the instant the purchase completes: the
+    // bonus never gets to run, so the record must already exist without it.
+    const referralBonus = jest.fn(async () => {
+      throw new Error('process died before the bonus could be paid');
+    });
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    const completion = writes.find((set) => set.add_point === true);
+    expect(completion).toBeDefined();
+    expect(completion).toMatchObject({
+      referral_bonus_dispatch_status: 'pending',
+    });
+  });
+
+  it('given the purchase completes > then the rate it earned at is pinned to it', async () => {
+    /*
+     * The inviter earns 15% of what their friend earned. The friend's side is a
+     * live calculation shared with the wallet, so it moves with the wallet and
+     * stays honest. The 15% is different: it is a referral RATE an operator can
+     * change from the admin screen on any day.
+     *
+     * Pinning it here means editing that rate never reaches backwards into a
+     * bonus somebody has already earned. Pinned at completion rather than at
+     * payment because completion is when it was earned — a retry eight nights
+     * later must pay that day's rate, not tonight's.
+     */
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const writes: Array<Record<string, unknown>> = [];
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set: any }) => {
+        writes.push(update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const referralBonus = jest.fn(async () => ({ status: 'paid' as const }));
+    const referralBonusPercent = jest.fn(async () => 15);
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+      referralBonusPercent,
+    });
+
+    const completion = writes.find((set) => set.add_point === true);
+    expect(completion).toMatchObject({
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_percent: 15,
+    });
+    // And the very first attempt pays at the pinned rate, so there is exactly
+    // one rate per purchase rather than one per attempt.
+    expect(referralBonus).toHaveBeenCalledWith(
+      expect.objectContaining({ percentOverride: 15 }),
+    );
+  });
+
+  it('given the bonus resolves > then the mark settles with the outcome recorded', async () => {
+    /*
+     * 'settled' is not the same as 'paid'. A friend with no inviter, a
+     * self-invite, or a friend whose tenth paying purchase has already passed
+     * all resolve to correctly-nothing-owed — and each is a real answer that
+     * has to be told apart from a bonus that failed. Step 2 counts by this
+     * outcome, never by the number of rows, so the reason is recorded here
+     * rather than inferred later.
+     */
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set: any }) => {
+        Object.assign(state, update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const referralBonus = jest.fn(async () => ({
+      status: 'friend_limit_reached' as const,
+    }));
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    expect(state.referral_bonus_dispatch_status).toBe('settled');
+    expect(state.referral_bonus_dispatch_outcome).toBe('friend_limit_reached');
+    expect(state.referral_bonus_dispatch_settled_at).toBeInstanceOf(Date);
+  });
+
+  it('given payouts are switched off > then it stays owed instead of settling', async () => {
+    /*
+     * The trap this nearly fell into, found before merge. 'disabled' is the
+     * kill switch or the admin pause answering "not now" — it is not a result.
+     * Writing it down as settled would mark every purchase made while payouts
+     * were off as finished, and the nightly sweep only ever revisits owed
+     * rows. Switching payouts back on would then pay none of them: the exact
+     * bug this whole piece of work exists to stop, rebuilt inside the machinery
+     * built to stop it.
+     */
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set?: any }) => {
+        Object.assign(state, update.$set ?? {});
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const referralBonus = jest.fn(async () => ({
+      status: 'disabled' as const,
+    }));
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    expect(state.referral_bonus_dispatch_status).toBe('pending');
+    expect(state.referral_bonus_dispatch_settled_at).toBeUndefined();
+    expect(state.referral_bonus_dispatch_next_attempt_at).toBeInstanceOf(Date);
+  });
+
+  it('given the purchase completes > then the attempt counter starts at zero so the sweep can see it', async () => {
+    /*
+     * A range test never matches a field that is not there. Without starting
+     * the counter at zero, a purchase whose bonus died before the failure
+     * handler ran — the precise crash this record exists for — sits marked owed
+     * and is invisible to the nightly sweep forever.
+     */
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const writes: Array<Record<string, unknown>> = [];
+    const conversionModel = {
+      updateOne: jest.fn(async (_filter: any, update: { $set: any }) => {
+        writes.push(update.$set);
+        return { modifiedCount: 1, matchedCount: 1 };
+      }),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const referralBonus = jest.fn(async () => ({ status: 'paid' as const }));
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    const completion = writes.find((set) => set.add_point === true);
+    expect(completion).toMatchObject({
+      referral_bonus_dispatch_attempts: 0,
+    });
+  });
+
+  it('given the bonus throws > then it records the kind of error, never its text', async () => {
+    /*
+     * This record is destined for an operator screen in step 2, and a driver's
+     * error message on a money path routinely carries a member id, a phone
+     * number or a document fragment. The KIND of failure is what anyone acting
+     * on it needs; the text is a liability in a durable collection.
+     */
+    const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
+    const state = { ...conversion } as Record<string, unknown>;
+    const conversionModel = {
+      // Applies $inc as well as $set: the attempt counter has to be an atomic
+      // increment in production, and a fake that quietly ignored $inc would
+      // let a broken counter pass.
+      updateOne: jest.fn(
+        async (_filter: any, update: { $set?: any; $inc?: any }) => {
+          Object.assign(state, update.$set ?? {});
+          for (const [key, by] of Object.entries(update.$inc ?? {})) {
+            state[key] = Number(state[key] ?? 0) + Number(by);
+          }
+          return { modifiedCount: 1, matchedCount: 1 };
+        },
+      ),
+      findOne: jest.fn(),
+    };
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+    const referralBonus = jest.fn(async () => {
+      throw Object.assign(
+        new Error('E11000 dup key user_id 6512abcd phone 0812345678'),
+        { name: 'MongoServerError' },
+      );
+    });
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: conversionModel as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    expect(state.referral_bonus_dispatch_status).toBe('failed');
+    expect(state.referral_bonus_dispatch_attempts).toBe(1);
+    expect(state.referral_bonus_dispatch_last_error).toBe('MongoServerError');
+    expect(
+      JSON.stringify(state.referral_bonus_dispatch_last_error),
+    ).not.toContain('0812345678');
+    expect(state.referral_bonus_dispatch_next_attempt_at).toBeInstanceOf(Date);
+  });
+
   it('stays backward compatible: no notify dep -> no notification side effects', async () => {
     const conversion = readyConversion({ currency: 'THB', sale_amount: 200 });
     const state = { ...conversion } as Record<string, unknown>;

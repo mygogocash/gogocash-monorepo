@@ -24,7 +24,16 @@ import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from './schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
-import { buildReferralBonusHook } from './referral-bonus-hook';
+import {
+  buildReferralBonusHook,
+  liveReferralBonusPercent,
+} from './referral-bonus-hook';
+import {
+  planReferralBonusSweep,
+  referralDispatchErrorKind,
+  unsettledBonusFilter,
+  REFERRAL_DISPATCH_SWEEP_LIMIT,
+} from './referral-bonus-sweep';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -224,6 +233,12 @@ export class TasksService {
       .lean();
     const rate = await rateCurrencyUSD();
 
+    const referralRateSources = {
+      feeRateModel: this.feeRateModel,
+      rewardSettings: this.referralProgramme
+        ? () => this.referralProgramme!.rewardSettings()
+        : undefined,
+    };
     const referralBonus = buildReferralBonusHook({
       userModel: this.userModel,
       feeRateModel: this.feeRateModel,
@@ -240,14 +255,117 @@ export class TasksService {
     });
     const notify = buildCashbackConfirmedNotifyHook(this.notifications);
 
+    const triedThisPass = new Set<string>();
     for (const conversion of filterApproved) {
+      triedThisPass.add(String((conversion as { _id?: unknown })._id));
       await awardReconciledPurchaseConversion(conversion, {
         conversionModel: this.conversionModel as never,
         pointService: this.pointService,
         thbPerUsd: rate['THB'],
         referralBonus,
+        // Pins the rate this purchase was earned at, so a later edit on the
+        // admin screen never changes a bonus somebody already earned.
+        referralBonusPercent: liveReferralBonusPercent(
+          referralRateSources as never,
+        ),
         notify,
       });
+    }
+
+    await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
+  }
+
+  /**
+   * Come back for the inviter bonuses that have not settled.
+   *
+   * The payout writer marks a purchase "owed" in the same write that completes
+   * it, BEFORE the bonus is attempted, so a killed process leaves something to
+   * find. This is the half that finds it.
+   *
+   * Runs inside the nightly pass on purpose: it is one more sequential step in
+   * the job that already owns this work, rather than a second consumer that
+   * could race it. Replaying cannot double-pay — every attempt rebuilds the
+   * same deterministic receipt number from the same stored purchase.
+   */
+  private async sweepUnsettledReferralBonuses(
+    now: Date,
+    referralBonus: ReturnType<typeof buildReferralBonusHook>,
+    triedThisPass: ReadonlySet<string>,
+  ): Promise<void> {
+    const owed = await this.conversionModel
+      .find(unsettledBonusFilter(now, triedThisPass), null, {
+        limit: REFERRAL_DISPATCH_SWEEP_LIMIT,
+      })
+      .lean();
+    if (!owed?.length) return;
+
+    for (const row of owed) {
+      /*
+       * Never retry in the same pass something the loop above just tried. The
+       * query excludes these too; this is the half of that guarantee which does
+       * not depend on the query being right.
+       */
+      if (triedThisPass.has(String((row as { _id?: unknown })._id))) continue;
+      const pinned = (row as { referral_bonus_dispatch_percent?: number })
+        .referral_bonus_dispatch_percent;
+      let plan;
+      try {
+        const outcome = await referralBonus({
+          refereeUserId: String((row as { user_id?: unknown }).user_id ?? ''),
+          sourceRawPayout: Number((row as { payout?: unknown }).payout ?? 0),
+          sourceMaxCap: (row as { catalog_max_cap?: number | null })
+            .catalog_max_cap,
+          sourceDatetimeConversion: (
+            row as { datetime_conversion?: Date | string | null }
+          ).datetime_conversion,
+          sourceCurrency: String(
+            (row as { currency?: unknown }).currency ?? 'THB',
+          ),
+          sourceConversionId: Number(
+            (row as { conversion_id?: unknown }).conversion_id ?? 0,
+          ),
+          sourcePayoutKey: String(
+            (row as { legacy_point_payout_key?: unknown })
+              .legacy_point_payout_key ?? '',
+          ),
+          // The rate this purchase was earned at, not tonight's.
+          ...(Number.isFinite(pinned) ? { percentOverride: pinned } : {}),
+        });
+        plan = planReferralBonusSweep({
+          outcome: String(
+            (outcome as { status?: unknown } | undefined)?.status ?? 'unknown',
+          ),
+          attempts: Number(
+            (row as { referral_bonus_dispatch_attempts?: unknown })
+              .referral_bonus_dispatch_attempts ?? 0,
+          ),
+          now,
+        });
+      } catch (error) {
+        plan = planReferralBonusSweep({
+          failed: true,
+          // The kind of failure, never its text: this is read by an operator.
+          errorKind: referralDispatchErrorKind(error),
+          attempts: Number(
+            (row as { referral_bonus_dispatch_attempts?: unknown })
+              .referral_bonus_dispatch_attempts ?? 0,
+          ),
+          now,
+        });
+      }
+      try {
+        await this.conversionModel.updateOne(
+          { _id: (row as { _id?: unknown })._id },
+          plan,
+        );
+      } catch (error) {
+        // One row's bookkeeping must never abandon the rest of the sweep.
+        this.logger.error(
+          `referral bonus sweep could not record an outcome: ${
+            error instanceof Error ? error.name : 'UnknownError'
+          }`,
+        );
+      }
     }
   }
 }

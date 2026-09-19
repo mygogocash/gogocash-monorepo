@@ -160,6 +160,20 @@ export type ReferralBonusHookInput = Omit<
 > & {
   sourceMaxCap?: number | null;
   sourceDatetimeConversion?: Date | string | number | null;
+  /*
+   * The referral rate pinned to this purchase when it completed.
+   *
+   * The inviter earns a % of what their friend earned. The friend's side is a
+   * live calculation deliberately shared with the wallet, so the two never
+   * drift. The RATE is not like that: an operator edits it from the admin
+   * screen, and that edit must not reach backwards into a bonus somebody has
+   * already earned — a payment retried eight nights later still owes the rate
+   * that applied on the night it was earned.
+   *
+   * Absent means no rate was pinned (nothing pins it yet on the older paths),
+   * and the live setting is used exactly as before.
+   */
+  percentOverride?: number;
 };
 
 /**
@@ -193,6 +207,23 @@ async function resolveFriendNetCashback(
     feeMaxCap,
   });
   return cappedConversionNet(input.sourceRawPayout, systemPercent, maxCap);
+}
+
+/**
+ * The referral rate in force right now, from whichever source owns it.
+ *
+ * Exported because the payout writer has to resolve the SAME number to pin it
+ * to a purchase, and two copies of this expression is precisely the drift this
+ * work exists to stop.
+ */
+export function liveReferralBonusPercent(deps: {
+  feeRateModel: Parameters<typeof resolveReferralBonusPercent>[0];
+  rewardSettings?: () => Promise<{ inviter_reward_percent: number }>;
+}): () => Promise<number> {
+  return async () =>
+    deps.rewardSettings
+      ? (await deps.rewardSettings()).inviter_reward_percent
+      : resolveReferralBonusPercent(deps.feeRateModel);
 }
 
 export function buildReferralBonusHook(deps: {
@@ -235,10 +266,14 @@ export function buildReferralBonusHook(deps: {
           !(await deps.rewardSettings?.())?.referral_bonus_paused,
         referrerLookup: (refereeId) =>
           resolveReferrerId(deps.userModel, refereeId),
-        feeRatePercentProvider: async () =>
-          deps.rewardSettings
-            ? (await deps.rewardSettings()).inviter_reward_percent
-            : resolveReferralBonusPercent(deps.feeRateModel),
+        feeRatePercentProvider: async () => {
+          // A pinned rate wins over every live source: it is the rate this
+          // purchase was earned at, and that is what is owed.
+          if (Number.isFinite(input.percentOverride)) {
+            return Number(input.percentOverride);
+          }
+          return liveReferralBonusPercent(deps)();
+        },
         maxCapProvider: deps.rewardSettings
           ? async () => (await deps.rewardSettings!()).inviter_max_cap
           : undefined,

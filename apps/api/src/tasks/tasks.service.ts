@@ -34,7 +34,10 @@ import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
-import { buildReferralBonusHook } from 'src/point/referral-bonus-hook';
+import {
+  buildReferralBonusHook,
+  liveReferralBonusPercent,
+} from 'src/point/referral-bonus-hook';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -81,6 +84,20 @@ export class TasksService {
     @Optional()
     private readonly referralProgramme?: ReferralProgrammeService,
   ) {}
+
+  /**
+   * The referral rate in force now, resolved from the same source the bonus
+   * hook uses. Pinned onto the purchase so an admin edit never reaches
+   * backwards into a bonus already earned.
+   */
+  private referralBonusPercent() {
+    return liveReferralBonusPercent({
+      feeRateModel: this.feeRateModel as never,
+      rewardSettings: this.referralProgramme
+        ? () => this.referralProgramme!.rewardSettings()
+        : undefined,
+    } as never);
+  }
 
   private buildReferralBonusHook() {
     return buildReferralBonusHook({
@@ -295,6 +312,7 @@ export class TasksService {
         pointService: this.pointService,
         thbPerUsd: rate['THB'],
         referralBonus,
+        referralBonusPercent: this.referralBonusPercent(),
         notify,
       });
     }

@@ -114,6 +114,11 @@ export type PurchaseNotifyHook = (input: {
   payoutKey: string;
 }) => Promise<unknown>;
 
+import {
+  planReferralBonusSweep,
+  referralDispatchErrorKind,
+} from 'src/point/referral-bonus-sweep';
+
 export async function awardReconciledPurchaseConversion(
   conversion: LegacyPurchaseConversion,
   dependencies: {
@@ -122,6 +127,18 @@ export async function awardReconciledPurchaseConversion(
     thbPerUsd: number;
     now?: Date;
     referralBonus?: ReferralBonusHook;
+    /*
+     * The referral RATE in force right now, resolved once per purchase.
+     *
+     * The inviter earns this % of what their friend earned. The friend's side
+     * is a live calculation shared with the wallet — it moves with the wallet,
+     * which is what keeps the two in step. The rate is different: an operator
+     * edits it from the admin screen, and that edit must never reach backwards
+     * into a bonus somebody already earned. So it is pinned here, at the moment
+     * the purchase completed, and every attempt after that pays at the pinned
+     * rate rather than at tonight's.
+     */
+    referralBonusPercent?: () => Promise<number>;
     notify?: PurchaseNotifyHook;
   },
 ) {
@@ -175,6 +192,21 @@ export async function awardReconciledPurchaseConversion(
     payoutKey,
   );
   const completedAt = dependencies.now ?? new Date();
+  /*
+   * Resolved BEFORE the completion write so the rate recorded is the one that
+   * applied when this purchase was earned. Best effort: a rate we cannot read
+   * must not stop a member's own cashback completing, so it falls through to
+   * the hook's own live lookup and simply is not pinned.
+   */
+  let pinnedPercent: number | undefined;
+  if (dependencies.referralBonus && dependencies.referralBonusPercent) {
+    try {
+      const resolved = await dependencies.referralBonusPercent();
+      if (Number.isFinite(resolved)) pinnedPercent = Number(resolved);
+    } catch {
+      pinnedPercent = undefined;
+    }
+  }
   const completion = await dependencies.conversionModel.updateOne(
     {
       _id: conversion._id,
@@ -189,6 +221,35 @@ export async function awardReconciledPurchaseConversion(
         add_point: true,
         legacy_point_reconciliation_status: 'completed',
         legacy_point_completed_at: completedAt,
+        /*
+         * The inviter's bonus is owed from this moment, and saying so HERE —
+         * in the write that completes the purchase, before the bonus is even
+         * attempted — is the whole guarantee. Recording it from the failure
+         * handler below would only cover failures where that handler runs; a
+         * killed process, an evicted pod, or the handler throwing all leave
+         * nothing behind. This mark survives every one of them, and the sweep
+         * that settles it reads this field.
+         *
+         * Only when a bonus hook is wired: without one there is no referral
+         * side effect to owe, and #2346's backward-compatibility contract says
+         * this writer stays inert then.
+         */
+        ...(dependencies.referralBonus
+          ? {
+              referral_bonus_dispatch_status: 'pending',
+              /*
+               * Started here, not left absent. A range test never matches a
+               * field that is not there, so without this a purchase whose
+               * bonus died before the failure handler ran — the precise crash
+               * this record exists for — would sit owed and invisible to the
+               * nightly sweep forever.
+               */
+              referral_bonus_dispatch_attempts: 0,
+              ...(pinnedPercent === undefined
+                ? {}
+                : { referral_bonus_dispatch_percent: pinnedPercent }),
+            }
+          : {}),
       },
     },
   );
@@ -217,7 +278,11 @@ export async function awardReconciledPurchaseConversion(
   // look like an un-reconciled cashback.
   if (dependencies.referralBonus) {
     try {
-      await dependencies.referralBonus({
+      const outcome = await dependencies.referralBonus({
+        // Exactly one rate per purchase, not one per attempt.
+        ...(pinnedPercent === undefined
+          ? {}
+          : { percentOverride: pinnedPercent }),
         refereeUserId: userId,
         sourceRawPayout: Number(conversion.payout ?? 0),
         sourceMaxCap: (conversion as { catalog_max_cap?: number | null })
@@ -229,10 +294,48 @@ export async function awardReconciledPurchaseConversion(
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,
       });
-    } catch {
-      // Intentionally silent at this layer: see above. The bonus writer is
-      // idempotent, so a later manual/ops replay of the same payout key is
-      // safe if one is needed.
+      /*
+       * Exactly one definition of what settles, shared with the nightly sweep.
+       *
+       * 'settled' is not 'paid': no inviter, a self-invite and a friend past
+       * their tenth paying purchase are all correct answers, and each has to
+       * be distinguishable from a bonus that failed. And 'disabled' settles
+       * NOTHING — it is the kill switch or the admin pause saying "not now",
+       * so it stays owed and comes back. Writing that one down as finished
+       * would mean switching payouts back on never pays the purchases made
+       * while they were off.
+       */
+      await dependencies.conversionModel.updateOne(
+        { _id: conversion._id },
+        planReferralBonusSweep({
+          outcome: String(
+            (outcome as { status?: unknown } | undefined)?.status ?? 'unknown',
+          ),
+          attempts: 0,
+          now: completedAt,
+        }),
+      );
+    } catch (error) {
+      // Still silent to the CALLER: see above. Throwing from here would abandon
+      // the rest of the night's payments for every other member.
+      //
+      // What is no longer silent is the record. The completion write above
+      // already marked this conversion 'pending', so the sweep comes back for
+      // it regardless — which is why this write is allowed to be best-effort.
+      // Losing it costs a reason and a backoff, never the bonus itself.
+      try {
+        await dependencies.conversionModel.updateOne(
+          { _id: conversion._id },
+          planReferralBonusSweep({
+            failed: true,
+            errorKind: referralDispatchErrorKind(error),
+            attempts: 0,
+            now: completedAt,
+          }),
+        );
+      } catch {
+        // Best effort by design — 'pending' is the guarantee, not this.
+      }
     }
   }
 
