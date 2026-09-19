@@ -82,14 +82,15 @@ describe('awardReferralBonusForConversion > the amount', () => {
     expect(cashCalls[0]).toMatchObject({ amount: 5, currency: 'USD' });
   });
 
-  it('rounds down rather than paying a fraction', async () => {
+  it('pays the satang rather than rounding the fraction away', async () => {
     const { deps } = makeDeps();
     const result = await awardReferralBonusForConversion(
       { ...baseInput, sourceNetCashback: 99 },
       deps,
     );
     if (result.status !== 'paid') throw new Error('expected paid');
-    expect(result.bonus).toBe(9);
+    // 10% of 99 is 9.90. It used to pay 9 and keep the 90 satang.
+    expect(result.bonus).toBe(9.9);
   });
 
   it('refuses a negative source outright', async () => {
@@ -102,10 +103,28 @@ describe('awardReferralBonusForConversion > the amount', () => {
     ).rejects.toThrow();
   });
 
-  it('pays nothing when the percentage rounds the bonus to zero', async () => {
+  /*
+   * This test used to assert the bug. A friend earning ฿5 left their inviter
+   * ฿0.50, which floored to ฿0 and was written down as a correct settlement —
+   * the single largest class of unpaid referral money. It now pays.
+   *
+   * 'zero_bonus' still exists and still means nobody is owed anything: a
+   * friend who received nothing, or a rate of zero.
+   */
+  it('pays a bonus worth less than a baht instead of recording a correct zero', async () => {
     const { deps, cashCalls } = makeDeps();
     const result = await awardReferralBonusForConversion(
       { ...baseInput, sourceNetCashback: 5 },
+      deps,
+    );
+    expect(result.status).toBe('paid');
+    expect(cashCalls).toHaveLength(1);
+  });
+
+  it('still pays nothing when the friend received nothing', async () => {
+    const { deps, cashCalls } = makeDeps();
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceNetCashback: 0 },
       deps,
     );
     expect(result.status).toBe('zero_bonus');

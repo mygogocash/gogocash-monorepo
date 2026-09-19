@@ -25,9 +25,9 @@ describe('isReferralBonusEnabled', () => {
 });
 
 describe('calculateReferralBonusPoints', () => {
-  it('floors percent of the source cashback to a whole point', () => {
-    // 10% of 265 = 26.5 -> 26
-    expect(calculateReferralBonusPoints(265, 10)).toBe(26);
+  it('keeps the satang rather than flooring to a whole baht', () => {
+    // 10% of 265 = 26.50, and it used to pay 26. Changed 19 September 2026.
+    expect(calculateReferralBonusPoints(265, 10)).toBe(26.5);
   });
 
   it('returns 0 when the percent is 0 (feature effectively disabled)', () => {
@@ -77,5 +77,32 @@ describe('referralBonusPayoutKey', () => {
 describe('REFERRAL_BONUS_ACTION', () => {
   it('is the ledger action string used for referral bonus Point rows', () => {
     expect(REFERRAL_BONUS_ACTION).toBe('referral_bonus');
+  });
+});
+
+describe('calculateReferralBonusPoints > the bonus keeps its satang', () => {
+  it('given a friend who earned one baht > then the inviter is owed fifteen satang, not nothing', () => {
+    /*
+     * The owner's call, 19 September 2026: 15% of whatever the friend earned,
+     * whatever the number is.
+     *
+     * The friend's own cashback keeps its satang — a member can earn ฿0.15 in
+     * their own right. The inviter's share was the only figure in the system
+     * floored to whole baht, so anything under ฿1 paid nothing at all and was
+     * recorded as a correct settlement. Same system, two different rules.
+     */
+    expect(calculateReferralBonusPoints(1, 15)).toBe(0.15);
+  });
+
+  it('given a friend who earned four baht > then sixty satang is owed', () => {
+    expect(calculateReferralBonusPoints(4, 15)).toBe(0.6);
+  });
+
+  it('given a number with a long tail > then it lands on a whole satang', () => {
+    /*
+     * 6.67 x 15% is 1.0005 baht. Money stops at the satang, and one rounding
+     * at the end keeps it off binary-fraction dust like 0.6000000000000001.
+     */
+    expect(calculateReferralBonusPoints(6.67, 15)).toBe(1);
   });
 });

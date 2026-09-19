@@ -643,7 +643,7 @@ describe('the bonus is a share of what the friend actually receives', () => {
       system: 30,
       max_cap: 50,
     });
-    expect(paidBonus(result)).toBe(7); // floor(50 * 0.15)
+    expect(paidBonus(result)).toBe(7.5); // 15% of 50, to the satang
   });
 
   it('ignores a cap the friend was never shown, exactly as the wallet does', async () => {
@@ -683,7 +683,7 @@ describe('the bonus is a share of what the friend actually receives', () => {
       }),
     );
     const result = await pay(fee);
-    expect(paidBonus(result)).toBe(Math.floor((walletNet * 15) / 100));
+    expect(paidBonus(result)).toBe(Math.round(walletNet * 15) / 100);
   });
 
   it('treats a fresh database with no fee row as taking nothing', async () => {

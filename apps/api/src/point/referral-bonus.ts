@@ -42,7 +42,21 @@ export function isReferralBonusEnabled(
 }
 
 /**
- * Bonus points = floor(sourceCashback * clampedPercent / 100).
+ * The inviter's bonus: their percentage of what the friend actually earned,
+ * to the satang.
+ *
+ * NOT floored to whole baht. It was until 19 September 2026, and that was the
+ * only figure in the system rounded that way — the friend's own cashback keeps
+ * its satang, so a member can earn ฿0.15 in their own right while their
+ * inviter's ฿0.15 share paid nothing and was recorded as a correct
+ * settlement. Flooring also shaved up to 99 satang off every larger payment.
+ * The owner's call: 15% of whatever the friend earned, whatever the number is.
+ *
+ * Multiplying a baht figure by a percentage gives satang directly, so there is
+ * no division before the rounding and only one rounding at the end. That keeps
+ * the result off binary-fraction dust like 0.6000000000000001, and it is the
+ * same arithmetic the unpaid-bonus report uses, so the two can never disagree
+ * about what a purchase owes.
  *
  * - percent is clamped to [0, 100]; a negative percent yields 0 (never a
  *   clawback) and >100 is capped so the bonus can never exceed the source.
@@ -64,7 +78,7 @@ export function calculateReferralBonusPoints(
   }
   const clampedPercent = Math.min(100, Math.max(0, percent));
   if (clampedPercent === 0 || sourceCashback === 0) return 0;
-  return Math.floor((sourceCashback * clampedPercent) / 100);
+  return Math.round(sourceCashback * clampedPercent) / 100;
 }
 
 /**
