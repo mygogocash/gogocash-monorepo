@@ -21,6 +21,7 @@ import {
   type ReferralBonusResult,
   type ReferrerCashCredit,
 } from './referral-bonus-writer';
+import { readStoredDate } from './referral-bonus-launch';
 
 /**
  * Look up the referrer for a given referred friend.
@@ -34,16 +35,19 @@ import {
  *
  * Returns null when the friend arrived on their own.
  */
-export async function resolveReferrerId(
+export async function resolveReferee(
   userModel: Pick<Model<User>, 'findById'>,
   refereeUserId: string,
-): Promise<string | null> {
-  const row = await userModel
-    .findById(new Types.ObjectId(refereeUserId), 'referred_by')
-    .lean();
-  const referrer = (row as { referred_by?: unknown } | null)?.referred_by;
+): Promise<{ referrerId: string | null; joinedAt: Date | null }> {
+  const row = (await userModel
+    .findById(new Types.ObjectId(refereeUserId), 'referred_by createdAt')
+    .lean()) as { referred_by?: unknown; createdAt?: unknown } | null;
+  const referrer = row?.referred_by;
   const trimmed = typeof referrer === 'string' ? referrer.trim() : '';
-  return trimmed ? trimmed : null;
+  return {
+    referrerId: trimmed ? trimmed : null,
+    joinedAt: readStoredDate(row?.createdAt),
+  };
 }
 
 /**
@@ -274,21 +278,39 @@ export function buildReferralBonusHook(deps: {
       deps.feeRateModel,
       input,
     );
+    // BOTH gates must allow a payout; either alone can stop one (#2598).
+    // The env var stays opt-in and deploy-gated, so it remains the only
+    // thing that can turn payouts ON — a database field must never be able
+    // to do that, or the guarantee that a missing/mistyped variable cannot
+    // silently start moving money would quietly be gone. The brake only
+    // ever subtracts, which is what gives an operator an immediate stop
+    // without waiting for a release.
+    const enabled =
+      isReferralBonusEnabled() &&
+      !(await deps.rewardSettings?.())?.referral_bonus_paused;
+
+    /*
+     * ONE read of the friend, for two questions: who invited them, and when
+     * they joined. A special bonus period prices the cohort it recruited, so
+     * the joining date has to travel with the purchase.
+     *
+     * Read only when a payout is possible at all. Most purchases are made by
+     * members nobody invited, and this keeps the engine at exactly the one
+     * lookup per purchase it has always done.
+     */
+    const referee = enabled
+      ? await resolveReferee(deps.userModel, input.refereeUserId)
+      : null;
+
     const result = await awardReferralBonusForConversion(
-      { ...input, sourceNetCashback },
       {
-        // BOTH gates must allow a payout; either alone can stop one (#2598).
-        // The env var stays opt-in and deploy-gated, so it remains the only
-        // thing that can turn payouts ON — a database field must never be able
-        // to do that, or the guarantee that a missing/mistyped variable cannot
-        // silently start moving money would quietly be gone. The brake only
-        // ever subtracts, which is what gives an operator an immediate stop
-        // without waiting for a release.
-        enabled:
-          isReferralBonusEnabled() &&
-          !(await deps.rewardSettings?.())?.referral_bonus_paused,
-        referrerLookup: (refereeId) =>
-          resolveReferrerId(deps.userModel, refereeId),
+        ...input,
+        sourceNetCashback,
+        friendJoinedAt: input.friendJoinedAt ?? referee?.joinedAt ?? null,
+      },
+      {
+        enabled,
+        referrerLookup: async () => referee?.referrerId ?? null,
         feeRatePercentProvider: async () => {
           // A pinned rate wins over every live source: it is the rate this
           // purchase was earned at, and that is what is owed.
@@ -307,6 +329,15 @@ export function buildReferralBonusHook(deps: {
         // behaviour that shipped before the programme had a start date.
         programmeStartedAt: deps.rewardSettings
           ? async () => (await deps.rewardSettings!()).inviter_bonus_started_at
+          : undefined,
+        bonusPeriodProvider: deps.rewardSettings
+          ? async () => {
+              const settings = await deps.rewardSettings!();
+              return {
+                startsAt: settings.bonus_period_starts_at,
+                endsAt: settings.bonus_period_ends_at,
+              };
+            }
           : undefined,
         // Excludes the conversion being paid right now, so its own retry is not
         // mistaken for one conversion too many.

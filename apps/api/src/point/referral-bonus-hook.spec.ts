@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import {
   buildReferralBonusHook,
   resolveReferralBonusPercent,
-  resolveReferrerId,
+  resolveReferee,
 } from './referral-bonus-hook';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
@@ -14,7 +14,7 @@ import {
   resolveMaxCapEnforceFrom,
 } from 'src/withdraw/withdraw-conversion-cap';
 
-describe('resolveReferrerId', () => {
+describe('resolveReferee', () => {
   it('maps the friend to their referrer via the User record', async () => {
     const referrer = new Types.ObjectId();
     const refereeId = new Types.ObjectId().toHexString();
@@ -27,10 +27,29 @@ describe('resolveReferrerId', () => {
       }),
     };
 
-    const result = await resolveReferrerId(userModel as any, refereeId);
+    const result = await resolveReferee(userModel as any, refereeId);
 
-    expect(result).toBe(referrer.toHexString());
+    expect(result.referrerId).toBe(referrer.toHexString());
     expect(String(captured.id)).toBe(refereeId);
+    // One read answers both questions the engine has about the friend: who
+    // invited them, and when they joined.
+    expect(String(captured.projection)).toContain('createdAt');
+  });
+
+  it('reports when the friend joined, which is what places them in a bonus period', async () => {
+    const joined = new Date('2026-11-03T00:00:00.000Z');
+    const userModel = {
+      findById: jest.fn(() => ({
+        lean: async () => ({ referred_by: 'x', createdAt: joined }),
+      })),
+    };
+
+    const result = await resolveReferee(
+      userModel as any,
+      new Types.ObjectId().toHexString(),
+    );
+
+    expect(result.joinedAt).toEqual(joined);
   });
 
   it('returns null when the friend arrived on their own', async () => {
@@ -38,20 +57,24 @@ describe('resolveReferrerId', () => {
       findById: jest.fn(() => ({ lean: async () => ({ referred_by: null }) })),
     };
     expect(
-      await resolveReferrerId(
-        userModel as any,
-        new Types.ObjectId().toHexString(),
-      ),
+      (
+        await resolveReferee(
+          userModel as any,
+          new Types.ObjectId().toHexString(),
+        )
+      ).referrerId,
     ).toBeNull();
   });
 
   it('returns null when the friend does not exist', async () => {
     const userModel = { findById: jest.fn(() => ({ lean: async () => null })) };
     expect(
-      await resolveReferrerId(
-        userModel as any,
-        new Types.ObjectId().toHexString(),
-      ),
+      (
+        await resolveReferee(
+          userModel as any,
+          new Types.ObjectId().toHexString(),
+        )
+      ).referrerId,
     ).toBeNull();
   });
 
@@ -60,10 +83,12 @@ describe('resolveReferrerId', () => {
       findById: jest.fn(() => ({ lean: async () => ({ referred_by: '   ' }) })),
     };
     expect(
-      await resolveReferrerId(
-        userModel as any,
-        new Types.ObjectId().toHexString(),
-      ),
+      (
+        await resolveReferee(
+          userModel as any,
+          new Types.ObjectId().toHexString(),
+        )
+      ).referrerId,
     ).toBeNull();
   });
 });
@@ -865,5 +890,65 @@ describe('buildReferralBonusHook > the programme start line, end to end', () => 
 
     expect(result.status).toBe('paid');
     expect(conversions.updateOne).toHaveBeenCalled();
+  });
+});
+
+describe("buildReferralBonusHook > what the friend's ten counts", () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  it('counts every bonus that friend has earned, including any earned inside a special period', async () => {
+    const countDocuments = jest.fn(async () => 0);
+
+    await buildReferralBonusHook({
+      userModel: {
+        findById: jest.fn(() => ({
+          lean: async () => ({
+            referred_by: REFERRER.toHexString(),
+            createdAt: new Date('2026-11-03T00:00:00.000Z'),
+          }),
+        })),
+      } as never,
+      feeRateModel: {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ referral_bonus_percent: 10 }),
+        })),
+      } as never,
+      referralPayoutModel: {
+        updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+        countDocuments,
+      } as never,
+      conversionModel: { updateOne: jest.fn(async () => ({})) } as never,
+    })({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 9,
+      sourcePayoutKey: 'legacy:purchase:conversion:9',
+      sourceApprovedAt: new Date('2026-12-05T00:00:00.000Z'),
+    });
+
+    /*
+     * A period stops the limit being ENFORCED while it is open; it does not
+     * exempt its payments from the limit afterwards. Twelve earned inside a
+     * period means that friend never pays again — which only holds if those
+     * twelve are still in this count.
+     */
+    const [filter] = countDocuments.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+    ];
+    expect(Object.keys(filter).sort()).toEqual([
+      'referee_id',
+      'source_conversion_id',
+    ]);
   });
 });

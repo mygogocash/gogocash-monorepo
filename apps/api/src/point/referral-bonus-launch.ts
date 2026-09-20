@@ -62,3 +62,50 @@ export function planStartLineStamp(input: {
   if (input.storedStartedAt) return null;
   return input.now;
 }
+
+export interface BonusPeriod {
+  startsAt: Date | null;
+  endsAt: Date | null;
+}
+
+/**
+ * Whether a purchase earns under a special bonus period rather than the
+ * ordinary rules.
+ *
+ * TWO CONDITIONS, both required. The friend has to have JOINED inside the
+ * period, and their purchase has to have been APPROVED inside it. The period
+ * exists to get new friends invited, so it prices the cohort it recruited; a
+ * member already on the books before it opened earns their inviter exactly
+ * what they always did. Pricing them too would quietly re-value every
+ * friendship already made and drive no new invitations at all.
+ *
+ * Both ends are inclusive. An operator types a date meaning the whole of it,
+ * and a purchase approved on the closing instant belongs to the campaign that
+ * was still open when it landed.
+ *
+ * EVERY UNCERTAINTY FALLS OUTSIDE. No period, half a period, or an unknown
+ * joining date all return false, which means the ordinary per-friend limit
+ * keeps applying — the answer that cannot overpay.
+ */
+export function isInsideBonusPeriod(input: {
+  friendJoinedAt: Date | null;
+  approvedAt: Date | null;
+  period: BonusPeriod;
+}): boolean {
+  const { startsAt, endsAt } = input.period;
+  if (!startsAt || !endsAt) return false;
+  if (!input.friendJoinedAt || !input.approvedAt) return false;
+
+  const from = startsAt.getTime();
+  const to = endsAt.getTime();
+  if (to < from) return false;
+
+  return (
+    within(input.friendJoinedAt, from, to) && within(input.approvedAt, from, to)
+  );
+}
+
+function within(value: Date, from: number, to: number): boolean {
+  const at = value.getTime();
+  return at >= from && at <= to;
+}

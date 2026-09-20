@@ -34,6 +34,9 @@ describe('inviter reward settings > the defaults a fresh install runs on', () =>
       // No line until the programme is first switched on, so a fresh install
       // gates nothing — the behaviour that shipped before the line existed.
       inviter_bonus_started_at: null,
+      // No period running, so the ordinary per-friend limit applies.
+      bonus_period_starts_at: null,
+      bonus_period_ends_at: null,
     });
   });
 
@@ -175,6 +178,8 @@ describe('inviter reward settings > reading a stored record', () => {
       friend_purchase_window_days: 90,
       referral_bonus_paused: false,
       inviter_bonus_started_at: null,
+      bonus_period_starts_at: null,
+      bonus_period_ends_at: null,
     });
   });
 
@@ -186,6 +191,8 @@ describe('inviter reward settings > reading a stored record', () => {
       friend_purchase_window_days: 90,
       referral_bonus_paused: false,
       inviter_bonus_started_at: null,
+      bonus_period_starts_at: null,
+      bonus_period_ends_at: null,
     });
   });
 
@@ -336,5 +343,37 @@ describe('resolveInviterRewardSettings > the programme start line', () => {
         inviter_bonus_started_at: 'whenever',
       } as never).inviter_bonus_started_at,
     ).toBeNull();
+  });
+});
+
+describe('resolveInviterRewardSettings > the special bonus period', () => {
+  const STARTS = new Date('2026-11-01T00:00:00.000Z');
+  const ENDS = new Date('2026-11-30T23:59:59.999Z');
+
+  it('given a stored period > reports both ends', () => {
+    const out = resolveInviterRewardSettings({
+      bonus_period_starts_at: STARTS,
+      bonus_period_ends_at: ENDS,
+    } as never);
+
+    expect(out.bonus_period_starts_at).toEqual(STARTS);
+    expect(out.bonus_period_ends_at).toEqual(ENDS);
+  });
+
+  it('given no period > reports nulls, so the ordinary per-friend limit applies', () => {
+    const out = resolveInviterRewardSettings({});
+
+    expect(out.bonus_period_starts_at).toBeNull();
+    expect(out.bonus_period_ends_at).toBeNull();
+  });
+
+  it('given an unreadable end > reports null for it rather than an unusable date', () => {
+    const out = resolveInviterRewardSettings({
+      bonus_period_starts_at: STARTS,
+      bonus_period_ends_at: 'the end of the month',
+    } as never);
+
+    expect(out.bonus_period_starts_at).toEqual(STARTS);
+    expect(out.bonus_period_ends_at).toBeNull();
   });
 });

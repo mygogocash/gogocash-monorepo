@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { isInsideBonusPeriod, type BonusPeriod } from './referral-bonus-launch';
 import {
   calculateReferralBonusPoints,
   referralBonusPayoutKey,
@@ -89,6 +90,14 @@ export interface ReferralBonusInput {
   /** The friend's own purchase payout key (namespaces the bonus key). */
   sourcePayoutKey: string;
   /**
+   * When the referred friend's own account was created.
+   *
+   * A special bonus period prices the cohort it recruited, so this is what
+   * decides whether a friend belongs to one. Null when unknown, which keeps
+   * the ordinary limit.
+   */
+  friendJoinedAt?: Date | null;
+  /**
    * When the NETWORK APPROVED this purchase — not when the friend shopped.
    *
    * Approval is when the money became real: the brand paid GoGoCash, GoGoCash
@@ -158,6 +167,12 @@ export interface ReferralBonusDeps {
    * inviter. The switch itself (`enabled`) is what fails closed.
    */
   programmeStartedAt?: () => Promise<Date | null>;
+  /**
+   * The special bonus period, if one is configured. Inside it the per-friend
+   * limit does not apply, and the payout is recorded so it never spends that
+   * friend's ordinary allowance once the period closes.
+   */
+  bonusPeriodProvider?: () => Promise<BonusPeriod>;
   now?: Date;
 }
 
@@ -249,15 +264,34 @@ export async function awardReferralBonusForConversion(
   );
   if (bonus <= 0) return { status: 'zero_bonus' };
 
-  const alreadyPaid = await deps.paidBonusCountForReferee(
-    input.refereeUserId,
-    input.sourceConversionId,
-  );
-  const maxConversions = deps.maxConversionsProvider
-    ? await deps.maxConversionsProvider()
-    : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND;
-  if (alreadyPaid >= maxConversions) {
-    return { status: 'friend_limit_reached' };
+  /*
+   * A special bonus period stops ENFORCING the per-friend limit for the cohort
+   * it recruited. It does not exempt its payments from that limit: every
+   * payout it makes is an ordinary payout row and still counts.
+   *
+   * So the limit simply resumes against whatever total the period left behind.
+   * Twelve earned inside a period means that friend never pays again; eight
+   * means they have two left. The owner settled both cases on 2026-09-20.
+   */
+  const inBonusPeriod = deps.bonusPeriodProvider
+    ? isInsideBonusPeriod({
+        approvedAt: input.sourceApprovedAt ?? null,
+        friendJoinedAt: input.friendJoinedAt ?? null,
+        period: await deps.bonusPeriodProvider(),
+      })
+    : false;
+
+  if (!inBonusPeriod) {
+    const alreadyPaid = await deps.paidBonusCountForReferee(
+      input.refereeUserId,
+      input.sourceConversionId,
+    );
+    const maxConversions = deps.maxConversionsProvider
+      ? await deps.maxConversionsProvider()
+      : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND;
+    if (alreadyPaid >= maxConversions) {
+      return { status: 'friend_limit_reached' };
+    }
   }
 
   const key = referralBonusPayoutKey(input.sourcePayoutKey);

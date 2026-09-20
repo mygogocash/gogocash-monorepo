@@ -427,3 +427,128 @@ describe('awardReferralBonusForConversion > the programme start line', () => {
     expect(cashCalls).toHaveLength(0);
   });
 });
+
+describe('awardReferralBonusForConversion > the special bonus period', () => {
+  const PERIOD = {
+    startsAt: new Date('2026-11-01T00:00:00.000Z'),
+    endsAt: new Date('2026-11-30T23:59:59.999Z'),
+  };
+  const JOINED = new Date('2026-11-03T00:00:00.000Z');
+  const APPROVED = new Date('2026-11-20T00:00:00.000Z');
+
+  const inPeriod = {
+    ...baseInput,
+    sourceApprovedAt: APPROVED,
+    friendJoinedAt: JOINED,
+  };
+
+  it('given a friend already past their ten > still pays, because the period lifts the limit', async () => {
+    const { deps, cashCalls } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 25),
+      bonusPeriodProvider: jest.fn(async () => PERIOD),
+    });
+
+    const result = await awardReferralBonusForConversion(inPeriod, deps);
+
+    expect(result.status).toBe('paid');
+    expect(cashCalls).toHaveLength(1);
+  });
+
+  const AFTER = new Date('2026-12-05T00:00:00.000Z');
+
+  /*
+   * The owner's two cases, 2026-09-20. The period does not EXEMPT its payments
+   * from the friend's ten — it stops ENFORCING the ten while it is open. The
+   * payments still count, so the limit simply resumes against whatever total
+   * the period left behind.
+   */
+  it('given twelve already earned inside the period > once it closes that friend never pays again', async () => {
+    const { deps, cashCalls } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 12),
+      bonusPeriodProvider: jest.fn(async () => PERIOD),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceApprovedAt: AFTER, friendJoinedAt: JOINED },
+      deps,
+    );
+
+    expect(result.status).toBe('friend_limit_reached');
+    expect(cashCalls).toHaveLength(0);
+  });
+
+  it('given eight earned inside the period > once it closes that friend still has two left', async () => {
+    const { deps, cashCalls } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 8),
+      bonusPeriodProvider: jest.fn(async () => PERIOD),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceApprovedAt: AFTER, friendJoinedAt: JOINED },
+      deps,
+    );
+
+    expect(result.status).toBe('paid');
+    expect(cashCalls).toHaveLength(1);
+  });
+
+  it('given a payment made inside the period > it is an ordinary payout row, so it counts toward the ten', async () => {
+    const { deps, auditRows } = makeDeps({
+      bonusPeriodProvider: jest.fn(async () => PERIOD),
+    });
+
+    await awardReferralBonusForConversion(inPeriod, deps);
+
+    // Nothing marks it as special. The count that enforces the ten reads every
+    // payout row, and a period payment is one of them.
+    expect(auditRows[0]).not.toHaveProperty('earned_in_bonus_period');
+  });
+
+  it('given a purchase outside the period > the ordinary ten still bites', async () => {
+    const { deps, auditRows, cashCalls } = makeDeps({
+      paidBonusCountForReferee: jest.fn(async () => 10),
+      bonusPeriodProvider: jest.fn(async () => PERIOD),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      {
+        ...baseInput,
+        sourceApprovedAt: new Date('2026-12-05T00:00:00.000Z'),
+        friendJoinedAt: JOINED,
+      },
+      deps,
+    );
+
+    expect(result.status).toBe('friend_limit_reached');
+    expect(cashCalls).toHaveLength(0);
+    expect(auditRows).toHaveLength(0);
+  });
+
+  it('given a purchase approved before launch that also falls in a period > launch still wins', async () => {
+    const { deps, cashCalls } = makeDeps({
+      programmeStartedAt: jest.fn(
+        async () => new Date('2026-11-10T00:00:00.000Z'),
+      ),
+      bonusPeriodProvider: jest.fn(async () => PERIOD),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceApprovedAt: APPROVED, friendJoinedAt: JOINED },
+      deps,
+    );
+
+    // The programme has to have started before any period inside it can pay.
+    expect(result.status).toBe('paid');
+
+    const before = await awardReferralBonusForConversion(
+      {
+        ...baseInput,
+        sourceApprovedAt: new Date('2026-11-05T00:00:00.000Z'),
+        friendJoinedAt: JOINED,
+      },
+      deps,
+    );
+    expect(before.status).toBe('before_launch');
+    expect(cashCalls).toHaveLength(1);
+  });
+});

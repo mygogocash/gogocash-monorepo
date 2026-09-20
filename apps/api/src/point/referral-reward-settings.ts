@@ -53,6 +53,17 @@ export interface InviterRewardSettings {
    * purchase the programme had already declined to pay for.
    */
   inviter_bonus_started_at: Date | null;
+  /**
+   * A special bonus earning period, or nulls when none is running.
+   *
+   * Inside it the per-friend limit does not apply, for the cohort the period
+   * recruited: a friend who JOINED inside it earns their inviter on every
+   * purchase APPROVED inside it. When it closes, those friends go back to the
+   * ordinary rules with their allowance intact — the payouts made inside the
+   * period are marked so they never spend it.
+   */
+  bonus_period_starts_at: Date | null;
+  bonus_period_ends_at: Date | null;
 }
 
 export interface InviterRewardError {
@@ -76,6 +87,10 @@ export const REFERRAL_REWARD_DEFAULTS: InviterRewardSettings = {
   // means no launch gate — which is exactly the behaviour that shipped before
   // this field existed.
   inviter_bonus_started_at: null,
+  // No period running. The ordinary per-friend limit applies to everybody,
+  // which is what the engine did before periods existed.
+  bonus_period_starts_at: null,
+  bonus_period_ends_at: null,
 };
 
 function isNumber(value: unknown): value is number {
@@ -225,5 +240,7 @@ export function resolveInviterRewardSettings(
     // must be the one that does not change what is already happening.
     referral_bonus_paused: stored?.referral_bonus_paused === true,
     inviter_bonus_started_at: readStoredDate(stored?.inviter_bonus_started_at),
+    bonus_period_starts_at: readStoredDate(stored?.bonus_period_starts_at),
+    bonus_period_ends_at: readStoredDate(stored?.bonus_period_ends_at),
   };
 }

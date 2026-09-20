@@ -132,6 +132,10 @@ export class ReferralProgrammeService implements OnModuleInit {
      */
     const startedAt = readStoredDate(row.inviter_bonus_started_at);
     if (startedAt) out.inviter_bonus_started_at = startedAt;
+    const periodFrom = readStoredDate(row.bonus_period_starts_at);
+    if (periodFrom) out.bonus_period_starts_at = periodFrom;
+    const periodTo = readStoredDate(row.bonus_period_ends_at);
+    if (periodTo) out.bonus_period_ends_at = periodTo;
     return out as Partial<InviterRewardSettings>;
   }
 

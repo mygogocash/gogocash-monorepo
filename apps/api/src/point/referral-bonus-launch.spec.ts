@@ -1,5 +1,6 @@
 import {
   conversionApprovedAt,
+  isInsideBonusPeriod,
   planStartLineStamp,
 } from './referral-bonus-launch';
 
@@ -66,5 +67,88 @@ describe('planStartLineStamp', () => {
         now: NOW,
       }),
     ).toBeNull();
+  });
+});
+
+describe('isInsideBonusPeriod', () => {
+  const PERIOD = {
+    startsAt: new Date('2026-11-01T00:00:00.000Z'),
+    endsAt: new Date('2026-11-30T23:59:59.999Z'),
+  };
+
+  it('given the friend joined during the period and their purchase was approved during it > inside', () => {
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: new Date('2026-11-03T10:00:00.000Z'),
+        approvedAt: new Date('2026-11-20T10:00:00.000Z'),
+        period: PERIOD,
+      }),
+    ).toBe(true);
+  });
+
+  it('given a friend who joined before the period > outside, however much they shop during it', () => {
+    /*
+     * The campaign exists to get new friends invited. A member who was already
+     * on the books earns their inviter under the ordinary rules — otherwise
+     * announcing a period would quietly re-price every friendship already
+     * made, and drive no new invitations at all.
+     */
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: new Date('2026-08-01T00:00:00.000Z'),
+        approvedAt: new Date('2026-11-20T10:00:00.000Z'),
+        period: PERIOD,
+      }),
+    ).toBe(false);
+  });
+
+  it('given a friend who joined during the period but whose purchase is approved after it > outside', () => {
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: new Date('2026-11-03T10:00:00.000Z'),
+        approvedAt: new Date('2026-12-02T10:00:00.000Z'),
+        period: PERIOD,
+      }),
+    ).toBe(false);
+  });
+
+  it('given both ends exactly on the boundary > inside, because an operator typing a date means that whole moment', () => {
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: PERIOD.startsAt,
+        approvedAt: PERIOD.endsAt,
+        period: PERIOD,
+      }),
+    ).toBe(true);
+  });
+
+  it('given no period is configured > outside, so the ordinary limit keeps applying', () => {
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: new Date('2026-11-03T10:00:00.000Z'),
+        approvedAt: new Date('2026-11-20T10:00:00.000Z'),
+        period: { startsAt: null, endsAt: null },
+      }),
+    ).toBe(false);
+  });
+
+  it('given a half-configured period > outside, rather than guessing the missing end', () => {
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: new Date('2026-11-03T10:00:00.000Z'),
+        approvedAt: new Date('2026-11-20T10:00:00.000Z'),
+        period: { startsAt: PERIOD.startsAt, endsAt: null },
+      }),
+    ).toBe(false);
+  });
+
+  it('given we do not know when the friend joined > outside, because the ordinary limit is the safe answer', () => {
+    expect(
+      isInsideBonusPeriod({
+        friendJoinedAt: null,
+        approvedAt: new Date('2026-11-20T10:00:00.000Z'),
+        period: PERIOD,
+      }),
+    ).toBe(false);
   });
 });
