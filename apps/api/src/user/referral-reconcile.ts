@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
 import { resolveReferralAttribution } from './referral-attribution';
 import { NO_INVITER_YET } from './referral-claim-settle';
 
@@ -56,6 +57,21 @@ export interface ReferralReconcileDeps {
   claimModel: {
     create(doc: Record<string, unknown>): Promise<unknown>;
   };
+  /**
+   * Where the inviter's JOIN POINTS are queued, separately from their cash.
+   *
+   * Optional so a caller without it still repairs links rather than refusing
+   * to run — but its absence is counted in the summary rather than passing
+   * silently, because a repair that pays cash and no points is the exact gap
+   * this closes.
+   */
+  questOutboxModel?: {
+    updateOne(
+      filter: Record<string, unknown>,
+      update: Record<string, unknown>,
+      options: Record<string, unknown>,
+    ): Promise<unknown>;
+  };
   /** Turns an invite code or raw inviter id into an account id, or null. */
   resolveCode(code: string): Promise<string | null>;
 }
@@ -83,6 +99,8 @@ export interface ReferralReconcileSummary {
   selfReferral: number;
   /** Somebody else credited them between the read and the write. */
   alreadyReferred: number;
+  /** Credits whose join points were queued as well as their cash. */
+  pointsQueued: number;
   /** Invitation records read this pass. */
   invitationsScanned: number;
   /**
@@ -120,6 +138,7 @@ export async function reconcileReferralAttribution(
     examined: 0,
     selfReferral: 0,
     unknownCode: 0,
+    pointsQueued: 0,
     invitationsScanned: 0,
     invitationScanCapped: false,
   };
@@ -224,6 +243,45 @@ export async function reconcileReferralAttribution(
     }
 
     summary.credited += 1;
+
+    /*
+     * The join points, queued alongside the cash.
+     *
+     * The bonus engine reads `referred_by` at the friend's next purchase, so
+     * repairing the link was always enough for the money. The points are not
+     * like that: they settle from a row written at SIGN-UP, and at sign-up
+     * this friend had no inviter on record. Without this the inviter is paid
+     * cash and silently scores nothing, which is the whole defect.
+     *
+     * Queued, not awarded. The consumer decides, and it already refuses to pay
+     * the same friend's join points twice across every quest that has ever
+     * run — so this row and the other rescue door can both fire without
+     * double-paying anybody.
+     */
+    if (deps.questOutboxModel) {
+      const doc = buildReferralAttributionRepairedOutboxDoc({
+        userId: friendId,
+        referrerId: new Types.ObjectId(inviterId),
+        occurredAt: now,
+      });
+      try {
+        await deps.questOutboxModel.updateOne(
+          {
+            source_type: doc.source_type,
+            source_event_id: doc.source_event_id,
+          },
+          { $setOnInsert: doc },
+          { upsert: true },
+        );
+        summary.pointsQueued += 1;
+      } catch {
+        /*
+         * The credit already stands and must not be undone by a queue that
+         * would not take the row. `pointsQueued` falling behind `credited` is
+         * the signal, and the nightly line carries both.
+         */
+      }
+    }
 
     /*
      * The audit row goes second on purpose. If it fails the credit still

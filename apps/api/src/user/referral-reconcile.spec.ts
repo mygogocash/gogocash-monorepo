@@ -20,6 +20,7 @@ const VISITS = [
 function deps(over: Record<string, unknown> = {}) {
   return {
     claimModel: { create: jest.fn().mockResolvedValue({}) },
+    questOutboxModel: { updateOne: jest.fn().mockResolvedValue({}) },
     resolveCode: jest.fn().mockResolvedValue(INVITER.toHexString()),
     userModel: {
       find: jest.fn().mockReturnValue({
@@ -290,5 +291,71 @@ describe('referral reconciliation > the cap says when it is reached', () => {
     );
 
     expect(summary.invitationScanCapped).toBe(true);
+  });
+});
+
+describe('referral reconciliation > the rescued invitation earns points too', () => {
+  /*
+   * A repaired invitation used to pay the inviter cash and nothing else. The
+   * bonus engine reads `referred_by` at the friend's next purchase, so the
+   * money arrived — but the join points never did, because those settle from
+   * an outbox row written at sign-up, and at sign-up this friend had no
+   * inviter on record.
+   *
+   * Two inviters who did exactly the same thing ended up with different quest
+   * scores, purely because one friend's invitation went missing on the way in.
+   *
+   * The same shape already fixes this on the other rescue door — the one that
+   * fires when a friend verifies a phone later — so this copies it rather than
+   * inventing a second mechanism.
+   */
+  it('given an inviter is credited > then the join points are queued for them as well', async () => {
+    const d = deps();
+
+    await reconcileReferralAttribution(d, { apply: true, now: NOW });
+
+    expect(d.questOutboxModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ source_type: 'account_registration' }),
+      {
+        $setOnInsert: expect.objectContaining({
+          source_type: 'account_registration',
+          aggregate_id: FRIEND.toHexString(),
+          payload: expect.objectContaining({
+            user_id: FRIEND.toHexString(),
+            referrer_id: INVITER.toHexString(),
+          }),
+          status: 'pending',
+        }),
+      },
+      { upsert: true },
+    );
+  });
+
+  it('given nobody was credited > then no points are queued', async () => {
+    const d = deps();
+
+    await reconcileReferralAttribution(d, { apply: false, now: NOW });
+
+    expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  /*
+   * The credit is the thing that matters. A queue that will not take the row
+   * must not undo a repair that already succeeded, and it must not take the
+   * nightly pass down with it either.
+   */
+  it('given the queue refuses the row > then the credit still stands', async () => {
+    const d = deps({
+      questOutboxModel: {
+        updateOne: jest.fn().mockRejectedValue(new Error('queue is down')),
+      },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(summary.credited).toBe(1);
   });
 });

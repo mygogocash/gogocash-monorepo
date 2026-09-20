@@ -11,6 +11,10 @@ import {
 import { reconcileReferralAttribution } from './referral-reconcile';
 import { advanceReferralMemberSteps } from './referral-step-advance';
 import { isReferralViewTrackingEnabled } from './referral-view-id';
+import {
+  QuestOutbox,
+  QuestOutboxDocument,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { ReferralClaim } from './schemas/referral-claim.schema';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
@@ -50,6 +54,14 @@ export class ReferralReconcileService {
     @Optional()
     @InjectModel(ReferralFunnelDay.name)
     private readonly funnelModel?: Model<ReferralFunnelDay>,
+    /*
+     * Where a rescued invitation's JOIN POINTS are queued. Optional like its
+     * siblings so a missing registration cannot stop the repair running, and
+     * counted in the summary when it is absent rather than passing silently.
+     */
+    @Optional()
+    @InjectModel(QuestOutbox.name)
+    private readonly questOutboxModel?: Model<QuestOutboxDocument>,
   ) {}
 
   mode(): ReferralReconcileMode {
@@ -75,6 +87,7 @@ export class ReferralReconcileService {
         {
           claimModel: this.claimModel!,
           resolveCode: (code) => this.resolveCode(code),
+          questOutboxModel: this.questOutboxModel as never,
           userModel: this.userModel as never,
           visitModel: this.visitModel as never,
         },
@@ -92,6 +105,7 @@ export class ReferralReconcileService {
 
       this.logger.log(
         `Referral reconcile (${mode}): examined=${credited.examined} ` +
+          `pointsQueued=${credited.pointsQueued} ` +
           `creditable=${credited.creditable} credited=${credited.credited} ` +
           `unknownCode=${credited.unknownCode} selfReferral=${credited.selfReferral} ` +
           `alreadyReferred=${credited.alreadyReferred} ` +

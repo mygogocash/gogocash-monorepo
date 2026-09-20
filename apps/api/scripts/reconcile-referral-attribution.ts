@@ -67,6 +67,10 @@ async function main(): Promise<void> {
     const users = db.collection('users');
     const visits = db.collection('referralvisits');
     const claims = db.collection('referralclaims');
+    // A manual repair queues the inviter's join points exactly as the nightly
+    // one does. Without it, running this by hand recreates the very gap the
+    // reconciler was changed to close.
+    const questOutbox = db.collection('quest_outbox');
 
     const summary: ReferralReconcileSummary =
       await reconcileReferralAttribution(
@@ -107,6 +111,10 @@ async function main(): Promise<void> {
               }),
             }),
             updateOne: (filter, update) => users.updateOne(filter, update),
+          },
+          questOutboxModel: {
+            updateOne: (filter, update, options) =>
+              questOutbox.updateOne(filter, update, options),
           },
           visitModel: {
             find: (filter) => ({
