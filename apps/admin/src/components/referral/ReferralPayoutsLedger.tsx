@@ -13,6 +13,7 @@ import type { ReferralPayoutRow } from "@/types/adminModules";
 import CopyButton from "@/components/ui/CopyButton";
 import ReferralPersonCell from "@/components/referral/ReferralPersonCell";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
+import ReferralUnpaidBody from "@/components/referral/ReferralUnpaidBody";
 import {
   REFERRAL_SECTION_HEADING,
   REFERRAL_TABLE,
@@ -86,6 +87,16 @@ export default function ReferralPayoutsLedger() {
     return () => clearTimeout(t);
   }, [search]);
 
+  /*
+   * Which half of the money is on screen.
+   *
+   * One page, two questions. Support arrives asking "did this inviter get
+   * paid?", and the paid list alone cannot answer it: somebody who was never
+   * paid is simply absent from it, which reads exactly like "you earned
+   * nothing".
+   */
+  const [view, setView] = useState<"paid" | "unpaid">("paid");
+
   const filters = { search: debouncedSearch, from, to };
   const filtered = Boolean(debouncedSearch || from || to);
 
@@ -100,6 +111,8 @@ export default function ReferralPayoutsLedger() {
     // on screen while the next one loads is what the other filtered admin
     // tables already do (OffersTable, MissingOrdersManagement, TopBrand…).
     placeholderData: keepPreviousData,
+    // The other half fetches its own rows; this one should not run behind it.
+    enabled: view === "paid",
   });
   const receiptQ = useQuery({
     queryKey: ["admin", "ref", "receipt", openFriend],
@@ -107,9 +120,9 @@ export default function ReferralPayoutsLedger() {
     enabled: Boolean(openFriend),
   });
 
-  if (listQ.isLoading) return <AdminTableSkeleton />;
+  if (view === "paid" && listQ.isLoading) return <AdminTableSkeleton />;
 
-  if (listQ.isError) {
+  if (view === "paid" && listQ.isError) {
     return (
       <AdminQueryError
         title="Could not load referral payouts"
@@ -198,142 +211,178 @@ export default function ReferralPayoutsLedger() {
       <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className={REFERRAL_SECTION_HEADING}>Referral payouts</h2>
-          <PrimaryButton onClick={() => void exportCsv()}>
-            Export CSV
-          </PrimaryButton>
+          <div className="flex flex-wrap items-center gap-3">
+            <div
+              className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 dark:border-gray-800 dark:bg-white/[0.02]"
+              role="group"
+              aria-label="Which bonuses to show"
+            >
+              {(
+                [
+                  ["paid", "Paid"],
+                  ["unpaid", "Not paid"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={view === key}
+                  onClick={() => setView(key)}
+                  className={`text-head-sm rounded-md px-3 py-1.5 font-medium ${
+                    view === key
+                      ? "shadow-theme-xs bg-white text-gray-900 dark:bg-white/[0.08] dark:text-white"
+                      : "text-gray-600 dark:text-gray-400"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view === "paid" && (
+              <PrimaryButton onClick={() => void exportCsv()}>
+                Export CSV
+              </PrimaryButton>
+            )}
+          </div>
         </div>
 
-        <p className="text-head-sm-desc mt-1 max-w-2xl text-gray-600 dark:text-gray-400">
-          Every referral bonus paid out of GoGoCash&apos;s own fee. One row is
-          one purchase by one friend that paid the member who invited them.
-        </p>
+        {view === "unpaid" && <ReferralUnpaidBody />}
+        {view === "paid" && (
+          <>
+            <p className="text-head-sm-desc mt-1 max-w-2xl text-gray-600 dark:text-gray-400">
+              Every referral bonus paid out of GoGoCash&apos;s own fee. One row
+              is one purchase by one friend that paid the member who invited
+              them.
+            </p>
 
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          <div className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
-            <label htmlFor="referral-payouts-from">From</label>
-            <DatePicker
-              id="referral-payouts-from"
-              size="S"
-              className={FIELD}
-              value={from}
-              clearable
-              maxDate={to || undefined}
-              onValueChange={(next) => {
-                setFrom(next);
-                setPage(1);
-              }}
-            />
-          </div>
-          <div className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
-            <label htmlFor="referral-payouts-to">To</label>
-            <DatePicker
-              id="referral-payouts-to"
-              size="S"
-              className={FIELD}
-              value={to}
-              clearable
-              minDate={from || undefined}
-              onValueChange={(next) => {
-                setTo(next);
-                setPage(1);
-              }}
-            />
-          </div>
-          {/*
-           * One box for both, because support is handed one or the other. The
-           * server decides which it is looking at: all digits is an order,
-           * otherwise a user id.
-           */}
-          <SearchBar
-            placeholder="Conversion ID or user ID…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {rows.length === 0 ? (
-          <p className="text-head-sm mt-4 text-gray-600 dark:text-gray-400">
-            {filtered
-              ? "Nothing matches that search."
-              : "No referral bonus has been paid yet."}
-          </p>
-        ) : cardList ? (
-          <div className="mt-4 flex flex-col gap-3">
-            {rows.map((r) => (
-              <AdminListCard
-                key={r.id}
-                title={r.friendName}
-                subtitle={`invited by ${r.inviterName || "—"}`}
-                facts={[
-                  // Same columns as the table it replaces at this width.
-                  { label: "Conversion", value: r.conversionId || "—" },
-                  {
-                    label: "Bonus",
-                    value:
-                      r.bonus > 0
-                        ? `${r.bonus.toLocaleString()} ${BONUS_CURRENCY}`
-                        : "—",
-                  },
-                ]}
-                actions={actionsMenu(r)}
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              <div className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
+                <label htmlFor="referral-payouts-from">From</label>
+                <DatePicker
+                  id="referral-payouts-from"
+                  size="S"
+                  className={FIELD}
+                  value={from}
+                  clearable
+                  maxDate={to || undefined}
+                  onValueChange={(next) => {
+                    setFrom(next);
+                    setPage(1);
+                  }}
+                />
+              </div>
+              <div className="text-head-sm-desc flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
+                <label htmlFor="referral-payouts-to">To</label>
+                <DatePicker
+                  id="referral-payouts-to"
+                  size="S"
+                  className={FIELD}
+                  value={to}
+                  clearable
+                  minDate={from || undefined}
+                  onValueChange={(next) => {
+                    setTo(next);
+                    setPage(1);
+                  }}
+                />
+              </div>
+              {/*
+               * One box for both, because support is handed one or the other. The
+               * server decides which it is looking at: all digits is an order,
+               * otherwise a user id.
+               */}
+              <SearchBar
+                placeholder="Conversion ID or user ID…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
               />
-            ))}
-          </div>
-        ) : (
-          <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
-            <table className={REFERRAL_TABLE}>
-              <thead className={REFERRAL_THEAD}>
-                <tr>
-                  {/*
-                   * No Paid column, by the owner's call on 2026-09-13: the date
-                   * lives on the line in the receipt. The From/To filter above
-                   * still narrows by it, so a period can be picked without it
-                   * being on screen.
-                   */}
-                  <th className={REFERRAL_TH}>Inviter</th>
-                  <th className={REFERRAL_TH}>Friend</th>
-                  <th className={REFERRAL_TH}>Conversion</th>
-                  <th className={REFERRAL_TH}>Bonus</th>
-                  <th className={REFERRAL_TH}>Actions</th>
-                </tr>
-              </thead>
-              <tbody className={REFERRAL_TBODY}>
-                {rows.map((r) => (
-                  <tr key={r.id} className={REFERRAL_TR}>
-                    <td className={REFERRAL_TD}>
-                      <ReferralPersonCell
-                        name={r.inviterName}
-                        id={r.inviterId}
-                        who="inviter"
-                      />
-                    </td>
-                    <td className={REFERRAL_TD}>
-                      <ReferralPersonCell
-                        name={r.friendName}
-                        id={r.friendId}
-                        who="friend"
-                      />
-                    </td>
-                    <td className={REFERRAL_TD}>{conversionCell(r)}</td>
-                    <td className={REFERRAL_TD}>{bonusCell(r)}</td>
-                    <td className={`relative ${REFERRAL_TD}`}>
-                      {actionsMenu(r)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+            </div>
 
-        {listQ.data && rows.length > 0 && (
-          <AdminPaginationBar
-            page={listQ.data.page}
-            totalPages={listQ.data.totalPages}
-            total={listQ.data.total}
-            limit={listQ.data.limit}
-            onPageChange={setPage}
-          />
+            {rows.length === 0 ? (
+              <p className="text-head-sm mt-4 text-gray-600 dark:text-gray-400">
+                {filtered
+                  ? "Nothing matches that search."
+                  : "No referral bonus has been paid yet."}
+              </p>
+            ) : cardList ? (
+              <div className="mt-4 flex flex-col gap-3">
+                {rows.map((r) => (
+                  <AdminListCard
+                    key={r.id}
+                    title={r.friendName}
+                    subtitle={`invited by ${r.inviterName || "—"}`}
+                    facts={[
+                      // Same columns as the table it replaces at this width.
+                      { label: "Conversion", value: r.conversionId || "—" },
+                      {
+                        label: "Bonus",
+                        value:
+                          r.bonus > 0
+                            ? `${r.bonus.toLocaleString()} ${BONUS_CURRENCY}`
+                            : "—",
+                      },
+                    ]}
+                    actions={actionsMenu(r)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
+                <table className={REFERRAL_TABLE}>
+                  <thead className={REFERRAL_THEAD}>
+                    <tr>
+                      {/*
+                       * No Paid column, by the owner's call on 2026-09-13: the date
+                       * lives on the line in the receipt. The From/To filter above
+                       * still narrows by it, so a period can be picked without it
+                       * being on screen.
+                       */}
+                      <th className={REFERRAL_TH}>Inviter</th>
+                      <th className={REFERRAL_TH}>Friend</th>
+                      <th className={REFERRAL_TH}>Conversion</th>
+                      <th className={REFERRAL_TH}>Bonus</th>
+                      <th className={REFERRAL_TH}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className={REFERRAL_TBODY}>
+                    {rows.map((r) => (
+                      <tr key={r.id} className={REFERRAL_TR}>
+                        <td className={REFERRAL_TD}>
+                          <ReferralPersonCell
+                            name={r.inviterName}
+                            id={r.inviterId}
+                            who="inviter"
+                          />
+                        </td>
+                        <td className={REFERRAL_TD}>
+                          <ReferralPersonCell
+                            name={r.friendName}
+                            id={r.friendId}
+                            who="friend"
+                          />
+                        </td>
+                        <td className={REFERRAL_TD}>{conversionCell(r)}</td>
+                        <td className={REFERRAL_TD}>{bonusCell(r)}</td>
+                        <td className={`relative ${REFERRAL_TD}`}>
+                          {actionsMenu(r)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {listQ.data && rows.length > 0 && (
+              <AdminPaginationBar
+                page={listQ.data.page}
+                totalPages={listQ.data.totalPages}
+                total={listQ.data.total}
+                limit={listQ.data.limit}
+                onPageChange={setPage}
+              />
+            )}
+          </>
         )}
       </section>
 

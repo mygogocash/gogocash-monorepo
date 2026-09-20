@@ -158,6 +158,41 @@ export interface ReferralPayoutRow {
 export type ReferralPayoutPage = Paginated<ReferralPayoutRow>;
 
 /**
+ * A bonus somebody is OWED and has not been paid.
+ *
+ * `owed` is null when we know a bonus is owed but cannot say how much — a row
+ * for a person to look at, never folded in as zero. `reason` is why, which
+ * decides what support tells the inviter.
+ */
+export interface ReferralUnpaidRow {
+  id: string;
+  conversionId: string;
+  inviterId: string;
+  inviterName: string;
+  friendId: string;
+  friendName: string;
+  /** What the friend actually kept, which is what the share is taken from. */
+  friendCashback: number;
+  owed: number | null;
+  reason: string;
+}
+
+export type ReferralUnpaidPage = Paginated<ReferralUnpaidRow> & {
+  /**
+   * Owed across EVERYTHING matching, not the page on screen. Finance opens
+   * this to total it, and a page total is wrong in the quiet way that gets
+   * believed.
+   */
+  owedTotal: number;
+  /**
+   * The same total split by why, counted the same way. The split decides the
+   * reaction: a bonus that gave up is somebody to chase, a bonus rounded away
+   * is a repayment to run once.
+   */
+  byReason: Record<string, { owed: number; count: number }>;
+};
+
+/**
  * The five figures above the Referral page (#2609).
  *
  * TWO ANCHORS, and the tiles say so. `inviters`, `friendsJoined`,

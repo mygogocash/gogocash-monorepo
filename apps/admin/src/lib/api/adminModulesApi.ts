@@ -23,6 +23,7 @@ import type {
   ReferralInsights,
   ReferralPage,
   ReferralPayoutPage,
+  ReferralUnpaidPage,
   ReferralReceipt,
   ScoringConfig,
   SearchRule,
@@ -624,6 +625,71 @@ export async function getReferralPayouts(params: {
     limit: meta.limit ?? params.limit ?? 20,
     total: num(meta.total),
     totalPages: meta.totalPages ?? 1,
+  };
+}
+
+/**
+ * Every inviter bonus owed and not paid.
+ *
+ * The mirror of `getReferralPayouts`. That list only ever shows money that WAS
+ * paid, so an inviter who was never paid appears nowhere on it — and the honest
+ * answer to "I got nothing" looks identical to "you earned nothing".
+ */
+export async function getReferralUnpaid(params: {
+  page?: number;
+  limit?: number;
+}): Promise<ReferralUnpaidPage> {
+  const { data } = await client.get<{
+    data?: {
+      _id?: string;
+      conversion_id?: number | string;
+      inviter?: { _id?: string; username?: string };
+      friend?: { _id?: string; username?: string };
+      friend_cashback?: number;
+      owed?: number | null;
+      reason?: string;
+    }[];
+    meta?: {
+      page?: number;
+      limit?: number;
+      total?: number;
+      totalPages?: number;
+      owedTotal?: number;
+      byReason?: Record<string, { owed?: number; count?: number }>;
+    };
+  }>("/admin/referral-unpaid", { params: qp(params) });
+
+  const meta = data?.meta ?? {};
+  return {
+    data: (data?.data ?? []).map((row) => ({
+      id: row._id ?? "",
+      conversionId:
+        row.conversion_id === undefined || row.conversion_id === null
+          ? ""
+          : String(row.conversion_id),
+      inviterId: row.inviter?._id ?? "",
+      inviterName: row.inviter?.username ?? "",
+      friendId: row.friend?._id ?? "",
+      friendName: row.friend?.username ?? "",
+      friendCashback: num(row.friend_cashback),
+      // null is carried through, not coerced. "We cannot value this" and
+      // "nothing is owed" are different facts and the screen prints them
+      // differently.
+      owed:
+        row.owed === null || row.owed === undefined ? null : Number(row.owed),
+      reason: row.reason ?? "",
+    })),
+    page: meta.page ?? params.page ?? 1,
+    limit: meta.limit ?? params.limit ?? 20,
+    total: num(meta.total),
+    totalPages: meta.totalPages ?? 1,
+    owedTotal: num(meta.owedTotal),
+    byReason: Object.fromEntries(
+      Object.entries(meta.byReason ?? {}).map(([reason, v]) => [
+        reason,
+        { owed: num(v?.owed), count: num(v?.count) },
+      ]),
+    ),
   };
 }
 

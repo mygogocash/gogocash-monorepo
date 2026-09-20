@@ -482,15 +482,21 @@ describe('API route inventory', () => {
     // caller is an ordinary member answering about their own account — the
     // friend comes from the bearer, never the body, or it would be a route for
     // naming inviters onto other people's accounts.
+    // The unpaid referral ledger adds GET /admin/referral-unpaid (+1 path, +1
+    // total, +1 role_gated, `viewer`). It is the mirror of referral-payouts
+    // beside it and reads the same money at the same bar: that list only ever
+    // shows bonuses that WERE paid, so an inviter who was never paid appears
+    // nowhere and support cannot tell a correct zero from a payment that
+    // broke. Read-only — it names what is owed and pays nothing.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 549,
+      total: 550,
       controllers: 82,
-      paths: 474,
+      paths: 475,
       public: 92,
       authenticated: 124,
-      role_gated: 326,
+      role_gated: 327,
       partner_scoped: 1,
       internal: 6,
     });

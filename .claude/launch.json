@@ -108,6 +108,15 @@
         "EXPO_PUBLIC_API_URL=http://localhost:8090 npm run web -w @gogocash/mobile -- --port 19007"
       ],
       "port": 19007
+    },
+    {
+      "name": "admin-local-api",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "NEXT_PUBLIC_API_URL=http://localhost:8080 npm run dev -w gogocash-admin -- --port 3001"
+      ],
+      "port": 3001
     }
   ]
 }

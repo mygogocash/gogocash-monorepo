@@ -68,6 +68,28 @@ export class ReferralsController {
   }
 
   /*
+   * The other half of that ledger: every bonus owed and NOT paid.
+   *
+   * The paid list alone cannot answer the question support is actually asked.
+   * An inviter who writes in saying "I got nothing" is not on it, so the honest
+   * answer and "you earned nothing" look identical.
+   *
+   * Read-only, so `viewer` — the same bar as the paid side, and the same money.
+   * Thailand-only, enforced in the service.
+   */
+  @Roles('viewer')
+  @Get('referral-unpaid')
+  async listUnpaid(
+    @Query() query: ReferralPayoutQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.referralsService.listUnpaid(
+      query,
+      await this.resolveAccess(req),
+    );
+  }
+
+  /*
    * The five figures above the Referral page: who is inviting, how many friends
    * joined, how many of them went on to shop, and what that has cost (#2609).
    *

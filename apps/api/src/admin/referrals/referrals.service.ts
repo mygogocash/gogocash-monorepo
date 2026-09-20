@@ -12,6 +12,14 @@ import { dashboardRange } from '../dashboard/dashboard-range';
 import { bangkokDayKey } from 'src/ads/rewarded-ads-day';
 import { ReferralFunnelDay } from 'src/user/schemas/referral-funnel-day.schema';
 import { ReferralVisit } from 'src/user/schemas/referral-visit.schema';
+import {
+  bonusDebtRowFrom,
+  bonusOwedSatang,
+  classifyBonusDebt,
+} from 'src/point/referral-bonus-watch';
+import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { REFERRAL_CLAIM_STATUSES } from 'src/user/referral-claim';
 import {
@@ -152,7 +160,191 @@ export class ReferralsService {
     @Optional()
     @InjectModel(ReferralClaim.name)
     private readonly referralClaimModel?: Model<ReferralClaim>,
+    /*
+     * The unpaid side of the payout ledger. Optional like the rest: without
+     * these the unpaid list is empty, never that the Referral page breaks.
+     */
+    @Optional()
+    @InjectModel(Conversion.name)
+    private readonly conversionModel?: Model<Conversion>,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
+
+  /**
+   * Every inviter bonus that is owed and has not been paid.
+   *
+   * The mirror of `listPayouts`, and the reason it exists: that ledger only
+   * ever lists money that WAS paid, so an inviter who was never paid appears
+   * nowhere on it and support cannot tell a correct zero from a payment that
+   * broke.
+   *
+   * Owed is decided by the same functions the nightly report uses, so this
+   * screen and the 6am note can never disagree about what a purchase owes.
+   */
+  async listUnpaid(
+    query: { page?: string; limit?: string } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+    now: Date = new Date(),
+  ) {
+    assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
+
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(1000, Math.max(1, Number(query.limit) || 20));
+
+    if (!this.conversionModel || !this.feeRateModel) {
+      return {
+        data: [] as unknown[],
+        meta: { total: 0, page, limit, totalPages: 1, owedTotal: 0 },
+      };
+    }
+
+    const [fee, livePercent, docs] = await Promise.all([
+      this.feeRateModel.findOne().lean().exec(),
+      resolveReferralBonusPercent(this.feeRateModel),
+      /*
+       * Only rows the payout writer has marked. A small and slowly growing
+       * slice of the conversions collection, and the only slice that can carry
+       * a referral debt at all.
+       */
+      this.conversionModel
+        .find({ referral_bonus_dispatch_status: { $exists: true } })
+        .select(
+          'conversion_id user_id payout catalog_max_cap datetime_conversion ' +
+            'referral_bonus_dispatch_status referral_bonus_dispatch_outcome ' +
+            'referral_bonus_dispatch_next_attempt_at ' +
+            'referral_bonus_dispatch_percent updatedAt',
+        )
+        .lean()
+        .exec(),
+    ]);
+
+    const owed: {
+      doc: Record<string, unknown>;
+      reason: string;
+      satang: number | null;
+    }[] = [];
+
+    for (const doc of (docs ?? []) as unknown as Record<string, unknown>[]) {
+      const row = bonusDebtRowFrom(fee as never, doc as never);
+      const verdict = classifyBonusDebt(row, now);
+      if (verdict.verdict !== 'owed') continue;
+      const pinned = Number(row.referral_bonus_dispatch_percent);
+      const percent = Number.isFinite(pinned) ? pinned : livePercent;
+      let satang: number | null = null;
+      try {
+        satang = bonusOwedSatang(Number(row.netCashback), percent);
+      } catch {
+        // Owed but unvaluable. It still belongs on the screen — a row somebody
+        // has to look at is exactly what support is here for.
+        satang = null;
+      }
+      owed.push({ doc, reason: verdict.reason, satang });
+    }
+
+    // Largest first: the row that decides whether anybody acts goes on top.
+    owed.sort((a, b) => (b.satang ?? 0) - (a.satang ?? 0));
+
+    const owedTotalSatang = owed.reduce((sum, o) => sum + (o.satang ?? 0), 0);
+    const pageRows = owed.slice((page - 1) * limit, (page - 1) * limit + limit);
+
+    const friendIds = [
+      ...new Set(
+        pageRows
+          .map((o) => (o.doc as { user_id?: unknown }).user_id?.toString())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const friends = friendIds.length
+      ? await this.userModel
+          .find({ _id: { $in: friendIds } })
+          .select('username referred_by')
+          .lean()
+          .exec()
+      : [];
+    const friendById = new Map(
+      friends.map((f) => [
+        f._id?.toString(),
+        f as unknown as Record<string, unknown>,
+      ]),
+    );
+    const inviterIds = [
+      ...new Set(
+        friends
+          .map((f) => (f as { referred_by?: unknown }).referred_by?.toString())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const inviters = inviterIds.length
+      ? await this.userModel
+          .find({ _id: { $in: inviterIds } })
+          .select('username')
+          .lean()
+          .exec()
+      : [];
+    const inviterName = new Map(
+      inviters.map((p) => [
+        p._id?.toString(),
+        (p as { username?: string }).username ?? '',
+      ]),
+    );
+
+    return {
+      data: pageRows.map((o) => {
+        const friendId =
+          (o.doc as { user_id?: unknown }).user_id?.toString() ?? '';
+        const friend = friendById.get(friendId);
+        const inviterId =
+          (
+            friend as { referred_by?: unknown } | undefined
+          )?.referred_by?.toString() ?? '';
+        return {
+          _id: (o.doc as { _id?: unknown })._id?.toString(),
+          conversion_id: (o.doc as { conversion_id?: number }).conversion_id,
+          inviter: {
+            _id: inviterId,
+            username: inviterName.get(inviterId) ?? '',
+          },
+          friend: {
+            _id: friendId,
+            username:
+              (friend as { username?: string } | undefined)?.username ?? '',
+          },
+          friend_cashback: Number(
+            bonusDebtRowFrom(fee as never, o.doc as never).netCashback ?? 0,
+          ),
+          owed: o.satang === null ? null : o.satang / 100,
+          reason: o.reason,
+        };
+      }),
+      meta: {
+        total: owed.length,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(owed.length / limit)),
+        // Everything matching, not the page on screen: finance opens this to
+        // total it, and a page total is wrong in the quiet way that gets
+        // believed.
+        owedTotal: owedTotalSatang / 100,
+        /*
+         * The same total split by why, and counted the same way — across
+         * everything, not this page. The split decides the reaction: "฿12 of
+         * rounding" and "฿12 that broke" are the same number and call for
+         * completely different things.
+         */
+        byReason: owed.reduce<Record<string, { owed: number; count: number }>>(
+          (acc, o) => {
+            const at = (acc[o.reason] ??= { owed: 0, count: 0 });
+            at.owed += (o.satang ?? 0) / 100;
+            at.count += 1;
+            return acc;
+          },
+          {},
+        ),
+      },
+    };
+  }
 
   /**
    * The invite funnel: where an invited friend stops (B4).
