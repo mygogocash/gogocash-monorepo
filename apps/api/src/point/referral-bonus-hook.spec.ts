@@ -786,3 +786,84 @@ describe('the operator can stop referral payouts without a deploy', () => {
     expect(result.status).not.toBe('paid');
   });
 });
+
+describe('buildReferralBonusHook > the programme start line, end to end', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const LAUNCH = new Date('2026-10-01T00:00:00.000Z');
+
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  const build = (conversions: { updateOne: jest.Mock }) =>
+    buildReferralBonusHook({
+      userModel: {
+        findById: jest.fn(() => ({
+          lean: async () => ({ referred_by: REFERRER.toHexString() }),
+        })),
+      } as never,
+      feeRateModel: {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ referral_bonus_percent: 10 }),
+        })),
+      } as never,
+      referralPayoutModel: {
+        updateOne: jest.fn(async () => ({ upsertedCount: 1 })),
+        countDocuments: jest.fn(async () => 0),
+      } as never,
+      conversionModel: conversions as never,
+      rewardSettings: async () =>
+        ({
+          inviter_reward_percent: 10,
+          inviter_max_cap: 0,
+          inviter_max_conversions: 10,
+          friend_purchase_window_days: 90,
+          referral_bonus_paused: false,
+          inviter_bonus_started_at: LAUNCH,
+        }) as never,
+    });
+
+  it('given a purchase the network approved before launch > credits nobody', async () => {
+    const conversions = { updateOne: jest.fn(async () => ({})) };
+
+    const result = await build(conversions)({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 1,
+      sourcePayoutKey: 'legacy:purchase:conversion:1',
+      sourceApprovedAt: new Date('2026-09-30T23:00:00.000Z'),
+    });
+
+    expect(result.status).toBe('before_launch');
+    expect(conversions.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given the friend shopped before launch but the network approved after > credits the inviter', async () => {
+    const conversions = { updateOne: jest.fn(async () => ({})) };
+
+    /*
+     * The case the owner settled explicitly: the shopping date does not
+     * matter. GoGoCash is paid by the brand on approval, the customer is paid
+     * out of that, and only then is there a share to pass on — so a September
+     * purchase approved in October is October's money.
+     */
+    const result = await build(conversions)({
+      refereeUserId: REFEREE,
+      sourceRawPayout: 100,
+      sourceCurrency: 'THB',
+      sourceConversionId: 2,
+      sourcePayoutKey: 'legacy:purchase:conversion:2',
+      sourceApprovedAt: new Date('2026-10-15T00:00:00.000Z'),
+    });
+
+    expect(result.status).toBe('paid');
+    expect(conversions.updateOne).toHaveBeenCalled();
+  });
+});

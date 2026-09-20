@@ -31,6 +31,9 @@ describe('inviter reward settings > the defaults a fresh install runs on', () =>
       inviter_max_conversions: 10,
       friend_purchase_window_days: 90,
       referral_bonus_paused: false,
+      // No line until the programme is first switched on, so a fresh install
+      // gates nothing — the behaviour that shipped before the line existed.
+      inviter_bonus_started_at: null,
     });
   });
 
@@ -171,6 +174,7 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_max_conversions: 5,
       friend_purchase_window_days: 90,
       referral_bonus_paused: false,
+      inviter_bonus_started_at: null,
     });
   });
 
@@ -181,6 +185,7 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_max_conversions: 10,
       friend_purchase_window_days: 90,
       referral_bonus_paused: false,
+      inviter_bonus_started_at: null,
     });
   });
 
@@ -299,4 +304,37 @@ describe('inviter reward settings > the operator brake', () => {
       ).toMatchObject({ referral_bonus_paused: false });
     },
   );
+});
+
+describe('resolveInviterRewardSettings > the programme start line', () => {
+  const LAUNCH = new Date('2026-10-01T00:00:00.000Z');
+
+  it('given a stored start line > reports it', () => {
+    expect(
+      resolveInviterRewardSettings({ inviter_bonus_started_at: LAUNCH })
+        .inviter_bonus_started_at,
+    ).toEqual(LAUNCH);
+  });
+
+  it('given a start line stored as a string > reads it as a date', () => {
+    expect(
+      resolveInviterRewardSettings({
+        inviter_bonus_started_at: LAUNCH.toISOString(),
+      } as never).inviter_bonus_started_at,
+    ).toEqual(LAUNCH);
+  });
+
+  it('given no stored start line > reports null, which leaves the gate off', () => {
+    expect(
+      resolveInviterRewardSettings({}).inviter_bonus_started_at,
+    ).toBeNull();
+  });
+
+  it('given an unreadable start line > reports null rather than an unusable date', () => {
+    expect(
+      resolveInviterRewardSettings({
+        inviter_bonus_started_at: 'whenever',
+      } as never).inviter_bonus_started_at,
+    ).toBeNull();
+  });
 });

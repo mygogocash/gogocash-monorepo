@@ -344,3 +344,86 @@ describe("awardReferralBonusForConversion > paid on the friend's cashback", () =
     expect(row.bonus_amount).toBe(7);
   });
 });
+
+describe('awardReferralBonusForConversion > the programme start line', () => {
+  const LAUNCH = new Date('2026-10-01T00:00:00.000Z');
+
+  it("given the friend's purchase was approved before the programme started > pays nothing", async () => {
+    const { deps, cashCalls } = makeDeps({
+      programmeStartedAt: jest.fn(async () => LAUNCH),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      {
+        ...baseInput,
+        sourceApprovedAt: new Date('2026-09-30T23:59:59.999Z'),
+      },
+      deps,
+    );
+
+    expect(result.status).toBe('before_launch');
+    expect(cashCalls).toHaveLength(0);
+  });
+
+  it('given the purchase was approved at the very instant the programme started > pays', async () => {
+    const { deps, cashCalls } = makeDeps({
+      programmeStartedAt: jest.fn(async () => LAUNCH),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceApprovedAt: new Date(LAUNCH) },
+      deps,
+    );
+
+    expect(result.status).toBe('paid');
+    expect(cashCalls).toHaveLength(1);
+  });
+
+  it('given no programme start line has ever been stored > pays, as it did before the line existed', async () => {
+    const { deps, cashCalls } = makeDeps({
+      programmeStartedAt: jest.fn(async () => null),
+    });
+
+    const result = await awardReferralBonusForConversion(
+      { ...baseInput, sourceApprovedAt: new Date('2020-01-01T00:00:00.000Z') },
+      deps,
+    );
+
+    expect(result.status).toBe('paid');
+    expect(cashCalls).toHaveLength(1);
+  });
+
+  it("given a purchase from before the line > does not spend one of the friend's ten paying conversions", async () => {
+    const { deps } = makeDeps({
+      programmeStartedAt: jest.fn(async () => LAUNCH),
+    });
+
+    await awardReferralBonusForConversion(
+      {
+        ...baseInput,
+        sourceApprovedAt: new Date('2026-09-30T23:59:59.999Z'),
+      },
+      deps,
+    );
+
+    // The allowance is only ever consulted for a purchase that can pay. A
+    // friend must not reach launch day with their ten already spent on
+    // purchases that paid their inviter nothing.
+    expect(deps.paidBonusCountForReferee).not.toHaveBeenCalled();
+  });
+
+  it('given a line exists but the purchase carries no approval date > throws, so the night records a debt instead of a silent refusal', async () => {
+    const { deps, cashCalls } = makeDeps({
+      programmeStartedAt: jest.fn(async () => LAUNCH),
+    });
+
+    await expect(
+      awardReferralBonusForConversion(
+        { ...baseInput, sourceApprovedAt: null },
+        deps,
+      ),
+    ).rejects.toThrow(/approval date/i);
+
+    expect(cashCalls).toHaveLength(0);
+  });
+});

@@ -1,3 +1,4 @@
+import { readStoredDate } from './referral-bonus-launch';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 
 /**
@@ -43,6 +44,15 @@ export interface InviterRewardSettings {
    * Both must allow a payout; either alone can stop one.
    */
   referral_bonus_paused: boolean;
+  /**
+   * When the programme started paying, or null before it ever has.
+   *
+   * Stamped once by the system the first time the bonus is seen switched on,
+   * never typed by an operator and never rewritten. A later pause and restart
+   * must not move the line, because moving it would silently re-open every
+   * purchase the programme had already declined to pay for.
+   */
+  inviter_bonus_started_at: Date | null;
 }
 
 export interface InviterRewardError {
@@ -62,6 +72,10 @@ export const REFERRAL_REWARD_DEFAULTS: InviterRewardSettings = {
   // changes nothing a member was told.
   friend_purchase_window_days: 90,
   referral_bonus_paused: false,
+  // No line until the programme is switched on for the first time, and no line
+  // means no launch gate — which is exactly the behaviour that shipped before
+  // this field existed.
+  inviter_bonus_started_at: null,
 };
 
 function isNumber(value: unknown): value is number {
@@ -210,5 +224,6 @@ export function resolveInviterRewardSettings(
     // inverse of the env var's idiom, for the same reason — the unclear case
     // must be the one that does not change what is already happening.
     referral_bonus_paused: stored?.referral_bonus_paused === true,
+    inviter_bonus_started_at: readStoredDate(stored?.inviter_bonus_started_at),
   };
 }

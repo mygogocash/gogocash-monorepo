@@ -1,9 +1,18 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import {
+  REFERRAL_BONUS_DEFAULT_PERCENT,
+  isReferralBonusEnabled,
+} from './referral-bonus';
+import { planStartLineStamp, readStoredDate } from './referral-bonus-launch';
 import {
   REFERRAL_COPY_FIELDS,
   resolveReferralProgrammeOverrides,
@@ -55,7 +64,9 @@ export interface ReferralProgrammeForAdmin {
  * the state that produces a card promising a number nobody is paying.
  */
 @Injectable()
-export class ReferralProgrammeService {
+export class ReferralProgrammeService implements OnModuleInit {
+  private readonly logger = new Logger(ReferralProgrammeService.name);
+
   constructor(
     @InjectModel('FeeRate')
     private readonly feeRateModel: Model<FeeRate>,
@@ -112,7 +123,68 @@ export class ReferralProgrammeService {
         out[field] = value;
       }
     }
+    /*
+     * Carried separately, on purpose. The loop above walks the fields an
+     * OPERATOR may type, and the start line is not one of them — it is a
+     * record of something that happened. Adding it to that list would put it
+     * in a text box and let somebody move a line that decides which purchases
+     * were ever eligible.
+     */
+    const startedAt = readStoredDate(row.inviter_bonus_started_at);
+    if (startedAt) out.inviter_bonus_started_at = startedAt;
     return out as Partial<InviterRewardSettings>;
+  }
+
+  /**
+   * Draw the programme's start line if it has never been drawn, and report it.
+   *
+   * Called at boot and again on the nightly run. On Railway, changing
+   * `REFERRAL_BONUS_ENABLED` restarts the service, so boot IS the moment an
+   * operator switches the programme on — which is the line the owner asked
+   * for. The nightly call covers a service that was already running.
+   *
+   * NEVER THROWS. This runs during startup, and a programme that cannot record
+   * its own start line must not stop the application from serving.
+   */
+  async ensureStartLine(now: Date): Promise<Date | null> {
+    try {
+      const current = (await this.rewardSettings()).inviter_bonus_started_at;
+      const stamp = planStartLineStamp({
+        enabled: isReferralBonusEnabled(),
+        storedStartedAt: current,
+        now,
+      });
+      if (!stamp) return current;
+
+      /*
+       * `{ inviter_bonus_started_at: null }` matches a record that has no line
+       * yet AND cannot match one that does, so a second process cannot move a
+       * line another already drew. Upsert follows the singleton idiom used by
+       * the save path above; the only way to duplicate the record is two
+       * processes racing on a database that has never held one, which resolves
+       * itself the moment either writes.
+       */
+      await this.programmeModel.updateOne(
+        { inviter_bonus_started_at: null },
+        { $set: { inviter_bonus_started_at: stamp } },
+        { upsert: true },
+      );
+      this.logger.log(
+        `Referral programme start line drawn at ${stamp.toISOString()}. ` +
+          'Only purchases approved from this moment on can pay an inviter.',
+      );
+      return stamp;
+    } catch (error) {
+      this.logger.error(
+        'Could not read or draw the referral programme start line.',
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.ensureStartLine(new Date());
   }
 
   /**

@@ -1,3 +1,4 @@
+import { conversionApprovedAt } from './referral-bonus-launch';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
@@ -176,6 +177,15 @@ export class TasksService {
     // local store (the network pull lives in withdraw/cronjob/job.service.ts).
     const now = new Date();
     /*
+     * Draw the programme's start line if it has never been drawn.
+     *
+     * Boot is the usual moment — changing the switch restarts the service —
+     * and this covers the other case: a service that was already up when the
+     * programme was turned on. Never throws, and never moves a line that
+     * already exists.
+     */
+    await this.referralProgramme?.ensureStartLine(now);
+    /*
      * Audited 2026-09-18: this scan had been finding nothing to pay, because
      * nothing scheduled ever stamps a conversion `ready` and the window looked
      * back from the SHOPPING date rather than the approval. Both are repaired
@@ -327,6 +337,9 @@ export class TasksService {
           sourcePayoutKey: String(
             (row as { legacy_point_payout_key?: unknown })
               .legacy_point_payout_key ?? '',
+          ),
+          sourceApprovedAt: conversionApprovedAt(
+            row as unknown as Record<string, unknown>,
           ),
           // The rate this purchase was earned at, not tonight's.
           ...(Number.isFinite(pinned) ? { percentOverride: pinned } : {}),

@@ -90,6 +90,18 @@ export class ReferralProgramme {
   @Prop({ type: Boolean, required: false })
   referral_bonus_paused?: boolean;
 
+  /**
+   * When the referral bonus programme started paying.
+   *
+   * System-stamped, not operator-edited, and deliberately absent from the
+   * editable field list: it is a record of something that happened, not a
+   * setting. Written once, the first time the bonus is seen switched on, and
+   * never rewritten — a pause and restart must not move a line that decides
+   * which purchases were ever eligible.
+   */
+  @Prop({ type: Date, required: false })
+  inviter_bonus_started_at?: Date;
+
   /** Who last changed the words a member reads. Never blank on a real save. */
   @Prop({ type: String, required: false })
   updated_by?: string;

@@ -1,3 +1,4 @@
+import { conversionApprovedAt } from 'src/point/referral-bonus-launch';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 import { notASyntheticPayoutFilter } from 'src/withdraw/synthetic-payout-conversion';
@@ -97,6 +98,12 @@ export type ReferralBonusHook = (input: {
   sourceCurrency: string;
   sourceConversionId: number;
   sourcePayoutKey: string;
+  /**
+   * When the NETWORK APPROVED this purchase, which is the date the referral
+   * programme's start line is drawn against — not the day the friend shopped.
+   * Null only when the row carries no date at all.
+   */
+  sourceApprovedAt?: Date | null;
 }) => Promise<unknown>;
 
 /**
@@ -293,6 +300,11 @@ export async function awardReconciledPurchaseConversion(
         sourceCurrency: String(conversion.currency ?? 'THB'),
         sourceConversionId: conversion.conversion_id,
         sourcePayoutKey: payoutKey,
+        // Approval, not shopping: the line the programme launched on is drawn
+        // against the same date the per-friend limit counts.
+        sourceApprovedAt: conversionApprovedAt(
+          conversion as unknown as Record<string, unknown>,
+        ),
       });
       /*
        * Exactly one definition of what settles, shared with the nightly sweep.

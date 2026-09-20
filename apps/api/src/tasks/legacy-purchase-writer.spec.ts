@@ -200,6 +200,10 @@ describe('awardReconciledPurchaseConversion', () => {
       sourceCurrency: 'THB',
       sourceConversionId: conversion.conversion_id,
       sourcePayoutKey: conversion.legacy_point_payout_key,
+      // This fixture carries no dates at all, so there is nothing to date the
+      // launch line against. A real conversion always carries at least the day
+      // the friend shopped — see `conversionApprovedAt`.
+      sourceApprovedAt: null,
     });
     // referee credited before the referrer bonus hook fires
     expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);

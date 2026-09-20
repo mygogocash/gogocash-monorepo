@@ -303,6 +303,11 @@ export function buildReferralBonusHook(deps: {
         maxConversionsProvider: deps.rewardSettings
           ? async () => (await deps.rewardSettings!()).inviter_max_conversions
           : undefined,
+        // The launch line. Absent settings means no line, which pays — the
+        // behaviour that shipped before the programme had a start date.
+        programmeStartedAt: deps.rewardSettings
+          ? async () => (await deps.rewardSettings!()).inviter_bonus_started_at
+          : undefined,
         // Excludes the conversion being paid right now, so its own retry is not
         // mistaken for one conversion too many.
         paidBonusCountForReferee: (refereeId, excludeConversionId) =>

@@ -38,6 +38,10 @@ describe('classifyBonusDebt', () => {
     ['no_referrer'],
     ['self_referral'],
     ['friend_limit_reached'],
+    // A purchase approved before the programme started. Nobody was ever owed
+    // for it, so it must never reach the 6am note or the "Not paid yet"
+    // screen — those are lists of money we failed to pay.
+    ['before_launch'],
   ])('given %s > then nobody is owed anything', (outcome) => {
     /*
      * The other half of the question, and the reason a naive count is useless.
