@@ -663,6 +663,7 @@ export function WalletTransactions({
               reason="zero"
               title={tc(webWalletEmptyState.title)}
               variant="empty"
+              wide
             />
           )
         ) : (

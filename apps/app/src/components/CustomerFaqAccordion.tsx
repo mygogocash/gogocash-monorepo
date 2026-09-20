@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Pressable, StyleSheet, View } from "react-native";
 
 import {
   ChevronDown as ChevronDownIcon,
@@ -9,6 +9,8 @@ import { Text } from "@mobile/theme/AppText";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { minimumTapTargetStyle, TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
+import { motion } from "@mobile/theme/motion";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
@@ -36,46 +38,116 @@ export function CustomerFaqAccordion({ items }: { items: readonly CustomerFaqIte
 
   return (
     <View style={styles.faqStack}>
-      {items.map((item, index) => {
-        const open = index === openIndex;
-        return (
-          <View key={item.question} style={styles.faqCard}>
-            <Pressable
-              accessibilityRole="button"
-              // Without this a screen-reader user cannot tell an open question from a
-              // closed one — the Referral copy of this accordion announced nothing.
-              accessibilityState={{ expanded: open }}
-              /*
-               * `accessibilityState` alone leaves aria-expanded UNSET on web — verified null
-               * on every row here before adding this. Same gap the Quest tab strip hit with
-               * aria-selected, and the reason it carries an explicit prop too. Native reads
-               * accessibilityState; the web build needs the attribute spelled out.
-               */
-              aria-expanded={open}
-              hitSlop={TAP_TARGET_HIT_SLOP}
-              onPress={() => setOpenIndex(open ? -1 : index)}
-              style={styles.faqQuestionRow}
-            >
-              <HelpIcon
-                color={colors.primaryDark}
-                size={21}
-                strokeWidth={typography.iconStrokeWidth}
-              />
-              <Text style={styles.faqQuestion}>{tc(item.question)}</Text>
-              {/* Rotated by WRAPPING it: the glyph is an svg whose own `style` does not
-                  carry a transform reliably across web and native. */}
-              <View style={open ? styles.faqChevronOpen : null}>
-                <ChevronDownIcon
-                  color={colors.ink}
-                  size={16}
-                  strokeWidth={typography.iconStrokeWidth}
-                />
-              </View>
-            </Pressable>
-            {open ? <Text style={styles.faqAnswer}>{tc(item.answer)}</Text> : null}
-          </View>
-        );
-      })}
+      {items.map((item, index) => (
+        <FaqRow
+          colors={colors}
+          index={index}
+          item={item}
+          key={item.question}
+          onToggle={() => setOpenIndex(index === openIndex ? -1 : index)}
+          open={index === openIndex}
+          styles={styles}
+          tc={tc}
+        />
+      ))}
+    </View>
+  );
+}
+
+/*
+ * One question row. Open/close animates transform + opacity only (motion
+ * contract — never height): the chevron rotates 0→180° and the answer fades
+ * in with a short rise on open, reversing on close. Reduced motion snaps to
+ * the end state with duration 0.
+ */
+function FaqRow({
+  colors,
+  index,
+  item,
+  onToggle,
+  open,
+  styles,
+  tc,
+}: {
+  colors: ThemeColors;
+  index: number;
+  item: CustomerFaqItem;
+  onToggle: () => void;
+  open: boolean;
+  styles: ReturnType<typeof createCustomerFaqAccordionStyles>;
+  tc: (s: string) => string;
+}) {
+  const reduceMotion = useReducedMotion();
+  const progress = useRef(new Animated.Value(open ? 1 : 0)).current;
+  const [answerVisible, setAnswerVisible] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setAnswerVisible(true);
+    }
+    Animated.timing(progress, {
+      duration: reduceMotion ? 0 : motion.duration.accordionExpand,
+      easing: motion.easing.out,
+      toValue: open ? 1 : 0,
+      useNativeDriver: motion.useNativeDriver,
+    }).start(({ finished }) => {
+      // A close interrupted by a re-open must not unmount the fresh answer.
+      if (finished && !open) {
+        setAnswerVisible(false);
+      }
+    });
+  }, [open, progress, reduceMotion]);
+
+  const rotate = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "180deg"],
+  });
+  const answerSlide = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-6, 0],
+  });
+
+  return (
+    <View style={styles.faqCard}>
+      <Pressable
+        accessibilityRole="button"
+        // Without this a screen-reader user cannot tell an open question from a
+        // closed one — the Referral copy of this accordion announced nothing.
+        accessibilityState={{ expanded: open }}
+        /*
+         * `accessibilityState` alone leaves aria-expanded UNSET on web — verified null
+         * on every row here before adding this. Same gap the Quest tab strip hit with
+         * aria-selected, and the reason it carries an explicit prop too. Native reads
+         * accessibilityState; the web build needs the attribute spelled out.
+         */
+        aria-expanded={open}
+        hitSlop={TAP_TARGET_HIT_SLOP}
+        onPress={onToggle}
+        style={styles.faqQuestionRow}
+        testID={`faq-question-${index}`}
+      >
+        <HelpIcon
+          color={colors.primaryDark}
+          size={21}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+        <Text style={styles.faqQuestion}>{tc(item.question)}</Text>
+        {/* Rotated by WRAPPING it: the glyph is an svg whose own `style` does not
+            carry a transform reliably across web and native. The wrapper is now
+            Animated so the 180° flip eases instead of snapping. */}
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <ChevronDownIcon
+            color={colors.ink}
+            size={16}
+            strokeWidth={typography.iconStrokeWidth}
+          />
+        </Animated.View>
+      </Pressable>
+      {answerVisible ? (
+        <Animated.View style={{ opacity: progress, transform: [{ translateY: answerSlide }] }}>
+          <Text style={styles.faqAnswer}>{tc(item.answer)}</Text>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }

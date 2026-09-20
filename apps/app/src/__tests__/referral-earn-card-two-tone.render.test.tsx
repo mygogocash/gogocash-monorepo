@@ -241,8 +241,9 @@ describe("Refer & Earn — two-tone card", () => {
       getComputedStyle(screen.getByText("Share your referral link")).color,
     );
     // Every stop of EARN_PANEL_STOPS — a label only readable over part of the sweep is not
-    // readable.
-    for (const stop of ["#8fc4f2", "#bfeaf0", "#b6e8d4"]) {
+    // readable. Mint sweep (green family, harmonised with the band — the old sky-blue
+    // start fought it).
+    for (const stop of ["#93d8b4", "#b9e9d2", "#d6f3e3"]) {
       expect(
         contrast(label, stop),
         `${label} on ${stop} clears the 4.5:1 body-text bar`,

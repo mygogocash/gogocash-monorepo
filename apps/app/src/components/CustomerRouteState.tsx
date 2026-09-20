@@ -118,6 +118,7 @@ export function CustomerRouteState({
   testID,
   title,
   variant,
+  wide = false,
 }: {
   action?: CustomerRouteStateAction;
   body?: string;
@@ -139,6 +140,12 @@ export function CustomerRouteState({
   testID?: string;
   title?: string;
   variant: CustomerRouteStateVariant;
+  /**
+   * Full-bleed zero-state card: drops the 430pt cap so the box spans its
+   * section instead of floating as a narrow tile on wide layouts. Opt-in —
+   * every other caller keeps the compact card.
+   */
+  wide?: boolean;
 }) {
   const styles = useThemedStyles(createRouteStateStyles);
   const { colors } = useTheme();
@@ -230,7 +237,7 @@ export function CustomerRouteState({
             ? "alert"
             : undefined
       }
-      style={styles.card}
+      style={[styles.card, wide ? styles.cardWide : null]}
     >
       {icon !== undefined && variant !== "loading" ? (
         icon
@@ -389,6 +396,9 @@ function createRouteStateStyles(colors: ThemeColors) {
     padding: spacing.xl,
     width: "100%",
     boxShadow: shadows.cardCss,
+  },
+  cardWide: {
+    maxWidth: "100%",
   },
   iconShell: {
     alignItems: "center",

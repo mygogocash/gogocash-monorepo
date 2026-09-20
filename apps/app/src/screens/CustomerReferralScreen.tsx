@@ -235,10 +235,15 @@ function useCopyReferralLink(
  * string: that property is react-native-web only, so a CSS gradient here would fade in the
  * browser and render flat on the shipped phone.
  */
+/*
+ * Mint sweep, green family: the old sky-blue start fought the solid green
+ * band the capsule floats on. Field labels (#0B4A38) clear AA on every stop
+ * (pinned in referral-earn-card-two-tone).
+ */
 const EARN_PANEL_STOPS = [
-  ["0", "#8FC4F2"],
-  ["0.48", "#BFEAF0"],
-  ["1", "#B6E8D4"],
+  ["0", "#93D8B4"],
+  ["0.5", "#B9E9D2"],
+  ["1", "#D6F3E3"],
 ] as const;
 
 /*
@@ -957,6 +962,7 @@ function ReferralInvitationTable({
             reason="zero"
             title={tc("It's been a while since your last invite.")}
             variant="empty"
+            wide
           />
         )
       ) : (

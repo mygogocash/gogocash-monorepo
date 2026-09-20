@@ -107,8 +107,25 @@ describe("the shared accordion's design", () => {
   it("rotates the chevron by wrapping it, since a transform on the glyph does not stick", () => {
     const component = read(COMPONENT);
 
-    expect(component).toMatch(/<View style=\{open \? styles\.faqChevronOpen : null\}>/);
+    // Animated wrapper now: the 180° flip eases via a progress value instead
+    // of snapping between two static styles.
+    expect(component).toMatch(/<Animated\.View style=\{\{ transform: \[\{ rotate \}\] \}}>/);
+    expect(component).toMatch(/outputRange: \["0deg", "180deg"\]/);
     expect(component).toMatch(/size=\{16\}/);
+  });
+
+  it("eases open/close with transform + opacity only, snapping under reduced motion", () => {
+    const component = read(COMPONENT);
+
+    expect(component).toContain("motion.duration.accordionExpand");
+    expect(component).toContain("motion.easing.out");
+    expect(component).toContain("useNativeDriver: motion.useNativeDriver");
+    expect(component).toContain("useReducedMotion");
+    expect(component).toMatch(/duration: reduceMotion \? 0 :/);
+    // The animated values are opacity + transform only (motion contract —
+    // never height): the only interpolations in the file are rotate/slide.
+    const interpolations = component.match(/\.interpolate\(/g) ?? [];
+    expect(interpolations.length).toBe(2);
   });
 
   it("keeps the light border byte-identical and themes only the dark half", () => {
@@ -131,7 +148,9 @@ describe("the shared accordion's behaviour", () => {
     const component = read(COMPONENT);
 
     expect(component).toContain("useState(0)");
-    expect(component).toMatch(/setOpenIndex\(open \? -1 : index\)/);
+    // Toggle lives on the row's onToggle since the Animated rows arrived;
+    // semantics unchanged: second tap closes back to -1.
+    expect(component).toMatch(/setOpenIndex\(index === openIndex \? -1 : index\)/);
   });
 
   it("tells assistive tech whether a row is expanded, on BOTH platforms", () => {
