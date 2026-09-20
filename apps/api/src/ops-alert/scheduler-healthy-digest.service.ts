@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import { OpsAlertService } from './ops-alert.service';
+import { ReferralDebtReportService } from './referral-debt-report.service';
 import { SCHEDULER_HEARTBEAT_STALE_AFTER_MS } from './scheduler-heartbeat-watchdog.service';
 import {
   ScheduledFlowHealth,
@@ -84,6 +85,33 @@ function bangkokStamp(value: Date): string {
   return `${at('day')}-${at('month')}-${at('year')} (${at('hour')}:${at('minute')})`;
 }
 
+/** Satang as baht, for a person reading an email rather than a ledger. */
+function baht(satang: number): string {
+  return (Math.round(satang) / 100).toFixed(2);
+}
+
+/**
+ * The split, in the words an operator would use.
+ *
+ * Largest first: the reader should meet the number that decides their reaction
+ * before the ones that do not.
+ */
+const REASON_WORDS: Record<string, string> = {
+  gave_up: 'gave up',
+  stuck: 'stuck',
+  rounded_away: 'rounded away',
+};
+
+function splitInWords(byReason: Record<string, number>): string {
+  return Object.entries(byReason)
+    .sort(([, a], [, b]) => b - a)
+    .map(
+      ([reason, satang]) =>
+        `฿${baht(satang)} ${REASON_WORDS[reason] ?? reason}`,
+    )
+    .join(', ');
+}
+
 /** dd-MM-yyyy in Bangkok — the note's day identity. */
 function bangkokDay(value: Date): string {
   return bangkokStamp(value).split(' ')[0];
@@ -116,7 +144,47 @@ export class SchedulerHealthyDigestService {
     @InjectModel(ScheduledFlowHealth.name)
     private readonly flowHealthModel: Model<ScheduledFlowHealth>,
     private readonly opsAlerts: OpsAlertService,
+    /*
+     * The referral money line. Optional, and every failure inside it is
+     * swallowed below: this note's ABSENCE is how an operator learns the
+     * scheduler died, so a fault in the figure must never be able to stop the
+     * note going out and manufacture a false emergency.
+     */
+    @Optional()
+    private readonly referralDebt?: ReferralDebtReportService,
   ) {}
+
+  /** The owed figure as vars, or nothing at all. Never throws. */
+  private async referralVars(now: Date): Promise<Record<string, string>> {
+    if (!this.referralDebt) return {};
+    try {
+      const summary = await this.referralDebt.report(now);
+      if (!summary) return {};
+      return {
+        referralOwed: baht(summary.owedSatang),
+        referralOwedCount: String(summary.owedCount),
+        referralOwedSplit: splitInWords(summary.byReasonSatang),
+        ...(summary.unvaluedCount
+          ? { referralUnvalued: String(summary.unvaluedCount) }
+          : {}),
+        ...(summary.heartbeat.trustworthy
+          ? {}
+          : {
+              referralWarning:
+                summary.heartbeat.verdict === 'not_marking'
+                  ? 'Purchases finished last night and not one was checked for a referral bonus, so this figure is not trustworthy.'
+                  : 'Nothing finished last night, so this figure proves nothing either way.',
+            }),
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Referral money line omitted from the healthy digest: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return {};
+    }
+  }
 
   /**
    * Split the reported flows into working and broken.
@@ -174,6 +242,7 @@ export class SchedulerHealthyDigestService {
         .find()
         .lean()) as unknown as FlowRow[];
       const { working, broken } = this.assessFlows(flowRows, now);
+      const referral = await this.referralVars(now);
 
       const result = await this.opsAlerts.dispatch({
         event: 'ops.scheduler.heartbeat_healthy',
@@ -188,6 +257,7 @@ export class SchedulerHealthyDigestService {
           count: String(working.length),
           brands: String(REPORTED_FLOWS.length),
           items: working.join(', '),
+          ...referral,
           ...(broken.length
             ? {
                 failures: broken.join(', '),

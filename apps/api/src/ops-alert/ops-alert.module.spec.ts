@@ -1,6 +1,8 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -45,6 +47,8 @@ describe('OpsAlertModule wiring', () => {
       .useValue({})
       .overrideProvider(getModelToken(ScheduledFlowHealth.name))
       .useValue({})
+      .overrideProvider(getModelToken(FeeRate.name))
+      .useValue({})
       .overrideProvider(getModelToken(Conversion.name))
       .useValue({})
       .overrideProvider(getModelToken(Withdraw.name))
@@ -82,6 +86,8 @@ describe('OpsAlertModule wiring', () => {
         .overrideProvider(getModelToken(UserAdmin.name))
         .useValue({})
         .overrideProvider(getModelToken(ScheduledFlowHealth.name))
+        .useValue({})
+        .overrideProvider(getModelToken(FeeRate.name))
         .useValue({})
         .overrideProvider(getModelToken(Conversion.name))
         .useValue({})

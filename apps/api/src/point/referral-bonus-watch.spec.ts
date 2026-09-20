@@ -24,6 +24,9 @@ describe('classifyBonusDebt', () => {
         {
           referral_bonus_dispatch_status: 'settled',
           referral_bonus_dispatch_outcome: 'zero_bonus',
+          // The friend DID earn cashback. That is what makes the zero wrong
+          // rather than correct, now that the floor has been removed.
+          netCashback: 4,
         },
         NOW,
       ),
@@ -364,5 +367,49 @@ describe('bonusDebtRowFrom', () => {
         now: NOW,
       }).owedSatang,
     ).toBe(12000);
+  });
+});
+
+describe('classifyBonusDebt > after the rounding was removed', () => {
+  it('given a zero bonus on a friend who genuinely earned nothing > then nobody is owed anything', () => {
+    /*
+     * This changed under our feet. Before 19 September the bonus was floored to
+     * whole baht, so 'zero_bonus' nearly always meant money had been rounded
+     * away and somebody was owed it.
+     *
+     * The floor is gone now, so a fresh 'zero_bonus' means what it says: the
+     * friend received no cashback, and a share of nothing is nothing. Counting
+     * those as debt would put an invented number in the nightly report every
+     * single night — the exact way an alert gets muted and stops working.
+     */
+    expect(
+      classifyBonusDebt(
+        {
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'zero_bonus',
+          netCashback: 0,
+        },
+        NOW,
+      ).verdict,
+    ).toBe('no_debt');
+  });
+
+  it('given a zero bonus on a friend who did earn something > then it is still money owed', () => {
+    /*
+     * The other half, and the reason the fix is not simply "stop counting
+     * zero_bonus". Every one of these written BEFORE the floor was removed is
+     * real unpaid money, and the friend's cashback is what tells the two apart
+     * without needing to know when anything was deployed.
+     */
+    expect(
+      classifyBonusDebt(
+        {
+          referral_bonus_dispatch_status: 'settled',
+          referral_bonus_dispatch_outcome: 'zero_bonus',
+          netCashback: 4,
+        },
+        NOW,
+      ),
+    ).toEqual({ verdict: 'owed', reason: 'rounded_away' });
   });
 });

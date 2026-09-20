@@ -42,6 +42,8 @@ export function classifyBonusDebt(
     referral_bonus_dispatch_outcome?: string;
     referral_bonus_dispatch_next_attempt_at?: Date;
     updatedAt?: Date;
+    /** The friend's cashback. What tells a rounded-away zero from a real one. */
+    netCashback?: number;
   },
   now: Date,
 ): BonusDebt {
@@ -58,14 +60,23 @@ export function classifyBonusDebt(
   }
   if (status === 'settled') {
     /*
-     * 'zero_bonus' does not mean the friend earned nothing. The bonus is
-     * rounded down to a whole baht, so a friend who earned under about ฿6.67
-     * of cashback leaves their inviter ฿0 — recorded as a normal settlement.
-     * A member can earn ฿0.15 of cashback, so a ฿0.15 bonus is just as real.
-     * These are owed, and until the rounding is removed they are invisible.
+     * A zero bonus means two different things depending on when it was written.
+     *
+     * Before 19 September 2026 the bonus was floored to whole baht, so a friend
+     * who earned under about ฿6.67 of cashback left their inviter ฿0 and it was
+     * recorded as a normal settlement. Every one of those is real unpaid money.
+     *
+     * The floor is gone now, so a fresh zero means what it says: the friend
+     * received no cashback, and a share of nothing is nothing.
+     *
+     * The friend's own cashback tells the two apart, which beats a cutoff date
+     * — nothing here has to know when anything was deployed, and a row written
+     * either side of it is read correctly.
      */
     if (outcome === 'zero_bonus') {
-      return { verdict: 'owed', reason: 'rounded_away' };
+      return Number(row.netCashback) > 0
+        ? { verdict: 'owed', reason: 'rounded_away' }
+        : { verdict: 'no_debt', reason: 'zero_bonus' };
     }
     return { verdict: 'no_debt', reason: outcome ?? 'unknown' };
   }

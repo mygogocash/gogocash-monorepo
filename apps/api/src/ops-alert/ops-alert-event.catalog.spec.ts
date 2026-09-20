@@ -896,3 +896,43 @@ describe('ops alert catalog', () => {
     }
   });
 });
+
+describe('ops.scheduler.heartbeat_healthy > the referral money line', () => {
+  const entry = OPS_ALERT_EVENT_CATALOG['ops.scheduler.heartbeat_healthy'];
+
+  it('given an owed figure > then the note prints the amount and the split', () => {
+    const rows =
+      entry.rows?.({
+        referralOwed: '432.60',
+        referralOwedCount: '38',
+        referralOwedSplit: '฿390.00 gave up, ฿30.15 rounded away',
+      }) ?? [];
+    const text = JSON.stringify(rows);
+
+    expect(text).toContain('432.60');
+    expect(text).toContain('38 purchases');
+    expect(text).toContain('gave up');
+  });
+
+  it('given nothing to report > then the note stays short', () => {
+    /*
+     * A healthy morning should read as one line, not as a form with empty
+     * fields. Rows only appear when they have something to say.
+     */
+    expect(entry.rows?.({}) ?? []).toHaveLength(0);
+  });
+
+  it('given a figure that cannot be trusted > then the warning is the last thing read', () => {
+    const rows =
+      entry.rows?.({
+        referralOwed: '0.00',
+        referralOwedCount: '0',
+        referralWarning:
+          'Purchases finished last night and not one was checked.',
+      }) ?? [];
+
+    expect(JSON.stringify(rows[rows.length - 1])).toContain(
+      'not one was checked',
+    );
+  });
+});

@@ -43,6 +43,27 @@ export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
  * formatting owns the string, so rendering never guesses a currency or rounding.
  */
 export interface OpsAlertVars {
+  /**
+   * Inviter bonus owed and unpaid, in baht, already formatted for a reader.
+   *
+   * Baht rather than satang because a person reads this in an email; the
+   * arithmetic that produced it stays in satang so a night of rows adds up
+   * without drift.
+   */
+  readonly referralOwed?: string;
+  /** How many purchases that figure covers. */
+  readonly referralOwedCount?: string;
+  /** The same total split by why, in plain words, largest first. */
+  readonly referralOwedSplit?: string;
+  /** Owed but unvaluable. Counted separately, never folded in as zero. */
+  readonly referralUnvalued?: string;
+  /**
+   * Why tonight's referral figure cannot be believed.
+   *
+   * Set only when the marking step did not run, which makes a zero meaningless
+   * rather than reassuring.
+   */
+  readonly referralWarning?: string;
   readonly amount?: string;
   readonly currency?: string;
   readonly method?: string;
@@ -492,6 +513,29 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // Present only when something failed: an "action" row on a healthy note
     // would be a request to do nothing.
     rows: (vars) => [
+      /*
+       * The referral money line. Present only when there is something to say,
+       * so a healthy note stays short.
+       *
+       * The amount comes before the split because the amount is what decides
+       * whether anybody acts, and the warning comes last so it is the line the
+       * reader leaves with — a figure that cannot be trusted must never be
+       * read on its own.
+       */
+      ...optionalRow(
+        'Inviter bonuses unpaid',
+        vars.referralOwed
+          ? `฿${vars.referralOwed} across ${vars.referralOwedCount ?? '0'} purchases`
+          : undefined,
+      ),
+      ...optionalRow('Of that', vars.referralOwedSplit),
+      ...optionalRow(
+        'Could not be valued',
+        vars.referralUnvalued
+          ? `${vars.referralUnvalued} purchases — a person has to look`
+          : undefined,
+      ),
+      ...optionalRow('Careful', vars.referralWarning),
       ...optionalRow('Tracked at', bangkokDateTime(vars.occurredAtFailure)),
       ...optionalRow('Requested action', vars.machineAction),
     ],

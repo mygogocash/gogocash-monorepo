@@ -7,6 +7,7 @@ function harness(
   docs: Record<string, unknown>[],
   flows: Record<string, unknown>[] = [],
   dispatchStatus = 'sent',
+  debt: { report: () => Promise<unknown> } | undefined = undefined,
 ) {
   const lean = jest.fn().mockResolvedValue(docs);
   const flowLean = jest.fn().mockResolvedValue(flows);
@@ -15,6 +16,7 @@ function harness(
     { find: () => ({ lean }) } as never,
     { find: () => ({ lean: flowLean }) } as never,
     { dispatch } as never,
+    debt as never,
   );
   return { service, dispatch };
 }
@@ -204,5 +206,82 @@ describe('SchedulerHealthyDigestService flow reporting', () => {
     await service.sendIfHealthy(now);
 
     expect(dispatch.mock.calls[0][0].vars.count).toBe('4');
+  });
+});
+
+describe('SchedulerHealthyDigestService > the referral money line', () => {
+  const owed = {
+    owedSatang: 43260,
+    byReasonSatang: { gave_up: 39000, rounded_away: 3015, stuck: 1245 },
+    owedCount: 38,
+    unvaluedCount: 0,
+    heartbeat: { verdict: 'healthy', trustworthy: true },
+  };
+
+  it('given money is owed > then the note carries the amount in baht, split by reason', async () => {
+    /*
+     * "Three bonuses unpaid" could be ฿4 or ฿4,000, and only one of those is
+     * worth waking somebody for. The split matters as much as the total: ฿12 of
+     * rounding and ฿12 that broke are the same number and call for completely
+     * different reactions.
+     */
+    const { service, dispatch } = harness([beat()], [], 'sent', {
+      report: () => Promise.resolve(owed),
+    });
+
+    await expect(service.sendIfHealthy(now)).resolves.toBe('sent');
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({
+          referralOwed: '432.60',
+          referralOwedCount: '38',
+          referralOwedSplit: expect.stringContaining('gave up'),
+        }),
+      }),
+    );
+  });
+
+  it('given the figure cannot be trusted > then the note says so instead of printing a reassuring zero', async () => {
+    /*
+     * Zero over zero is not the all-clear. A count read on a night when
+     * nothing was marked means nothing at all, and printing it bare would
+     * rebuild the exact trap this step exists to close.
+     */
+    const { service, dispatch } = harness([beat()], [], 'sent', {
+      report: () =>
+        Promise.resolve({
+          ...owed,
+          owedSatang: 0,
+          byReasonSatang: {},
+          owedCount: 0,
+          heartbeat: { verdict: 'not_marking', trustworthy: false },
+        }),
+    });
+
+    await service.sendIfHealthy(now);
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vars: expect.objectContaining({
+          referralWarning: expect.stringContaining('not'),
+        }),
+      }),
+    );
+  });
+
+  it('given the money lookup fails outright > then the note is still sent', async () => {
+    /*
+     * The one that matters most. This note's ABSENCE is how an operator learns
+     * the scheduler died. If a fault in the referral figure could stop it
+     * going out, a bug of mine would manufacture a false emergency — worse
+     * than having no figure at all.
+     */
+    const { service, dispatch } = harness([beat()], [], 'sent', {
+      report: () => Promise.reject(new Error('database is down')),
+    });
+
+    await expect(service.sendIfHealthy(now)).resolves.toBe('sent');
+    expect(dispatch).toHaveBeenCalled();
   });
 });

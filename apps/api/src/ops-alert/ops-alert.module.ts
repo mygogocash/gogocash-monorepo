@@ -17,8 +17,10 @@ import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
 import { WithdrawSlaReminderCron } from './withdraw-sla-reminder.cron';
 import { WithdrawSlaReminderService } from './withdraw-sla-reminder.service';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
+import { ReferralDebtReportService } from './referral-debt-report.service';
 import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OpsAlertService } from './ops-alert.service';
 import {
@@ -89,6 +91,9 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       // and never writes one. Registering the schema here rather than
       // importing WithdrawModule keeps this module's surface to schemas.
       { name: Conversion.name, schema: ConversionSchema },
+      // The fee singleton: the referral money line values a friend's cashback
+      // with the payment engine's own formula, which needs the fee and cap.
+      { name: FeeRate.name, schema: FeeRateSchema },
       // Read-only for the bank-transfer SLA reminder. Companions stay on the
       // same collection; the sweep never writes a withdraw row.
       { name: Withdraw.name, schema: WithdrawSchema },
@@ -101,6 +106,7 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     StuckMintReservationAlertService,
     StuckMintReservationCron,
     OnHoldConversionDigestService,
+    ReferralDebtReportService,
     OnHoldConversionDigestCron,
     WithdrawSlaReminderService,
     WithdrawSlaReminderCron,
