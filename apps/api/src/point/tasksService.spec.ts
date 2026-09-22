@@ -1,3 +1,4 @@
+import { REFERRAL_REWARD_DEFAULTS } from './referral-reward-settings';
 import { TasksService } from './tasksService';
 
 jest.mock('src/utils/helper', () => ({
@@ -372,6 +373,182 @@ describe('Point TasksService legacy purchase writer', () => {
       );
       expect(bonusWrite).toBeUndefined();
       expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * The programme's start line only reaches the sweep through the service's
+   * TENTH constructor argument. Every other construction in this file stops at
+   * the eighth, so `referralProgramme` is undefined, `rewardSettings` is
+   * undefined, `programmeStartedAt` is never composed, and the launch gate in
+   * the bonus writer does not run at all — the approval date the sweep passes
+   * could be replaced with a constant null and the whole suite would stay
+   * green. These two tests are the only place that wiring is observed, and
+   * they are what makes deleting it a test failure rather than a silent
+   * behaviour change on a money path.
+   */
+  describe('the programme start line reaches the unsettled-bonus sweep', () => {
+    const originalEnabled = process.env.REFERRAL_BONUS_ENABLED;
+    // The instant the programme was switched on. Everything approved before it
+    // belongs to a world in which no inviter had been promised anything.
+    const launchedAt = new Date('2026-09-01T00:00:00.000Z');
+    const inviterId = '507f1f77bcf86cd7994390ff';
+
+    afterEach(() => {
+      if (originalEnabled === undefined) {
+        delete process.env.REFERRAL_BONUS_ENABLED;
+      } else {
+        process.env.REFERRAL_BONUS_ENABLED = originalEnabled;
+      }
+    });
+
+    /** A completed purchase that still owes its inviter, approved when given. */
+    const owedSince = (id: string, approvedAt: Date) => ({
+      ...conversion,
+      _id: id,
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_attempts: 0,
+      // The rate this purchase was earned at, so the payout below is decided by
+      // the fixture rather than by whatever the live settings happen to say.
+      referral_bonus_dispatch_percent: 15,
+      lifecycle_occurred_at: approvedAt,
+    });
+
+    function sweepHarness(owed: Record<string, unknown>) {
+      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      /*
+       * Only the sweep's own query hands back the owed row. The award scan runs
+       * first and adds everything it touches to `triedThisPass`, so a row
+       * returned to both would be skipped by the sweep and prove nothing.
+       */
+      conversionModel.find.mockImplementation(
+        (filter: Record<string, unknown> | undefined) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.referral_bonus_dispatch_status ? [owed] : [],
+            ),
+        }),
+      );
+      const userModel = {
+        findById: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({ referred_by: inviterId }),
+        }),
+      };
+      const feeRateModel = {
+        findOne: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 15 }),
+        }),
+      };
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      /*
+       * The tenth argument, and the point of these tests. `rewardSettings`
+       * carrying a real `inviter_bonus_started_at` is the only way the writer's
+       * `programmeStartedAt` is ever composed; `ensureStartLine` is what the
+       * nightly pass calls before it reads anything.
+       */
+      const referralProgramme = {
+        ensureStartLine: jest.fn().mockResolvedValue(launchedAt),
+        rewardSettings: jest.fn().mockResolvedValue({
+          ...REFERRAL_REWARD_DEFAULTS,
+          inviter_bonus_started_at: launchedAt,
+        }),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
+        userModel as never,
+        feeRateModel as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        // No scheduled-flow health reporter; this pass is driven by hand.
+        undefined,
+        referralProgramme as never,
+      );
+      return { svc, referralPayoutModel, referralProgramme };
+    }
+
+    /** What the sweep recorded against one conversion, if it recorded anything. */
+    function sweepPlanFor(id: string) {
+      const call = conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) => (args[0] as { _id?: unknown })?._id === id,
+      );
+      return call?.[1] as
+        | { $set: Record<string, unknown>; $inc?: Record<string, number> }
+        | undefined;
+    }
+
+    it('given a purchase approved before the programme started > then the sweep settles it before_launch and pays nobody', async () => {
+      const { svc, referralPayoutModel, referralProgramme } = sweepHarness(
+        owedSince(
+          'pre-launch-conversion-id',
+          new Date('2026-08-31T23:59:00.000Z'),
+        ),
+      );
+
+      await svc.handleCron();
+
+      expect(referralProgramme.ensureStartLine).toHaveBeenCalled();
+      const plan = sweepPlanFor('pre-launch-conversion-id');
+      expect(plan).toBeDefined();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
+      // The decision itself, not merely "it stopped". A row settled for any
+      // other reason would mean the launch gate never saw this purchase.
+      expect(plan?.$set.referral_bonus_dispatch_outcome).toBe('before_launch');
+      /*
+       * A settled answer costs no attempt. Spending one here would be the
+       * failure idiom, and a purchase the programme deliberately declined must
+       * never look like a payment that ran out of retries.
+       */
+      expect(plan?.$inc).toBeUndefined();
+      // Nothing was credited and no audit row claims anything was.
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+      const bonusCredit = conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) =>
+          (args[0] as { referral_bonus_payout_key?: unknown })
+            ?.referral_bonus_payout_key !== undefined,
+      );
+      expect(bonusCredit).toBeUndefined();
+    });
+
+    it('given the same purchase approved after the programme started > then the sweep pays the inviter and settles paid', async () => {
+      const { svc, referralPayoutModel } = sweepHarness(
+        owedSince(
+          'post-launch-conversion-id',
+          new Date('2026-09-02T00:00:00.000Z'),
+        ),
+      );
+
+      await svc.handleCron();
+
+      const plan = sweepPlanFor('post-launch-conversion-id');
+      expect(plan).toBeDefined();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
+      expect(plan?.$set.referral_bonus_dispatch_outcome).toBe('paid');
+      expect(plan?.$inc).toBeUndefined();
+      // Real money: 15% of the brand's raw 100, credited as cashback in the
+      // inviter's wallet, with one immutable audit row beside it.
+      const bonusCredit = conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) =>
+          (args[0] as { referral_bonus_payout_key?: unknown })
+            ?.referral_bonus_payout_key !== undefined,
+      );
+      expect(bonusCredit).toBeDefined();
+      const [, credit] = bonusCredit as [
+        unknown,
+        { $setOnInsert: Record<string, unknown> },
+      ];
+      const minted = credit.$setOnInsert;
+      expect(minted.payout).toBe(15);
+      expect(String(minted.user_id)).toBe(inviterId);
+      expect(referralPayoutModel.updateOne).toHaveBeenCalledTimes(1);
     });
   });
 });

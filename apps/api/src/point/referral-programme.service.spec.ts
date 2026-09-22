@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 
 import { ReferralProgrammeService } from './referral-programme.service';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
@@ -47,10 +47,14 @@ const programmeModel = (stored: Record<string, unknown> | null = null) => {
   };
 };
 
-const build = (
-  fee: ReturnType<typeof feeRateModel>,
-  prog: ReturnType<typeof programmeModel>,
-) => new ReferralProgrammeService(fee as never, prog as never);
+/**
+ * The service over two fake collections. Both are `unknown` because the start
+ * line tests further down hand in a collection that behaves like Mongo rather
+ * than one that records calls, and the two fakes have nothing in common but
+ * the methods this service happens to use.
+ */
+const build = (fee: unknown, prog: unknown) =>
+  new ReferralProgrammeService(fee as never, prog as never);
 
 describe('ReferralProgrammeService > what the app is served', () => {
   it('serves the live percentage with the sentences in one read', async () => {
@@ -336,5 +340,265 @@ describe('ReferralProgrammeService > a save that carries no numbers', () => {
       service.save({ inviter_max_conversions: 0 }, 'admin@gogocash.co'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prog.__updateOne).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * MONEY (R0). `ensureStartLine` is the only database write the start-line
+ * feature makes, and it runs at boot in BOTH gogocash-api and gogocash-worker
+ * — worker.ts boots this same AppModule — which redeploy together against a
+ * `referralprogrammes` collection that has never held a document.
+ *
+ * The fake below therefore reproduces the two Mongo behaviours that decide the
+ * outcome: `{ field: null }` matches a field that is null OR missing, and an
+ * upsert that matched nothing INSERTS. A fake that only records the call agrees
+ * with every implementation, correct or not, which is exactly how a write that
+ * duplicates the singleton passed review.
+ */
+type StoredDoc = Record<string, unknown>;
+
+const matchesFilter = (
+  doc: StoredDoc,
+  filter: Record<string, unknown>,
+): boolean =>
+  Object.entries(filter).every(([field, expected]) =>
+    // The behaviour the bug turned on: querying for null also finds documents
+    // that have no such field at all.
+    expected === null
+      ? doc[field] === undefined || doc[field] === null
+      : doc[field] === expected,
+  );
+
+/**
+ * One `updateOne`, with the parts of Mongo's contract this write depends on:
+ * the predicate is evaluated at write time rather than at call time, an upsert
+ * that matched nothing inserts, and an insert carrying a `singleton_key` some
+ * other document already holds is refused by the unique index with E11000.
+ */
+const mongoUpdateOne = (
+  docs: StoredDoc[],
+  filter: Record<string, unknown>,
+  update: Update,
+  options: Record<string, unknown>,
+) => {
+  const match = docs.find((doc) => matchesFilter(doc, filter));
+  if (match) {
+    Object.assign(match, update.$set ?? {});
+    for (const field of Object.keys(update.$unset ?? {})) delete match[field];
+    return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+  }
+  if (!options.upsert) {
+    return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+  }
+  const inserted: StoredDoc = { ...(update.$set ?? {}) };
+  const key = inserted.singleton_key;
+  if (
+    typeof key === 'string' &&
+    docs.some((doc) => doc.singleton_key === key)
+  ) {
+    throw Object.assign(
+      new Error('E11000 duplicate key error collection: referralprogrammes'),
+      { code: 11000 },
+    );
+  }
+  docs.push(inserted);
+  return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+};
+
+/**
+ * Two boots against ONE collection: two service instances, two fake models,
+ * one shared `docs` array — which is what the two Railway services actually
+ * are.
+ */
+const racingProgrammeModel = (
+  docs: StoredDoc[],
+  beforeWrite: () => Promise<void> = async () => {},
+) => ({
+  findOne: jest.fn(() => ({ lean: async () => docs[0] ?? null })),
+  updateOne: jest.fn(
+    async (
+      filter: Record<string, unknown>,
+      update: Update,
+      options: Record<string, unknown> = {},
+    ) => {
+      await beforeWrite();
+      return mongoUpdateOne(docs, filter, update, options);
+    },
+  ),
+});
+
+/**
+ * Holds every arrival until `parties` of them are waiting, then releases all.
+ *
+ * Two boots racing is not two calls one after the other: the duplicate only
+ * appears when both processes have read the collection before either has
+ * written to it. Without this the test would pass on an implementation that is
+ * only safe because the second caller happened to start late.
+ */
+const arrivalBarrier = (parties: number) => {
+  let arrived = 0;
+  let open: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return async () => {
+    arrived += 1;
+    if (arrived >= parties) open();
+    await gate;
+  };
+};
+
+describe('ReferralProgrammeService > drawing the programme start line', () => {
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+  const API_BOOT = new Date('2026-09-22T03:00:00.000Z');
+  const WORKER_BOOT = new Date('2026-09-22T03:00:05.000Z');
+  let reportedError: jest.SpyInstance;
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    reportedError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  it('given the programme is switched off > draws nothing', async () => {
+    // A service that boots while the bonus is off must not start a clock
+    // nobody launched, and must not create the record either.
+    process.env.REFERRAL_BONUS_ENABLED = 'false';
+    const docs: StoredDoc[] = [];
+    const prog = racingProgrammeModel(docs);
+
+    const line = await build(feeRateModel(15), prog).ensureStartLine(API_BOOT);
+
+    expect(line).toBeNull();
+    expect(prog.updateOne).not.toHaveBeenCalled();
+    expect(docs).toHaveLength(0);
+  });
+
+  it('given a line already exists > leaves it alone', async () => {
+    // Pausing and restarting the programme must not move the line that decides
+    // which purchases were ever eligible, so this path writes nothing at all.
+    const drawnAt = new Date('2026-09-15T00:00:00.000Z');
+    const docs: StoredDoc[] = [
+      {
+        singleton_key: 'referral-programme',
+        inviter_bonus_started_at: drawnAt,
+      },
+    ];
+    const prog = racingProgrammeModel(docs);
+
+    const line = await build(feeRateModel(15), prog).ensureStartLine(API_BOOT);
+
+    expect(line).toEqual(drawnAt);
+    expect(prog.updateOne).not.toHaveBeenCalled();
+    expect(docs).toHaveLength(1);
+  });
+
+  it('given an empty collection and two concurrent boots > leaves exactly one document and one agreed line', async () => {
+    /*
+     * Production's state on the day this ships: the collection is empty and
+     * both services boot at once. A second document here is not cosmetic —
+     * every read in this service takes the FIRST document it finds, so the
+     * inviter numbers and the start line could come from different records.
+     */
+    const docs: StoredDoc[] = [];
+    const gate = arrivalBarrier(2);
+    const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
+    const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
+
+    const [fromApi, fromWorker] = await Promise.all([
+      api.ensureStartLine(API_BOOT),
+      worker.ensureStartLine(WORKER_BOOT),
+    ]);
+
+    expect(docs).toHaveLength(1);
+    expect(fromApi).toEqual(fromWorker);
+    expect(docs[0].inviter_bonus_started_at).toEqual(fromApi);
+  });
+
+  it('given a record that predates the singleton key > keys it in place rather than inserting a second', async () => {
+    /*
+     * Every environment other than production: a settings document already
+     * exists because somebody saved wording, and it has no start line and no
+     * key. The write has to recognise it, not step around it.
+     */
+    const docs: StoredDoc[] = [{ cash_tag_en: 'Always earning' }];
+    const gate = arrivalBarrier(2);
+    const api = build(feeRateModel(15), racingProgrammeModel(docs, gate));
+    const worker = build(feeRateModel(15), racingProgrammeModel(docs, gate));
+
+    const [fromApi, fromWorker] = await Promise.all([
+      api.ensureStartLine(API_BOOT),
+      worker.ensureStartLine(WORKER_BOOT),
+    ]);
+
+    expect(docs).toHaveLength(1);
+    expect(docs[0].cash_tag_en).toBe('Always earning');
+    expect(docs[0].singleton_key).toBe('referral-programme');
+    expect(fromApi).toEqual(fromWorker);
+    expect(docs[0].inviter_bonus_started_at).toEqual(fromApi);
+  });
+
+  it('given the other process won the insert > adopts its line instead of throwing', async () => {
+    /*
+     * The tie the unique index settles, as the database reports it. Both
+     * processes read an empty collection; the other one inserted first, so this
+     * insert lands on the index and comes back E11000 — by which time the
+     * winner's document is readable, which is the whole answer.
+     */
+    const winnersLine = new Date('2026-09-22T02:59:59.000Z');
+    const docs: StoredDoc[] = [];
+    let firstWrite = true;
+    const prog = {
+      findOne: jest.fn(() => ({ lean: async () => docs[0] ?? null })),
+      updateOne: jest.fn(
+        async (
+          filter: Record<string, unknown>,
+          update: Update,
+          options: Record<string, unknown> = {},
+        ) => {
+          if (firstWrite) {
+            firstWrite = false;
+            docs.push({
+              singleton_key: 'referral-programme',
+              inviter_bonus_started_at: winnersLine,
+            });
+            throw Object.assign(
+              new Error('E11000 duplicate key error collection'),
+              { code: 11000 },
+            );
+          }
+          return mongoUpdateOne(docs, filter, update, options);
+        },
+      ),
+    };
+
+    const line = await build(feeRateModel(15), prog).ensureStartLine(API_BOOT);
+
+    expect(line).toEqual(winnersLine);
+    expect(docs).toHaveLength(1);
+  });
+
+  it('given the write fails > reports failure rather than throwing', async () => {
+    // This runs during startup. A programme that cannot record its own start
+    // line must not stop the application from serving.
+    const prog = {
+      findOne: jest.fn(() => ({ lean: async () => null })),
+      updateOne: jest.fn(async () => {
+        throw new Error('no primary available');
+      }),
+    };
+
+    const line = await build(feeRateModel(15), prog).ensureStartLine(API_BOOT);
+
+    expect(line).toBeNull();
+    expect(reportedError).toHaveBeenCalled();
   });
 });

@@ -4,6 +4,17 @@ import { HydratedDocument } from 'mongoose';
 export type ReferralProgrammeDocument = HydratedDocument<ReferralProgramme>;
 
 /**
+ * The value every document in this collection carries in `singleton_key`.
+ *
+ * A constant rather than an id, because its only job is to give the unique
+ * index below something to collide on: with one legal value, a second document
+ * cannot be inserted. `ensureStartLine` writes it explicitly rather than
+ * leaning on the schema default, so the guard holds even where an upsert is
+ * built without Mongoose's `setDefaultsOnInsert`.
+ */
+export const REFERRAL_PROGRAMME_SINGLETON_KEY = 'referral-programme';
+
+/**
  * The operator's own words for the referral card — a singleton, like FeeRate.
  *
  * An OVERRIDE layer, never the copy itself. Every line the card can show also
@@ -106,10 +117,14 @@ export class ReferralProgramme {
    * A special bonus earning period. Both ends inclusive, both required for the
    * period to mean anything — half a period is no period.
    *
-   * Inside it the per-friend limit does not apply to friends who JOINED inside
-   * it, on purchases APPROVED inside it. The payouts it produces are marked on
-   * the audit row so they never spend that friend's ordinary allowance once
-   * the period closes.
+   * Inside it the per-friend limit is not ENFORCED, for friends who JOINED
+   * inside it, on purchases APPROVED inside it. Nothing marks the payouts it
+   * produces: `referral-payout.schema.ts` has no such field, and none is
+   * wanted. They are ordinary audit rows and they still count, so when the
+   * period closes the limit resumes against whatever total the period left
+   * behind — twelve earned inside a period means that friend never pays their
+   * inviter again, eight means two are left. The enforcement itself is in
+   * `referral-bonus-writer.ts`.
    */
   @Prop({ type: Date, required: false })
   bonus_period_starts_at?: Date;
@@ -131,6 +146,28 @@ export class ReferralProgramme {
   @Prop({ type: Number, required: false, min: 0 })
   bonus_period_max_cap?: number;
 
+  /**
+   * The same constant on every document, so that "there is only one of these"
+   * stops being a convention and becomes a rule the database enforces.
+   *
+   * It was only ever a convention, and the convention loses a race: two
+   * processes upserting into an empty collection each insert their own
+   * settings document. That is not cosmetic here — every read in this module
+   * takes the FIRST document it finds, so a duplicate can serve the inviter's
+   * percentage from one record and the programme's start line from another.
+   *
+   * Defaulted, so any upsert that inserts carries it whether or not the caller
+   * remembered to. A document written before this field existed carries no key
+   * until something writes to it; `ensureStartLine` backfills it with a write
+   * filtered on `{}`, which is why no migration is needed to acquire one.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    default: REFERRAL_PROGRAMME_SINGLETON_KEY,
+  })
+  singleton_key?: string;
+
   /** Who last changed the words a member reads. Never blank on a real save. */
   @Prop({ type: String, required: false })
   updated_by?: string;
@@ -138,3 +175,27 @@ export class ReferralProgramme {
 
 export const ReferralProgrammeSchema =
   SchemaFactory.createForClass(ReferralProgramme);
+
+/*
+ * The rule behind the singleton, and the tiebreaker for two boots racing: the
+ * loser's insert comes back E11000 instead of quietly doubling the settings.
+ *
+ * PARTIAL on purpose. A plain unique index would also index a document written
+ * before this field existed, as null — and an environment that already holds
+ * two such documents, which is exactly the damage this guards against, could
+ * then never build the index at all and would stay unguarded forever. Indexing
+ * only the documents that carry a key keeps it buildable everywhere.
+ *
+ * autoIndex stays ON, as it is for the rest of this connection: production's
+ * `referralprogrammes` collection is empty so the build costs nothing, and the
+ * index has to exist before the first boot that draws the start line, which is
+ * the moment it is here for.
+ */
+ReferralProgrammeSchema.index(
+  { singleton_key: 1 },
+  {
+    name: 'uniq_referral_programme_singleton',
+    unique: true,
+    partialFilterExpression: { singleton_key: { $type: 'string' } },
+  },
+);

@@ -22,7 +22,10 @@ import {
   type ReferralProgrammeCopy,
   type ReferralProgrammeOverrides,
 } from './referral-programme-copy';
-import { ReferralProgramme } from './schemas/referral-programme.schema';
+import {
+  REFERRAL_PROGRAMME_SINGLETON_KEY,
+  ReferralProgramme,
+} from './schemas/referral-programme.schema';
 import {
   resolveInviterRewardSettings,
   validateBonusPeriodPatch,
@@ -212,23 +215,65 @@ export class ReferralProgrammeService implements OnModuleInit {
       if (!stamp) return current;
 
       /*
-       * `{ inviter_bonus_started_at: null }` matches a record that has no line
-       * yet AND cannot match one that does, so a second process cannot move a
-       * line another already drew. Upsert follows the singleton idiom used by
-       * the save path above; the only way to duplicate the record is two
-       * processes racing on a database that has never held one, which resolves
-       * itself the moment either writes.
+       * TWO WRITES, AND NEITHER OF THEM CAN LEAVE A SECOND DOCUMENT.
+       *
+       * The obvious single write — upsert on `{ inviter_bonus_started_at:
+       * null }` — is the bug this replaced. That filter matches a field that is
+       * null OR missing, so the moment any process writes the line it matches
+       * nothing at all, and `upsert: true` turns "nothing matched" into an
+       * INSERT: the loser of the race creates a SECOND settings document
+       * holding only a start line. This collection is a singleton and every
+       * read in this service takes the first document it finds, so a duplicate
+       * can serve the inviter's percentage from one record and the start line
+       * from another. It is not a theoretical race either: `onModuleInit` runs
+       * in both gogocash-api and gogocash-worker (worker.ts boots this same
+       * AppModule), they redeploy together, and production's collection is
+       * empty — so both processes find nothing and both insert.
+       *
+       * First, make sure the one document exists and carries the singleton key.
+       * The filter is `{}` because that matches whatever is already there,
+       * including a document written before the key existed, which is how such
+       * a document acquires one without a migration. A genuine tie — both
+       * processes seeing an empty collection — is settled by the unique index
+       * on that key: the loser's insert comes back E11000, which says the other
+       * process created the document we were about to, so there is nothing left
+       * to do but read it. Same idiom as the audit write in
+       * referral-bonus-writer.ts, where E11000 means a successful replay.
+       */
+      try {
+        await this.programmeModel.updateOne(
+          {},
+          { $set: { singleton_key: REFERRAL_PROGRAMME_SINGLETON_KEY } },
+          { upsert: true },
+        );
+      } catch (error) {
+        if ((error as { code?: number })?.code !== 11000) throw error;
+      }
+
+      /*
+       * Then draw the line with NO upsert. An update that cannot insert cannot
+       * duplicate, whatever it matches or fails to match; and the null filter
+       * still refuses to move a line that another process already drew.
        */
       await this.programmeModel.updateOne(
         { inviter_bonus_started_at: null },
         { $set: { inviter_bonus_started_at: stamp } },
-        { upsert: true },
       );
-      this.logger.log(
-        `Referral programme start line drawn at ${stamp.toISOString()}. ` +
-          'Only purchases approved from this moment on can pay an inviter.',
-      );
-      return stamp;
+
+      /*
+       * Report what the database now holds rather than what this process
+       * intended. When two boots race, one of them drew the line and the other
+       * matched nothing, and the loser must not tell its caller — or its log —
+       * a moment that was never stored.
+       */
+      const drawn = (await this.rewardSettings()).inviter_bonus_started_at;
+      if (drawn) {
+        this.logger.log(
+          `Referral programme start line drawn at ${drawn.toISOString()}. ` +
+            'Only purchases approved from this moment on can pay an inviter.',
+        );
+      }
+      return drawn;
     } catch (error) {
       this.logger.error(
         'Could not read or draw the referral programme start line.',

@@ -302,8 +302,8 @@ export class Conversion {
 
   /**
    * WHY the dispatch settled, straight from the bonus writer's own result:
-   * paid, no_referrer, self_referral, zero_bonus, friend_limit_reached or
-   * disabled.
+   * paid, no_referrer, self_referral, zero_bonus, friend_limit_reached,
+   * before_launch or disabled.
    *
    * Step 2 must count by THIS, never by counting rows. A conversion that failed
    * once and then settled is not money owed, and a settled 'zero_bonus' is not
