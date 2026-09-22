@@ -103,7 +103,7 @@ export default function ReferralInsightsPanel() {
         <div className="min-w-0 flex-1">
           <h2 className={REFERRAL_SECTION_HEADING}>Programme performance</h2>
           <p className="text-head-md-desc mt-1 max-w-xl text-gray-600 dark:text-gray-400">
-            Counted by when the friend joined — except Bonus paid, which counts
+            Counted by when the friend joined — except Paid bonus, which counts
             by when the money went out. {insightRangeLabel(range)}, Thailand.
           </p>
         </div>
@@ -131,17 +131,17 @@ export default function ReferralInsightsPanel() {
             foot="members who invited someone"
           />
           <Tile
-            label="Friends joined"
+            label="Joined friends"
             value={count(data?.friendsJoined)}
             foot="signed up from an invite"
           />
           <Tile
-            label="Friends who shopped"
+            label="Shopped friends"
             value={count(data?.friendsShopped)}
             foot="of those, have bought something"
           />
           <Tile
-            label="Join → shop"
+            label="Potential"
             value={
               // An em dash, not 0%: nothing was measured, which is a different
               // fact from everybody who joined declining to shop.
@@ -153,7 +153,7 @@ export default function ReferralInsightsPanel() {
             foot="shopped after joining"
           />
           <Tile
-            label="Bonus paid"
+            label="Paid bonus"
             value={count(data?.bonusPaid)}
             foot={`${data?.currency ?? "THB"} · opens the payouts list`}
             href={PAYOUT_LEDGER_HREF}

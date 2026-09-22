@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
 import Input from "@/components/form/input/InputField";
+import Switch from "@/components/form/switch/Switch";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import apiClient from "@/lib/api";
 import { devError } from "@/lib/devConsole";
@@ -79,6 +80,14 @@ export default function InviterRewardSection() {
   const { can } = usePermissions();
   const canManage = can("fee:manage");
 
+  /*
+   * When the programme first paid anybody, or null before it ever has.
+   *
+   * Read-only and kept apart from the editable draft on purpose: the system
+   * writes it the moment the bonus is switched on, and moving it would change
+   * which purchases were ever eligible. There is no box for it.
+   */
+  const [startedAt, setStartedAt] = useState<Date | null>(null);
   const [saved, setSaved] = useState<RewardSettings>(FALLBACK);
   const [draft, setDraft] = useState<RewardSettings>(FALLBACK);
   const [loading, setLoading] = useState(true);
@@ -116,6 +125,13 @@ export default function InviterRewardSection() {
         };
         setSaved(next);
         setDraft(next);
+        const started = (res?.reward as { inviter_bonus_started_at?: unknown })
+          ?.inviter_bonus_started_at;
+        const parsed =
+          typeof started === "string" || started instanceof Date
+            ? new Date(started as string)
+            : null;
+        setStartedAt(parsed && !Number.isNaN(parsed.getTime()) ? parsed : null);
       } catch (error) {
         if (cancelled) return;
         devError("inviter reward load failed", error);
@@ -244,8 +260,33 @@ export default function InviterRewardSection() {
         )}
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className={tileClass}>
+      {/* Has the programme ever paid anybody? Nothing else on this page said
+          so, and an operator could not tell a programme that was switched on
+          from one that had never run. */}
+      <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
+        <p className="text-head-md-desc font-semibold text-gray-900 dark:text-white">
+          {startedAt
+            ? `Paying since ${startedAt.toLocaleString("en-GB", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`
+            : "Not started — no inviter bonus has been paid yet"}
+        </p>
+        <p className="text-head-sm-desc mt-1 text-gray-600 dark:text-gray-400">
+          {startedAt
+            ? "Recorded by the system when the bonus was switched on. Purchases approved before that moment earn nobody anything, and this date cannot be changed."
+            : "The start date is recorded automatically the first time the bonus is switched on. Purchases approved before that moment earn nobody anything, however old the invitation."}
+        </p>
+      </div>
+
+      {/* Six columns, not three: five tiles in a three-column grid leave a
+          third of the second row empty, which reads as a tile that failed to
+          load. Three spans of two, then two spans of three, fills both rows. */}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className={`${tileClass} lg:col-span-2`}>
           <p className={labelClass}>Inviter Reward</p>
           {editing ? (
             <div className="mt-1 flex items-center gap-2">
@@ -266,7 +307,7 @@ export default function InviterRewardSection() {
           <p className={footClass}>of friend earned cashback</p>
         </div>
 
-        <div className={tileClass}>
+        <div className={`${tileClass} lg:col-span-2`}>
           <p className={labelClass}>Max cap</p>
           {editing ? (
             <div className="mt-1 flex items-center gap-2">
@@ -286,7 +327,7 @@ export default function InviterRewardSection() {
           <p className={footClass}>Maximum earn reward</p>
         </div>
 
-        <div className={tileClass}>
+        <div className={`${tileClass} lg:col-span-2`}>
           <p className={labelClass}>Earned conversion(s)</p>
           {editing ? (
             <div className="mt-1 flex items-center gap-2">
@@ -306,7 +347,7 @@ export default function InviterRewardSection() {
           <p className={footClass}>First approved conversion(s)</p>
         </div>
 
-        <div className={tileClass}>
+        <div className={`${tileClass} lg:col-span-3`}>
           <p className={labelClass}>Friend purchase window</p>
           {editing ? (
             <div className="mt-1 flex items-center gap-2">
@@ -333,23 +374,22 @@ export default function InviterRewardSection() {
           </p>
         </div>
 
-        <div className={tileClass}>
+        <div className={`${tileClass} lg:col-span-3`}>
           <p className={labelClass}>Payouts</p>
           {editing ? (
-            <div className="mt-1 flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="size-4"
-                id="referral-bonus-paused"
-                checked={draft.referral_bonus_paused}
-                onChange={(e) => setPaused(e.target.checked)}
+            /*
+             * A switch, reading the way the value beside it reads: ON is
+             * Running. A tick box labelled "Pause payouts" asked the operator
+             * to hold the opposite of the state the tile reports, which is one
+             * inversion too many on a control that stops money.
+             */
+            <div className="mt-1">
+              <Switch
+                label={draft.referral_bonus_paused ? "Paused" : "Running"}
+                ariaLabel="Referral payouts"
+                checked={!draft.referral_bonus_paused}
+                onChange={(on) => setPaused(!on)}
               />
-              <label
-                htmlFor="referral-bonus-paused"
-                className="text-head-md-desc text-gray-600 dark:text-gray-400"
-              >
-                Pause payouts
-              </label>
             </div>
           ) : (
             <p className={valueClass}>

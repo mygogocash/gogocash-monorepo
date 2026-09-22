@@ -21,6 +21,10 @@ import {
   REFERRAL_THEAD,
   REFERRAL_TR,
 } from "@/components/referral/referralTableStyle";
+import BonusPeriodSection from "@/components/referral/BonusPeriodSection";
+import ReferralProgrammeGuide, {
+  REFERRAL_SECTION_SCROLL_CLASS,
+} from "@/components/referral/ReferralProgrammeGuide";
 import InviterRewardSection from "@/components/referral/InviterRewardSection";
 import ReferralInsightsPanel from "@/components/referral/ReferralInsightsPanel";
 import FriendJourneyPanel from "@/components/referral/FriendJourneyPanel";
@@ -237,12 +241,39 @@ export default function ReferralManagement() {
        * Owns its own range, query and error state, so a slow or failed read of
        * five numbers never takes the referrals table down with it.
        */}
-      <ReferralInsightsPanel />
+      {/* What is editable here and what only reports, plus the jump list. The
+          page is five screens long, and the operator arrives looking for one
+          of them. Borrowed from the offer-edit screen wholesale. */}
+      <ReferralProgrammeGuide />
 
       {/* Owns its own load and save; it is not gated on the list query. */}
-      <InviterRewardSection />
+      <div
+        id="referral-section-reward"
+        className={REFERRAL_SECTION_SCROLL_CLASS}
+      >
+        <InviterRewardSection />
+      </div>
 
-      <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      {/* Directly under the everyday numbers, because it overrides them while
+          it runs. Dashed and tinted, the way the offer screen marks its upsize
+          window: a temporary override of the solid card above it. Owns its own
+          anchor, so there is no wrapper here. */}
+      <BonusPeriodSection />
+
+      {/* The figures come AFTER the settings that produce them. An operator
+          opens this page to change the offer; the numbers are how they check
+          what the change did, which is the second question, not the first. */}
+      <div
+        id="referral-section-performance"
+        className={REFERRAL_SECTION_SCROLL_CLASS}
+      >
+        <ReferralInsightsPanel />
+      </div>
+
+      <section
+        id="referral-section-list"
+        className={`rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03] ${REFERRAL_SECTION_SCROLL_CLASS}`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className={REFERRAL_SECTION_HEADING}>Referrals</h2>
           <div className="flex items-center gap-2">

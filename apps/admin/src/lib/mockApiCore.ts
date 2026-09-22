@@ -2283,7 +2283,7 @@ function handleMockGET(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward },
+      reward: { ...mockReferralReward, ...mockReferralCampaign },
       errors: [],
     });
   }
@@ -6110,6 +6110,17 @@ async function handleMockPATCH(
 
   if (joined === "point/admin-referral-programme") {
     for (const [field, value] of Object.entries(b)) {
+      /*
+       * The campaign fields are the only ones here that can be CLEARED, so
+       * they cannot ride the copy/number loop below: that loop reads an empty
+       * value as "no change", which would leave yesterday's campaign quietly
+       * running after an operator emptied the boxes to switch it off.
+       */
+      if (field.startsWith("bonus_period_")) {
+        if (value === null || value === "") delete mockReferralCampaign[field];
+        else mockReferralCampaign[field] = value as string | number;
+        continue;
+      }
       if (typeof value === "number" && field.startsWith("inviter_")) {
         mockReferralReward[field] = value;
         continue;
@@ -6123,7 +6134,7 @@ async function handleMockPATCH(
       referral_bonus_percent:
         mockReferralReward.inviter_reward_percent ?? mockReferralBonusPercent(),
       copy: { ...mockReferralProgrammeCopy },
-      reward: { ...mockReferralReward },
+      reward: { ...mockReferralReward, ...mockReferralCampaign },
       errors: [],
     });
   }
@@ -6147,6 +6158,18 @@ const mockReferralReward: Record<string, number> = {
   inviter_max_cap: 0,
   inviter_max_conversions: 10,
 };
+
+/**
+ * The special bonus period, in this process. Empty by default, which is the
+ * real starting state: no campaign set, and the everyday numbers above in
+ * force on their own.
+ *
+ * Held apart from mockReferralReward because these are not all numbers — two
+ * are dates — and because every one of them can be absent, which is a
+ * meaningful state here rather than a missing value. Absent means "the
+ * everyday number applies inside the window too".
+ */
+const mockReferralCampaign: Record<string, string | number> = {};
 
 /**
  * The rate the preview quotes. Read off the mock fee singleton when it carries

@@ -71,10 +71,10 @@ describe("ReferralInsightsPanel", () => {
     // Waited on the tile, not the bare figure: the range control mounts a
     // calendar, and its day numbers match plain digits.
     await waitFor(() => expect(tile("Inviters").textContent).toContain("8"));
-    expect(tile("Friends joined").textContent).toContain("12");
-    expect(tile("Friends who shopped").textContent).toContain("5");
-    expect(tile("Join → shop").textContent).toContain("41.7%");
-    expect(tile("Bonus paid").textContent).toContain("340.5");
+    expect(tile("Joined friends").textContent).toContain("12");
+    expect(tile("Shopped friends").textContent).toContain("5");
+    expect(tile("Potential").textContent).toContain("41.7%");
+    expect(tile("Paid bonus").textContent).toContain("340.5");
   });
 
   /*
@@ -86,15 +86,15 @@ describe("ReferralInsightsPanel", () => {
     api.getReferralInsights.mockResolvedValue(EMPTY);
     renderPanel();
 
-    await waitFor(() => expect(tile("Join → shop").textContent).toContain("—"));
-    expect(tile("Join → shop").textContent).not.toContain("0%");
+    await waitFor(() => expect(tile("Potential").textContent).toContain("—"));
+    expect(tile("Potential").textContent).not.toContain("0%");
   });
 
   it("opens the payouts ledger from the money tile", async () => {
     renderPanel();
 
-    await waitFor(() => expect(screen.getByText("Bonus paid")).toBeTruthy());
-    const link = tile("Bonus paid");
+    await waitFor(() => expect(screen.getByText("Paid bonus")).toBeTruthy());
+    const link = tile("Paid bonus");
     expect(link.tagName).toBe("A");
     expect(link.getAttribute("href")).toBe("/referral-payouts");
   });
@@ -122,7 +122,7 @@ describe("ReferralInsightsPanel", () => {
 
     await waitFor(() => expect(screen.getByText("Inviters")).toBeTruthy());
     const explained = screen.getByText(/when the friend joined/i);
-    expect(explained.textContent).toMatch(/bonus paid/i);
+    expect(explained.textContent).toMatch(/paid bonus/i);
   });
 
   it("offers a retry when the figures cannot be read", async () => {
