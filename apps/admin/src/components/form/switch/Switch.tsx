@@ -61,7 +61,16 @@ const Switch: React.FC<SwitchProps> = ({
         };
 
   return (
-    <label
+    /*
+     * A DIV, not a label. <button> is a labelable element, so a <label> wrapper
+     * forwards its own clicks to the button — and with the label text carrying
+     * handleToggle too, one click on the words fired it twice and the switch
+     * settled back where it started. Silently, on eleven admin screens (#2786).
+     *
+     * The button keeps role="switch" and aria-label, which is what names the
+     * control; the label element was never doing that job.
+     */
+    <div
       className={`flex cursor-pointer items-center gap-3 text-sm font-medium select-none ${
         disabled
           ? "text-gray-400"
@@ -91,7 +100,7 @@ const Switch: React.FC<SwitchProps> = ({
         ></div>
       </button>
       {label ? <span onClick={handleToggle}>{label}</span> : null}
-    </label>
+    </div>
   );
 };
 
