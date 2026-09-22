@@ -253,43 +253,55 @@ export async function awardReferralBonusForConversion(
     percent,
   );
   /*
+   * WHICH SETTINGS ARE ACTIVE, resolved before the ceiling is applied.
+   *
+   * The everyday numbers are the foundation. A special bonus period is a short
+   * window with its own, and while a purchase falls inside it those are the
+   * ones that run. A campaign that says nothing about a number leaves the
+   * everyday one in force, so it only ever changes what it was given.
+   */
+  const period = deps.bonusPeriodProvider && (await deps.bonusPeriodProvider());
+  const inBonusPeriod = period
+    ? isInsideBonusPeriod({
+        approvedAt: input.sourceApprovedAt ?? null,
+        friendJoinedAt: input.friendJoinedAt ?? null,
+        period,
+      })
+    : false;
+  const active = inBonusPeriod && period ? period : null;
+
+  /*
    * The ceiling is applied HERE, before the wallet credit and before the audit
    * row, so both carry the figure that actually moved. A cap applied after the
    * credit would make every capped payout look short by the difference to
    * anyone reconciling the ledger later.
    */
-  const bonus = applyInviterCap(
-    uncapped,
-    deps.maxCapProvider ? await deps.maxCapProvider() : 0,
-  );
+  const everydayCap = deps.maxCapProvider ? await deps.maxCapProvider() : 0;
+  const bonus = applyInviterCap(uncapped, active?.maxCap ?? everydayCap);
   if (bonus <= 0) return { status: 'zero_bonus' };
 
   /*
-   * A special bonus period stops ENFORCING the per-friend limit for the cohort
-   * it recruited. It does not exempt its payments from that limit: every
-   * payout it makes is an ordinary payout row and still counts.
-   *
-   * So the limit simply resumes against whatever total the period left behind.
-   * Twelve earned inside a period means that friend never pays again; eight
-   * means they have two left. The owner settled both cases on 2026-09-20.
+   * The per-friend limit. A period does not EXEMPT its payments from it —
+   * every payout it makes is an ordinary payout row and still counts — it
+   * replaces the number while the window is open. So the everyday ten resumes
+   * afterwards against whatever total the campaign left behind: twelve earned
+   * inside a period means that friend never pays again, eight means they have
+   * two left. The owner settled both cases on 2026-09-20.
    */
-  const inBonusPeriod = deps.bonusPeriodProvider
-    ? isInsideBonusPeriod({
-        approvedAt: input.sourceApprovedAt ?? null,
-        friendJoinedAt: input.friendJoinedAt ?? null,
-        period: await deps.bonusPeriodProvider(),
-      })
-    : false;
+  const activeMaxConversions =
+    active?.maxConversions ??
+    (deps.maxConversionsProvider
+      ? await deps.maxConversionsProvider()
+      : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND);
 
-  if (!inBonusPeriod) {
+  // Zero is the campaign saying "no limit"; the everyday field refuses a zero,
+  // so the two spellings can never be confused for one another.
+  if (activeMaxConversions > 0) {
     const alreadyPaid = await deps.paidBonusCountForReferee(
       input.refereeUserId,
       input.sourceConversionId,
     );
-    const maxConversions = deps.maxConversionsProvider
-      ? await deps.maxConversionsProvider()
-      : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND;
-    if (alreadyPaid >= maxConversions) {
+    if (alreadyPaid >= activeMaxConversions) {
       return { status: 'friend_limit_reached' };
     }
   }

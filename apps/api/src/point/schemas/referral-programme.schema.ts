@@ -117,6 +117,20 @@ export class ReferralProgramme {
   @Prop({ type: Date, required: false })
   bonus_period_ends_at?: Date;
 
+  /**
+   * The campaign's own limits, active only while it runs.
+   *
+   * Absent means the campaign says nothing about that number and the everyday
+   * one applies inside the window too. A ZERO on conversions means "no limit",
+   * the way a zero on a ceiling means "no ceiling"; the everyday conversions
+   * field refuses a zero, so the two can never be confused.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  bonus_period_max_conversions?: number;
+
+  @Prop({ type: Number, required: false, min: 0 })
+  bonus_period_max_cap?: number;
+
   /** Who last changed the words a member reads. Never blank on a real save. */
   @Prop({ type: String, required: false })
   updated_by?: string;

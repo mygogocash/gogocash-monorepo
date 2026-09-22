@@ -64,6 +64,24 @@ export interface InviterRewardSettings {
    */
   bonus_period_starts_at: Date | null;
   bonus_period_ends_at: Date | null;
+  /**
+   * The campaign's OWN numbers, active only while it runs.
+   *
+   * The everyday fields above are the foundation; these are the short window's
+   * settings. Null means the campaign says nothing about that number, so the
+   * everyday one applies inside the window too — a campaign changes what it
+   * was actually given, never more.
+   *
+   * `bonus_period_max_conversions` reads a ZERO as "no limit", the way the
+   * everyday ceiling reads a zero as "no ceiling". `inviter_max_conversions`
+   * refuses a zero outright, so no spelling means both things.
+   *
+   * `bonus_period_max_cap` may be tighter OR looser than the everyday
+   * ceiling — the owner's call, 2026-09-21: a campaign is free to bound its
+   * own cost.
+   */
+  bonus_period_max_conversions: number | null;
+  bonus_period_max_cap: number | null;
 }
 
 export interface InviterRewardError {
@@ -91,6 +109,10 @@ export const REFERRAL_REWARD_DEFAULTS: InviterRewardSettings = {
   // which is what the engine did before periods existed.
   bonus_period_starts_at: null,
   bonus_period_ends_at: null,
+  // No campaign numbers, so the everyday ones above are the only ones there
+  // are — the behaviour that shipped before campaigns existed.
+  bonus_period_max_conversions: null,
+  bonus_period_max_cap: null,
 };
 
 function isNumber(value: unknown): value is number {
@@ -242,5 +264,96 @@ export function resolveInviterRewardSettings(
     inviter_bonus_started_at: readStoredDate(stored?.inviter_bonus_started_at),
     bonus_period_starts_at: readStoredDate(stored?.bonus_period_starts_at),
     bonus_period_ends_at: readStoredDate(stored?.bonus_period_ends_at),
+    bonus_period_max_conversions: readCampaignNumber(
+      stored?.bonus_period_max_conversions,
+      { integer: true },
+    ),
+    bonus_period_max_cap: readCampaignNumber(stored?.bonus_period_max_cap),
   };
+}
+
+/**
+ * One of a campaign's own numbers, or null when it never set that one.
+ *
+ * Zero survives, because on a campaign a zero is a decision — "no limit", "no
+ * ceiling" — and not an empty box. Anything negative or unreadable becomes
+ * null, so the everyday number applies rather than one nobody chose.
+ */
+function readCampaignNumber(
+  value: unknown,
+  opts: { integer?: boolean } = {},
+): number | null {
+  if (!isNumber(value) || value < 0) return null;
+  if (opts.integer && !Number.isInteger(value)) return null;
+  return value;
+}
+
+/**
+ * What an operator may save as a special bonus period.
+ *
+ * Judged on the record the save would LEAVE, like its neighbours, so a caller
+ * sending one field cannot land a combination nobody would have chosen.
+ *
+ * BOTH DATES OR NEITHER. Half a period is treated as no period by the engine,
+ * so a save that stored one date would appear to work and quietly do nothing —
+ * the failure an operator finds out about by reading a payout report weeks
+ * later. Neither date is fine: that is how a campaign is switched off.
+ *
+ * A CEILING MAY BE TIGHTER THAN THE EVERYDAY ONE. The owner settled that on
+ * 2026-09-21 — a campaign is free to bound its own cost, and refusing a
+ * smaller number here would take that away.
+ */
+export function validateBonusPeriodPatch(
+  patch: Partial<InviterRewardSettings>,
+): InviterRewardError[] {
+  const errors: InviterRewardError[] = [];
+  const from = patch.bonus_period_starts_at ?? null;
+  const to = patch.bonus_period_ends_at ?? null;
+
+  if (from && !to) {
+    errors.push({
+      field: 'bonus_period_ends_at',
+      reason:
+        'A special bonus period needs both dates. One on its own does nothing at all.',
+    });
+  }
+  if (to && !from) {
+    errors.push({
+      field: 'bonus_period_starts_at',
+      reason:
+        'A special bonus period needs both dates. One on its own does nothing at all.',
+    });
+  }
+  if (from && to && to.getTime() < from.getTime()) {
+    errors.push({
+      field: 'bonus_period_ends_at',
+      reason: 'The period cannot end before it starts.',
+    });
+  }
+
+  const conversions = patch.bonus_period_max_conversions;
+  if (
+    conversions !== undefined &&
+    conversions !== null &&
+    (!isNumber(conversions) ||
+      conversions < 0 ||
+      !Number.isInteger(conversions))
+  ) {
+    errors.push({
+      field: 'bonus_period_max_conversions',
+      reason:
+        'Earned conversions during the period must be a whole number, or 0 for no limit.',
+    });
+  }
+
+  const cap = patch.bonus_period_max_cap;
+  if (cap !== undefined && cap !== null && (!isNumber(cap) || cap < 0)) {
+    errors.push({
+      field: 'bonus_period_max_cap',
+      reason:
+        'The period ceiling cannot be negative. Use 0 for no ceiling at all.',
+    });
+  }
+
+  return errors;
 }

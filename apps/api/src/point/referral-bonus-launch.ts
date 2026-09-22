@@ -66,6 +66,23 @@ export function planStartLineStamp(input: {
 export interface BonusPeriod {
   startsAt: Date | null;
   endsAt: Date | null;
+  /**
+   * The campaign's own limits, which are the ACTIVE settings while it runs.
+   *
+   * The everyday numbers on the programme are the foundation; a period is a
+   * short window with its own. Absent means the campaign says nothing about
+   * that number, so the everyday one keeps applying inside the window too —
+   * a campaign changes what it was actually given, never more.
+   *
+   * `maxConversions` reads a ZERO as "no limit", the same way the everyday
+   * ceiling reads a zero as "no ceiling". The everyday conversions field
+   * refuses a zero outright, so there is no spelling that means both things.
+   *
+   * `maxCap` may be tighter OR looser than the everyday one. The owner settled
+   * that on 2026-09-21: a campaign is free to bound its own cost.
+   */
+  maxConversions?: number | null;
+  maxCap?: number | null;
 }
 
 /**

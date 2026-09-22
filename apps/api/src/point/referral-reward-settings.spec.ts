@@ -2,6 +2,7 @@ import {
   REFERRAL_REWARD_DEFAULTS,
   applyInviterCap,
   resolveInviterRewardSettings,
+  validateBonusPeriodPatch,
   validateInviterRewardPatch,
   validateInviterRewardSettings,
 } from './referral-reward-settings';
@@ -37,6 +38,8 @@ describe('inviter reward settings > the defaults a fresh install runs on', () =>
       // No period running, so the ordinary per-friend limit applies.
       bonus_period_starts_at: null,
       bonus_period_ends_at: null,
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
     });
   });
 
@@ -180,6 +183,8 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_bonus_started_at: null,
       bonus_period_starts_at: null,
       bonus_period_ends_at: null,
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
     });
   });
 
@@ -193,6 +198,8 @@ describe('inviter reward settings > reading a stored record', () => {
       inviter_bonus_started_at: null,
       bonus_period_starts_at: null,
       bonus_period_ends_at: null,
+      bonus_period_max_conversions: null,
+      bonus_period_max_cap: null,
     });
   });
 
@@ -375,5 +382,129 @@ describe('resolveInviterRewardSettings > the special bonus period', () => {
 
     expect(out.bonus_period_starts_at).toEqual(STARTS);
     expect(out.bonus_period_ends_at).toBeNull();
+  });
+});
+
+describe("resolveInviterRewardSettings > the campaign's own numbers", () => {
+  it('given a campaign with its own limits > reports both', () => {
+    const out = resolveInviterRewardSettings({
+      bonus_period_max_conversions: 25,
+      bonus_period_max_cap: 200,
+    } as never);
+
+    expect(out.bonus_period_max_conversions).toBe(25);
+    expect(out.bonus_period_max_cap).toBe(200);
+  });
+
+  it('given a campaign set to unlimited conversions > reports the zero that says so', () => {
+    expect(
+      resolveInviterRewardSettings({
+        bonus_period_max_conversions: 0,
+      } as never).bonus_period_max_conversions,
+    ).toBe(0);
+  });
+
+  it('given a campaign that sets neither > reports nulls, so the everyday numbers apply inside it too', () => {
+    const out = resolveInviterRewardSettings({});
+
+    expect(out.bonus_period_max_conversions).toBeNull();
+    expect(out.bonus_period_max_cap).toBeNull();
+  });
+
+  it('given nonsense in either field > reports null rather than a number nobody chose', () => {
+    const out = resolveInviterRewardSettings({
+      bonus_period_max_conversions: 'lots',
+      bonus_period_max_cap: -5,
+    } as never);
+
+    expect(out.bonus_period_max_conversions).toBeNull();
+    expect(out.bonus_period_max_cap).toBeNull();
+  });
+});
+
+describe('validateBonusPeriodPatch', () => {
+  const FROM = new Date('2026-11-01T00:00:00.000Z');
+  const TO = new Date('2026-11-30T23:59:59.999Z');
+
+  it('given both dates the right way round > accepts them', () => {
+    expect(
+      validateBonusPeriodPatch({
+        bonus_period_starts_at: FROM,
+        bonus_period_ends_at: TO,
+      }),
+    ).toEqual([]);
+  });
+
+  it('given no campaign at all > accepts it, because that is how one is switched off', () => {
+    expect(validateBonusPeriodPatch({})).toEqual([]);
+  });
+
+  it.each([
+    ['bonus_period_starts_at', { bonus_period_starts_at: FROM }],
+    ['bonus_period_ends_at', { bonus_period_ends_at: TO }],
+  ])(
+    'given only %s > refuses, because half a period would silently do nothing',
+    (_f, patch) => {
+      const errors = validateBonusPeriodPatch(patch as never);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].reason).toMatch(/both/i);
+    },
+  );
+
+  it('given an end before the start > refuses', () => {
+    const errors = validateBonusPeriodPatch({
+      bonus_period_starts_at: TO,
+      bonus_period_ends_at: FROM,
+    });
+    expect(errors.map((e) => e.field)).toContain('bonus_period_ends_at');
+  });
+
+  it('given a campaign of a single day > accepts it', () => {
+    expect(
+      validateBonusPeriodPatch({
+        bonus_period_starts_at: FROM,
+        bonus_period_ends_at: FROM,
+      }),
+    ).toEqual([]);
+  });
+
+  it('given zero earned conversions > accepts it, because that is how unlimited is written', () => {
+    expect(
+      validateBonusPeriodPatch({
+        bonus_period_starts_at: FROM,
+        bonus_period_ends_at: TO,
+        bonus_period_max_conversions: 0,
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([-1, 2.5])('given %s earned conversions > refuses', (value) => {
+    const errors = validateBonusPeriodPatch({
+      bonus_period_starts_at: FROM,
+      bonus_period_ends_at: TO,
+      bonus_period_max_conversions: value,
+    });
+    expect(errors.map((e) => e.field)).toContain(
+      'bonus_period_max_conversions',
+    );
+  });
+
+  it('given a negative ceiling > refuses', () => {
+    const errors = validateBonusPeriodPatch({
+      bonus_period_starts_at: FROM,
+      bonus_period_ends_at: TO,
+      bonus_period_max_cap: -1,
+    });
+    expect(errors.map((e) => e.field)).toContain('bonus_period_max_cap');
+  });
+
+  it('given a ceiling tighter than the everyday one > accepts it, which is the owner call of 2026-09-21', () => {
+    expect(
+      validateBonusPeriodPatch({
+        bonus_period_starts_at: FROM,
+        bonus_period_ends_at: TO,
+        bonus_period_max_cap: 5,
+      }),
+    ).toEqual([]);
   });
 });

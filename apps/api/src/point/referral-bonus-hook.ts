@@ -336,6 +336,10 @@ export function buildReferralBonusHook(deps: {
               return {
                 startsAt: settings.bonus_period_starts_at,
                 endsAt: settings.bonus_period_ends_at,
+                // The campaign's own numbers travel with its dates, because
+                // they are the settings that run while it is open.
+                maxConversions: settings.bonus_period_max_conversions,
+                maxCap: settings.bonus_period_max_cap,
               };
             }
           : undefined,
