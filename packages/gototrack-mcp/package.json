@@ -17,12 +17,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@posthog/mcp": "0.16.0",
-    "posthog-node": "5.52.1",
+    "@posthog/mcp": "0.16.2",
+    "posthog-node": "5.52.4",
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@types/node": "^26.5.1",
+    "@types/node": "^26.6.1",
     "typescript": "^7.0.2"
   }
 }
