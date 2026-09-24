@@ -1590,9 +1590,10 @@ export class UserService {
   }
 
   /**
-   * The person may have signed up again with the same login while it waited
-   * for removal. It then belongs to a live account, and removing it would lock
-   * that account out and orphan its balance.
+   * A live account may sign in with this login: the person signed up again
+   * with it while it waited for removal, or linked it onto the erased account
+   * from their other one. Removing it would lock that account out and orphan
+   * its balance.
    */
   private async loginOwnedByLiveAccount(
     erasedUserId: unknown,
@@ -1609,6 +1610,54 @@ export class UserService {
       ],
     });
     return Boolean(owner);
+  }
+
+  /**
+   * Removes every login on an account being erased. Returns the ones to try
+   * again next run.
+   *
+   * Linking checks only the same field, so a login linked here can be the one
+   * another live account signs in with. That one is left alone. When the check
+   * itself fails the login is queued, never removed on a guess: the retry asks
+   * again before it removes anything.
+   */
+  private async removeFirebaseLoginsOf(
+    user: {
+      _id: unknown;
+      id_firebase?: string;
+      id_google?: string;
+      id_facebook?: string;
+      id_password?: string;
+    },
+    userIdHex: string,
+  ): Promise<string[]> {
+    const loginsLeft: string[] = [];
+    for (const firebaseUid of UserService.firebaseLoginsOf(user)) {
+      let usedElsewhere: boolean;
+      try {
+        usedElsewhere = await this.loginOwnedByLiveAccount(
+          user._id,
+          firebaseUid,
+        );
+      } catch (error) {
+        this.deletionLogger.error(
+          `Could not check who else uses a login of user ${userIdHex} — queued for the next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        loginsLeft.push(firebaseUid);
+        continue;
+      }
+      if (usedElsewhere) {
+        this.deletionLogger.warn(
+          `A login of user ${userIdHex} is also used by a live account — left in place`,
+        );
+        continue;
+      }
+      if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
+        loginsLeft.push(firebaseUid);
+      }
+    }
+    return loginsLeft;
   }
 
   /**
@@ -1737,12 +1786,7 @@ export class UserService {
       // this person's erasure entirely, every night. Our own erasure no longer
       // waits on them: a login that cannot be removed now is queued below and
       // retried on its own. #2800 — every login, not just the main one.
-      const loginsLeft: string[] = [];
-      for (const firebaseUid of UserService.firebaseLoginsOf(user)) {
-        if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
-          loginsLeft.push(firebaseUid);
-        }
-      }
+      const loginsLeft = await this.removeFirebaseLoginsOf(user, userIdHex);
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.

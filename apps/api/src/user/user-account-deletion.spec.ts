@@ -728,6 +728,53 @@ describe('UserService account deletion', () => {
     });
 
     /**
+     * Linking checks only the same field, so a member can link, onto this
+     * account, the Google login their other account signs in with. Removing
+     * it would lock that other account out and orphan its balance.
+     */
+    it('given a linked login that another live account signs in with > then it is left alone, not queued, and the rest is still erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-main',
+        id_google: 'uid-shared',
+      };
+      users({ due: [dueUser] });
+      exists.mockImplementation(async (filter: object) =>
+        JSON.stringify(filter).includes('uid-shared')
+          ? { _id: new Types.ObjectId() }
+          : null,
+      );
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
+      expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-shared');
+      expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'firebase_uids_pending_delete',
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given who else uses a login cannot be checked > then it is queued instead of removed, and the rest is still erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-main',
+        id_google: 'uid-google',
+      };
+      users({ due: [dueUser] });
+      exists.mockRejectedValue(new Error('mongo timeout'));
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      // Never removed on a guess: the retry asks again next run.
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
+      ).toEqual(['uid-main', 'uid-google']);
+      expect(purged).toBe(1);
+    });
+
+    /**
      * #2798 — during the cutover window a login may have been minted by the
      * old project. The current project answers "not found" for it, which is
      * not the same as gone.
