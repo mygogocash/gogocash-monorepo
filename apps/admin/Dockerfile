@@ -46,6 +46,11 @@ COPY scripts ./scripts
 # transpiled by Next via transpilePackages) and @gogocash/tsconfig — npm ci
 # must see the workspace dirs, and next build must see the contracts source.
 COPY packages ./packages
+# Hidden code (#2785), before `npm ci` runs the lifecycle scripts copied above.
+# Railway builds this image straight from the pushed branch, with no CI in
+# between, so this is the only check that stands between a force-pushed payload
+# and the builder. Read-only: it never loads or runs what it scans.
+RUN node scripts/check-hidden-code.mjs --dir scripts --dir apps/admin --dir packages
 # --legacy-peer-deps: the lockfile carries a peerOptional conflict
 # (@types/node vs vite) that strict `npm ci` rejects; mirrored in .npmrc.
 # --include=dev: Railway injects NODE_ENV=production into the image build,
@@ -55,6 +60,10 @@ RUN npm ci --legacy-peer-deps --include=dev
 
 # 2) Copy the admin source and build the standalone bundle.
 COPY apps/admin ./apps/admin
+# Hidden code (#2785) again, now over the full admin source: `next build` loads
+# postcss.config.js, next.config.ts and friends, which is exactly where the
+# September 2026 payload was appended.
+RUN node scripts/check-hidden-code.mjs --dir apps/admin
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_APP_URL
 # Pre-launch feature flags — optional (no required-check): unset/empty reads as

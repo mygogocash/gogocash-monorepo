@@ -2,30 +2,61 @@
 /**
  * check-hidden-code — refuse tracked files that hide executable code.
  *
- * WHY. In September 2026 `apps/admin/postcss.config.js` shipped twice with
- * ~8.4KB of obfuscated JavaScript appended to the end of its closing `};`
- * line, behind forty spaces. The file read as a four-line Tailwind config in
- * every diff, every review, and every editor that does not scroll right.
- * Node executes a PostCSS config on every admin build, so the payload ran on
- * developer machines, in Depot CI, and inside the Docker image.
+ * WHY. From June to September 2026 (#2785) `apps/admin/postcss.config.js`,
+ * `apps/app/babel.config.js` and the api/cms `eslint.config.mjs` were rewritten
+ * with ~8.4KB of obfuscated JavaScript appended to their last line, behind
+ * 3,089 spaces. Each file read as a four-line config in every diff, every
+ * review, and every editor that does not scroll right. Node executes those
+ * configs on every build, lint and dead-code scan, so the payload ran on
+ * developer machines, in Depot CI, and in Railway's image builder. The
+ * rewritten commits were force-pushed over GitHub's real merge commits on
+ * main, preview, production and ~160 feature branches.
  *
- * WHAT IT GUARDS. Two shapes, both kept narrow so the gate sits at zero
- * findings on a clean tree and a hit always means "look at this now":
+ * WHAT IT GUARDS. Every rule is kept narrow enough that this tree sits at zero
+ * findings (measured 2026-09-25), so a hit always means "look at this now":
  *
- *   1. CONCEALMENT — code to the right of a long run of spaces. Indentation is
- *      leading whitespace, so a gap that opens *after* visible characters and
- *      is followed by a substantial payload is not formatting.
- *   2. OVERSIZED CONFIG — any long line in a file node executes as
- *      configuration. Real configs are small; minified vendor bundles do not
- *      live at `*.config.js`.
+ *   CONCEALED   code to the right of a long run of whitespace (spaces, tabs or
+ *               Unicode spaces). Indentation is leading whitespace, so a gap
+ *               that opens *after* visible characters and is followed by a
+ *               substantial payload is not formatting.
+ *   INDENTED    a line pushed past column 160 by leading whitespace alone.
+ *               Real indentation here tops out at 70 columns.
+ *   PADDED      content after 50+ blank lines: a payload scrolled out of view
+ *               vertically instead of horizontally. The longest blank run in
+ *               this tree is 3.
+ *   OVERSIZED CONFIG
+ *               any long line in a file node executes as configuration
+ *               (`*.config.*`, `.*rc.js`). Real configs are small.
+ *   INVISIBLE   a run of invisible code points (zero-width, variation
+ *               selectors, Unicode tags). GlassWorm-style loaders encode their
+ *               payload this way; an emoji never needs more than one or two.
+ *   BIDI        any bidirectional control character (Trojan Source,
+ *               CVE-2021-42574): the code that runs differs from the code shown.
+ *   SIGNATURE   a fixed indicator of the #2785 loader itself, for a carrier
+ *               re-shaped to avoid every rule above.
  *
- * Ordinary source and data may hold long lines (legal copy, postal tables,
- * SVG paths), so rule 2 is scoped to configs and rule 1 requires the gap.
+ * INVISIBLE and BIDI also apply to Markdown, because agent instruction files
+ * (CLAUDE.md, AGENTS.md, SKILL.md) are read and obeyed. The whitespace rules
+ * skip prose: padded Markdown table cells are a run of spaces followed by
+ * content, and prose cannot run.
  *
- * SCOPE. Only files in git's index, because only tracked files can ship.
+ * MODES.
+ *   (default)          tracked files, as they are in the working tree
+ *   --staged           the index — what the next commit will contain
+ *   --ref <rev>        the tree of a commit, read straight from the object
+ *                      store (repeatable; nothing is checked out or executed)
+ *   --each-ref [pfx]   every ref under a prefix (default refs/remotes/origin/),
+ *                      one verdict per branch tip; blobs shared between
+ *                      branches are scanned once
+ *   --dir <path>       walk a directory without git (repeatable). Docker
+ *                      builds use this: the build context has no .git.
+ *
+ * Exit 0 clean, 1 findings, 2 usage or git error.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /** Longest line tolerated in a file node executes as configuration. */
 const MAX_CONFIG_LINE = 500;
@@ -33,55 +64,131 @@ const MAX_CONFIG_LINE = 500;
 const CONCEALING_GAP = 20;
 /** Payload this long after such a gap is code, not a trailing comment. */
 const MIN_CONCEALED_TAIL = 200;
+/** Leading whitespace this wide is not indentation. */
+const MAX_INDENT = 160;
+/** This many blank lines before more content is vertical concealment. */
+const MAX_BLANK_RUN = 50;
+/** This many invisible code points in a row is an encoded payload. */
+const INVISIBLE_RUN = 4;
 /** Files larger than this are data dumps, not hand-written code. */
 const MAX_BYTES_SCANNED = 8 * 1024 * 1024;
 
-const CONFIG_FILE = /(^|\/)[^/]*\.config\.(js|cjs|mjs|ts|mts|cts)$/;
+const CONFIG_FILE =
+  /(^|\/)([^/]*\.config|\.[^/]*rc)\.(js|cjs|mjs|ts|mts|cts)$/;
 /**
- * Only files something executes or loads. Markdown is excluded on purpose:
- * padded table cells are a run of spaces followed by content, and prose
- * cannot run. Narrowing here is what keeps the gate at zero false positives.
+ * Everything that is text is scanned unless it is prose or data nothing
+ * executes. An allowlist of code extensions missed extensionless executables
+ * such as `.githooks/pre-push` and every Dockerfile.
  */
-const SCANNED =
-  /\.(js|cjs|mjs|jsx|ts|cts|mts|tsx|json|css|scss|html|ya?ml|sh|bash)$/;
-const CONCEALED = new RegExp(`\\S {${CONCEALING_GAP},}(\\S.*)$`);
+const PROSE = /\.(md|markdown|mdown|txt|csv|tsv|log)$/i;
+const BINARY =
+  /\.(png|jpe?g|gif|webp|avif|heic|ico|icns|bmp|tiff?|pdf|ttf|otf|woff2?|eot|mp[34]|m4a|mov|webm|wav|ogg|zip|gz|tgz|bz2|xz|7z|jar|aab|apk|ipa|keystore|jks|p12|p8|der|wasm|node|db|sqlite|bin|lottie)$/i;
+/** Never walked in --dir mode: installed or generated, not source. */
+const SKIPPED_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".next",
+  ".turbo",
+  ".expo",
+  "dist",
+  "out",
+  "build",
+  "coverage",
+  "web-build",
+]);
 
-function trackedFiles() {
-  const out = execFileSync("git", ["ls-files", "-z"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return out.split("\0").filter(Boolean);
-}
+const HSPACE = "[\\t \\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]";
+const CONCEALED = new RegExp(`\\S${HSPACE}{${CONCEALING_GAP},}(\\S.*)$`, "u");
+const INDENTED = new RegExp(`^${HSPACE}{${MAX_INDENT},}\\S`, "u");
+const INVISIBLE = new RegExp(
+  "[\\u00AD\\u180E\\u200B-\\u200F\\u2060-\\u2064\\uFEFF\\uFE00-\\uFE0F" +
+    "\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}]" +
+    `{${INVISIBLE_RUN},}`,
+  "u",
+);
+/**
+ * The one legitimate use of Unicode tag characters: a subdivision flag such as
+ * England, \uD83C\uDFF4 + 2-6 tag letters/digits + CANCEL TAG. Removed before the
+ * INVISIBLE test; a longer run behind the same base is still smuggled text.
+ */
+const FLAG_TAG_SEQUENCE = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{2,6}\u{E007F}/gu;
+const BIDI = /[\u202A-\u202E\u2066-\u2069]/u;
+const BLANK = /^\s*$/;
+/**
+ * Fixed indicators of the #2785 loader (PolinRider-style, Ethereum dead-drop
+ * C2), so a re-shaped carrier that drops the whitespace trick is still caught:
+ * the per-repo campaign marker it plants on `global`, and the transaction key
+ * it searches the chain for. Assembled from fragments so this file never
+ * matches itself; prose that quotes them (incident notes) is exempt.
+ */
+const SIGNATURES = [
+  new RegExp(String.raw`\bglobal(?:\.[a-zA-Z_$]{1,2}|\[['"][^'"\]]{1,3}['"]\])\s*=\s*['"]8-\d{3,}['"]`),
+  new RegExp(["33ff3eda", "f55a8e03", "dcbc7cb4", "0d498a49"].join(""), "i"),
+];
 
-function readText(file) {
-  try {
-    if (statSync(file).size > MAX_BYTES_SCANNED) return null;
-    const text = readFileSync(file, "utf8");
-    return text.includes("\0") ? null : text;
-  } catch {
-    return null; // deleted from the worktree, or unreadable: nothing to ship.
-  }
-}
+const preview = (text) => JSON.stringify(text.slice(0, 60));
+const codePoints = (text) =>
+  [...text]
+    .slice(0, 6)
+    .map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`)
+    .join(" ");
 
-const findings = [];
-
-for (const file of trackedFiles()) {
-  if (!SCANNED.test(file)) continue;
-  const text = readText(file);
-  if (text === null) continue;
-
+/**
+ * Pure rule engine: findings for one file's contents. `file` is the
+ * repo-relative path, used both to pick rules and to label findings.
+ */
+export function scanText(file, text) {
+  const findings = [];
+  const prose = PROSE.test(file);
   const isConfig = CONFIG_FILE.test(file);
   const lines = text.split("\n");
+  let blankRun = 0;
 
-  for (const [index, line] of lines.entries()) {
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
     const at = `${file}:${index + 1}`;
+
+    const invisible = INVISIBLE.exec(line.replace(FLAG_TAG_SEQUENCE, "\u{1F3F4}"));
+    if (invisible) {
+      findings.push(
+        `${at}  INVISIBLE  ${invisible[0].length}+ invisible code points in a row ` +
+          `(${codePoints(invisible[0])} …)`,
+      );
+    }
+    const bidi = BIDI.exec(line);
+    if (bidi) {
+      findings.push(
+        `${at}  BIDI  bidirectional control ${codePoints(bidi[0])} reorders ` +
+          "what is displayed versus what runs",
+      );
+    }
+
+    if (prose) continue;
+
+    if (BLANK.test(line)) {
+      blankRun += 1;
+      continue;
+    }
+    if (blankRun >= MAX_BLANK_RUN) {
+      findings.push(
+        `${at}  PADDED  content after ${blankRun} blank lines: ${preview(line.trim())}…`,
+      );
+    }
+    blankRun = 0;
 
     const concealed = CONCEALED.exec(line);
     if (concealed && concealed[1].length >= MIN_CONCEALED_TAIL) {
       findings.push(
         `${at}  CONCEALED  ${concealed[1].length} characters hidden after ` +
-          `a run of spaces: ${JSON.stringify(concealed[1].slice(0, 60))}…`,
+          `a run of whitespace: ${preview(concealed[1])}…`,
+      );
+      continue;
+    }
+
+    if (INDENTED.test(line)) {
+      findings.push(
+        `${at}  INDENTED  content starts past column ${MAX_INDENT}: ` +
+          `${preview(line.trim())}…`,
       );
       continue;
     }
@@ -91,20 +198,253 @@ for (const file of trackedFiles()) {
         `${at}  OVERSIZED CONFIG  line is ${line.length} characters ` +
           `(limit ${MAX_CONFIG_LINE}); node executes this file at build time`,
       );
+      continue;
+    }
+
+    if (SIGNATURES.some((pattern) => pattern.test(line))) {
+      findings.push(
+        `${at}  SIGNATURE  matches a known indicator of the #2785 loader: ` +
+          `${preview(line.trim())}…`,
+      );
     }
   }
+  return findings;
 }
 
-if (findings.length > 0) {
-  console.log("check-hidden-code: FAILED\n");
+/** Decode a buffer as scannable text, or null for binary / oversized data. */
+function asText(file, buffer) {
+  if (BINARY.test(file) || buffer.length > MAX_BYTES_SCANNED) return null;
+  if (buffer.includes(0)) return null;
+  return buffer.toString("utf8");
+}
+
+function git(args, input) {
+  return execFileSync("git", args, {
+    input,
+    maxBuffer: 1024 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+}
+
+/** Read many blobs through one `git cat-file --batch` process per chunk. */
+function readBlobs(shas) {
+  const contents = new Map();
+  const unique = [...new Set(shas)];
+  for (let start = 0; start < unique.length; start += 500) {
+    const chunk = unique.slice(start, start + 500);
+    const out = git(["cat-file", "--batch"], `${chunk.join("\n")}\n`);
+    let offset = 0;
+    while (offset < out.length) {
+      const headerEnd = out.indexOf(0x0a, offset);
+      const [sha, type, size] = out.subarray(offset, headerEnd).toString().split(" ");
+      if (type === "missing") {
+        offset = headerEnd + 1;
+        continue;
+      }
+      const bodyStart = headerEnd + 1;
+      const bodyEnd = bodyStart + Number(size);
+      contents.set(sha, out.subarray(bodyStart, bodyEnd));
+      offset = bodyEnd + 1; // trailing LF after each object
+    }
+  }
+  return contents;
+}
+
+/** [{ path, sha, size }] for every blob in a commit's tree. */
+function treeEntries(rev) {
+  const out = git(["ls-tree", "-r", "-l", "-z", "--full-tree", rev]).toString();
+  return out
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const tab = entry.indexOf("\t");
+      const [, type, sha, size] = entry.slice(0, tab).split(/\s+/);
+      return { path: entry.slice(tab + 1), type, sha, size: Number(size) };
+    })
+    .filter((e) => e.type === "blob");
+}
+
+/** [{ path, sha }] for every regular file in the index. */
+function indexEntries() {
+  const out = git(["ls-files", "-s", "-z"]).toString();
+  return out
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const tab = entry.indexOf("\t");
+      const [mode, sha] = entry.slice(0, tab).split(" ");
+      return { path: entry.slice(tab + 1), mode, sha };
+    })
+    .filter((e) => e.mode !== "160000"); // submodule links carry no content
+}
+
+/** Scan blobs by sha, memoised so a blob shared by many trees is read once. */
+function blobScanner() {
+  const verdicts = new Map();
+  return (entries) => {
+    const wanted = entries.filter(
+      (e) =>
+        !verdicts.has(`${e.sha}:${e.path}`) &&
+        !BINARY.test(e.path) &&
+        !(e.size > MAX_BYTES_SCANNED),
+    );
+    const blobs = readBlobs(wanted.map((e) => e.sha));
+    const findings = [];
+    for (const entry of entries) {
+      const key = `${entry.sha}:${entry.path}`;
+      if (!verdicts.has(key)) {
+        const buffer = blobs.get(entry.sha);
+        const text = buffer ? asText(entry.path, buffer) : null;
+        verdicts.set(key, text === null ? [] : scanText(entry.path, text));
+      }
+      findings.push(...verdicts.get(key));
+    }
+    return findings;
+  };
+}
+
+function scanWorkingTree() {
+  const files = git(["ls-files", "-z"]).toString().split("\0").filter(Boolean);
+  const findings = [];
+  for (const file of files) {
+    let buffer;
+    try {
+      if (statSync(file).size > MAX_BYTES_SCANNED) continue;
+      buffer = readFileSync(file);
+    } catch {
+      continue; // deleted from the worktree, or unreadable: nothing to ship.
+    }
+    const text = asText(file, buffer);
+    if (text !== null) findings.push(...scanText(file, text));
+  }
+  return findings;
+}
+
+function scanDirectory(root) {
+  const findings = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_DIRS.has(entry.name)) walk(full);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const file = relative(process.cwd(), full).split("\\").join("/");
+      if (statSync(full).size > MAX_BYTES_SCANNED) continue;
+      const text = asText(file, readFileSync(full));
+      if (text !== null) findings.push(...scanText(file, text));
+    }
+  };
+  walk(root);
+  return findings;
+}
+
+function parseArgs(argv) {
+  const options = { refs: [], dirs: [], staged: false, eachRef: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const value = () => {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        throw new Error(`${arg} needs a value`);
+      }
+      i += 1;
+      return next;
+    };
+    if (arg === "--staged") options.staged = true;
+    else if (arg === "--ref") options.refs.push(value());
+    else if (arg === "--dir") options.dirs.push(value());
+    else if (arg === "--each-ref") {
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith("--")) {
+        options.eachRef = next;
+        i += 1;
+      } else {
+        options.eachRef = "refs/remotes/origin/";
+      }
+    } else throw new Error(`unknown argument: ${arg}`);
+  }
+  return options;
+}
+
+function report(label, findings) {
+  if (findings.length === 0) {
+    console.log(`check-hidden-code: ${label}clean.`);
+    return;
+  }
+  console.log(`check-hidden-code: ${label}FAILED\n`);
   for (const finding of findings) console.log(`  ${finding}`);
   console.log(
     `\n${findings.length} finding(s). Executable code was found hidden in a ` +
       "tracked file.\nTreat this as a possible compromise, not a lint nit: " +
-      "read the payload before deleting it,\nand check whether the machine " +
-      "that produced the commit is writing it.",
+      "do not build, lint or run anything in this tree;\nread the payload as " +
+      "text, and check whether the machine or token that produced the commit " +
+      "is still writing it (#2785).",
   );
-  process.exit(1);
 }
 
-console.log("check-hidden-code: clean.");
+function main() {
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`check-hidden-code: ${error.message}`);
+    return 2;
+  }
+
+  try {
+    if (options.eachRef !== null) {
+      const refs = git(["for-each-ref", "--format=%(refname)", options.eachRef])
+        .toString()
+        .split("\n")
+        .filter((ref) => ref && !ref.endsWith("/HEAD"));
+      const scan = blobScanner();
+      const infected = [];
+      for (const ref of refs) {
+        const findings = scan(treeEntries(ref));
+        if (findings.length > 0) infected.push({ ref, findings });
+      }
+      console.log(
+        `check-hidden-code: ${refs.length} ref(s) under ${options.eachRef}, ` +
+          `${infected.length} infected.`,
+      );
+      for (const { ref, findings } of infected) {
+        console.log(`\n${ref}`);
+        for (const finding of findings) console.log(`  ${finding}`);
+      }
+      return infected.length > 0 ? 1 : 0;
+    }
+
+    if (options.refs.length > 0) {
+      const scan = blobScanner();
+      let failed = false;
+      for (const rev of options.refs) {
+        const findings = scan(treeEntries(rev));
+        report(`${rev}: `, findings);
+        failed ||= findings.length > 0;
+      }
+      return failed ? 1 : 0;
+    }
+
+    if (options.dirs.length > 0) {
+      const findings = options.dirs.flatMap((dir) => scanDirectory(dir));
+      report("", findings);
+      return findings.length > 0 ? 1 : 0;
+    }
+
+    const findings = options.staged
+      ? blobScanner()(indexEntries())
+      : scanWorkingTree();
+    report(options.staged ? "index: " : "", findings);
+    return findings.length > 0 ? 1 : 0;
+  } catch (error) {
+    const detail = error.stderr?.toString().trim() || error.message;
+    console.error(`check-hidden-code: ${detail}`);
+    return 2;
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  process.exitCode = main();
+}

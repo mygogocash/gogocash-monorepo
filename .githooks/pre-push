@@ -161,6 +161,7 @@ touched '^scripts/dependabot-dos-sep2026\.test\.mjs$' && SECURITY=1
 touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
 touched '^docs/secret-rotation-539\.md$' && SECURITY=1
 touched '^\.env\.railway\.production\.example$' && SECURITY=1
+touched '^scripts/check-commit-provenance' && SECURITY=1
 
 # Native Depot CI contract — keeps .depot/workflows lean + GH Actions retired.
 CI_WORKFLOWS=0
@@ -192,6 +193,13 @@ run() {
   $@ >/dev/null 2>&1 || fail "FAILED: $*
 Run it directly to see the output, or push with --no-verify if you are certain."
 }
+
+# Hidden code FIRST and unconditionally (#2785). Every gate below loads config
+# files — tsc, eslint, jest, knip — and a payload hidden in one of them runs the
+# moment a gate loads it. This scan only reads files, so it has to come before
+# all of them. Output is shown, not swallowed: a finding is an incident.
+say 'repo · hidden code'
+node scripts/check-hidden-code.mjs >&2 || fail 'FAILED: code is hidden in a tracked file. Do not build, lint or test this tree — see #2785.'
 
 if [ "$API" = 1 ]; then
   # tsc + lint stay local: they are the cfe33e63 gap (swc builds without
@@ -234,7 +242,7 @@ fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
   run 'repo · delivery guards' npm run test:delivery-scripts
-  run 'repo · hidden code'     npm run check:hidden-code
+  run 'repo · hidden-code tests' npm run test:hidden-code
 fi
 
 if [ "$KNOWLEDGE" = 1 ]; then

@@ -18,6 +18,10 @@
 set -eu
 
 ROOT=$(git rev-parse --show-toplevel)
+# Hidden code (#2785): scan the index — exactly what this commit will contain —
+# for payloads concealed behind whitespace or invisible Unicode. Read-only and
+# dependency-free (node + git), so it runs before anything else.
+node "$ROOT/scripts/check-hidden-code.mjs" --staged >&2
 # Thai-legal drafting markers — must not reach apps/ or packages/ (docs drafts exempt).
 # See docs/legal/thai-alignment/EPIC.md and scripts/check-legal-placeholders.sh.
 sh "$ROOT/scripts/check-legal-placeholders.sh"

@@ -1607,16 +1607,72 @@ test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => 
   assert.match(w, /if:\s*always\(\)/);
   assert.match(
     w,
-    /needs:\s*\[\s*gitleaks,\s*semgrep,\s*trivy-fs\s*\]/,
+    /needs:\s*\[\s*gitleaks,\s*semgrep,\s*trivy-fs,\s*hidden-code,\s*provenance\s*\]/,
     'release-readiness must include every DevSecOps scanner',
   );
   assert.match(
     w,
-    /needs\.gitleaks\.result[\s\S]*needs\.semgrep\.result[\s\S]*needs\.trivy-fs\.result/,
+    /needs\.gitleaks\.result[\s\S]*needs\.semgrep\.result[\s\S]*needs\.trivy-fs\.result[\s\S]*needs\.hidden-code\.result[\s\S]*needs\.provenance\.result/,
     'release-readiness must inspect every included job result explicitly',
   );
   assert.match(w, /success\)\s*:/, 'release-readiness must accept only successful scanner jobs');
   assert.doesNotMatch(w, /success\|skipped/, 'a skipped security scanner must not produce a release-ready signal');
+});
+
+// #2785: a payload hidden in a build config ran on every runner, builder and
+// laptop that loaded the config. The scan must precede anything that executes
+// repository code, and a rewritten lane must fail release readiness.
+test('hidden-code scan runs before anything executes repository code', () => {
+  const changes = jobBlock(read(CI), 'changes');
+  const scan = changes.indexOf('node scripts/check-hidden-code.mjs');
+  assert.ok(scan > 0, 'ci.yml changes job must run the hidden-code scan');
+  assert.ok(
+    scan < changes.indexOf('dorny/paths-filter'),
+    'the scan must run first in changes, which every other CI job needs',
+  );
+  assert.doesNotMatch(changes, /npm (ci|run|exec)/, 'changes must stay install-free so the scan runs before any npm');
+
+  const hook = read(PRE_PUSH);
+  const firstGate = hook.search(/^\s*run '/m);
+  const hookScan = hook.indexOf('node scripts/check-hidden-code.mjs');
+  assert.ok(hookScan > 0 && hookScan < firstGate, 'pre-push must scan before its first gate loads any config');
+  assert.match(read('.githooks/pre-commit'), /check-hidden-code\.mjs" --staged/, 'pre-commit must scan the index');
+
+  for (const [dockerfile, build] of [
+    ['apps/admin/Dockerfile', 'npm run build:standalone'],
+    ['apps/admin/Dockerfile', 'npm ci'],
+    ['apps/app/Dockerfile.web.railway', 'npm run export:web'],
+    ['apps/app/Dockerfile.web.depot', 'npm run export:web'],
+  ]) {
+    const body = stripComments(read(dockerfile));
+    const guard = body.indexOf('RUN node scripts/check-hidden-code.mjs --dir');
+    assert.ok(guard > 0, `${dockerfile} must scan its build context`);
+    assert.ok(guard < body.indexOf(build), `${dockerfile} must scan before \`${build}\``);
+  }
+});
+
+test('DevSecOps fails a lane push that no merge or promotion could produce', () => {
+  const w = stripComments(read(DEVSECOPS));
+  const provenance = jobBlock(w, 'provenance');
+  assert.match(provenance, /node scripts\/check-commit-provenance\.mjs/);
+  assert.match(provenance, /node --test scripts\/check-commit-provenance\.test\.mjs/);
+  for (const input of [
+    'PROVENANCE_EVENT: \\$\\{\\{ github\\.event_name \\}\\}',
+    'PROVENANCE_REF: \\$\\{\\{ github\\.ref \\}\\}',
+    'PROVENANCE_BEFORE: \\$\\{\\{ github\\.event\\.before \\}\\}',
+    'PROVENANCE_AFTER: \\$\\{\\{ github\\.sha \\}\\}',
+    'PROVENANCE_FORCED: \\$\\{\\{ github\\.event\\.forced \\}\\}',
+    'GH_TOKEN: \\$\\{\\{ github\\.token \\}\\}',
+  ]) {
+    assert.match(provenance, new RegExp(input), `provenance must receive ${input.split(':')[0]} via env, never inline`);
+  }
+  assert.doesNotMatch(provenance, /run:[^\n]*\$\{\{/, 'workflow expressions must not be interpolated into a shell');
+  const hiddenCode = jobBlock(w, 'hidden-code');
+  assert.match(hiddenCode, /node scripts\/check-hidden-code\.mjs/);
+  for (const block of [provenance, hiddenCode]) {
+    assert.doesNotMatch(block, /npm |setup-node-monorepo/, 'lane checks must not install or run repository tooling');
+  }
+  assert.match(w, /push:\s*\n\s*branches:\s*\[main, preview, production\]/, 'every lane push must be checked');
 });
 
 test('images.yml publishes env-tagged images to GHCR after bake', () => {

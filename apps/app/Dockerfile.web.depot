@@ -160,6 +160,12 @@ RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 # are generated for private PostHog symbolication and removed before the runtime
 # stage; they are never part of the public nginx image.
 COPY apps/app ./apps/app
+# Hidden code (#2785), after the source lands and before `expo export` loads
+# metro/babel/app config. Railway builds this image straight from the pushed
+# branch with no CI in between; Babel rewrites the customer bundle, so a payload
+# in its config would ship to every browser. Read-only: nothing scanned runs.
+COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
+RUN node scripts/check-hidden-code.mjs --dir apps/app --dir packages
 # `npm run X -- --flag` appends to the END of the script string, and export:web
 # ends in the route-stamping step, so a trailing `-- --source-maps` would reach
 # finalize-web-routes.mjs (which ignores unknown argv) instead of expo, and the

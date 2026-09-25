@@ -158,6 +158,12 @@ RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 # (Dockerfile.web.depot). Still strip any .map that might appear so they never
 # reach the public nginx image.
 COPY apps/app ./apps/app
+# Hidden code (#2785), after the source lands and before `expo export` loads
+# metro/babel/app config. Railway builds this image straight from the pushed
+# branch with no CI in between; Babel rewrites the customer bundle, so a payload
+# in its config would ship to every browser. Read-only: nothing scanned runs.
+COPY scripts/check-hidden-code.mjs ./scripts/check-hidden-code.mjs
+RUN node scripts/check-hidden-code.mjs --dir apps/app --dir packages
 RUN npm run export:web -w @gogocash/mobile \
  && find /app/apps/app/dist -type f -name '*.map' -delete \
  && test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
