@@ -136,6 +136,19 @@ function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
       delete canonical.country;
     }
   }
+  // #2801: production `users` carries UNIQUE sparse `email_1` and `mobile_1`
+  // (see the PHANTOM PROD INDEXES note in user.schema.ts). Sparse skips only a
+  // MISSING field — '' and null are real indexed values, so the first account
+  // written with a blank claims it and every later signup fails with E11000.
+  // Omit the field instead, as every registration caller must. Real values are
+  // kept verbatim: normalising their case here could newly collide with a
+  // stored row in the same index.
+  for (const field of ['email', 'mobile'] as const) {
+    const value = user[field];
+    if (typeof value !== 'string' || value.trim() === '') {
+      delete canonical[field];
+    }
+  }
   // Every account belongs to exactly one launch market, and this is the single
   // write point for it — no provider path sets it independently. Unknown or
   // absent input deliberately lands on the default (TH) so registration never

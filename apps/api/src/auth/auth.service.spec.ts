@@ -2992,6 +2992,46 @@ describe('AuthService', () => {
       expect(jwtService.sign).toHaveBeenCalled();
     });
 
+    it('signInMiniPaySiwe > given a new wallet > then it OMITS email instead of writing the empty string', async () => {
+      // #2801: a wallet carries no email. `users` has a UNIQUE sparse index
+      // `email_1`, and '' is a real value to it: the first MiniPay account
+      // claimed the empty string and every later MiniPay signup died with
+      //   E11000 duplicate key ... index: email_1 dup key: { email: "" }
+      // Same trap as mobile_1 above. Asserting ABSENCE (not '') is the point.
+      const created = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const registerVerified = jest.fn().mockResolvedValue({
+        created: true,
+        user: created,
+      });
+      const { service, siweNonceModel } = makeService({
+        accountRegistration: { registerVerified },
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          age_attested: true,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).resolves.toMatchObject({ is_new_user: true });
+
+      // Guard the assertion below against going vacuous: if registration was
+      // never reached, an absent `email` would "pass" while proving nothing.
+      expect(registerVerified).toHaveBeenCalledTimes(1);
+      const written = registerVerified.mock.calls[0][0].user;
+      expect(written).not.toHaveProperty('email');
+    });
+
     // #1060 Phase 4 dual-write. The mirror row must be written AFTER the
     // account upsert so it always points at a committed user, and it must
     // never fail a session that already passed SIWE.

@@ -155,9 +155,12 @@ export class User {
    * The ''-collision trap applies to ALL FOUR: sparse skips only documents
    * where the field is MISSING; `''` is a real indexed value, so the first
    * document writing `''` claims it and every later `''` write throws
-   * E11000. Registration dodges `mobile_1` by OMITTING the field instead of
-   * writing `''` (see auth.service.ts, registration payload) — any new writer
-   * of mobile/phone/wallet_address/email must do the same.
+   * E11000. Registration dodges `mobile_1` and `email_1` by OMITTING the field
+   * instead of writing `''`: `canonicalizeRegistrationUser`
+   * (account-registration.service.ts) drops any blank or non-string
+   * email/mobile for every registration caller (#2801). That is also why
+   * neither prop may take a `default`. Any new writer of
+   * mobile/phone/wallet_address/email must omit blanks the same way.
    *
    * Do NOT declare these indexes on this schema: it is legacy auto-indexed
    * (see the `revenuecat_app_user_id` note below), so a declaration with even
