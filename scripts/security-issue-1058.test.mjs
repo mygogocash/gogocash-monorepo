@@ -33,7 +33,7 @@ test("Depot DevSecOps blocks deploy branches against the redacted HEAD baseline"
   assert.match(workflow, /--redact=100/);
   assert.match(workflow, /^\s{2}devsecops-gate:/m);
   assert.match(workflow, /if:\s*always\(\)/);
-  assert.match(workflow, /needs:\s*\[gitleaks,\s*semgrep,\s*trivy-fs\]/);
+  assert.match(workflow, /needs:\s*\[gitleaks,\s*semgrep,\s*trivy-fs,\s*hidden-code,\s*provenance\]/);
 });
 
 test("Railway apply contract preseeds rotation dependencies without printing values", () => {
