@@ -57,12 +57,14 @@ import { LegalDocumentService } from 'src/legal-documents/legal-document.service
 import {
   evaluateMiniPayUnlink,
   evaluateSocialUnlink,
+  FIREBASE_LOGIN_FIELDS,
   firebaseSocialIdentityField,
   firebaseSocialProviderFromSignInProvider,
   isMiniPayPrimaryAccount,
   isPrimarySignInProvider,
   listUsableSignInMethods,
   SOCIAL_IDENTITY_FIELDS,
+  type FirebaseLoginField,
   type LinkableSocialProvider,
 } from './social-link-policy';
 import {
@@ -1024,24 +1026,18 @@ export class AuthService {
       );
     }
 
+    // #2804 — any field on another account, not only id_firebase and
+    // id_password: one Firebase login can carry a password and Google or
+    // Facebook, so the uid may already be another account's social link.
+    // (Narrower when the uid is this account's own main login; see
+    // firebaseLoginFieldsToCheck.)
     const passwordUid = decoded.uid;
-    const existingByFirebase = await this.userService.findOne({
-      id_firebase: passwordUid,
-    });
     if (
-      existingByFirebase &&
-      existingByFirebase._id.toString() !== user._id.toString()
-    ) {
-      throw new ConflictException(
-        'This email is already linked to another account. Sign in with that account or use a different email.',
-      );
-    }
-    const existingByPassword = await this.userService.findOne({
-      id_password: passwordUid,
-    });
-    if (
-      existingByPassword &&
-      existingByPassword._id.toString() !== user._id.toString()
+      await this.userService.firebaseLoginHeldByAnotherAccount(
+        user._id,
+        passwordUid,
+        this.firebaseLoginFieldsToCheck(user, passwordUid, 'id_password'),
+      )
     ) {
       throw new ConflictException(
         'This email is already linked to another account. Sign in with that account or use a different email.',
@@ -1132,11 +1128,65 @@ export class AuthService {
   }
 
   /**
+   * Which fields of other accounts to search for a Firebase login this account
+   * is linking (#2804): every field that holds one — unless it is already this
+   * account's main login. Sign-in matches `id_firebase` before any other field,
+   * so this account owns that login, and a stale copy of the uid in another
+   * account's link field (which the same-field check used to allow) must not
+   * block it. Another account's `id_firebase` still does, and so does a holder
+   * of the field being written; link paths never write `id_firebase`, so no
+   * stale copy can sit there.
+   */
+  private firebaseLoginFieldsToCheck(
+    user: { id_firebase?: string },
+    firebaseUid: string,
+    field: FirebaseLoginField,
+  ): readonly FirebaseLoginField[] {
+    return user.id_firebase?.trim() === firebaseUid
+      ? ['id_firebase', field]
+      : FIREBASE_LOGIN_FIELDS;
+  }
+
+  /**
+   * Whether another account already holds this identity: for Google and
+   * Facebook in the Firebase login fields, for LINE and Telegram in its own.
+   */
+  private async identityHeldByAnotherAccount(
+    user: { _id: Types.ObjectId; id_firebase?: string },
+    field: (typeof SOCIAL_IDENTITY_FIELDS)[LinkableSocialProvider],
+    identity: string,
+  ): Promise<boolean> {
+    if (field === 'id_google' || field === 'id_facebook') {
+      return this.userService.firebaseLoginHeldByAnotherAccount(
+        user._id,
+        identity,
+        this.firebaseLoginFieldsToCheck(user, identity, field),
+      );
+    }
+    const holders = await this.userService.countBy({ [field]: identity });
+    if (!Number.isInteger(holders)) {
+      throw new InternalServerErrorException(
+        "We couldn't link this account right now. Please try again.",
+      );
+    }
+    return holders > 0;
+  }
+
+  /**
    * Attach a verified provider identity to the authenticated account.
    *
-   * The unique partial index on each `id_*` field is the real arbiter (two
-   * replicas can both read "free"); `countBy` runs first only so the common case
-   * gets a specific message instead of a duplicate-key conflict.
+   * For the field being written, the unique partial index on each `id_*`
+   * field is the real arbiter (two replicas can both read "free"); the lookup
+   * runs first only so the common case gets a specific message instead of a
+   * duplicate-key conflict.
+   *
+   * A Google or Facebook identity is a Firebase uid, and another account can
+   * hold that uid in a DIFFERENT field — as its main `id_firebase`, its
+   * email-password login, or its link under the other provider. No index sees
+   * that, so for those two the lookup is the only guard, and it covers every
+   * Firebase login field (#2804) — fewer when the uid is already this account's
+   * main login, see {@link firebaseLoginFieldsToCheck}. LINE and Telegram ids
+   * are not Firebase uids and only need their own field.
    */
   private async attachSocialIdentity(
     userId: string,
@@ -1187,15 +1237,7 @@ export class AuthService {
       });
     }
 
-    const holders = await this.userService.countBy({
-      [field]: trimmedIdentity,
-    });
-    if (!Number.isInteger(holders)) {
-      throw new InternalServerErrorException(
-        "We couldn't link this account right now. Please try again.",
-      );
-    }
-    if (holders > 0) {
+    if (await this.identityHeldByAnotherAccount(user, field, trimmedIdentity)) {
       throw new ConflictException({
         code: 'SOCIAL_LINK_IDENTITY_TAKEN',
         message:

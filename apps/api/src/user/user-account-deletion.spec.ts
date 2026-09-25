@@ -15,6 +15,7 @@ import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.servi
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { rowMatches } from 'src/test-support/row-matches';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -28,31 +29,6 @@ const {
 } = require('src/auth/firebase-admin.provider');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Evaluates a users-collection filter against one row. Only the operators the
- * "does a live account use this login?" check sends are supported; anything
- * else throws, so a changed query fails loudly instead of matching by chance.
- */
-function rowMatches(
-  row: Record<string, unknown>,
-  filter: Record<string, unknown>,
-): boolean {
-  return Object.entries(filter).every(([key, expected]) => {
-    if (key === '$or') {
-      return (expected as Array<Record<string, unknown>>).some((branch) =>
-        rowMatches(row, branch),
-      );
-    }
-    if (expected === null) return row[key] == null;
-    if (typeof expected === 'string') return row[key] === expected;
-    const operators = expected as Record<string, unknown>;
-    if (Object.keys(operators).length === 1 && '$ne' in operators) {
-      return String(row[key]) !== String(operators.$ne);
-    }
-    throw new Error(`rowMatches: unsupported filter on "${key}"`);
-  });
-}
 
 /**
  * Google Play account-deletion policy (launch blocker, 2026-07-11): users who
@@ -783,9 +759,11 @@ describe('UserService account deletion', () => {
     });
 
     /**
-     * Linking checks only the same field, so a member can link, onto this
-     * account, a login their other account signs in with. Removing it would
-     * lock that other account out and orphan its balance.
+     * Until #2804, Google/Facebook linking checked only the same field, so a
+     * member could link, onto this account, a login their other account signs
+     * in with. Those rows still exist, and registration can still make one.
+     * Removing the login would lock that other account out and orphan its
+     * balance.
      */
     it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
       'given another live account holds the login in %s > then it is left alone, not queued, and the rest is still erased',

@@ -30,6 +30,7 @@ jest.mock('./firebase-admin.provider', () => ({
 import axios from 'axios';
 import { AuthService } from './auth.service';
 import { TelegramAuthDto } from './dto/auth.dto';
+import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 
 const USER_ID = '507f191e810c19729de860ea';
 
@@ -59,6 +60,7 @@ function makeService(
     findOne: jest.fn(),
     update: jest.fn(),
     countBy: jest.fn().mockResolvedValue(0),
+    firebaseLoginHeldByAnotherAccount: jest.fn().mockResolvedValue(false),
     claimVerifiedPhone: jest.fn(),
     claimSocialIdentity: jest.fn(),
     releaseSocialIdentity: jest.fn(),
@@ -224,7 +226,7 @@ describe('AuthService social linking', () => {
     it('given the identity belongs to another member > then it refuses with 409', async () => {
       const { service, userService } = makeService();
       userService.findOne.mockResolvedValue(makeUser());
-      userService.countBy.mockResolvedValue(1);
+      userService.firebaseLoginHeldByAnotherAccount.mockResolvedValue(true);
       verifyIdTokenMock.mockResolvedValue({
         uid: 'taken-uid',
         firebase: { sign_in_provider: 'facebook.com' },
@@ -241,6 +243,102 @@ describe('AuthService social linking', () => {
       expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
     });
 
+    /**
+     * #2804 — the uid is another member's MAIN login (`id_firebase`), their
+     * email-password login, or their link under the other provider. None of
+     * those is the same field, so a same-field check waved it through and one
+     * Google login ended up on two accounts.
+     */
+    it.each(['google.com', 'facebook.com'])(
+      'given a %s uid that another member signs in with > then it searches every Firebase login field, refuses with 409 and never claims',
+      async (signInProvider) => {
+        const { service, userService } = makeService();
+        const user = makeUser();
+        userService.findOne.mockResolvedValue(user);
+        userService.firebaseLoginHeldByAnotherAccount.mockResolvedValue(true);
+        verifyIdTokenMock.mockResolvedValue({
+          uid: 'other-members-main-uid',
+          firebase: { sign_in_provider: signInProvider },
+        });
+
+        await expect(
+          service.linkFirebaseSocialIdentity('tok', USER_ID),
+        ).rejects.toMatchObject({
+          response: { code: 'SOCIAL_LINK_IDENTITY_TAKEN' },
+        });
+        // Not only the same field: the uid may be the other member's
+        // id_firebase or id_password, which a same-field check never saw.
+        expect(
+          userService.firebaseLoginHeldByAnotherAccount,
+        ).toHaveBeenCalledWith(
+          user._id,
+          'other-members-main-uid',
+          FIREBASE_LOGIN_FIELDS,
+        );
+        expect(userService.countBy).not.toHaveBeenCalled();
+        expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+      },
+    );
+
+    /**
+     * Sign-in matches id_firebase before any other field, so this account
+     * already owns the login. A stale copy of the uid in another account's
+     * link field (the state #2804 let links create) must not block its owner;
+     * only other accounts' id_firebase and the field being written are
+     * searched.
+     */
+    it("given the uid is this member's own main login under another provider > then it skips other link fields and links", async () => {
+      // Registered with Facebook; the same Firebase login also carries Google,
+      // so the Google token has the uid already in this account's id_firebase.
+      const user = makeUser({
+        id_firebase: 'shared-uid',
+        provider: 'facebook.com',
+        id_line: undefined,
+      });
+      const { service, userService } = makeService();
+      userService.findOne.mockResolvedValue(user);
+      userService.claimSocialIdentity.mockResolvedValue({
+        ...user,
+        id_google: 'shared-uid',
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'shared-uid',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.linkFirebaseSocialIdentity('tok', USER_ID),
+      ).resolves.toMatchObject({ provider: 'google', already_linked: false });
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).toHaveBeenCalledWith(user._id, 'shared-uid', [
+        'id_firebase',
+        'id_google',
+      ]);
+      expect(userService.claimSocialIdentity).toHaveBeenCalledWith(
+        USER_ID,
+        'id_google',
+        'shared-uid',
+      );
+    });
+
+    it('given who else holds the uid cannot be checked > then it fails without claiming', async () => {
+      const { service, userService } = makeService();
+      userService.findOne.mockResolvedValue(makeUser());
+      userService.firebaseLoginHeldByAnotherAccount.mockRejectedValue(
+        new Error('mongo timeout'),
+      );
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'g-uid',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.linkFirebaseSocialIdentity('tok', USER_ID),
+      ).rejects.toThrow('mongo timeout');
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
     it('given the same identity is already linked > then it succeeds without a write', async () => {
       const { service, userService } = makeService();
       userService.findOne.mockResolvedValue(makeUser({ id_google: 'g-uid' }));
@@ -253,6 +351,9 @@ describe('AuthService social linking', () => {
 
       expect(result).toMatchObject({ already_linked: true });
       expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).not.toHaveBeenCalled();
     });
 
     it('given Google is the primary credential with no mirror field > then linking the same uid is idempotent', async () => {
@@ -368,7 +469,36 @@ describe('AuthService social linking', () => {
         'id_line',
         'U999',
       );
+      // A LINE user id is not a Firebase login, so only its own field matters.
+      expect(userService.countBy).toHaveBeenCalledWith({ id_line: 'U999' });
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).not.toHaveBeenCalled();
       expect(result).toMatchObject({ provider: 'line' });
+    });
+
+    it('given another member already linked this LINE user > then it refuses with 409', async () => {
+      const { service, userService } = makeService();
+      userService.findOne.mockResolvedValue(
+        makeUser({
+          id_firebase: 'real-uid',
+          provider: 'password',
+          id_line: '',
+        }),
+      );
+      userService.countBy.mockResolvedValue(1);
+      mockLineHttp();
+
+      await expect(
+        service.linkLineIdentity({
+          accessToken: 'line-token',
+          idLine: 'U999',
+          userId: USER_ID,
+        }),
+      ).rejects.toMatchObject({
+        response: { code: 'SOCIAL_LINK_IDENTITY_TAKEN' },
+      });
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
     });
 
     it('given no LINE token > then it refuses with 401', async () => {
@@ -435,6 +565,10 @@ describe('AuthService social linking', () => {
         'id_telegram',
         '77',
       );
+      expect(userService.countBy).toHaveBeenCalledWith({ id_telegram: '77' });
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).not.toHaveBeenCalled();
       expect(result).toMatchObject({ provider: 'telegram' });
     });
 

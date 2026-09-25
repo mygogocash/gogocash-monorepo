@@ -68,7 +68,11 @@ import {
   getAdminAuth,
   getSecondaryAdminAuth,
 } from 'src/auth/firebase-admin.provider';
-import { isSyntheticFirebaseId } from 'src/auth/social-link-policy';
+import {
+  FIREBASE_LOGIN_FIELDS,
+  type FirebaseLoginField,
+  isSyntheticFirebaseId,
+} from 'src/auth/social-link-policy';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -1267,6 +1271,43 @@ export class UserService {
     }
   }
 
+  /** One clause per field that can hold a Firebase login, for an `$or`. */
+  private static firebaseLoginClauses(
+    firebaseUid: string,
+    fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
+  ) {
+    return fields.map((field) => ({ [field]: firebaseUid }));
+  }
+
+  /**
+   * #2804 — another account already signs in with this Firebase login, in any
+   * field that holds one (or only in `fields`, when given). The linking account
+   * itself is left out: the same login can already be its main one under
+   * another provider.
+   *
+   * Erased accounts count, unlike in {@link loginOwnedByLiveAccount}: one login
+   * belongs to one account, and sign-in looks these fields up without an
+   * `anonymized_at` filter, so an erased row still holding the uid is what the
+   * matching provider's sign-in would find. Current erasure removes the uid in
+   * the same write that marks the row, so only rows erased before #2226 can
+   * match.
+   *
+   * No index spans the four fields, so this is check-then-write: two requests
+   * for the same login landing at the same moment can both pass. Both need the
+   * credential owner.
+   */
+  async firebaseLoginHeldByAnotherAccount(
+    userId: Types.ObjectId | string,
+    firebaseUid: string,
+    fields: readonly FirebaseLoginField[] = FIREBASE_LOGIN_FIELDS,
+  ): Promise<boolean> {
+    const holder = await this.userModel.exists({
+      _id: { $ne: userId },
+      $or: UserService.firebaseLoginClauses(firebaseUid, fields),
+    });
+    return Boolean(holder);
+  }
+
   /**
    * Atomically claims one social identity (`id_google` / `id_facebook` /
    * `id_line` / `id_telegram`) for one user.
@@ -1274,7 +1315,9 @@ export class UserService {
    * Same contract as `claimVerifiedPhone`: each field carries a partial unique
    * index, so the DATABASE arbitrates two members racing to link the same
    * identity across API replicas. A check-then-write in the service cannot —
-   * both replicas would read "free" and both would write.
+   * both replicas would read "free" and both would write. Those indexes are
+   * per field, though: the same Firebase uid in a different field on another
+   * account is checked before this, by {@link firebaseLoginHeldByAnotherAccount}.
    */
   async claimSocialIdentity(
     id: Types.ObjectId | string,
@@ -1535,12 +1578,7 @@ export class UserService {
     id_facebook?: string;
     id_password?: string;
   }): string[] {
-    const logins = [
-      user.id_firebase,
-      user.id_google,
-      user.id_facebook,
-      user.id_password,
-    ]
+    const logins = FIREBASE_LOGIN_FIELDS.map((field) => user[field])
       .filter((uid): uid is string => typeof uid === 'string')
       .map((uid) => uid.trim())
       .filter((uid) => UserService.hasFirebaseLogin(uid));
@@ -1602,12 +1640,7 @@ export class UserService {
     const owner = await this.userModel.exists({
       _id: { $ne: erasedUserId },
       anonymized_at: null,
-      $or: [
-        { id_firebase: firebaseUid },
-        { id_google: firebaseUid },
-        { id_facebook: firebaseUid },
-        { id_password: firebaseUid },
-      ],
+      $or: UserService.firebaseLoginClauses(firebaseUid),
     });
     return Boolean(owner);
   }
@@ -1616,10 +1649,12 @@ export class UserService {
    * Removes every login on an account being erased. Returns the ones to try
    * again next run.
    *
-   * Linking checks only the same field, so a login linked here can be the one
-   * another live account signs in with. That one is left alone. When the check
-   * itself fails the login is queued, never removed on a guess: the retry asks
-   * again before it removes anything.
+   * A login on this account can be the one another live account signs in
+   * with: Google/Facebook linking checked only the same field until #2804, and
+   * registration (`signInFirebase`) still checks only `id_firebase` and the
+   * token provider's own field. That one is left alone. When the check itself
+   * fails the login is queued, never removed on a guess: the retry asks again
+   * before it removes anything.
    */
   private async removeFirebaseLoginsOf(
     user: {

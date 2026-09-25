@@ -21,6 +21,7 @@ import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
+import { rowMatches } from 'src/test-support/row-matches';
 
 describe('UserService', () => {
   const originalQuestTaskV2Enabled = process.env.QUEST_TASK_V2_ENABLED;
@@ -29,6 +30,7 @@ describe('UserService', () => {
   let findById: jest.Mock;
   let find: jest.Mock;
   let countDocuments: jest.Mock;
+  let exists: jest.Mock;
   let outboxUpdateOne: jest.Mock;
   let visitUpdateMany: jest.Mock;
   let visitModel: Record<string, unknown>;
@@ -55,6 +57,7 @@ describe('UserService', () => {
     countDocuments = jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue(0),
     });
+    exists = jest.fn().mockResolvedValue(null);
     outboxUpdateOne = jest.fn().mockResolvedValue({ upsertedCount: 1 });
     visitUpdateMany = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     visitModel = {
@@ -88,6 +91,7 @@ describe('UserService', () => {
       findByIdAndUpdate,
       find,
       countDocuments,
+      exists,
     };
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -383,6 +387,105 @@ describe('UserService', () => {
       await expect(service.claimVerifiedPhone(id, phoneE164)).rejects.toBe(
         failure,
       );
+    });
+  });
+
+  /**
+   * #2804 — one Firebase login is one login at Google, so it may sit on only
+   * one account, in whichever field. The per-field unique indexes cannot see
+   * a uid that is `id_firebase` on one account and `id_google` on another.
+   */
+  describe('firebaseLoginHeldByAnotherAccount', () => {
+    const id = new Types.ObjectId();
+
+    /**
+     * Stands in for the users collection, so these tests judge the rows the
+     * check would really match, not whatever filter it happens to send.
+     */
+    const usersCollection = (rows: Array<Record<string, unknown>>) =>
+      exists.mockImplementation(async (filter: Record<string, unknown>) => {
+        const row = rows.find((candidate) => rowMatches(candidate, filter));
+        return row ? { _id: row._id } : null;
+      });
+
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'firebaseLoginHeldByAnotherAccount > given another account holds the uid in %s > then true',
+      async (field) => {
+        usersCollection([
+          { _id: id, id_firebase: 'line_U1' },
+          { _id: new Types.ObjectId(), [field]: 'uid-shared' },
+        ]);
+
+        await expect(
+          service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+        ).resolves.toBe(true);
+      },
+    );
+
+    it('firebaseLoginHeldByAnotherAccount > given only the linking account holds it > then false', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(id.toHexString()),
+          id_firebase: 'uid-shared',
+          id_password: 'uid-shared',
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+      ).resolves.toBe(false);
+    });
+
+    // Sign-in looks these fields up without an `anonymized_at` filter, so an
+    // erased row that still holds the uid is what that provider's sign-in finds.
+    it('firebaseLoginHeldByAnotherAccount > given only an erased account still holds it > then true', async () => {
+      usersCollection([
+        {
+          _id: new Types.ObjectId(),
+          id_firebase: 'deleted:x',
+          id_password: 'uid-shared',
+          anonymized_at: new Date(),
+        },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+      ).resolves.toBe(true);
+    });
+
+    it('firebaseLoginHeldByAnotherAccount > given the uid appears only as a LINE or Telegram id > then false', async () => {
+      usersCollection([
+        { _id: new Types.ObjectId(), id_line: 'uid-shared' },
+        { _id: new Types.ObjectId(), id_telegram: 'uid-shared' },
+      ]);
+
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+      ).resolves.toBe(false);
+    });
+
+    it('firebaseLoginHeldByAnotherAccount > given fields > then only those fields are searched', async () => {
+      usersCollection([{ _id: new Types.ObjectId(), id_google: 'uid-shared' }]);
+
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared', [
+          'id_password',
+        ]),
+      ).resolves.toBe(false);
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared', [
+          'id_google',
+        ]),
+      ).resolves.toBe(true);
+    });
+
+    it('firebaseLoginHeldByAnotherAccount > given the lookup fails > then it rejects instead of answering "free"', async () => {
+      const failure = new Error('mongo timeout');
+      exists.mockRejectedValue(failure);
+
+      await expect(
+        service.firebaseLoginHeldByAnotherAccount(id, 'uid-shared'),
+      ).rejects.toBe(failure);
     });
   });
 

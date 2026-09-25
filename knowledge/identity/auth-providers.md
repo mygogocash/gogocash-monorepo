@@ -3,7 +3,7 @@ type: Policy
 title: Auth providers
 description: What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts.
 tags: [audience:internal, identity]
-timestamp: 2026-08-27T08:45:00+07:00
+timestamp: 2026-09-25T00:00:00+07:00
 ---
 
 # Auth providers
@@ -27,6 +27,31 @@ linking extra identities is **Profile-side** — do not refuse signup for that.
 Terms §3.1 age attestation is required on the login phone/social surface before
 create-account providers fire. Email password **sign-in** stays the existing-user
 path (age only for email signup).
+
+## Profile linking: one Firebase login, one account
+
+Google, Facebook and email-password links store a Firebase uid in `id_google`,
+`id_facebook` or `id_password`, beside the `id_firebase` the account registered
+with. One uid is one login at Google, so it may sit on only **one** account, in
+whichever field (`FIREBASE_LOGIN_FIELDS` in `social-link-policy.ts`). The
+per-field unique indexes cannot see a uid that is `id_firebase` on one account
+and `id_google` on another, so both link paths call
+`UserService.firebaseLoginHeldByAnotherAccount` before claiming. It refuses with
+`SOCIAL_LINK_IDENTITY_TAKEN` for social links and with the "already linked to
+another account" 409 for email-password (#2804).
+
+- The linking account itself is excluded: the same uid can already be its main
+  login under another provider.
+- When the uid is already the linking account's `id_firebase`, only other
+  accounts' `id_firebase` and the field being written are searched. Sign-in
+  matches `id_firebase` first, so that account owns the login and a stale copy
+  in another account's link field must not block it.
+- Erased accounts still count, unlike erasure's live-owner check: sign-in looks
+  these fields up without an `anonymized_at` filter.
+- LINE and Telegram ids are not Firebase uids and only check their own field.
+- Registration (`signInFirebase` create) does not run this check yet: it checks
+  only `id_firebase` and the token provider's own field. Pairs linked before
+  #2804 may also still exist until cleaned.
 
 ## Providers offered
 
@@ -121,7 +146,8 @@ prebuild — never hand-write an `entitlements` key.
 Backend needed no change: `registration-source.manifest.ts` already enabled
 `firebase_apple`, and `auth.service.ts` resolves users on `id_firebase`. Apple
 **linking** from Profile would still need an `id_apple` field, a unique partial
-index, and `social-link-policy.ts` changes — not done, not required for login.
+index, and `social-link-policy.ts` changes (including `FIREBASE_LOGIN_FIELDS`) —
+not done, not required for login.
 
 ## Historical: iOS showed no third-party login service (2026-08-13 → Apple ship)
 
@@ -173,7 +199,8 @@ hides them.
 Backend needs no change for Apple **login** — `registration-source.manifest.ts`
 already enables `firebase_apple`, and `auth.service.ts` resolves users on
 `id_firebase`. Apple **linking** from Profile would additionally need an
-`id_apple` field, a unique partial index, and `social-link-policy.ts` changes.
+`id_apple` field, a unique partial index, and `social-link-policy.ts` changes
+(including `FIREBASE_LOGIN_FIELDS`).
 
 > **Correction, 2026-07-26.** This concept originally said Facebook was
 > _removed_ and Telegram was _hidden_ — copied from `AGENTS.md`, which was not

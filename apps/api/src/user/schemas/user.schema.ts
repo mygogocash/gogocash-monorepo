@@ -465,6 +465,11 @@ UserSchema.index(
 // `id_line` predates this index. If a duplicate pair exists in an environment,
 // the build fails there and must be reconciled before it can be created; see the
 // same operator step `uniq_user_id_telegram` needed.
+//
+// Each index covers one field. A Firebase uid can also sit in a DIFFERENT field
+// on another account (one account's `id_firebase`, another's `id_google`), which
+// none of them sees; the link paths check for that in the service instead
+// (`UserService.firebaseLoginHeldByAnotherAccount`, #2804).
 for (const field of [
   'id_line',
   'id_google',
