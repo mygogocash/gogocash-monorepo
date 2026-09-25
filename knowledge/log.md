@@ -8,6 +8,13 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-25** — [auth-providers](./identity/auth-providers.md): Profile
+  linking now refuses a Firebase login that another account holds in **any**
+  of `id_firebase` / `id_google` / `id_facebook` / `id_password`, not only the
+  same field (#2804), unless it is already the linking account's own main
+  login. Registration (`signInFirebase`) still checks only
+  `id_firebase` and the token provider's own field.
+
 - **2026-09-12** — [system-consent](./compliance/system-consent.md) Phase 0
   **Option A lock** (#2647): founder Qs answered (Settings-only push;
   document-picker enough when Spend media denied; supported-builds Usage

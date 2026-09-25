@@ -48,6 +48,27 @@ export const SOCIAL_IDENTITY_FIELDS = {
   telegram: 'id_telegram',
 } as const satisfies Record<LinkableSocialProvider, string>;
 
+/**
+ * Every `User` field that holds a Firebase login uid: the one the account
+ * registered with, plus the Google, Facebook and email-password logins linked
+ * from Profile.
+ *
+ * One uid is one login at Google, so it may sit on only one account, in
+ * whichever of these fields (#2804). The unique index on each field cannot see
+ * a uid that is `id_firebase` on one account and `id_google` on another, so
+ * the link paths check them in the service (all of them, unless the uid is
+ * already the linking account's main login). Erasure reads the same list
+ * (#2800).
+ */
+export const FIREBASE_LOGIN_FIELDS = [
+  'id_firebase',
+  'id_google',
+  'id_facebook',
+  'id_password',
+] as const;
+
+export type FirebaseLoginField = (typeof FIREBASE_LOGIN_FIELDS)[number];
+
 export function isLinkableSocialProvider(
   value: string,
 ): value is LinkableSocialProvider {

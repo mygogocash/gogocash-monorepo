@@ -155,9 +155,12 @@ export class User {
    * The ''-collision trap applies to ALL FOUR: sparse skips only documents
    * where the field is MISSING; `''` is a real indexed value, so the first
    * document writing `''` claims it and every later `''` write throws
-   * E11000. Registration dodges `mobile_1` by OMITTING the field instead of
-   * writing `''` (see auth.service.ts, registration payload) — any new writer
-   * of mobile/phone/wallet_address/email must do the same.
+   * E11000. Registration dodges `mobile_1` and `email_1` by OMITTING the field
+   * instead of writing `''`: `canonicalizeRegistrationUser`
+   * (account-registration.service.ts) drops any blank or non-string
+   * email/mobile for every registration caller (#2801). That is also why
+   * neither prop may take a `default`. Any new writer of
+   * mobile/phone/wallet_address/email must omit blanks the same way.
    *
    * Do NOT declare these indexes on this schema: it is legacy auto-indexed
    * (see the `revenuecat_app_user_id` note below), so a declaration with even
@@ -487,6 +490,11 @@ UserSchema.index(
 // `id_line` predates this index. If a duplicate pair exists in an environment,
 // the build fails there and must be reconciled before it can be created; see the
 // same operator step `uniq_user_id_telegram` needed.
+//
+// Each index covers one field. A Firebase uid can also sit in a DIFFERENT field
+// on another account (one account's `id_firebase`, another's `id_google`), which
+// none of them sees; the link paths check for that in the service instead
+// (`UserService.firebaseLoginHeldByAnotherAccount`, #2804).
 for (const field of [
   'id_line',
   'id_google',

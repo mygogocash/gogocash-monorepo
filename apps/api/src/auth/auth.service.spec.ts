@@ -67,6 +67,7 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { AuthService } from './auth.service';
+import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 import { TelegramAuthDto } from './dto/auth.dto';
 
 // Mongo ObjectId-ish strings the service feeds into `new Types.ObjectId(...)`.
@@ -124,6 +125,8 @@ function makeService(
     // Duplicate-binding preflight (#620B). 0 and 1 both mean "not ambiguous";
     // the tests that need the ambiguous state override this with 2.
     countBy: jest.fn().mockResolvedValue(0),
+    // #2804 — "does another account already sign in with this Firebase login".
+    firebaseLoginHeldByAnotherAccount: jest.fn().mockResolvedValue(false),
     // #1880 — default to "account exists, now at version 1" so only the
     // revocation tests need to care.
     incrementSessionVersion: jest.fn().mockResolvedValue(1),
@@ -1317,25 +1320,29 @@ describe('AuthService', () => {
         'member@gogocash.co',
         'password-uid',
       );
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).toHaveBeenCalledWith(
+        currentUser._id,
+        'password-uid',
+        FIREBASE_LOGIN_FIELDS,
+      );
       expect(userService.update).not.toHaveBeenCalled();
     });
 
-    it('given a password uid that already belongs to another account > then refuses before claiming', async () => {
+    // Sign-in matches id_firebase first, so the account whose main login this
+    // is owns it; a stale Google/Facebook link elsewhere cannot block it.
+    it('given the password uid is already the main login of this account > then other link fields are skipped', async () => {
       const currentUser = makeUser({
-        id_firebase: 'line_U123',
-        email: '',
-        provider: 'line',
-      });
-      const otherUser = makeUser({
-        _id: { toString: () => '507f191e810c19729de860eb' },
         id_firebase: 'password-uid',
+        email: '',
+        email_verified: false,
+        provider: 'google.com',
       });
       const { service, userService, jwtService } = makeService({
         userService: {
-          findOne: jest
-            .fn()
-            .mockResolvedValueOnce(currentUser)
-            .mockResolvedValueOnce(otherUser),
+          findOne: jest.fn().mockResolvedValue(currentUser),
+          claimVerifiedEmail: jest.fn().mockResolvedValue(currentUser),
         },
       });
       jwtService.verify.mockReturnValue({
@@ -1350,7 +1357,89 @@ describe('AuthService', () => {
 
       await expect(
         service.linkEmailPassword('fb-token', USER_ID, 'otp-token'),
-      ).rejects.toBeInstanceOf(ConflictException);
+      ).resolves.toMatchObject({ uid: 'password-uid' });
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).toHaveBeenCalledWith(currentUser._id, 'password-uid', [
+        'id_firebase',
+        'id_password',
+      ]);
+    });
+
+    /**
+     * #2804 — the password uid can already be another account's main login,
+     * its email-password login, or its Google/Facebook link (one Firebase
+     * login can carry a password and a social provider). Checking only
+     * `id_firebase` and `id_password` missed the last two.
+     */
+    it('given a password uid that another account already signs in with > then refuses before claiming', async () => {
+      const currentUser = makeUser({
+        id_firebase: 'line_U123',
+        email: '',
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(currentUser),
+          firebaseLoginHeldByAnotherAccount: jest.fn().mockResolvedValue(true),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'member@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.linkEmailPassword('fb-token', USER_ID, 'otp-token'),
+      ).rejects.toEqual(
+        expect.objectContaining({
+          constructor: ConflictException,
+          message:
+            'This email is already linked to another account. Sign in with that account or use a different email.',
+        }),
+      );
+      expect(
+        userService.firebaseLoginHeldByAnotherAccount,
+      ).toHaveBeenCalledWith(
+        currentUser._id,
+        'password-uid',
+        FIREBASE_LOGIN_FIELDS,
+      );
+      expect(userService.claimVerifiedEmail).not.toHaveBeenCalled();
+    });
+
+    it('given who else signs in with the password uid cannot be checked > then fails without claiming', async () => {
+      const currentUser = makeUser({
+        id_firebase: 'line_U123',
+        email: '',
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(currentUser),
+          firebaseLoginHeldByAnotherAccount: jest
+            .fn()
+            .mockRejectedValue(new Error('mongo timeout')),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'member@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.linkEmailPassword('fb-token', USER_ID, 'otp-token'),
+      ).rejects.toThrow('mongo timeout');
       expect(userService.claimVerifiedEmail).not.toHaveBeenCalled();
     });
 
@@ -3052,6 +3141,46 @@ describe('AuthService', () => {
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
       expect(jwtService.sign).toHaveBeenCalled();
+    });
+
+    it('signInMiniPaySiwe > given a new wallet > then it OMITS email instead of writing the empty string', async () => {
+      // #2801: a wallet carries no email. `users` has a UNIQUE sparse index
+      // `email_1`, and '' is a real value to it: the first MiniPay account
+      // claimed the empty string and every later MiniPay signup died with
+      //   E11000 duplicate key ... index: email_1 dup key: { email: "" }
+      // Same trap as mobile_1 above. Asserting ABSENCE (not '') is the point.
+      const created = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const registerVerified = jest.fn().mockResolvedValue({
+        created: true,
+        user: created,
+      });
+      const { service, siweNonceModel } = makeService({
+        accountRegistration: { registerVerified },
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          age_attested: true,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).resolves.toMatchObject({ is_new_user: true });
+
+      // Guard the assertion below against going vacuous: if registration was
+      // never reached, an absent `email` would "pass" while proving nothing.
+      expect(registerVerified).toHaveBeenCalledTimes(1);
+      const written = registerVerified.mock.calls[0][0].user;
+      expect(written).not.toHaveProperty('email');
     });
 
     // #1060 Phase 4 dual-write. The mirror row must be written AFTER the
