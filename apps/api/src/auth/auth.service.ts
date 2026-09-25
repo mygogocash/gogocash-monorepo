@@ -2161,7 +2161,9 @@ export class AuthService {
         user: {
           address: address.toLowerCase(),
           id_crossmint: '',
-          email: '',
+          // No `email`: a wallet carries none, and writing '' would claim the
+          // empty string in production's UNIQUE sparse `email_1` index, so
+          // every later MiniPay signup failed with E11000 (#2801).
           username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
           id_twitter: '',
           id_firebase: syntheticFirebaseId,

@@ -610,6 +610,110 @@ describe('AccountRegistrationService', () => {
     );
   });
 
+  // #2801: production `users` carries UNIQUE sparse `email_1` and `mobile_1`
+  // (docs/mongo-index-baseline.md). Sparse skips only a MISSING field — '' and
+  // null are real indexed values, so the first account written with one claims
+  // it and every later signup dies with E11000. Asserting the key is ABSENT
+  // (not merely falsy) is the whole point.
+  it.each([
+    ['an empty string', ''],
+    ['whitespace', '   '],
+    ['null', null],
+    ['a non-string', 42],
+  ])(
+    'omits %s email so it never claims a slot in the unique email index',
+    async (_label, email) => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: { ...input().user, email },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      // Guard against a vacuous pass: an absent key proves nothing unless the
+      // account write was actually reached.
+      expect(mocks.userModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.userModel.create.mock.calls[0][0][0]).not.toHaveProperty(
+        'email',
+      );
+    },
+  );
+
+  it.each([
+    ['an empty string', ''],
+    ['whitespace', '   '],
+    ['null', null],
+  ])(
+    'omits %s mobile so it never claims a slot in the unique mobile index',
+    async (_label, mobile) => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: { ...input().user, mobile },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(mocks.userModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.userModel.create.mock.calls[0][0][0]).not.toHaveProperty(
+        'mobile',
+      );
+    },
+  );
+
+  it('omits a blank email on the legacy-compatible upsert path too', async () => {
+    // The legacy path writes through findOneAndUpdate rather than create, so
+    // the omission must hold there as well.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, email: '' },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(
+      mocks.userModel.findOneAndUpdate.mock.calls[0][1],
+    ).not.toHaveProperty('email');
+  });
+
+  it('persists a real email and mobile exactly as supplied', async () => {
+    // Positive control: only blanks are dropped. A real value is neither
+    // trimmed nor lower-cased here — changing its case could newly collide
+    // with a stored row in the same unique index.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: {
+          ...input().user,
+          email: 'New.Member@Example.com',
+          mobile: '+66811111111',
+        },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          email: 'New.Member@Example.com',
+          mobile: '+66811111111',
+        }),
+      ],
+      expect.anything(),
+    );
+  });
+
   it('returns an existing account as login and emits nothing', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
     const existing = {
