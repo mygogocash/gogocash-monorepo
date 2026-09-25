@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -45,10 +46,19 @@ function rowMatches(
       );
     }
     if (expected === null) return row[key] == null;
-    if (typeof expected === 'string') return row[key] === expected;
+    if (typeof expected === 'string') {
+      // As in Mongo: a string matches an array field that contains it.
+      const value = row[key];
+      return Array.isArray(value)
+        ? value.includes(expected)
+        : value === expected;
+    }
     const operators = expected as Record<string, unknown>;
     if (Object.keys(operators).length === 1 && '$ne' in operators) {
       return String(row[key]) !== String(operators.$ne);
+    }
+    if (Object.keys(operators).length === 1 && '$in' in operators) {
+      return (operators.$in as unknown[]).includes(row[key]);
     }
     throw new Error(`rowMatches: unsupported filter on "${key}"`);
   });
@@ -70,6 +80,8 @@ describe('UserService account deletion', () => {
   let exists: jest.Mock;
   let deleteManyQuestActivities: jest.Mock;
   let deleteFirebaseUser: jest.Mock;
+  let findFirebaseUserByPhone: jest.Mock;
+  let findFirebaseUser: jest.Mock;
   let analytics: { capture: jest.Mock };
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
@@ -90,6 +102,14 @@ describe('UserService account deletion', () => {
       .fn()
       .mockResolvedValue({ deletedCount: 0 });
     deleteFirebaseUser = jest.fn().mockResolvedValue(undefined);
+    // #2803 — no login holds the number unless a test says so.
+    findFirebaseUserByPhone = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+    // A login holds no number unless a test says so.
+    findFirebaseUser = jest.fn(async (uid: string) => ({ uid }));
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     posthogPersonDeletion = {
       enqueueDeletion: jest.fn().mockResolvedValue({ status: 'pending' }),
@@ -110,8 +130,13 @@ describe('UserService account deletion', () => {
       deletedCount: 0,
     });
     opsAlerts = { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
+    // Module-level mocks: without this their call history spans tests.
+    (getAdminAuth as jest.Mock).mockClear();
+    (getSecondaryAdminAuth as jest.Mock).mockClear();
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
+      getUserByPhoneNumber: findFirebaseUserByPhone,
+      getUser: findFirebaseUser,
     });
     // No old (cutover) project unless a test sets one up (#2798).
     (getSecondaryAdminAuth as jest.Mock).mockReturnValue(null);
@@ -291,6 +316,8 @@ describe('UserService account deletion', () => {
           id_google: '',
           id_facebook: '',
           id_password: '',
+          // #2803 — the phone logins' ids. Any not yet removed are queued.
+          firebase_phone_uids: '',
           // Withdrawn identity documents — no longer schema fields, so the
           // purge removes the keys instead of blanking them.
           id_card: '',
@@ -548,6 +575,7 @@ describe('UserService account deletion', () => {
       id_google: '',
       id_facebook: '',
       id_password: '',
+      firebase_phone_uids: '',
       id_card: '',
       passport: '',
     });
@@ -859,10 +887,13 @@ describe('UserService account deletion', () => {
       const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
       (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
         deleteUser: oldProjectDelete,
+        getUser: jest.fn(async (uid: string) => ({ uid })),
       });
-      deleteFirebaseUser.mockRejectedValue(
-        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
-      );
+      const notInCurrentProject = Object.assign(new Error('no user'), {
+        code: 'auth/user-not-found',
+      });
+      deleteFirebaseUser.mockRejectedValue(notInCurrentProject);
+      findFirebaseUser.mockRejectedValue(notInCurrentProject);
       const dueUser = { _id: new Types.ObjectId(), id_firebase: 'uid-old' };
       users({ due: [dueUser] });
 
@@ -877,10 +908,13 @@ describe('UserService account deletion', () => {
     it('given the old project cannot remove it either > then the login is queued, not counted as gone', async () => {
       (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
         deleteUser: jest.fn().mockRejectedValue(new Error('no credential')),
+        getUser: jest.fn(async (uid: string) => ({ uid })),
       });
-      deleteFirebaseUser.mockRejectedValue(
-        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
-      );
+      const notInCurrentProject = Object.assign(new Error('no user'), {
+        code: 'auth/user-not-found',
+      });
+      deleteFirebaseUser.mockRejectedValue(notInCurrentProject);
+      findFirebaseUser.mockRejectedValue(notInCurrentProject);
       const dueUser = { _id: new Types.ObjectId(), id_firebase: 'uid-old' };
       users({ due: [dueUser] });
 
@@ -946,6 +980,870 @@ describe('UserService account deletion', () => {
       await service.purgeDueAccountDeletions(new Date());
 
       expect(updateOne).not.toHaveBeenCalled();
+    });
+
+    /**
+     * #2803 — every phone check in the app (Profile, sign-in to an account
+     * made with another method) signs in to Firebase as a login of its own,
+     * which holds the phone number. Until #2803 none of their ids were kept,
+     * and erasure cleared the number, the only way to find them again.
+     */
+    describe('phone logins (#2803)', () => {
+      const phone = '+66812345678';
+      const notFound = () =>
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' });
+
+      it('given a phone login kept on the account > then it is removed with the others', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          firebase_phone_uids: ['uid-phone-a', 'uid-phone-b'],
+        };
+        users({ due: [dueUser] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(
+          deleteFirebaseUser.mock.calls.map(([uid]) => uid).sort(),
+        ).toEqual(['uid-phone-a', 'uid-phone-b']);
+        expect(updateOne.mock.calls[0][1].$unset).toHaveProperty(
+          'firebase_phone_uids',
+        );
+      });
+
+      it('given a verified phone whose login was never kept > then the login is found by the number and removed', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-google-main',
+          verified_phone_e164: phone,
+        };
+        users({ due: [dueUser] });
+        // The account being erased holds the number itself; that must not
+        // count as a live account holding it.
+        usersCollection([dueUser]);
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+        findFirebaseUser.mockResolvedValue({
+          uid: 'uid-phone',
+          phoneNumber: phone,
+        });
+
+        const purged = await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).toHaveBeenCalledWith(phone);
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-google-main');
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+        const [, update] = updateOne.mock.calls[0];
+        expect(update.$set).not.toHaveProperty('firebase_uids_pending_delete');
+        expect(update.$set).not.toHaveProperty(
+          'firebase_phones_pending_lookup',
+        );
+        expect(update.$unset).toHaveProperty('verified_phone_e164');
+        expect(purged).toBe(1);
+      });
+
+      it('given the phone login found by number is the main login > then it is removed once', async () => {
+        // An account made by phone sign-in holds that login in id_firebase.
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-phone',
+          verified_phone_e164: phone,
+        };
+        users({ due: [dueUser] });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledTimes(1);
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+      });
+
+      /**
+       * #2798 — a number checked on an old build has its own login in the old
+       * (cutover) project, under a different id.
+       */
+      it('given the old project also holds a login for the number > then that one is removed from the old project', async () => {
+        const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
+        const oldProjectFind = jest
+          .fn()
+          .mockResolvedValue({ uid: 'uid-phone-old' });
+        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          deleteUser: oldProjectDelete,
+          getUserByPhoneNumber: oldProjectFind,
+          getUser: jest.fn(async (uid: string) => ({ uid })),
+        });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone-new' });
+        deleteFirebaseUser.mockImplementation(async (uid: string) => {
+          if (uid === 'uid-phone-old') throw notFound();
+        });
+        findFirebaseUser.mockImplementation(async (uid: string) => {
+          if (uid === 'uid-phone-old') throw notFound();
+          return { uid };
+        });
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          verified_phone_e164: phone,
+        };
+        users({ due: [dueUser] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(oldProjectFind).toHaveBeenCalledWith(phone);
+        // Starting the old project's app first would stop the default app
+        // from ever starting in this process.
+        expect(
+          (getAdminAuth as jest.Mock).mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          (getSecondaryAdminAuth as jest.Mock).mock.invocationCallOrder[0],
+        );
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone-new');
+        expect(oldProjectDelete).toHaveBeenCalledWith('uid-phone-old');
+        const [, update] = updateOne.mock.calls[0];
+        expect(update.$set).not.toHaveProperty('firebase_uids_pending_delete');
+        expect(update.$set).not.toHaveProperty(
+          'firebase_phones_pending_lookup',
+        );
+      });
+
+      it('given Google cannot be asked who holds the number > then our data is still erased and only the number is held for the next run', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-main',
+          verified_phone_e164: phone,
+          mobile: phone,
+        };
+        users({ due: [dueUser] });
+        // An error that carries the number must not carry it into a log.
+        findFirebaseUserByPhone.mockRejectedValue(
+          Object.assign(new Error(`lookup failed for ${phone}`), {
+            code: 'auth/internal-error',
+          }),
+        );
+        const logged = [
+          jest.spyOn(Logger.prototype, 'error'),
+          jest.spyOn(Logger.prototype, 'warn'),
+        ];
+
+        const purged = await service.purgeDueAccountDeletions(new Date());
+
+        for (const spy of logged) {
+          expect(JSON.stringify(spy.mock.calls)).not.toContain('812345678');
+          spy.mockRestore();
+        }
+        // Never skipped on Google's account: that is what left every byte of
+        // a person's data in place every night before #2781.
+        expect(deleteManyWithdrawMethods).toHaveBeenCalledWith({
+          user_id: dueUser._id,
+        });
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
+        const [, update] = updateOne.mock.calls[0];
+        expect(update.$set.firebase_phones_pending_lookup).toEqual([phone]);
+        expect(update.$set).not.toHaveProperty('firebase_uids_pending_delete');
+        expect(update.$unset).toEqual(
+          expect.objectContaining({ mobile: '', verified_phone_e164: '' }),
+        );
+        expect(purged).toBe(1);
+      });
+
+      it('given the old project cannot be asked but the current one found a login > then that login is removed and the number is still held', async () => {
+        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          deleteUser: jest.fn(),
+          getUserByPhoneNumber: jest
+            .fn()
+            .mockRejectedValue(new Error('no credential')),
+        });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone-new' });
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          verified_phone_e164: phone,
+        };
+        users({ due: [dueUser] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone-new');
+        expect(
+          updateOne.mock.calls[0][1].$set.firebase_phones_pending_lookup,
+        ).toEqual([phone]);
+      });
+
+      it('given the login found by number cannot be removed > then its id is queued like any other login and the number is not kept', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          verified_phone_e164: phone,
+        };
+        users({ due: [dueUser] });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+        deleteFirebaseUser.mockRejectedValue(new Error('firebase down'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        const [, update] = updateOne.mock.calls[0];
+        expect(update.$set.firebase_uids_pending_delete).toEqual(['uid-phone']);
+        expect(update.$set).not.toHaveProperty(
+          'firebase_phones_pending_lookup',
+        );
+      });
+
+      it('given another live account signs in with the phone login > then it is left alone and not queued', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-main',
+          verified_phone_e164: phone,
+        };
+        const otherAccount = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-phone',
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser, otherAccount]);
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+
+        const purged = await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
+        expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-phone');
+        expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+          'firebase_uids_pending_delete',
+        );
+        expect(purged).toBe(1);
+      });
+
+      /**
+       * `firebase_phone_uids` is history, not a sign-in. It only grows, and a
+       * number can move to another account, which then gets the same login
+       * from Firebase. Another account listing a login says nothing about who
+       * uses it now.
+       */
+      it('given another live account once kept the login but no longer holds its number > then it is still removed', async () => {
+        // B verified the number first, then changed it. A verified the freed
+        // number and Firebase handed back the same login.
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-google-a',
+          verified_phone_e164: phone,
+        };
+        const earlierHolder = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-google-b',
+          verified_phone_e164: '+66899999999',
+          firebase_phone_uids: ['uid-phone'],
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser, earlierHolder]);
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+        findFirebaseUser.mockResolvedValue({
+          uid: 'uid-phone',
+          phoneNumber: phone,
+        });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+        expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+          'firebase_uids_pending_delete',
+        );
+      });
+
+      it('given an account made by phone sign-in whose login another account once kept > then its main login is still removed', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-phone',
+          verified_phone_e164: phone,
+        };
+        const earlierHolder = {
+          _id: new Types.ObjectId(),
+          verified_phone_e164: '+66899999999',
+          firebase_phone_uids: ['uid-phone'],
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser, earlierHolder]);
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+        findFirebaseUser.mockResolvedValue({
+          uid: 'uid-phone',
+          phoneNumber: phone,
+        });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+      });
+
+      it.each(['verified_phone_e164', 'mobile'])(
+        'given a kept phone login whose number a live account holds in %s now > then it is left alone and not queued',
+        async (field) => {
+          // The erased account changed its number, and someone verified the
+          // old one since. Firebase keeps one login per number, so that
+          // login is how they sign in now.
+          const oldNumber = '+66899999999';
+          const dueUser = {
+            _id: new Types.ObjectId(),
+            id_firebase: 'uid-main',
+            verified_phone_e164: phone,
+            firebase_phone_uids: ['uid-old-number'],
+          };
+          const newHolder = { _id: new Types.ObjectId(), [field]: oldNumber };
+          users({ due: [dueUser] });
+          usersCollection([dueUser, newHolder]);
+          findFirebaseUser.mockImplementation(async (uid: string) =>
+            uid === 'uid-old-number'
+              ? { uid, phoneNumber: oldNumber }
+              : { uid },
+          );
+
+          const purged = await service.purgeDueAccountDeletions(new Date());
+
+          expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
+          expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-old-number');
+          expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+            'firebase_uids_pending_delete',
+          );
+          expect(purged).toBe(1);
+        },
+      );
+
+      it('given the login is in the old project and a live account holds its number > then it is left alone', async () => {
+        const oldNumber = '+66899999999';
+        const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
+        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          deleteUser: oldProjectDelete,
+          getUserByPhoneNumber: jest.fn().mockRejectedValue(notFound()),
+          getUser: jest.fn(async (uid: string) => ({
+            uid,
+            phoneNumber: oldNumber,
+          })),
+        });
+        findFirebaseUser.mockImplementation(async (uid: string) => {
+          if (uid === 'uid-old-project') throw notFound();
+          return { uid };
+        });
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          firebase_phone_uids: ['uid-old-project'],
+        };
+        const newHolder = {
+          _id: new Types.ObjectId(),
+          verified_phone_e164: oldNumber,
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser, newHolder]);
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(oldProjectDelete).not.toHaveBeenCalled();
+      });
+
+      it('given Google cannot say which number a login holds > then it is queued, not removed', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          firebase_phone_uids: ['uid-phone-a'],
+        };
+        users({ due: [dueUser] });
+        findFirebaseUser.mockRejectedValue(new Error('no credential'));
+
+        const purged = await service.purgeDueAccountDeletions(new Date());
+
+        // Never removed on a guess: the retry asks again next run.
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(
+          updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
+        ).toEqual(['uid-phone-a']);
+        expect(purged).toBe(1);
+      });
+
+      /**
+       * Before 2026-07-15 (640c3bc16) the Profile check saved the verified
+       * number in `mobile` only, and nothing has copied it across since.
+       */
+      it('given a number verified before verified_phone_e164 existed > then its login is found through mobile and removed', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-google-main',
+          mobile: phone,
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser]);
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).toHaveBeenCalledWith(phone);
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+      });
+
+      it('given only mobile holds the number and Google cannot be asked > then that number is held for the next run', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-google-main',
+          mobile: phone,
+        };
+        users({ due: [dueUser] });
+        findFirebaseUserByPhone.mockRejectedValue(new Error('no credential'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(
+          updateOne.mock.calls[0][1].$set.firebase_phones_pending_lookup,
+        ).toEqual([phone]);
+      });
+
+      it('given a verified number and a different mobile > then only the verified number is looked up', async () => {
+        // An admin can change `mobile` without any check.
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-main',
+          verified_phone_e164: phone,
+          mobile: '+66899999999',
+        };
+        users({ due: [dueUser] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).toHaveBeenCalledTimes(1);
+        expect(findFirebaseUserByPhone).toHaveBeenCalledWith(phone);
+      });
+
+      it('given only a Thai national-format mobile > then its login is found under +66 and removed', async () => {
+        // Phone sign-in found older Thai accounts by this form and never
+        // rewrote it, so the login holding the number is theirs.
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-google-main',
+          mobile: '0812345678',
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser]);
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).toHaveBeenCalledWith(phone);
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+      });
+
+      it('given a mobile that is no phone form we know > then Google is not asked', async () => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-main',
+          mobile: '12345',
+        };
+        users({ due: [dueUser] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+      });
+
+      it('given a kept phone login whose number only an erased account still holds > then it is removed', async () => {
+        // Accounts erased before verified_phone_e164 joined the purge still
+        // carry it. Nobody live holds the number.
+        const oldNumber = '+66899999999';
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-main',
+          firebase_phone_uids: ['uid-old-number'],
+        };
+        const erasedHolder = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          verified_phone_e164: oldNumber,
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser, erasedHolder]);
+        findFirebaseUser.mockResolvedValue({
+          uid: 'uid-old-number',
+          phoneNumber: oldNumber,
+        });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-old-number');
+      });
+
+      it('given the old project cannot say which number its login holds > then the login is queued, not removed', async () => {
+        const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
+        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          deleteUser: oldProjectDelete,
+          getUserByPhoneNumber: jest.fn().mockRejectedValue(notFound()),
+          getUser: jest.fn().mockRejectedValue(new Error('no credential')),
+        });
+        findFirebaseUser.mockRejectedValue(notFound());
+        deleteFirebaseUser.mockRejectedValue(notFound());
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'line_U123',
+          firebase_phone_uids: ['uid-old-project'],
+        };
+        users({ due: [dueUser] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(oldProjectDelete).not.toHaveBeenCalled();
+        expect(
+          updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
+        ).toEqual(['uid-old-project']);
+      });
+
+      it.each([
+        ['a national number', '0812345678'],
+        ['spaces', '+66 81 234 5678'],
+        ['a blank', '  '],
+      ])(
+        'given a stored number with %s > then Google is not asked and nothing is held',
+        async (_kind, stored) => {
+          // Firebase holds numbers in E.164 only, so no login can hold this.
+          const dueUser = {
+            _id: new Types.ObjectId(),
+            id_firebase: 'uid-main',
+            verified_phone_e164: stored,
+          };
+          users({ due: [dueUser] });
+
+          await service.purgeDueAccountDeletions(new Date());
+
+          expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+          expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+            'firebase_phones_pending_lookup',
+          );
+        },
+      );
+
+      it('given an erased account whose number could not be looked up > then the next run finds its login, removes it and clears the number', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(find).toHaveBeenCalledWith(
+          expect.objectContaining({
+            $or: expect.arrayContaining([
+              { 'firebase_phones_pending_lookup.0': { $exists: true } },
+            ]),
+          }),
+          expect.objectContaining({ firebase_phones_pending_lookup: 1 }),
+        );
+        expect(findFirebaseUserByPhone).toHaveBeenCalledWith(phone);
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone');
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+              firebase_phones_pending_lookup: '',
+            },
+          },
+        );
+      });
+
+      it('given the retry finds no login for the number > then the number is cleared', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+              firebase_phones_pending_lookup: '',
+            },
+          },
+        );
+      });
+
+      it('given the retry finds the login but cannot remove it > then its id is queued and the number is cleared', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+        deleteFirebaseUser.mockRejectedValue(new Error('firebase down'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $set: { firebase_uids_pending_delete: ['uid-phone'] },
+            $unset: {
+              firebase_uid_pending_delete: '',
+              firebase_phones_pending_lookup: '',
+            },
+          },
+        );
+      });
+
+      it('given Google still cannot be asked > then the number stays for the next run', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        findFirebaseUserByPhone.mockRejectedValue(new Error('no credential'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given a queued login and a held number where only the login goes > then only the number stays', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_uids_pending_delete: ['uid-queued'],
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        findFirebaseUserByPhone.mockRejectedValue(new Error('no credential'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-queued');
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $set: { firebase_phones_pending_lookup: [phone] },
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+            },
+          },
+        );
+        expect(opsAlerts.dispatch.mock.calls[0][0].vars.loginsPending).toBe(
+          '1',
+        );
+      });
+
+      it('given a live account now verifies with that number > then the retry does not ask Google and drops the number', async () => {
+        // The number was released by the erasure and someone verified it
+        // since. Its login at Google is how they sign in now.
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        const newOwner = {
+          _id: new Types.ObjectId(),
+          verified_phone_e164: phone,
+        };
+        users({ pending: [erased] });
+        usersCollection([erased, newOwner]);
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+              firebase_phones_pending_lookup: '',
+            },
+          },
+        );
+      });
+
+      it('given the retry cannot check who holds the number now > then Google is not asked and the number stays', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        exists.mockRejectedValue(new Error('mongo timeout'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+        expect(updateOne).not.toHaveBeenCalled();
+      });
+
+      it('given the retry finds a login in the current project but cannot ask the old one > then that login goes and the number stays', async () => {
+        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          deleteUser: jest.fn(),
+          getUserByPhoneNumber: jest
+            .fn()
+            .mockRejectedValue(new Error('no credential')),
+        });
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone-new' });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-phone-new');
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $set: { firebase_phones_pending_lookup: [phone] },
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+            },
+          },
+        );
+      });
+
+      it('given a queued login whose number a live account verifies with now > then the retry leaves it and drops it from the queue', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_uids_pending_delete: ['uid-queued'],
+        };
+        const newHolder = {
+          _id: new Types.ObjectId(),
+          verified_phone_e164: phone,
+        };
+        users({ pending: [erased] });
+        usersCollection([erased, newHolder]);
+        findFirebaseUser.mockResolvedValue({
+          uid: 'uid-queued',
+          phoneNumber: phone,
+        });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+            },
+          },
+        );
+      });
+
+      it('given the retry cannot write the row back > then its held number still counts as waiting', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        updateOne.mockRejectedValue(new Error('mongo down'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(opsAlerts.dispatch.mock.calls[0][0].vars.loginsPending).toBe(
+          '1',
+        );
+      });
+
+      it('given the retry cannot check one queued login > then that one stays queued and the others are still removed', async () => {
+        // The check reads from Google now; one login it cannot read must not
+        // hold back the rest of the row.
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_uids_pending_delete: ['uid-unreadable', 'uid-removable'],
+        };
+        users({ pending: [erased] });
+        findFirebaseUser.mockImplementation(async (uid: string) => {
+          if (uid === 'uid-unreadable') throw new Error('no credential');
+          return { uid };
+        });
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        // Never removed on a guess.
+        expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-unreadable');
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-removable');
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $set: { firebase_uids_pending_delete: ['uid-unreadable'] },
+            $unset: { firebase_uid_pending_delete: '' },
+          },
+        );
+        expect(opsAlerts.dispatch.mock.calls[0][0].vars.loginsPending).toBe(
+          '1',
+        );
+      });
+
+      it('given the retry finds the login for a held number but cannot check it > then the login is queued and the number dropped', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        users({ pending: [erased] });
+        findFirebaseUserByPhone.mockResolvedValue({ uid: 'uid-phone' });
+        findFirebaseUser.mockRejectedValue(new Error('no credential'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $set: { firebase_uids_pending_delete: ['uid-phone'] },
+            $unset: {
+              firebase_uid_pending_delete: '',
+              firebase_phones_pending_lookup: '',
+            },
+          },
+        );
+        expect(opsAlerts.dispatch.mock.calls[0][0].vars.loginsPending).toBe(
+          '1',
+        );
+      });
+
+      it('given a live account holds the number in its Thai national form > then the retry does not ask Google and drops the number', async () => {
+        const erased = {
+          _id: new Types.ObjectId(),
+          anonymized_at: new Date(),
+          firebase_phones_pending_lookup: [phone],
+        };
+        const legacyHolder = {
+          _id: new Types.ObjectId(),
+          mobile: '0812345678',
+        };
+        users({ pending: [erased] });
+        usersCollection([erased, legacyHolder]);
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(findFirebaseUserByPhone).not.toHaveBeenCalled();
+        expect(updateOne).toHaveBeenCalledWith(
+          { _id: erased._id },
+          {
+            $unset: {
+              firebase_uids_pending_delete: '',
+              firebase_uid_pending_delete: '',
+              firebase_phones_pending_lookup: '',
+            },
+          },
+        );
+      });
     });
   });
 
@@ -1026,6 +1924,49 @@ describe('UserService account deletion', () => {
       );
     });
 
+    it('given a number Google could not be asked about > then it counts as a login still to remove, and the alert does not carry it', async () => {
+      // #2803
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-fine',
+        verified_phone_e164: '+66812345678',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      findFirebaseUserByPhone.mockRejectedValue(new Error('no credential'));
+
+      await service.purgeDueAccountDeletions(night);
+
+      const [alert] = opsAlerts.dispatch.mock.calls[0];
+      expect(alert.vars).toEqual(
+        expect.objectContaining({ count: '0', loginsPending: '1' }),
+      );
+      expect(JSON.stringify(alert)).not.toContain('812345678');
+    });
+
+    it('given a held number the retry still cannot look up > then it counts as a login still to remove', async () => {
+      const erased = {
+        _id: new Types.ObjectId(),
+        anonymized_at: new Date(),
+        firebase_phones_pending_lookup: ['+66812345678'],
+      };
+      find.mockImplementation((filter: Record<string, unknown>) => ({
+        exec: jest
+          .fn()
+          .mockResolvedValue(
+            JSON.stringify(filter).includes('pending_delete') ? [erased] : [],
+          ),
+      }));
+      findFirebaseUserByPhone.mockRejectedValue(new Error('no credential'));
+
+      await service.purgeDueAccountDeletions(night);
+
+      const [alert] = opsAlerts.dispatch.mock.calls[0];
+      expect(alert.vars).toEqual(
+        expect.objectContaining({ count: '0', loginsPending: '1' }),
+      );
+      expect(JSON.stringify(alert)).not.toContain('812345678');
+    });
+
     it('given every erasure finished > then no alert is sent', async () => {
       const dueUser = { _id: new Types.ObjectId(), id_firebase: 'uid-fine' };
       find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
@@ -1102,6 +2043,10 @@ describe('UserService account deletion', () => {
         'held only until each queued login is removed, then cleared',
       firebase_uid_pending_delete:
         'held only until the login removal succeeds, then cleared',
+      // #2803 — present only when Google could not be asked which logins hold
+      // the verified number; the retry clears it once they are found.
+      firebase_phones_pending_lookup:
+        'held only until the phone logins holding the number are found, then cleared',
 
       // Contract evidence. Pseudonymous, and the basis for defending a claim
       // about what the person agreed to. Same rationale the code already

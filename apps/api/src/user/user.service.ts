@@ -1192,8 +1192,18 @@ export class UserService {
    * #2345 — after the claim lands, enqueue a deferred referral recovery
    * outbox when this member was referred. Best-effort: a queue hiccup must
    * never fail the phone link (the identity write is the stronger invariant).
+   *
+   * #2803 — `phoneLoginUid` is the Firebase login the phone check signed in
+   * as. It holds the number at Google, so it is kept in the same write for
+   * account erasure to remove. Callers leave it out when it already is the
+   * account's `id_firebase`.
    */
-  async claimVerifiedPhone(id: Types.ObjectId | string, phoneE164: string) {
+  async claimVerifiedPhone(
+    id: Types.ObjectId | string,
+    phoneE164: string,
+    phoneLoginUid?: string,
+  ) {
+    const phoneLogin = phoneLoginUid?.trim();
     try {
       const updated = await this.userModel.findByIdAndUpdate(
         id,
@@ -1202,6 +1212,9 @@ export class UserService {
             mobile: phoneE164,
             verified_phone_e164: phoneE164,
           },
+          ...(phoneLogin
+            ? { $addToSet: { firebase_phone_uids: phoneLogin } }
+            : {}),
         },
         { returnDocument: 'after', runValidators: true },
       );
@@ -1528,18 +1541,25 @@ export class UserService {
    * Google, Facebook or email-password login linked from Profile. Each linked
    * one is a separate login at Google holding that provider's email, name and
    * photo. Stand-ins are left out; the same uid is never listed twice.
+   *
+   * #2803 — plus the phone logins kept since #2803. Each phone check signs in
+   * to Firebase as a login of its own, holding the number.
    */
   private static firebaseLoginsOf(user: {
     id_firebase?: string;
     id_google?: string;
     id_facebook?: string;
     id_password?: string;
+    firebase_phone_uids?: string[];
   }): string[] {
     const logins = [
       user.id_firebase,
       user.id_google,
       user.id_facebook,
       user.id_password,
+      ...(Array.isArray(user.firebase_phone_uids)
+        ? user.firebase_phone_uids
+        : []),
     ]
       .filter((uid): uid is string => typeof uid === 'string')
       .map((uid) => uid.trim())
@@ -1612,6 +1632,187 @@ export class UserService {
     return Boolean(owner);
   }
 
+  /** What Firebase stores a phone number as. */
+  private static readonly E164_PHONE = /^\+[1-9]\d{7,14}$/;
+
+  /**
+   * The forms `mobile` may hold this number in: E.164, and the Thai national
+   * form older accounts were stored with. Phone sign-in finds an account by
+   * the same forms (`phoneLoginLookupCandidates` in auth.service.ts).
+   */
+  private static mobileFormsOf(phoneE164: string): string[] {
+    return /^\+66\d{8,9}$/.test(phoneE164)
+      ? [phoneE164, `0${phoneE164.slice(3)}`]
+      : [phoneE164];
+  }
+
+  /**
+   * #2803 — the number this account's Firebase phone logins hold.
+   *
+   * Before `verified_phone_e164` existed (640c3bc16, 2026-07-15) it was only in
+   * `mobile`, and nothing copied it across: the Profile check saved it there in
+   * E.164, and phone sign-in found older Thai accounts by their national form
+   * without rewriting it. So `mobile` stands in, in either form. An admin can
+   * also change `mobile` without a check, which is why it is not used once
+   * `verified_phone_e164` is set; any login it finds still goes through the
+   * live-account checks.
+   */
+  private static verifiedNumberOf(user: {
+    verified_phone_e164?: string;
+    mobile?: string;
+  }): string | undefined {
+    const verified =
+      typeof user.verified_phone_e164 === 'string'
+        ? user.verified_phone_e164.trim()
+        : '';
+    if (verified) return verified;
+    const mobile = typeof user.mobile === 'string' ? user.mobile.trim() : '';
+    if (UserService.E164_PHONE.test(mobile)) return mobile;
+    return /^0\d{8,9}$/.test(mobile) ? `+66${mobile.slice(1)}` : undefined;
+  }
+
+  /**
+   * #2803 — whether a live account verifies with this number now, or holds it
+   * in `mobile` in a form phone sign-in would find it by. Both fields are
+   * unique.
+   */
+  private async numberHeldByLiveAccount(
+    erasedUserId: unknown,
+    phone: string,
+  ): Promise<boolean> {
+    const holder = await this.userModel.exists({
+      _id: { $ne: erasedUserId },
+      anonymized_at: null,
+      $or: [
+        { verified_phone_e164: phone },
+        { mobile: { $in: UserService.mobileFormsOf(phone) } },
+      ],
+    });
+    return Boolean(holder);
+  }
+
+  /**
+   * #2803 — the number a login holds at Google, from whichever project has
+   * the login. '' when it holds none or is gone from both.
+   */
+  private async numberOnLogin(firebaseUid: string): Promise<string> {
+    const isGone = (error: unknown) =>
+      (error as { code?: string })?.code === 'auth/user-not-found';
+    try {
+      return (await getAdminAuth().getUser(firebaseUid)).phoneNumber ?? '';
+    } catch (error) {
+      if (!isGone(error)) throw error;
+    }
+    const oldProject = getSecondaryAdminAuth();
+    if (!oldProject) return '';
+    try {
+      return (await oldProject.getUser(firebaseUid)).phoneNumber ?? '';
+    } catch (error) {
+      if (isGone(error)) return '';
+      throw error;
+    }
+  }
+
+  /**
+   * Whether a live account still depends on this login: it signs in with it,
+   * or (#2803) the login holds the number that account verifies with now.
+   * Firebase keeps one login per number, so when a number moves to another
+   * account its login goes with it.
+   *
+   * `firebase_phone_uids` is deliberately not asked. It is history, not a
+   * sign-in: it only grows, and another account listing a login says nothing
+   * about who uses it now.
+   */
+  private async loginInUseByLiveAccount(
+    erasedUserId: unknown,
+    firebaseUid: string,
+  ): Promise<boolean> {
+    if (await this.loginOwnedByLiveAccount(erasedUserId, firebaseUid)) {
+      return true;
+    }
+    const phone = await this.numberOnLogin(firebaseUid);
+    if (!UserService.E164_PHONE.test(phone)) return false;
+    return this.numberHeldByLiveAccount(erasedUserId, phone);
+  }
+
+  /**
+   * #2803 — the Firebase logins holding this number, in the current project
+   * and in the old one when it is set up. Before #2803 the ids of phone logins
+   * were never kept, so the verified number is the only way to find them.
+   * Firebase keeps one login per number in each project.
+   *
+   * `phoneLeft` is set when Google could not be asked, so the caller holds the
+   * number and asks again next run. Logins found before that are still
+   * returned and go tonight.
+   */
+  private async phoneLoginsOf(
+    erasedUserId: unknown,
+    verifiedPhone: string | undefined,
+    userIdHex: string,
+  ): Promise<{ found: string[]; phoneLeft?: string }> {
+    const phone = typeof verifiedPhone === 'string' ? verifiedPhone.trim() : '';
+    // No login can hold a number Firebase would not store.
+    if (!UserService.E164_PHONE.test(phone)) return { found: [] };
+
+    // Only the error code is logged: an error here must not carry the number.
+    const failure = (error: unknown) =>
+      (error as { code?: string | number })?.code ??
+      (error instanceof Error ? error.name : 'unknown error');
+
+    // An erased account releases its number. A live account that verified it
+    // since signs in with the login that holds it, so that login is theirs.
+    try {
+      if (await this.numberHeldByLiveAccount(erasedUserId, phone)) {
+        this.deletionLogger.warn(
+          `The number of user ${userIdHex} now belongs to a live account — its phone login is left in place`,
+        );
+        return { found: [] };
+      }
+    } catch (error) {
+      this.deletionLogger.error(
+        `Could not check who holds the number of user ${userIdHex} (${failure(error)}) — held for the next run`,
+      );
+      return { found: [], phoneLeft: phone };
+    }
+
+    const loginHolding = async (auth: {
+      getUserByPhoneNumber(phoneNumber: string): Promise<{ uid: string }>;
+    }) => {
+      try {
+        return (await auth.getUserByPhoneNumber(phone)).uid;
+      } catch (error) {
+        if ((error as { code?: string })?.code === 'auth/user-not-found') {
+          return undefined;
+        }
+        throw error;
+      }
+    };
+
+    const found: string[] = [];
+    try {
+      // The current project first. Starting the old project's Firebase app
+      // before the default one would stop the default from ever starting.
+      const current = await loginHolding(getAdminAuth());
+      if (current) found.push(current);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Firebase phone login lookup failed for user ${userIdHex} (${failure(error)}) — held for the next run`,
+      );
+      return { found, phoneLeft: phone };
+    }
+    try {
+      const oldProject = getSecondaryAdminAuth();
+      const old = oldProject ? await loginHolding(oldProject) : undefined;
+      if (old) found.push(old);
+    } catch (error) {
+      this.deletionLogger.error(
+        `Firebase phone login lookup failed in the old (cutover) project for user ${userIdHex} (${failure(error)}) — held for the next run`,
+      );
+      return { found, phoneLeft: phone };
+    }
+    return { found };
+  }
+
   /**
    * Removes every login on an account being erased. Returns the ones to try
    * again next run.
@@ -1620,6 +1821,9 @@ export class UserService {
    * another live account signs in with. That one is left alone. When the check
    * itself fails the login is queued, never removed on a guess: the retry asks
    * again before it removes anything.
+   *
+   * `foundByPhone` (#2803) are the logins that hold the account's number,
+   * which go through the same check.
    */
   private async removeFirebaseLoginsOf(
     user: {
@@ -1628,14 +1832,20 @@ export class UserService {
       id_google?: string;
       id_facebook?: string;
       id_password?: string;
+      firebase_phone_uids?: string[];
     },
     userIdHex: string,
+    foundByPhone: string[],
   ): Promise<string[]> {
     const loginsLeft: string[] = [];
-    for (const firebaseUid of UserService.firebaseLoginsOf(user)) {
+    const logins = new Set([
+      ...UserService.firebaseLoginsOf(user),
+      ...foundByPhone,
+    ]);
+    for (const firebaseUid of logins) {
       let usedElsewhere: boolean;
       try {
-        usedElsewhere = await this.loginOwnedByLiveAccount(
+        usedElsewhere = await this.loginInUseByLiveAccount(
           user._id,
           firebaseUid,
         );
@@ -1663,6 +1873,9 @@ export class UserService {
   /**
    * #2781 / #2800 — retries the logins of accounts already erased while Google
    * was unreachable. Returns how many logins are still waiting.
+   *
+   * #2803 — and the numbers Google could not be asked about. The logins found
+   * for a number join the queued ones, and the number is then dropped.
    */
   private async retryPendingFirebaseLoginRemovals(): Promise<number> {
     const pending = await this.userModel
@@ -1672,9 +1885,14 @@ export class UserService {
             { 'firebase_uids_pending_delete.0': { $exists: true } },
             // Queued by #2799 before the list existed.
             { firebase_uid_pending_delete: { $type: 'string' } },
+            { 'firebase_phones_pending_lookup.0': { $exists: true } },
           ],
         },
-        { firebase_uids_pending_delete: 1, firebase_uid_pending_delete: 1 },
+        {
+          firebase_uids_pending_delete: 1,
+          firebase_uid_pending_delete: 1,
+          firebase_phones_pending_lookup: 1,
+        },
       )
       .exec();
 
@@ -1684,20 +1902,49 @@ export class UserService {
         typeof user.firebase_uid_pending_delete === 'string'
           ? user.firebase_uid_pending_delete.trim()
           : '';
-      const queued = [
+      const queuedLogins = [
         ...new Set(
           [...(user.firebase_uids_pending_delete ?? []), legacy].filter(
             (uid) => typeof uid === 'string' && uid.length > 0,
           ),
         ),
       ];
-      if (queued.length === 0) continue;
+      const heldPhones = [
+        ...new Set(
+          (user.firebase_phones_pending_lookup ?? []).filter(
+            (phone) => typeof phone === 'string' && phone.length > 0,
+          ),
+        ),
+      ];
+      if (queuedLogins.length === 0 && heldPhones.length === 0) continue;
 
       const userIdHex = String(user._id);
       try {
+        const phonesLeft: string[] = [];
+        const foundByPhone: string[] = [];
+        for (const phone of heldPhones) {
+          const lookup = await this.phoneLoginsOf(user._id, phone, userIdHex);
+          foundByPhone.push(...lookup.found);
+          if (lookup.phoneLeft) phonesLeft.push(lookup.phoneLeft);
+        }
+        const queued = [...new Set([...queuedLogins, ...foundByPhone])];
+
         const remaining: string[] = [];
         for (const uid of queued) {
-          if (await this.loginOwnedByLiveAccount(user._id, uid)) {
+          // Each login on its own: the check now reads from Google, and one
+          // login it cannot read must not hold back the others.
+          let inUse: boolean;
+          try {
+            inUse = await this.loginInUseByLiveAccount(user._id, uid);
+          } catch (error) {
+            this.deletionLogger.error(
+              `Could not check who else uses a pending login of erased user ${userIdHex} — kept for the next run`,
+              error instanceof Error ? error.stack : String(error),
+            );
+            remaining.push(uid);
+            continue;
+          }
+          if (inUse) {
             this.deletionLogger.warn(
               `A pending login for erased user ${userIdHex} now belongs to a live account — left in place, no longer queued`,
             );
@@ -1708,26 +1955,33 @@ export class UserService {
           }
         }
 
-        // Nothing went and there is no old marker to fold in: leave the row.
-        if (remaining.length === queued.length && !legacy) {
-          stillPending += remaining.length;
+        // Nothing went, no number was answered, and there is no old marker to
+        // fold in: leave the row.
+        if (
+          remaining.length === queued.length &&
+          foundByPhone.length === 0 &&
+          phonesLeft.length === heldPhones.length &&
+          !legacy
+        ) {
+          stillPending += remaining.length + phonesLeft.length;
           continue;
+        }
+        const $set: Record<string, string[]> = {};
+        const $unset: Record<string, ''> = { firebase_uid_pending_delete: '' };
+        if (remaining.length > 0) $set.firebase_uids_pending_delete = remaining;
+        else $unset.firebase_uids_pending_delete = '';
+        if (heldPhones.length > 0) {
+          if (phonesLeft.length > 0) {
+            $set.firebase_phones_pending_lookup = phonesLeft;
+          } else {
+            $unset.firebase_phones_pending_lookup = '';
+          }
         }
         await this.userModel.updateOne(
           { _id: user._id },
-          remaining.length > 0
-            ? {
-                $set: { firebase_uids_pending_delete: remaining },
-                $unset: { firebase_uid_pending_delete: '' },
-              }
-            : {
-                $unset: {
-                  firebase_uids_pending_delete: '',
-                  firebase_uid_pending_delete: '',
-                },
-              },
+          Object.keys($set).length > 0 ? { $set, $unset } : { $unset },
         );
-        stillPending += remaining.length;
+        stillPending += remaining.length + phonesLeft.length;
       } catch (error) {
         // Nothing irreversible is left half-done: the next run asks again and
         // finds each login gone, owned, or still waiting.
@@ -1735,7 +1989,7 @@ export class UserService {
           `Pending login retry failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
-        stillPending += queued.length;
+        stillPending += queuedLogins.length + heldPhones.length;
       }
     }
     return stillPending;
@@ -1786,7 +2040,21 @@ export class UserService {
       // this person's erasure entirely, every night. Our own erasure no longer
       // waits on them: a login that cannot be removed now is queued below and
       // retried on its own. #2800 — every login, not just the main one.
-      const loginsLeft = await this.removeFirebaseLoginsOf(user, userIdHex);
+      //
+      // #2803 — phone logins made before their ids were kept are found by the
+      // verified number, here, before the anonymize write clears it. When
+      // Google cannot be asked, only the number is held, for the retry.
+      const phoneLookup = await this.phoneLoginsOf(
+        user._id,
+        UserService.verifiedNumberOf(user),
+        userIdHex,
+      );
+      const loginsLeft = await this.removeFirebaseLoginsOf(
+        user,
+        userIdHex,
+        phoneLookup.found,
+      );
+      const phonesLeft = phoneLookup.phoneLeft ? [phoneLookup.phoneLeft] : [];
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
@@ -1937,6 +2205,12 @@ export class UserService {
               ...(loginsLeft.length > 0
                 ? { firebase_uids_pending_delete: loginsLeft }
                 : {}),
+              // #2803 — the number, only when Google could not be asked which
+              // logins hold it. The same number is still at Google in those
+              // logins; the retry drops it once they are found.
+              ...(phonesLeft.length > 0
+                ? { firebase_phones_pending_lookup: phonesLeft }
+                : {}),
               id_line: '',
               id_telegram: '',
               id_twitter: '',
@@ -1987,6 +2261,8 @@ export class UserService {
               id_google: '',
               id_facebook: '',
               id_password: '',
+              // #2803 — the phone logins. Any not removed yet are queued above.
+              firebase_phone_uids: '',
               // Legacy identity documents. No longer schema fields, so `$set: ''`
               // would re-add the keys it was meant to clear. `$unset` removes any
               // value stored before collection was withdrawn, which also means an
@@ -2044,6 +2320,15 @@ export class UserService {
         tally.loginsQueued += loginsLeft.length;
         this.deletionLogger.warn(
           `Erased user ${userIdHex}; ${loginsLeft.length} Firebase login removal(s) queued for the next run`,
+        );
+      }
+      if (phonesLeft.length > 0) {
+        // Counted with the logins. It stands for at least one login still
+        // holding the number, which may also be one queued above, so the
+        // count can run one high for this account until Google answers.
+        tally.loginsQueued += phonesLeft.length;
+        this.deletionLogger.warn(
+          `Erased user ${userIdHex}; the phone login lookup is queued for the next run`,
         );
       }
     }

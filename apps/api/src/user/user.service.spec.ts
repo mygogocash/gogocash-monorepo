@@ -247,6 +247,39 @@ describe('UserService', () => {
       expect(outboxUpdateOne).not.toHaveBeenCalled();
     });
 
+    /*
+     * #2803 — the phone check signed in to Firebase as a login of its own,
+     * which holds the number at Google. Account erasure can only remove a
+     * login whose id we kept, so it is kept in the same write as the number.
+     */
+    it('claimVerifiedPhone > given the id of the phone login > then keeps it with the number in one write', async () => {
+      findByIdAndUpdate.mockResolvedValue({ _id: id });
+
+      await service.claimVerifiedPhone(id, phoneE164, 'phone-login-uid');
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          $set: {
+            mobile: phoneE164,
+            verified_phone_e164: phoneE164,
+          },
+          $addToSet: { firebase_phone_uids: 'phone-login-uid' },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('claimVerifiedPhone > given a blank phone login id > then nothing is added to the list', async () => {
+      findByIdAndUpdate.mockResolvedValue({ _id: id });
+
+      await service.claimVerifiedPhone(id, phoneE164, '  ');
+
+      expect(findByIdAndUpdate.mock.calls[0][1]).not.toHaveProperty(
+        '$addToSet',
+      );
+    });
+
     it('claimVerifiedPhone > given a referred member > then enqueues phone_verified referral recovery outbox (#2345)', async () => {
       const referrerId = new Types.ObjectId();
       const updated = {

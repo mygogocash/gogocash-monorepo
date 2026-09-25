@@ -273,6 +273,18 @@ export class User {
   @Prop({ type: String, required: false })
   id_password?: string;
 
+  /**
+   * #2803 — Firebase phone logins made on this account. Every phone check in
+   * the app (Profile, or phone sign-in to an account made another way) signs in
+   * to Firebase as a login of its own, which holds the number at Google.
+   * `id_firebase` keeps the account's first login, so these are kept here for
+   * account erasure to remove. Not a sign-in method: `signInFirebase` finds a
+   * phone login's account by its number. `default: undefined` so Mongoose does
+   * not stamp `[]` on every user.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  firebase_phone_uids?: string[];
+
   @Prop({ default: false })
   email_verified: boolean;
 
@@ -412,6 +424,16 @@ export class User {
    */
   @Prop({ type: [String], required: false, default: undefined })
   firebase_uids_pending_delete?: string[];
+
+  /**
+   * #2803 — the verified number of an erased account when Google could not be
+   * asked which logins hold it. Phone logins made before #2803 were never
+   * recorded, and the number is the only way to find them. Held only until a
+   * later run finds them; each one found is removed or queued above. Absent on
+   * every other account.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  firebase_phones_pending_lookup?: string[];
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

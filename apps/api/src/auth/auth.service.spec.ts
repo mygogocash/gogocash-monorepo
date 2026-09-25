@@ -400,9 +400,12 @@ describe('AuthService', () => {
       expect(userService.findOne).toHaveBeenNthCalledWith(4, {
         mobile: '0812345678',
       });
+      // #2803 — `id_firebase` keeps the LINE identity, so the phone login is
+      // kept beside it. Otherwise erasure cannot remove it from Google.
       expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
         linked._id,
         '+66812345678',
+        'phone-existing',
       );
       expect(userService.update).toHaveBeenCalledWith(
         updated._id,
@@ -412,6 +415,36 @@ describe('AuthService', () => {
         }),
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given an account that signed up with this phone login > then its id is not kept a second time', async () => {
+      // `id_firebase` already is the phone login, and erasure removes it.
+      const phoneAccount = makeUser({
+        id_firebase: 'phone-uid-main',
+        provider: 'phone',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValueOnce(phoneAccount),
+          claimVerifiedPhone: jest.fn().mockResolvedValue(phoneAccount),
+          update: jest.fn().mockResolvedValue(phoneAccount),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid-main',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any, {
+        allowPhoneRegistration: false,
+      });
+
+      expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
+        phoneAccount._id,
+        '+66812345678',
+        undefined,
+      );
     });
 
     it('signInFirebase > given an unlinked phone login > then it returns an actionable recovery path', async () => {
@@ -1151,9 +1184,38 @@ describe('AuthService', () => {
       await expect(
         service.verifyPhone('phone-token', USER_ID),
       ).resolves.toEqual({ uid: 'phone-uid', user: updatedUser });
+      // #2803 — the check made a Firebase login of its own. Its id is kept so
+      // account erasure can remove it from Google.
       expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
         currentUser._id,
         '+66812345678',
+        'phone-uid',
+      );
+    });
+
+    it('given the account signed up with this same phone login > then its id is not kept a second time', async () => {
+      const currentUser = makeUser({ id_firebase: 'phone-uid', mobile: '' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(currentUser)
+            .mockResolvedValue(null),
+          claimVerifiedPhone: jest.fn().mockResolvedValue(currentUser),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await service.verifyPhone('phone-token', USER_ID);
+
+      expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
+        currentUser._id,
+        '+66812345678',
+        undefined,
       );
     });
 

@@ -267,11 +267,18 @@ export class AuthService {
         // through the database's sparse unique index before issuing a session;
         // this closes the check-then-update race across API replicas and also
         // backfills legacy mobile-only accounts as they sign in.
+        //
+        // #2803 — when `id_firebase` keeps another login, this phone login is
+        // kept beside it. It holds the number at Google, and account erasure
+        // can only remove a login whose id we have.
         const verifiedPhoneUser =
           isPhoneSignIn && data.phone_number
             ? (await this.userService.claimVerifiedPhone(
                 userExist._id,
                 data.phone_number,
+                preserveOriginalIdentity && userExist.id_firebase !== data.uid
+                  ? data.uid
+                  : undefined,
               )) || userExist
             : userExist;
 
@@ -946,9 +953,12 @@ export class AuthService {
         );
       }
 
+      // #2803 — the check signed in to Firebase as a login of its own, which
+      // holds the number at Google. Keep its id for account erasure.
       const userUpdate = await this.userService.claimVerifiedPhone(
         user._id,
         decoded.phone_number,
+        decoded.uid !== user.id_firebase ? decoded.uid : undefined,
       );
 
       return { uid: decoded.uid, user: userUpdate };
