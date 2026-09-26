@@ -60,6 +60,19 @@ regex = '''(?i)\b(involve_secret|invovle_secret|involve_postback_secret)\b\s*[:=
 secretGroup = 2
 keywords = ["involve", "invovle"]
 
+[[rules]]
+id = "gogocash-jwt-in-url"
+description = "Signed JWT passed as a URL query parameter (token=, access_token=, id_token=, jwt=)"
+# The upstream `jwt` rule only matches a token followed by a quote, whitespace,
+# `;`, a backtick or end of line. Inside a URL the token is followed by `&`, so
+# `gogocash://auth/callback?token=<jwt>&callbackUrl=%2F` passed both the
+# pre-commit hook and CI, and twelve real session JWTs reached
+# apps/app/evidence/ in 2026-07 (#2818, #2819). Scoped to query parameters so
+# a bare token is still reported once, by the upstream rule.
+regex = '''[?&](?:[A-Za-z_]*token|jwt)=(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})'''
+secretGroup = 1
+keywords = ["token=", "jwt="]
+
 # ---------------------------------------------------------------------------
 # Allowlist — every entry below was manually verified NON-secret on 2026-07-24
 # (issue #539). A baseline `gitleaks dir .` produced 28 hits; all were fixtures,

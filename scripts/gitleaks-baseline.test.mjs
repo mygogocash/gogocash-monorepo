@@ -324,6 +324,67 @@ test("regression canary > a newly committed fake credential fails with a redacte
   );
 });
 
+test("regression canary > a JWT inside a URL query is caught (#2819)", () => {
+  // The upstream `jwt` rule needs a quote, whitespace, `;` or end of line after
+  // the token; in a URL it is followed by `&`, which is how twelve real session
+  // JWTs reached apps/app/evidence/ unflagged. Built at runtime so this file
+  // never holds a scannable token itself.
+  const segment = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwt = [
+    segment({ alg: "HS256", typ: "JWT" }),
+    segment({ userId: "canary-not-a-real-user", exp: 1 }),
+    Buffer.from("canary-signature-not-real-0123456789").toString("base64url"),
+  ].join(".");
+
+  const root = mkdtempSync(join(tmpdir(), "gitleaks-jwt-url-canary-"));
+  temporaryRoots.push(root);
+  const reportPath = join(root, "report.json");
+  const fixtureConfig = join(root, ".gitleaks.toml");
+  cpSync(configPath, fixtureConfig);
+
+  git(root, "init", "-q", "--initial-branch=main");
+  writeFileSync(
+    join(root, "report.json.txt"),
+    `{"detail":"gogocash://auth/callback?token=${jwt}&callbackUrl=%2F opened"}\n`,
+    { mode: 0o600 },
+  );
+  git(root, "add", "report.json.txt");
+  git(root, "commit", "-q", "-m", "canary");
+
+  const result = spawnSync(
+    "gitleaks",
+    [
+      "git",
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      fixtureConfig,
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+      "--log-opts=HEAD",
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+
+  assert.equal(
+    result.status,
+    1,
+    `expected leak exit 1, got ${result.status}\n${result.stdout}${result.stderr}`,
+  );
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  assert.ok(
+    report.some(
+      (finding) =>
+        finding.File === "report.json.txt" &&
+        finding.RuleID === "gogocash-jwt-in-url" &&
+        finding.Secret === "REDACTED",
+    ),
+    "a JWT in a URL query must be reported by gogocash-jwt-in-url, redacted",
+  );
+});
+
 test("regression canary > a scanner launch failure cannot pass as detection", () => {
   const result = spawnSync("gitleaks-binary-that-does-not-exist", [], {
     cwd: repoRoot,

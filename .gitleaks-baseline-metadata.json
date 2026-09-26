@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "source_sha": "16568dac16f75d22cb1dc409eb6ddfbc7150fdfa",
-  "config_sha256": "a1873c1ec775596642622e4084d6097cef139a1a344208b2427c2f663a447458",
+  "source_sha": "d992ff1d454f30c0bd7cc923120afc5aa4421cf0",
+  "config_sha256": "db6a5c8282ecf4c3bb8a779e706806a9af66debdbe4f7d665f92f312b2c05d57",
   "scanner": {
     "name": "gitleaks",
     "version": "8.30.1"
   },
   "scope": "commits reachable from the checked-out HEAD; generated from full origin/main history",
-  "finding_count": 24,
-  "fingerprint_count": 22,
+  "finding_count": 37,
+  "fingerprint_count": 35,
   "deadline_policy": {
     "confirmed_active_provider_credential": "same day",
     "all_other_confirmed_rotation_or_restriction": "within 7 days"
   },
-  "classified_at": "2026-07-28",
+  "classified_at": "2026-09-26",
   "fingerprints": [
     {
       "fingerprint": "0239707d2cc6ffc9e3aec0d990f12da3a4491b96:README.md:generic-api-key:5",
@@ -151,6 +151,15 @@
       "rationale": "fixture, documentation, or non-secret token name"
     },
     {
+      "fingerprint": "766bed4e810a38cadfae3ae67eefda7c312038f3:apps/app/evidence/staging/T-apk39/phase5/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-apk39/phase5/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
       "fingerprint": "7c46c220faf85cc5564d1aa38e72dd5a79f8b147:.github/workflows/deploy-ai-test.yml:gogocash-involve-secret:93",
       "rule": "gogocash-involve-secret",
       "historical_path": ".github/workflows/deploy-ai-test.yml",
@@ -167,6 +176,15 @@
       "disposition": "rotate",
       "status": "complete",
       "receipt": "issue #1058 comment 2026-07-28: Railway preview and production JWT_ADMIN_SECRET then JWT_SECRET rotated with independent values; old admin and customer tokens HTTP 401; new tokens HTTP 200 on /admin/profile and /user/profile; analytics and media HMAC secrets unchanged; parked Cloud Run had no services; orphaned staging Secret Manager JWT versions destroyed"
+    },
+    {
+      "fingerprint": "84f9ee8b65923d8aa6ea912537a848600aebae64:apps/app/evidence/staging/T-apk39/phase5/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-apk39/phase5/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
     },
     {
       "fingerprint": "8590e3591bf90412a512cb3b903cc0ab3c1cd1f8:src/components/pdpa/ConsentBanner.tsx:generic-api-key:8",
@@ -196,6 +214,42 @@
       "rationale": "fixture, documentation, or non-secret token name"
     },
     {
+      "fingerprint": "92612f98249a29a0d4305db48aaa76508f7c631b:apps/app/evidence/staging/T-019-preview-v22-pass/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-019-preview-v22-pass/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "92612f98249a29a0d4305db48aaa76508f7c631b:apps/app/evidence/staging/T-019-preview-v22/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-019-preview-v22/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "afee68a99f9b2190dc6d4c9d8bef0a0e79059a3d:apps/app/evidence/staging/T-demo-20260705-194500/preflight-report.json:gogocash-jwt-in-url:80",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-demo-20260705-194500/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "afee68a99f9b2190dc6d4c9d8bef0a0e79059a3d:apps/app/evidence/staging/T-demo-verify/preflight-report.json:gogocash-jwt-in-url:80",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-demo-verify/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
       "fingerprint": "b1796ee589f178c7704081f6cd792a160b0fea89:.github/workflows/deploy-beta.yml:gogocash-involve-secret:109",
       "rule": "gogocash-involve-secret",
       "historical_path": ".github/workflows/deploy-beta.yml",
@@ -212,6 +266,69 @@
       "disposition": "rotate",
       "status": "complete",
       "receipt": "issue #1058 comment 2026-07-28: Railway preview and production JWT_ADMIN_SECRET then JWT_SECRET rotated with independent values; old admin and customer tokens HTTP 401; new tokens HTTP 200 on /admin/profile and /user/profile; analytics and media HMAC secrets unchanged; parked Cloud Run had no services; orphaned staging Secret Manager JWT versions destroyed"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7-20260702-075223/preflight-report.json:gogocash-jwt-in-url:80",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7-20260702-075223/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7-20260702-075326/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7-20260702-075326/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7-android16-fix/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7-android16-fix/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7-final-retry/preflight-report.json:gogocash-jwt-in-url:80",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7-final-retry/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7-pass/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7-pass/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7-retry/preflight-report.json:gogocash-jwt-in-url:85",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7-retry/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
+    },
+    {
+      "fingerprint": "ca06145f86041af33c963907b8648289a7880d5a:apps/app/evidence/staging/T-018-phase7/preflight-report.json:gogocash-jwt-in-url:80",
+      "rule": "gogocash-jwt-in-url",
+      "historical_path": "apps/app/evidence/staging/T-018-phase7/preflight-report.json",
+      "owner": "Engineering",
+      "disposition": "revoke",
+      "status": "complete",
+      "receipt": "Session JWTs (HS256) from 2026-07 GoGoTrack preflight evidence, printed by the auth-token-inject result; every token exp elapsed by 2026-07-10 and apps/api verifies exp (no ignoreExpiration); working-tree copies redacted and the preflight now scrubs tokens from all evidence in PR 2818 (e8c045339); rule gogocash-jwt-in-url added in #2819 so a token inside a URL query is caught going forward"
     }
   ]
 }
