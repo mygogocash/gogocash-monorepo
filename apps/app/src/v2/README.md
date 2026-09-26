@@ -68,11 +68,12 @@ links, analytics, or Mini App handoffs.
 
 ## 4. Current 2.0 implementation
 
-Internal preview route:
+Internal preview routes:
 
-`/v2-preview`
+- `/v2-preview` — native 5-domain shell
+- `/v2-mini-preview` — compact Mini App 4-domain shell
 
-The preview is intentionally separate from production Home.
+The previews are intentionally separate from production routes.
 
 Implemented foundations:
 
@@ -82,9 +83,17 @@ Implemented foundations:
 - cashback balance hero
 - five-action launcher
 - merchant recommendation cards
-- quest progress card
+- category chips
+- quest progress cards
+- transaction rows
+- account menu rows
 - section headers
-- 2.0 Home composition
+- Home 2.0
+- Shop 2.0
+- Earn 2.0
+- Wallet 2.0
+- Me 2.0
+- complete switchable preview shell
 - accessible 2.0 bottom bar
 - domain contract tests
 
