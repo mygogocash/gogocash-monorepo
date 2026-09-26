@@ -16,6 +16,7 @@ import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.servi
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { rowMatches } from 'src/test-support/row-matches';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
@@ -57,6 +58,7 @@ describe('UserService account deletion', () => {
   let pdpaConsent: { detachUserOnAccountDeletion: jest.Mock };
   let deleteManyWithdrawMethods: jest.Mock;
   let opsAlerts: { dispatch: jest.Mock };
+  let playIntegrityData: { purgeForUser: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -97,6 +99,9 @@ describe('UserService account deletion', () => {
       deletedCount: 0,
     });
     opsAlerts = { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
+    playIntegrityData = {
+      purgeForUser: jest.fn().mockResolvedValue({ challenges: 0, verdicts: 0 }),
+    };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
     (getSecondaryAdminAuth as jest.Mock).mockClear();
@@ -150,6 +155,10 @@ describe('UserService account deletion', () => {
           useValue: pdpaConsent,
         },
         { provide: OpsAlertService, useValue: opsAlerts },
+        {
+          provide: PlayIntegrityMemberDataService,
+          useValue: playIntegrityData,
+        },
       ],
     }).compile();
 
@@ -309,6 +318,45 @@ describe('UserService account deletion', () => {
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
     deleteManyWithdrawMethods.mockRejectedValue(new Error('mongo unreachable'));
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // Play Integrity v1 — verdict rows and nonce challenges are keyed to the
+  // member. They carry no device identifier, but they are still a record of
+  // this person's device checks and must not outlive the account.
+  it('purgeDueAccountDeletions > given due accounts > then erases their Play Integrity verdicts and challenges', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-pi',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(playIntegrityData.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(
+      playIntegrityData.purgeForUser.mock.invocationCallOrder[0],
+    ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the Play Integrity purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-pi-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    playIntegrityData.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
 
     const purged = await service.purgeDueAccountDeletions(
       new Date('2026-08-11T00:00:00Z'),

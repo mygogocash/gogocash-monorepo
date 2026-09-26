@@ -3,6 +3,12 @@ import { describeSchedulerOwnership } from './scheduler-ownership';
 import { assertProductionClosedWithdrawalContainment } from '../withdraw/withdraw-gate';
 import { describePayoutValidationMode } from '../withdraw/dto/payout.validators';
 import { resolveNestLoggerForPostHog } from '../analytics/logging.nest-logger';
+import {
+  describePlayIntegrityBlockSignals,
+  describePlayIntegrityCertDigests,
+  describePlayIntegrityMode,
+  playIntegrityDecoderAlarm,
+} from '../play-integrity/play-integrity-mode';
 
 /**
  * Shared safety prologue for BOTH entry points: src/main.ts (HTTP) and
@@ -26,4 +32,23 @@ export function runBootstrapPreflight(): {
   Logger.log(describePayoutValidationMode(), 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
+}
+
+/**
+ * Audit lines for guards that run on the HTTP entry point only (src/main.ts).
+ *
+ * Deliberately NOT in runBootstrapPreflight: PlayIntegrityGuard sits on HTTP
+ * money routes, and the worker serves none and holds no decoder key. There its
+ * line would describe a guard that never runs, and the decoder alarm would fire
+ * as a false error on every worker boot.
+ *
+ * The alarm is an error line, never a throw: refusing to boot over Play
+ * Integrity would take every other route down with it.
+ */
+export function runHttpBootstrapPreflight(): void {
+  Logger.log(describePlayIntegrityMode(), 'Bootstrap');
+  Logger.log(describePlayIntegrityBlockSignals(), 'Bootstrap');
+  Logger.log(describePlayIntegrityCertDigests(), 'Bootstrap');
+  const decoderAlarm = playIntegrityDecoderAlarm();
+  if (decoderAlarm) Logger.error(decoderAlarm, 'Bootstrap');
 }

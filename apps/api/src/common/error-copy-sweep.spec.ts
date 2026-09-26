@@ -226,6 +226,34 @@ describe('error-copy standard (user-facing HttpException messages)', () => {
     expect(src).not.toContain('Unsupported status transition');
   });
 
+  it('play-integrity/play-integrity-errors.ts > plain device-check copy, no provider/config leak', () => {
+    const src = read('play-integrity/play-integrity-errors.ts');
+    // "Google Play" is the store app the member updates — the one action they
+    // can take — not a leak of which verification provider we call.
+    expect(src).toContain(
+      "We couldn't verify this device. Update Google Play and try again.",
+    );
+    expect(src).toContain(
+      'Device verification is temporarily unavailable. Please try again in a few minutes.',
+    );
+    const messages = [
+      ...src.matchAll(/_MESSAGE =\s*\n?\s*(['"])(.*?)\1;/g),
+    ].map((match) => match[2]);
+    expect(messages).toHaveLength(2);
+    for (const message of messages) {
+      expect(message).not.toMatch(
+        /PLAY_INTEGRITY_|Play Integrity|integrity token|nonce|service account|decode|verdict/i,
+      );
+    }
+  });
+
+  it('play-integrity/play-integrity.guard.ts > plain copy on its own refusals', () => {
+    const src = read('play-integrity/play-integrity.guard.ts');
+    expect(src).toContain('Device verification is not set up for this action.');
+    expect(src).toContain('Your session has expired. Please sign in again.');
+    expect(src).not.toMatch(/Exception\(\s*['"`][^'"`]*PlayIntegrityAction/);
+  });
+
   it('common/mongo-query.ts > plain invalid-id copy', () => {
     const src = read('common/mongo-query.ts');
     expect(src).toContain('you provided is not valid');

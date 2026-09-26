@@ -58,6 +58,8 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
+import { PlayIntegrityAction } from 'src/play-integrity/play-integrity-action.decorator';
 
 const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
 
@@ -156,7 +158,11 @@ export class WithdrawController {
     );
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  // Play Integrity v1: PlayIntegrityGuard runs LAST on every customer money
+  // route — after authentication, so a nonce is only ever consumed for a
+  // signed-in member. It is a no-op while PLAY_INTEGRITY_MODE is unset/off.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
+  @PlayIntegrityAction('withdraw.signature')
   @ApiBody({ type: GETSignDTO })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -271,7 +277,8 @@ export class WithdrawController {
     return result;
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
+  @PlayIntegrityAction('withdraw.create')
   @ApiBody({ type: CreateWithdrawDto })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -293,7 +300,10 @@ export class WithdrawController {
    * record in `pending`; admin fulfils externally and flips to `paid` via
    * `PATCH /withdraw/:id/mark-paid`. USDT, USDC, or cUSD on Celo.
    */
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  // tokenOptional: MiniPay is web-only, so this route can never carry a token
+  // from its real client. A token that IS presented is still verified.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
+  @PlayIntegrityAction('withdraw.manual', { tokenOptional: true })
   @ApiBody({ type: CreateManualWithdrawRequestDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -389,7 +399,8 @@ export class WithdrawController {
     return this.withdrawService.previewWithdrawFee(body, id as string);
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
+  @PlayIntegrityAction('withdraw.bank_transfer')
   @ApiBody({ type: CreateWithdrawDto })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -450,7 +461,8 @@ export class WithdrawController {
     return this.withdrawService.detailWithdraw(id, requesterId);
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
+  @PlayIntegrityAction('withdraw.method_create')
   @ApiBody({ type: CreateWithdrawMethod })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
@@ -508,7 +520,8 @@ export class WithdrawController {
     return this.withdrawService.deleteMethodData(id, userId);
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
+  @PlayIntegrityAction('withdraw.method_update')
   @ApiBody({ type: CreateWithdrawMethod })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
@@ -524,8 +537,14 @@ export class WithdrawController {
     return this.withdrawService.updateMethodData(id, userId, body);
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    RateLimitGuard,
+    PlayIntegrityGuard,
+  )
   @RateLimit({ windowMs: 60_000, max: 5 })
+  @PlayIntegrityAction('withdraw.payout_details')
   @ApiBody({ type: CorrectWithdrawPayoutDetailsDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()

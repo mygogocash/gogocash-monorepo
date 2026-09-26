@@ -26,6 +26,7 @@ function makeFindLean(result: unknown): {
 function makeService(options?: {
   userOverrides?: Record<string, unknown>;
   myCashbackRows?: Record<string, unknown>[];
+  playIntegrity?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -291,6 +292,8 @@ function makeService(options?: {
     spendCategoryModel as never,
     spendTxModel as never,
     commerceOrderModel as never,
+    undefined,
+    options?.playIntegrity as never,
   );
 
   return {
@@ -718,5 +721,46 @@ describe('PdpaGatherService', () => {
         user_id: USER_ID,
       });
     });
+  });
+});
+
+/**
+ * Play Integrity v1 — the verdict and challenge rows are keyed to the member,
+ * so an access (PDPA s.30) or portability (s.31) request must include them.
+ * Nothing sensitive is stored there (no token, nonce, digest or device id), and
+ * the rows are allowlisted by the owning module before they reach this bundle.
+ */
+describe('PdpaGatherService > Play Integrity records', () => {
+  it('gatherForUser > given Play Integrity rows > then the bundle carries both sections', async () => {
+    const playIntegrity = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        playIntegrityChallenges: [{ action: 'withdraw.create' }],
+        playIntegrityVerdicts: [
+          { action: 'withdraw.create', outcome: 'pass' },
+          { action: 'withdraw.create', outcome: 'missing' },
+        ],
+      }),
+    };
+    const { service } = makeService({ playIntegrity });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(playIntegrity.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.playIntegrityChallenges).toEqual([
+      { action: 'withdraw.create' },
+    ]);
+    expect(bundle.playIntegrityVerdicts).toEqual([
+      { action: 'withdraw.create', outcome: 'pass' },
+      { action: 'withdraw.create', outcome: 'missing' },
+    ]);
+  });
+
+  it('gatherForUser > given the module is not wired > then empty sections, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.playIntegrityChallenges).toEqual([]);
+    expect(bundle.playIntegrityVerdicts).toEqual([]);
   });
 });

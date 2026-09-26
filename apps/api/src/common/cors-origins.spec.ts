@@ -18,6 +18,14 @@ it('keeps the server-only Learn session credential out of browser CORS', () => {
   expect(API_CORS_ALLOWED_HEADERS).not.toContain('X-Learn-Session');
 });
 
+it('keeps the native-only Play Integrity headers out of browser CORS', () => {
+  // Only the Android app attaches them. Allowing them here would invite a web
+  // build to send them, and a browser has no Play Integrity token to send.
+  for (const header of API_CORS_ALLOWED_HEADERS) {
+    expect(header.toLowerCase()).not.toMatch(/^x-play-integrity-/);
+  }
+});
+
 it('allows the stable preview customer and admin origins without deploy-time configuration', () => {
   const allowSet = buildCorsAllowSet(API_PREVIEW_CORS_ORIGINS, '');
 

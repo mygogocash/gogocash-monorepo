@@ -260,6 +260,95 @@ describe('SanitisedExceptionFilter', () => {
     expect((body as Record<string, unknown>).upstream_body).toBeUndefined();
   });
 
+  // Play Integrity v1: the app picks its copy and its remediation dialog from
+  // these codes. Without the passthrough every refusal collapses into a bare
+  // 403/503 and the Play dialog that could fix the device is never offered.
+  it.each([
+    ['PLAY_INTEGRITY_REQUIRED', 403],
+    ['PLAY_INTEGRITY_FAILED', 403],
+    ['PLAY_INTEGRITY_UNAVAILABLE', 503],
+  ])('given %s > then the code reaches the client', (code, status) => {
+    const { status: sent, body } = invoke(
+      new HttpException(
+        { statusCode: status, code, message: 'Device check.' },
+        status,
+      ),
+      '/withdraw/bank-transfer',
+    );
+    expect(sent).toBe(status);
+    expect(body.code).toBe(code);
+    expect(body.message).toBe('Device check.');
+  });
+
+  it.each([
+    'GET_LICENSED',
+    'CLOSE_UNKNOWN_ACCESS_RISK',
+    'CLOSE_ALL_ACCESS_RISK',
+    'GET_INTEGRITY',
+    'GET_STRONG_INTEGRITY',
+  ])(
+    'given PLAY_INTEGRITY_FAILED naming the %s dialog > then the remediation survives',
+    (remediation) => {
+      const { body } = invoke(
+        new ForbiddenException({
+          statusCode: 403,
+          code: 'PLAY_INTEGRITY_FAILED',
+          message: 'Device check.',
+          remediation,
+        }),
+      );
+      expect((body as Record<string, unknown>).remediation).toBe(remediation);
+    },
+  );
+
+  it.each([
+    ['an unknown dialog name', 'OPEN_SETTINGS'],
+    ['free text', 'please reinstall from https://example.test'],
+    ['a non-string', 4],
+  ])(
+    'given PLAY_INTEGRITY_FAILED with %s as remediation > then drops it but keeps the code',
+    (_label, remediation) => {
+      const { body } = invoke(
+        new ForbiddenException({
+          code: 'PLAY_INTEGRITY_FAILED',
+          message: 'Device check.',
+          remediation,
+        }),
+      );
+      expect(body.code).toBe('PLAY_INTEGRITY_FAILED');
+      expect((body as Record<string, unknown>).remediation).toBeUndefined();
+    },
+  );
+
+  it.each(['PLAY_INTEGRITY_REQUIRED', 'WITHDRAW_METHOD_DUPLICATE'])(
+    'given %s carrying a remediation > then drops it (scoped to PLAY_INTEGRITY_FAILED)',
+    (code) => {
+      const { body } = invoke(
+        new ForbiddenException({
+          code,
+          message: 'Refused.',
+          remediation: 'GET_INTEGRITY',
+        }),
+      );
+      expect(body.code).toBe(code);
+      expect((body as Record<string, unknown>).remediation).toBeUndefined();
+    },
+  );
+
+  it('given a Play Integrity refusal > then no verdict internals leak alongside the code', () => {
+    const { body } = invoke(
+      new ForbiddenException({
+        code: 'PLAY_INTEGRITY_FAILED',
+        message: 'Device check.',
+        reasons: ['CERT_MISMATCH'],
+        nonce: 'must-not-leak',
+      }),
+    );
+    expect(Object.keys(body).sort()).toEqual(
+      ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+    );
+  });
+
   it('given a request url carrying a postback secret > then never logs or echoes the secret value', () => {
     const errorSpy = jest
       .spyOn(Logger.prototype, 'error')

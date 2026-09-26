@@ -29,6 +29,7 @@ import { SpendCategory } from 'src/spend/schemas/spend-category.schema';
 import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
 import { CommerceOrder } from 'src/catalog/schemas/order.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
+import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -125,6 +126,10 @@ export type PdpaDataBundle = {
   supportThreads: Record<string, unknown>[];
   supportMessages: Record<string, unknown>[];
   commerceOrders: Record<string, unknown>[];
+  /** Nonces minted for money actions (never the nonce or its hash). */
+  playIntegrityChallenges: Record<string, unknown>[];
+  /** Device-check outcomes on money actions: labels and reasons only. */
+  playIntegrityVerdicts: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -167,6 +172,8 @@ export class PdpaGatherService {
     @InjectModel(CommerceOrder.name)
     private readonly commerceOrderModel: Model<CommerceOrder>,
     @Optional() private readonly supportInbox?: SupportInboxService,
+    @Optional()
+    private readonly playIntegrityData?: PlayIntegrityMemberDataService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -210,6 +217,7 @@ export class PdpaGatherService {
       spendTxs,
       commerceOrders,
       supportBundle,
+      playIntegrityBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -240,6 +248,11 @@ export class PdpaGatherService {
       this.commerceOrderModel.find({ user_id: userId }).lean(),
       this.supportInbox?.gatherForUser(userId) ??
         Promise.resolve({ supportThreads: [], supportMessages: [] }),
+      this.playIntegrityData?.gatherForUser(userId) ??
+        Promise.resolve({
+          playIntegrityChallenges: [],
+          playIntegrityVerdicts: [],
+        }),
     ]);
 
     return {
@@ -290,6 +303,9 @@ export class PdpaGatherService {
       commerceOrders: commerceOrders.map((row) =>
         this.pickCommerceOrder(row as unknown as Record<string, unknown>),
       ),
+      // Already allowlisted by the owning module.
+      playIntegrityChallenges: playIntegrityBundle.playIntegrityChallenges,
+      playIntegrityVerdicts: playIntegrityBundle.playIntegrityVerdicts,
     };
   }
 

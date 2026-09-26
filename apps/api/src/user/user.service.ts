@@ -83,6 +83,7 @@ import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -374,6 +375,13 @@ export class UserService {
      * erasure itself.
      */
     @Optional() private readonly opsAlerts?: OpsAlertService,
+    /**
+     * Play Integrity verdicts and nonce challenges, erased with the account.
+     * Optional like the rest so existing constructions keep working; the module
+     * graph always supplies it (pinned by play-integrity.module.spec.ts).
+     */
+    @Optional()
+    private readonly playIntegrityData?: PlayIntegrityMemberDataService,
   ) {}
 
   /**
@@ -2152,6 +2160,26 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Support inbox purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // Play Integrity v1 — the device-check records keyed to this member.
+      // They hold no device identifier (Play Integrity terms forbid tracking
+      // devices), but they are still this person's records and expire only
+      // after 90 days. Same retry rule as every step above.
+      try {
+        const wiped = await this.playIntegrityData?.purgeForUser(user._id);
+        const count = (wiped?.challenges ?? 0) + (wiped?.verdicts ?? 0);
+        if (count > 0) {
+          this.deletionLogger.log(
+            `Purged ${count} Play Integrity record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Play Integrity purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

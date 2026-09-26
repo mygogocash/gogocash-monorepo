@@ -15,6 +15,7 @@ import { OfferController } from 'src/offer/offer.controller';
 import { NotificationController } from 'src/notification/notification.controller';
 import { QuestTaskProgressController } from 'src/quest-task-engine/quest-task-progress.controller';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
+import { PlayIntegrityController } from 'src/play-integrity/play-integrity.controller';
 import { LegalDocumentController } from './legal-document.controller';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
 import { TERMS_ACCESS_KEY } from './terms-access.decorator';
@@ -35,6 +36,7 @@ const CUSTOMER_CONTROLLERS = [
   QuestTaskProgressController,
   UserRatingController,
   LegalDocumentController,
+  PlayIntegrityController,
 ];
 
 describe('authenticated customer Terms route inventory', () => {

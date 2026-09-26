@@ -31,6 +31,7 @@ import { MyCashbackLinkingClosedGuard } from '../user/mycashback-linking-closed.
 import { CategoryIntegrityReadinessGuard } from '../policy/category-integrity-readiness.guard';
 import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injection.guard';
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
+import { PlayIntegrityGuard } from '../play-integrity/play-integrity.guard';
 import {
   DEPLOYMENT_REVISION_HEADER,
   DEPLOYMENT_REVISION_SCHEMA,
@@ -98,6 +99,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [OptimisePostbackTokenGuard, 'OptimisePostbackTokenGuard'],
   [OptionalFirebaseAuthGuard, 'OptionalFirebaseAuthGuard'],
   [PartnerCredentialGuard, 'PartnerCredentialGuard'],
+  [PlayIntegrityGuard, 'PlayIntegrityGuard'],
   [PolicyQaFailureInjectionGuard, 'PolicyQaFailureInjectionGuard'],
   [PolicyTransactionCapabilityGuard, 'PolicyTransactionCapabilityGuard'],
   [RateLimitGuard, 'RateLimitGuard'],
@@ -123,6 +125,7 @@ const OPTIONAL_AUTH_GUARDS = new Set<GuardConstructor>([
 const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([
   CategoryIntegrityReadinessGuard,
   MyCashbackLinkingClosedGuard,
+  PlayIntegrityGuard,
   PolicyQaFailureInjectionGuard,
   PolicyTransactionCapabilityGuard,
   RateLimitGuard,

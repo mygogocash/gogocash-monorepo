@@ -75,6 +75,7 @@ import { MarketAvailabilityModule } from 'src/market-availability/market-availab
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
+import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 
 @Module({
   imports: [
@@ -94,6 +95,10 @@ import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
     AdminRoleModule,
     AdminScopeModule,
     PayoutShadowHistogramModule,
+    // PlayIntegrityGuard runs on the customer money routes; this is where its
+    // challenge store, decoder and recorder resolve from (no cycle: that
+    // module imports nothing from here).
+    PlayIntegrityModule,
     EmailModule,
     NotificationModule,
     OpsAlertModule,

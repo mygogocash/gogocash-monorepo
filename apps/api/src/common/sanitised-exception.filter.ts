@@ -8,6 +8,12 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { sanitiseLogUrl } from './sanitise-log-url';
+import {
+  PLAY_INTEGRITY_FAILED,
+  PLAY_INTEGRITY_REQUIRED,
+  PLAY_INTEGRITY_UNAVAILABLE,
+} from '../play-integrity/play-integrity-errors';
+import { isPlayIntegrityRemediation } from '../play-integrity/play-integrity-verdict';
 
 /**
  * Global exception filter that returns a stable, sanitised error envelope
@@ -59,6 +65,18 @@ const SLIP_READ_ERROR_CODES = new Set<string>([
   'BAD_AMOUNT',
 ]);
 
+/**
+ * Play Integrity refusals on the withdraw money routes. The app words its
+ * error from the code, and for PLAY_INTEGRITY_FAILED may open the Google Play
+ * dialog named in `remediation` — so both must survive this filter. Nothing
+ * else about the verdict (reasons, signals) ever reaches the client.
+ */
+const PLAY_INTEGRITY_ERROR_CODES = new Set<string>([
+  PLAY_INTEGRITY_REQUIRED,
+  PLAY_INTEGRITY_FAILED,
+  PLAY_INTEGRITY_UNAVAILABLE,
+]);
+
 /** App-authored error codes whose `code` may reach the client. */
 const ALLOWED_ERROR_CODES = new Set<string>([
   'GOGOPASS_PERMIT_CONFLICT',
@@ -68,6 +86,7 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   'REWARDED_ADS_DAILY_CAP',
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
+  ...PLAY_INTEGRITY_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -171,6 +190,14 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
       const bucket = RATE_LIMIT_ERROR_CODES.has(code)
         ? safeRateLimitBucket((body as { bucket?: unknown }).bucket)
         : undefined;
+      // Closed set of five dialog names, and only on the one code that uses it.
+      const remediation =
+        code === PLAY_INTEGRITY_FAILED &&
+        isPlayIntegrityRemediation(
+          (body as { remediation?: unknown }).remediation,
+        )
+          ? (body as { remediation: string }).remediation
+          : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -178,6 +205,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
           ? { retry_after_seconds: retryAfterSeconds }
           : {}),
         ...(bucket ? { bucket } : {}),
+        ...(remediation ? { remediation } : {}),
       };
     })();
 

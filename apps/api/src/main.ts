@@ -18,7 +18,10 @@ import {
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
 import { apiHelmetCspDirectives } from './common/api-csp';
 import { shouldExposeApiDocs } from './common/api-docs-exposure';
-import { runBootstrapPreflight } from './common/bootstrap-preflight';
+import {
+  runBootstrapPreflight,
+  runHttpBootstrapPreflight,
+} from './common/bootstrap-preflight';
 import {
   DEPLOYMENT_REVISION_HEADER,
   getDeploymentProofIfAvailable,
@@ -29,6 +32,9 @@ async function bootstrap() {
   // Safety prologue shared with src/worker.ts (withdrawal containment assert,
   // scheduler-ownership audit line, PostHog dual-write logger resolution).
   const bootstrapOptions = runBootstrapPreflight();
+  // HTTP-only audit lines (Play Integrity mode, default off) — see
+  // runHttpBootstrapPreflight for why the worker does not log them.
+  runHttpBootstrapPreflight();
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

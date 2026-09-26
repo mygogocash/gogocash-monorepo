@@ -488,14 +488,21 @@ describe('API route inventory', () => {
     // shows bonuses that WERE paid, so an inviter who was never paid appears
     // nowhere and support cannot tell a correct zero from a payment that
     // broke. Read-only — it names what is owed and pays nothing.
+    // 2026-09-26: Play Integrity v1 adds POST /play-integrity/challenge (+1
+    // controller, +1 path, +1 total, +1 authenticated). Firebase-authenticated,
+    // Terms-classified `essential` and rate limited per member: it mints the
+    // single-use nonce an Android token is bound to, and answers
+    // `{ enabled: false }` while PLAY_INTEGRITY_MODE is off. The guard it feeds
+    // (PlayIntegrityGuard) is supplemental on the seven withdraw money routes,
+    // so their classification is unchanged.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 550,
-      controllers: 82,
-      paths: 475,
+      total: 551,
+      controllers: 83,
+      paths: 476,
       public: 92,
-      authenticated: 124,
+      authenticated: 125,
       role_gated: 327,
       partner_scoped: 1,
       internal: 6,
@@ -724,6 +731,37 @@ describe('API route inventory', () => {
     });
     expect(
       findRoute(inventory, 'PATCH', '/withdraw/payout-details'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: [
+        'FirebaseAuthGuard',
+        'TermsAcceptanceGuard',
+        'RateLimitGuard',
+        'PlayIntegrityGuard',
+      ],
+      roles: [],
+    });
+    // Play Integrity v1: supplemental, last, on every customer money route.
+    for (const [method, path] of [
+      ['POST', '/withdraw'],
+      ['POST', '/withdraw/signature'],
+      ['POST', '/withdraw/request-manual'],
+      ['POST', '/withdraw/bank-transfer'],
+      ['POST', '/withdraw/methods'],
+      ['PATCH', '/withdraw/methods/{id}'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: [
+          'FirebaseAuthGuard',
+          'TermsAcceptanceGuard',
+          'PlayIntegrityGuard',
+        ],
+        roles: [],
+      });
+    }
+    expect(
+      findRoute(inventory, 'POST', '/play-integrity/challenge'),
     ).toMatchObject({
       classification: 'authenticated',
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],

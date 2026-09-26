@@ -14,6 +14,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
 import { USER_ADMIN_COLLECTION } from 'src/admin/user-admin/schemas/user-admin.schema';
 import {
   ADMIN_ACCESS_TOKEN_TYPE,
@@ -136,6 +137,10 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
       .overrideGuard(TermsAcceptanceGuard)
       .useValue(passThroughGuard)
       .overrideGuard(RateLimitGuard)
+      .useValue(passThroughGuard)
+      // Customer money routes only (Play Integrity v1); it never sits on an
+      // admin route, and its store/Google dependencies are not built here.
+      .overrideGuard(PlayIntegrityGuard)
       .useValue(passThroughGuard)
       .compile();
 

@@ -67,6 +67,7 @@ import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -125,6 +126,9 @@ import {
     // #2781 — a night whose account erasure could not finish emails ops.
     // OpsAlertModule imports nothing from here, so this adds no cycle.
     OpsAlertModule,
+    // Account erasure also deletes Play Integrity records. PlayIntegrityModule
+    // imports nothing from here, so this adds no cycle.
+    PlayIntegrityModule,
   ],
   controllers: [UserController],
   providers: [

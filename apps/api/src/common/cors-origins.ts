@@ -8,7 +8,15 @@
 // This stays a strict EXACT-match allow-list: no wildcards, no suffix/substring
 // matching. Empty CORS_EXTRA_ORIGINS reproduces the prior behavior exactly.
 
-/** Browser request headers explicitly accepted by the API preflight. */
+/**
+ * Browser request headers explicitly accepted by the API preflight.
+ *
+ * X-Play-Integrity-Token / -Nonce / -Error are deliberately ABSENT: only the
+ * native Android app sends them (a browser has no Play Integrity token), and
+ * native requests are not subject to CORS. A web build that attached them would
+ * fail preflight and break web withdrawals — which is why the app attaches them
+ * on Android only. Do not add them here to "fix" such a failure.
+ */
 export const API_CORS_ALLOWED_HEADERS = [
   'Authorization',
   'Content-Type',

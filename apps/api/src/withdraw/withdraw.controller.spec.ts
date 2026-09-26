@@ -36,6 +36,9 @@ import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
+import { PLAY_INTEGRITY_ACTION_KEY } from 'src/play-integrity/play-integrity-action.decorator';
 
 /**
  * The controller is a thin authorization/identity boundary in front of
@@ -218,6 +221,8 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
       .useValue(authenticatedGuard)
       .overrideGuard(TermsAcceptanceGuard)
       .useValue(authenticatedGuard)
+      .overrideGuard(PlayIntegrityGuard)
+      .useValue(authenticatedGuard)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -281,6 +286,8 @@ describe('WithdrawController', () => {
       .overrideGuard(RateLimitGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(TermsAcceptanceGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(PlayIntegrityGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -595,6 +602,67 @@ describe('WithdrawController', () => {
         ).toEqual(['withdraw:approve']);
       },
     );
+  });
+
+  // Play Integrity v1: every customer route that moves money, or redirects
+  // where it goes, carries PlayIntegrityGuard LAST — after authentication, so a
+  // nonce is only ever consumed for a signed-in member (the app retries a 401
+  // with the same headers) — and names the action its nonce must be minted for.
+  describe('Play Integrity on the money routes', () => {
+    const MONEY_ROUTES = [
+      ['getSign', 'withdraw.signature', false, false],
+      ['create', 'withdraw.create', false, false],
+      ['createManualRequest', 'withdraw.manual', true, false],
+      ['createBankTransfer', 'withdraw.bank_transfer', false, false],
+      ['createWithdrawMethod', 'withdraw.method_create', false, false],
+      ['updateMethodData', 'withdraw.method_update', false, false],
+      ['correctPayoutDetails', 'withdraw.payout_details', false, true],
+    ] as const;
+
+    it.each(MONEY_ROUTES)(
+      '%s > runs Firebase, Terms[, RateLimit], then PlayIntegrityGuard as %s',
+      (method, action, tokenOptional, rateLimited) => {
+        expect(
+          Reflect.getMetadata(
+            GUARDS_METADATA,
+            WithdrawController.prototype[method],
+          ),
+        ).toEqual([
+          FirebaseAuthGuard,
+          TermsAcceptanceGuard,
+          ...(rateLimited ? [RateLimitGuard] : []),
+          PlayIntegrityGuard,
+        ]);
+        expect(
+          Reflect.getMetadata(
+            PLAY_INTEGRITY_ACTION_KEY,
+            WithdrawController.prototype[method],
+          ),
+        ).toEqual({ action, tokenOptional });
+      },
+    );
+
+    it('leaves every other route without the guard or an action', () => {
+      const guarded = new Set<string>(MONEY_ROUTES.map(([method]) => method));
+      for (const method of Object.getOwnPropertyNames(
+        WithdrawController.prototype,
+      )) {
+        if (method === 'constructor' || guarded.has(method)) continue;
+        const handler = (
+          WithdrawController.prototype as unknown as Record<string, unknown>
+        )[method];
+        if (typeof handler !== 'function') continue;
+        const guards = (Reflect.getMetadata(GUARDS_METADATA, handler) ??
+          []) as unknown[];
+        expect({
+          method,
+          hasGuard: guards.includes(PlayIntegrityGuard),
+        }).toEqual({ method, hasGuard: false });
+        expect(
+          Reflect.getMetadata(PLAY_INTEGRITY_ACTION_KEY, handler),
+        ).toBeUndefined();
+      }
+    });
   });
 
   describe('createBankTransfer', () => {

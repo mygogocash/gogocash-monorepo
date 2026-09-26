@@ -42,6 +42,7 @@ import { MarketAvailabilityModule } from './market-availability/market-availabil
 import { ProductAccessModule } from './product-access/product-access.module';
 import { SpendModule } from './spend/spend.module';
 import { SupportInboxModule } from './support-inbox/support-inbox.module';
+import { PlayIntegrityModule } from './play-integrity/play-integrity.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
 @Module({
@@ -86,6 +87,9 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     OfferModule,
     BrandModule,
     WithdrawModule,
+    // Default OFF (PLAY_INTEGRITY_MODE). Also imported by WithdrawModule for
+    // its guard; listed here so the challenge route's owner is explicit.
+    PlayIntegrityModule,
     GoogleDriveModule,
     PointModule,
     // Poller ownership is separate from token presence: the web service keeps

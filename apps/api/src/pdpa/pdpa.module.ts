@@ -83,12 +83,16 @@ import {
   CommerceOrderSchema,
 } from 'src/catalog/schemas/order.schema';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
+import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 
 @Module({
   imports: [
     EmailModule,
     MediaModule,
     SupportInboxModule,
+    // The member's Play Integrity verdicts belong in their export. That module
+    // imports nothing from here, so this adds no cycle.
+    PlayIntegrityModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },
