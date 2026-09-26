@@ -22,6 +22,7 @@ import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MissingOrdersService } from './missing-orders.service';
 import {
   MissingOrderQueryDto,
+  MissingOrderStatsQueryDto,
   ApproveRejectDto,
   AddNoteDto,
 } from './dto/missing-order.dto';
@@ -45,8 +46,14 @@ export class MissingOrdersController {
 
   @Roles('viewer')
   @Get('stats')
-  async getStats(@Req() req?: Request) {
-    return this.missingOrdersService.getStats(await this.resolveAccess(req));
+  async getStats(
+    @Query() query: MissingOrderStatsQueryDto = {},
+    @Req() req?: Request,
+  ) {
+    return this.missingOrdersService.getStats(await this.resolveAccess(req), {
+      from: query.from,
+      to: query.to,
+    });
   }
 
   @Roles('viewer')

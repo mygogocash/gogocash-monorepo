@@ -48,6 +48,19 @@ export class MissingOrderQueryDto {
   offerId?: string;
 }
 
+/** The claims page's date buttons, applied to the stats cards too. */
+export class MissingOrderStatsQueryDto {
+  @ApiPropertyOptional({ description: 'Claims filed at or after this date' })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Claims filed at or before this date' })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
+
 export class ApproveRejectDto {
   @ApiPropertyOptional({ description: 'Resolution note' })
   @IsOptional()
