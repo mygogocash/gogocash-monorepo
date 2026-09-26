@@ -1,0 +1,32 @@
+[mcp_servers.gogocash-admin]
+command = "sh"
+args = [
+    "-c",
+    "npm run -w @gogocash/admin-mcp build >/dev/null 2>&1 && exec node packages/admin-mcp/dist/stdio.js",
+]
+env_vars = ["GOGOCASH_ACCESS_JWT"]
+
+[mcp_servers.gogocash-admin.env]
+GOGOCASH_API_URL = "https://api-preview.gogocash.co"
+
+[mcp_servers.gototrack]
+command = "sh"
+args = [
+    "-c",
+    "npm run -w @gogocash/gototrack-mcp build >/dev/null 2>&1 && exec node packages/gototrack-mcp/dist/index.js",
+]
+env_vars = ["POSTHOG_PROJECT_TOKEN"]
+
+[mcp_servers.gototrack.env]
+GOGOCASH_MCP_ANALYTICS_ENABLED = "1"
+
+[mcp_servers.mongodb-local]
+command = "npx"
+args = [
+    "-y",
+    "mongodb-mcp-server@2.0.0",
+    "--readOnly",
+]
+
+[mcp_servers.mongodb-local.env]
+MDB_MCP_CONNECTION_STRING = "mongodb://localhost:27017/gogocash"
