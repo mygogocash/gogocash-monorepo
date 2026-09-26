@@ -160,6 +160,8 @@ describe("GoGoCash mobile secure session store", () => {
     await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
     expect(signOutFirebaseClient).toHaveBeenCalledTimes(1);
     expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledTimes(1);
+    // Logout is the one sync that must clear the native merchant allowlist.
+    expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(expect.anything(), false, []);
   });
 
   it("automatic teardown > given a stale A token after B signs in > then preserves B and skips process-wide providers", async () => {
@@ -436,6 +438,7 @@ describe("GoGoCash mobile secure session store", () => {
     expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
       gototrackDetector,
       false,
+      [],
     );
   });
 

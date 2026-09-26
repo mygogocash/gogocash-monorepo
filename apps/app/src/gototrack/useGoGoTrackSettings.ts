@@ -97,10 +97,12 @@ async function defaultSyncMonitor(
       import("./detectorInstance"),
       import("./syncBackgroundPromptMonitorConfig"),
     ]);
+  // Toggle-only sync: keep the native merchant allowlist (#2556). The screen's
+  // useGoGoTrackBackgroundPrompts pushes the catalogue separately.
   await syncBackgroundPromptMonitorConfig(
     gototrackDetector,
     enabled,
-    [],
+    undefined,
     expectedSessionIdentity,
     onOwnedConfigApplied,
   );

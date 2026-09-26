@@ -15,9 +15,12 @@ export type BackgroundPromptMonitorConfig = {
   /**
    * #973 — Android packages of the enabled merchant catalogue. The native
    * background monitor uploads a foreground package only when it appears here.
-   * Empty fails closed (same as the JS detection runner).
+   * Empty fails closed (same as the JS detection runner) and clears the stored
+   * list. Absent leaves the list the native side already stored (#2556): only
+   * GoGoTrack screens load the catalogue, so syncs that do not have it (root
+   * bridge, settings toggle) must not wipe it.
    */
-  merchantPackages: readonly string[];
+  merchantPackages?: readonly string[];
 };
 
 export type ResolveBackgroundPromptMonitorConfigOptions = {
@@ -75,14 +78,16 @@ export async function resolveBackgroundPromptMonitorConfig(
     enabled,
     authToken,
     apiBaseUrl: getMobileEnv().apiUrl,
-    merchantPackages: options.merchantPackages ?? [],
+    ...(options.merchantPackages !== undefined
+      ? { merchantPackages: options.merchantPackages }
+      : {}),
   };
 }
 
 export async function syncBackgroundPromptMonitorConfig(
   detector: GoGoTrackDetector,
   enabled: boolean,
-  merchantPackages: readonly string[] = [],
+  merchantPackages?: readonly string[],
   expectedSessionIdentity?: MobileSessionIdentity,
   onOwnedConfigApplied?: () => Promise<void>,
 ): Promise<void> {

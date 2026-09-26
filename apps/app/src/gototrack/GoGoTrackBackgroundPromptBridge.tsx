@@ -8,7 +8,9 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { isGoGoTrackAutomaticDetectionEnabled } from "@mobile/config/featureFlags";
 
 import { gototrackDetector } from "./detectorInstance";
+import { knownMerchantPackageAllowlist } from "./merchantPackageAllowlist";
 import { syncBackgroundPromptMonitorConfig } from "./syncBackgroundPromptMonitorConfig";
+import { useGoGoTrackMerchants } from "./useGoGoTrackMerchants";
 import { useGoGoTrackSettings } from "./useGoGoTrackSettings";
 
 /**
@@ -52,6 +54,26 @@ export function GoGoTrackBackgroundPromptBridge(): null {
     [requestIdentity],
   );
 
+  const promptsOptedIn =
+    automaticDetectionEnabled && isSettingsReady && settings.backgroundPromptsEnabled;
+  // #2556 — load the enabled-merchant catalogue here too (same react-query
+  // cache as the GoGoTrack screens) so every signed-in launch refreshes the
+  // native allowlist: after a sign-in it was left empty, and a merchant disabled
+  // server-side stayed on it until a GoGoTrack screen opened.
+  const { loading: merchantsLoading, merchants } = useGoGoTrackMerchants(
+    undefined,
+    undefined,
+    promptsOptedIn,
+  );
+  const merchantPackages = useMemo(
+    () =>
+      promptsOptedIn && !merchantsLoading
+        ? knownMerchantPackageAllowlist(merchants)
+        : undefined,
+    [merchants, merchantsLoading, promptsOptedIn],
+  );
+  const merchantPackagesKey = merchantPackages?.slice().sort().join("\0") ?? null;
+
   useEffect(() => {
     if (!automaticDetectionEnabled) return;
     // Logout clears the JWT first; without this guard we race
@@ -64,10 +86,12 @@ export function GoGoTrackBackgroundPromptBridge(): null {
     // enables it. This also supersedes any in-flight enabled=true write from A.
     const shouldEnable = isSettingsReady && settings.backgroundPromptsEnabled;
 
+    // Undefined keeps the list native already stored; never send [] for a
+    // catalogue that is loading or failed (#2556).
     void syncBackgroundPromptMonitorConfig(
       gototrackDetector,
       shouldEnable,
-      [],
+      merchantPackages,
       requestIdentity,
     ).catch(() => {
       // Best-effort: `useGoGoTrackBackgroundPrompts` still re-syncs the next
@@ -78,6 +102,9 @@ export function GoGoTrackBackgroundPromptBridge(): null {
     accountScope,
     automaticDetectionEnabled,
     isSettingsReady,
+    // Keyed on the sorted package set so a new merchants array with the same
+    // packages does not re-write native SharedPreferences.
+    merchantPackagesKey,
     requestIdentity,
     settings.backgroundPromptsEnabled,
   ]);

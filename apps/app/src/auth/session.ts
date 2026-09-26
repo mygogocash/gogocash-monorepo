@@ -959,7 +959,8 @@ async function clearMobileAppSessionOnce(
         import("@mobile/gototrack/detectorInstance"),
         import("@mobile/gototrack/syncBackgroundPromptMonitorConfig"),
       ]);
-    await syncBackgroundPromptMonitorConfig(gototrackDetector, false);
+    // Explicit empty allowlist: logout is the fail-closed path that clears it.
+    await syncBackgroundPromptMonitorConfig(gototrackDetector, false, []);
   });
   if (monitorError) {
     auxiliaryTeardownErrors.push(monitorError);

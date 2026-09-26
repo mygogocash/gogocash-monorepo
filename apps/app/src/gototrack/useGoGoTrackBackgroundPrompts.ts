@@ -9,6 +9,7 @@ import {
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 
 import type { GoGoTrackDetector } from "./detector";
+import { knownMerchantPackageAllowlist } from "./merchantPackageAllowlist";
 import { bindDefaultLiveActivityLoader } from "./promptLiveActivityBridge";
 import { ensureGoGoTrackPromptCoordinator } from "./promptBridge";
 import { syncBackgroundPromptMonitorConfig } from "./syncBackgroundPromptMonitorConfig";
@@ -37,14 +38,20 @@ export function useGoGoTrackBackgroundPrompts(
   );
   const api = useGoGoTrackApi();
   const { isSettingsReady, settings } = useGoGoTrackSettings();
-  const { merchants } = useGoGoTrackMerchants(undefined, undefined, isSettingsReady);
+  const { loading: merchantsLoading, merchants } = useGoGoTrackMerchants(
+    undefined,
+    undefined,
+    isSettingsReady,
+  );
+  // #2556 — undefined (keep the stored list) while loading or when the fetch
+  // came back empty; `[]` here used to wipe the native allowlist.
   const merchantPackages = useMemo(
-    () => merchants.flatMap((merchant) => merchant.androidPackages),
-    [merchants],
+    () => (merchantsLoading ? undefined : knownMerchantPackageAllowlist(merchants)),
+    [merchants, merchantsLoading],
   );
   // Stable key so an identical set does not thrash the native SharedPreferences
   // write on every merchants-array identity change.
-  const merchantPackagesKey = merchantPackages.slice().sort().join("\0");
+  const merchantPackagesKey = merchantPackages?.slice().sort().join("\0") ?? null;
   useEffect(() => {
     if (Platform.OS === "ios") {
       bindDefaultLiveActivityLoader();

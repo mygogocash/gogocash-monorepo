@@ -97,6 +97,15 @@ before the launch, and only a prompt with a new `when=` post time passes.
 The prompt stays off for 5 minutes per merchant after it fires, and for 24 h
 after **Dismiss**, so a quick rerun can fail the prompt check.
 
+Before #2556 the root `GoGoTrackBackgroundPromptBridge` sent an empty
+allowlist on every launch and sign-in, which the native side treats as
+"clear". Reproduced on the Seeker: after a cold start Shopee got no prompt; after
+opening the hub it did. The bridge now loads the merchant catalogue itself and
+pushes it once loaded; it and the settings toggle never send `[]` for a
+catalogue that is loading or failed (native keeps the stored list). Logout
+still clears it. Builds without that JS fix only prompt after a GoGoTrack
+screen was opened since launch.
+
 Checklist: preview APK containing `GototrackMonitorService`, preview
 API (or `--api-url` override), JWT injected via `staging:inject-auth-wallet`
 (or `GOGOTRACK_AUTH_TOKEN`), tracking enabled, background prompts on, Usage

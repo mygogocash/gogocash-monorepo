@@ -60,6 +60,18 @@ vi.mock("@mobile/gototrack/useGoGoTrackSettings", async () => {
   };
 });
 
+// #2556 — the bridge loads the merchant catalogue itself so every signed-in
+// launch refreshes the native allowlist. Controllable per test.
+let currentMerchants: { id: string; androidPackages: string[] }[] = [];
+let merchantsLoading = false;
+const merchantsEnabledArgs: boolean[] = [];
+vi.mock("@mobile/gototrack/useGoGoTrackMerchants", () => ({
+  useGoGoTrackMerchants: (_merchantId?: string, _api?: unknown, enabled = true) => {
+    merchantsEnabledArgs.push(enabled);
+    return { loading: merchantsLoading, merchant: null, merchants: currentMerchants };
+  },
+}));
+
 async function loadBridge() {
   const mod = await import("@mobile/gototrack/GoGoTrackBackgroundPromptBridge");
   return mod.GoGoTrackBackgroundPromptBridge;
@@ -84,6 +96,9 @@ function renderBridge() {
 describe("GoGoTrackBackgroundPromptBridge (render)", () => {
   beforeEach(() => {
     syncBackgroundPromptMonitorConfig.mockClear();
+    currentMerchants = [];
+    merchantsLoading = false;
+    merchantsEnabledArgs.length = 0;
     automaticDetectionEnabledValue = true;
     settingsReady = true;
     currentSession = null;
@@ -124,7 +139,7 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
         gototrackDetector,
         false,
-        [],
+        undefined,
         { accessToken: "jwt-1", accountId: "user-1" },
       ),
     );
@@ -155,10 +170,78 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
         gototrackDetector,
         true,
-        [],
+        undefined,
         { accessToken: "jwt-1", accountId: "user-1" },
       ),
     );
+    unmount();
+  });
+
+  // #2556 — reproduced on a Seeker (Android 16): after a cold start the root
+  // bridge's sync cleared the native merchant allowlist, so Shopee in the
+  // foreground produced no 7102 prompt until the GoGoTrack hub re-synced it.
+  it("never clears the native merchant allowlist (omits it so the stored list survives a cold start)", async () => {
+    currentSession = { access_token: "jwt-1", _id: "user-1" };
+    currentSettings.backgroundPromptsEnabled = true;
+
+    const boot = renderBridge();
+    const { unmount } = await boot();
+
+    await waitFor(() => expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalled());
+    for (const call of syncBackgroundPromptMonitorConfig.mock.calls as unknown[][]) {
+      expect(call[2]).toBeUndefined();
+    }
+    unmount();
+  });
+
+  it("pushes the freshly loaded merchant allowlist so a sign-in or disabled merchant refreshes it", async () => {
+    currentSession = { access_token: "jwt-1", _id: "user-1" };
+    currentSettings.backgroundPromptsEnabled = true;
+    currentMerchants = [
+      { id: "shopee-th", androidPackages: ["com.shopee.th"] },
+      { id: "lazada-th", androidPackages: ["com.lazada.android"] },
+    ];
+
+    const boot = renderBridge();
+    const { unmount } = await boot();
+
+    await waitFor(() =>
+      expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
+        gototrackDetector,
+        true,
+        ["com.shopee.th", "com.lazada.android"],
+        { accessToken: "jwt-1", accountId: "user-1" },
+      ),
+    );
+    unmount();
+  });
+
+  it("omits the allowlist while the catalogue is loading, even when a stale list is cached", async () => {
+    currentSession = { access_token: "jwt-1", _id: "user-1" };
+    currentSettings.backgroundPromptsEnabled = true;
+    merchantsLoading = true;
+    currentMerchants = [{ id: "shopee-th", androidPackages: ["com.shopee.th"] }];
+
+    const boot = renderBridge();
+    const { unmount } = await boot();
+
+    await waitFor(() => expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalled());
+    for (const call of syncBackgroundPromptMonitorConfig.mock.calls as unknown[][]) {
+      expect(call[2]).toBeUndefined();
+    }
+    unmount();
+  });
+
+  it("only fetches the merchant catalogue when background prompts are on", async () => {
+    currentSession = { access_token: "jwt-1", _id: "user-1" };
+    currentSettings.backgroundPromptsEnabled = false;
+
+    const boot = renderBridge();
+    const { unmount } = await boot();
+
+    await waitFor(() => expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalled());
+    expect(merchantsEnabledArgs.length).toBeGreaterThan(0);
+    expect(merchantsEnabledArgs.every((enabled) => enabled === false)).toBe(true);
     unmount();
   });
 
@@ -174,7 +257,7 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
         gototrackDetector,
         false,
-        [],
+        undefined,
         { accessToken: "jwt-1", accountId: "user-1" },
       ),
     );
@@ -191,7 +274,7 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenLastCalledWith(
         gototrackDetector,
         true,
-        [],
+        undefined,
         { accessToken: "jwt-a", accountId: "account-a" },
       ),
     );
@@ -204,7 +287,7 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenLastCalledWith(
         gototrackDetector,
         false,
-        [],
+        undefined,
         { accessToken: "jwt-b", accountId: "account-b" },
       ),
     );

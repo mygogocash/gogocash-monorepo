@@ -39,6 +39,39 @@ describe("syncBackgroundPromptMonitorConfig", () => {
       enabled: true,
       authToken: "jwt-abc",
       apiBaseUrl: "https://api.example.test",
+    });
+  });
+
+  // #2556 — native syncBackgroundPromptConfig keeps the stored allowlist when the
+  // key is absent and clears it when the key is an empty list (#973). A sync
+  // that has no allowlist must omit the key, or every cold start wipes the list
+  // and background prompts stay silent until a GoGoTrack screen re-syncs it.
+  it("resolveBackgroundPromptMonitorConfig > given no allowlist > then omits merchantPackages so native keeps the stored list", async () => {
+    const config = await resolveBackgroundPromptMonitorConfig(true, {});
+
+    expect(config).not.toHaveProperty("merchantPackages");
+  });
+
+  it("syncBackgroundPromptMonitorConfig > given no allowlist > then the native write leaves the stored list alone", async () => {
+    const syncBackgroundPromptConfig = vi.fn(async (_config: Record<string, unknown>) => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    await syncBackgroundPromptMonitorConfig(detector, true);
+
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(1);
+    expect(syncBackgroundPromptConfig.mock.calls[0][0]).not.toHaveProperty("merchantPackages");
+  });
+
+  it("syncBackgroundPromptMonitorConfig > given an explicit empty allowlist > then clears the stored list", async () => {
+    const syncBackgroundPromptConfig = vi.fn(async () => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    await syncBackgroundPromptMonitorConfig(detector, false, []);
+
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledWith({
+      enabled: false,
+      authToken: "jwt-abc",
+      apiBaseUrl: "https://api.example.test",
       merchantPackages: [],
     });
   });
@@ -131,11 +164,12 @@ describe("syncBackgroundPromptMonitorConfig", () => {
 
     await expect(operation).rejects.toMatchObject({ code: "SESSION_CHANGED" });
     expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(2);
+    // enabled=false stops the monitor; the global merchant allowlist is kept
+    // so B's own enable does not start with an empty list (#2556).
     expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
       enabled: false,
       authToken: "jwt-b",
       apiBaseUrl: "https://api.example.test",
-      merchantPackages: [],
     });
   });
 
@@ -166,11 +200,12 @@ describe("syncBackgroundPromptMonitorConfig", () => {
 
     await expect(operation).rejects.toMatchObject({ code: "SESSION_CHANGED" });
     expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(2);
+    // enabled=false stops the monitor; the global merchant allowlist is kept
+    // so B's own enable does not start with an empty list (#2556).
     expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
       enabled: false,
       authToken: "jwt-b",
       apiBaseUrl: "https://api.example.test",
-      merchantPackages: [],
     });
   });
 
@@ -197,7 +232,8 @@ describe("syncBackgroundPromptMonitorConfig", () => {
 
     const enable = syncBackgroundPromptMonitorConfig(detector, true);
     await vi.waitFor(() => expect(sessionReads).toBe(1));
-    const disable = syncBackgroundPromptMonitorConfig(detector, false);
+    // Mirrors clearMobileAppSession, which clears the allowlist explicitly.
+    const disable = syncBackgroundPromptMonitorConfig(detector, false, []);
     releaseFirstSessionRead?.();
     await Promise.all([enable, disable]);
 
