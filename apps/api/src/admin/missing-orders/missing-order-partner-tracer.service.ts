@@ -1,0 +1,220 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { MissingOrderPartnerTracking } from '@gogocash/contracts';
+import { Model, Types } from 'mongoose';
+
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { resolveTrackingPeriod } from 'src/offer/tracking-period.util';
+
+import {
+  claimTapWindow,
+  fillFromCustomerPick,
+  resolvePartnerTracking,
+  shopKey,
+  type ClaimTap,
+  type TapOffer,
+} from './missing-order-partner-tracking';
+
+type OfferRow = TapOffer & {
+  _id?: unknown;
+  brand_id?: unknown;
+};
+
+interface ClaimRow {
+  user_id?: unknown;
+  offer_id?: unknown;
+  purchase_date?: unknown;
+  purchaseDate?: unknown;
+  offer_snapshot?: {
+    source?: string;
+    provider_offer_id?: number;
+    name?: string;
+  } | null;
+}
+
+interface DeeplinkRow {
+  source?: string;
+  offer_id?: number;
+  click_date?: Date[];
+  createdAt?: Date;
+}
+
+interface ActivationRow {
+  offer_id?: number;
+  catalog_offer_id?: number;
+  catalog_offer_source?: string;
+  createdAt?: Date;
+}
+
+const OFFER_FIELDS =
+  '_id offer_id source offer_name offer_name_display provider_offer_id affiliate_network_id brand_id tracking_period_mode tracking_mode tracking_days validation_terms';
+
+/**
+ * Finds the customer's own taps that can have tracked a claimed purchase:
+ * every tracking-link tap (deeplinks, Involve Xtra clicks) and every activation
+ * receipt (GoGoTrack, manual shop links) inside the claimed programme's
+ * tracking window, on any programme of the same shop. With no tap, the
+ * programme the customer picked in the claim form names the partner instead,
+ * so admin always has what the partner's claim tool asks for.
+ */
+@Injectable()
+export class MissingOrderPartnerTracer {
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
+    @InjectModel(GototrackActivationEvent.name)
+    private readonly activationModel: Model<GototrackActivationEvent>,
+  ) {}
+
+  async traceClaim(claimInput: unknown): Promise<MissingOrderPartnerTracking> {
+    const claim = (claimInput ?? {}) as ClaimRow;
+    const claimOffer = claim.offer_id
+      ? ((await this.offerModel
+          .findById(claim.offer_id)
+          .select(OFFER_FIELDS)
+          .lean()
+          .exec()) as OfferRow | null)
+      : null;
+    const traced = await this.traceTaps(claim, claimOffer);
+    return fillFromCustomerPick(
+      traced,
+      claimOffer ?? snapshotAsOffer(claim.offer_snapshot),
+    );
+  }
+
+  private async traceTaps(
+    claim: ClaimRow,
+    claimOffer: OfferRow | null,
+  ): Promise<MissingOrderPartnerTracking> {
+    const purchaseDate = toDate(claim.purchase_date ?? claim.purchaseDate);
+    const userId = toObjectId(claim.user_id);
+    if (!purchaseDate || !userId) return resolvePartnerTracking([]);
+
+    const lookbackDays = resolveTrackingPeriod(
+      (claimOffer ?? {}) as Parameters<typeof resolveTrackingPeriod>[0],
+    ).tracking_days;
+    const window = claimTapWindow(purchaseDate, lookbackDays);
+    const inWindow = (at: Date | undefined): at is Date =>
+      at instanceof Date && at >= window.from && at < window.to;
+
+    const [deeplinks, activations] = await Promise.all([
+      this.deeplinkModel
+        .find({
+          user_id: userId,
+          $or: [
+            {
+              click_date: { $elemMatch: { $gte: window.from, $lt: window.to } },
+            },
+            { createdAt: { $gte: window.from, $lt: window.to } },
+          ],
+        })
+        .select('source offer_id click_date createdAt')
+        .lean()
+        .exec() as Promise<DeeplinkRow[]>,
+      this.activationModel
+        .find({
+          user_id: userId.toHexString(),
+          createdAt: { $gte: window.from, $lt: window.to },
+        })
+        .select('offer_id catalog_offer_id catalog_offer_source createdAt')
+        .lean()
+        .exec() as Promise<ActivationRow[]>,
+    ]);
+
+    const rawTaps: Array<{ source: string; offerId: number; at: Date }> = [];
+    for (const row of deeplinks) {
+      if (!Number.isFinite(row.offer_id)) continue;
+      const source = deeplinkOfferSource(row.source);
+      const clicks = row.click_date?.length ? row.click_date : [row.createdAt];
+      for (const at of clicks) {
+        if (inWindow(at)) {
+          rawTaps.push({ source, offerId: Number(row.offer_id), at });
+        }
+      }
+    }
+    for (const row of activations) {
+      const manual = row.catalog_offer_source === 'manual';
+      const offerId = manual
+        ? (row.catalog_offer_id ?? row.offer_id)
+        : row.offer_id;
+      if (!Number.isFinite(offerId) || !inWindow(row.createdAt)) continue;
+      rawTaps.push({
+        source: manual ? 'manual' : 'involve',
+        offerId: Number(offerId),
+        at: row.createdAt,
+      });
+    }
+    if (rawTaps.length === 0) return resolvePartnerTracking([]);
+
+    const offers = (await this.offerModel
+      .find({
+        offer_id: { $in: [...new Set(rawTaps.map((tap) => tap.offerId))] },
+      })
+      .select(OFFER_FIELDS)
+      .lean()
+      .exec()) as OfferRow[];
+    const offerFor = (source: string, offerId: number) =>
+      offers.find(
+        (offer) =>
+          offer.offer_id === offerId && (offer.source ?? 'involve') === source,
+      );
+
+    const claimShopKey = claimOffer
+      ? shopKey(claimOffer)
+      : shopKey({ offer_name: claim.offer_snapshot?.name });
+    const sameShop = (offer: OfferRow) => {
+      if (claimOffer?._id && String(offer._id) === String(claimOffer._id)) {
+        return true;
+      }
+      if (claimOffer?.brand_id && offer.brand_id) {
+        return String(offer.brand_id) === String(claimOffer.brand_id);
+      }
+      return claimShopKey !== '' && shopKey(offer) === claimShopKey;
+    };
+
+    const taps: ClaimTap[] = [];
+    for (const tap of rawTaps) {
+      const offer = offerFor(tap.source, tap.offerId);
+      if (offer && sameShop(offer)) taps.push({ at: tap.at, offer });
+    }
+    return resolvePartnerTracking(taps);
+  }
+}
+
+/**
+ * What the claim saved about the picked programme, for when that programme has
+ * since been deleted. The snapshot keeps the partner's offer id and our display
+ * name, not the partner's own programme name.
+ */
+function snapshotAsOffer(
+  snapshot: ClaimRow['offer_snapshot'],
+): TapOffer | null {
+  if (!snapshot?.source) return null;
+  return {
+    source: snapshot.source,
+    offer_id: snapshot.provider_offer_id,
+    offer_name: snapshot.name,
+  };
+}
+
+/** Deeplink rows predating `source`, and Xtra click rows, are Involve taps. */
+function deeplinkOfferSource(source: string | undefined): string {
+  if (!source || source === XTRA_CLICK_SOURCE) return 'involve';
+  return source;
+}
+
+function toDate(value: unknown): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function toObjectId(value: unknown): Types.ObjectId | null {
+  if (value instanceof Types.ObjectId) return value;
+  return typeof value === 'string' && Types.ObjectId.isValid(value)
+    ? new Types.ObjectId(value)
+    : null;
+}

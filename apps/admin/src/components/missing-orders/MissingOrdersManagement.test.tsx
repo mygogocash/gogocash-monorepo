@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   putMissingOrderApprove: vi.fn(),
   putMissingOrderAssign: vi.fn(),
   putMissingOrderReject: vi.fn(),
+  putMissingOrderSubmit: vi.fn(),
+  putMissingOrderUnsubmit: vi.fn(),
 }));
 
 const permissionMocks = vi.hoisted(() => ({
@@ -103,6 +105,47 @@ const claim = {
   rejectionReason: null,
   resolvedAt: null,
   schemaVersion: 2,
+};
+
+const tracking = {
+  found: true,
+  partnerFrom: "last_tap" as const,
+  partner: "Involve Asia",
+  partnerSource: "involve",
+  programme: "Shopee TH - CPS",
+  providerOfferId: 5031,
+  lastTapAt: "2026-07-01T07:03:00.000Z",
+  tapCount: 1,
+  programmeTaps: [
+    {
+      partner: "Involve Asia",
+      programme: "Shopee TH - CPS",
+      lastTapAt: "2026-07-01T07:03:00.000Z",
+    },
+  ],
+};
+
+// No tap, so partner and programme come from the programme the customer picked.
+const noTap = {
+  found: false,
+  partnerFrom: "customer_pick" as const,
+  partner: "Involve Asia",
+  partnerSource: "involve",
+  programme: "Shopee TH - CPS",
+  providerOfferId: 5031,
+  lastTapAt: null,
+  tapCount: 0,
+  programmeTaps: [],
+};
+
+// Neither a tap nor a picked programme — nothing names the partner.
+const nothingKnown = {
+  ...noTap,
+  partnerFrom: null,
+  partner: null,
+  partnerSource: null,
+  programme: null,
+  providerOfferId: null,
 };
 
 function renderManagement() {
@@ -245,9 +288,10 @@ describe("MissingOrdersManagement real API states", () => {
     expect(screen.queryByTitle("Copy email")).not.toBeInTheDocument();
   });
 
-  it("#380 detail > groups fields into User info, Order info, and Adding note frames", async () => {
+  it("detail > groups fields into Partner tracking, User info, and the note box", async () => {
     api.getMissingOrderDetail.mockResolvedValue({
       ...claim,
+      partnerTracking: tracking,
       evidence: ["https://public.example.com/missing-orders/receipt.png"],
       notes: [
         {
@@ -263,12 +307,15 @@ describe("MissingOrdersManagement real API states", () => {
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
 
+    const partnerFrame = await screen.findByRole("region", {
+      name: "Partner tracking",
+    });
     expect(
-      await screen.findByRole("heading", { name: "User info" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Order info" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Order info" }),
+    ).not.toBeInTheDocument();
+    expect(partnerFrame).toHaveTextContent("Proof of purchase");
+    expect(partnerFrame).toHaveTextContent("Note from customer");
+    expect(partnerFrame).toHaveTextContent("Missing conversion");
 
     const userFrame = screen.getByRole("heading", {
       name: "User info",
@@ -278,25 +325,253 @@ describe("MissingOrdersManagement real API states", () => {
     expect(userFrame).toHaveTextContent("+66812345678");
     expect(userFrame).toHaveTextContent("user-1");
 
-    const orderFrame = screen.getByRole("heading", {
-      name: "Order info",
-    }).parentElement;
-    expect(orderFrame).toHaveTextContent("Example Store");
-    expect(orderFrame).toHaveTextContent("ORDER-9");
-    expect(orderFrame).toHaveTextContent("Missing conversion");
-    expect(orderFrame).toHaveTextContent("Looking into provider");
-    expect(orderFrame).toHaveTextContent("Proof of purchase");
-
-    // Frame 3 — adding-note controls stay outside Order info.
-    expect(
-      screen.getByRole("button", { name: "Note from admin" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add note" }),
-    ).toBeInTheDocument();
-    expect(orderFrame).not.toContainElement(
+    // Admin notes history sits in the bottom note box, with the add controls.
+    const history = screen.getByRole("heading", {
+      name: "Admin notes",
+    }).parentElement!;
+    expect(history).toHaveTextContent("Note from admin · Ops");
+    expect(history).toHaveTextContent("Looking into provider");
+    const noteBox = history.parentElement!;
+    expect(noteBox).toContainElement(
       screen.getByRole("button", { name: "Add note" }),
     );
+    expect(partnerFrame).not.toHaveTextContent("Looking into provider");
+  });
+
+  it("list > names statuses New and Submitted and counts only New claims", async () => {
+    api.getMissingOrderStats.mockResolvedValue({
+      byStatus: { pending: 4, under_review: 3 },
+      pendingReview: 7,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: 6.5,
+    });
+    api.getMissingOrders.mockResolvedValue({
+      data: [
+        claim,
+        {
+          ...claim,
+          id: "claim-2",
+          orderId: "ORDER-10",
+          status: "under_review",
+        },
+      ],
+      page: 1,
+      limit: 10,
+      total: 2,
+      totalPages: 1,
+    });
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-10")).toBeInTheDocument();
+    expect(screen.getByText("new")).toBeInTheDocument();
+    expect(screen.getByText("submitted")).toBeInTheDocument();
+    const newCard = screen.getByText("New").parentElement!;
+    expect(newCard).toHaveTextContent("4");
+    expect(screen.queryByText("Pending review")).not.toBeInTheDocument();
+  });
+
+  it("list > names the partner and programme for every claim, tap or no tap", async () => {
+    api.getMissingOrders.mockResolvedValue({
+      data: [
+        { ...claim, partnerTracking: tracking },
+        {
+          ...claim,
+          id: "claim-2",
+          orderId: "ORDER-10",
+          partnerTracking: noTap,
+        },
+        {
+          ...claim,
+          id: "claim-3",
+          orderId: "ORDER-11",
+          partnerTracking: nothingKnown,
+        },
+      ],
+      page: 1,
+      limit: 10,
+      total: 3,
+      totalPages: 1,
+    });
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-11")).toBeInTheDocument();
+    expect(screen.getAllByText("Involve Asia · Shopee TH - CPS")).toHaveLength(
+      2,
+    );
+    expect(screen.getAllByText("No tracking found")).toHaveLength(1);
+  });
+
+  it("detail > given a traced claim > shows the partner, programme and the pack to send", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      merchantName: "Shopee",
+      partnerTracking: tracking,
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const frame = await screen.findByRole("region", {
+      name: "Partner tracking",
+    });
+    expect(frame).toHaveTextContent("Involve Asia");
+    expect(frame).toHaveTextContent("Involve offer 5031");
+    expect(frame).toHaveTextContent("Last Shopee tap");
+    expect(frame).toHaveTextContent("Same day as purchase");
+    expect(frame).toHaveTextContent("1 tap");
+    expect(frame).toHaveTextContent(
+      "For Involve Asia · Missing Conversion Tool",
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy all" }),
+    ).toBeInTheDocument();
+  });
+
+  it("detail > given taps on two programmes > shows only the last tap's programme, with no list to choose from", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      merchantName: "Shopee",
+      partnerTracking: {
+        ...tracking,
+        tapCount: 2,
+        programmeTaps: [
+          {
+            partner: "Involve Asia",
+            programme: "Shopee TH (KOL) - CPS",
+            lastTapAt: "2026-06-30T13:41:00.000Z",
+          },
+          tracking.programmeTaps[0],
+        ],
+      },
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const frame = await screen.findByRole("region", {
+      name: "Partner tracking",
+    });
+    expect(frame).not.toHaveTextContent("Taps on 2 Shopee programmes");
+    expect(frame).not.toHaveTextContent("Shopee TH (KOL) - CPS");
+    expect(frame).toHaveTextContent("2 taps · 2 programmes");
+    expect(frame).toHaveTextContent(
+      "For Involve Asia · Missing Conversion Tool",
+    );
+  });
+
+  it("detail > given no tap > fills everything to send from the customer's pick and Submit works", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      merchantName: "Shopee",
+      partnerTracking: noTap,
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const frame = await screen.findByRole("region", {
+      name: "Partner tracking",
+    });
+    expect(frame).toHaveTextContent("no tracking found");
+    expect(frame).toHaveTextContent("None found");
+    expect(frame).toHaveTextContent("Involve Asia");
+    expect(frame).toHaveTextContent("From the customer's pick");
+    expect(frame).toHaveTextContent("Involve offer 5031");
+    expect(frame).toHaveTextContent(
+      "For Involve Asia · Missing Conversion Tool",
+    );
+    expect(frame).not.toHaveTextContent("nothing to send");
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  it("detail > given no tap and no picked programme > blocks Submit", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      merchantName: "Shopee",
+      partnerTracking: nothingKnown,
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const frame = await screen.findByRole("region", {
+      name: "Partner tracking",
+    });
+    expect(frame).not.toHaveTextContent("Missing Conversion Tool");
+    expect(frame).toHaveTextContent("No Shopee tracking found");
+    expect(frame).not.toHaveTextContent(/tap found/i);
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+  });
+
+  it("detail > Submit records the claim as sent to the partner", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      partnerTracking: tracking,
+    });
+    api.putMissingOrderSubmit.mockResolvedValue({
+      ...claim,
+      status: "under_review",
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Submit" }));
+
+    await waitFor(() => {
+      expect(api.putMissingOrderSubmit).toHaveBeenCalledWith("claim-1");
+    });
+  });
+
+  it("detail > Submit is the solid brand-blue button", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      partnerTracking: tracking,
+    });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    expect(await screen.findByRole("button", { name: "Submit" })).toHaveClass(
+      "bg-brand-500",
+      "text-white",
+    );
+  });
+
+  it("detail > given a submitted claim > shows who sent it, hides Submit and offers Undo", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      status: "under_review",
+      partnerTracking: tracking,
+      partnerSubmittedTo: "Involve Asia",
+      partnerSubmittedAt: "2026-07-02T03:20:00.000Z",
+      partnerSubmittedByName: "Ploy",
+    });
+    api.putMissingOrderUnsubmit.mockResolvedValue({ ...claim });
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+
+    const frame = await screen.findByRole("region", {
+      name: "Partner tracking",
+    });
+    expect(frame).toHaveTextContent("Submitted to Involve Asia");
+    expect(frame).toHaveTextContent("by Ploy");
+    expect(
+      screen.queryByRole("button", { name: "Submit" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => {
+      expect(api.putMissingOrderUnsubmit).toHaveBeenCalledWith("claim-1");
+    });
   });
 
   it("does not fetch when the country assignment is empty", async () => {
@@ -361,29 +636,36 @@ describe("MissingOrdersManagement real API states", () => {
     expect(screen.queryByText("ORDER-9")).not.toBeInTheDocument();
   });
 
-  it("requires and persists a rejection reason through the real mutation", async () => {
+  it("detail > has no Approve or Reject, because the partner decides the outcome", async () => {
+    api.getMissingOrderDetail.mockResolvedValue({
+      ...claim,
+      partnerTracking: tracking,
+    });
     renderManagement();
 
     fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Rejection Note" }),
-    );
-    const rejectButton = screen.getByRole("button", { name: "Reject" });
-    expect(rejectButton).toBeDisabled();
 
-    fireEvent.change(screen.getByPlaceholderText("Rejection note"), {
-      target: { value: "Provider did not confirm order" },
-    });
-    expect(rejectButton).not.toBeDisabled();
-    fireEvent.click(rejectButton);
+    expect(
+      await screen.findByRole("button", { name: "Submit" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Approve" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reject" }),
+    ).not.toBeInTheDocument();
+  });
 
-    await waitFor(() => {
-      expect(api.putMissingOrderReject).toHaveBeenCalledWith(
-        "claim-1",
-        "Provider did not confirm order",
-      );
-    });
+  it("list > the Actions menu offers Open and Assign me only", async () => {
+    renderManagement();
+
+    fireEvent.click(await screen.findByRole("button", { name: /actions/i }));
+
+    const items = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim());
+    expect(items).toEqual(["Open", "Assign me"]);
   });
 
   it("renders evidence only through the authenticated Admin stream", async () => {

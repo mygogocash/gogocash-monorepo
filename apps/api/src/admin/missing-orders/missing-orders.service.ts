@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -29,6 +30,7 @@ import {
   type MissingOrderClaimDto,
 } from './dto/missing-order.response.dto';
 import { normalizeMissionOrderStatus } from './missing-order-status';
+import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
 
 @Injectable()
 export class MissingOrdersService {
@@ -40,6 +42,8 @@ export class MissingOrdersService {
     @Optional()
     @InjectModel(User.name)
     private readonly userModel?: Model<User>,
+    @Optional()
+    private readonly partnerTracer?: MissingOrderPartnerTracer,
   ) {}
 
   private async userIdsInScope(
@@ -285,8 +289,9 @@ export class MissingOrdersService {
     const claims = data.map((row) =>
       toMissingOrderClaim(row as unknown as Record<string, unknown>),
     );
+    const named = await this.enrichMerchantNames(claims);
     return {
-      data: await this.enrichMerchantNames(claims),
+      data: await this.attachPartnerTracking(named, data),
       meta: {
         total,
         page,
@@ -308,10 +313,27 @@ export class MissingOrdersService {
       access,
     );
 
-    const [claim] = await this.enrichMerchantNames([
+    const named = await this.enrichMerchantNames([
       toMissingOrderClaim(order as unknown as Record<string, unknown>),
     ]);
+    const [claim] = await this.attachPartnerTracking(named, [order]);
     return claim;
+  }
+
+  /** Rows are the raw claims `claims` were mapped from, in the same order. */
+  private async attachPartnerTracking(
+    claims: MissingOrderClaimDto[],
+    rows: readonly unknown[],
+  ): Promise<MissingOrderClaimDto[]> {
+    const tracer = this.partnerTracer;
+    if (!tracer) return claims;
+    const tracking = await Promise.all(
+      rows.map((row) => tracer.traceClaim(row)),
+    );
+    return claims.map((claim, index) => ({
+      ...claim,
+      partnerTracking: tracking[index] ?? null,
+    }));
   }
 
   async approve(id: string, note?: string, access: AdminGeoAccess = HQ_ACCESS) {
@@ -404,12 +426,9 @@ export class MissingOrdersService {
     const order = await this.missingOrderModel
       .findByIdAndUpdate(
         orderId,
-        {
-          $set: {
-            assigned_to: adminId,
-            status: 'under_review',
-          },
-        },
+        // Assigning is ownership only. `under_review` now means "submitted to
+        // the partner", which only submit() may set.
+        { $set: { assigned_to: adminId } },
         { returnDocument: 'after' },
       )
       .lean()
@@ -419,6 +438,94 @@ export class MissingOrdersService {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
 
+    return toMissingOrderClaim(order as unknown as Record<string, unknown>);
+  }
+
+  /**
+   * An admin sent the claim to the partner's own claim tool: New → Submitted.
+   * Guarded on the stored status so two admins cannot both submit, and a claim
+   * the partner already answered cannot be pulled back into Submitted.
+   */
+  async submit(
+    id: string,
+    admin: { adminId: string; adminName: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<MissingOrderClaimDto> {
+    const orderId = requireObjectId(id, 'missing order id');
+    const existing = await this.missingOrderModel
+      .findById(orderId)
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    await this.assertClaimInScope(
+      (existing as { user_id?: unknown }).user_id,
+      access,
+    );
+    const tracking = this.partnerTracer
+      ? await this.partnerTracer.traceClaim(existing)
+      : null;
+
+    const order = await this.missingOrderModel
+      .findOneAndUpdate(
+        { _id: orderId, status: 'pending' },
+        {
+          $set: {
+            status: 'under_review',
+            partner_submitted_at: new Date(),
+            partner_submitted_by: admin.adminId,
+            partner_submitted_by_name: admin.adminName,
+            partner_submitted_to: tracking?.partner ?? null,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()
+      .exec();
+    if (!order) {
+      throw new ConflictException('Only a New claim can be submitted.');
+    }
+    return toMissingOrderClaim(order as unknown as Record<string, unknown>);
+  }
+
+  /** Undo a submit made by mistake: Submitted → New. */
+  async unsubmit(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<MissingOrderClaimDto> {
+    const orderId = requireObjectId(id, 'missing order id');
+    const existing = await this.missingOrderModel
+      .findById(orderId)
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    await this.assertClaimInScope(
+      (existing as { user_id?: unknown }).user_id,
+      access,
+    );
+
+    const order = await this.missingOrderModel
+      .findOneAndUpdate(
+        { _id: orderId, status: 'under_review' },
+        {
+          $set: {
+            status: 'pending',
+            partner_submitted_at: null,
+            partner_submitted_by: null,
+            partner_submitted_by_name: null,
+            partner_submitted_to: null,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()
+      .exec();
+    if (!order) {
+      throw new ConflictException('Only a Submitted claim can be undone.');
+    }
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
 

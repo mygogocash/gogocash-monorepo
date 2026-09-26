@@ -181,6 +181,10 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         rejectionReason: null,
         resolvedAt: null,
         schemaVersion: 2,
+        partnerTracking: null,
+        partnerSubmittedAt: null,
+        partnerSubmittedByName: null,
+        partnerSubmittedTo: null,
       },
     ]);
     expect(result).toMatchObject({
@@ -349,11 +353,8 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     });
   });
 
-  it('assigns a claim into under_review and maps the response DTO', async () => {
-    const row = canonicalClaim({
-      status: 'under_review',
-      assigned_to: 'admin-7',
-    });
+  it('assign > given a New claim > then only records the assignee and leaves the status alone', async () => {
+    const row = canonicalClaim({ status: 'pending', assigned_to: 'admin-7' });
     const model = makeModel(row);
     const service = new MissingOrdersService(
       model as never,
@@ -364,14 +365,193 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
 
     expect(model.findByIdAndUpdate).toHaveBeenCalledWith(
       CLAIM_ID,
-      { $set: { assigned_to: 'admin-7', status: 'under_review' } },
+      { $set: { assigned_to: 'admin-7' } },
       { returnDocument: 'after' },
     );
     expect(result).toMatchObject({
       id: CLAIM_ID.toHexString(),
       assignedTo: 'admin-7',
-      status: 'under_review',
+      status: 'pending',
     });
+  });
+
+  it('schema > declares the partner submission fields so a save is not silently dropped', () => {
+    for (const path of [
+      'partner_submitted_at',
+      'partner_submitted_by',
+      'partner_submitted_by_name',
+      'partner_submitted_to',
+    ]) {
+      expect(MissionOrderSchema.path(path)).toBeDefined();
+    }
+  });
+
+  function makeTracer(tracking: Record<string, unknown>) {
+    return { traceClaim: jest.fn().mockResolvedValue(tracking) };
+  }
+
+  const TRACKING = {
+    found: true,
+    partner: 'Involve Asia',
+    partnerSource: 'involve',
+    programme: 'Shopee TH - CPS',
+    providerOfferId: 5031,
+    lastTapAt: '2026-06-30T07:03:00.000Z',
+    tapCount: 1,
+    programmeTaps: [
+      {
+        partner: 'Involve Asia',
+        programme: 'Shopee TH - CPS',
+        lastTapAt: '2026-06-30T07:03:00.000Z',
+      },
+    ],
+  };
+
+  it('submit > given a New claim > then marks it Submitted with who, when and which partner', async () => {
+    const submittedRow = canonicalClaim({
+      status: 'under_review',
+      partner_submitted_at: new Date('2026-07-03T03:20:00.000Z'),
+      partner_submitted_by: 'admin-7',
+      partner_submitted_by_name: 'Ploy',
+      partner_submitted_to: 'Involve Asia',
+    });
+    const model = {
+      ...makeModel(canonicalClaim()),
+      findOneAndUpdate: jest.fn().mockReturnValue(queryReturning(submittedRow)),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      makeTracer(TRACKING) as never,
+    );
+
+    const result = await service.submit(CLAIM_ID.toHexString(), {
+      adminId: 'admin-7',
+      adminName: 'Ploy',
+    });
+
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: CLAIM_ID, status: 'pending' },
+      {
+        $set: {
+          status: 'under_review',
+          partner_submitted_at: expect.any(Date),
+          partner_submitted_by: 'admin-7',
+          partner_submitted_by_name: 'Ploy',
+          partner_submitted_to: 'Involve Asia',
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    expect(result).toMatchObject({
+      status: 'under_review',
+      partnerSubmittedAt: '2026-07-03T03:20:00.000Z',
+      partnerSubmittedByName: 'Ploy',
+      partnerSubmittedTo: 'Involve Asia',
+    });
+  });
+
+  it('submit > given a claim that is no longer New > then refuses with 409', async () => {
+    const model = {
+      ...makeModel(canonicalClaim({ status: 'under_review' })),
+      findOneAndUpdate: jest.fn().mockReturnValue(queryReturning(null)),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      makeTracer(TRACKING) as never,
+    );
+
+    await expect(
+      service.submit(CLAIM_ID.toHexString(), {
+        adminId: 'admin-7',
+        adminName: 'Ploy',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('unsubmit > given a Submitted claim > then returns it to New and clears who and when', async () => {
+    const model = {
+      ...makeModel(canonicalClaim({ status: 'under_review' })),
+      findOneAndUpdate: jest
+        .fn()
+        .mockReturnValue(queryReturning(canonicalClaim({ status: 'pending' }))),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    const result = await service.unsubmit(CLAIM_ID.toHexString());
+
+    expect(model.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: CLAIM_ID, status: 'under_review' },
+      {
+        $set: {
+          status: 'pending',
+          partner_submitted_at: null,
+          partner_submitted_by: null,
+          partner_submitted_by_name: null,
+          partner_submitted_to: null,
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    expect(result).toMatchObject({
+      status: 'pending',
+      partnerSubmittedAt: null,
+      partnerSubmittedByName: null,
+      partnerSubmittedTo: null,
+    });
+  });
+
+  it('unsubmit > given a claim that is not Submitted > then refuses with 409', async () => {
+    const model = {
+      ...makeModel(canonicalClaim({ status: 'approved' })),
+      findOneAndUpdate: jest.fn().mockReturnValue(queryReturning(null)),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    await expect(
+      service.unsubmit(CLAIM_ID.toHexString()),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('findOne > given a partner tracer > then attaches the partner tracking for the claim', async () => {
+    const model = makeModel();
+    const tracer = makeTracer(TRACKING);
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      tracer as never,
+    );
+
+    const result = await service.findOne(CLAIM_ID.toHexString());
+
+    expect(tracer.traceClaim).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: CLAIM_ID, user_id: USER_ID }),
+    );
+    expect(result.partnerTracking).toEqual(TRACKING);
+  });
+
+  it('findAll > given a partner tracer > then attaches partner tracking to every row', async () => {
+    const model = makeModel();
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      makeTracer(TRACKING) as never,
+    );
+
+    const result = await service.findAll({ page: '1', limit: '20' });
+
+    expect(result.data[0]?.partnerTracking).toEqual(TRACKING);
   });
 
   it.each([

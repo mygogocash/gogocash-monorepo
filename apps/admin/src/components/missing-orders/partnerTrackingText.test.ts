@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+
+import type { MissingOrderPartnerTracking } from "@gogocash/contracts";
+
+import {
+  claimStatusLabel,
+  partnerOfferLabel,
+  sendPackText,
+  submittedLine,
+  tapCountText,
+  tapDayWording,
+} from "./partnerTrackingText";
+
+const FOUND: MissingOrderPartnerTracking = {
+  found: true,
+  partnerFrom: "last_tap",
+  partner: "Involve Asia",
+  partnerSource: "involve",
+  programme: "Shopee TH - CPS",
+  providerOfferId: 5031,
+  lastTapAt: "2026-09-18T07:03:00.000Z",
+  tapCount: 1,
+  programmeTaps: [
+    {
+      partner: "Involve Asia",
+      programme: "Shopee TH - CPS",
+      lastTapAt: "2026-09-18T07:03:00.000Z",
+    },
+  ],
+};
+
+describe("claimStatusLabel", () => {
+  it("given a claim not yet sent to the partner > then it reads new", () => {
+    expect(claimStatusLabel("pending")).toBe("new");
+  });
+
+  it("given a claim sent to the partner > then it reads submitted", () => {
+    expect(claimStatusLabel("under_review")).toBe("submitted");
+  });
+
+  it("given the partner's answer > then it keeps the partner status", () => {
+    expect(claimStatusLabel("approved")).toBe("approved");
+    expect(claimStatusLabel("rejected")).toBe("rejected");
+  });
+});
+
+describe("tapDayWording", () => {
+  const purchase = "2026-09-18T00:00:00.000Z";
+
+  it("given a tap on the purchase day > then says same day", () => {
+    expect(tapDayWording("2026-09-18T07:03:00.000Z", purchase)).toBe(
+      "Same day as purchase",
+    );
+  });
+
+  it("given a tap just after midnight in Bangkok > then still counts as the purchase day", () => {
+    // 17:30 UTC on the 17th is 00:30 on the 18th in Bangkok.
+    expect(tapDayWording("2026-09-17T17:30:00.000Z", purchase)).toBe(
+      "Same day as purchase",
+    );
+  });
+
+  it("given a tap the day before > then says 1 day before", () => {
+    expect(tapDayWording("2026-09-17T09:00:00.000Z", purchase)).toBe(
+      "1 day before purchase",
+    );
+  });
+
+  it("given a tap several days before > then counts the days", () => {
+    expect(tapDayWording("2026-09-10T02:00:00.000Z", purchase)).toBe(
+      "8 days before purchase",
+    );
+  });
+
+  it("given no tap or no purchase date > then says nothing", () => {
+    expect(tapDayWording(null, purchase)).toBeNull();
+    expect(tapDayWording("2026-09-18T07:03:00.000Z", "")).toBeNull();
+  });
+});
+
+describe("tapCountText", () => {
+  it("given no taps > then shows 0", () => {
+    expect(
+      tapCountText({ ...FOUND, found: false, tapCount: 0, programmeTaps: [] }),
+    ).toBe("0");
+  });
+
+  it("given one tap > then shows 1 tap", () => {
+    expect(tapCountText(FOUND)).toBe("1 tap");
+  });
+
+  it("given taps on two programmes > then names both counts", () => {
+    expect(
+      tapCountText({
+        ...FOUND,
+        tapCount: 2,
+        programmeTaps: [
+          { ...FOUND.programmeTaps[0], programme: "Shopee TH (KOL) - CPS" },
+          FOUND.programmeTaps[0],
+        ],
+      }),
+    ).toBe("2 taps · 2 programmes");
+  });
+
+  it("given several taps on one programme > then shows the tap count only", () => {
+    expect(tapCountText({ ...FOUND, tapCount: 3 })).toBe("3 taps");
+  });
+});
+
+describe("partnerOfferLabel", () => {
+  it("given Involve Asia > then uses the short Involve name", () => {
+    expect(partnerOfferLabel(FOUND)).toBe("Involve offer 5031");
+  });
+
+  it("given another partner > then uses the partner name", () => {
+    expect(
+      partnerOfferLabel({
+        ...FOUND,
+        partner: "AccessTrade",
+        providerOfferId: 77,
+      }),
+    ).toBe("AccessTrade offer 77");
+  });
+
+  it("given no partner offer id > then shows nothing", () => {
+    expect(partnerOfferLabel({ ...FOUND, providerOfferId: null })).toBeNull();
+  });
+});
+
+describe("sendPackText", () => {
+  it("given a traced claim > then lists the four fields the partner tool asks for", () => {
+    expect(
+      sendPackText(
+        {
+          orderId: "250918QK7XT3MB",
+          purchaseDate: "2026-09-18T00:00:00.000Z",
+          orderAmount: 1250,
+        },
+        FOUND,
+      ),
+    ).toBe(
+      [
+        "Advertiser: Shopee TH - CPS",
+        "Order ID: 250918QK7XT3MB",
+        "Purchase date: 18/09/2026",
+        "Sale amount: 1,250 THB",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("submittedLine", () => {
+  it("given a claim with no submission record > then still says it was submitted", () => {
+    expect(
+      submittedLine({
+        partnerSubmittedTo: null,
+        partnerSubmittedAt: null,
+        partnerSubmittedByName: null,
+      }),
+    ).toBe("Submitted");
+  });
+
+  it("given who sent it and where > then names the partner and the admin", () => {
+    const line = submittedLine({
+      partnerSubmittedTo: "Involve Asia",
+      partnerSubmittedAt: "2026-09-19T03:20:00.000Z",
+      partnerSubmittedByName: "Ploy",
+    });
+
+    expect(line.startsWith("Submitted to Involve Asia · 19/09/2026 ")).toBe(
+      true,
+    );
+    expect(line.endsWith(" · by Ploy")).toBe(true);
+  });
+});

@@ -161,6 +161,24 @@ export class MissionOrder {
 
   @Prop({ required: false })
   amount?: string;
+
+  /**
+   * When an admin sent this claim to the partner's own claim tool (Involve
+   * Asia's Missing Conversion Tool and the like). Setting it moves the claim
+   * from New (`pending`) to Submitted (`under_review`); Undo clears all four.
+   */
+  @Prop({ type: Date, required: false, default: null })
+  partner_submitted_at?: Date | null;
+
+  @Prop({ type: String, required: false, default: null })
+  partner_submitted_by?: string | null;
+
+  @Prop({ type: String, required: false, default: null })
+  partner_submitted_by_name?: string | null;
+
+  /** Partner name the claim was sent to, frozen at submit time. */
+  @Prop({ type: String, required: false, default: null })
+  partner_submitted_to?: string | null;
 }
 
 export const MissionOrderSchema = SchemaFactory.createForClass(MissionOrder);

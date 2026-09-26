@@ -16,9 +16,9 @@ import {
   getMissingOrders,
   getMissingOrderStats,
   postMissingOrderNote,
-  putMissingOrderApprove,
   putMissingOrderAssign,
-  putMissingOrderReject,
+  putMissingOrderSubmit,
+  putMissingOrderUnsubmit,
 } from "@/lib/api/adminModulesApi";
 import type { MissingOrderClaim } from "@/types/adminModules";
 import type { DashboardInsightRangeValue, Offer } from "@/types/api";
@@ -50,6 +50,8 @@ import { useMemo, useState } from "react";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet } from "@/lib/rbac";
+import PartnerTrackingFrame from "./PartnerTrackingFrame";
+import { claimStatusLabel } from "./partnerTrackingText";
 
 const PICKER_RESULTS_LIMIT = 30;
 
@@ -94,12 +96,6 @@ function noteTabClass(active: boolean): string {
     : `${NOTE_TAB_BASE} border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800`;
 }
 
-const STORED_MEDIA_PROXY_PATH = "/api/backend/admin/stored-media/stream";
-
-function privateEvidenceUrl(ref: string): string {
-  return `${STORED_MEDIA_PROXY_PATH}?ref=${encodeURIComponent(ref)}`;
-}
-
 // Amount rendered as the offers-table "Max cap" pattern — value on top, currency
 // code below (split from the canonical formatMoney output, e.g. "1,100 THB").
 function MoneyCell({ amount }: { amount: number }) {
@@ -118,6 +114,21 @@ function MoneyCell({ amount }: { amount: number }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+// Which partner and programme the customer's last tap went through.
+function PartnerLine({ claim }: { claim: MissingOrderClaim }) {
+  const tracking = claim.partnerTracking;
+  if (!tracking) return null;
+  return tracking.partner ? (
+    <div className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+      {tracking.partner} · {tracking.programme}
+    </div>
+  ) : (
+    <div className="text-head-sm-desc text-red-600 dark:text-red-300">
+      No tracking found
+    </div>
   );
 }
 
@@ -221,22 +232,19 @@ export default function MissingOrdersManagement() {
     },
     onError: (error) => toast.error(missingOrderApiError(error)),
   });
-  const approveClaim = useMutation({
-    mutationFn: (id: string) => putMissingOrderApprove(id),
+  const submitClaim = useMutation({
+    mutationFn: (id: string) => putMissingOrderSubmit(id),
     onSuccess: () => {
-      toast.success("Claim approved");
+      toast.success("Claim submitted");
       void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
-      setClaimId(null);
     },
     onError: (error) => toast.error(missingOrderApiError(error)),
   });
-  const rejectClaim = useMutation({
-    mutationFn: ({ id, note }: { id: string; note: string }) =>
-      putMissingOrderReject(id, note),
+  const unsubmitClaim = useMutation({
+    mutationFn: (id: string) => putMissingOrderUnsubmit(id),
     onSuccess: () => {
-      toast.success("Claim rejected");
+      toast.success("Claim moved back to New");
       void qc.invalidateQueries({ queryKey: ["admin", "mo"] });
-      setClaimId(null);
     },
     onError: (error) => toast.error(missingOrderApiError(error)),
   });
@@ -272,7 +280,7 @@ export default function MissingOrdersManagement() {
             </h3>
             {detailQ.data ? (
               <StatusTag className={claimStatusColor(detailQ.data.status)}>
-                {detailQ.data.status.replace("_", " ")}
+                {claimStatusLabel(detailQ.data.status)}
               </StatusTag>
             ) : null}
             <Button
@@ -284,30 +292,22 @@ export default function MissingOrdersManagement() {
             >
               Back to claims
             </Button>
-            {detailQ.data?.status === "pending" ||
-            detailQ.data?.status === "under_review" ? (
-              <>
-                <Button
-                  size="sm"
-                  type="button"
-                  onClick={() => void approveClaim.mutateAsync(claimId!)}
-                >
-                  Approve
-                </Button>
-                <SecondaryButton
-                  type="button"
-                  disabled={!rejNote.trim()}
-                  onClick={() =>
-                    void rejectClaim.mutateAsync({
-                      id: claimId!,
-                      note: rejNote.trim(),
-                    })
-                  }
-                >
-                  Reject
-                </SecondaryButton>
-              </>
+            {detailQ.data?.status === "pending" ? (
+              <SecondaryButton
+                variant="blue"
+                disabled={
+                  (detailQ.data.partnerTracking != null &&
+                    !detailQ.data.partnerTracking.partner) ||
+                  submitClaim.isPending
+                }
+                onClick={() => void submitClaim.mutateAsync(claimId!)}
+              >
+                Submit
+              </SecondaryButton>
             ) : null}
+            {/* No Approve / Reject here: the partner decides a claim's
+                outcome, and it lands on the conversion the partner reports,
+                never on this claim. Our side ends at Submit. */}
           </div>
 
           {detailQ.isError ? (
@@ -318,6 +318,12 @@ export default function MissingOrdersManagement() {
             />
           ) : detailQ.data ? (
             <div className="max-w-2xl space-y-4">
+              <PartnerTrackingFrame
+                claim={detailQ.data}
+                onUndo={() => void unsubmitClaim.mutateAsync(claimId!)}
+                undoPending={unsubmitClaim.isPending}
+              />
+
               {/* #380 — Frame 1: User info */}
               <div className="rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-800 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-200">
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
@@ -367,126 +373,37 @@ export default function MissingOrdersManagement() {
                 </dl>
               </div>
 
-              {/* #380 — Frame 2: Order info */}
+              {/* #380 — Frame 3: admin notes history + adding a note */}
               <div className="rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-800 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-200">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
-                  Order info
-                </h3>
-                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
-                  <div>
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Brand
-                    </dt>
-                    <dd className="mt-0.5 font-bold text-gray-900 dark:text-gray-100">
-                      {detailQ.data.merchantName}
-                    </dd>
+                {detailQ.data.notes.length > 0 ? (
+                  <div className="mb-4">
+                    <h4 className="text-head-sm-desc font-normal text-gray-600 dark:text-gray-400">
+                      Admin notes
+                    </h4>
+                    <ul className="mt-1 space-y-2">
+                      {detailQ.data.notes.map((n, i) => (
+                        <li
+                          key={i}
+                          className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-white/[0.02]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
+                              Note from admin · {n.adminName}
+                            </span>
+                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                              {formatDateTime(n.timestamp, {
+                                seconds: false,
+                              })}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-sm whitespace-pre-wrap text-gray-700 dark:text-gray-300">
+                            {n.note}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <div>
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Order ID
-                    </dt>
-                    <dd className="mt-0.5 flex items-center font-mono">
-                      <span>{detailQ.data.orderId}</span>
-                      <CopyButton
-                        value={detailQ.data.orderId}
-                        title="Copy order ID"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Purchase date
-                    </dt>
-                    <dd className="mt-0.5">
-                      {formatDate(detailQ.data.purchaseDate)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Amount
-                    </dt>
-                    <dd className="mt-0.5 tabular-nums">
-                      {formatMoney(detailQ.data.orderAmount)}
-                    </dd>
-                  </div>
-                  <div className="col-span-2">
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Proof of purchase
-                    </dt>
-                    <dd className="mt-1">
-                      {detailQ.data.evidence.length > 0 ? (
-                        <div className="flex flex-wrap gap-2">
-                          {detailQ.data.evidence.map((src, i) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              key={i}
-                              src={privateEvidenceUrl(src)}
-                              alt=""
-                              className="h-24 rounded border border-gray-200 dark:border-gray-800"
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-gray-500 dark:text-gray-400">
-                          No proof attached.
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  <div className="col-span-2">
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Note
-                    </dt>
-                    <dd className="mt-0.5">
-                      {detailQ.data.remarks?.trim()
-                        ? detailQ.data.remarks
-                        : "—"}
-                    </dd>
-                  </div>
-                  <div className="col-span-2">
-                    <dt className="text-xs text-gray-500 dark:text-gray-400">
-                      Notes
-                    </dt>
-                    <dd className="mt-1">
-                      {detailQ.data.notes.length > 0 ? (
-                        <ul className="space-y-2">
-                          {detailQ.data.notes.map((n, i) => (
-                            <li
-                              key={i}
-                              className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-white/[0.02]"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
-                                  {(noteType === "admin"
-                                    ? "Note from Admin"
-                                    : "Rejection Note") +
-                                    " : " +
-                                    n.adminName}
-                                </span>
-                                <span className="text-xs text-gray-500 dark:text-gray-400">
-                                  {formatDateTime(n.timestamp, {
-                                    seconds: false,
-                                  })}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-sm whitespace-pre-wrap text-gray-700 dark:text-gray-300">
-                                {n.note}
-                              </p>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <span className="text-gray-500 dark:text-gray-400">
-                          No notes yet.
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-
-              {/* #380 — Frame 3: Adding note (unchanged controls) */}
-              <div className="rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-800 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-200">
+                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -537,7 +454,7 @@ export default function MissingOrdersManagement() {
           {stats && (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                { label: "Pending review", value: stats.pendingReview },
+                { label: "New", value: stats.byStatus?.pending ?? 0 },
                 { label: "Approved (week)", value: stats.approvedWeek },
                 { label: "Rejected (week)", value: stats.rejectedWeek },
                 {
@@ -639,7 +556,7 @@ export default function MissingOrdersManagement() {
                       subtitle={c.userId}
                       status={
                         <StatusTag className={claimStatusColor(c.status)}>
-                          {c.status.replace("_", " ")}
+                          {claimStatusLabel(c.status)}
                         </StatusTag>
                       }
                       facts={[
@@ -664,22 +581,6 @@ export default function MissingOrdersManagement() {
                               onSelect: () => {
                                 setClaimId(c.id);
                                 setNoteType("admin");
-                                setRejNote("");
-                              },
-                            },
-                            {
-                              key: "approve",
-                              label: "Approve",
-                              onSelect: () =>
-                                void approveClaim.mutateAsync(c.id),
-                            },
-                            {
-                              key: "reject",
-                              label: "Reject",
-                              tone: "destructive" as const,
-                              onSelect: () => {
-                                setClaimId(c.id);
-                                setNoteType("rejection");
                                 setRejNote("");
                               },
                             },
@@ -740,6 +641,7 @@ export default function MissingOrdersManagement() {
                             <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
                               {c.merchantName}
                             </div>
+                            <PartnerLine claim={c} />
                             <div className="flex items-center text-xs font-semibold text-gray-700 dark:text-gray-300">
                               <span className="font-mono">{c.orderId}</span>
                               <CopyButton
@@ -756,7 +658,7 @@ export default function MissingOrdersManagement() {
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
                             <StatusTag className={claimStatusColor(c.status)}>
-                              {c.status.replace("_", " ")}
+                              {claimStatusLabel(c.status)}
                             </StatusTag>
                             {c.status === "rejected" ? (
                               c.rejectionReason ? (
@@ -779,22 +681,6 @@ export default function MissingOrdersManagement() {
                                   onSelect: () => {
                                     setClaimId(c.id);
                                     setNoteType("admin");
-                                    setRejNote("");
-                                  },
-                                },
-                                {
-                                  key: "approve",
-                                  label: "Approve",
-                                  onSelect: () =>
-                                    void approveClaim.mutateAsync(c.id),
-                                },
-                                {
-                                  key: "reject",
-                                  label: "Reject",
-                                  tone: "destructive" as const,
-                                  onSelect: () => {
-                                    setClaimId(c.id);
-                                    setNoteType("rejection");
                                     setRejNote("");
                                   },
                                 },

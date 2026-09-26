@@ -495,15 +495,19 @@ describe('API route inventory', () => {
     // `{ enabled: false }` while PLAY_INTEGRITY_MODE is off. The guard it feeds
     // (PlayIntegrityGuard) is supplemental on the seven withdraw money routes,
     // so their classification is unchanged.
+    // Missing-conversion partner hand-off adds PUT
+    // /admin/missing-orders/{id}/submit and PUT .../{id}/unsubmit (+2 paths,
+    // +2 total, +2 role_gated, `support` + brands:manage like a case note).
+    // They move a claim between New and Submitted and pay nothing.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 551,
+      total: 553,
       controllers: 83,
-      paths: 476,
+      paths: 478,
       public: 92,
       authenticated: 125,
-      role_gated: 327,
+      role_gated: 329,
       partner_scoped: 1,
       internal: 6,
     });

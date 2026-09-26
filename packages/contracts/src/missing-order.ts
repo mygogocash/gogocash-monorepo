@@ -38,6 +38,38 @@ export interface MissingOrderNote {
   timestamp: string;
 }
 
+/** One Shopee-style programme the customer tapped before the purchase. */
+export interface MissingOrderPartnerTap {
+  partner: string;
+  programme: string;
+  lastTapAt: string;
+}
+
+/**
+ * Which partner and programme a claim's purchase was most likely tracked
+ * through, read from the customer's own taps before the purchase day. Admin
+ * only — the customer app never receives it.
+ */
+export interface MissingOrderPartnerTracking {
+  /** True when the customer tapped this shop before the purchase. */
+  found: boolean;
+  /**
+   * Where partner / programme come from: the customer's last tap, or — when
+   * there was no tap — the programme the customer picked in the claim form, so
+   * admin always has what the partner's claim tool asks for. Null only when
+   * neither exists.
+   */
+  partnerFrom: "last_tap" | "customer_pick" | null;
+  partner: string | null;
+  partnerSource: string | null;
+  programme: string | null;
+  providerOfferId: number | null;
+  lastTapAt: string | null;
+  tapCount: number;
+  /** One entry per programme tapped, oldest latest-tap first. */
+  programmeTaps: MissingOrderPartnerTap[];
+}
+
 export interface MissingOrderClaim {
   id: string;
   userId: string;
@@ -64,4 +96,10 @@ export interface MissingOrderClaim {
   rejectionReason: string | null;
   resolvedAt: string | null;
   schemaVersion: number;
+  /** Admin only: which partner and programme the purchase went through. */
+  partnerTracking?: MissingOrderPartnerTracking | null;
+  /** Admin only: when an admin sent the claim to the partner (status Submitted). */
+  partnerSubmittedAt?: string | null;
+  partnerSubmittedByName?: string | null;
+  partnerSubmittedTo?: string | null;
 }

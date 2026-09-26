@@ -198,6 +198,8 @@ export type {
   MissingOrderBrandOption,
   MissingOrderClaim,
   MissingOrderNote,
+  MissingOrderPartnerTap,
+  MissingOrderPartnerTracking,
   MissingOrderStatus,
 } from "./missing-order.ts";
 export {

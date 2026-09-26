@@ -1,6 +1,11 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
+import { getModelToken } from '@nestjs/mongoose';
 
 import { AdminModule } from 'src/admin/admin.module';
+import { MissingOrderPartnerTracer } from 'src/admin/missing-orders/missing-order-partner-tracer.service';
+import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
 
@@ -20,5 +25,30 @@ describe('AdminModule UserService wiring', () => {
   it('imports UserModule instead of re-providing UserService', () => {
     expect(importsOf(AdminModule)).toContain(UserModule);
     expect(providersOf(AdminModule)).not.toContain(UserService);
+  });
+});
+
+/**
+ * Boot guard for the claim tracer: it injects the activation-event model,
+ * which AdminModule must register itself or Nest refuses to start.
+ */
+describe('AdminModule missing-order tracer wiring', () => {
+  const featureModelTokens = (): unknown[] =>
+    importsOf(AdminModule).flatMap((imported) =>
+      (
+        (imported as { providers?: Array<{ provide?: unknown }> }).providers ??
+        []
+      ).map((provider) => provider.provide),
+    );
+
+  it('provides MissingOrderPartnerTracer with every model it injects', () => {
+    expect(providersOf(AdminModule)).toContain(MissingOrderPartnerTracer);
+    for (const name of [
+      Offer.name,
+      Deeplink.name,
+      GototrackActivationEvent.name,
+    ]) {
+      expect(featureModelTokens()).toContain(getModelToken(name));
+    }
   });
 });

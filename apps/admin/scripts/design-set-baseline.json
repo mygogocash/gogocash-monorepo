@@ -4354,19 +4354,19 @@
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "color",
       "token": "text-gray-100",
-      "count": 5
+      "count": 4
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 5
+      "count": 4
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 26
+      "count": 17
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
@@ -4390,7 +4390,7 @@
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 14
+      "count": 12
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
@@ -4402,7 +4402,7 @@
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 27
+      "count": 20
     },
     {
       "file": "src/components/notification/NotificationCampaignComposer.tsx",

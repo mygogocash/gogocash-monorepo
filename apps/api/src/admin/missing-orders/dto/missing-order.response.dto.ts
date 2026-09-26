@@ -79,5 +79,13 @@ export function toMissingOrderClaim(row: UnknownRecord): MissingOrderClaimDto {
     rejectionReason: row.rejection_reason ? String(row.rejection_reason) : null,
     resolvedAt: nullableIso(row.resolved_at),
     schemaVersion: Number(row.schema_version ?? 1),
+    partnerTracking: null,
+    partnerSubmittedAt: nullableIso(row.partner_submitted_at),
+    partnerSubmittedByName: row.partner_submitted_by_name
+      ? String(row.partner_submitted_by_name)
+      : null,
+    partnerSubmittedTo: row.partner_submitted_to
+      ? String(row.partner_submitted_to)
+      : null,
   };
 }

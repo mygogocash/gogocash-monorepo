@@ -154,6 +154,16 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(rolesOnMethod(MissingOrdersController, 'addNote')).toContain(
       'support',
     );
+    // Marking a claim as sent to the partner (and undoing it) is case work,
+    // like a note: support and up, never a read-only viewer.
+    for (const method of ['submit', 'unsubmit']) {
+      expect(rolesOnMethod(MissingOrdersController, method)).toContain(
+        'support',
+      );
+      expect(permissionsOnMethod(MissingOrdersController, method)).toContain(
+        'brands:manage',
+      );
+    }
     // Dead create() stub — guarded so it cannot be silently implemented open.
     expect(rolesOnMethod(AdminController, 'create')).toContain('superadmin');
   });

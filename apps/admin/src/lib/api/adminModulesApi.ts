@@ -1009,6 +1009,8 @@ export async function getReferralReceipt(
 /* Missing orders */
 export async function getMissingOrderStats() {
   const { data } = await client.get<{
+    /** Claim counts per status; `pending` is New (not sent to the partner). */
+    byStatus?: Record<string, number>;
     pendingReview: number;
     approvedWeek: number;
     rejectedWeek: number;
@@ -1074,6 +1076,18 @@ export async function putMissingOrderReject(id: string, note?: string) {
 
 export async function putMissingOrderAssign(id: string) {
   const { data } = await client.put(`/admin/missing-orders/${id}/assign`, {});
+  return data;
+}
+
+/** New → Submitted: an admin sent this claim to the partner's claim tool. */
+export async function putMissingOrderSubmit(id: string) {
+  const { data } = await client.put(`/admin/missing-orders/${id}/submit`, {});
+  return data;
+}
+
+/** Submitted → New: undo a submission recorded by mistake. */
+export async function putMissingOrderUnsubmit(id: string) {
+  const { data } = await client.put(`/admin/missing-orders/${id}/unsubmit`, {});
   return data;
 }
 

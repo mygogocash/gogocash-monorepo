@@ -47,6 +47,7 @@ import { WalletsService } from './wallets/wallets.service';
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
+import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 
 // Phase 3B: Referrals
 import { ReferralsController } from './referrals/referrals.controller';
@@ -151,6 +152,10 @@ import {
   LandingRailConfigSchema,
 } from 'src/offer/schemas/landing-rail-config.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import {
+  GototrackActivationEvent,
+  GototrackActivationEventSchema,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -304,6 +309,11 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
       // Phase 3A
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      // Claim tracing reads the customer's GoGoTrack and manual-shop taps.
+      {
+        name: GototrackActivationEvent.name,
+        schema: GototrackActivationEventSchema,
+      },
       // Phase 3B
       // The Referrals table reads what an inviter was actually paid for one
       // friend straight from the payout ledger.
@@ -379,6 +389,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     TransactionsService,
     WalletsService,
     MissingOrdersService,
+    MissingOrderPartnerTracer,
     ReferralsService,
     MembershipService,
     SubscriptionsService,

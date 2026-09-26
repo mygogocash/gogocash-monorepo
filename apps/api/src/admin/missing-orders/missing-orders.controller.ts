@@ -108,6 +108,34 @@ export class MissingOrdersController {
     );
   }
 
+  // Records that an admin sent the claim to the partner's own claim tool.
+  // Case work like a note: nothing is paid, so support may do it.
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Put(':id/submit')
+  async submit(@Param('id') id: string, @Req() req: Request) {
+    const admin = req['user'] as
+      { sub?: string; username?: string; email?: string } | undefined;
+    return this.missingOrdersService.submit(
+      id,
+      {
+        adminId: admin?.sub ?? '',
+        adminName: admin?.username ?? admin?.email ?? '',
+      },
+      await this.resolveAccess(req),
+    );
+  }
+
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Put(':id/unsubmit')
+  async unsubmit(@Param('id') id: string, @Req() req: Request) {
+    return this.missingOrdersService.unsubmit(
+      id,
+      await this.resolveAccess(req),
+    );
+  }
+
   // Writing a case note is a mutation — exclude read-only viewers.
   @Roles('support')
   @RequirePermission('brands:manage')
