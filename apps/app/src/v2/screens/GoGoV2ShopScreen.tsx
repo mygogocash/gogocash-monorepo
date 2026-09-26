@@ -132,7 +132,7 @@ function createStyles(colors: ThemeColors) {
     title: {
       color: colors.ink,
       fontSize: 30,
-      fontWeight: "750",
+      fontWeight: "700",
       lineHeight: 36,
     },
     subtitle: {
