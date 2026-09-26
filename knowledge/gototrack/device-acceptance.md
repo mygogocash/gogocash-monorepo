@@ -3,7 +3,7 @@ type: Runbook
 title: Device acceptance
 description: Running GoGoTrack preflight on a real Android, and what an agent cannot do remotely.
 tags: [audience:internal, gototrack, mobile, testing]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-09-26T00:00:00Z
 ---
 
 # Device acceptance
@@ -31,26 +31,73 @@ Railway `JWT_SECRET` against a seeded user.
 
 ## Running preflight
 
+Full physical-device acceptance (#2556). Export `GOGOTRACK_AUTH_TOKEN` first,
+start Metro when the installed APK is a dev client, and keep the phone unlocked:
+
 ```
-gototrack:preflight --merchant-packages com.shopee.th --detect-package com.shopee.th
+npm run gototrack:preflight -w @gogocash/mobile -- \
+  --api-url https://api-preview.gogocash.co \
+  --merchant-packages com.shopee.th \
+  --require-auth --enable-tracking --grant-usage-access \
+  --detect-package com.shopee.th \
+  --open-merchant --require-foreground \
+  --return-to-gototrack --require-nudge --tap-nudge \
+  --open-deeplink --require-background-prompt \
+  --capture-device-evidence --evidence-dir /tmp/gototrack-acceptance-2556
 ```
 
-The target API requires `POST /gototrack/settings` with `enabled: true`
-**before** detect, or the API returns `400 tracking disabled`.
+A clean run prints **28/28 pass** and exits 0. The fixed result order is locked
+by `apps/app/src/__tests__/gototrack-preflight-acceptance.test.ts`. The old
+22/22 and 23/23 counts came from earlier flag sets and are not comparable.
+
+Checks that map to the #2556 checklist:
+
+| Checklist item | Result |
+| --- | --- |
+| APK contains `GototrackMonitorService` | `GoGoTrack monitor service in APK` (`cmd package query-services -n …`; `dumpsys package` never lists it because it has no intent filter) |
+| Tracking enabled before detect | `GoGoTrack tracking enabled` (reads `GET /gototrack/settings`) |
+| Usage Access | `Usage Access grant` |
+| `POST_NOTIFICATIONS` granted | `GoGoCash POST_NOTIFICATIONS permission` (read-only; granting stays behind `--grant-notifications`) |
+| Background prompt | `GoGoTrack hub primed` + `GoGoTrack monitor service running` + `GoGoTrack background prompt notification` |
+
+`POST /gototrack/detect` answers `400 GoGoTrack tracking is disabled` unless
+`enabled` is true, and `400 Usage access detection is disabled` for
+`android_package` unless `usage_stats_enabled` is true. A first
+`POST {"enabled":true}` creates the row with `usage_stats_enabled:false`, so
+send both. `--enable-tracking` writes exactly
+`{"enabled":true,"usageStatsEnabled":true}` (plus `"backgroundPromptsEnabled":true`
+with `--require-background-prompt`) for the token's account, and only when a
+field is off. It changes server state, so it is opt-in and CLI-only (no
+environment variable turns it on).
+
+Evidence: device gates without `--evidence-dir` write to
+`<os tmpdir>/gototrack-preflight/<timestamp>` and print the path. Every text
+artifact is scrubbed of the auth token, `token=` query values, and JWT-shaped
+strings before it is written, because the token rides the
+`gogocash://auth/callback?token=…` deep link into result details and logcat.
+Reports committed before 2026-09-26 carried JWTs (all expired by 2026-07-10);
+the working-tree copies are redacted, but git history still holds them.
 
 Railway preview/production `gogocash-api` needs `INVOLVE_SECRET` set for
 `POST /gototrack/activate` to work at all.
 
 ### Phase 7 — demo-day Android
 
-Rehearse with:
+`--require-background-prompt` works with or without `--return-to-gototrack`.
+It matches only the app's own records: the old copy markers (`Accept`,
+`Cashback available`) also matched other apps' notifications, and the
+`gototrack_prompt` channel is registered whether or not a prompt was posted.
+With `--open-merchant` it opens the GoGoTrack hub before the merchant
+(`GoGoTrack hub primed`), which mirrors the opt-in journey; without it the
+prime is skipped (warn) so a merchant you opened by hand keeps the foreground.
+The prompt (id 7102) is sampled while the merchant is foreground, because the
+app cancels it once `/gototrack/activate` opens. A prompt left in the shade by
+an earlier run does not count: with `--open-merchant` a baseline is taken just
+before the launch, and only a prompt with a new `when=` post time passes.
+The prompt stays off for 5 minutes per merchant after it fires, and for 24 h
+after **Dismiss**, so a quick rerun can fail the prompt check.
 
-```
-gototrack:preflight --require-background-prompt --return-to-gototrack
-```
-
-⚠️ **`--require-background-prompt` alone may not emit the check.** Pass both
-flags. Checklist: preview APK containing `GototrackMonitorService`, preview
+Checklist: preview APK containing `GototrackMonitorService`, preview
 API (or `--api-url` override), JWT injected via `staging:inject-auth-wallet`
 (or `GOGOTRACK_AUTH_TOKEN`), tracking enabled, background prompts on, Usage
 Access granted, `com.shopee.th` installed. **No native phone OTP required.**

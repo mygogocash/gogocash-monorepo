@@ -82,7 +82,7 @@
     {
       "status": "pass",
       "name": "GoGoCash auth token inject",
-      "detail": "gogocash://auth/callback?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2YTQ2NjM5M2NlMmUwZGE4MWQ2ZGMyMGUiLCJmaXJlYmFzZUlkIjoiZTJlLWZpcmViYXNlLWN1c3RvbWVyLTAwMSIsImlhdCI6MTc4MzYwNDc2NywiZXhwIjoxNzgzNjkxMTY3fQ.zsDU39c4MsejUF3IDKl0tKsWkwkoJifKoz-saSsaz1k&callbackUrl=%2F opened in co.gogocash.app"
+      "detail": "gogocash://auth/callback?token=<redacted>&callbackUrl=%2F opened in co.gogocash.app"
     },
     {
       "status": "pass",

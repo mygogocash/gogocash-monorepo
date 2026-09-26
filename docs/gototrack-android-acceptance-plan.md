@@ -31,12 +31,21 @@
 **Preflight flags (optional):**
 
 ```bash
-npm run gototrack:preflight -- \
+npm run gototrack:preflight -w @gogocash/mobile -- \
+  --merchant-packages com.shopee.th --open-merchant \
   --require-background-prompt \
   --evidence-dir /tmp/gototrack-acceptance-evidence/
 ```
 
-Looks for monitor/prompt copy: `GoGoTrack is watching for cashback`, `Cashback available`, `Accept`.
+Opens the GoGoTrack hub first (`GoGoTrack hub primed`: GoGoTrack screens push the merchant allowlist to
+the native monitor), then emits two results from the app's own records only (`dumpsys notification --package co.gogocash.app`
+and `dumpsys activity services co.gogocash.app`):
+
+- **GoGoTrack monitor service running**: `GototrackMonitorService` is a foreground service (`gototrack_monitor`, id 7101).
+- **GoGoTrack background prompt notification**: a `gototrack_prompt` notification (id 7102) was posted. It is sampled while the merchant is still foreground because the app cancels the prompt once `/gototrack/activate` opens.
+
+The full physical-device command lives in
+[knowledge/gototrack/device-acceptance.md](../knowledge/gototrack/device-acceptance.md).
 
 **Play Console:** declare **special-use** foreground service subtype for merchant cashback detection; keep user opt-in disclosure in onboarding/settings.
 

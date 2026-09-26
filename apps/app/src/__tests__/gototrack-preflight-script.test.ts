@@ -270,9 +270,9 @@ describe("GoGoTrack Android preflight script helpers", () => {
 
 describe("gototrack preflight activation options", () => {
   it("parseArgs > enables activation and deeplink opening flags", () => {
-    expect(preflight.parseArgs(["--activate"], { ...process.env }).activate).toBe(true);
+    expect(preflight.parseArgs(["--activate"], { NODE_ENV: "test" }).activate).toBe(true);
 
-    const openOptions = preflight.parseArgs(["--open-deeplink"], { ...process.env });
+    const openOptions = preflight.parseArgs(["--open-deeplink"], { NODE_ENV: "test" });
 
     expect(openOptions.activate).toBe(true);
     expect(openOptions.openDeeplink).toBe(true);
@@ -351,7 +351,7 @@ describe("gototrack preflight activation options", () => {
           "com.shopee.th",
             "--activate",
           ],
-          { ...process.env }
+          { NODE_ENV: "test" }
         )
       );
 
@@ -417,7 +417,7 @@ exit 0
 
     try {
       const report = await preflight.runPreflight({
-        ...preflight.parseArgs([], { ...process.env }),
+        ...preflight.parseArgs([], { NODE_ENV: "test" }),
         adb: adbPath,
         apiUrl: "https://api.example.test",
         expectedPackages: ["com.shopee.th"],
@@ -501,7 +501,7 @@ describe("GoGoTrack Android preflight evidence bundle", () => {
           },
           results: [
             { name: "android device connected", status: "pass" },
-            { name: "GoGoCash usage access", status: "pass" },
+            { name: "Usage Access grant", status: "pass" },
             { name: "protected activation probe", status: "pass", detail: "https://invl.me/example" },
             { name: "activation deeplink open", status: "warn" },
           ],
@@ -524,6 +524,9 @@ describe("GoGoTrack Android preflight evidence bundle", () => {
       );
       await expect(readFile(join(tempDir, "acceptance-checklist.md"), "utf8")).resolves.toContain(
         "- [ ] Activation deeplink opened: warn"
+      );
+      await expect(readFile(join(tempDir, "acceptance-checklist.md"), "utf8")).resolves.toContain(
+        "- [x] Usage Access granted: pass"
       );
 
       const report = JSON.parse(await readFile(join(tempDir, "preflight-report.json"), "utf8"));
@@ -664,7 +667,7 @@ echo "ok"
 
     try {
       const report = await preflight.runPreflight({
-        ...preflight.parseArgs([], { ...process.env }),
+        ...preflight.parseArgs([], { NODE_ENV: "test" }),
       adb: fakeAdb,
       apiUrl: "https://api.example.test",
       configureMetroReverse: true,
@@ -873,7 +876,7 @@ exit 0
       };
 
       const report = await preflight.runPreflight({
-        ...preflight.parseArgs([], { ...process.env }),
+        ...preflight.parseArgs([], { NODE_ENV: "test" }),
         adb: adbPath,
         apiUrl: "https://api.example.test",
         appPackage: "co.gogocash.app",
@@ -946,7 +949,7 @@ exit 0
       };
 
       const report = await preflight.runPreflight({
-        ...preflight.parseArgs([], { ...process.env }),
+        ...preflight.parseArgs([], { NODE_ENV: "test" }),
         adb: adbPath,
         apiUrl: "https://api.example.test",
         appPackage: "co.gogocash.app",
@@ -1018,7 +1021,7 @@ describe("runPreflight failure scenarios", () => {
 
     try {
       const report = await preflight.runPreflight({
-        ...preflight.parseArgs([], { ...process.env }),
+        ...preflight.parseArgs([], { NODE_ENV: "test" }),
         adb: adbPath,
         apiUrl: "https://api.example.test",
         appPackage: "co.gogocash.app",
@@ -1175,7 +1178,9 @@ exit 0
           GOGOSENSE_AUTH_TOKEN: "",
           NODE_ENV: "test",
         }),
-        adb: "adb",
+        // Never the real adb on PATH: with a phone plugged in, this test would
+        // run device commands against it.
+        adb: "/nonexistent/gototrack-preflight-test-adb",
         apiUrl: "https://api.example.test",
         appPackage: "co.gogocash.app",
         authToken: "",

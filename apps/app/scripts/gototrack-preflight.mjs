@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,15 +32,22 @@ const activationNudgeMarkers = [
   "เปิดใช้งานเงินคืน",
   "Activate GoGoTrack cashback",
 ];
-const backgroundPromptMarkers = [
-  "GoGoTrack is watching for cashback",
-  "gototrack_monitor_title",
-  "gototrack_monitor",
-  "GototrackMonitorService",
-  "Cashback available",
-  "gototrack_prompt_accept",
-  "Accept",
-];
+// Native identifiers from modules/gototrack-detector (GototrackMonitorService.kt).
+// The background-prompt gate matches these on the app's own notification and
+// service records only: copy such as "Accept" also appears in other apps'
+// notifications, and the gototrack_prompt channel is registered whether or not a
+// prompt was ever posted.
+const gototrackMonitorServiceClass = "co.gogocash.gototrack.GototrackMonitorService";
+const gototrackMonitorChannelId = "gototrack_monitor";
+const gototrackPromptChannelId = "gototrack_prompt";
+const gototrackMonitorNotificationId = "7101";
+const gototrackPromptNotificationId = "7102";
+// The monitor polls UsageStats every 3 s; give it a few polls plus the detect
+// round trip before sampling notifications.
+const defaultBackgroundPromptSettleMs = 8000;
+// `dumpsys notification` for the whole device exceeds Node's 1 MB spawnSync
+// default on a real phone (1.68 MB on the Seeker), which truncates the output.
+const largeDumpMaxBuffer = 16 * 1024 * 1024;
 const gototrackHubMarkers = ["GoGoTrack", "Protected tracking", "PROTECTED TRACKING"];
 
 function shellQuote(value) {
@@ -83,10 +90,6 @@ function deviceScreenBlockedMessage(uiXml = "", windowStdout = "") {
   }
 
   return "";
-}
-
-function uiXmlContainsBackgroundPromptMarkers(text = "") {
-  return backgroundPromptMarkers.some((marker) => text.includes(marker));
 }
 
 function uiXmlContainsGoGoTrackHub(uiXml = "") {
@@ -318,6 +321,64 @@ async function prepareGoGoTrackHubCapture(adb, deviceOptions, options) {
   };
 }
 
+// Opting in to background prompts happens on a GoGoTrack screen, and only those
+// screens push the enabled-merchant allowlist to the native monitor. Open the
+// hub before the merchant so the prompt check mirrors that journey instead of
+// depending on whatever the monitor stored last.
+async function primeGoGoTrackHub(adb, deviceOptions, options) {
+  const maxWaitMs = options.hubPrimeTimeoutMs ?? 15000;
+  // An auth-callback deep link may still be routing; let it settle first.
+  await wait(Math.min(3000, options.backgroundPromptSettleMs));
+  if (options.waitForUnlockMs > 0) {
+    await waitForDeviceUnlock(adb, deviceOptions, options);
+  } else {
+    runPrepareDeviceScreen(adb, deviceOptions);
+  }
+
+  const openHub = () =>
+    run(adb, adbArgs(deviceOptions, amStartViewShellArgs(defaultGototrackUrl, options.appPackage)), {
+      timeoutMs: 15000,
+    });
+  const openRun = openHub();
+  if (!openRun.ok) {
+    return result("fail", "GoGoTrack hub primed", runErrorText(openRun, `adb am start failed for ${defaultGototrackUrl}`));
+  }
+
+  let lastUiXml = "";
+  let lastWindow = "";
+  const deadline = Date.now() + maxWaitMs;
+  for (let poll = 1; ; poll += 1) {
+    const dump = run(adb, adbArgs(deviceOptions, ["exec-out", "uiautomator", "dump", "/dev/tty"]), {
+      timeoutMs: 15000,
+    });
+    lastUiXml = dump.status === 0 ? dump.stdout : "";
+    lastWindow = run(adb, adbArgs(deviceOptions, ["shell", "dumpsys", "window"]), { timeoutMs: 15000 }).stdout;
+    // The monitor's own notification title contains "GoGoTrack", so a shade or
+    // lock-screen dump must not count: require the app in focus and no keyguard.
+    const appFocused = parseCurrentFocusPackage(lastWindow).includes(options.appPackage);
+    if (appFocused && !deviceScreenBlockedMessage(lastUiXml, lastWindow) && uiXmlContainsGoGoTrackHub(lastUiXml)) {
+      // Let the hub's settings and merchant queries land and sync natively.
+      await wait(Math.min(3000, options.backgroundPromptSettleMs));
+      return result("pass", "GoGoTrack hub primed", `${defaultGototrackUrl} rendered before the merchant launch`);
+    }
+    if (Date.now() >= deadline) break;
+    if (poll % 3 === 0) openHub();
+    await wait(1000);
+  }
+
+  if (options.evidenceDir) {
+    mkdirSync(options.evidenceDir, { recursive: true });
+    writeTextEvidence(`${options.evidenceDir}/gototrack-hub-prime-ui.xml`, lastUiXml, options);
+  }
+  const blocked = deviceScreenBlockedMessage(lastUiXml, lastWindow);
+  return result(
+    "fail",
+    "GoGoTrack hub primed",
+    blocked ||
+      `${defaultGototrackUrl} did not render GoGoTrack hub markers in ${options.appPackage} within ${maxWaitMs} ms (signed out, or still loading?); the monitor may lack the merchant allowlist`
+  );
+}
+
 function uiXmlContainsActivationNudge(uiXml = "") {
   return activationNudgeMarkers.some((marker) => uiXml.includes(marker));
 }
@@ -350,6 +411,55 @@ function devClientLaunchArgs(appPackage, metroPort = defaultMetroPort) {
 
 function resolveAuthToken(env) {
   return resolveGoGoTrackAuthToken(env);
+}
+
+const jwtPattern = /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
+
+// Evidence bundles get attached to GitHub issues. The auth token reaches them
+// through the gogocash://auth/callback?token=… deep link (result details, the
+// ActivityTaskManager line in logcat), so every text artifact is scrubbed of the
+// literal token, any token= query value, and any JWT-shaped string.
+function redactSecrets(text, secrets = []) {
+  let redacted = String(text ?? "");
+  for (const secret of secrets) {
+    if (!secret || secret.length < 8) continue;
+    redacted = redacted.split(secret).join("<redacted>");
+    const encoded = encodeURIComponent(secret);
+    if (encoded !== secret) redacted = redacted.split(encoded).join("<redacted>");
+  }
+
+  return redacted
+    // Backslash excluded so an escaped quote in serialized JSON is never eaten.
+    .replace(/([?&]token=)[^&\s"'<>\\]+/g, "$1<redacted>")
+    .replace(jwtPattern, "<redacted-jwt>");
+}
+
+// Redact each string value, not the serialized JSON: a token= value next to an
+// escaped quote would otherwise swallow the backslash and corrupt the report.
+function redactReport(report, secrets = []) {
+  return JSON.parse(JSON.stringify(report), (_key, value) =>
+    typeof value === "string" ? redactSecrets(value, secrets) : value
+  );
+}
+
+function writeTextEvidence(path, text, options = {}) {
+  writeFileSync(path, redactSecrets(text, [options.authToken]));
+}
+
+// Device gates that write evidence are useless without a directory, so the CLI
+// picks a timestamped one under the OS temp dir instead of failing the gates.
+// Not the repo: evidence holds logcat and screenshots and must not be committed
+// by accident.
+function withDefaultEvidenceDir(options, now = new Date()) {
+  if (options.evidenceDir) return options;
+  const needsEvidence =
+    options.requireNudge || options.tapNudge || options.captureDeviceEvidence || options.requireBackgroundPrompt;
+  if (!needsEvidence) return options;
+
+  return {
+    ...options,
+    evidenceDir: join(tmpdir(), "gototrack-preflight", now.toISOString().replace(/[:.]/g, "-")),
+  };
 }
 
 function preflightExitCode(report) {
@@ -400,6 +510,13 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     merchantApks: splitList(env.GOGOSENSE_MERCHANT_APKS || ""),
     configureMetroReverse: env.GOGOSENSE_CONFIGURE_METRO_REVERSE === "1",
     devClientLoadWaitMs: nonNegativeInt(env.GOGOSENSE_DEV_CLIENT_LOAD_WAIT_MS, 0),
+    backgroundPromptSettleMs: nonNegativeInt(
+      env.GOGOSENSE_BACKGROUND_PROMPT_SETTLE_MS,
+      defaultBackgroundPromptSettleMs
+    ),
+    // CLI-only on purpose: this writes server state for the token's account,
+    // so it must be visible on the command line, never inherited from a shell.
+    enableTracking: false,
     injectAuthToken: env.GOGOSENSE_INJECT_AUTH_TOKEN === "1",
     launchDevClient: env.GOGOSENSE_LAUNCH_DEV_CLIENT === "1",
     metroPort: nonNegativeInt(env.GOGOSENSE_METRO_PORT, defaultMetroPort),
@@ -431,6 +548,7 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     else if (arg === "--app-package") options.appPackage = next();
     else if (arg === "--activate") options.activate = true;
     else if (arg === "--auth-token") options.authToken = next();
+    else if (arg.startsWith("--auth-token=")) options.authToken = arg.slice("--auth-token=".length);
     else if (arg === "--capture-device-evidence") options.captureDeviceEvidence = true;
     else if (arg === "--checkpoint-delay-ms") options.checkpointDelayMs = nonNegativeInt(next(), 0);
     else if (arg === "--device") options.device = next();
@@ -441,6 +559,10 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     else if (arg === "--merchant-apks") options.merchantApks = splitList(next());
     else if (arg === "--configure-metro-reverse") options.configureMetroReverse = true;
     else if (arg === "--dev-client-load-wait-ms") options.devClientLoadWaitMs = nonNegativeInt(next(), 0);
+    else if (arg === "--background-prompt-settle-ms") {
+      options.backgroundPromptSettleMs = nonNegativeInt(next(), defaultBackgroundPromptSettleMs);
+    }
+    else if (arg === "--enable-tracking") options.enableTracking = true;
     else if (arg === "--inject-auth-token") options.injectAuthToken = true;
     else if (arg === "--launch-dev-client") options.launchDevClient = true;
     else if (arg === "--metro-port") options.metroPort = nonNegativeInt(next(), defaultMetroPort);
@@ -461,7 +583,7 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     else if (arg === "--tap-nudge") options.tapNudge = true;
     else if (arg === "--wait-for-unlock-ms") options.waitForUnlockMs = nonNegativeInt(next(), 0);
     else if (arg === "--help" || arg === "-h") options.help = true;
-    else throw new Error(`Unknown argument: ${arg}`);
+    else throw new Error(`Unknown argument: ${redactSecrets(arg)}`);
   }
 
   if (options.requireNudge) {
@@ -488,6 +610,7 @@ function adbArgs(options, args) {
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     encoding: "utf8",
+    ...(options.maxBuffer ? { maxBuffer: options.maxBuffer } : {}),
     timeout: options.timeoutMs || 15000,
   });
 
@@ -797,20 +920,28 @@ function evidenceSummary(report) {
   return `${lines.join("\n")}\n`;
 }
 
+// Each row names the exact result `runPreflight` emits; a row whose name drifts
+// from the result reads "missing" on every run.
 const acceptanceChecklistItems = [
   ["Android device connected", "android device connected"],
   ["Device evidence captured", "device evidence captured"],
   ["GoGoCash dev client installed", "GoGoCash app installed"],
+  ["GoGoTrack monitor service in APK", "GoGoTrack monitor service in APK"],
   ["Dev-client APK hash verified", "GoGoCash dev-client APK SHA-256"],
   ["Metro ADB reverse configured", "Metro adb reverse"],
-  ["Usage Access granted", "GoGoCash usage access"],
+  ["Usage Access granted", "Usage Access grant"],
+  ["POST_NOTIFICATIONS granted", "GoGoCash POST_NOTIFICATIONS permission"],
   ["Supported merchant app installed", "supported merchant app installed"],
+  ["GoGoTrack hub primed before merchant", "GoGoTrack hub primed"],
   ["Supported merchant launched", "supported merchant launch"],
-  ["Supported merchant foreground", "supported merchant foreground"],
+  ["Supported merchant foreground", "foreground merchant app"],
   ["GoGoTrack hub returned", "GoGoTrack hub return"],
   ["GoGoTrack activation nudge visible", "GoGoTrack activation nudge visible"],
   ["GoGoTrack activation nudge tapped", "GoGoTrack activation nudge tap"],
+  ["GoGoTrack monitor service running", "GoGoTrack monitor service running"],
+  ["GoGoTrack background prompt notification", "GoGoTrack background prompt notification"],
   ["Authenticated API reachable", "authenticated GoGoTrack API"],
+  ["GoGoTrack tracking enabled", "GoGoTrack tracking enabled"],
   ["Detection probe matched", "protected detection probe"],
   ["Activation deeplink returned", "protected activation probe"],
   ["Activation deeplink opened", "activation deeplink open"],
@@ -848,6 +979,9 @@ function acceptanceChecklist(report) {
   lines.push("- merchant-foreground-window.txt");
   lines.push("- merchant-foreground-screenshot.png");
   lines.push("- merchant-foreground-ui.xml");
+  lines.push("- background-prompt-before-merchant.txt");
+  lines.push("- background-prompt-merchant-foreground.txt");
+  lines.push("- background-prompt-final.txt");
   lines.push("- gototrack-hub-window.txt");
   lines.push("- gototrack-hub-screenshot.png");
   lines.push("- gototrack-hub-ui.xml");
@@ -889,13 +1023,13 @@ function writeEvidenceBundle(report, evidenceDir, command = redactedPreflightInv
   if (!evidenceDir) return;
 
   mkdirSync(evidenceDir, { recursive: true });
-  writeFileSync(`${evidenceDir}/acceptance-checklist.md`, acceptanceChecklist(report));
-  writeFileSync(`${evidenceDir}/preflight-report.json`, `${JSON.stringify(report, null, 2)}\n`);
-  writeFileSync(`${evidenceDir}/summary.txt`, evidenceSummary(report));
-  writeFileSync(`${evidenceDir}/preflight-command.txt`, `${command}\n`);
+  writeTextEvidence(`${evidenceDir}/acceptance-checklist.md`, acceptanceChecklist(report));
+  writeTextEvidence(`${evidenceDir}/preflight-report.json`, `${JSON.stringify(report, null, 2)}\n`);
+  writeTextEvidence(`${evidenceDir}/summary.txt`, evidenceSummary(report));
+  writeTextEvidence(`${evidenceDir}/preflight-command.txt`, `${command}\n`);
 
   if (report.context.activationDeeplink) {
-    writeFileSync(`${evidenceDir}/activation-deeplink.txt`, `${report.context.activationDeeplink}\n`);
+    writeTextEvidence(`${evidenceDir}/activation-deeplink.txt`, `${report.context.activationDeeplink}\n`);
   }
 }
 
@@ -926,25 +1060,28 @@ function writeDeviceEvidenceBundle(report, options) {
   const reverseListRun = run(options.adb, adbArgs(deviceOptions, ["reverse", "--list"]), {
     timeoutMs: 30000,
   });
-  writeFileSync(
+  writeTextEvidence(
     `${options.evidenceDir}/device-adb-reverse.txt`,
-    commandEvidence("adb reverse --list", reverseListRun)
+    commandEvidence("adb reverse --list", reverseListRun),
+    options
   );
 
   const windowRun = run(options.adb, adbArgs(deviceOptions, ["shell", "dumpsys", "window"]), {
     timeoutMs: 30000,
   });
-  writeFileSync(
+  writeTextEvidence(
     `${options.evidenceDir}/device-window.txt`,
-    commandEvidence("adb shell dumpsys window", windowRun)
+    commandEvidence("adb shell dumpsys window", windowRun),
+    options
   );
 
   const logcatRun = run(options.adb, adbArgs(deviceOptions, ["logcat", "-d", "-t", "300"]), {
     timeoutMs: 30000,
   });
-  writeFileSync(
+  writeTextEvidence(
     `${options.evidenceDir}/device-logcat.txt`,
-    commandEvidence("adb logcat -d -t 300", logcatRun)
+    commandEvidence("adb logcat -d -t 300", logcatRun),
+    options
   );
 
   const screenshotRun = runBinary(options.adb, adbArgs(deviceOptions, ["exec-out", "screencap", "-p"]));
@@ -1063,6 +1200,338 @@ function grantPostNotificationsResult(appPackage, grantRun) {
   );
 }
 
+// POST /gototrack/detect answers 400 "GoGoTrack tracking is disabled" unless
+// `enabled` is true, and 400 "Usage access detection is disabled" for
+// android_package detection unless `usage_stats_enabled` is true. The app only
+// starts the native monitor when `background_prompts_enabled` is true.
+// Account fields a settings write can fix. The server kill switch
+// (feature_enabled=false, from GOGOTRACK_ENABLED) is not one of them.
+function trackingSettingsProblems(settings, options = {}) {
+  const problems = [];
+  if (settings?.enabled !== true) problems.push("enabled is not true");
+  if (settings?.usage_stats_enabled !== true) problems.push("usage_stats_enabled is not true");
+  if (options.requireBackgroundPrompt && settings?.background_prompts_enabled !== true) {
+    problems.push("background_prompts_enabled is not true");
+  }
+  return problems;
+}
+
+function trackingSettingsUpdate(options = {}) {
+  return {
+    enabled: true,
+    usageStatsEnabled: true,
+    ...(options.requireBackgroundPrompt ? { backgroundPromptsEnabled: true } : {}),
+  };
+}
+
+function trackingSettingsResult(settings, options = {}) {
+  const required = Boolean(options.detectPackage || options.activate || options.requireBackgroundPrompt);
+  if (settings?.feature_enabled === false) {
+    return result(
+      required ? "fail" : "warn",
+      "GoGoTrack tracking enabled",
+      "GoGoTrack is paused server-side (feature_enabled=false); unset GOGOTRACK_ENABLED=false on this API's gogocash-api service. Account settings cannot override it"
+    );
+  }
+
+  const problems = trackingSettingsProblems(settings, options);
+  if (problems.length === 0) {
+    const enabledFields = ["enabled", "usage_stats_enabled"];
+    if (options.requireBackgroundPrompt) enabledFields.push("background_prompts_enabled");
+    return result("pass", "GoGoTrack tracking enabled", `${enabledFields.join(", ")} true for this account`);
+  }
+
+  return result(
+    required ? "fail" : "warn",
+    "GoGoTrack tracking enabled",
+    `${problems.join("; ")}; POST /gototrack/settings ${JSON.stringify(trackingSettingsUpdate(options))} for this account before detect, or rerun with --enable-tracking`
+  );
+}
+
+function monitorServiceInApkResult(appPackage, queryRun, { credentialStorageUnlocked = true } = {}) {
+  const component = `${appPackage}/${gototrackMonitorServiceClass}`;
+  if (queryRun.ok && queryRun.stdout.includes(component)) {
+    return result("pass", "GoGoTrack monitor service in APK", component);
+  }
+
+  // The service is not direct-boot aware, so the package manager hides it until
+  // the phone is unlocked once after a reboot.
+  if (queryRun.ok && !credentialStorageUnlocked) {
+    return result(
+      "fail",
+      "GoGoTrack monitor service in APK",
+      `${component} is not resolvable until the phone is unlocked once since boot; unlock it and rerun`
+    );
+  }
+
+  return result(
+    "fail",
+    "GoGoTrack monitor service in APK",
+    queryRun.ok
+      ? `${component} is not in the installed APK; it is native Kotlin, so an EAS rebuild with EXPO_PUBLIC_ENABLE_GOTOTRACK=1 is required (OTA cannot add it)`
+      : queryRun.error?.message || queryRun.stderr || queryRun.stdout || "adb shell cmd package query-services failed"
+  );
+}
+
+// `dumpsys user` reports RUNNING_LOCKED (or BOOTING) for user 0 until the first
+// unlock after a reboot.
+function parseUserZeroLocked(dumpsysUserOutput = "") {
+  const userZero = dumpsysUserOutput.indexOf("UserInfo{0:");
+  if (userZero < 0) return false;
+  const state = dumpsysUserOutput.slice(userZero).match(/State: (\w+)/)?.[1] ?? "";
+  return state === "RUNNING_LOCKED" || state === "BOOTING";
+}
+
+function parseSdkInt(output = "") {
+  const parsed = Number.parseInt(String(output).trim(), 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function parsePostNotificationsGrant(dumpsysPackageOutput = "") {
+  const match = dumpsysPackageOutput.match(/android\.permission\.POST_NOTIFICATIONS: granted=(true|false)/);
+  return match ? match[1] === "true" : null;
+}
+
+// The native monitor gates on NotificationManagerCompat.areNotificationsEnabled(),
+// which is also false when the user blocks the app's notifications. That block
+// shows as importance=NONE on the app's AppSettings line (API 26+) or as the
+// POST_NOTIFICATION app-op set to ignore/deny (API 24-25, and every level).
+function parseAppNotificationsBlocked({ notificationDump = "", appopsOutput = "", appPackage = defaultAppPackage }) {
+  const escapedPackage = appPackage.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const importance = notificationDump.match(new RegExp(`AppSettings: ${escapedPackage} \\(\\d+\\) importance=(\\w+)`))?.[1];
+  if (importance === "NONE") return "app notifications are blocked (importance=NONE)";
+  const appop = appopsOutput.match(/POST_NOTIFICATION: (\w+)/)?.[1];
+  if (appop === "ignore" || appop === "deny" || appop === "errored") {
+    return `app notifications are blocked (POST_NOTIFICATION: ${appop})`;
+  }
+  return "";
+}
+
+// Read-only: reports the runtime grant without changing it. Granting stays
+// behind the explicit --grant-notifications opt-in (F3).
+function postNotificationsPermissionResult({
+  appPackage,
+  packageRun,
+  required = false,
+  sdkInt = 0,
+  notificationDump = "",
+  appopsOutput = "",
+}) {
+  const name = "GoGoCash POST_NOTIFICATIONS permission";
+  const legacy = sdkInt > 0 && sdkInt < 33;
+  const granted = packageRun.ok ? parsePostNotificationsGrant(packageRun.stdout) : null;
+  // On API 33+ a missing grant also shows as importance=NONE; report it as the
+  // missing permission (with the --grant-notifications remedy), not a user block.
+  const blocked =
+    legacy || granted === true ? parseAppNotificationsBlocked({ notificationDump, appopsOutput, appPackage }) : "";
+  if (blocked) {
+    return result(
+      required ? "fail" : "warn",
+      name,
+      `${appPackage} ${blocked}; the GoGoTrack monitor does not start. Allow notifications for GoGoCash on the phone`
+    );
+  }
+
+  if (legacy) {
+    return result(
+      "pass",
+      name,
+      `Android API ${sdkInt} grants notifications at install (runtime permission starts at API 33); app notifications not blocked`
+    );
+  }
+
+  if (!packageRun.ok) {
+    return result(
+      required ? "fail" : "warn",
+      name,
+      packageRun.error?.message || packageRun.stderr || packageRun.stdout || `adb shell dumpsys package ${appPackage} failed`
+    );
+  }
+
+  if (granted === true) {
+    return result("pass", name, "android.permission.POST_NOTIFICATIONS: granted=true");
+  }
+
+  return result(
+    required ? "fail" : "warn",
+    name,
+    `${appPackage} POST_NOTIFICATIONS ${granted === false ? "granted=false" : "has no runtime grant"}; the GoGoTrack monitor does not start without it. Allow notifications for GoGoCash on the phone, or rerun with --grant-notifications`
+  );
+}
+
+function indentOf(line) {
+  return line.match(/^\s*/)[0].length;
+}
+
+function parseGoGoTrackNotificationState({ notificationDump = "", servicesDump = "", appPackage = defaultAppPackage }) {
+  const appRecords = [];
+  const promptWhens = [];
+  let promptPosted = false;
+  let monitorNotification = false;
+
+  // Only NotificationRecord header lines carry pkg/id/channel for a posted
+  // notification; NotificationChannel{mId=…} lines are channel registrations.
+  const lines = notificationDump.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const match = line.match(/NotificationRecord\([^:]*: pkg=(\S+) .*?\bid=(-?\d+)\b/);
+    if (!match || match[1] !== appPackage) continue;
+
+    const id = match[2];
+    const channel = line.match(/Notification\(channel=([^\s)]+)/)?.[1] ?? "";
+    appRecords.push(line.trim());
+    if (channel === gototrackMonitorChannelId || id === gototrackMonitorNotificationId) monitorNotification = true;
+    if (channel === gototrackPromptChannelId || id === gototrackPromptNotificationId) {
+      promptPosted = true;
+      // The record's detail lines are indented deeper than its header; `when=`
+      // there is the post time, which tells a fresh prompt from a leftover one.
+      for (let detail = index + 1; detail < lines.length && indentOf(lines[detail]) > indentOf(line); detail += 1) {
+        const when = lines[detail].match(/\bwhen=(\d+)/)?.[1];
+        if (when) {
+          promptWhens.push(when);
+          break;
+        }
+      }
+    }
+  }
+
+  let monitorServiceForeground = false;
+  const serviceBlocks = servicesDump.split(/(?=\* ServiceRecord\{)/);
+  for (const block of serviceBlocks) {
+    if (block.includes(`${appPackage}/${gototrackMonitorServiceClass}`) && /\bisForeground=true\b/.test(block)) {
+      monitorServiceForeground = true;
+    }
+  }
+
+  return { appRecords, monitorNotification, monitorServiceForeground, promptPosted, promptWhens };
+}
+
+function runErrorText(runResult, fallback) {
+  return runResult.error?.message || runResult.stderr || runResult.stdout || fallback;
+}
+
+function sampleGoGoTrackNotificationState(adb, deviceOptions, options, checkpoint) {
+  const notificationRun = run(
+    adb,
+    adbArgs(deviceOptions, ["shell", "dumpsys", "notification", "--package", options.appPackage]),
+    { maxBuffer: largeDumpMaxBuffer, timeoutMs: 15000 }
+  );
+  const servicesRun = run(
+    adb,
+    adbArgs(deviceOptions, ["shell", "dumpsys", "activity", "services", options.appPackage]),
+    { maxBuffer: largeDumpMaxBuffer, timeoutMs: 15000 }
+  );
+
+  const sample = {
+    checkpoint,
+    notificationOk: notificationRun.ok,
+    notificationError: notificationRun.ok ? "" : runErrorText(notificationRun, "dumpsys notification failed"),
+    servicesOk: servicesRun.ok,
+    servicesError: servicesRun.ok ? "" : runErrorText(servicesRun, "dumpsys activity services failed"),
+    state: parseGoGoTrackNotificationState({
+      notificationDump: notificationRun.ok ? notificationRun.stdout : "",
+      servicesDump: servicesRun.ok ? servicesRun.stdout : "",
+      appPackage: options.appPackage,
+    }),
+  };
+
+  if (options.evidenceDir) {
+    mkdirSync(options.evidenceDir, { recursive: true });
+    writeTextEvidence(
+      `${options.evidenceDir}/background-prompt-${checkpoint}.txt`,
+      [
+        `checkpoint=${checkpoint}`,
+        `promptPosted=${sample.state.promptPosted}`,
+        `monitorNotification=${sample.state.monitorNotification}`,
+        `monitorServiceForeground=${sample.state.monitorServiceForeground}`,
+        `promptWhen=${sample.state.promptWhens.join(",") || "none"}`,
+        `notificationDumpOk=${sample.notificationOk}${sample.notificationError ? ` (${sample.notificationError})` : ""}`,
+        `servicesDumpOk=${sample.servicesOk}${sample.servicesError ? ` (${sample.servicesError})` : ""}`,
+        `--- ${options.appPackage} notification records ---`,
+        ...sample.state.appRecords,
+        "",
+      ].join("\n"),
+      options
+    );
+  }
+
+  return sample;
+}
+
+function failedDumpDetail(samples, okKey, errorKey) {
+  const failed = samples.filter((sample) => !sample[okKey]);
+  return failed.length > 0
+    ? ` (dumpsys failed at ${failed.map((sample) => `${sample.checkpoint}: ${sample[errorKey]}`).join("; ")})`
+    : "";
+}
+
+function backgroundPromptResults(samples, options = {}) {
+  if (!options.requireBackgroundPrompt) return [];
+
+  const appPackage = options.appPackage || defaultAppPackage;
+  const checkpoints = samples.map((sample) => sample.checkpoint).join(", ") || "no checkpoint";
+  // The monitor gate can use either dump; the prompt gate only trusts samples
+  // whose notification dump succeeded, so a failed dump is never reported as
+  // "no prompt was posted".
+  const monitorAt = samples.filter(
+    (sample) =>
+      (sample.servicesOk && sample.state.monitorServiceForeground) ||
+      (sample.notificationOk && sample.state.monitorNotification)
+  );
+  // A prompt already in the shade before the merchant opened (a previous run's)
+  // proves nothing about this run: only a prompt with a new `when` counts.
+  const baseline = samples.find((sample) => sample.checkpoint === "before-merchant");
+  const staleWhens = new Set(baseline?.notificationOk ? baseline.state.promptWhens : []);
+  const isFreshPrompt = (sample) =>
+    sample.state.promptPosted &&
+    (sample.state.promptWhens.length === 0 || sample.state.promptWhens.some((when) => !staleWhens.has(when)));
+  const promptReadable = samples.filter((sample) => sample.notificationOk && sample !== baseline);
+  const promptAt = promptReadable.filter(isFreshPrompt);
+  const leftoverOnly =
+    staleWhens.size > 0 && promptAt.length === 0 && promptReadable.some((sample) => sample.state.promptPosted);
+  const monitorFailures =
+    samples.every((sample) => !sample.notificationOk && !sample.servicesOk)
+      ? failedDumpDetail(samples, "notificationOk", "notificationError")
+      : "";
+
+  return [
+    monitorAt.length > 0
+      ? result(
+          "pass",
+          "GoGoTrack monitor service running",
+          `${gototrackMonitorServiceClass} foreground (${gototrackMonitorChannelId}, id ${gototrackMonitorNotificationId}) at ${monitorAt.map((sample) => sample.checkpoint).join(", ")}`
+        )
+      : result(
+          "fail",
+          "GoGoTrack monitor service running",
+          `no foreground ${gototrackMonitorServiceClass} for ${appPackage} at ${checkpoints}; it starts only when background prompts are on for the signed-in account and notifications are allowed${monitorFailures}`
+        ),
+    promptAt.length > 0
+      ? result(
+          "pass",
+          "GoGoTrack background prompt notification",
+          `${appPackage} posted ${gototrackPromptChannelId} (id ${gototrackPromptNotificationId}) at ${promptAt.map((sample) => sample.checkpoint).join(", ")}`
+        )
+      : leftoverOnly
+        ? result(
+            "fail",
+            "GoGoTrack background prompt notification",
+            `only a ${gototrackPromptChannelId} (id ${gototrackPromptNotificationId}) left over from before this run (when=${[...staleWhens].join(",")}); no new prompt was posted while the merchant was foreground`
+          )
+      : promptReadable.length === 0
+        ? result(
+            "fail",
+            "GoGoTrack background prompt notification",
+            `could not read ${appPackage} notifications${failedDumpDetail(samples, "notificationOk", "notificationError")}`
+          )
+        : result(
+            "fail",
+            "GoGoTrack background prompt notification",
+            `no ${gototrackPromptChannelId} (id ${gototrackPromptNotificationId}) notification from ${appPackage} at ${promptReadable.map((sample) => sample.checkpoint).join(", ")}; the monitor prompts only while a supported merchant stays foreground, with the merchant allowlist synced (open the GoGoTrack hub first), no 24 h dismissal, and outside the 5 min prompt cooldown${failedDumpDetail(samples, "notificationOk", "notificationError")}`
+          ),
+  ];
+}
+
 function supportedMerchantInstallResult(installedMerchantPackages, merchantPackages) {
   if (installedMerchantPackages.length > 0) {
     return result("pass", "supported merchant app installed", installedMerchantPackages.join(", "));
@@ -1138,14 +1607,15 @@ function devClientLaunchResult(launchUrl, appPackage, launchRun) {
 }
 
 function authTokenInjectResult(authUrl, appPackage, launchRun) {
+  const safeUrl = redactSecrets(authUrl);
   if (launchRun.ok) {
-    return result("pass", "GoGoCash auth token inject", `${authUrl} opened in ${appPackage}`);
+    return result("pass", "GoGoCash auth token inject", `${safeUrl} opened in ${appPackage}`);
   }
 
   return result(
     "fail",
     "GoGoCash auth token inject",
-    launchRun.stderr || launchRun.stdout || `adb am start failed for ${authUrl}`
+    redactSecrets(launchRun.stderr || launchRun.stdout || `adb am start failed for ${safeUrl}`)
   );
 }
 
@@ -1212,47 +1682,6 @@ function activationNudgeEvidenceResult(options, checkpoint = "gototrack-hub") {
   );
 }
 
-function backgroundPromptDumpResult(dumpText) {
-  if (uiXmlContainsBackgroundPromptMarkers(dumpText)) {
-    return result(
-      "pass",
-      "GoGoTrack background prompt notification",
-      `notification dump contains markers (${backgroundPromptMarkers.slice(0, 2).join(", ")}, …)`,
-    );
-  }
-
-  return result(
-    "fail",
-    "GoGoTrack background prompt notification",
-    `notification dump missing background prompt markers (${backgroundPromptMarkers.slice(0, 3).join(", ")}, …)`,
-  );
-}
-
-function backgroundPromptNotificationResult(options, adb, deviceOptions) {
-  if (!options.requireBackgroundPrompt) {
-    return null;
-  }
-
-  const dumpRun = run(adb, adbArgs(deviceOptions, ["shell", "dumpsys", "notification", "--noredact"]), {
-    timeout: 15000,
-  });
-  const servicesRun = run(
-    adb,
-    adbArgs(deviceOptions, ["shell", "dumpsys", "activity", "services", options.appPackage]),
-    { timeout: 15000 },
-  );
-  const dumpText = `${dumpRun.stdout}\n${dumpRun.stderr}\n${servicesRun.stdout}\n${servicesRun.stderr}`;
-  if (!dumpRun.ok && !servicesRun.ok) {
-    return result(
-      "fail",
-      "GoGoTrack background prompt notification",
-      dumpRun.stderr || dumpRun.stdout || servicesRun.stderr || "dumpsys notification/services failed",
-    );
-  }
-
-  return backgroundPromptDumpResult(dumpText);
-}
-
 function activationNudgeTapTarget(uiXml) {
   for (const nodeMatch of uiXml.matchAll(/<node\b[^>]*>/g)) {
     const node = nodeMatch[0];
@@ -1305,7 +1734,7 @@ function activationNudgeTapResult(options, device, checkpoint = "gototrack-hub")
   const tapRun = run(
     options.adb,
     adbArgs({ device }, ["shell", "input", "tap", String(target.x), String(target.y)]),
-    { timeout: 15000 }
+    { timeoutMs: 15000 }
   );
 
   if (tapRun.ok) {
@@ -1373,10 +1802,11 @@ async function writeDeviceCheckpointEvidence(report, options, checkpoint) {
 
   mkdirSync(options.evidenceDir, { recursive: true });
 
-  const windowRun = run(options.adb, adbArgs(["shell", "dumpsys", "window"]), { timeout: 30000 });
-  writeFileSync(
+  const windowRun = run(options.adb, adbArgs(["shell", "dumpsys", "window"]), { timeoutMs: 30000 });
+  writeTextEvidence(
     `${options.evidenceDir}/${slug}-window.txt`,
-    commandEvidence(`${checkpoint}: adb shell dumpsys window`, windowRun)
+    commandEvidence(`${checkpoint}: adb shell dumpsys window`, windowRun),
+    options
   );
 
   const screenshotRun = spawnSync(options.adb, adbArgs(["exec-out", "screencap", "-p"]), {
@@ -1405,11 +1835,12 @@ async function writeDeviceCheckpointEvidence(report, options, checkpoint) {
   const uiDump = run(
     options.adb,
     adbArgs(["exec-out", "uiautomator", "dump", "/dev/tty"]),
-    { timeout: 30000 }
+    { timeoutMs: 30000 }
   );
-  writeFileSync(
+  writeTextEvidence(
     `${options.evidenceDir}/${slug}-ui.xml`,
-    uiDump.status === 0 ? uiDump.stdout : uiDump.stderr || uiDump.stdout
+    uiDump.status === 0 ? uiDump.stdout : uiDump.stderr || uiDump.stdout,
+    options
   );
 }
 
@@ -1461,11 +1892,39 @@ async function runPreflight(options) {
       )
     );
   } else {
+    let settings = null;
     try {
-      await fetchProtectedJson(options.apiUrl, "/gototrack/settings", options.authToken);
+      settings = await fetchProtectedJson(options.apiUrl, "/gototrack/settings", options.authToken);
       results.push(result("pass", "authenticated GoGoTrack API", "GET /gototrack/settings accepted token"));
     } catch (error) {
       results.push(result("fail", "authenticated GoGoTrack API", error.message));
+    }
+
+    if (settings) {
+      if (options.enableTracking) {
+        const update = trackingSettingsUpdate(options);
+        if (settings.feature_enabled === false) {
+          results.push(
+            result("fail", "GoGoTrack tracking enable", "skipped: GoGoTrack is paused server-side, so the write would be refused")
+          );
+        } else if (trackingSettingsProblems(settings, options).length === 0) {
+          results.push(result("pass", "GoGoTrack tracking enable", "already enabled for this account; no write"));
+        } else {
+          try {
+            await fetchProtectedJson(options.apiUrl, "/gototrack/settings", options.authToken, {
+              body: JSON.stringify(update),
+              method: "POST",
+            });
+            settings = await fetchProtectedJson(options.apiUrl, "/gototrack/settings", options.authToken);
+            results.push(
+              result("pass", "GoGoTrack tracking enable", `POST /gototrack/settings ${JSON.stringify(update)} accepted`)
+            );
+          } catch (error) {
+            results.push(result("fail", "GoGoTrack tracking enable", error.message));
+          }
+        }
+      }
+      results.push(trackingSettingsResult(settings, options));
     }
 
     if (options.detectPackage) {
@@ -1600,6 +2059,29 @@ async function runPreflight(options) {
   );
 
   if (appInstalledOk) {
+    const serviceQuery = run(
+      options.adb,
+      adbArgs(deviceOptions, [
+        "shell",
+        "cmd",
+        "package",
+        "query-services",
+        "--components",
+        "-n",
+        `${options.appPackage}/${gototrackMonitorServiceClass}`,
+      ])
+    );
+    const userRun = serviceQuery.stdout.includes(gototrackMonitorServiceClass)
+      ? null
+      : run(options.adb, adbArgs(deviceOptions, ["shell", "dumpsys", "user"]));
+    results.push(
+      monitorServiceInApkResult(options.appPackage, serviceQuery, {
+        credentialStorageUnlocked: !userRun?.ok || !parseUserZeroLocked(userRun.stdout),
+      })
+    );
+  }
+
+  if (appInstalledOk) {
     if (options.grantUsageAccess) {
       const grantRun = run(
         options.adb,
@@ -1631,6 +2113,30 @@ async function runPreflight(options) {
     }
     const appops = run(options.adb, adbArgs(deviceOptions, ["shell", "appops", "get", options.appPackage, "GET_USAGE_STATS"]));
     results.push(usageAccessResult(true, appops, options.appPackage));
+
+    const sdkRun = run(options.adb, adbArgs(deviceOptions, ["shell", "getprop", "ro.build.version.sdk"]));
+    const packageRun = run(options.adb, adbArgs(deviceOptions, ["shell", "dumpsys", "package", options.appPackage]), {
+      maxBuffer: largeDumpMaxBuffer,
+    });
+    const appNotificationRun = run(
+      options.adb,
+      adbArgs(deviceOptions, ["shell", "dumpsys", "notification", "--package", options.appPackage]),
+      { maxBuffer: largeDumpMaxBuffer }
+    );
+    const notificationAppopsRun = run(
+      options.adb,
+      adbArgs(deviceOptions, ["shell", "appops", "get", options.appPackage, "POST_NOTIFICATION"])
+    );
+    results.push(
+      postNotificationsPermissionResult({
+        appPackage: options.appPackage,
+        packageRun,
+        required: options.requireBackgroundPrompt,
+        sdkInt: sdkRun.ok ? parseSdkInt(sdkRun.stdout) : 0,
+        notificationDump: appNotificationRun.ok ? appNotificationRun.stdout : "",
+        appopsOutput: notificationAppopsRun.ok ? notificationAppopsRun.stdout : "",
+      })
+    );
   } else {
     results.push(usageAccessResult(false, { ok: false, stdout: "", stderr: "" }, options.appPackage));
   }
@@ -1681,8 +2187,36 @@ async function runPreflight(options) {
   context.installedMerchantPackages = context.merchantPackages.filter((packageName) => installedPackages.has(packageName));
   results.push(supportedMerchantInstallResult(context.installedMerchantPackages, context.merchantPackages));
 
+  if (options.requireBackgroundPrompt && appInstalledOk) {
+    // Priming brings GoGoCash to the front, so it only runs when the preflight
+    // reopens the merchant itself; a merchant the operator opened stays put.
+    results.push(
+      options.openMerchant
+        ? await primeGoGoTrackHub(options.adb, deviceOptions, options)
+        : result(
+            "warn",
+            "GoGoTrack hub primed",
+            "skipped without --open-merchant; open the GoGoTrack hub before the merchant yourself so the monitor has the merchant allowlist"
+          )
+    );
+  }
+
+  const backgroundPromptSamples = [];
+  // Baseline only when the preflight launches the merchant itself; a merchant
+  // the operator opened may already have (rightly) prompted before this point.
+  if (options.requireBackgroundPrompt && options.openMerchant && appInstalledOk) {
+    backgroundPromptSamples.push(
+      sampleGoGoTrackNotificationState(options.adb, deviceOptions, options, "before-merchant")
+    );
+  }
+
   if (options.openMerchant) {
-    const merchantPackageToOpen = context.installedMerchantPackages[0] || context.merchantPackages[0] || "";
+    const detectPackageInstalled =
+      options.detectPackage && context.installedMerchantPackages.includes(options.detectPackage)
+        ? options.detectPackage
+        : "";
+    const merchantPackageToOpen =
+      detectPackageInstalled || context.installedMerchantPackages[0] || context.merchantPackages[0] || "";
     if (!merchantPackageToOpen) {
       results.push(
         result(
@@ -1705,7 +2239,7 @@ async function runPreflight(options) {
           "android.intent.category.LAUNCHER",
           "1",
         ],
-        { timeout: 15000 }
+        { timeoutMs: 15000 }
       );
       results.push(merchantLaunchResult(merchantPackageToOpen, launchRun));
     }
@@ -1738,6 +2272,15 @@ async function runPreflight(options) {
     );
   }
 
+  if (options.requireBackgroundPrompt) {
+    // The app cancels the 7102 prompt once /gototrack/activate opens (#2379), so
+    // sample while the merchant is still foreground, not only at the end.
+    await wait(options.backgroundPromptSettleMs);
+    backgroundPromptSamples.push(
+      sampleGoGoTrackNotificationState(options.adb, deviceOptions, options, "merchant-foreground")
+    );
+  }
+
   await waitForCheckpoint(options);
   await writeDeviceCheckpointEvidence({ context, results }, options, "merchant-foreground");
 
@@ -1746,7 +2289,7 @@ async function runPreflight(options) {
     const returnRun = run(
       options.adb,
       adbArgs(deviceOptions, amStartViewShellArgs(defaultGototrackUrl, options.appPackage)),
-      { timeout: 15000 }
+      { timeoutMs: 15000 }
     );
     results.push(gototrackHubReturnResult(defaultGototrackUrl, options.appPackage, returnRun));
     await waitForCheckpoint(options);
@@ -1760,30 +2303,22 @@ async function runPreflight(options) {
       await writeDeviceCheckpointEvidence({ context, results }, options, "activation-nudge-tap");
     }
     if (options.requireBackgroundPrompt) {
-      await wait(Math.max(options.checkpointDelayMs, 8000));
+      await wait(Math.max(options.checkpointDelayMs, options.backgroundPromptSettleMs));
       if (options.authToken) {
         run(
           options.adb,
           adbArgs(deviceOptions, authCallbackLaunchArgs(options.appPackage, options.authToken, defaultAuthCallbackPath)),
           { timeoutMs: 15000 },
         );
-        await wait(3000);
+        await wait(Math.min(3000, Math.max(options.checkpointDelayMs, options.backgroundPromptSettleMs)));
       }
       runPrepareDeviceScreen(options.adb, deviceOptions);
       run(
         options.adb,
         adbArgs(deviceOptions, amStartViewShellArgs(defaultGototrackUrl, options.appPackage)),
-        { timeout: 15000 }
+        { timeoutMs: 15000 }
       );
-      await wait(Math.max(options.checkpointDelayMs, 8000));
-    }
-    const backgroundPromptResult = backgroundPromptNotificationResult(
-      options,
-      options.adb,
-      deviceOptions,
-    );
-    if (backgroundPromptResult) {
-      results.push(backgroundPromptResult);
+      await wait(Math.max(options.checkpointDelayMs, options.backgroundPromptSettleMs));
     }
   } else if (options.requireNudge || options.tapNudge) {
     if (options.tapNudge) {
@@ -1804,6 +2339,11 @@ async function runPreflight(options) {
         )
       );
     }
+  }
+
+  if (options.requireBackgroundPrompt) {
+    backgroundPromptSamples.push(sampleGoGoTrackNotificationState(options.adb, deviceOptions, options, "final"));
+    results.push(...backgroundPromptResults(backgroundPromptSamples, options));
   }
 
   if (options.openDeeplink) {
@@ -1870,6 +2410,14 @@ function printText(report) {
     const marker = item.status === "pass" ? "PASS" : item.status === "warn" ? "WARN" : "FAIL";
     console.log(`${marker} ${item.name}${item.detail ? ` - ${item.detail}` : ""}`);
   }
+
+  const counts = report.results.reduce(
+    (summary, item) => ({ ...summary, [item.status]: (summary[item.status] || 0) + 1 }),
+    {}
+  );
+  console.log("");
+  console.log(`${counts.pass || 0}/${report.results.length} pass`);
+  if (report.context.evidenceDir) console.log(`evidence=${report.context.evidenceDir}`);
 }
 
 function printHelp() {
@@ -1886,7 +2434,10 @@ Options:
   --device <serial>            adb device serial (default: ANDROID_SERIAL or first device)
   --detect-package <package>   Explicitly POST /gototrack/detect for this package
   --evidence-dir <path>        Write preflight-report.json, summary.txt, and activation-deeplink.txt
+                               (default with a device gate: <os tmpdir>/gototrack-preflight/<timestamp>)
   --activate                  POST /gototrack/activate after a matched detection probe
+  --enable-tracking           POST /gototrack/settings {enabled, usageStatsEnabled[, backgroundPromptsEnabled]} for
+                               the token's account when they are off (writes server state; opt-in only)
   --open-deeplink             Open the activation deeplink on the selected Android device
   --install-apk <path>         Install a GoGoCash Android dev-client APK before device checks if missing
   --install-apk-sha256 <hash>  Verify the dev-client APK SHA-256 before installing it
@@ -1906,24 +2457,37 @@ Options:
   --require-auth               Fail when no auth token is provided
   --require-foreground         Fail unless a supported merchant package is foreground
   --require-nudge             Fail unless --return-to-gototrack captures visible activation nudge evidence
-  --require-background-prompt Fail unless dumpsys notification contains GoGoTrack monitor/prompt markers
+  --require-background-prompt Fail unless the app's monitor service runs and its gototrack_prompt (7102) notification
+                               is posted while the merchant is foreground (also fails without POST_NOTIFICATIONS)
+  --background-prompt-settle-ms <ms> Wait before each background prompt sample (default: ${defaultBackgroundPromptSettleMs})
   --tap-nudge                 Tap the activation nudge from gototrack-hub-ui.xml via adb input tap
   --json                       Print machine-readable JSON
 `);
 }
 
+// The whole CLI run minus printing: device checks, device evidence, and the
+// evidence bundle. The returned report is already redacted.
+async function runAcceptance(options, command = redactedPreflightInvocation()) {
+  const rawReport = await runPreflight(options);
+  writeDeviceEvidenceBundle(rawReport, options);
+  const deviceEvidenceResult = deviceEvidenceBundleResult(options);
+  if (deviceEvidenceResult) rawReport.results.push(deviceEvidenceResult);
+  rawReport.context.evidenceDir = options.evidenceDir || "";
+
+  const report = redactReport(rawReport, [options.authToken]);
+  writeEvidenceBundle(report, options.evidenceDir, command);
+  return report;
+}
+
 async function main() {
-  const options = parseArgs();
-  if (options.help) {
+  const parsed = parseArgs();
+  if (parsed.help) {
     printHelp();
     return;
   }
 
-  const report = await runPreflight(options);
-  writeDeviceEvidenceBundle(report, options);
-  const deviceEvidenceResult = deviceEvidenceBundleResult(options);
-  if (deviceEvidenceResult) report.results.push(deviceEvidenceResult);
-  writeEvidenceBundle(report, options.evidenceDir, redactedPreflightInvocation());
+  const options = withDefaultEvidenceDir(parsed);
+  const report = await runAcceptance(options);
   if (options.json) console.log(JSON.stringify(report, null, 2));
   else printText(report);
 
@@ -1932,16 +2496,14 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(error.stack || error.message);
+    console.error(redactSecrets(error.stack || error.message, [resolveAuthToken(process.env)]));
     process.exitCode = 1;
   });
 }
 
 export {
   activationNudgeMarkers,
-  backgroundPromptDumpResult,
-  backgroundPromptMarkers,
-  backgroundPromptNotificationResult,
+  backgroundPromptResults,
   gototrackHubMarkers,
   activationPayloadErrors,
   acceptanceChecklist,
@@ -1967,11 +2529,22 @@ export {
   grantPostNotificationsResult,
   prepareDeviceScreenCommands,
   uiXmlContainsActivationNudge,
-  uiXmlContainsBackgroundPromptMarkers,
   uiXmlContainsGoGoTrackHub,
   merchantPackages,
   merchantCatalogFetchError,
+  monitorServiceInApkResult,
   parseArgs,
+  parseAppNotificationsBlocked,
+  parseGoGoTrackNotificationState,
+  parsePostNotificationsGrant,
+  parseUserZeroLocked,
+  postNotificationsPermissionResult,
+  redactReport,
+  redactSecrets,
+  runAcceptance,
+  trackingSettingsResult,
+  trackingSettingsUpdate,
+  withDefaultEvidenceDir,
   parseDevices,
   preflightExitCode,
   resolveAuthToken,

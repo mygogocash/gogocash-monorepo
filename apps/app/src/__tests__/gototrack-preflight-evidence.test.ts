@@ -54,7 +54,7 @@ describe("GoGoTrack preflight evidence bundle", () => {
   });
 
   it("parses the required activation nudge evidence gate", () => {
-    const options = preflight.parseArgs(["--require-nudge", "--tap-nudge"], { ...process.env });
+    const options = preflight.parseArgs(["--require-nudge", "--tap-nudge"], { NODE_ENV: "test" });
 
     expect(options.requireNudge).toBe(true);
     expect(options.tapNudge).toBe(true);
@@ -183,7 +183,7 @@ exit 1
     vi.stubGlobal("fetch", fetchMock);
 
     const report = await preflight.runPreflight({
-      ...preflight.parseArgs([], { ...process.env }),
+      ...preflight.parseArgs([], { NODE_ENV: "test" }),
       adb: fakeAdb,
       apiUrl: "https://api.example.test",
       authToken: "token-1",
@@ -343,7 +343,7 @@ exit 1
     );
 
     const report = await preflight.runPreflight({
-      ...preflight.parseArgs([], { ...process.env }),
+      ...preflight.parseArgs([], { NODE_ENV: "test" }),
       adb: fakeAdb,
       apiUrl: "https://api.example.test",
       authToken: "token-1",
@@ -456,7 +456,7 @@ exit 1
     );
 
     const report = await preflight.runPreflight({
-      ...preflight.parseArgs([], { ...process.env }),
+      ...preflight.parseArgs([], { NODE_ENV: "test" }),
       adb: fakeAdb,
       apiUrl: "https://api.example.test",
       authToken: "token-1",
