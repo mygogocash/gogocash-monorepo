@@ -1,15 +1,21 @@
 import { Types } from 'mongoose';
 
+import {
+  buildReferralAttributionRepairedOutboxDoc,
+  parseReferredBy,
+} from '../quest-task-engine/referral-phone-verified-recovery';
+
 /**
  * An operator settling one missing-inviter claim (A3).
  *
  * This is the only place in the referral system where a human decision changes
  * who earns from whom, so the rules are narrow and stated once:
  *
- * NOTHING IS PAID HERE. Approval writes `User.referred_by` and stops. That is
- * the field the bonus engine already reads at conversion time, so the inviter
- * starts earning from the friend's NEXT approved conversion. Purchases already
- * settled are not reopened; paid money is never recalculated.
+ * NOTHING IS PAID HERE. Approval writes `User.referred_by`, and queues the
+ * inviter's quest join points for the consumer to decide on (#2819).
+ * `referred_by` is the field the bonus engine already reads at conversion time,
+ * so the inviter starts earning from the friend's NEXT approved conversion.
+ * Purchases already settled are not reopened; paid money is never recalculated.
  *
  * AN EXISTING INVITER IS NEVER OVERWRITTEN. Between filing and approval the
  * friend may have gained one by the ordinary route, and an approval that
@@ -52,6 +58,14 @@ export interface ReferralClaimSettleDeps {
       update: Record<string, unknown>,
     ): Promise<{ modifiedCount?: number } | null>;
   };
+  /**
+   * Where an approval queues the inviter's JOIN POINTS (#2819). An operator's
+   * approval is evidence (owner decision D1), so it earns them. Optional so a
+   * caller without it still settles claims exactly as before.
+   */
+  questOutboxModel?: ReferralJoinPointsOutbox;
+  /** Where a credit that could not queue its points is reported, ids only. */
+  warn?: (message: string) => void;
 }
 
 export interface ReferralClaimSettleInput {
@@ -74,6 +88,129 @@ export const NO_INVITER_YET = [
   { referred_by: '' },
   { referred_by: null },
 ];
+
+/** The one method of the quest outbox a join-points row needs. */
+export interface ReferralJoinPointsOutbox {
+  updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options: Record<string, unknown>,
+  ): Promise<unknown>;
+}
+
+/**
+ * Evidence that earns the inviter JOIN POINTS as well as the cash (owner
+ * decision D1, #2819).
+ *
+ * Our own funnel watching the friend arrive, or the friend saying who invited
+ * them, is evidence somebody can vouch for. The inviter's word alone is not:
+ * the friend is never asked, so points for it would let an inviter farm quest
+ * rank by naming members who have no inviter yet. Those credits still write
+ * `referred_by`, and still earn cash, exactly as the owner decided.
+ */
+const JOIN_POINTS_EVIDENCE: ReadonlySet<string> = new Set([
+  'route',
+  'typed_code',
+  'friend_named',
+]);
+
+function evidenceEarnsJoinPoints(evidence: unknown): boolean {
+  return typeof evidence === 'string' && JOIN_POINTS_EVIDENCE.has(evidence);
+}
+
+/**
+ * Queue the inviter's JOIN POINTS for a friend credited after sign-up (#2819).
+ *
+ * The cash needs nothing more than `referred_by`, which the bonus engine reads
+ * at the friend's next purchase. The points settle from a quest outbox row, and
+ * the row written at sign-up named nobody, so without this the inviter is paid
+ * cash and silently scores nothing.
+ *
+ * THE SAME ROW THE NIGHTLY RECONCILER WRITES, event id and all. A repaired
+ * attribution is one event whichever path repaired it: the insert-only upsert
+ * collapses a second attempt into the first, where a fresh id at the same
+ * transition version would collide in the contribution index and retry
+ * forever. The consumer already refuses to pay one friend's join points twice
+ * across every quest, so this row and the phone rescue can both exist.
+ *
+ * ONLY AFTER THE MEMBER WRITE LANDED. The consumer trusts the row's inviter
+ * and never re-reads the member, so a row queued for a credit that lost its
+ * race would pay whoever lost it. Callers invoke this only on a modified row.
+ *
+ * Best-effort: the credit already stands and must not be undone by a queue
+ * that would not take the row. Answers whether the row is queued, and reports
+ * a miss through `warn` with account ids only.
+ */
+export async function queueReferralJoinPoints(
+  outbox: ReferralJoinPointsOutbox,
+  input: { friendId: Types.ObjectId; inviterId: string; now: Date },
+  warn?: (message: string) => void,
+): Promise<boolean> {
+  const friend = parseReferredBy(String(input.friendId ?? ''));
+  const inviter = parseReferredBy(input.inviterId);
+  if (!friend) return false;
+  if (!inviter) {
+    warn?.(
+      `Referral join points not queued for friend=${friend.toHexString()}: the inviter id is not an account id`,
+    );
+    return false;
+  }
+  if (inviter.equals(friend)) return false;
+
+  try {
+    const doc = buildReferralAttributionRepairedOutboxDoc({
+      userId: friend,
+      referrerId: inviter,
+      occurredAt: input.now,
+    });
+    await outbox.updateOne(
+      { source_type: doc.source_type, source_event_id: doc.source_event_id },
+      { $setOnInsert: doc },
+      { upsert: true },
+    );
+    return true;
+  } catch (error) {
+    warn?.(
+      `Referral join points not queued for friend=${friend.toHexString()} inviter=${inviter.toHexString()}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return false;
+  }
+}
+
+/**
+ * True when the only thing behind this friend's stored inviter is that
+ * inviter's own unvouched report (owner decision D1, #2819).
+ *
+ * The phone rescue queues join points for whatever `referred_by` holds, so an
+ * evidence gate on the claim path alone would be undone at the friend's next
+ * phone sign-in. The claim rows are the one record of how an inviter was
+ * established after sign-up: `creditReferralClaimNow` leaves an automatic,
+ * approved row for every credit it makes, labelled with its evidence.
+ *
+ * An automatic row with no label is an inviter's report too. Every other
+ * automatic writer always labels its rows; only the inviter route ran for a few
+ * hours before the label existed. An operator's approval is never "only their
+ * word" — a person looked. No rows at all means the inviter came from sign-up,
+ * which is the link itself.
+ */
+export function attributionRestsOnInviterWord(
+  claims: readonly Record<string, unknown>[],
+  inviterId: string,
+): boolean {
+  const naming = claims.filter(
+    (row) =>
+      row.status === 'approved' && String(row.inviter_id ?? '') === inviterId,
+  );
+  return (
+    naming.length > 0 &&
+    naming.every(
+      (row) =>
+        row.decided_by === 'auto' && !evidenceEarnsJoinPoints(row.evidence),
+    )
+  );
+}
 
 export async function settleReferralClaim(
   deps: ReferralClaimSettleDeps,
@@ -117,6 +254,15 @@ export async function settleReferralClaim(
     if (!Number(written?.modifiedCount ?? 0)) {
       return { settled: false, status: 'already_referred' };
     }
+
+    // Between the member write and the claim stamp: see queueReferralJoinPoints.
+    if (deps.questOutboxModel) {
+      await queueReferralJoinPoints(
+        deps.questOutboxModel,
+        { friendId: claimantId, inviterId, now: input.now },
+        deps.warn,
+      );
+    }
   }
 
   const status = input.approve ? 'approved' : 'rejected';
@@ -145,6 +291,13 @@ export interface CreditReferralClaimDeps {
       update: Record<string, unknown>,
     ): Promise<{ modifiedCount?: number } | null>;
   };
+  /**
+   * Where a credit backed by evidence queues the inviter's JOIN POINTS
+   * (#2819). Optional so a caller without it still credits exactly as before.
+   */
+  questOutboxModel?: ReferralJoinPointsOutbox;
+  /** Where a credit that could not queue its points is reported, ids only. */
+  warn?: (message: string) => void;
 }
 
 export interface CreditReferralClaimInput {
@@ -162,6 +315,9 @@ export interface CreditReferralClaimInput {
    * the trusted kind is ever abused the abuse is visible rather than
    * invisible. It is only recordable at the moment of crediting, which is
    * here.
+   *
+   * It also decides the join points (D1, #2819): `route` and `friend_named`
+   * queue them, the inviter's word alone and a missing label do not.
    */
   evidence?: string;
 }
@@ -186,8 +342,9 @@ export interface CreditReferralClaimInput {
  * opposite order would file an approval that never moved anything.
  *
  * NOTHING IS PAID HERE either. It writes `referred_by`, which is what the bonus
- * engine reads at the friend's NEXT approved conversion. Settled purchases are
- * not reopened.
+ * engine reads at the friend's NEXT approved conversion, and, when the evidence
+ * earns them, queues the inviter's quest join points (#2819). Settled purchases
+ * are not reopened.
  */
 export async function creditReferralClaimNow(
   deps: CreditReferralClaimDeps,
@@ -198,6 +355,15 @@ export async function creditReferralClaimNow(
     { $set: { referred_by: input.inviterId } },
   );
   if (!Number(written?.modifiedCount ?? 0)) return { credited: false };
+
+  // Between the member write and the record: see queueReferralJoinPoints.
+  if (deps.questOutboxModel && evidenceEarnsJoinPoints(input.evidence)) {
+    await queueReferralJoinPoints(
+      deps.questOutboxModel,
+      { friendId: input.friendId, inviterId: input.inviterId, now: input.now },
+      deps.warn,
+    );
+  }
 
   await deps.claimModel
     .create({

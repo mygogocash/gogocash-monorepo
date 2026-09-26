@@ -16,6 +16,10 @@ import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
+  ReferralClaim,
+  ReferralClaimSchema,
+} from 'src/user/schemas/referral-claim.schema';
+import {
   Membership,
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
@@ -116,6 +120,12 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       // imports THIS module — the dependency would be a cycle.
       { name: ReferralProgramme.name, schema: ReferralProgrammeSchema },
       { name: Quest.name, schema: QuestSchema },
+      // Read-only here (#2819 C2): QuestTaskProgressService asks it how a
+      // friend's inviter was established before paying their referral. It is
+      // @Optional() there, so a missing entry would silently pay inviter-word
+      // credits again; quest-task-engine.referral-claim.module.spec asserts
+      // it is here.
+      { name: ReferralClaim.name, schema: ReferralClaimSchema },
       { name: Conversion.name, schema: ConversionSchema },
       {
         name: QuestAccountTransition.name,

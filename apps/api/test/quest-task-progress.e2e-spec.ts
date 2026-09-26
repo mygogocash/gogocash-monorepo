@@ -828,7 +828,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
     });
   });
 
-  it('keeps first-earning qualified while any eligible conversion remains and enforces quest-wide referral cap', async () => {
+  it('keeps first-earning qualified while any eligible conversion remains and pays only the first referral task', async () => {
     const referrer = await userModel.create({
       id_firebase: 'earning-referrer',
     });
@@ -854,15 +854,18 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
       );
       await processEvent(approved.source_event_id!);
     }
+    // #2819 C3: a stored quest with two enabled referral tasks pays through
+    // the first one only (lowest sort_order, then storage order). The second
+    // produces no row at all, rather than a second award for the same friend.
     const rows = await progressModel
       .find({ quest_id: quest._id, beneficiary_user_id: referrer._id })
       .sort({ task_key: 1 });
-    expect(rows).toHaveLength(2);
-    expect(rows.filter((row) => row.active_award)).toHaveLength(1);
-    expect(rows.filter((row) => row.cap_reached)).toHaveLength(1);
-    expect(rows.find((row) => row.cap_reached)?.cap_reason).toBe(
-      'max_referrals_per_user',
-    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      task_key: 'first-earning-a',
+      active_award: true,
+      cap_reached: false,
+    });
     expect(
       await pointModel.countDocuments({
         user_id: referrer._id,

@@ -14,6 +14,10 @@ import {
   ReferralLinkOpen,
   ReferralLinkOpenSchema,
 } from 'src/user/schemas/referral-link-open.schema';
+import {
+  QuestOutbox,
+  QuestOutboxSchema,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -324,6 +328,9 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: ReferralVisit.name, schema: ReferralVisitSchema },
       { name: ReferralClaim.name, schema: ReferralClaimSchema },
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
+      // Written, not read: an approved missing-inviter claim queues the
+      // inviter's quest join points here (#2819).
+      { name: QuestOutbox.name, schema: QuestOutboxSchema },
       // Phase 4A
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },

@@ -58,9 +58,19 @@ export class QuestTaskProgress {
     type: String,
     required: false,
     default: null,
-    enum: ['max_awards_per_user', 'max_referrals_per_user', null],
+    // `_missing`: a referral task with no per-inviter cap pays nothing (#2819).
+    enum: [
+      'max_awards_per_user',
+      'max_referrals_per_user',
+      'max_referrals_per_user_missing',
+      null,
+    ],
   })
-  cap_reason?: 'max_awards_per_user' | 'max_referrals_per_user' | null;
+  cap_reason?:
+    | 'max_awards_per_user'
+    | 'max_referrals_per_user'
+    | 'max_referrals_per_user_missing'
+    | null;
 
   @Prop({ type: Number, required: true, immutable: true, min: 0 })
   config_revision: number;

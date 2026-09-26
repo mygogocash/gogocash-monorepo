@@ -159,7 +159,7 @@ function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
     tag: { text: "This quest only" },
     lead: {
       value: `${points}`,
-      label: { text: "quest points for every friend who joins" },
+      label: { text: "quest points per friend who joins" },
     },
     title: { text: "{points} points a friend", values: { points } },
     body: isSplit

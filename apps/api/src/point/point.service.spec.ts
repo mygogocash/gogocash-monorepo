@@ -975,13 +975,15 @@ describe('PointService', () => {
     /**
      * Pre-start quests must carry MIN_QUEST_TASKS_BEFORE_START enabled tasks.
      * Most tests here assert something about ONE task, so the helper tops the
-     * list up with referral fillers — they need no Offer lookup, unlike brand
-     * tasks — and appends them so the task under test keeps index 0.
+     * list up with spend-target fillers — they need no Offer lookup, unlike
+     * brand tasks — and appends them so the task under test keeps index 0.
+     * Not referral fillers: a quest may hold only one referral task (#2819).
      */
     const fillerTasks = (count: number) =>
       Array.from({ length: Math.max(0, count) }, (_unused, index) => ({
-        task_type: 'friend_referral',
-        completion_rule: 'account_created',
+        task_type: 'spend_target',
+        spend_scope: 'any_shop_via_ggc',
+        target_thb_minor: 10_000 * (index + 1),
         points: 50,
         enabled: true,
         wording_en: `Filler ${index + 1}`,
@@ -993,6 +995,8 @@ describe('PointService', () => {
     const configMin = (tasks: Array<Record<string, unknown>>, revision = 0) =>
       config([...tasks, ...fillerTasks(5 - tasks.length)], revision);
 
+    // Both carry a per-inviter referral cap: a quest with a referral task
+    // cannot be saved without one (#2819), and most tests here use one.
     const config = (tasks: Array<Record<string, unknown>>, revision = 0) =>
       ({
         reward_model: 'task_v2',
@@ -1001,7 +1005,7 @@ describe('PointService', () => {
         audience: { kind: 'all' },
         reward_caps: {
           max_awards_per_user: 1,
-          max_referrals_per_user: null,
+          max_referrals_per_user: 20,
         },
         tasks,
       }) as any;
@@ -1016,7 +1020,7 @@ describe('PointService', () => {
       audience: { kind: 'all' },
       reward_caps: {
         max_awards_per_user: 1,
-        max_referrals_per_user: null,
+        max_referrals_per_user: 20,
       },
       tasks: [],
       ...overrides,
@@ -1054,7 +1058,7 @@ describe('PointService', () => {
           ...config([]),
           reward_caps: {
             max_awards_per_user: 2,
-            max_referrals_per_user: null,
+            max_referrals_per_user: 20,
           },
         } as never),
       ).rejects.toMatchObject({
@@ -1174,6 +1178,362 @@ describe('PointService', () => {
         response: expect.objectContaining({
           message: 'A running quest must keep at least one task.',
         }),
+      });
+    });
+
+    /**
+     * Owner decision D1 (#2819): referral points come from one task, capped
+     * per inviter. Two enabled referral tasks would pay every friend twice
+     * (the once-per-pair fence is quest-scoped and keyed without the task),
+     * and a referral task without `max_referrals_per_user` pays without limit
+     * on a board that awards prizes. Both are refused on any economic save of a
+     * quest that has not started, so neither shape can be stored for a new
+     * quest. Quests stored before the guards: see the C4 block below.
+     */
+    describe('friend_referral guards (#2819)', () => {
+      it('updateQuestTasks > given two enabled referral tasks > then it refuses and writes nothing', async () => {
+        questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+        await expect(
+          service.updateQuestTasks(
+            questId,
+            configMin([
+              referralTask(),
+              referralTask({
+                completion_rule: 'first_earning_conversion',
+                wording_en: 'Invite a friend who shops',
+              }),
+            ]),
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_REFERRAL_TASK_DUPLICATE',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given one enabled and one disabled referral task > then the save goes ahead', async () => {
+        const quest = futureQuest();
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await service.updateQuestTasks(
+          questId,
+          config([
+            referralTask(),
+            referralTask({ enabled: false, wording_en: 'Old referral' }),
+            ...fillerTasks(4),
+          ]),
+        );
+
+        expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+      });
+
+      it.each([
+        ['no cap', null],
+        ['an absent cap', undefined],
+      ])(
+        'updateQuestTasks > given an enabled referral task and %s > then it refuses and writes nothing',
+        async (_label, cap) => {
+          questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+          await expect(
+            service.updateQuestTasks(questId, {
+              ...configMin([referralTask()]),
+              reward_caps: {
+                max_awards_per_user: 1,
+                ...(cap === undefined ? {} : { max_referrals_per_user: cap }),
+              },
+            } as never),
+          ).rejects.toMatchObject({
+            status: 400,
+            response: expect.objectContaining({
+              code: 'QUEST_REFERRAL_CAP_REQUIRED',
+            }),
+          });
+          expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it('updateQuestTasks > given a referral task with a positive cap > then the save goes ahead', async () => {
+        const quest = futureQuest();
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await service.updateQuestTasks(questId, {
+          ...configMin([referralTask()]),
+          reward_caps: { max_awards_per_user: null, max_referrals_per_user: 3 },
+        } as never);
+
+        const [, update] = questModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.reward_caps.max_referrals_per_user).toBe(3);
+      });
+
+      it('updateQuestTasks > given no referral task > then no referral cap is demanded', async () => {
+        const quest = futureQuest();
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await service.updateQuestTasks(questId, {
+          ...configMin([]),
+          reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
+        } as never);
+
+        expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given only a disabled referral task > then no referral cap is demanded', async () => {
+        // Switching the task off is the kill switch on a running quest, whose
+        // caps are frozen; it must never need a cap it cannot set.
+        const quest = futureQuest();
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await service.updateQuestTasks(questId, {
+          ...config([referralTask({ enabled: false }), ...fillerTasks(5)]),
+          reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
+        } as never);
+
+        expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+      });
+    });
+
+    /**
+     * #2819 review C4: the two referral guards judge what a save CHANGES, not
+     * the shape a quest already has. A quest stored before the guards existed
+     * may hold an uncapped or doubled referral task. Once it runs, its cap is
+     * frozen, so refusing every save on it would lock the operator out of the
+     * edits a running quest is still allowed (wording, repricing another task)
+     * with no way to comply. A wording-only save is never refused by them.
+     *
+     * What stays refused is a referral term the save itself adds or changes
+     * without a cap — and, before start, any economic save, because the cap
+     * can still be set then.
+     */
+    describe('friend_referral guards on quests stored before them (#2819 C4)', () => {
+      const RUNNING = {
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2099-01-01T00:00:00.000Z'),
+      };
+      const ENDED = {
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2020-12-31T00:00:00.000Z'),
+      };
+      const NO_CAP = { max_awards_per_user: 1, max_referrals_per_user: null };
+      const CAPPED = { max_awards_per_user: 1, max_referrals_per_user: 20 };
+
+      /** Stored tasks as a save would have written them: keyed and ordered. */
+      const storedTasks = (referrals: Array<Record<string, unknown>>) =>
+        [...referrals, ...fillerTasks(5 - referrals.length)].map(
+          (task, index) => ({
+            ...task,
+            task_key: `task_stored_${index}_abcdefgh`,
+            sort_order: index,
+            wording: task.wording_en,
+          }),
+        );
+
+      const storedQuest = (
+        tasks: Array<Record<string, unknown>>,
+        overrides: Record<string, unknown> = {},
+      ) => futureQuest({ reward_caps: NO_CAP, tasks, ...overrides });
+
+      /** The admin resends the whole list and the caps on every save. */
+      const save = (
+        tasks: Array<Record<string, unknown>>,
+        caps: Record<string, unknown> = NO_CAP,
+      ) =>
+        service.updateQuestTasks(questId, {
+          ...config(tasks),
+          reward_caps: caps,
+        } as never);
+
+      const renamed = (tasks: Array<Record<string, unknown>>) =>
+        tasks.map((task, index) =>
+          index === 0 ? { ...task, wording_en: 'Invite a close friend' } : task,
+        );
+
+      it.each([
+        ['a running', RUNNING],
+        ['an ended', ENDED],
+        ['a not-yet-started', {}],
+      ])(
+        'updateQuestTasks > given %s quest with an uncapped referral task > when only the wording changes > then the save goes ahead',
+        async (_label, window) => {
+          const tasks = storedTasks([referralTask()]);
+          const quest = storedQuest(tasks, window);
+          questModel.findById.mockReturnValue(makeQuery(quest));
+          questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+          await save(renamed(tasks));
+
+          expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+        },
+      );
+
+      it('updateQuestTasks > given a running quest with an uncapped referral task > when another task is repriced > then the save goes ahead', async () => {
+        const tasks = storedTasks([referralTask()]);
+        const quest = storedQuest(tasks, RUNNING);
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await save(
+          tasks.map((task, index) =>
+            index === 1 ? { ...task, points: 75 } : task,
+          ),
+        );
+
+        expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given a running quest with an uncapped referral task > when the referral task is repriced > then it still demands a cap', async () => {
+        const tasks = storedTasks([referralTask()]);
+        questModel.findById.mockReturnValue(
+          makeQuery(storedQuest(tasks, RUNNING)),
+        );
+
+        await expect(
+          save(
+            tasks.map((task, index) =>
+              index === 0 ? { ...task, points: 80 } : task,
+            ),
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_REFERRAL_CAP_REQUIRED',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given a running quest with an uncapped referral task switched off > when it is switched back on > then it demands a cap', async () => {
+        const tasks = storedTasks([referralTask({ enabled: false })]);
+        questModel.findById.mockReturnValue(
+          makeQuery(storedQuest(tasks, RUNNING)),
+        );
+
+        await expect(
+          save(
+            tasks.map((task, index) =>
+              index === 0 ? { ...task, enabled: true } : task,
+            ),
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_REFERRAL_CAP_REQUIRED',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given a running quest > when a second enabled referral task is added > then it refuses the duplicate', async () => {
+        const tasks = storedTasks([referralTask()]);
+        questModel.findById.mockReturnValue(
+          makeQuery(storedQuest(tasks, { ...RUNNING, reward_caps: CAPPED })),
+        );
+
+        await expect(
+          save(
+            [
+              ...tasks,
+              referralTask({
+                completion_rule: 'first_earning_conversion',
+                wording_en: 'Invite a friend who shops',
+              }),
+            ],
+            CAPPED,
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_REFERRAL_TASK_DUPLICATE',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given a running quest already holding two referral tasks > when only the wording changes > then the save goes ahead', async () => {
+        const tasks = storedTasks([
+          referralTask(),
+          referralTask({
+            completion_rule: 'first_earning_conversion',
+            wording_en: 'Invite a friend who shops',
+          }),
+        ]);
+        const quest = storedQuest(tasks, { ...RUNNING, reward_caps: CAPPED });
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await save(renamed(tasks), CAPPED);
+
+        expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given a running quest holding two uncapped referral tasks > when one is switched off > then the save goes ahead', async () => {
+        // Taking a referral task away only ever pays less. It adds no term
+        // that needs a cap, so it must not wait for one the quest cannot set.
+        const tasks = storedTasks([
+          referralTask(),
+          referralTask({
+            completion_rule: 'first_earning_conversion',
+            wording_en: 'Invite a friend who shops',
+          }),
+        ]);
+        const quest = storedQuest(tasks, RUNNING);
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+        await save(
+          tasks.map((task, index) =>
+            index === 1 ? { ...task, enabled: false } : task,
+          ),
+        );
+
+        expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given an ended quest with an uncapped referral task > when the referral task is repriced > then the settlement freeze answers, not the cap', async () => {
+        const tasks = storedTasks([referralTask()]);
+        questModel.findById.mockReturnValue(
+          makeQuery(storedQuest(tasks, ENDED)),
+        );
+
+        await expect(
+          save(
+            tasks.map((task, index) =>
+              index === 0 ? { ...task, points: 80 } : task,
+            ),
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'QUEST_TASK_CONFIG_FROZEN',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('updateQuestTasks > given a not-yet-started quest with an uncapped referral task > when another task is repriced > then it demands the cap it can still set', async () => {
+        const tasks = storedTasks([referralTask()]);
+        questModel.findById.mockReturnValue(makeQuery(storedQuest(tasks)));
+
+        await expect(
+          save(
+            tasks.map((task, index) =>
+              index === 1 ? { ...task, points: 75 } : task,
+            ),
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_REFERRAL_CAP_REQUIRED',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
       });
     });
 
@@ -2182,7 +2542,7 @@ describe('PointService', () => {
           start_date: new Date('2020-01-01T00:00:00.000Z'),
           end_date: new Date('2099-01-01T00:00:00.000Z'),
           audience: { kind: 'all' },
-          reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
+          reward_caps: { max_awards_per_user: 1, max_referrals_per_user: 20 },
           tasks: [
             {
               ...referralTask(),
@@ -2209,13 +2569,37 @@ describe('PointService', () => {
           ...config([referralTask({ task_key: taskKey })]),
           reward_caps: {
             max_awards_per_user: 99,
-            max_referrals_per_user: null,
+            max_referrals_per_user: 20,
           },
         } as never),
       ).rejects.toMatchObject({
         status: 409,
         response: expect.objectContaining({ code: 'QUEST_TASK_CONFIG_FROZEN' }),
       });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+
+      /*
+       * The per-inviter referral cap (#2819) is frozen at start by the same
+       * rule, unchanged: it is the ceiling entrants joined under, so neither
+       * raising nor lowering it once the quest runs is allowed.
+       */
+      for (const cap of [21, 19]) {
+        questModel.findById.mockReturnValue(makeQuery(runningQuest()));
+        await expect(
+          service.updateQuestTasks(questId, {
+            ...config([referralTask({ task_key: taskKey })]),
+            reward_caps: {
+              max_awards_per_user: 1,
+              max_referrals_per_user: cap,
+            },
+          } as never),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'QUEST_TASK_CONFIG_FROZEN',
+          }),
+        });
+      }
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 

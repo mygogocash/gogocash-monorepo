@@ -739,6 +739,69 @@ describe("QuestTable management tabs", () => {
     expect(rule).toHaveValue("first_earning_conversion");
   });
 
+  it("offers Friend referral only once per quest (#2819)", async () => {
+    // Two referral tasks would each pay for the same friend, so the API
+    // refuses the second (QUEST_REFERRAL_TASK_DUPLICATE). The form stops the
+    // operator choosing it rather than letting the save fail.
+    const user = userEvent.setup();
+    renderQuestTable("create");
+
+    await user.click(await screen.findByRole("button", { name: "Add task" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Task type" }),
+      "friend_referral",
+    );
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+
+    const [first, second] = screen.getAllByRole("combobox", {
+      name: "Task type",
+    });
+    expect(
+      within(second).getByRole("option", { name: /Friend referral/ }),
+    ).toBeDisabled();
+    // The row that already holds the referral keeps its own option.
+    expect(
+      within(first).getByRole("option", { name: /Friend referral/ }),
+    ).toBeEnabled();
+  });
+
+  it("explains why a running quest without a referral cap cannot take a referral task (#2819)", async () => {
+    const user = userEvent.setup();
+    const runningQuest = { ...quest, reward_model: "task_v2" as const };
+    questQueries.fetchAdminQuests.mockResolvedValue([runningQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(runningQuest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    const newTaskType = screen
+      .getAllByRole("combobox", { name: "Task type" })
+      .at(-1)!;
+    await user.selectOptions(newTaskType, "friend_referral");
+    await user.type(
+      screen.getAllByLabelText("English title").at(-1)!,
+      "Invite a friend",
+    );
+
+    // The cap froze at start, so the form cannot offer the fix in place.
+    expect(screen.getByLabelText("Max referrals per user")).toBeDisabled();
+    expect(screen.getByText(/started without a referral cap/i)).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save quest changes" });
+    expect(save).toBeDisabled();
+
+    // The referral task is the only thing holding the save back.
+    await user.selectOptions(newTaskType, "spend_target");
+    expect(screen.queryByText(/started without a referral cap/i)).toBeNull();
+    expect(save).toBeEnabled();
+  });
+
   it("upgrades a saved brand-only legacy quest to task-v2 for a canonical membership audience", async () => {
     const user = userEvent.setup();
     questQueries.fetchAdminQuests.mockResolvedValue([
@@ -1281,10 +1344,13 @@ describe("QuestTable management tabs", () => {
       screen.getByRole("combobox", { name: "Quest audience" }),
     ).toBeDisabled();
     expect(screen.getByLabelText("Max awards per user")).toBeDisabled();
-    // "Max referrals per user" was removed 2026-09-09: referral points carry no
-    // cap, so the engine never read it and the input only misled whoever typed
-    // in it. See QuestTable.referralCapRemoved.source.test.ts.
-    expect(screen.queryByLabelText("Max referrals per user")).toBeNull();
+    // #2819: the referral cap is back and, like every campaign term, frozen
+    // once the campaign starts — the API refuses a cap change on a running
+    // quest, so the input says so instead of silently refusing to type.
+    expect(screen.getByLabelText("Max referrals per user")).toBeDisabled();
+    expect(
+      screen.getByText(/can.t change after the quest starts/i),
+    ).toBeVisible();
     // Task-row economics are now editable while the campaign runs. This is the
     // founder-facing change: repricing a brand mid-flight was the whole ask.
     expect(screen.getByRole("combobox", { name: "Task type" })).toBeEnabled();
@@ -1981,6 +2047,15 @@ describe("QuestTable management tabs", () => {
       screen.getByLabelText("English title"),
       "Invite a friend who creates an account",
     );
+    // #2819: a referral task cannot save without a per-inviter cap. The form
+    // says so before the request rather than surfacing the API refusal after.
+    expect(
+      screen.getByText(/Set Max referrals per user to 1 or more/i),
+    ).toBeVisible();
+    await user.type(screen.getByLabelText("Max referrals per user"), "3");
+    expect(
+      screen.queryByText(/Set Max referrals per user to 1 or more/i),
+    ).toBeNull();
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
       target: { value: "2099-07-01T09:30" },
     });
@@ -2009,6 +2084,10 @@ describe("QuestTable management tabs", () => {
         "quest-2",
         expect.objectContaining({
           reward_model: "task_v2",
+          reward_caps: {
+            max_awards_per_user: null,
+            max_referrals_per_user: 3,
+          },
           tasks: [expect.objectContaining({ task_type: "friend_referral" })],
         }),
       ),
@@ -2287,6 +2366,7 @@ describe("QuestTable management tabs", () => {
       screen.getAllByLabelText("English title")[2],
       "Invite a friend",
     );
+    await user.type(screen.getByLabelText("Max referrals per user"), "2");
     dragTask(2, 1);
     dragTask(1, 0);
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {

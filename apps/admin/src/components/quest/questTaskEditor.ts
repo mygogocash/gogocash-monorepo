@@ -254,21 +254,31 @@ export function normalizeQuestTaskPoints(
  * wrong with a task is the thing it reports. What changed is that a bad task
  * no longer hides the ones after it.
  *
- * `seen` spans the whole list because "a brand can only appear once" is a fact
- * about a pair. It lands on the later task: the duplicate an operator would
- * remove, not the original they meant to keep.
+ * `seen` spans the whole list because "a brand can only appear once" — and
+ * "one friend referral task per quest" — is a fact about a pair. It lands on
+ * the later task: the duplicate an operator would remove, not the original
+ * they meant to keep.
  */
 export function questTaskErrors(
   tasks: TaskDraft[],
   offersById?: ReadonlyMap<string, OfferLike>,
 ): (string | null)[] {
-  const seen = new Set<string>();
+  const seen: SeenTasks = { offers: new Set<string>(), referral: false };
   return tasks.map((task) => questTaskError(task, seen, offersById));
 }
 
+/**
+ * What earlier tasks in the list already claimed. `referral` is #2819 (owner
+ * decision D1): one enabled friend referral task per quest. Two would each pay
+ * for the same friend — the once-per-pair fence carries no task key — and the
+ * API refuses the second (QUEST_REFERRAL_TASK_DUPLICATE). A switched-off task
+ * pays nothing and may stay parked, so it claims nothing.
+ */
+type SeenTasks = { offers: Set<string>; referral: boolean };
+
 function questTaskError(
   task: TaskDraft,
-  seen: Set<string>,
+  seen: SeenTasks,
   offersById?: ReadonlyMap<string, OfferLike>,
 ): string | null {
   if (!task.task_type) return "Choose a task type for every task.";
@@ -281,8 +291,14 @@ function questTaskError(
   }
   if (task.task_type === "brand_purchase") {
     if (!task.offer) return "Every push-on-brand task needs a brand.";
-    if (seen.has(task.offer)) return "A brand can only appear once.";
-    seen.add(task.offer);
+    if (seen.offers.has(task.offer)) return "A brand can only appear once.";
+    seen.offers.add(task.offer);
+  }
+  if (task.task_type === "friend_referral" && task.enabled !== false) {
+    if (seen.referral) {
+      return "A quest can have only one friend referral task. Remove this one.";
+    }
+    seen.referral = true;
   }
   const split = referralSplitNotice(task);
   if (split && !split.even) return split.message;

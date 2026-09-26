@@ -787,6 +787,128 @@ describe('QuestRevisionService', () => {
     expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  /*
+   * #2819 (owner decision D1): one referral task per quest, capped per
+   * inviter. The task save refuses both shapes, but a draft copies its tasks
+   * and caps from the source quest, which may predate the rule — so a direct
+   * publish must refuse them too, with the same codes the save uses.
+   */
+  describe('referral guards at publish (#2819)', () => {
+    const referralDraft = (
+      tasks: Array<Record<string, unknown>>,
+      maxReferralsPerUser: number | null,
+    ) => ({
+      _id: new Types.ObjectId(),
+      revision_of: new Types.ObjectId(),
+      revision_source_campaign_revision: 2,
+      revision_source_config_revision: 3,
+      publication_status: 'draft',
+      reward_model: 'task_v2',
+      campaign_revision: 0,
+      config_revision: 0,
+      start_date: new Date('2099-08-01T00:00:00.000Z'),
+      end_date: new Date('2099-08-31T00:00:00.000Z'),
+      tasks,
+      reward_caps: {
+        max_awards_per_user: null,
+        max_referrals_per_user: maxReferralsPerUser,
+      },
+      rewards: [{ rank: 1, reward: 1200 }],
+      banner_en: 'en',
+      banner_th: 'th',
+      sub_banner_en: 'sub-en',
+      sub_banner_th: 'sub-th',
+      blocked_decisions: [],
+    });
+    const referral = (overrides: Record<string, unknown> = {}) => ({
+      task_key: 'task_referral_12345678',
+      task_type: 'friend_referral',
+      points: 50,
+      enabled: true,
+      wording_en: 'Invite an eligible friend',
+      completion_rule: 'account_created',
+      ...overrides,
+    });
+    const publish = (draft: { _id: Types.ObjectId }) =>
+      service.publishRevision(
+        draft._id.toHexString(),
+        {
+          request_key: 'quest-publish:august-2026',
+          expected_campaign_revision: 0,
+          expected_config_revision: 0,
+        },
+        actorId,
+      );
+
+    /** Everything after the guards would publish, so a miss shows as a publish. */
+    const arrange = (draft: ReturnType<typeof referralDraft>) => {
+      questModel.findById.mockReturnValue(query(draft));
+      questModel.exists
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ _id: draft.revision_of });
+      questModel.findOneAndUpdate.mockImplementation((_filter, update) =>
+        query({ ...draft, ...update.$set }),
+      );
+    };
+
+    beforeEach(() => {
+      process.env.QUEST_TASK_V2_ENABLED = 'true';
+    });
+
+    it('given a copied draft whose referral task has no cap > then publish refuses with QUEST_REFERRAL_CAP_REQUIRED', async () => {
+      const draft = referralDraft([referral()], null);
+      arrange(draft);
+
+      await expect(publish(draft)).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_REFERRAL_CAP_REQUIRED',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a copied draft with two enabled referral tasks > then publish refuses with QUEST_REFERRAL_TASK_DUPLICATE', async () => {
+      const draft = referralDraft(
+        [
+          referral(),
+          referral({
+            task_key: 'task_referral_87654321',
+            completion_rule: 'first_earning_conversion',
+            wording_en: 'Invite a friend who shops',
+          }),
+        ],
+        20,
+      );
+      arrange(draft);
+
+      await expect(publish(draft)).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_REFERRAL_TASK_DUPLICATE',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a copied draft with one capped referral task and one switched off > then the referral guards let it through', async () => {
+      const draft = referralDraft(
+        [
+          referral(),
+          referral({
+            task_key: 'task_referral_87654321',
+            enabled: false,
+            wording_en: 'Old referral',
+          }),
+        ],
+        20,
+      );
+      arrange(draft);
+
+      await expect(publish(draft)).resolves.toMatchObject({ published: true });
+    });
+  });
+
   it('publishes a complete unblocked draft through one CAS update', async () => {
     process.env.QUEST_TASK_V2_ENABLED = 'true';
     const id = new Types.ObjectId();

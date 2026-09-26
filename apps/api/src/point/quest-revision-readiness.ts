@@ -31,6 +31,18 @@ export const QUEST_REVISION_PARTNER_UNKNOWN = 'QUEST_REVISION_PARTNER_UNKNOWN';
 // handing one half the spare point.
 export const QUEST_REVISION_REFERRAL_SPLIT_UNEVEN =
   'QUEST_REVISION_REFERRAL_SPLIT_UNEVEN';
+// #2819 (owner decision D1) — referral points are capped again, reversing
+// #2538. A quest's board pays prizes by rank, and uncapped referral points let
+// cheap sign-ups farm that rank. `max_referrals_per_user` is the number of
+// distinct friends one inviter can score in one quest, whichever completion
+// rule the task uses; it is required, and its value stays the operator's.
+export const QUEST_REVISION_REFERRAL_CAP_REQUIRED =
+  'QUEST_REVISION_REFERRAL_CAP_REQUIRED';
+// #2819 — two enabled referral tasks would each pay for the same friend: the
+// once-per-pair fence carries no task key, and the award rows are keyed with
+// it. One referral task per quest, so one friend is one award.
+export const QUEST_REVISION_REFERRAL_TASK_DUPLICATE =
+  'QUEST_REVISION_REFERRAL_TASK_DUPLICATE';
 export const QUEST_REVISION_TASKS_REQUIRED = 'QUEST_REVISION_TASKS_REQUIRED';
 export const QUEST_REVISION_TASKS_INVALID = 'QUEST_REVISION_TASKS_INVALID';
 export const QUEST_REVISION_REWARDS_REQUIRED =
@@ -64,8 +76,28 @@ type QuestRevisionReadinessRecord = {
   sub_banner_en?: unknown;
   sub_banner_th?: unknown;
   banner_assets?: Record<string, { url?: unknown } | undefined>;
+  reward_caps?: { max_referrals_per_user?: unknown } | null;
   blocked_decisions?: unknown[];
 };
+
+/**
+ * The per-inviter referral ceiling as stored: a whole number of friends, 1 or
+ * more. Anything else — null, zero, a fraction, a numeric string — is no
+ * ceiling. Shared by publish readiness, the task save and the award path so
+ * the three cannot disagree about what counts as a cap.
+ */
+export function isPositiveReferralCap(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
+
+/** Referral tasks that can pay. A switched-off task pays nothing. */
+export function enabledReferralTaskCount(
+  tasks: ReadonlyArray<{ task_type?: unknown; enabled?: unknown }>,
+): number {
+  return tasks.filter(
+    (task) => task.enabled !== false && task.task_type === 'friend_referral',
+  ).length;
+}
 
 function enabled(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() === 'true';
@@ -270,10 +302,16 @@ export function questRevisionContentBlockers(
   ) {
     blockers.push(QUEST_REVISION_TASKS_INVALID);
   }
-  // Referral points are deliberately uncapped: a quest's prize is a fixed
-  // amount awarded by rank, so extra referral points shift the board rather
-  // than mint money. What publish does enforce is that a two-half referral
-  // splits evenly — see QUEST_REVISION_REFERRAL_SPLIT_UNEVEN.
+  const referralTasks = enabledReferralTaskCount(enabledTasks);
+  if (referralTasks > 1) {
+    blockers.push(QUEST_REVISION_REFERRAL_TASK_DUPLICATE);
+  }
+  if (
+    referralTasks > 0 &&
+    !isPositiveReferralCap(quest.reward_caps?.max_referrals_per_user)
+  ) {
+    blockers.push(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
+  }
   if (
     enabledTasks.some(
       (task) =>

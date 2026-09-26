@@ -30,7 +30,9 @@ import {
   QUEST_REVISION_MEDIA_REQUIRED,
   QUEST_REVISION_OFFERS_UNAVAILABLE,
   QUEST_REVISION_PUBLISH_NOT_READY,
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED,
   QUEST_REVISION_REFERRAL_SPLIT_UNEVEN,
+  QUEST_REVISION_REFERRAL_TASK_DUPLICATE,
   QUEST_REVISION_REWARDS_INVALID,
   QUEST_REVISION_REWARDS_REQUIRED,
   QUEST_REVISION_SOURCE_STALE,
@@ -687,6 +689,26 @@ export class QuestRevisionService {
       throw new BadRequestException(
         'A referral task that pays on account plus purchase splits its points in half, so it needs an even point value.',
       );
+    }
+    /*
+     * #2819 (owner decision D1). The task save refuses both shapes, but a
+     * draft copies its tasks and caps from the source quest, which may predate
+     * the rule, and a direct publish never passes through that save. Same codes
+     * and wording as the save, so the admin maps one error either way.
+     */
+    if (blockers.includes(QUEST_REVISION_REFERRAL_TASK_DUPLICATE)) {
+      throw new BadRequestException({
+        code: 'QUEST_REFERRAL_TASK_DUPLICATE',
+        message:
+          'A quest can have only one friend referral task. Remove the extra one or switch it off.',
+      });
+    }
+    if (blockers.includes(QUEST_REVISION_REFERRAL_CAP_REQUIRED)) {
+      throw new BadRequestException({
+        code: 'QUEST_REFERRAL_CAP_REQUIRED',
+        message:
+          'A friend referral task needs a limit on how many friends each member can score. Set max_referrals_per_user to 1 or more, or switch the referral task off.',
+      });
     }
   }
 

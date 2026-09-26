@@ -390,7 +390,7 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   };
 }
 
-/** Exported for the round-trip guard in QuestTable.referralCapRemoved.source.test.ts. */
+/** Exported for the round-trip guard in QuestTable.referralCap.test.ts. */
 export function makeTaskConfigDraft(
   quest?: ResponseQuestDate | null,
 ): TaskConfigDraft {
@@ -437,7 +437,82 @@ export function buildTaskConfigPayload(
   };
 }
 
-function validateTaskConfig(draft: TaskConfigDraft): string | null {
+/**
+ * Whether any referral task can pay. A switched-off task pays nothing, so it
+ * needs no cap and is no duplicate — the rule the API applies too
+ * (`enabledReferralTaskCount` in apps/api quest-revision-readiness.ts).
+ */
+function enabledReferralTaskCount(
+  tasks: readonly Pick<TaskDraft, "task_type" | "enabled">[],
+): number {
+  return tasks.filter(
+    (task) => task.enabled !== false && task.task_type === "friend_referral",
+  ).length;
+}
+
+function isPositiveWholeNumber(value: string): boolean {
+  const trimmed = value.trim();
+  return (
+    Boolean(trimmed) &&
+    Number.isSafeInteger(Number(trimmed)) &&
+    Number(trimmed) >= 1
+  );
+}
+
+const REFERRAL_CAP_REQUIRED_MESSAGE =
+  "Set Max referrals per user to 1 or more. A friend referral task needs a limit on how many friends each member can score points for.";
+const REFERRAL_TASK_DUPLICATE_MESSAGE =
+  "A quest can have only one friend referral task. Remove the extra one.";
+
+/**
+ * Audience and the per-user caps, checked against the tasks they govern.
+ *
+ * #2819 (owner decision D1): an enabled friend referral task needs a positive
+ * `max_referrals_per_user`. The API refuses the save without one
+ * (QUEST_REFERRAL_CAP_REQUIRED), so the form refuses it first and names the
+ * field. `capLocked` is true once the quest has started: the cap is a
+ * campaign term and freezes then, so the fix is no longer on this screen.
+ *
+ * Exported for QuestTable.referralCap.test.ts.
+ */
+type ReferralTermsTask = Pick<TaskDraft, "task_type" | "enabled"> &
+  Partial<Pick<TaskDraft, "task_key" | "points" | "completion_rule">>;
+
+/**
+ * True when every enabled referral task in the form is an enabled stored one
+ * with the same key, points and completion rule. Mirrors the server's
+ * `addsOrChangesReferralTerms`: on a locked quest it refuses only a save that
+ * adds or reprices referral terms, so banner and wording edits still save.
+ */
+function referralTermsUnchanged(
+  tasks: readonly ReferralTermsTask[],
+  storedTasks: readonly ReferralTermsTask[],
+): boolean {
+  const ruleOf = (task: ReferralTermsTask) =>
+    task.completion_rule ?? "account_created";
+  return tasks
+    .filter((task) => task.enabled && task.task_type === "friend_referral")
+    .every((task) =>
+      storedTasks.some(
+        (stored) =>
+          stored.enabled &&
+          stored.task_type === "friend_referral" &&
+          Boolean(task.task_key) &&
+          stored.task_key === task.task_key &&
+          stored.points === task.points &&
+          ruleOf(stored) === ruleOf(task),
+      ),
+    );
+}
+
+export function validateTaskConfig(
+  draft: TaskConfigDraft,
+  tasks: readonly ReferralTermsTask[] = [],
+  options: {
+    capLocked?: boolean;
+    storedTasks?: readonly ReferralTermsTask[];
+  } = {},
+): string | null {
   const { audience } = buildTaskConfigPayload(draft);
   if (
     draft.audienceKind === "membership_tiers" &&
@@ -446,10 +521,23 @@ function validateTaskConfig(draft: TaskConfigDraft): string | null {
   ) {
     return "Add at least one membership tier for the selected audience.";
   }
-  // `maxReferralsPerUser` is deliberately absent: the field is gone from the
-  // form, so a stored value is not something an admin could correct here.
+  if (
+    enabledReferralTaskCount(tasks) > 0 &&
+    !isPositiveWholeNumber(draft.maxReferralsPerUser)
+  ) {
+    if (
+      options.capLocked &&
+      referralTermsUnchanged(tasks, options.storedTasks ?? [])
+    ) {
+      return null;
+    }
+    return options.capLocked
+      ? "This quest started without a referral cap, and the cap can't change after the quest starts. Remove the friend referral task, or create a future revision that sets Max referrals per user."
+      : REFERRAL_CAP_REQUIRED_MESSAGE;
+  }
   for (const [label, value] of [
     ["Max awards per user", draft.maxAwardsPerUser],
+    ["Max referrals per user", draft.maxReferralsPerUser],
   ] as const) {
     if (
       value.trim() &&
@@ -461,7 +549,8 @@ function validateTaskConfig(draft: TaskConfigDraft): string | null {
   return null;
 }
 
-function questTaskSaveErrorMessage(error: unknown): string {
+/** Exported for QuestTable.referralCap.test.ts. */
+export function questTaskSaveErrorMessage(error: unknown): string {
   const responseData =
     error && typeof error === "object" && "response" in error
       ? (error as { response?: { data?: { code?: unknown } } }).response?.data
@@ -477,6 +566,12 @@ function questTaskSaveErrorMessage(error: unknown): string {
   }
   if (responseData?.code === "QUEST_TASK_V2_UNAVAILABLE") {
     return "Referral and spend tasks are not available in this environment. Save a brand-only legacy quest, or enable the task-v2 worker and replica-set transaction topology first.";
+  }
+  if (responseData?.code === "QUEST_REFERRAL_CAP_REQUIRED") {
+    return "A friend referral task needs Max referrals per user set to 1 or more. Set it above the task list, or remove the referral task. The cap can't change after the quest starts, so a running quest without one needs a future revision.";
+  }
+  if (responseData?.code === "QUEST_REFERRAL_TASK_DUPLICATE") {
+    return `${REFERRAL_TASK_DUPLICATE_MESSAGE} Then save again.`;
   }
   return getApiErrorMessage(
     error,
@@ -737,11 +832,14 @@ const QUEST_REVISION_BLOCKER_LABELS: Record<string, string> = {
     "Provide all four required Quest banner assets.",
   QUEST_REVISION_REFERRAL_SPLIT_UNEVEN:
     "Use an even number of points. An account + purchase referral splits its points in half, so an odd value cannot divide.",
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED: REFERRAL_CAP_REQUIRED_MESSAGE,
+  QUEST_REVISION_REFERRAL_TASK_DUPLICATE: REFERRAL_TASK_DUPLICATE_MESSAGE,
   QUEST_REVISION_DECISION_REQUIRED:
     "Resolve the listed product decisions before publishing.",
 };
 
-function revisionBlockerLabel(blocker: string): string {
+/** Exported for QuestTable.referralCap.test.ts. */
+export function revisionBlockerLabel(blocker: string): string {
   return QUEST_REVISION_BLOCKER_LABELS[blocker] ?? blocker;
 }
 
@@ -1198,7 +1296,18 @@ export default function QuestTable({
     message of their own next to the frame that sets them. Everything else
     now reads inside the task it is about.
   */
-  const taskConfigError = validateTaskConfig(taskConfigDraft);
+  // The referral cap is a campaign term: it freezes when the quest starts,
+  // exactly when `can_edit_task_economics` turns false (the live flag reaches
+  // task rows only). Same signal that disables the input below.
+  const referralCapLocked =
+    !creatingNew &&
+    effectiveTaskCatalog?.capabilities?.can_edit_task_economics === false;
+  const hasEnabledReferralTask = enabledReferralTaskCount(ownDrafts) > 0;
+  const taskConfigError = validateTaskConfig(taskConfigDraft, ownDrafts, {
+    capLocked: referralCapLocked,
+    // What the quest has stored now: the server compares against the same.
+    storedTasks: selectedQuest?.tasks ?? [],
+  });
   const taskValidationError = taskErrors.find(Boolean) ?? taskConfigError;
   const rewardValidationError =
     validateQuestRewards(rewardDrafts) ??
@@ -3475,8 +3584,8 @@ export default function QuestTable({
                     Max awards per user
                   </label>
                   <p className="mb-1 text-xs text-gray-400 dark:text-gray-500">
-                    Does not apply to friend referral tasks — referral points
-                    have no cap.
+                    Does not apply to friend referral tasks — they use Max
+                    referrals per user.
                   </p>
                   <Input
                     id="quest-task-max-awards"
@@ -3490,6 +3599,49 @@ export default function QuestTable({
                       setTaskConfigDraft((current) => ({
                         ...current,
                         maxAwardsPerUser: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                {/*
+                  #2819: back after #2565 removed it. The engine caps referral
+                  points per inviter again, and the API refuses a friend
+                  referral task without this number — so without the input no
+                  quest with a referral task could save at all.
+                */}
+                <div>
+                  <label
+                    htmlFor="quest-task-max-referrals"
+                    className="text-head-sm mb-1 block font-medium text-gray-600 dark:text-gray-400"
+                  >
+                    Max referrals per user
+                  </label>
+                  <p className="text-head-sm-desc mb-1 text-gray-600 dark:text-gray-400">
+                    {referralCapLocked
+                      ? "Locked: the cap can’t change after the quest starts. Create a future revision to use a different cap."
+                      : "Friends each member can score points for. Required with a friend referral task; locks when the quest starts."}
+                  </p>
+                  <Input
+                    id="quest-task-max-referrals"
+                    name="quest-task-max-referrals"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={taskConfigDraft.maxReferralsPerUser}
+                    disabled={!canEditQuestEligibility}
+                    required={hasEnabledReferralTask}
+                    error={
+                      hasEnabledReferralTask &&
+                      canEditQuestEligibility &&
+                      !isPositiveWholeNumber(
+                        taskConfigDraft.maxReferralsPerUser,
+                      )
+                    }
+                    placeholder={hasEnabledReferralTask ? "Required" : "No cap"}
+                    onChange={(event) =>
+                      setTaskConfigDraft((current) => ({
+                        ...current,
+                        maxReferralsPerUser: event.target.value,
                       }))
                     }
                   />
@@ -3634,6 +3786,12 @@ export default function QuestTable({
                               id={typeFieldId}
                               value={task.task_type}
                               disabled={!canEditTaskEconomics}
+                              referralTaken={taskDrafts.some(
+                                (other, otherIndex) =>
+                                  otherIndex !== index &&
+                                  other.enabled !== false &&
+                                  other.task_type === "friend_referral",
+                              )}
                               onChange={(taskType) =>
                                 updateTaskType(index, taskType)
                               }

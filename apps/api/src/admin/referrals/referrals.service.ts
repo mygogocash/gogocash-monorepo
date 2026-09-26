@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -21,6 +26,10 @@ import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
+import {
+  QuestOutbox,
+  type QuestOutboxDocument,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { REFERRAL_CLAIM_STATUSES } from 'src/user/referral-claim';
 import {
   settleReferralClaim,
@@ -129,6 +138,8 @@ function percentOf(part: number, whole: number): number | null {
 
 @Injectable()
 export class ReferralsService {
+  private readonly logger = new Logger(ReferralsService.name);
+
   /*
    * Three dependencies left with the dead endpoints (#2604): the `ReferralConfig`
    * singleton nothing read, the Point ledger the broken approve/reject wrote to,
@@ -170,6 +181,14 @@ export class ReferralsService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    /*
+     * Where an approved claim queues the inviter's JOIN POINTS (#2819): an
+     * operator's approval is evidence (owner decision D1). Optional like the
+     * rest: without it a claim still settles, and simply queues nothing.
+     */
+    @Optional()
+    @InjectModel(QuestOutbox.name)
+    private readonly questOutboxModel?: Model<QuestOutboxDocument>,
   ) {}
 
   /**
@@ -780,10 +799,10 @@ export class ReferralsService {
    * future bonuses belong to.
    *
    * The rules live in `settleReferralClaim` — approval writes
-   * `User.referred_by` and nothing else, never overwrites an inviter the friend
-   * gained in the meantime, and pays nobody. The inviter earns from the
-   * friend's NEXT approved conversion, exactly as if the link had worked;
-   * purchases already settled are not reopened.
+   * `User.referred_by`, queues the inviter's quest join points (#2819), never
+   * overwrites an inviter the friend gained in the meantime, and pays nobody.
+   * The inviter earns from the friend's NEXT approved conversion, exactly as if
+   * the link had worked; purchases already settled are not reopened.
    */
   async decideReferralClaim(
     claimId: string,
@@ -801,6 +820,9 @@ export class ReferralsService {
           .referralClaimModel as unknown as ReferralClaimSettleDeps['claimModel'],
         userModel: this
           .userModel as unknown as ReferralClaimSettleDeps['userModel'],
+        questOutboxModel: this.questOutboxModel as unknown as
+          ReferralClaimSettleDeps['questOutboxModel'] | undefined,
+        warn: (message) => this.logger.warn(message),
       },
       {
         adminId: input.adminId,

@@ -13,11 +13,18 @@ export function QuestTaskTypeSelect({
   id,
   value,
   disabled = false,
+  referralTaken = false,
   onChange,
 }: {
   id: string;
   value: QuestTaskType | null;
   disabled?: boolean;
+  /**
+   * Another enabled task on this quest is already a friend referral. #2819:
+   * two would each pay for the same friend, and the API refuses the second
+   * (QUEST_REFERRAL_TASK_DUPLICATE), so the option is offered once per quest.
+   */
+  referralTaken?: boolean;
   onChange: (value: QuestTaskType) => void;
 }) {
   return (
@@ -41,11 +48,14 @@ export function QuestTaskTypeSelect({
         className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
       >
         <option value="">Choose task type</option>
-        {TASK_TYPE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
+        {TASK_TYPE_OPTIONS.map((option) => {
+          const taken = option.value === "friend_referral" && referralTaken;
+          return (
+            <option key={option.value} value={option.value} disabled={taken}>
+              {taken ? `${option.label} (one per quest)` : option.label}
+            </option>
+          );
+        })}
       </select>
     </div>
   );

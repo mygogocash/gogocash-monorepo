@@ -6,6 +6,7 @@ import { MissingOrderPartnerTracer } from 'src/admin/missing-orders/missing-orde
 import { GototrackActivationEvent } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { UserModule } from 'src/user/user.module';
 import { UserService } from 'src/user/user.service';
 
@@ -28,19 +29,18 @@ describe('AdminModule UserService wiring', () => {
   });
 });
 
+const featureModelTokens = (): unknown[] =>
+  importsOf(AdminModule).flatMap((imported) =>
+    (
+      (imported as { providers?: Array<{ provide?: unknown }> }).providers ?? []
+    ).map((provider) => provider.provide),
+  );
+
 /**
  * Boot guard for the claim tracer: it injects the activation-event model,
  * which AdminModule must register itself or Nest refuses to start.
  */
 describe('AdminModule missing-order tracer wiring', () => {
-  const featureModelTokens = (): unknown[] =>
-    importsOf(AdminModule).flatMap((imported) =>
-      (
-        (imported as { providers?: Array<{ provide?: unknown }> }).providers ??
-        []
-      ).map((provider) => provider.provide),
-    );
-
   it('provides MissingOrderPartnerTracer with every model it injects', () => {
     expect(providersOf(AdminModule)).toContain(MissingOrderPartnerTracer);
     for (const name of [
@@ -50,5 +50,17 @@ describe('AdminModule missing-order tracer wiring', () => {
     ]) {
       expect(featureModelTokens()).toContain(getModelToken(name));
     }
+  });
+});
+
+/*
+ * #2819 — ReferralsService takes the quest outbox as @Optional, so a missing
+ * registration would not stop the boot. It would silently approve claims that
+ * pay the inviter cash and never queue their join points, which is the gap the
+ * injection exists to close.
+ */
+describe('AdminModule referral claim approval wiring', () => {
+  it('registers the quest outbox the claim approval queues join points on', () => {
+    expect(featureModelTokens()).toContain(getModelToken(QuestOutbox.name));
   });
 });

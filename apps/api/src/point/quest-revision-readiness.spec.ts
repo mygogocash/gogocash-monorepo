@@ -1,6 +1,8 @@
 import {
   QUEST_REVISION_PREFLIGHT_REQUIRED,
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED,
   QUEST_REVISION_REFERRAL_SPLIT_UNEVEN,
+  QUEST_REVISION_REFERRAL_TASK_DUPLICATE,
   questRevisionContentBlockers,
   questRevisionWorkflowReadiness,
 } from './quest-revision-readiness';
@@ -162,25 +164,103 @@ describe('friend_referral publication rules (#2352)', () => {
     blocked_decisions: [],
   });
 
-  describe('the per-friend ceiling is no longer demanded', () => {
+  /*
+   * #2819 (owner decision D1) reverses #2538: a referral task must carry a
+   * per-inviter ceiling, whichever completion rule it uses. The quest's board
+   * pays prizes, and without a ceiling cheap sign-ups farm rank.
+   */
+  describe('the per-inviter ceiling is demanded (#2819)', () => {
     it.each([
       ['no reward_caps at all', undefined],
       ['an explicit null cap', { max_referrals_per_user: null }],
       ['a zero cap', { max_referrals_per_user: 0 }],
-      ['a positive cap', { max_referrals_per_user: 20 }],
+      ['a negative cap', { max_referrals_per_user: -3 }],
+      ['a fractional cap', { max_referrals_per_user: 2.5 }],
+      ['a numeric string', { max_referrals_per_user: '20' }],
     ])(
-      'publishes an account_created referral quest with %s',
+      'refuses to publish an account_created referral quest with %s',
       (_label, caps) => {
-        expect(questRevisionContentBlockers(referralDraft(caps))).toEqual([]);
+        expect(questRevisionContentBlockers(referralDraft(caps))).toContain(
+          QUEST_REVISION_REFERRAL_CAP_REQUIRED,
+        );
       },
     );
 
-    it('publishes an account+purchase referral quest with no cap', () => {
+    it('refuses an account+purchase referral quest with no cap too', () => {
       expect(
         questRevisionContentBlockers(
           referralDraft(undefined, 'first_earning_conversion', 50),
         ),
-      ).toEqual([]);
+      ).toContain(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
+    });
+
+    it.each(['account_created', 'first_earning_conversion'])(
+      'publishes a %s referral quest with a positive whole-number cap',
+      (completionRule) => {
+        expect(
+          questRevisionContentBlockers(
+            referralDraft({ max_referrals_per_user: 20 }, completionRule, 50),
+          ),
+        ).toEqual([]);
+      },
+    );
+
+    it('does not demand a cap when the only referral task is disabled', () => {
+      const draft = referralDraft(undefined);
+      draft.tasks[0].enabled = false;
+      expect(questRevisionContentBlockers(draft)).not.toContain(
+        QUEST_REVISION_REFERRAL_CAP_REQUIRED,
+      );
+    });
+  });
+
+  describe('one referral task per quest (#2819)', () => {
+    const withSecondReferral = (enabled: boolean) => {
+      const draft = referralDraft({ max_referrals_per_user: 20 });
+      return {
+        ...draft,
+        tasks: [
+          ...draft.tasks,
+          {
+            ...draft.tasks[0],
+            task_key: 'task_referral_87654321',
+            completion_rule: 'first_earning_conversion',
+            enabled,
+          },
+        ],
+      };
+    };
+
+    it('refuses two enabled referral tasks', () => {
+      // Each would pay the same friend: the once-per-pair fence is keyed
+      // without the task, and the award rows are keyed with it.
+      expect(questRevisionContentBlockers(withSecondReferral(true))).toContain(
+        QUEST_REVISION_REFERRAL_TASK_DUPLICATE,
+      );
+    });
+
+    it('allows a second referral task that is switched off', () => {
+      expect(questRevisionContentBlockers(withSecondReferral(false))).toEqual(
+        [],
+      );
+    });
+
+    it('surfaces the blocker through workflow readiness', () => {
+      process.env = {
+        ...process.env,
+        QUEST_REVISION_WORKFLOW_ENABLED: 'true',
+        QUEST_TASK_V2_ENABLED: 'true',
+        QUEST_REVISION_PUBLISH_READY: 'true',
+      };
+      expect(
+        questRevisionWorkflowReadiness(withSecondReferral(true), {
+          canCreateRevision: false,
+          publishPreflight: { checked: true, blockers: [] },
+        }),
+      ).toMatchObject({
+        can_publish: false,
+        blockers: [QUEST_REVISION_REFERRAL_TASK_DUPLICATE],
+      });
     });
   });
 

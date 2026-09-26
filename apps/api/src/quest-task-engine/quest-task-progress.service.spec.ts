@@ -21,6 +21,10 @@ import {
   REFERRAL_PURCHASE_WINDOW_DAYS,
   referralJoinedAlreadyPaid,
 } from './quest-task-progress.service';
+import {
+  buildReferralAttributionRepairedOutboxDoc,
+  buildReferralPhoneVerifiedOutboxDoc,
+} from './referral-phone-verified-recovery';
 
 describe('QuestTaskProgressService pure contracts', () => {
   describe('membership audience validity at immutable event time', () => {
@@ -691,13 +695,15 @@ describe('QuestTaskProgressService pure contracts', () => {
 describe('friend_referral pays in two halves (#2352)', () => {
   const occurredAt = new Date('2026-07-17T12:00:00.000Z');
 
+  // A referral quest must declare a per-inviter cap (#2819); these cases are
+  // about the split, so the cap is set well out of reach.
   const referralQuest = (
     questId: Types.ObjectId,
     completionRule: 'account_created' | 'first_earning_conversion',
     points = 100,
     rewardCaps: Record<string, number | null> = {
       max_awards_per_user: null,
-      max_referrals_per_user: null,
+      max_referrals_per_user: 20,
     },
   ) => ({
     _id: questId,
@@ -730,7 +736,7 @@ describe('friend_referral pays in two halves (#2352)', () => {
     points = 100,
     rewardCaps: Record<string, number | null> = {
       max_awards_per_user: null,
-      max_referrals_per_user: null,
+      max_referrals_per_user: 20,
     },
     referralsAlreadyAwarded = 0,
   ) => {
@@ -776,6 +782,7 @@ describe('friend_referral pays in two halves (#2352)', () => {
     const progressModel = {
       findOne: jest.fn().mockResolvedValue(null),
       countDocuments: jest.fn().mockResolvedValue(referralsAlreadyAwarded),
+      distinct: jest.fn().mockResolvedValue([]),
       updateOne: jest.fn().mockResolvedValue({}),
     };
     const contributionModel = {
@@ -1033,143 +1040,1093 @@ describe('referral stage award split (#2352)', () => {
   });
 });
 
-describe('referral points are uncapped (#2352)', () => {
-  const occurredAt = new Date('2026-07-17T12:00:00.000Z');
+/*
+ * The engine's collections, held in memory, so a sequence of outbox rows can
+ * run through the real service one after another and each event sees what the
+ * earlier ones left behind. The per-inviter cap, the two referral halves and
+ * the recovery gate are all questions about earlier events, which per-call
+ * mocks cannot answer.
+ *
+ * The filter matcher covers only the shapes the service sends (equality,
+ * `$exists`, `$gt`, `$or`) and throws on anything else, so a new query shape
+ * fails loudly here instead of silently matching.
+ */
+type MemoryRow = Record<string, unknown>;
 
-  const run = async (rewardCaps: Record<string, number | null>) => {
-    const referrerId = new Types.ObjectId();
-    const refereeId = new Types.ObjectId();
-    const questId = new Types.ObjectId();
-    const quest = {
-      _id: questId,
-      reward_model: 'task_v2',
-      publication_status: 'published',
-      config_revision: 1,
-      start_date: new Date('2026-07-01T00:00:00.000Z'),
-      end_date: new Date('2026-07-31T16:59:59.999Z'),
-      reward_caps: rewardCaps,
-      audience: { kind: 'all', tier_ids: [] },
-      tasks: [
-        {
-          task_key: 'task_friend_referral_001',
-          task_type: 'friend_referral',
-          completion_rule: 'account_created',
-          points: 100,
-          sort_order: 0,
-          enabled: true,
-          wording: 'Refer a friend',
-          wording_en: 'Refer a friend',
-          wording_th: 'ชวนเพื่อน',
-          notes: '',
-        },
-      ],
-    };
-    const pointRows = new Map<string, Record<string, unknown>>();
-    const pointModel = {
-      updateOne: jest.fn(
-        async (
-          filter: Record<string, unknown>,
-          update: Record<string, unknown>,
-        ) => {
-          const key = String(filter.idempotency_key);
-          if (!pointRows.has(key)) {
-            pointRows.set(key, {
-              ...((update.$setOnInsert ?? {}) as Record<string, unknown>),
-            });
-          }
-          return {};
-        },
+function memoryMatches(row: MemoryRow, filter: MemoryRow): boolean {
+  return Object.entries(filter).every(([key, expected]) => {
+    if (key === '$or') {
+      return (expected as MemoryRow[]).some((clause) =>
+        memoryMatches(row, clause),
+      );
+    }
+    const actual = row[key];
+    if (
+      expected !== null &&
+      typeof expected === 'object' &&
+      !(expected instanceof Types.ObjectId) &&
+      !(expected instanceof Date)
+    ) {
+      const operators = expected as Record<string, unknown>;
+      if ('$exists' in operators) {
+        return (
+          (actual !== undefined && actual !== null) ===
+          Boolean(operators.$exists)
+        );
+      }
+      if ('$gt' in operators) return Number(actual) > Number(operators.$gt);
+      if ('$ne' in operators) return String(actual) !== String(operators.$ne);
+      throw new Error(`memory model: unsupported filter on ${key}`);
+    }
+    return String(actual) === String(expected);
+  });
+}
+
+function memoryCollection() {
+  const rows: MemoryRow[] = [];
+  const equalityFields = (filter: MemoryRow) =>
+    Object.fromEntries(
+      Object.entries(filter).filter(
+        ([key, value]) =>
+          !key.startsWith('$') &&
+          (value === null ||
+            typeof value !== 'object' ||
+            value instanceof Types.ObjectId ||
+            value instanceof Date),
       ),
-      findOne: jest.fn(
-        async (filter: Record<string, unknown>) =>
-          pointRows.get(String(filter.idempotency_key)) ?? null,
-      ),
-    };
-    const progressModel = {
-      findOne: jest.fn().mockResolvedValue(null),
-      // Whatever the ceiling is, the referrer is already past it.
-      countDocuments: jest.fn().mockResolvedValue(999),
-      updateOne: jest.fn().mockResolvedValue({}),
-    };
-    const service = new QuestTaskProgressService(
-      {
-        find: jest.fn().mockResolvedValue([quest]),
-        updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-      } as never,
-      {
-        findById: jest.fn().mockResolvedValue({
-          _id: refereeId,
-          verified_phone_e164: '+66812345678',
-          createdAt: occurredAt,
-        }),
-        updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-      } as never,
-      { findOne: jest.fn().mockResolvedValue(null) } as never,
-      pointModel as never,
-      {
-        findOne: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue([{}]),
-        updateOne: jest.fn().mockResolvedValue({}),
-      } as never,
-      progressModel as never,
-      {
-        findOne: jest.fn().mockResolvedValue(null),
-        updateOne: jest.fn().mockResolvedValue({}),
-        create: jest.fn().mockResolvedValue([{}]),
-      } as never,
-      {} as never,
-      {} as never,
-      { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
-      {} as never,
     );
-
-    await service.applyOutboxInSession(
-      {
-        source_type: 'account_registration',
-        source_event_id: 'transition-cap',
-        aggregate_id: refereeId.toHexString(),
-        event_type: 'account_created',
-        transition_version: 1,
-        occurred_at: occurredAt,
-        payload: {
-          user_id: refereeId.toHexString(),
-          referrer_id: referrerId.toHexString(),
-          registration_source: 'firebase_google',
-        },
+  return {
+    rows,
+    find: jest.fn((filter: MemoryRow) => ({
+      lean: async () => rows.filter((row) => memoryMatches(row, filter)),
+    })),
+    findOne: jest.fn(
+      async (filter: MemoryRow) =>
+        rows.find((row) => memoryMatches(row, filter)) ?? null,
+    ),
+    countDocuments: jest.fn(
+      async (filter: MemoryRow) =>
+        rows.filter((row) => memoryMatches(row, filter)).length,
+    ),
+    distinct: jest.fn(async (field: string, filter: MemoryRow) => [
+      ...new Map(
+        rows
+          .filter((row) => memoryMatches(row, filter))
+          .map((row) => [String(row[field]), row[field]]),
+      ).values(),
+    ]),
+    create: jest.fn(async (docs: MemoryRow[]) => {
+      rows.push(...docs.map((doc) => ({ _id: new Types.ObjectId(), ...doc })));
+      return docs;
+    }),
+    updateOne: jest.fn(
+      async (
+        filter: MemoryRow,
+        update: { $set?: MemoryRow; $setOnInsert?: MemoryRow },
+        options: { upsert?: boolean } = {},
+      ) => {
+        const found = rows.find((row) => memoryMatches(row, filter));
+        if (found) {
+          Object.assign(found, update.$set ?? {});
+          return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
+        }
+        if (!options.upsert) {
+          return { matchedCount: 0, modifiedCount: 0, upsertedCount: 0 };
+        }
+        rows.push({
+          _id: new Types.ObjectId(),
+          ...equalityFields(filter),
+          ...(update.$setOnInsert ?? {}),
+          ...(update.$set ?? {}),
+        });
+        return { matchedCount: 0, modifiedCount: 0, upsertedCount: 1 };
       },
-      undefined as never,
-    );
-
-    return {
-      awarded: pointModel.updateOne.mock.calls
-        .map(
-          (call) =>
-            (call[1] as { $setOnInsert?: { action?: string } }).$setOnInsert,
-        )
-        .filter((row) => row?.action === 'quest_task_v2').length,
-      progressWrite: progressModel.updateOne.mock.calls[0]?.[1] as
-        | { $set?: { cap_reached?: boolean; cap_reason?: string | null } }
-        | undefined,
-    };
+    ),
   };
+}
 
-  it('given a per-friend ceiling the referrer is already past > still awards', async () => {
-    const { awarded, progressWrite } = await run({
+const QUEST_START_2819 = new Date('2026-07-01T00:00:00.000Z');
+const QUEST_END_2819 = new Date('2026-07-31T16:59:59.999Z');
+const IN_WINDOW_2819 = new Date('2026-07-10T00:00:00.000Z');
+
+function referralQuest2819(
+  overrides: {
+    completionRule?: 'account_created' | 'first_earning_conversion';
+    points?: number;
+    maxReferrals?: number | null;
+  } = {},
+) {
+  return {
+    _id: new Types.ObjectId(),
+    reward_model: 'task_v2',
+    publication_status: 'published',
+    config_revision: 1,
+    start_date: QUEST_START_2819,
+    end_date: QUEST_END_2819,
+    reward_caps: {
       max_awards_per_user: null,
-      max_referrals_per_user: 1,
-    });
-    expect(awarded).toBe(1);
-    expect(progressWrite?.$set?.cap_reached).toBe(false);
-    expect(progressWrite?.$set?.cap_reason).toBeNull();
+      max_referrals_per_user:
+        overrides.maxReferrals === undefined ? 20 : overrides.maxReferrals,
+    },
+    audience: { kind: 'all', tier_ids: [] },
+    tasks: [
+      {
+        task_key: 'task_friend_referral_2819',
+        task_type: 'friend_referral',
+        completion_rule: overrides.completionRule ?? 'account_created',
+        points: overrides.points ?? 100,
+        sort_order: 0,
+        enabled: true,
+        wording: 'Refer a friend',
+        wording_en: 'Refer a friend',
+        wording_th: 'ชวนเพื่อน',
+        notes: '',
+      },
+    ],
+  };
+}
+
+function memoryEngine(
+  quest:
+    | ReturnType<typeof referralQuest2819>
+    | Array<ReturnType<typeof referralQuest2819>>,
+  users: Array<Record<string, unknown>>,
+  options: {
+    /** ReferralClaim rows; omitted, the engine runs without the claim model. */
+    claims?: MemoryRow[];
+  } = {},
+) {
+  const usersById = new Map(users.map((user) => [String(user._id), user]));
+  const progress = memoryCollection();
+  const points = memoryCollection();
+  const ingestions = memoryCollection();
+  const contributions = memoryCollection();
+  const conversionStates = memoryCollection();
+  const claims = options.claims ? memoryCollection() : undefined;
+  claims?.rows.push(...(options.claims ?? []));
+  const service = new QuestTaskProgressService(
+    {
+      find: jest.fn().mockResolvedValue(Array.isArray(quest) ? quest : [quest]),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    } as never,
+    {
+      findById: jest.fn(
+        async (id: unknown) => usersById.get(String(id)) ?? null,
+      ),
+      // The per-inviter lock (acquireAwardCapacity).
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    } as never,
+    { findOne: jest.fn().mockResolvedValue(null) } as never,
+    points as never,
+    ingestions as never,
+    progress as never,
+    contributions as never,
+    conversionStates as never,
+    {} as never,
+    { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
+    {} as never,
+    claims as never,
+  );
+  return {
+    service,
+    progress,
+    points,
+    claims,
+    apply: (outbox: Record<string, unknown>) =>
+      service.applyOutboxInSession(outbox, undefined as never),
+    ledger: () =>
+      points.rows.filter((row) => row.action === 'quest_task_v2') as Array<{
+        idempotency_key: string;
+        point: number;
+        type: string;
+        user_id: unknown;
+        referral_id: unknown;
+      }>,
+    ingestionStatus: (sourceEventId: string) =>
+      ingestions.rows.find((row) => row.source_event_id === sourceEventId)
+        ?.status,
+  };
+}
+
+function signUpOutbox(
+  friend: Types.ObjectId,
+  inviter: Types.ObjectId,
+  occurredAt = IN_WINDOW_2819,
+) {
+  return {
+    source_type: 'account_registration',
+    source_event_id: `account:${friend.toHexString()}:created:v1`,
+    aggregate_id: friend.toHexString(),
+    event_type: 'account_created',
+    transition_version: 1,
+    occurred_at: occurredAt,
+    payload: {
+      user_id: friend.toHexString(),
+      registration_source: 'line',
+      referrer_id: inviter.toHexString(),
+    },
+  };
+}
+
+function purchaseOutbox(
+  friend: Types.ObjectId,
+  conversionId: string,
+  transition: { eventType: 'approved' | 'reversed'; version: number } = {
+    eventType: 'approved',
+    version: 1,
+  },
+  purchasedAt = new Date('2026-07-12T00:00:00.000Z'),
+) {
+  const current = {
+    user_id: friend.toHexString(),
+    datetime_conversion: purchasedAt,
+    conversion_status:
+      transition.eventType === 'reversed' ? 'rejected' : 'approved',
+    sale_amount: 500,
+    payout: 25,
+    currency: 'THB',
+    offer_id: 10,
+    merchant_id: 20,
+  };
+  return {
+    source_type: 'affiliate_conversion',
+    source_event_id: `conversion:involve:default:${conversionId}:transition:v${transition.version}`,
+    aggregate_id: `involve:default:${conversionId}`,
+    event_type: transition.eventType,
+    transition_version: transition.version,
+    occurred_at: purchasedAt,
+    payload: {
+      event_type: transition.eventType,
+      occurred_at: purchasedAt,
+      transition_version: transition.version,
+      source: 'involve',
+      provider_account: 'default',
+      provider_conversion_id: conversionId,
+      current,
+    },
+  };
+}
+
+describe('referral points are capped per inviter per quest (#2819)', () => {
+  /*
+   * Owner decision D1 reverses #2538's "no ceiling" for referral points: a
+   * quest's board pays THB prizes, and without a ceiling cheap sign-ups farm
+   * rank. `reward_caps.max_referrals_per_user` is the number of distinct
+   * friends one inviter can score in one quest.
+   */
+  const friend = (inviter: Types.ObjectId, createdAt = IN_WINDOW_2819) => ({
+    _id: new Types.ObjectId(),
+    referred_by: inviter.toHexString(),
+    createdAt,
   });
 
-  it('given a per-quest award ceiling the referrer is already past > still awards', async () => {
-    const { awarded, progressWrite } = await run({
-      max_awards_per_user: 1,
-      max_referrals_per_user: null,
+  it('given a cap of 2 > when a third friend joins > pays only the first two', async () => {
+    const inviter = new Types.ObjectId();
+    const friends = [friend(inviter), friend(inviter), friend(inviter)];
+    const engine = memoryEngine(referralQuest2819({ maxReferrals: 2 }), [
+      ...friends,
+    ]);
+
+    for (const each of friends) {
+      await engine.apply(signUpOutbox(each._id, inviter));
+    }
+
+    expect(engine.ledger().map((row) => String(row.referral_id))).toEqual([
+      String(friends[0]._id),
+      String(friends[1]._id),
+    ]);
+  });
+
+  it('given the cap is reached > records why the next friend was skipped', async () => {
+    const inviter = new Types.ObjectId();
+    const friends = [friend(inviter), friend(inviter)];
+    const engine = memoryEngine(
+      referralQuest2819({ maxReferrals: 1 }),
+      friends,
+    );
+
+    await engine.apply(signUpOutbox(friends[0]._id, inviter));
+    const outcome = await engine.apply(signUpOutbox(friends[1]._id, inviter));
+
+    expect(outcome.effects).toEqual([
+      expect.objectContaining({ cap_reached: 'max_referrals_per_user' }),
+    ]);
+    const skipped = engine.progress.rows.find(
+      (row) => String(row.referee_user_id) === String(friends[1]._id),
+    );
+    expect(skipped).toMatchObject({
+      cap_reached: true,
+      cap_reason: 'max_referrals_per_user',
+      active_award: false,
+      completed: false,
+      current_value: 0,
     });
-    expect(awarded).toBe(1);
-    expect(progressWrite?.$set?.cap_reached).toBe(false);
+  });
+
+  it('given a skipped friend > when they arrive again through a recovery row > they are still skipped', async () => {
+    // Deterministic: the same over-cap friend is refused however many rows
+    // name them, because the slot count only ever moves on an award.
+    const inviter = new Types.ObjectId();
+    const friends = [friend(inviter), friend(inviter)];
+    const engine = memoryEngine(
+      referralQuest2819({ maxReferrals: 1 }),
+      friends,
+    );
+
+    await engine.apply(signUpOutbox(friends[0]._id, inviter));
+    await engine.apply(signUpOutbox(friends[1]._id, inviter));
+    await engine.apply(
+      buildReferralPhoneVerifiedOutboxDoc({
+        userId: friends[1]._id,
+        referrerId: inviter,
+        occurredAt: new Date('2026-07-20T00:00:00.000Z'),
+      }) as unknown as Record<string, unknown>,
+    );
+
+    expect(engine.ledger()).toHaveLength(1);
+  });
+
+  it('given the cap is per inviter > another inviter keeps their own slots', async () => {
+    const first = new Types.ObjectId();
+    const second = new Types.ObjectId();
+    const friends = [friend(first), friend(second)];
+    const engine = memoryEngine(
+      referralQuest2819({ maxReferrals: 1 }),
+      friends,
+    );
+
+    await engine.apply(signUpOutbox(friends[0]._id, first));
+    await engine.apply(signUpOutbox(friends[1]._id, second));
+
+    expect(engine.ledger()).toHaveLength(2);
+  });
+
+  it('given account+purchase > the second half of a counted friend does not take a second slot', async () => {
+    // The cap counts PEOPLE. A friend who joined and then bought owns two
+    // progress rows; counting rows would spend two slots on one friend.
+    const inviter = new Types.ObjectId();
+    const counted = friend(inviter);
+    const engine = memoryEngine(
+      referralQuest2819({
+        completionRule: 'first_earning_conversion',
+        maxReferrals: 1,
+      }),
+      [counted],
+    );
+
+    await engine.apply(signUpOutbox(counted._id, inviter));
+    await engine.apply(purchaseOutbox(counted._id, 'C-counted'));
+
+    expect(engine.ledger().map((row) => row.point)).toEqual([50, 50]);
+  });
+
+  it('given account+purchase > a friend skipped at sign-up earns no purchased half either', async () => {
+    const inviter = new Types.ObjectId();
+    const counted = friend(inviter);
+    const overCap = friend(inviter);
+    const engine = memoryEngine(
+      referralQuest2819({
+        completionRule: 'first_earning_conversion',
+        maxReferrals: 1,
+      }),
+      [counted, overCap],
+    );
+
+    await engine.apply(signUpOutbox(counted._id, inviter));
+    await engine.apply(signUpOutbox(overCap._id, inviter));
+    await engine.apply(purchaseOutbox(overCap._id, 'C-over-cap'));
+
+    expect(engine.ledger().map((row) => String(row.referral_id))).toEqual([
+      String(counted._id),
+    ]);
+  });
+
+  it('given a counted friend whose purchase was reversed > their slot is not freed', async () => {
+    /*
+     * The existing reversal model: a slot is held by any row that EVER
+     * awarded (`everAwardedFilter` — active, completed, or award_epoch > 0),
+     * the same rule `max_awards_per_user` has always used. A reversal takes
+     * the points back; it does not hand the slot to somebody else.
+     */
+    const inviter = new Types.ObjectId();
+    const reversed = friend(inviter);
+    const next = friend(inviter);
+    const engine = memoryEngine(
+      referralQuest2819({
+        completionRule: 'first_earning_conversion',
+        maxReferrals: 1,
+      }),
+      [reversed, next],
+    );
+
+    // Purchase-only in this quest, so the reversal leaves the friend with no
+    // active award here at all — the case where freeing a slot would matter.
+    await engine.apply(purchaseOutbox(reversed._id, 'C-reversed'));
+    await engine.apply(
+      purchaseOutbox(reversed._id, 'C-reversed', {
+        eventType: 'reversed',
+        version: 2,
+      }),
+    );
+    await engine.apply(signUpOutbox(next._id, inviter));
+
+    expect(
+      engine
+        .ledger()
+        .filter((row) => row.type === 'add')
+        .map((row) => String(row.referral_id)),
+    ).toEqual([String(reversed._id)]);
+  });
+
+  it.each([
+    ['no cap', null],
+    ['a zero cap', 0],
+  ])(
+    'given %s on the quest > fails closed and pays no referral',
+    async (_label, cap) => {
+      // Save and publish refuse a referral quest without a cap. A quest that
+      // reaches the consumer without one anyway (older data) pays nothing
+      // rather than paying without limit.
+      const inviter = new Types.ObjectId();
+      const only = friend(inviter);
+      const engine = memoryEngine(
+        referralQuest2819({ maxReferrals: cap as number | null }),
+        [only],
+      );
+
+      const outcome = await engine.apply(signUpOutbox(only._id, inviter));
+
+      expect(engine.ledger()).toHaveLength(0);
+      // C4: the refusal says the cap is MISSING, not that it was reached. A
+      // member with no friends counted was otherwise told "Reward limit
+      // reached", and an operator reading the row could not tell a filled
+      // cap from a quest nobody configured.
+      expect(outcome.effects).toEqual([
+        expect.objectContaining({
+          cap_reason: 'max_referrals_per_user_missing',
+        }),
+      ]);
+      expect((outcome.effects as MemoryRow[])[0]).not.toHaveProperty(
+        'cap_reached',
+      );
+      expect(engine.progress.rows[0]).toMatchObject({
+        cap_reached: false,
+        cap_reason: 'max_referrals_per_user_missing',
+        active_award: false,
+        completed: false,
+        current_value: 0,
+      });
+    },
+  );
+});
+
+describe('recovery rows only score friends who joined during the quest (#2819)', () => {
+  /*
+   * Both rescue doors (the phone-verified recovery and the reconciler's
+   * attribution repair, which claim credits also reuse) date their row at the
+   * moment of rescue. Without this gate a friend who joined months before the
+   * quest scores into whichever quest is live when the rescue fires — a
+   * historical backfill onto a board that pays prizes.
+   */
+  const inviter = new Types.ObjectId();
+  const joined = (createdAt: unknown, referredBy = inviter.toHexString()) => ({
+    _id: new Types.ObjectId(),
+    referred_by: referredBy,
+    ...(createdAt === undefined ? {} : { createdAt }),
+  });
+  const rescuedAt = new Date('2026-07-20T00:00:00.000Z');
+  const doors = [
+    ['phone-verified recovery', buildReferralPhoneVerifiedOutboxDoc],
+    ['attribution repair', buildReferralAttributionRepairedOutboxDoc],
+  ] as const;
+
+  it.each(doors)(
+    'given a %s row for a friend who joined before the quest > pays nothing',
+    async (_door, build) => {
+      const friend = joined(new Date('2026-06-15T00:00:00.000Z'));
+      const engine = memoryEngine(referralQuest2819(), [friend]);
+      const row = build({
+        userId: friend._id,
+        referrerId: inviter,
+        occurredAt: rescuedAt,
+      });
+
+      await engine.apply(row as unknown as Record<string, unknown>);
+
+      expect(engine.ledger()).toHaveLength(0);
+      expect(engine.ingestionStatus(row.source_event_id)).toBe('ignored');
+    },
+  );
+
+  it.each(doors)(
+    'given a %s row for a friend who joined exactly at the start > pays',
+    async (_door, build) => {
+      const friend = joined(QUEST_START_2819);
+      const engine = memoryEngine(referralQuest2819(), [friend]);
+
+      await engine.apply(
+        build({
+          userId: friend._id,
+          referrerId: inviter,
+          occurredAt: rescuedAt,
+        }) as unknown as Record<string, unknown>,
+      );
+
+      expect(engine.ledger().map((row) => row.point)).toEqual([100]);
+    },
+  );
+
+  it.each(doors)(
+    'given a %s row for a friend with no readable join date > pays nothing',
+    async (_door, build) => {
+      // The join date is the whole rule; guessing it would reopen the door.
+      const friend = joined(undefined);
+      const engine = memoryEngine(referralQuest2819(), [friend]);
+
+      await engine.apply(
+        build({
+          userId: friend._id,
+          referrerId: inviter,
+          occurredAt: rescuedAt,
+        }) as unknown as Record<string, unknown>,
+      );
+
+      expect(engine.ledger()).toHaveLength(0);
+    },
+  );
+
+  it.each(doors)(
+    'given a %s row naming an inviter the friend does not have > pays nothing',
+    async (_door, build) => {
+      // A rescue row is queued FROM the stored referred_by. One that names
+      // somebody else is not evidence of this referral.
+      const friend = joined(IN_WINDOW_2819, new Types.ObjectId().toHexString());
+      const engine = memoryEngine(referralQuest2819(), [friend]);
+
+      await engine.apply(
+        build({
+          userId: friend._id,
+          referrerId: inviter,
+          occurredAt: rescuedAt,
+        }) as unknown as Record<string, unknown>,
+      );
+
+      expect(engine.ledger()).toHaveLength(0);
+    },
+  );
+
+  it('given the original sign-up row > is not held to the rule, its own date already picked the quest', async () => {
+    const friend = joined(new Date('2026-06-30T23:59:59.999Z'));
+    const engine = memoryEngine(referralQuest2819(), [friend]);
+
+    await engine.apply(signUpOutbox(friend._id, inviter, QUEST_START_2819));
+
+    expect(engine.ledger().map((row) => row.point)).toEqual([100]);
+  });
+});
+
+describe('both halves of one referral pay once each (#2819 R4)', () => {
+  /*
+   * The two halves are separate progress rows, each starting at award epoch
+   * 0. If their ledger keys did not differ, the purchased half would find the
+   * joined half's row under its key: an even task value dedupes silently (the
+   * inviter is never paid the second half), and an odd one throws
+   * POINT_IDEMPOTENCY_KEY_CONFLICT and poisons the outbox row.
+   */
+  const run = async (points: number) => {
+    const inviter = new Types.ObjectId();
+    const friend = {
+      _id: new Types.ObjectId(),
+      referred_by: inviter.toHexString(),
+      createdAt: IN_WINDOW_2819,
+    };
+    const engine = memoryEngine(
+      referralQuest2819({ completionRule: 'first_earning_conversion', points }),
+      [friend],
+    );
+    await engine.apply(signUpOutbox(friend._id, inviter));
+    await engine.apply(purchaseOutbox(friend._id, 'C-halves'));
+    return engine;
+  };
+
+  it('given an even task value > pays both halves under distinct keys', async () => {
+    const engine = await run(100);
+
+    const ledger = engine.ledger();
+    expect(ledger.map((row) => row.point)).toEqual([50, 50]);
+    expect(new Set(ledger.map((row) => row.idempotency_key)).size).toBe(2);
+  });
+
+  it('given an odd task value from older data > pays both halves without a key conflict', async () => {
+    const engine = await run(101);
+
+    expect(engine.ledger().map((row) => row.point)).toEqual([50, 51]);
+  });
+
+  const friendOf = (engine: Awaited<ReturnType<typeof run>>) =>
+    engine.progress.rows.find((row) => row.referee_user_id)
+      ?.referee_user_id as Types.ObjectId;
+
+  it('given a later transition of the same purchase > the purchased half still pays once', async () => {
+    const engine = await run(100);
+
+    await engine.apply(
+      purchaseOutbox(friendOf(engine), 'C-halves', {
+        eventType: 'approved',
+        version: 2,
+      }),
+    );
+
+    expect(engine.ledger().map((row) => row.point)).toEqual([50, 50]);
+  });
+
+  it('given the purchase is reversed > takes back only the purchased half', async () => {
+    const engine = await run(100);
+
+    await engine.apply(
+      purchaseOutbox(friendOf(engine), 'C-halves', {
+        eventType: 'reversed',
+        version: 2,
+      }),
+    );
+
+    const ledger = engine.ledger();
+    const purchasedAdd = ledger.find(
+      (row) =>
+        row.type === 'add' && row.idempotency_key.includes(':stage:purchased'),
+    );
+    expect(ledger.filter((row) => row.type === 'remove')).toEqual([
+      expect.objectContaining({
+        point: 50,
+        idempotency_key: `${purchasedAdd?.idempotency_key}:compensation`,
+      }),
+    ]);
+  });
+
+  it('keeps the joined half on its historical key', () => {
+    // Joined-half and account_created awards already in the ledger keep their
+    // keys, so a replay or compensation still finds them.
+    expect(
+      questAwardIdentity('q1', 'task_ref', 'referrer', 'referee', 'joined'),
+    ).toBe(questAwardIdentity('q1', 'task_ref', 'referrer', 'referee'));
+    expect(
+      questAwardIdentity('q1', 'task_ref', 'referrer', 'referee', 'purchased'),
+    ).toBe(
+      'quest:q1:task:task_ref:referrer:referrer:referee:referee:stage:purchased',
+    );
+  });
+});
+
+describe("an inviter's word alone earns no quest points (#2819 C2, D1)", () => {
+  /*
+   * An inviter-reported credit writes `referred_by`, so the friend's cash
+   * reaches the inviter, and queues no join points. The purchased half and the
+   * rescue rows read `referred_by` too, so without asking how it was set they
+   * paid the inviter anyway and spent one of their capped slots on a friend
+   * nobody vouched for.
+   */
+  const inviter = new Types.ObjectId();
+  const friendOf = () => ({
+    _id: new Types.ObjectId(),
+    referred_by: inviter.toHexString(),
+    createdAt: IN_WINDOW_2819,
+  });
+  const claim = (
+    friend: { _id: Types.ObjectId },
+    decision: { decided_by: string; evidence?: string },
+  ) => ({
+    _id: new Types.ObjectId(),
+    claimant_id: friend._id,
+    inviter_id: inviter,
+    status: 'approved',
+    ...decision,
+  });
+  const inviterReported = { decided_by: 'auto', evidence: 'inviter_reported' };
+  const purchaseQuest = () =>
+    referralQuest2819({
+      completionRule: 'first_earning_conversion',
+      maxReferrals: 1,
+    });
+
+  it('given an inviter-reported credit > the purchased half pays nothing and a later link friend still gets the slot', async () => {
+    const reported = friendOf();
+    const linked = friendOf();
+    const engine = memoryEngine(purchaseQuest(), [reported, linked], {
+      claims: [claim(reported, inviterReported)],
+    });
+
+    await engine.apply(purchaseOutbox(reported._id, 'C-reported'));
+    await engine.apply(signUpOutbox(linked._id, inviter));
+
+    expect(
+      engine.ledger().map((row) => [String(row.referral_id), row.point]),
+    ).toEqual([[String(linked._id), 50]]);
+    expect(
+      engine.progress.rows.some(
+        (row) => String(row.referee_user_id) === String(reported._id),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['phone-verified recovery', buildReferralPhoneVerifiedOutboxDoc],
+    ['attribution repair', buildReferralAttributionRepairedOutboxDoc],
+  ] as const)(
+    'given an inviter-reported credit > a rescue row from the %s door pays nothing',
+    async (_door, build) => {
+      // The phone rescue is also held where it is queued; this is the check
+      // at the point of payment, which a missed or raced enqueue cannot skip.
+      const reported = friendOf();
+      const engine = memoryEngine(referralQuest2819(), [reported], {
+        claims: [claim(reported, inviterReported)],
+      });
+
+      await engine.apply(
+        build({
+          userId: reported._id,
+          referrerId: inviter,
+          occurredAt: new Date('2026-07-20T00:00:00.000Z'),
+        }) as unknown as Record<string, unknown>,
+      );
+
+      expect(engine.ledger()).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['an operator approval', { decided_by: 'admin-1' }],
+    ['a route credit', { decided_by: 'auto', evidence: 'route' }],
+    ['a friend-named credit', { decided_by: 'auto', evidence: 'friend_named' }],
+  ])('given %s > the purchased half pays', async (_label, decision) => {
+    const credited = friendOf();
+    const engine = memoryEngine(purchaseQuest(), [credited], {
+      claims: [claim(credited, decision)],
+    });
+
+    await engine.apply(purchaseOutbox(credited._id, 'C-evidenced'));
+
+    expect(engine.ledger().map((row) => row.point)).toEqual([50]);
+  });
+
+  it('given a purchased half paid before the check > its reversal still takes the points back', async () => {
+    // The check refuses NEW referral effects. An award already made for such
+    // a friend must stay reversible, or a rejected purchase would leave the
+    // inviter holding points for it.
+    const reported = friendOf();
+    const engine = memoryEngine(purchaseQuest(), [reported], { claims: [] });
+    await engine.apply(purchaseOutbox(reported._id, 'C-before'));
+    engine.claims?.rows.push(claim(reported, inviterReported));
+
+    await engine.apply(
+      purchaseOutbox(reported._id, 'C-before', {
+        eventType: 'reversed',
+        version: 2,
+      }),
+    );
+
+    expect(engine.ledger().map((row) => [row.type, row.point])).toEqual([
+      ['add', 50],
+      ['remove', 50],
+    ]);
+  });
+
+  it('given a friend with no claim at all, the link itself > the purchased half pays', async () => {
+    const linked = friendOf();
+    const engine = memoryEngine(purchaseQuest(), [linked], { claims: [] });
+
+    await engine.apply(purchaseOutbox(linked._id, 'C-linked'));
+
+    expect(engine.ledger().map((row) => row.point)).toEqual([50]);
+  });
+});
+
+describe('one referral task per quest produces referral effects (#2819 C3)', () => {
+  /*
+   * Save and publish now refuse a second enabled friend_referral task, but a
+   * quest stored before that rule can still hold two. Each friend then paid
+   * once per task, and the cap let the second through because the friend was
+   * already counted.
+   */
+  const inviter = new Types.ObjectId();
+  const friendOf = () => ({
+    _id: new Types.ObjectId(),
+    referred_by: inviter.toHexString(),
+    createdAt: IN_WINDOW_2819,
+  });
+  const questWith = (
+    tasks: Array<{ key: string; sort: number; enabled?: boolean }>,
+    completionRule:
+      'account_created' | 'first_earning_conversion' = 'account_created',
+  ) => {
+    const quest = referralQuest2819({ completionRule, maxReferrals: 5 });
+    const [template] = quest.tasks;
+    quest.tasks = tasks.map(({ key, sort, enabled = true }) => ({
+      ...template,
+      task_key: key,
+      sort_order: sort,
+      enabled,
+    }));
+    return quest;
+  };
+  const paidTasks = (engine: ReturnType<typeof memoryEngine>) =>
+    engine
+      .ledger()
+      .filter((row) => row.type === 'add')
+      .map((row) => /:task:([^:]+):/.exec(row.idempotency_key)?.[1]);
+
+  it('given two enabled referral tasks > only the lowest sort_order pays', async () => {
+    const friend = friendOf();
+    const engine = memoryEngine(
+      questWith([
+        { key: 'later', sort: 1 },
+        { key: 'first', sort: 0 },
+      ]),
+      [friend],
+    );
+
+    await engine.apply(signUpOutbox(friend._id, inviter));
+
+    expect(paidTasks(engine)).toEqual(['first']);
+  });
+
+  it('given two tasks with the same sort_order > the one stored first pays', async () => {
+    const friend = friendOf();
+    const engine = memoryEngine(
+      questWith([
+        { key: 'stored-first', sort: 0 },
+        { key: 'stored-second', sort: 0 },
+      ]),
+      [friend],
+    );
+
+    await engine.apply(signUpOutbox(friend._id, inviter));
+
+    expect(paidTasks(engine)).toEqual(['stored-first']);
+  });
+
+  it('given the lower sort_order task is disabled > the enabled one pays', async () => {
+    const friend = friendOf();
+    const engine = memoryEngine(
+      questWith([
+        { key: 'disabled', sort: 0, enabled: false },
+        { key: 'enabled', sort: 1 },
+      ]),
+      [friend],
+    );
+
+    await engine.apply(signUpOutbox(friend._id, inviter));
+
+    expect(paidTasks(engine)).toEqual(['enabled']);
+  });
+
+  it('given a second task that paid before the rule > a reversal still takes its points back, and only the first task pays again', async () => {
+    const friend = friendOf();
+    const quest = questWith(
+      [{ key: 'old', sort: 1 }],
+      'first_earning_conversion',
+    );
+    const engine = memoryEngine(quest, [friend]);
+    await engine.apply(signUpOutbox(friend._id, inviter));
+    await engine.apply(purchaseOutbox(friend._id, 'C-old'));
+    // The operator data that predates the rule: a second enabled task that
+    // now outranks the one that paid.
+    quest.tasks.unshift({ ...quest.tasks[0], task_key: 'new', sort_order: 0 });
+
+    await engine.apply(
+      purchaseOutbox(friend._id, 'C-old', {
+        eventType: 'reversed',
+        version: 2,
+      }),
+    );
+    await engine.apply(
+      purchaseOutbox(friend._id, 'C-again', {
+        eventType: 'approved',
+        version: 1,
+      }),
+    );
+
+    const ledger = engine.ledger();
+    expect(
+      ledger
+        .filter((row) => row.type === 'remove')
+        .map((row) => [
+          /:task:([^:]+):/.exec(row.idempotency_key)?.[1],
+          row.point,
+        ]),
+    ).toEqual([['old', 50]]);
+    // A fresh purchase requalifies the purchased half exactly once, on the
+    // task that now ranks first. The outranked task, holding no active award
+    // any more, stays silent instead of paying it a second time.
+    expect(paidTasks(engine)).toEqual(['old', 'old', 'new']);
+  });
+});
+
+describe('the joined half pays once across quests, counting only real payments (#2819 C6)', () => {
+  const inviter = new Types.ObjectId();
+  const friendOf = () => ({
+    _id: new Types.ObjectId(),
+    referred_by: inviter.toHexString(),
+    createdAt: IN_WINDOW_2819,
+  });
+  const splitQuest = (maxReferrals: number | null) =>
+    referralQuest2819({
+      completionRule: 'first_earning_conversion',
+      maxReferrals,
+    });
+  const paidQuests = (engine: ReturnType<typeof memoryEngine>) =>
+    engine
+      .ledger()
+      .map((row) => /^quest:([^:]+):/.exec(row.idempotency_key)?.[1]);
+
+  it('given an overlapping quest refused the joined half > another quest still pays it', async () => {
+    const friend = friendOf();
+    const refusing = splitQuest(null);
+    const paying = splitQuest(5);
+    const engine = memoryEngine([refusing, paying], [friend]);
+
+    await engine.apply(signUpOutbox(friend._id, inviter));
+
+    expect(paidQuests(engine)).toEqual([String(paying._id)]);
+  });
+
+  it('given the inviter was at the cap in an overlapping quest > another quest still pays the joined half', async () => {
+    const counted = friendOf();
+    const friend = friendOf();
+    const full = splitQuest(1);
+    const open = splitQuest(5);
+    const engine = memoryEngine([full, open], [counted, friend]);
+
+    await engine.apply(signUpOutbox(counted._id, inviter));
+    await engine.apply(signUpOutbox(friend._id, inviter));
+
+    expect(
+      engine
+        .ledger()
+        .filter((row) => String(row.referral_id) === String(friend._id))
+        .map((row) => /^quest:([^:]+):/.exec(row.idempotency_key)?.[1]),
+    ).toEqual([String(open._id)]);
+  });
+
+  it('given another quest already paid the joined half > it is not paid again', async () => {
+    const friend = friendOf();
+    const first = splitQuest(5);
+    const second = splitQuest(5);
+    const engine = memoryEngine([first, second], [friend]);
+
+    await engine.apply(signUpOutbox(friend._id, inviter));
+
+    expect(paidQuests(engine)).toEqual([String(first._id)]);
+  });
+});
+
+describe('reversing a purchased half paid under the pre-#2819 key (C8)', () => {
+  /*
+   * R4 moved the purchased half onto its own ledger key. A half paid before
+   * that sits under the shared key, and so does its GoGoPass bonus; reversed
+   * after deploy, the bonus lookup under the new key found nothing and the
+   * bonus stayed with the inviter.
+   */
+  const bonusAction = 'quest_task_v2_gogopass_bonus';
+  const setup = () => {
+    const inviter = new Types.ObjectId();
+    const friend = {
+      _id: new Types.ObjectId(),
+      referred_by: inviter.toHexString(),
+      createdAt: IN_WINDOW_2819,
+    };
+    const quest = referralQuest2819({
+      completionRule: 'first_earning_conversion',
+    });
+    const engine = memoryEngine(quest, [friend]);
+    const taskKey = quest.tasks[0].task_key;
+    const pair = questAwardIdentity(
+      String(quest._id),
+      taskKey,
+      inviter.toHexString(),
+      friend._id.toHexString(),
+    );
+    const ledgerRow = (key: string, point: number, action: string) =>
+      engine.points.rows.push({
+        _id: new Types.ObjectId(),
+        user_id: inviter,
+        referral_id: friend._id,
+        conversion_id: 0,
+        point,
+        type: 'add',
+        action,
+        idempotency_key: key,
+      });
+    const purchasedProgress = (bonus: number) =>
+      engine.progress.rows.push({
+        _id: new Types.ObjectId(),
+        quest_id: quest._id,
+        task_key: taskKey,
+        progress_scope_key: referralScopeKey(inviter, friend._id, 'purchased'),
+        beneficiary_user_id: inviter,
+        referee_user_id: friend._id,
+        task_type: 'friend_referral',
+        current_value: 1,
+        target_value: 1,
+        completed: true,
+        active_award: true,
+        award_epoch: 0,
+        active_awarded_points: 50 + bonus,
+        active_gogopass_bonus_points: bonus,
+        cap_reached: false,
+        cap_reason: null,
+        config_revision: 1,
+      });
+    const reverse = () =>
+      engine.apply(
+        purchaseOutbox(friend._id, 'C-legacy', {
+          eventType: 'reversed',
+          version: 2,
+        }),
+      );
+    const removals = (action: string) =>
+      engine.points.rows
+        .filter((row) => row.action === action && row.type === 'remove')
+        .map((row) => row.point);
+    return { pair, ledgerRow, purchasedProgress, reverse, removals };
+  };
+
+  it('given a purchased half and bonus under the old key > the reversal takes both back', async () => {
+    const { pair, ledgerRow, purchasedProgress, reverse, removals } = setup();
+    ledgerRow(`${pair}:epoch:0`, 50, 'quest_task_v2');
+    ledgerRow(`${pair}:epoch:0:gogopass:v1`, 10, bonusAction);
+    purchasedProgress(10);
+
+    await reverse();
+
+    expect(removals('quest_task_v2')).toEqual([50]);
+    expect(removals(bonusAction)).toEqual([10]);
+  });
+
+  it('given a purchased half paid under the new key without a bonus > the joined half bonus on the old key is left alone', async () => {
+    const { pair, ledgerRow, purchasedProgress, reverse, removals } = setup();
+    ledgerRow(`${pair}:epoch:0`, 50, 'quest_task_v2');
+    ledgerRow(`${pair}:epoch:0:gogopass:v1`, 10, bonusAction);
+    ledgerRow(`${pair}:stage:purchased:epoch:0`, 50, 'quest_task_v2');
+    purchasedProgress(0);
+
+    await reverse();
+
+    expect(removals('quest_task_v2')).toEqual([50]);
+    expect(removals(bonusAction)).toEqual([]);
+  });
+
+  it('given the old key was shared with an entitled joined half > the purchased reversal takes back no bonus it never recorded', async () => {
+    // Before R4 an even purchased half deduped onto the joined half's row, and
+    // its bonus key was the joined half's too. Only the bonus this row
+    // recorded is its own to take back.
+    const { pair, ledgerRow, purchasedProgress, reverse, removals } = setup();
+    ledgerRow(`${pair}:epoch:0`, 50, 'quest_task_v2');
+    ledgerRow(`${pair}:epoch:0:gogopass:v1`, 10, bonusAction);
+    purchasedProgress(0);
+
+    await reverse();
+
+    expect(removals(bonusAction)).toEqual([]);
   });
 });
 

@@ -140,6 +140,8 @@ import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 import { questCoveringRangeFilter } from './quest-range-containment';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
+  enabledReferralTaskCount,
+  isPositiveReferralCap,
   isQuestRevisionWorkflowEnabled,
 } from './quest-revision-readiness';
 import { sanitizeAdminQuestRecord } from './quest-admin-record';
@@ -253,6 +255,41 @@ function refereeIdOf(row: ReferralPointish): string {
       ? (referred as { _id?: unknown })._id
       : referred;
   return value ? String(value) : '';
+}
+
+/**
+ * Does this save add or reprice a referral term (#2819 review C4)?
+ *
+ * True when the per-inviter cap moves, or when the save leaves an enabled
+ * referral task that was not already enabled with the same key, points and
+ * completion rule. A points or rule change mints a new task key (see
+ * hasQuestTaskIdentityChange), so a repriced task reads as a new one here.
+ * Removing or switching off a referral task is never an addition.
+ */
+function addsOrChangesReferralTerms(
+  before: { caps: unknown; tasks: ReadonlyArray<Record<string, unknown>> },
+  after: { caps: unknown; tasks: ReadonlyArray<Record<string, unknown>> },
+): boolean {
+  const cap = (caps: unknown) =>
+    (caps as { max_referrals_per_user?: unknown } | null | undefined)
+      ?.max_referrals_per_user ?? null;
+  if (cap(before.caps) !== cap(after.caps)) return true;
+
+  const terms = (tasks: ReadonlyArray<Record<string, unknown>>) =>
+    tasks
+      .filter(
+        (task) =>
+          task.enabled !== false && task.task_type === 'friend_referral',
+      )
+      .map((task) =>
+        JSON.stringify([
+          String(task.task_key ?? ''),
+          Number(task.points ?? task.extra_point),
+          String(task.completion_rule ?? ''),
+        ]),
+      );
+  const existing = new Set(terms(before.tasks));
+  return terms(after.tasks).some((term) => !existing.has(term));
 }
 
 @Injectable()
@@ -2245,6 +2282,68 @@ export class PointService {
     });
   }
 
+  /**
+   * #2819 (owner decision D1): referral points come from ONE task, capped per
+   * inviter, reversing #2538.
+   *
+   * One task: two would each pay for the same friend — the once-per-pair fence
+   * in the award path carries no task key, while the award rows are keyed by
+   * task — so a referral-only quest padded to the five-task minimum with extra
+   * referral tasks multiplied every friend's points. A switched-off task pays
+   * nothing and is left alone, so the operator can keep an old one parked.
+   *
+   * Capped: the board pays prizes by rank, so an uncapped referral task lets
+   * cheap sign-ups buy rank. The award path refuses to pay a referral on a
+   * quest without a cap, so this is where the operator hears about it rather
+   * than at the first silent refusal.
+   *
+   * Only an ECONOMIC save reaches this, after the mutation policy has let it
+   * through (review C4). Wording never moves what a quest pays, and an ended
+   * quest's economics are refused by the settlement freeze, whose reason is
+   * the one that applies. Before start the rules hold for any economic save,
+   * because the cap can still be set. Once running, the cap is frozen with the
+   * other campaign terms (QuestEconomicMutationPolicy,
+   * touches_non_task_economics), so a quest stored before these rules could
+   * never comply; there they judge only a referral term this save adds or
+   * reprices. Taking a referral task away, or switching it off, only ever pays
+   * less and is never refused.
+   */
+  private assertReferralTermsSaveable(input: {
+    currentCaps: unknown;
+    currentTasks: ReadonlyArray<Record<string, unknown>>;
+    nextCaps: QuestRewardCaps;
+    nextTasks: ReadonlyArray<Record<string, unknown>>;
+    questStarted: boolean;
+  }): void {
+    if (
+      input.questStarted &&
+      !addsOrChangesReferralTerms(
+        { caps: input.currentCaps, tasks: input.currentTasks },
+        { caps: input.nextCaps, tasks: input.nextTasks },
+      )
+    ) {
+      return;
+    }
+    const referralTasks = enabledReferralTaskCount(input.nextTasks);
+    if (referralTasks > 1) {
+      throw new BadRequestException({
+        code: 'QUEST_REFERRAL_TASK_DUPLICATE',
+        message:
+          'A quest can have only one friend referral task. Remove the extra one or switch it off.',
+      });
+    }
+    if (
+      referralTasks > 0 &&
+      !isPositiveReferralCap(input.nextCaps.max_referrals_per_user)
+    ) {
+      throw new BadRequestException({
+        code: 'QUEST_REFERRAL_CAP_REQUIRED',
+        message:
+          'A friend referral task needs a limit on how many friends each member can score. Set max_referrals_per_user to 1 or more, or switch the referral task off.',
+      });
+    }
+  }
+
   private normalizeQuestRewards(
     payload: UpdateQuestRewardsDto,
   ): NormalizedQuestReward[] {
@@ -2724,6 +2823,25 @@ export class PointService {
 
       if (audience.kind === 'membership_tiers' && economicChange) {
         await this.assertActiveMembershipAudienceTiers(audience, session);
+      }
+
+      if (economicChange) {
+        this.assertReferralTermsSaveable({
+          currentCaps: (quest as any).reward_caps,
+          currentTasks: currentTasks as unknown as Array<
+            Record<string, unknown>
+          >,
+          nextCaps: rewardCaps,
+          nextTasks: normalizedTasks as unknown as Array<
+            Record<string, unknown>
+          >,
+          questStarted:
+            deriveQuestStatus(
+              (quest as any).start_date,
+              (quest as any).end_date,
+              now,
+            ) !== 'scheduled',
+        });
       }
 
       // The "at least 5 tasks" rule lived only in the admin form. The server

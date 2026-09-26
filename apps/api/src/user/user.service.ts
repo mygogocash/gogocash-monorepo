@@ -28,7 +28,10 @@ import {
   referralFriendQuery,
   type ReferralFriendQuery,
 } from './referral-friend-lookup';
-import { creditReferralClaimNow } from './referral-claim-settle';
+import {
+  attributionRestsOnInviterWord,
+  creditReferralClaimNow,
+} from './referral-claim-settle';
 import {
   forgetReferralView,
   summariseReferralView,
@@ -732,8 +735,13 @@ export class UserService {
      */
     const evidence = await this.routeEvidenceFor(friendId, inviterId);
 
+    /*
+     * Join points only for `route` (owner decision D1, #2819): the inviter's
+     * word alone still credits the friend for cash, and earns no quest rank.
+     * The gate lives in creditReferralClaimNow, beside the credit it follows.
+     */
     const { credited } = await creditReferralClaimNow(
-      { claimModel: this.referralClaimModel, userModel: this.userModel },
+      this.referralClaimDeps(this.referralClaimModel),
       {
         evidence,
         friendId,
@@ -818,8 +826,9 @@ export class UserService {
       return { named: false, reason: 'not_found' };
     }
 
+    // The friend's own answer, inside its window, earns the join points (D1).
     const { credited } = await creditReferralClaimNow(
-      { claimModel: this.referralClaimModel, userModel: this.userModel },
+      this.referralClaimDeps(this.referralClaimModel),
       {
         evidence: 'friend_named',
         friendId,
@@ -837,6 +846,20 @@ export class UserService {
   }
 
   /**
+   * What `creditReferralClaimNow` writes through: the claim trail, the member,
+   * and the quest outbox where a credit backed by evidence queues the
+   * inviter's join points (#2819). A queue miss is logged with ids only.
+   */
+  private referralClaimDeps(claimModel: Model<ReferralClaim>) {
+    return {
+      claimModel,
+      questOutboxModel: this.questOutboxModel ?? undefined,
+      userModel: this.userModel,
+      warn: (message: string) => this.logger.warn(message),
+    };
+  }
+
+  /**
    * `route` when our own funnel watched this friend arrive on this inviter's
    * invite, `inviter_reported` otherwise.
    *
@@ -844,6 +867,13 @@ export class UserService {
    * converted funnel rows. Both link shapes are checked: the newer `?ref=`
    * links carry the six-character code and the older `?referral_id=` links
    * carry the raw id, and plenty of the second are still in circulation.
+   *
+   * Only a row opened before the account existed counts (#2819 review C10),
+   * the same rule as the reconciler and the sign-in conversion. A row opened
+   * later is an existing member tapping a friend's share; sign-ins before
+   * #2826 converted rows like that, so they are still in the collection, and
+   * `route` is the label that earns join points. A row with no first-seen
+   * time, or a friend with no readable join time, proves nothing.
    *
    * Never throws and never blocks. If the funnel is off, unreachable, or has
    * no row, the honest answer is that nobody vouched for this — which is
@@ -855,28 +885,57 @@ export class UserService {
   ): Promise<'route' | 'inviter_reported'> {
     if (!this.referralVisitModel) return 'inviter_reported';
     try {
-      const inviter = await this.userModel
-        .findById(inviterId)
-        .select('referral_code')
-        .lean()
-        .exec();
-      const visits = await this.referralVisitModel
-        .find({ converted_user_id: friendId })
-        .select('referral_code converted_at')
-        .lean()
-        .exec();
+      const [inviter, friend, visits] = await Promise.all([
+        this.userModel
+          .findById(inviterId)
+          .select('referral_code')
+          .lean()
+          .exec(),
+        this.userModel.findById(friendId).select('createdAt').lean().exec(),
+        this.referralVisitModel
+          .find({ converted_user_id: friendId })
+          .select('referral_code converted_at first_seen_at')
+          .lean()
+          .exec(),
+      ]);
+
+      const joinedAt = UserService.validDate(
+        (friend as { createdAt?: unknown } | null)?.createdAt,
+      );
+      if (!joinedAt) return 'inviter_reported';
+      const openedBeforeJoining = (
+        (visits ?? []) as {
+          converted_at?: unknown;
+          first_seen_at?: unknown;
+          referral_code?: unknown;
+        }[]
+      ).filter((visit) => {
+        const firstSeen = UserService.validDate(visit.first_seen_at);
+        return firstSeen !== null && firstSeen.getTime() <= joinedAt.getTime();
+      });
 
       return routeConfirmsInviter({
         inviterCode: (inviter as { referral_code?: string } | null)
           ?.referral_code,
         inviterId,
-        visits: visits as { converted_at?: unknown; referral_code?: unknown }[],
+        visits: openedBeforeJoining,
       })
         ? 'route'
         : 'inviter_reported';
     } catch {
       return 'inviter_reported';
     }
+  }
+
+  /** A stored date, or null when it is missing or unreadable. */
+  private static validDate(value: unknown): Date | null {
+    const at =
+      value instanceof Date
+        ? value
+        : typeof value === 'string'
+          ? new Date(value)
+          : null;
+    return at && Number.isFinite(at.getTime()) ? at : null;
   }
 
   /**
@@ -1262,6 +1321,10 @@ export class UserService {
    * #2345 — when a referred member later verifies a phone, mint a fresh
    * `account_registration` outbox so base referral + friend_referral quest
    * can settle. Idempotent on `source_event_id`.
+   *
+   * #2819 — not for a friend whose only attribution is the inviter's own
+   * unvouched report (owner decision D1). That credit earns cash and no join
+   * points, and this door must not hand them out a phone sign-in later.
    */
   private async enqueueReferralPhoneVerifiedRecovery(user: {
     _id?: Types.ObjectId | string;
@@ -1276,6 +1339,7 @@ export class UserService {
           : null;
     const referrerId = parseReferredBy(user.referred_by);
     if (!userId || !referrerId || referrerId.equals(userId)) return;
+    if (await this.referralRestsOnInviterWord(userId, referrerId)) return;
 
     const doc = buildReferralPhoneVerifiedOutboxDoc({ userId, referrerId });
     try {
@@ -1293,6 +1357,40 @@ export class UserService {
           error instanceof Error ? error.message : String(error)
         }`,
       );
+    }
+  }
+
+  /**
+   * #2819 — true when this friend's inviter was established only by that
+   * inviter's automatic, unvouched report (see attributionRestsOnInviterWord).
+   *
+   * An unreadable claim history answers true: the rescue is held, not paid.
+   * It runs again on the friend's next phone sign-in, so holding only delays
+   * it, while paying could pay the one case D1 excludes. Without the claim
+   * model there is no history to read, so the rescue runs as before.
+   */
+  private async referralRestsOnInviterWord(
+    userId: Types.ObjectId,
+    referrerId: Types.ObjectId,
+  ): Promise<boolean> {
+    if (!this.referralClaimModel) return false;
+    try {
+      const claims = await this.referralClaimModel
+        .find({ claimant_id: userId, status: 'approved' })
+        .select('decided_by evidence inviter_id status')
+        .lean()
+        .exec();
+      return attributionRestsOnInviterWord(
+        claims as unknown as Record<string, unknown>[],
+        referrerId.toHexString(),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Referral phone-verified recovery held for user=${userId.toHexString()}: claim history unreadable: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return true;
     }
   }
 

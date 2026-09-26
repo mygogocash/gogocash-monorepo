@@ -144,3 +144,17 @@ ReferralClaimSchema.index(
 
 /** The queue's own read: oldest first, so nobody waits behind a newer claim. */
 ReferralClaimSchema.index({ status: 1, createdAt: 1 });
+
+/*
+ * One friend's claims by status (#2819): the phone-sign-in rescue asks for a
+ * friend's APPROVED claims to see how their inviter was established. The index
+ * above keyed on `claimant_id` is partial over pending rows and cannot serve
+ * that read, so without this one it would walk every approved claim through
+ * `{ status, createdAt }` on each phone sign-in.
+ *
+ * Reaches production through Mongoose autoIndex on connect: this schema does
+ * not opt out and the app-level MongooseModule.forRoot leaves autoIndex at its
+ * default. The collection holds only claims, so the build on the first
+ * connect after deploy is small.
+ */
+ReferralClaimSchema.index({ claimant_id: 1, status: 1 });

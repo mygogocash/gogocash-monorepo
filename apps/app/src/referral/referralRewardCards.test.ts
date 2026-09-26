@@ -305,7 +305,10 @@ describe("referral reward cards > the number that leads the row", () => {
         "of your friend's cashback, every time they shop",
         th.referralLeadCashLabel,
       ],
-      ["quest points for every friend who joins", th.referralLeadPointsLabel],
+      // #2819: referral points are capped per inviter now, so "every friend"
+      // over-promised. Thai and Vietnamese already read "per friend" and keep
+      // their reviewed text under the same key.
+      ["quest points per friend who joins", th.referralLeadPointsLabel],
     ];
     for (const [english, mine] of expected) {
       expect(mine, `no Thai written for "${english}"`).toBeTruthy();
