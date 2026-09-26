@@ -321,11 +321,14 @@ class GototrackMonitorService : Service() {
     val events = usageStats.queryEvents(begin, end)
     val event = UsageEvents.Event()
     var latestPackage: String? = null
+    // GoGoCash's own events count: when it is in front, pollOnce must see its
+    // package and stand down. Skipping them returned the app used before it
+    // (still inside the lookback), so the monitor prompted over GoGoCash and
+    // spent the cooldown the next real merchant visit needed. The in-app
+    // detector skips its own package on purpose; this path must not.
     while (events.hasNextEvent()) {
       events.getNextEvent(event)
-      if (GototrackUsageAccess.isForegroundEvent(event.eventType) &&
-        event.packageName != applicationContext.packageName
-      ) {
+      if (GototrackUsageAccess.isForegroundEvent(event.eventType)) {
         latestPackage = event.packageName
       }
     }

@@ -157,6 +157,36 @@ describe("GoGoTrack monitor service hardening", () => {
       /if \(!GototrackUsageAccess\.hasUsageAccess\(this\)\) \{\s*stopSelf\(\)\s*return\s*\}/,
     );
   });
+
+  // #2556 device run: skipping GoGoCash's own foreground events made the
+  // lookup return the previous app (Shopee, used within the 120 s lookback)
+  // while the member was inside GoGoCash. The monitor then prompted "Activate
+  // cashback for Shopee" over its own app and spent the 5-minute cooldown, so
+  // the real Shopee visit that followed got no prompt.
+  it("treats GoGoCash itself in front as foreground, so it never prompts over its own app", () => {
+    const lookup = functionBody(
+      monitorSource,
+      "private fun currentForegroundPackage(",
+    );
+    // The only condition is the event type: any package filter re-opens it.
+    expect(lookup).toMatch(
+      /if \(GototrackUsageAccess\.isForegroundEvent\(event\.eventType\)\) \{\s*latestPackage = event\.packageName\s*\}/,
+    );
+    expect(lookup).not.toMatch(/packageName\s*!=/);
+
+    const poll = functionBody(monitorSource, "private fun pollOnce(");
+    expect(poll).toMatch(
+      /if \(packageName == applicationContext\.packageName\) \{\s*return\s*\}/,
+    );
+  });
+
+  it("keeps the in-app detector skipping its own package: it asks what was used just before", () => {
+    const lookup = functionBody(
+      detectorModuleSource,
+      "private fun currentForegroundPackage(",
+    );
+    expect(lookup).toMatch(/event\.packageName\s*!=\s*context\.packageName/);
+  });
 });
 
 describe("GototrackPromptPreferences contract", () => {
