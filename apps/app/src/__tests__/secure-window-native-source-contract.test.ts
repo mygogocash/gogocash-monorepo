@@ -3,6 +3,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { translateCopy } from "@mobile/i18n/messages";
+
+const OBSCURED_TOUCH_NOTICE = "Turn off screen filter or overlay apps to continue.";
+
 /*
  * CI never compiles this Kotlin (the Android Gradle build is dispatch-only), so
  * the secure-window bridge is pinned by source strings, like play-integrity.
@@ -131,6 +135,105 @@ describe("secure-window Kotlin bridge", () => {
   });
 });
 
+/*
+ * On Android 7-11 a screen-filter or other overlay app marks every touch
+ * obscured, and filterTouchesWhenObscured drops it without a word. The bridge
+ * keeps the protection but tells JS, so the screen can explain the dead taps.
+ */
+describe("secure-window obscured-touch notice", () => {
+  const source = readModuleFile(kotlinPath);
+
+  function functionBody(name: string, params = ""): string {
+    const match = source.match(
+      new RegExp(`private fun ${name}\\(${params}\\) \\{([\\s\\S]*?)\\n  \\}\\n`),
+    );
+    expect(match, `${name}() not found`).not.toBeNull();
+    return match?.[1] ?? "";
+  }
+
+  function wrapperClass(): string {
+    const match = source.match(
+      /\nclass ObscuredTouchCallback\(([\s\S]*?)\n\}\n/,
+    );
+    expect(match, "ObscuredTouchCallback not found").not.toBeNull();
+    return match?.[1] ?? "";
+  }
+
+  it("declares the onObscuredTouch event in the module definition", () => {
+    expect(source).toMatch(
+      /ModuleDefinition \{[\s\S]*?Name\("SecureWindow"\)[\s\S]*?Events\("onObscuredTouch"\)/,
+    );
+    expect(source).toContain('sendEvent("onObscuredTouch")');
+  });
+
+  it("wraps the window callback with one that delegates every Window.Callback method", () => {
+    const wrapper = wrapperClass();
+    // Kotlin interface delegation forwards every abstract method, so a new
+    // platform method can never silently stop reaching the Activity.
+    expect(wrapper).toMatch(/val original: Window\.Callback,[\s\S]*?\) : Window\.Callback by original \{/);
+    // Java default methods are forwarded explicitly, not left to the defaults.
+    expect(wrapper).toMatch(
+      /override fun onProvideKeyboardShortcuts\([\s\S]*?\) \{\s*original\.onProvideKeyboardShortcuts\(data, menu, deviceId\)/,
+    );
+    expect(wrapper).toMatch(
+      /override fun onPointerCaptureChanged\(hasCapture: Boolean\) \{\s*if \(Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.O\) \{\s*original\.onPointerCaptureChanged\(hasCapture\)/,
+    );
+  });
+
+  it("reports only the touches the framework drops, and still lets the framework handle them", () => {
+    const wrapper = wrapperClass();
+    const dispatch = wrapper.match(
+      /override fun dispatchTouchEvent\(event: MotionEvent\?\): Boolean \{([\s\S]*?)\n  \}\n/,
+    );
+    expect(dispatch, "dispatchTouchEvent override not found").not.toBeNull();
+    const body = dispatch?.[1] ?? "";
+    // View.onFilterTouchEventForSecurity drops exactly FLAG_WINDOW_IS_OBSCURED.
+    // A partially obscured touch is delivered, so it must not raise the notice.
+    expect(body).toContain("event.actionMasked == MotionEvent.ACTION_DOWN");
+    expect(body).toContain("event.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0");
+    expect(source).not.toMatch(/MotionEvent\.FLAG_WINDOW_IS_PARTIALLY_OBSCURED/);
+    // Never consume the event here: filterTouchesWhenObscured decides.
+    expect(body).toMatch(/return original\.dispatchTouchEvent\(event\)\s*$/);
+  });
+
+  it("throttles the event to at most one per 3 s on a monotonic clock", () => {
+    expect(source).toContain("internal const val OBSCURED_TOUCH_NOTICE_INTERVAL_MS = 3_000L");
+    const wrapper = wrapperClass();
+    expect(wrapper).toContain("SystemClock.uptimeMillis()");
+    expect(wrapper).toMatch(/< OBSCURED_TOUCH_NOTICE_INTERVAL_MS\) return/);
+  });
+
+  it("installs the wrapper in enable() after the Activity is recorded", () => {
+    const enableBody = functionBody("enable");
+    const recorded = enableBody.indexOf("securedActivity = WeakReference(activity)");
+    const installed = enableBody.indexOf("installObscuredTouchNotice(window)");
+    expect(recorded).toBeGreaterThanOrEqual(0);
+    expect(installed).toBeGreaterThan(recorded);
+    const installBody = functionBody("installObscuredTouchNotice", "window: Window");
+    expect(installBody).toContain("window.callback = wrapper");
+  });
+
+  it("restores the original callback only while the window still holds ours", () => {
+    const disableBody = functionBody("disable");
+    // Another library may wrap the callback after us; replacing its wrapper
+    // would drop it from the chain. Detach first so ours goes quiet either way.
+    const detached = disableBody.indexOf("wrapper?.detach()");
+    const windowGuard = disableBody.indexOf("val window = activity?.window ?: return");
+    expect(detached).toBeGreaterThanOrEqual(0);
+    expect(detached).toBeLessThan(windowGuard);
+    expect(disableBody).toMatch(
+      /if \(wrapper != null && window\.callback === wrapper\) \{\s*window\.callback = wrapper\.original\s*\}/,
+    );
+    // OnDestroy reverts through disable(), so it restores the callback too.
+    expect(source).toMatch(/OnDestroy \{[\s\S]*?runOnUiThread \{\s*disable\(\)\s*\}/);
+  });
+
+  it("never lets a failed notice break touch dispatch", () => {
+    const notifyBody = functionBody("notifyObscuredTouch");
+    expect(notifyBody).toMatch(/try \{\s*sendEvent\("onObscuredTouch"\)\s*\} catch \(error: Exception\) \{/);
+  });
+});
+
 describe("secure-window JS entry points", () => {
   it("resolves the bridge through Expo's optional loader", () => {
     const index = readModuleFile("index.ts");
@@ -144,6 +247,18 @@ describe("secure-window JS entry points", () => {
     expect(hook).not.toMatch(/^import [^t].*from "\.\/index"/m);
     expect(hook).toContain('require("./index")');
     expect(readModuleFile("secureWindowFocus.ts")).not.toMatch(/from "(expo|react-native)"/);
+  });
+
+  it("explains a dropped touch with localized copy through the app toast", () => {
+    const hook = readModuleFile("useSecureWindow.ts");
+    expect(hook).toContain(`tc("${OBSCURED_TOUCH_NOTICE}")`);
+    expect(hook).toContain('import { ToastContext } from "@mobile/hooks/useToast";');
+    expect(translateCopy(OBSCURED_TOUCH_NOTICE, "th")).toBe(
+      "ปิดแอปกรองแสงหน้าจอหรือแอปที่แสดงทับแอปอื่นเพื่อดำเนินการต่อ",
+    );
+    expect(translateCopy(OBSCURED_TOUCH_NOTICE, "vi")).toBe(
+      "Hãy tắt ứng dụng lọc màn hình hoặc ứng dụng hiển thị trên các ứng dụng khác để tiếp tục.",
+    );
   });
 });
 

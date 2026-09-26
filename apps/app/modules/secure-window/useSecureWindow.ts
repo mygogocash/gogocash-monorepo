@@ -1,7 +1,9 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback } from "react";
+import { useCallback, useContext, useEffect, useRef } from "react";
 import { Platform } from "react-native";
 
+import { ToastContext } from "@mobile/hooks/useToast";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { captureHandledException } from "@mobile/observability/client";
 
 import type { SecureWindowModule } from "./index";
@@ -22,6 +24,20 @@ function reportFailure(error: unknown, call: SecureWindowCall): void {
 }
 
 function useSecureWindowOnAndroid(): void {
+  // Read without useToast() so a screen mounted outside the toast host keeps
+  // its protection and simply goes without the explanation.
+  const toast = useContext(ToastContext);
+  const tc = useCopy();
+  const explainObscuredTouch = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    explainObscuredTouch.current = () =>
+      // The member cannot tap anything while the overlay is up, so the error
+      // dwell (long enough to read) matters more than tap-to-dismiss.
+      toast?.show(tc("Turn off screen filter or overlay apps to continue."), {
+        variant: "error",
+      });
+  }, [toast, tc]);
+
   useFocusEffect(
     useCallback(
       () =>
@@ -29,6 +45,9 @@ function useSecureWindowOnAndroid(): void {
           platformOS: "android",
           loadModule: loadDefaultModule,
           reportFailure,
+          // Through the ref, so a locale change never re-runs the focus
+          // effect (which would disable and re-enable the window).
+          onObscuredTouch: () => explainObscuredTouch.current(),
         }),
       [],
     ),
@@ -46,6 +65,9 @@ export function resolveSecureWindowHook(platformOS: string): () => void {
  * touches are dropped, non-system overlays are hidden (API 31+), and only
  * accessibility tools can read the screen (API 34+). Restored on blur. No-op on
  * iOS, web, and binaries without the secure-window module.
+ *
+ * A dropped touch is explained with a localized toast (at most once per 3 s),
+ * because on Android 7-11 a screen-filter app makes every tap fail silently.
  *
  * Platform.OS is fixed for a JS runtime, so every render takes the same branch
  * and calls the same hooks. It is read per call rather than at module

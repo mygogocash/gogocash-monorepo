@@ -1361,5 +1361,6 @@
   "inviteCodeFieldHelp": "คนทีชวนคุณจะได้รับโบนัสพิเศษ จากการช้อปปิ้งของคุณ",
   "referralTallyLine": "เพื่อน {count} จาก {total} คนเริ่มช้อปแล้ว",
   "referralTallyShopped": "ช้อปแล้ว",
-  "referralTallyNotYet": "ยังไม่ช้อป"
+  "referralTallyNotYet": "ยังไม่ช้อป",
+  "secureWindowObscuredTouchNotice": "ปิดแอปกรองแสงหน้าจอหรือแอปที่แสดงทับแอปอื่นเพื่อดำเนินการต่อ"
 }

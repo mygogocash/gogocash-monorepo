@@ -1273,5 +1273,6 @@
   "inviteCodeFieldHelp": "Người mời bạn sẽ nhận thưởng thêm từ việc mua sắm của bạn.",
   "referralTallyLine": "{count} trong {total} bạn bè đã mua sắm",
   "referralTallyShopped": "đã mua sắm",
-  "referralTallyNotYet": "chưa mua sắm"
+  "referralTallyNotYet": "chưa mua sắm",
+  "secureWindowObscuredTouchNotice": "Hãy tắt ứng dụng lọc màn hình hoặc ứng dụng hiển thị trên các ứng dụng khác để tiếp tục."
 }

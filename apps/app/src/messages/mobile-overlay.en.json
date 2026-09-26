@@ -1361,5 +1361,6 @@
   "inviteCodeFieldHelp": "Whoever invited you earns a bonus from your shopping.",
   "referralTallyLine": "{count} of {total} friends have shopped",
   "referralTallyShopped": "shopped",
-  "referralTallyNotYet": "not yet"
+  "referralTallyNotYet": "not yet",
+  "secureWindowObscuredTouchNotice": "Turn off screen filter or overlay apps to continue."
 }

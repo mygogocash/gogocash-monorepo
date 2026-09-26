@@ -14,7 +14,19 @@ export interface SecureWindowModule {
   enable(): Promise<void>;
   /** Restore the window that `enable()` changed. */
   disable(): Promise<void>;
+  /**
+   * `onObscuredTouch` fires while enabled when the window drops a touch
+   * because another app's window covers it (at most once per 3 s). On Android
+   * 7-11 a screen-filter app does this to every tap. Optional so a bridge
+   * without an emitter degrades to the silent protection.
+   */
+  addListener?(
+    eventName: "onObscuredTouch",
+    listener: () => void,
+  ): SecureWindowSubscription;
 }
+
+export type SecureWindowSubscription = { remove(): void };
 
 /**
  * Resolve the Android-only bridge without making web, iOS, or Expo Go crash at
