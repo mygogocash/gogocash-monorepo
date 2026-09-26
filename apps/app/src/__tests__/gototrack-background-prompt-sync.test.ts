@@ -68,9 +68,10 @@ describe("syncBackgroundPromptMonitorConfig", () => {
 
     await syncBackgroundPromptMonitorConfig(detector, false, []);
 
+    // A disabled write also clears the stored session token.
     expect(syncBackgroundPromptConfig).toHaveBeenCalledWith({
       enabled: false,
-      authToken: "jwt-abc",
+      authToken: null,
       apiBaseUrl: "https://api.example.test",
       merchantPackages: [],
     });
@@ -81,7 +82,6 @@ describe("syncBackgroundPromptMonitorConfig", () => {
       enabled: false,
       authToken: null,
       apiBaseUrl: "https://api.example.test",
-      merchantPackages: [],
     });
   });
 
