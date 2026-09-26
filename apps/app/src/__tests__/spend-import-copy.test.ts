@@ -23,6 +23,18 @@ describe("spendImportUserMessage", () => {
     );
   });
 
+  it("maps an import interrupted on the server to the same on-our-side copy, not a wrong-file prompt", () => {
+    expect(spendImportUserMessage("PARSE_ABORTED")).toBe(
+      spendImportUserMessage("PERSIST_FAILED"),
+    );
+    expect(translateCopy(spendImportUserMessage("PARSE_ABORTED"), "th")).toBe(
+      "นำเข้าไม่สำเร็จที่ฝั่งเรา ลองไฟล์เดิมอีกครั้ง",
+    );
+    expect(translateCopy(spendImportUserMessage("PARSE_ABORTED"), "vi")).toBe(
+      "Nhập thất bại phía chúng tôi. Hãy thử lại cùng file.",
+    );
+  });
+
   it("maps unreadable parse codes to one CSV re-export prompt", () => {
     expect(spendImportUserMessage("BAD_DATE")).toBe(
       spendImportUserMessage("GOLDEN_SUM_MISMATCH"),
@@ -45,7 +57,9 @@ describe("spendImportUserMessage", () => {
     expect(translateCopy(spendImportUserMessage("SLIP_OCR_EMPTY"), "th")).toBe(
       "อ่านยอดเงินจากรูปสลิปนี้ไม่ได้ ลองรูปที่ชัดกว่า",
     );
-    expect(translateCopy(spendImportUserMessage("BANK_LINK_UNAVAILABLE"), "vi")).toBe(
+    expect(
+      translateCopy(spendImportUserMessage("BANK_LINK_UNAVAILABLE"), "vi"),
+    ).toBe(
       "Bank Open API chưa sẵn sàng. Hãy tải CSV — chúng tôi không hỏi đăng nhập ngân hàng.",
     );
   });
@@ -104,7 +118,11 @@ describe("spendImportSuccessCopy translation", () => {
     const copy = spendImportSuccessCopy(412, 3);
     const th = translateCopy(copy.text, "th", copy.values);
     const vi = translateCopy(copy.text, "vi", copy.values);
-    expect(th).toBe("นำเข้าเสร็จแล้ว เพิ่ม 412 รายการ ข้าม 3 รายการเพราะอ่านไม่ได้");
-    expect(vi).toBe("Nhập xong. Đã thêm 412 dòng, bỏ qua 3 dòng vì không đọc được.");
+    expect(th).toBe(
+      "นำเข้าเสร็จแล้ว เพิ่ม 412 รายการ ข้าม 3 รายการเพราะอ่านไม่ได้",
+    );
+    expect(vi).toBe(
+      "Nhập xong. Đã thêm 412 dòng, bỏ qua 3 dòng vì không đọc được.",
+    );
   });
 });

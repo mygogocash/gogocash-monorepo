@@ -1,3 +1,4 @@
+import { secureRandomUUID } from "@mobile/security/secureRandomId";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
@@ -17,7 +18,9 @@ export async function getCatalogHome() {
 
 export async function getCatalogProduct(slug: string) {
   const client = await getRequiredClient();
-  return client.get<CustomerCatalogProduct>(`/catalog/products/${encodeURIComponent(slug)}`);
+  return client.get<CustomerCatalogProduct>(
+    `/catalog/products/${encodeURIComponent(slug)}`,
+  );
 }
 
 export async function getCommerceCart(requestIdentity: MobileSessionIdentity) {
@@ -53,14 +56,17 @@ export async function createCommerceCheckoutSession(
   return client.post<CustomerCheckoutSession>(
     "/commerce/checkout/session",
     {
-      idempotency_key: `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      // CSPRNG via expo-crypto (Hermes has no `crypto` global).
+      idempotency_key: `mobile-${secureRandomUUID()}`,
     },
     undefined,
     { expectedSessionIdentity: requestIdentity },
   );
 }
 
-export async function getCommerceOrders(requestIdentity: MobileSessionIdentity) {
+export async function getCommerceOrders(
+  requestIdentity: MobileSessionIdentity,
+) {
   const client = await getRequiredClient();
   return client.get<CustomerOrder[]>("/commerce/orders", {
     expectedSessionIdentity: requestIdentity,

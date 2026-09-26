@@ -10,20 +10,53 @@ import {
   decideExceptionEmit,
   exceptionIdentityKey,
 } from "./exceptionTelemetryBudget";
+import { silenceVerboseConsoleInProduction } from "./productionConsole";
 
 let sentryStarted = false;
 
+/**
+ * Matched as substrings of the key with case and separators removed, so
+ * `bankAccount`, `bank_account` and `BANK-ACCOUNT` all hit `bankaccount`.
+ * Entries must therefore be lowercase with no separators.
+ */
 const sensitiveTelemetryKeys = [
-  "access_token",
+  "accesstoken",
+  "accountnumber",
   "authorization",
-  "bankAccount",
-  "callbackUrl",
+  "bankaccount",
+  "callbackurl",
+  "citizenid",
   "email",
   "mobile",
+  "nationalid",
+  "password",
   "phone",
+  "promptpay",
+  "secret",
   "token",
   "wallet",
 ];
+
+/** Sentry's own identifier fields; never masked as if they were numbers. */
+const telemetryIdentifierKeys = new Set([
+  "dist",
+  "event_id",
+  "parent_span_id",
+  "profile_id",
+  "replay_id",
+  "sentry_event_id",
+  "span_id",
+  "trace_id",
+]);
+
+// Thai phone numbers: +66 or a leading 0, grouped with optional spaces or
+// hyphens (081-234-5678, 08-1234-5678, 02-123-4567, +66 81 234 5678).
+const THAI_PHONE_NUMBER =
+  /(^|[^A-Za-z0-9])(?:\+66[ -]?\d{1,2}|0\d{1,2})[ -]?\d{3,4}[ -]?\d{4}(?![A-Za-z0-9])/g;
+// A standalone number, optionally hyphen-grouped (123-4-56789-0). Masked when
+// it has 10 or more digits: account, card, national ID and phone numbers.
+const DIGIT_GROUP = /(^|[^A-Za-z0-9])(\d+(?:-\d+)*)(?![A-Za-z0-9])/g;
+const MIN_MASKED_DIGITS = 10;
 
 export function getObservabilityConfig() {
   const env = getMobileEnv();
@@ -38,6 +71,8 @@ export function getObservabilityConfig() {
 }
 
 export function initObservability() {
+  // Before Sentry wraps the console, so its breadcrumbs behave as before.
+  silenceVerboseConsoleInProduction();
   const env = getObservabilityConfig();
 
   if (!sentryStarted && env.sentryDsn) {
@@ -186,6 +221,9 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
   }
 
   if (typeof value === "string") {
+    if (telemetryIdentifierKeys.has(key) && /^[0-9a-f-]+$/i.test(value)) {
+      return value;
+    }
     return redactTelemetryString(value);
   }
 
@@ -193,7 +231,7 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
 }
 
 function isSensitiveTelemetryKey(key: string): boolean {
-  const normalizedKey = key.toLowerCase();
+  const normalizedKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
 
   return sensitiveTelemetryKeys.some((sensitiveKey) =>
     normalizedKey.includes(sensitiveKey),
@@ -207,5 +245,11 @@ function redactTelemetryString(value: string): string {
       /\b(?:access_token|token)=[^&\s]+/gi,
       (match) => `${match.split("=")[0]}=[Filtered]`,
     )
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[Filtered]");
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[Filtered]")
+    .replace(THAI_PHONE_NUMBER, (_match, lead: string) => `${lead}[Filtered]`)
+    .replace(DIGIT_GROUP, (match, lead: string, digits: string) =>
+      digits.replace(/-/g, "").length >= MIN_MASKED_DIGITS
+        ? `${lead}[Filtered]`
+        : match,
+    );
 }

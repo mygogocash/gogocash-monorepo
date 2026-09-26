@@ -3,8 +3,10 @@ import {
   Linking,
   StyleSheet,
   type StyleProp,
+  View,
   type ViewStyle,
 } from "react-native";
+import { safeHttpsUrl } from "@mobile/api/safeHttpUrl";
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -49,12 +51,17 @@ export function HeroBannerLink({
   const isAbsoluteUrl = /^https?:\/\//i.test(banner.href);
 
   if (banner.linkKind !== "app" && isAbsoluteUrl) {
+    // Partner pages open over https; a URL carrying credentials opens nothing.
+    const externalHref = safeHttpsUrl(banner.href);
+    if (!externalHref) {
+      return <View style={StyleSheet.flatten(style)}>{children}</View>;
+    }
     return (
       <MotionPressable
         accessibilityRole="link"
         onPress={() => {
           track();
-          void Linking.openURL(banner.href);
+          void Linking.openURL(externalHref);
         }}
         pressScale={motion.scale.subtlePress}
         style={StyleSheet.flatten(style)}

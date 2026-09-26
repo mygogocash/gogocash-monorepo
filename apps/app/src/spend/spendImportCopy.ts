@@ -6,6 +6,7 @@ export function spendImportUserMessage(errorCode?: string | null): string {
     case "IN_FLIGHT":
       return "An import is already running. Wait a moment, then try again.";
     case "PERSIST_FAILED":
+    case "PARSE_ABORTED":
       return "Import failed on our side. Try the same file again.";
     case "BAD_DATE":
     case "BAD_AMOUNT":

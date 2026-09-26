@@ -11,6 +11,7 @@ import {
   emitConsentGranted,
   emitConsentRevoked,
 } from "@mobile/pdpa/consentAnalytics";
+import { consentIdEntropy } from "@mobile/security/secureRandomId";
 
 const STORAGE_KEY = webCookieConsentBanner.dismissedStorageKey;
 const DISMISSED_VALUE = "1";
@@ -137,9 +138,14 @@ function notifyConsentListeners(consent: GranularConsent): void {
   }
 }
 
+/**
+ * `c_<ts36>_<entropy>` — the API's anonymous-actor key accepts only this
+ * shape (`apps/api/src/analytics/actor-key.ts`). The entropy is a platform
+ * CSPRNG uuid with its hyphens removed (`secureRandomId.ts`). Ids already
+ * stored by earlier versions are read back unchanged.
+ */
 function generateConsentId(): string {
-  const rand = () => Math.random().toString(36).slice(2);
-  return `c_${Date.now().toString(36)}_${rand()}${rand()}`;
+  return `c_${Date.now().toString(36)}_${consentIdEntropy()}`;
 }
 
 async function clearCookieConsentDismissed(): Promise<void> {

@@ -76,6 +76,29 @@ describe("syncBackgroundPromptMonitorConfig", () => {
     });
   });
 
+  it("resolveBackgroundPromptMonitorConfig > given the monitor is disabled > then no auth token is handed to native storage", async () => {
+    await expect(resolveBackgroundPromptMonitorConfig(false)).resolves.toEqual({
+      enabled: false,
+      authToken: null,
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: [],
+    });
+  });
+
+  it("syncBackgroundPromptMonitorConfig > given the member turns prompts off while signed in > then the native write clears the token", async () => {
+    const syncBackgroundPromptConfig = vi.fn(async () => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    await syncBackgroundPromptMonitorConfig(detector, false, ["com.shopee.th"]);
+
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledWith({
+      enabled: false,
+      authToken: null,
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: ["com.shopee.th"],
+    });
+  });
+
   it("resolveBackgroundPromptMonitorConfig > forwards the merchant package allowlist", async () => {
     await expect(
       resolveBackgroundPromptMonitorConfig(true, {
@@ -168,7 +191,7 @@ describe("syncBackgroundPromptMonitorConfig", () => {
     // so B's own enable does not start with an empty list (#2556).
     expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
       enabled: false,
-      authToken: "jwt-b",
+      authToken: null,
       apiBaseUrl: "https://api.example.test",
     });
   });
@@ -204,7 +227,7 @@ describe("syncBackgroundPromptMonitorConfig", () => {
     // so B's own enable does not start with an empty list (#2556).
     expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
       enabled: false,
-      authToken: "jwt-b",
+      authToken: null,
       apiBaseUrl: "https://api.example.test",
     });
   });

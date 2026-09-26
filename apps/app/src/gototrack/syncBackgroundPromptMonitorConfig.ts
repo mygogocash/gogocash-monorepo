@@ -69,8 +69,10 @@ export async function resolveBackgroundPromptMonitorConfig(
       "SESSION_CHANGED",
     );
   }
+  // Native storage only holds the session token while the monitor is on; a
+  // disabled (or fail-closed) write passes null, which clears the stored copy.
   const authToken =
-    session && typeof session.access_token === "string"
+    enabled === true && session && typeof session.access_token === "string"
       ? session.access_token
       : null;
 
