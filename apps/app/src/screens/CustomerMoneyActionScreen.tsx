@@ -1393,6 +1393,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             });
             withdrawCommandRef.current = command;
 
+            // Stablecoin-only markets use this rail on native Android too, so
+            // it is attested like bank transfer: a fresh challenge per attempt,
+            // bound to this command's Idempotency-Key. No headers on web/iOS.
+            integrity = await getPlayIntegrityHeaders({
+              action: "withdraw.manual",
+              idempotencyKey: command.key,
+              post: playIntegrityChallengePost(client, requestIdentity),
+            });
+
             const submitScope = resolveWithdrawCommandUserScope(
               await sessionStore.getSession(),
             );
@@ -1409,6 +1418,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 currency: manualCurrency,
               },
               command.key,
+              integrity.headers,
             );
             if (
               !mobileSessionMatchesIdentity(

@@ -471,6 +471,47 @@ describe("createWithdrawApi", () => {
         "Idempotency-Key": "idem-123",
       });
     });
+
+    it("requestManual > given extra headers > merges them after the Idempotency-Key", async () => {
+      const client = createBaseClient();
+      client.post.mockResolvedValueOnce({
+        success: true,
+        data: { _id: "manual-1", status: "pending", currency: "USDT" },
+      });
+      const api = createWithdrawApi(client);
+      const address = `0x${"c".repeat(40)}`;
+
+      await api.requestManual(
+        { address, amount: 12, currency: "USDT" },
+        "manual-idem-123",
+        integrityHeaders,
+      );
+
+      expect(client.post).toHaveBeenCalledWith(
+        "/withdraw/request-manual",
+        { address, amount: 12, currency: "USDT" },
+        { "Idempotency-Key": "manual-idem-123", ...integrityHeaders },
+      );
+    });
+
+    it("requestManual > given empty extra headers > sends only the Idempotency-Key", async () => {
+      const client = createBaseClient();
+      client.post.mockResolvedValueOnce({
+        success: true,
+        data: { _id: "manual-1", status: "pending", currency: "USDT" },
+      });
+      const api = createWithdrawApi(client);
+
+      await api.requestManual(
+        { address: `0x${"c".repeat(40)}`, amount: 12, currency: "USDT" },
+        "manual-idem-123",
+        {},
+      );
+
+      expect(client.post.mock.calls[0][2]).toEqual({
+        "Idempotency-Key": "manual-idem-123",
+      });
+    });
   });
 
   it("submitBankTransfer > given includeMyCashback true > posts include_mycashback true (#1159)", async () => {

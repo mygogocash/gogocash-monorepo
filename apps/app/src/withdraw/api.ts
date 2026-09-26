@@ -372,6 +372,7 @@ export function createWithdrawApi(
     async requestManual(
       request: ManualWithdrawRequest,
       idempotencyKey: string,
+      extraHeaders?: Record<string, string>,
     ) {
       if (!idempotencyKey) {
         throw new Error("requestManual requires an Idempotency-Key");
@@ -402,6 +403,7 @@ export function createWithdrawApi(
         },
         {
           "Idempotency-Key": idempotencyKey,
+          ...extraHeaders,
         },
       );
 

@@ -20,6 +20,8 @@ const auth = vi.hoisted(() => ({
   session: {
     _id: "customer-1",
     access_token: "private-backend-jwt",
+    // Set per test: a stablecoin-only market opens the manual (crypto) rail.
+    market: undefined as string | undefined,
   },
 }));
 const observability = vi.hoisted(() => ({ captureHandledException: vi.fn() }));
@@ -150,6 +152,21 @@ function enterValidWithdrawal() {
   fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
 }
 
+function enterValidManualWithdrawal() {
+  fireEvent.change(screen.getByPlaceholderText("0.00"), {
+    target: { value: "25" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("0x… MiniPay wallet address"), {
+    target: { value: `0x${"a".repeat(40)}` },
+  });
+}
+
+function manualCalls() {
+  return backend.post.mock.calls.filter(
+    ([path]) => path === "/withdraw/request-manual",
+  );
+}
+
 function bankTransferCalls() {
   return backend.post.mock.calls.filter(
     ([path]) => path === "/withdraw/bank-transfer",
@@ -169,6 +186,7 @@ describe("Play Integrity on the withdraw screen", () => {
     integrity.maybeShowPlayIntegrityRemediation.mockResolvedValue(false);
     for (const spy of Object.values(analytics)) spy.mockReset();
     globalThis.localStorage.clear();
+    auth.session.market = undefined;
   });
 
   it("bank transfer > challenges for the same Idempotency-Key and sends the integrity headers with it", async () => {
@@ -311,5 +329,122 @@ describe("Play Integrity on the withdraw screen", () => {
       screen.queryByText(/Could not save your withdrawal method/),
     ).toBeNull();
     expect(observability.captureHandledException).not.toHaveBeenCalled();
+  });
+  describe("manual (stablecoin) withdrawal", () => {
+    beforeEach(() => {
+      // VN is stablecoin-only, so the crypto rail is the only one offered on
+      // every platform, native Android included.
+      auth.session.market = "VN";
+    });
+
+    it("Android > challenges for the same Idempotency-Key and sends the integrity headers with it", async () => {
+      backend.post.mockImplementation((path: string) => {
+        if (path === "/withdraw/request-manual") {
+          return Promise.resolve({
+            data: { _id: "withdraw-manual-1", status: "pending" },
+            success: true,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected POST ${path}`));
+      });
+
+      renderScreen("withdraw");
+      enterValidManualWithdrawal();
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+      await waitFor(() => expect(manualCalls()).toHaveLength(1));
+      const [, body, headers, requestOptions] = manualCalls()[0];
+      expect(body).toEqual({
+        address: `0x${"a".repeat(40)}`,
+        amount: 25,
+        currency: expect.any(String),
+      });
+      const idempotencyKey = (headers as Record<string, string>)["Idempotency-Key"];
+      expect(idempotencyKey).toEqual(expect.any(String));
+      expect(headers).toEqual({
+        "Idempotency-Key": idempotencyKey,
+        ...INTEGRITY_RESULT.headers,
+      });
+      expect(requestOptions).toEqual({
+        expectedSessionIdentity: {
+          accessToken: "private-backend-jwt",
+          accountId: "customer-1",
+        },
+      });
+      expect(integrity.getPlayIntegrityHeaders).toHaveBeenCalledTimes(1);
+      expect(integrity.getPlayIntegrityHeaders).toHaveBeenCalledWith({
+        action: "withdraw.manual",
+        idempotencyKey,
+        post: expect.any(Function),
+      });
+      expect(bankTransferCalls()).toHaveLength(0);
+    });
+
+    it("web > sends only the Idempotency-Key and never asks for a challenge", async () => {
+      const actual = await vi.importActual<
+        typeof import("@mobile/withdraw/playIntegrity")
+      >("@mobile/withdraw/playIntegrity");
+      // The real helper: happy-dom renders react-native-web, so Platform.OS is "web".
+      integrity.getPlayIntegrityHeaders.mockImplementation(
+        actual.getPlayIntegrityHeaders,
+      );
+      backend.post.mockImplementation((path: string) => {
+        if (path === "/withdraw/request-manual") {
+          return Promise.resolve({
+            data: { _id: "withdraw-manual-1", status: "pending" },
+            success: true,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected POST ${path}`));
+      });
+
+      renderScreen("withdraw");
+      enterValidManualWithdrawal();
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+      await waitFor(() => expect(manualCalls()).toHaveLength(1));
+      const [, , headers] = manualCalls()[0];
+      expect(Object.keys(headers as Record<string, string>)).toEqual([
+        "Idempotency-Key",
+      ]);
+      expect(
+        backend.post.mock.calls.filter(
+          ([path]) => path === actual.PLAY_INTEGRITY_CHALLENGE_PATH,
+        ),
+      ).toHaveLength(0);
+    });
+
+    it("refused > offers the remediation dialog, then shows the device copy", async () => {
+      const refusal = new ApiError(
+        playIntegrityErrorMessages.deviceNotVerified,
+        403,
+        "PLAY_INTEGRITY_FAILED",
+        undefined,
+        undefined,
+        { remediation: "GET_INTEGRITY" },
+      );
+      backend.post.mockImplementation((path: string) =>
+        path === "/withdraw/request-manual"
+          ? Promise.reject(refusal)
+          : Promise.reject(new Error(`Unexpected POST ${path}`)),
+      );
+
+      renderScreen("withdraw");
+      enterValidManualWithdrawal();
+      fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+      expect(
+        await screen.findByText(inBanner(playIntegrityErrorMessages.deviceNotVerified)),
+      ).toBeTruthy();
+      expect(integrity.maybeShowPlayIntegrityRemediation).toHaveBeenCalledWith(
+        refusal,
+        INTEGRITY_RESULT,
+      );
+      expect(screen.queryByText(/Could not complete withdrawal/)).toBeNull();
+      expect(observability.captureHandledException).not.toHaveBeenCalledWith(
+        refusal,
+        expect.anything(),
+      );
+    });
   });
 });
