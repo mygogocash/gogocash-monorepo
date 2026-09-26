@@ -100,7 +100,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontSize: v2Typography.body,
-      fontWeight: "650",
+      fontWeight: "600",
       lineHeight: 20,
     },
     meta: {
