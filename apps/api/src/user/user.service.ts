@@ -574,6 +574,10 @@ export class UserService {
     await convertReferralVisitToMember(
       {
         funnelModel: this.referralFunnelDayModel,
+        // Required in practice: without the member's creation time nothing
+        // converts, because a link tapped by an existing member must not be
+        // stamped with their id (#2819).
+        userModel: this.userModel,
         visitModel: this.referralVisitModel,
       },
       {
@@ -2241,6 +2245,29 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `PDPA consent link detachment failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2819 — the invited-friend visits this member converted. Conversion
+      // takes the ninety-day expiry off those rows (referral-visit-conversion.ts)
+      // and the forget screen reaches only unconverted ones, so this is the
+      // only step that removes them; without it they outlived the account for
+      // good. They are found by the real user id conversion stamped on them.
+      // Unconverted rows are left to the forget screen and their own expiry.
+      try {
+        const wipedVisits = await this.referralVisitModel?.deleteMany({
+          converted_user_id: user._id,
+        });
+        if ((wipedVisits?.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wipedVisits?.deletedCount} converted referral visit(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Converted referral visit purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

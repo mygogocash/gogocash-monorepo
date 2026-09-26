@@ -45,8 +45,9 @@ export class ReferralVisit {
    *
    * The conversion the owner chose therefore lands on the ROW rather than in
    * this string: the row keeps its trail and gains the real user id, which is
-   * how one invitation stays one story from click to first purchase. That step
-   * is not wired yet; nothing writes a member onto a visit today.
+   * how one invitation stays one story from click to first purchase. The
+   * sign-in that mints a session does it (`referral-visit-conversion.ts`), but
+   * only for rows first seen at or before the account was created (#2819).
    */
   @Prop({ type: String, required: true })
   view_id: string;

@@ -8,11 +8,15 @@ import {
 const FRIEND = new Types.ObjectId('6a78a0fa0b79a708a0801115');
 const INVITER = new Types.ObjectId('6a78a0fa0b79a708a0801999');
 const NOW = new Date('2026-09-17T04:00:00.000Z');
+/** When the friend's account was created: just after they opened the link. */
+const JOINED = new Date('2026-09-10T00:00:00.000Z');
 
 const VISITS = [
   {
     converted_at: new Date('2026-09-10T00:00:00.000Z'),
     converted_user_id: FRIEND,
+    first_seen_at: new Date('2026-09-09T23:50:00.000Z'),
+    last_seen_at: new Date('2026-09-09T23:50:00.000Z'),
     referral_code: 'K7M2QX',
   },
 ];
@@ -26,7 +30,10 @@ function deps(over: Record<string, unknown> = {}) {
       find: jest.fn().mockReturnValue({
         limit: () => ({
           lean: () => ({
-            exec: () => Promise.resolve([{ _id: FRIEND, referred_by: '' }]),
+            exec: () =>
+              Promise.resolve([
+                { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+              ]),
           }),
         }),
       }),
@@ -140,7 +147,10 @@ describe('referral reconciliation', () => {
         find: jest.fn().mockReturnValue({
           limit: () => ({
             lean: () => ({
-              exec: () => Promise.resolve([{ _id: FRIEND, referred_by: '' }]),
+              exec: () =>
+                Promise.resolve([
+                  { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+                ]),
             }),
           }),
         }),
@@ -205,7 +215,10 @@ describe('referral reconciliation > reaching everybody it could fix', () => {
       referred_by: '',
       note: `member ${i} nobody ever invited`,
     }));
-    const everyone = [...decoys, { _id: FRIEND, referred_by: '' }];
+    const everyone = [
+      ...decoys,
+      { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+    ];
 
     const d = deps({
       /*
@@ -357,5 +370,105 @@ describe('referral reconciliation > the rescued invitation earns points too', ()
     });
 
     expect(summary.credited).toBe(1);
+  });
+});
+
+describe('referral reconciliation > only invitations opened before the account existed', () => {
+  function friendWithVisits(
+    friend: Record<string, unknown>,
+    visits: Record<string, unknown>[],
+  ) {
+    return deps({
+      userModel: {
+        find: jest.fn().mockReturnValue({
+          limit: () => ({
+            lean: () => ({ exec: () => Promise.resolve([friend]) }),
+          }),
+        }),
+        updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      },
+      visitModel: {
+        find: jest.fn().mockReturnValue({
+          lean: () => ({ exec: () => Promise.resolve(visits) }),
+          limit: () => ({
+            lean: () => ({ exec: () => Promise.resolve(visits) }),
+          }),
+        }),
+      },
+    });
+  }
+
+  /*
+   * An invitation can only have brought in somebody who was not yet a member.
+   * A link opened after the account was created — an existing member tapping
+   * a friend's share — says who they clicked, not who invited them, and the
+   * app never lets a signed-in member adopt a pending invite. Rows like that
+   * were converted by earlier sign-ins and refreshes, so they are already in
+   * the collection; the reconcile has to refuse them itself.
+   */
+  it('given one link opened before joining and a later one opened after > then only the earlier inviter is credited', async () => {
+    const d = friendWithVisits(
+      { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+      [
+        VISITS[0],
+        {
+          converted_at: new Date('2026-09-15T00:00:00.000Z'),
+          converted_user_id: FRIEND,
+          first_seen_at: new Date('2026-09-14T00:00:00.000Z'),
+          last_seen_at: new Date('2026-09-14T00:00:00.000Z'),
+          referral_code: 'LATEONE',
+        },
+      ],
+    );
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.resolveCode).toHaveBeenCalledWith('K7M2QX');
+    expect(d.resolveCode).not.toHaveBeenCalledWith('LATEONE');
+    expect(summary).toMatchObject({ creditable: 1, credited: 1 });
+  });
+
+  it('given every link was opened after joining > then nobody is credited', async () => {
+    const d = friendWithVisits(
+      { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+      [
+        {
+          converted_at: new Date('2026-09-15T00:00:00.000Z'),
+          converted_user_id: FRIEND,
+          first_seen_at: new Date('2026-09-14T00:00:00.000Z'),
+          last_seen_at: new Date('2026-09-14T00:00:00.000Z'),
+          referral_code: 'LATEONE',
+        },
+      ],
+    );
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.resolveCode).not.toHaveBeenCalled();
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ creditable: 0, credited: 0, examined: 1 });
+  });
+
+  /*
+   * Without a creation time there is no telling a new friend from a member of
+   * five years, so the friend is left for the operator queue rather than
+   * credited on a guess.
+   */
+  it('given the account has no creation time > then nobody is credited', async () => {
+    const d = friendWithVisits({ _id: FRIEND, referred_by: '' }, VISITS);
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ creditable: 0, credited: 0, examined: 1 });
   });
 });

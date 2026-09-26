@@ -29,6 +29,15 @@ import { resolveReferralViewId } from './referral-view-id';
  * id together. That moment recurs on every sign-in, which is why the filter
  * refuses rows already converted: without it an account created in March would
  * be re-stamped, and re-counted, on every login afterwards.
+ *
+ * It also recurs on every token refresh, and the link beacon fires for members
+ * who are already signed in. So the filter refuses one more kind of row: a
+ * visit first seen AFTER the account was created. That person was a member
+ * when they tapped the link, not a visitor, and stamping their id on it would
+ * let the nightly reconcile make an existing member somebody's referee — the
+ * app itself never lets a signed-in member adopt a pending invite. Those rows
+ * are left exactly as they are, expiry included, so they clear away like any
+ * stranger's.
  */
 
 export interface ReferralVisitConversionDeps {
@@ -44,6 +53,20 @@ export interface ReferralVisitConversionDeps {
       update: Record<string, unknown>,
       options?: Record<string, unknown>,
     ): Promise<unknown>;
+  };
+  /**
+   * Where the member's account creation time is read — the line every visit
+   * is judged against.
+   *
+   * Optional only so the type does not force it on every caller. Without it
+   * nothing converts: a member whose age cannot be read cannot be told apart
+   * from one who joined years before the click, and guessing hands them the
+   * invite.
+   */
+  userModel?: {
+    findById(id: Types.ObjectId): {
+      select(fields: string): { lean(): { exec(): Promise<unknown> } };
+    };
   };
 }
 
@@ -81,13 +104,24 @@ export async function convertReferralVisitToMember(
 
   const now = input.now ?? new Date();
   try {
+    const memberId = new Types.ObjectId(userId);
+    const joinedAt = await accountCreatedAt(deps, memberId);
+    if (!joinedAt) return;
+
     const converted = await deps.visitModel.updateMany(
-      { converted_user_id: { $exists: false }, view_id: viewId },
+      {
+        converted_user_id: { $exists: false },
+        // At or before, not strictly before: the link was open as the account
+        // was made. A row without a first-seen time never matches, which is
+        // the safe side of not knowing.
+        first_seen_at: { $lte: joinedAt },
+        view_id: viewId,
+      },
       {
         $addToSet: { steps_reached: 'signup_completed' },
         $set: {
           converted_at: now,
-          converted_user_id: new Types.ObjectId(userId),
+          converted_user_id: memberId,
         },
         $unset: { expires_at: '' },
       },
@@ -118,4 +152,20 @@ export async function convertReferralVisitToMember(
   } catch {
     // Deliberately silent: see the contract above.
   }
+}
+
+async function accountCreatedAt(
+  deps: ReferralVisitConversionDeps,
+  memberId: Types.ObjectId,
+): Promise<Date | null> {
+  if (!deps.userModel) return null;
+  const member = await deps.userModel
+    .findById(memberId)
+    .select('createdAt')
+    .lean()
+    .exec();
+  const raw = (member as { createdAt?: unknown } | null)?.createdAt;
+  const at =
+    raw instanceof Date ? raw : typeof raw === 'string' ? new Date(raw) : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
 }

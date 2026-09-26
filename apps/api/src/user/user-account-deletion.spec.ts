@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, Provider } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -8,6 +8,7 @@ import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-delet
 import { UserService } from './user.service';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { ReferralVisit } from './schemas/referral-visit.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
@@ -18,6 +19,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { rowMatches } from 'src/test-support/row-matches';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -113,6 +115,15 @@ describe('UserService account deletion', () => {
     // No old (cutover) project unless a test sets one up (#2798).
     (getSecondaryAdminAuth as jest.Mock).mockReturnValue(null);
 
+    service = await compileService();
+  });
+
+  /**
+   * The service over this file's mocks. Optional models the module graph
+   * supplies but most tests do not need are left out unless `extra` adds them,
+   * so the default construction is also the "model absent" one.
+   */
+  async function compileService(extra: Provider[] = []): Promise<UserService> {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
@@ -159,11 +170,12 @@ describe('UserService account deletion', () => {
           provide: PlayIntegrityMemberDataService,
           useValue: playIntegrityData,
         },
+        ...extra,
       ],
     }).compile();
 
-    service = module.get(UserService);
-  });
+    return module.get(UserService);
+  }
 
   it('requestAccountDeletion > given a first request > then schedules the anonymizing purge 30 days out', async () => {
     const now = new Date('2026-07-11T00:00:00Z');
@@ -420,6 +432,145 @@ describe('UserService account deletion', () => {
 
     expect(updateOne).not.toHaveBeenCalled();
     expect(purged).toBe(0);
+  });
+
+  /**
+   * #2819 — conversion takes the ninety-day expiry off an invited friend's
+   * visit rows and stamps the member's user id on them, and the forget screen
+   * reaches only rows that are NOT converted. So nothing but account erasure
+   * can remove a member's converted visits; without it they outlived the
+   * account for good, against the notice's "deleted within 90 days of closure".
+   */
+  describe('purgeDueAccountDeletions > converted referral visits (#2819)', () => {
+    let deleteManyReferralVisits: jest.Mock;
+
+    beforeEach(async () => {
+      deleteManyReferralVisits = jest
+        .fn()
+        .mockResolvedValue({ deletedCount: 0 });
+      service = await compileService([
+        {
+          provide: getModelToken(ReferralVisit.name),
+          useValue: { deleteMany: deleteManyReferralVisits },
+        },
+      ]);
+    });
+
+    it('given a member with converted visits > then they are deleted by the member id, before the anonymizing write', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-visits',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteManyReferralVisits).toHaveBeenCalledTimes(1);
+      expect(deleteManyReferralVisits).toHaveBeenCalledWith({
+        converted_user_id: dueUser._id,
+      });
+      // Stored as an ObjectId (referral-visit.schema.ts); a hex string would
+      // match nothing and the rows would quietly survive.
+      expect(
+        deleteManyReferralVisits.mock.calls[0][0].converted_user_id,
+      ).toBeInstanceOf(Types.ObjectId);
+      expect(deleteManyReferralVisits.mock.invocationCallOrder[0]).toBeLessThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given other members and strangers in the collection > then only the visits converted to this member go, and a rerun deletes nothing more', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-visits-mine',
+      };
+      // A separate instance of the same id, as a read from Mongo would give.
+      const mine = {
+        view_id: 'view-a',
+        converted_user_id: new Types.ObjectId(dueUser._id.toHexString()),
+      };
+      const mineOnAnotherInvite = {
+        view_id: 'view-b',
+        converted_user_id: new Types.ObjectId(dueUser._id.toHexString()),
+      };
+      const someoneElses = {
+        view_id: 'view-c',
+        converted_user_id: new Types.ObjectId(),
+      };
+      // Unconverted rows belong to the forget screen and the TTL, not here.
+      const stranger = { view_id: 'view-a', expires_at: new Date() };
+      let rows: Record<string, unknown>[] = [
+        mine,
+        mineOnAnotherInvite,
+        someoneElses,
+        stranger,
+      ];
+      deleteManyReferralVisits.mockImplementation(
+        async (filter: Record<string, unknown>) => {
+          const before = rows.length;
+          rows = rows.filter((row) => !matchesMongoFilter(filter, row));
+          return { deletedCount: before - rows.length };
+        },
+      );
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const first = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(rows).toEqual([someoneElses, stranger]);
+      expect(first).toBe(1);
+
+      // The same account again, as when a later night picks it back up.
+      const second = await service.purgeDueAccountDeletions(
+        new Date('2026-08-12T00:00:00Z'),
+      );
+
+      await expect(
+        deleteManyReferralVisits.mock.results[1].value,
+      ).resolves.toEqual({ deletedCount: 0 });
+      expect(rows).toEqual([someoneElses, stranger]);
+      expect(second).toBe(1);
+    });
+
+    it('given the visit purge fails > then the account is retried next run, not half-anonymized', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-visits-fail',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      deleteManyReferralVisits.mockRejectedValue(
+        new Error('mongo unreachable'),
+      );
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(purged).toBe(0);
+    });
+
+    it('given no visit model is wired > then the rest of the erasure still completes', async () => {
+      // The default construction leaves the optional model out.
+      service = await compileService();
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-visits-absent',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteManyReferralVisits).not.toHaveBeenCalled();
+      expect(updateOne).toHaveBeenCalledTimes(1);
+      expect(purged).toBe(1);
+    });
   });
 
   it('purgeDueAccountDeletions > retries later when GoGoPass cleanup cannot fence entitlement', async () => {

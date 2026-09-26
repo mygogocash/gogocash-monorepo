@@ -43,8 +43,11 @@ export const REFERRAL_EVIDENCE = [
 export type ReferralEvidence = (typeof REFERRAL_EVIDENCE)[number];
 
 export interface ReferralAttributionRow {
+  _id?: unknown;
   referral_code?: unknown;
   converted_at?: unknown;
+  first_seen_at?: unknown;
+  last_seen_at?: unknown;
 }
 
 export interface ReferralTypedCodeRow {
@@ -99,7 +102,19 @@ export function resolveReferralAttribution(
       // member's. Crediting from one would hand an inviter somebody else's
       // friend.
       .filter((row) => Boolean(row.converted_at))
-      .map((row) => ({ at: row.converted_at, code: text(row.referral_code) })),
+      /*
+       * Ranked by the CLICK, never by the conversion. One sign-in converts
+       * every row on the install in a single write, so they all share one
+       * converted_at and ranking by it was a tie that the database's return
+       * order settled — usually for the oldest link. converted_at says whether
+       * a row counts; it has no say in which one wins.
+       */
+      .map((row) => ({
+        at: row.last_seen_at,
+        code: text(row.referral_code),
+        id: idText(row._id),
+        then: row.first_seen_at,
+      })),
   );
   if (fromRoute) {
     return {
@@ -177,15 +192,47 @@ function strongestEvidence(input: ReferralAttributionInput): ReferralEvidence {
  * Most recent wins — the founder's rule for links since 2026-08-11. The
  * backward check has to agree with the forward one, or the same friend would
  * be credited to different inviters depending on which system was asked.
+ *
+ * Ties are broken, never left to input order: the same friend must name the
+ * same inviter every night, whatever order the database hands the rows back
+ * in. A tie on `at` is ordinary rather than rare — a member step after sign-up
+ * stamps one last_seen_at on every row the friend has — so `then` (when the
+ * link was first opened) goes next, then the row id (later written wins), and
+ * the code last so even rows carrying none of those still give one answer.
  */
-function mostRecent(rows: { at: unknown; code: string }[]): string | null {
+function mostRecent(
+  rows: { at: unknown; code: string; then?: unknown; id?: string }[],
+): string | null {
   const usable = rows.filter((row) => row.code !== '');
   if (!usable.length) return null;
-  return [...usable].sort((a, b) => dateValue(b.at) - dateValue(a.at))[0].code;
+  return [...usable].sort(
+    (a, b) =>
+      dateValue(b.at) - dateValue(a.at) ||
+      dateValue(b.then) - dateValue(a.then) ||
+      compareText(b.id ?? '', a.id ?? '') ||
+      compareText(a.code, b.code),
+  )[0].code;
 }
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * A row id as comparable text. Object ids are fixed-width hex, so comparing
+ * the text orders them the way their bytes are ordered — time first.
+ */
+function idText(value: unknown): string {
+  if (typeof value === 'string') return value.trim().toLowerCase();
+  if (value && typeof value === 'object' && 'toHexString' in value) {
+    const hex = (value as { toHexString: () => unknown }).toHexString();
+    return typeof hex === 'string' ? hex.toLowerCase() : '';
+  }
+  return '';
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function dateValue(value: unknown): number {

@@ -1,3 +1,5 @@
+import { Types } from 'mongoose';
+
 import {
   REFERRAL_EVIDENCE,
   resolveReferralAttribution,
@@ -65,16 +67,146 @@ describe('referral attribution', () => {
       visits: [
         visit({
           converted_at: new Date('2026-09-01T00:00:00.000Z'),
+          last_seen_at: new Date('2026-09-01T00:00:00.000Z'),
           referral_code: 'OLDONE',
         }),
         visit({
           converted_at: new Date('2026-09-12T00:00:00.000Z'),
+          last_seen_at: new Date('2026-09-12T00:00:00.000Z'),
           referral_code: 'NEWONE',
         }),
       ],
     });
 
     expect(answer.candidate?.inviterCode).toBe('NEWONE');
+  });
+
+  /*
+   * "Most recent" means the most recent CLICK. One sign-in converts every row
+   * on the install in a single write, so every row carries the same
+   * converted_at — ranking by it was a tie, and the tie went to whatever order
+   * the database returned, usually the oldest link. converted_at still decides
+   * WHETHER a row counts; it no longer decides which one wins.
+   */
+  it('given two links converted in the same sign-in > then the one clicked last wins, whatever order the rows arrive in', () => {
+    const signedIn = new Date('2026-09-12T08:00:00.000Z');
+    const older = visit({
+      converted_at: signedIn,
+      first_seen_at: new Date('2026-09-02T00:00:00.000Z'),
+      last_seen_at: new Date('2026-09-02T00:00:00.000Z'),
+      referral_code: 'OLDONE',
+    });
+    const newer = visit({
+      converted_at: signedIn,
+      first_seen_at: new Date('2026-09-11T00:00:00.000Z'),
+      last_seen_at: new Date('2026-09-11T00:00:00.000Z'),
+      referral_code: 'NEWONE',
+    });
+
+    for (const visits of [
+      [older, newer],
+      [newer, older],
+    ]) {
+      expect(
+        resolveReferralAttribution({ referredBy: null, visits }).candidate
+          ?.inviterCode,
+      ).toBe('NEWONE');
+    }
+  });
+
+  it('given a link opened first but clicked again last > then that last click wins over a link opened later', () => {
+    // A friend opens A, then B, then taps A again and signs up. Both rows are
+    // converted by that one sign-in, so converted_at cannot separate them, and
+    // first-opened order points at B. The click time is what says A.
+    const signedIn = new Date('2026-09-12T08:00:00.000Z');
+    const reclicked = visit({
+      converted_at: signedIn,
+      first_seen_at: new Date('2026-09-01T00:00:00.000Z'),
+      last_seen_at: new Date('2026-09-12T07:55:00.000Z'),
+      referral_code: 'AAGAIN',
+    });
+    const openedLater = visit({
+      converted_at: signedIn,
+      first_seen_at: new Date('2026-09-05T00:00:00.000Z'),
+      last_seen_at: new Date('2026-09-05T00:00:00.000Z'),
+      referral_code: 'BLATER',
+    });
+
+    for (const visits of [
+      [reclicked, openedLater],
+      [openedLater, reclicked],
+    ]) {
+      expect(
+        resolveReferralAttribution({ referredBy: null, visits }).candidate
+          ?.inviterCode,
+      ).toBe('AAGAIN');
+    }
+  });
+
+  /*
+   * A member step after sign-up (a phone verified, a first purchase) stamps
+   * the same last_seen_at on every one of the friend's rows, so a tie on the
+   * click time is ordinary rather than rare. The link first opened most
+   * recently is the next-best reading of "most recent".
+   */
+  it('given the click times tie > then the link first opened most recently wins', () => {
+    const stepped = new Date('2026-09-14T00:00:00.000Z');
+    const older = visit({
+      first_seen_at: new Date('2026-09-02T00:00:00.000Z'),
+      last_seen_at: stepped,
+      referral_code: 'OLDONE',
+    });
+    const newer = visit({
+      first_seen_at: new Date('2026-09-11T00:00:00.000Z'),
+      last_seen_at: stepped,
+      referral_code: 'NEWONE',
+    });
+
+    for (const visits of [
+      [older, newer],
+      [newer, older],
+    ]) {
+      expect(
+        resolveReferralAttribution({ referredBy: null, visits }).candidate
+          ?.inviterCode,
+      ).toBe('NEWONE');
+    }
+  });
+
+  /*
+   * Two rows that agree on every timestamp still have to produce one answer.
+   * Letting the database's return order decide would credit different
+   * inviters on different nights for the same friend.
+   */
+  it('given a complete tie > then the answer does not depend on row order', () => {
+    const at = new Date('2026-09-11T00:00:00.000Z');
+    const a = visit({
+      _id: new Types.ObjectId('6a78a0fa0b79a708a0800001'),
+      converted_at: at,
+      first_seen_at: at,
+      last_seen_at: at,
+      referral_code: 'AAAAAA',
+    });
+    const b = visit({
+      _id: new Types.ObjectId('6a78a0fa0b79a708a0800002'),
+      converted_at: at,
+      first_seen_at: at,
+      last_seen_at: at,
+      referral_code: 'BBBBBB',
+    });
+
+    const forward = resolveReferralAttribution({
+      referredBy: null,
+      visits: [a, b],
+    });
+    const backward = resolveReferralAttribution({
+      referredBy: null,
+      visits: [b, a],
+    });
+
+    expect(forward.candidate).toEqual(backward.candidate);
+    // The later row id: the row that was written last.
+    expect(forward.candidate?.inviterCode).toBe('BBBBBB');
   });
 
   /*

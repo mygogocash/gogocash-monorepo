@@ -18,9 +18,13 @@ import { resolveAnalyticsActor } from '../analytics/actor-key';
  *     knows this install by, so deleting them really does delete the visitor;
  *   - the same phone still resolves to the same view id on a later click, which
  *     is what makes a trail a trail;
- *   - erasure already works. `actor-key.ts` recomputes the same HMAC from a raw
- *     id and deletes what matches, so an erase request reaches these rows
- *     without this module doing anything.
+ *   - each kind of row has its own way out. A stranger's rows are found the way
+ *     they were written: `referral-view-forget.ts` recomputes this HMAC from
+ *     the install's consent id and deletes the unconverted rows that match,
+ *     and any left expire ninety days after the last click. A member's rows
+ *     lose that expiry at conversion, so account erasure deletes them by
+ *     `converted_user_id` instead (#2819). `actor-key.ts` only computes the
+ *     hash; it deletes nothing.
  *
  * It deliberately borrows `resolveAnalyticsActor` rather than hashing its own:
  * one secret, one rotation story, one deletion path. The documented cost of
