@@ -400,6 +400,37 @@ test('app-web nginx runtime upgrades Alpine expat past CVE-2026-66046/76641', ()
   }
 });
 
+test('app-web nginx runtime pins a libexpat floor past CVE-2026-93990', () => {
+  // The app-web candidate scan failed on every commit from 2026-09-24 07:16Z
+  // with nothing in the repo changed: Trivy's database added HIGH
+  // CVE-2026-93990 against libexpat 2.8.4-r0 (fixed 2.8.5-r0, already in
+  // Alpine v3.24). A bare `libexpat` in the upgrade line did not help: the RUN
+  // text never changed, so Depot reused the cached layer built before 2.8.5
+  // existed, and the scanned image still carried 2.8.4-r0.
+  //
+  // A version floor changes the RUN text (busting that stale layer) and, unlike
+  // an exact pin, keeps resolving when Alpine ships a later revision. It must be
+  // quoted: an unquoted `>` in the RUN shell is a redirect.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*"libexpat>=2\.8\.5-r0"/,
+      `${file} runtime must upgrade libexpat to >=2.8.5-r0, quoted (CVE-2026-93990)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      /apk add[^\n]*[^"]libexpat>=/,
+      `${file} must quote the libexpat floor so the shell does not redirect`,
+    );
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
   // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
   // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine then
