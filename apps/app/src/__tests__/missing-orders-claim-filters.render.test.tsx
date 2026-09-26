@@ -166,6 +166,18 @@ describe("Missing Orders claim list > the filter toolbar", () => {
     });
   });
 
+  it("status > offers All statuses, Pending, Approved and Rejected only", async () => {
+    await openReviewTab();
+
+    fireEvent.click(screen.getByRole("button", { name: /Status/ }));
+
+    for (const label of ["All statuses", "Pending", "Approved", "Rejected"]) {
+      expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    }
+    // "Under review" stays the section tab's name, but is no longer a status choice.
+    expect(screen.queryByRole("button", { name: "Under review" })).toBeNull();
+  });
+
   it("status > given Rejected picked > then the API is asked for that status", async () => {
     await openReviewTab();
 

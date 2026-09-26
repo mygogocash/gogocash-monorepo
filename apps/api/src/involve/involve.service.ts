@@ -1423,6 +1423,26 @@ export class InvolveService implements OnModuleInit {
     return result;
   }
 
+  /**
+   * Appends the tap time to a reused legacy row. Only `click_date` changes, so
+   * the row keeps its legacy identity. Best effort: the customer's tap must
+   * never fail because its time could not be saved.
+   */
+  private async recordLegacyTap(legacy: DeeplinkCacheRow): Promise<void> {
+    try {
+      await this.deeplinkModel.updateOne(
+        { _id: legacy._id, destination_hash: { $exists: false } },
+        { $push: { click_date: new Date() } },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Legacy tracking link ${String(legacy._id)}: tap time not recorded (${
+          error instanceof Error ? error.message : 'unknown error'
+        })`,
+      );
+    }
+  }
+
   private async findLegacyGeneralDestination(
     identity: DestinationIdentity,
   ): Promise<DeeplinkCacheRow | null> {
@@ -2568,8 +2588,11 @@ export class InvolveService implements OnModuleInit {
       const legacy = await this.findLegacyGeneralDestination(identity);
       if (legacy) {
         // Hashless legacy general rows predate reservation identity. Reuse them
-        // read-only; mutating one into the sentinel identity can race another
-        // replica and is not necessary to preserve existing tracked links.
+        // without converting them: mutating one into the sentinel identity can
+        // race another replica and is not necessary to preserve existing
+        // tracked links. The tap time is still appended, as on every other
+        // reuse, so a missing-conversion claim can see this tap.
+        await this.recordLegacyTap(legacy);
         return legacy;
       }
     }

@@ -3046,6 +3046,12 @@ export class OfferService implements OnApplicationBootstrap {
     )
       ? (filters?.status as MissionOrderStatus)
       : undefined;
+    // Owner call 2026-09-26: a claim sent to the partner (`under_review`) still
+    // reads "Pending" to the customer, so their Pending filter covers both.
+    const statusQuery =
+      status === 'pending'
+        ? { $in: ['pending', 'under_review'] as MissionOrderStatus[] }
+        : status;
     // An Invalid Date in a Mongo comparison matches nothing, so a typo would silently empty
     // the member's list. Dropped instead.
     const parseDate = (value?: string) => {
@@ -3065,7 +3071,7 @@ export class OfferService implements OnApplicationBootstrap {
         { order_id: { $regex: safeSearch, $options: 'i' } },
         { orderId: { $regex: safeSearch, $options: 'i' } },
       ],
-      ...(status ? { status } : {}),
+      ...(statusQuery ? { status: statusQuery } : {}),
       ...(Object.keys(purchaseDateRange).length
         ? { purchase_date: purchaseDateRange }
         : {}),
