@@ -6,9 +6,14 @@ import { playIntegrityDecodeTimeoutMs } from './play-integrity-mode';
 import { PLAY_INTEGRITY_PACKAGE_NAME } from './play-integrity-verdict';
 
 const PLAY_INTEGRITY_SCOPE = 'https://www.googleapis.com/auth/playintegrity';
+const PLAY_INTEGRITY_API_HOST = 'playintegrity.googleapis.com';
+const OAUTH_TOKEN_HOST = 'oauth2.googleapis.com';
 
 export type PlayIntegrityDecodeFailure =
-  /** Google refused the token itself (HTTP 400): a verdict about the token. */
+  /**
+   * The decode call itself answered HTTP 400: Google refused the token, a
+   * verdict about the token. A 400 from anywhere else is 'unavailable'.
+   */
   | 'token_invalid'
   /** No usable service-account key on this service. */
   | 'unconfigured'
@@ -47,6 +52,54 @@ function httpStatusOf(error: unknown): number | undefined {
       return Number(value);
   }
   return undefined;
+}
+
+/**
+ * Which request an HTTP error came from, as a fixed label for logs and for
+ * deciding whether a 400 is about the token:
+ *   - `decode_call`: the Play Integrity decode request (its host, or — when the
+ *     error carries no URL — Google's API error body, `{ error: { status } }`);
+ *   - `token_endpoint`: the OAuth access-token exchange that runs first. It
+ *     answers 400 when our service-account key is refused, with a string
+ *     `error` such as `invalid_grant`;
+ *   - `unknown`: anything else.
+ * Reads only the host and the shape of the body, never their text.
+ */
+type HttpErrorSource = 'decode_call' | 'token_endpoint' | 'unknown';
+
+function requestHostOf(error: object): string | undefined {
+  const { config, response } = error as {
+    config?: { url?: unknown };
+    response?: { config?: { url?: unknown } };
+  };
+  for (const url of [config?.url, response?.config?.url]) {
+    if (url instanceof URL) return url.hostname;
+    if (typeof url === 'string' && URL.canParse(url)) {
+      return new URL(url).hostname;
+    }
+  }
+  return undefined;
+}
+
+function httpErrorSourceOf(error: unknown): HttpErrorSource {
+  if (!error || typeof error !== 'object') return 'unknown';
+  const data = (error as { response?: { data?: unknown } }).response?.data;
+  const body =
+    data && typeof data === 'object'
+      ? (data as { error?: unknown }).error
+      : undefined;
+  const host = requestHostOf(error);
+  if (host === OAUTH_TOKEN_HOST || typeof body === 'string') {
+    return 'token_endpoint';
+  }
+  if (host !== undefined) {
+    return host === PLAY_INTEGRITY_API_HOST ? 'decode_call' : 'unknown';
+  }
+  const apiStatus =
+    body && typeof body === 'object'
+      ? (body as { status?: unknown }).status
+      : undefined;
+  return typeof apiStatus === 'string' ? 'decode_call' : 'unknown';
 }
 
 /** A class name or a system error code — never a message, which can quote input. */
@@ -117,12 +170,18 @@ export class PlayIntegrityDecoder {
     } catch (error) {
       const decodeMs = Date.now() - startedAt;
       const status = httpStatusOf(error);
+      const source = httpErrorSourceOf(error);
       this.logger.warn(
-        `play-integrity decode failed status=${status ?? 'none'} kind=${safeKind(error)} decode_ms=${decodeMs}`,
+        `play-integrity decode failed status=${status ?? 'none'} source=${source} kind=${safeKind(error)} decode_ms=${decodeMs}`,
       );
       return {
         ok: false,
-        failure: status === 400 ? 'token_invalid' : 'unavailable',
+        // Only the decode call's own 400 judges the token. A 400 from the
+        // token exchange, or of unknown origin, is an outage on our side.
+        failure:
+          status === 400 && source === 'decode_call'
+            ? 'token_invalid'
+            : 'unavailable',
         decodeMs,
       };
     }

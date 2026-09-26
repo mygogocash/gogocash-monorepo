@@ -7,9 +7,11 @@ export const PLAY_INTEGRITY_ACTION_KEY = 'play-integrity:action';
 export type PlayIntegrityActionMetadata = {
   action: PlayIntegrityActionName;
   /**
-   * The route is reachable from clients that can never produce a token (the
-   * MiniPay manual request is web-only), so `require` mode must not refuse a
-   * request for carrying none. A token that IS presented is still verified.
+   * The route is shared with a client that can never produce a token (the
+   * MiniPay web client on the manual request), so `require` mode must not
+   * refuse a request for carrying none — which also means `require` cannot
+   * demand a token from Android on this route. A token that IS presented is
+   * still verified.
    */
   tokenOptional: boolean;
 };

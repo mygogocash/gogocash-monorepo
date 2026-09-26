@@ -83,6 +83,13 @@ function csvEscape(value: string): string {
  * budget BEFORE the workbook parser sees the file. The parser inflates each
  * part fully into memory, so the archive is bounded here first: ZIP magic,
  * entry count, and the REAL inflated size (never the size the headers claim).
+ *
+ * The walk sees exactly the entries the parser will: the parser locates the
+ * central directory from the end record and reads every consecutive header
+ * there, whatever count the end record declares. So every header is walked
+ * and inflate-checked, and the archive is refused unless the end record
+ * agrees with the directory — same entry count, a directory that ends exactly
+ * where the end record starts, and no ZIP64 marker in any end-record field.
  * Throws `XlsxArchiveRejectedError`; the caller maps it to `XLS_UNREADABLE`.
  */
 function assertXlsxArchiveWithinLimits(buf: Buffer): void {
@@ -97,22 +104,42 @@ function assertXlsxArchiveWithinLimits(buf: Buffer): void {
   if (eocd < 0) {
     throw new XlsxArchiveRejectedError('missing central directory');
   }
+  const diskNumber = buf.readUInt16LE(eocd + 4);
+  const directoryDisk = buf.readUInt16LE(eocd + 6);
+  const entriesOnDisk = buf.readUInt16LE(eocd + 8);
   const entryCount = buf.readUInt16LE(eocd + 10);
+  const directorySize = buf.readUInt32LE(eocd + 12);
   const directoryOffset = buf.readUInt32LE(eocd + 16);
-  if (entryCount === ZIP64_MARKER_16 || directoryOffset === ZIP64_MARKER_32) {
+  if (
+    [diskNumber, directoryDisk, entriesOnDisk, entryCount].includes(
+      ZIP64_MARKER_16,
+    ) ||
+    directorySize === ZIP64_MARKER_32 ||
+    directoryOffset === ZIP64_MARKER_32
+  ) {
     throw new XlsxArchiveRejectedError('ZIP64 archives are not supported');
   }
   if (entryCount > XLSX_MAX_ARCHIVE_ENTRIES) {
     throw new XlsxArchiveRejectedError('too many archive entries');
   }
+  if (directoryOffset + directorySize !== eocd) {
+    throw new XlsxArchiveRejectedError(
+      'central directory does not end at its end record',
+    );
+  }
 
   let remaining = XLSX_MAX_UNCOMPRESSED_BYTES;
+  let walked = 0;
   let cursor = directoryOffset;
-  for (let i = 0; i < entryCount; i += 1) {
-    if (
-      cursor + 46 > buf.length ||
-      buf.readUInt32LE(cursor) !== CENTRAL_DIRECTORY_HEADER
-    ) {
+  while (
+    cursor + 4 <= buf.length &&
+    buf.readUInt32LE(cursor) === CENTRAL_DIRECTORY_HEADER
+  ) {
+    walked += 1;
+    if (walked > XLSX_MAX_ARCHIVE_ENTRIES) {
+      throw new XlsxArchiveRejectedError('too many archive entries');
+    }
+    if (cursor + 46 > buf.length) {
       throw new XlsxArchiveRejectedError('corrupt central directory');
     }
     const method = buf.readUInt16LE(cursor + 10);
@@ -140,6 +167,16 @@ function assertXlsxArchiveWithinLimits(buf: Buffer): void {
     }
     remaining -= Math.max(inflatedSize, declaredSize);
     cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  if (walked !== entryCount) {
+    throw new XlsxArchiveRejectedError(
+      'entry count does not match the central directory',
+    );
+  }
+  if (cursor !== eocd) {
+    throw new XlsxArchiveRejectedError(
+      'central directory does not end at its end record',
+    );
   }
 }
 

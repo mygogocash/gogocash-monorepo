@@ -10,7 +10,10 @@ import {
 import { Reflector } from '@nestjs/core';
 
 import { PlayIntegrityAction } from './play-integrity-action.decorator';
-import type { PlayIntegrityDecodeResult } from './play-integrity-decoder';
+import {
+  PlayIntegrityDecoder,
+  type PlayIntegrityDecodeResult,
+} from './play-integrity-decoder';
 import {
   PLAY_INTEGRITY_UNAVAILABLE_MESSAGE,
   PLAY_INTEGRITY_UNVERIFIED_MESSAGE,
@@ -18,6 +21,24 @@ import {
 import { PlayIntegrityGuard } from './play-integrity.guard';
 import type { PlayIntegrityVerdictEntry } from './play-integrity-verdict-recorder';
 import type { PlayIntegrityConsumeResult } from './play-integrity-challenge.service';
+
+// Only the "real decoder" cases below reach googleapis; everything else fakes
+// the decoder outright.
+jest.mock('googleapis', () => {
+  const decodeIntegrityToken = jest.fn();
+  return {
+    google: {
+      auth: { GoogleAuth: jest.fn() },
+      playintegrity: jest.fn(() => ({ v1: { decodeIntegrityToken } })),
+    },
+    __mocks: { decodeIntegrityToken },
+  };
+});
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { __mocks: googleMocks } = require('googleapis') as {
+  __mocks: { decodeIntegrityToken: jest.Mock };
+};
 
 // Obviously fake values. None of them may ever appear in a record or a log.
 const USER = '64b000000000000000000001';
@@ -42,6 +63,8 @@ const ENV_KEYS = [
   'PLAY_INTEGRITY_MODE',
   'PLAY_INTEGRITY_BLOCK_SIGNALS',
   'PLAY_INTEGRITY_CERT_SHA256',
+  'PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON',
+  'PLAY_INTEGRITY_GCP_PROJECT_ID',
 ] as const;
 
 function verdict(overrides: Record<string, unknown> = {}) {
@@ -76,6 +99,7 @@ function setup(
     user?: { sub?: unknown } | undefined;
     consume?: PlayIntegrityConsumeResult | Error;
     decode?: PlayIntegrityDecodeResult;
+    decoder?: PlayIntegrityDecoder;
     record?: jest.Mock;
   } = {},
 ) {
@@ -96,7 +120,7 @@ function setup(
   const guard = new PlayIntegrityGuard(
     new Reflector(),
     { consume } as never,
-    { decode } as never,
+    options.decoder ?? ({ decode } as never),
     { record } as never,
   );
   const request = {
@@ -631,6 +655,63 @@ describe('PlayIntegrityGuard', () => {
       const { guard, context, consume } = setup({ user: {} });
       await expect(guard.canActivate(context)).resolves.toBe(true);
       expect(consume).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('given Google refuses our service-account credential (real decoder)', () => {
+    beforeEach(() => {
+      googleMocks.decodeIntegrityToken.mockReset();
+      process.env.PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON = JSON.stringify({
+        type: 'service_account',
+        client_email: 'fake-sa@fake-project.iam.gserviceaccount.com',
+        private_key: 'fake-private-key-material-not-real',
+      });
+      // The OAuth token exchange before the decode call answers HTTP 400:
+      // that is a problem with our credential, not with the member's device.
+      const tokenEndpointUrl = new URL('https://oauth2.googleapis.com/token');
+      googleMocks.decodeIntegrityToken.mockRejectedValue(
+        Object.assign(new Error('invalid_grant'), {
+          status: 400,
+          code: 400,
+          config: { url: tokenEndpointUrl },
+          response: {
+            status: 400,
+            data: { error: 'invalid_grant' },
+            config: { url: tokenEndpointUrl },
+          },
+        }),
+      );
+    });
+
+    it('in enforce > then allowed and recorded as an outage, not a device failure', async () => {
+      setMode('enforce');
+      const { guard, context, record } = setup({
+        decoder: new PlayIntegrityDecoder(),
+      });
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(googleMocks.decodeIntegrityToken).toHaveBeenCalledTimes(1);
+      expect(lastRecord(record)).toMatchObject({
+        outcome: 'outage',
+        blocked: false,
+        reasons: ['DECODER_UNAVAILABLE'],
+      });
+    });
+
+    it('in require > then 503 PLAY_INTEGRITY_UNAVAILABLE', async () => {
+      setMode('require');
+      const { guard, context, record } = setup({
+        decoder: new PlayIntegrityDecoder(),
+      });
+      const error = await rejection(guard.canActivate(context));
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      expect(error.getResponse()).toMatchObject({
+        code: 'PLAY_INTEGRITY_UNAVAILABLE',
+      });
+      expect(lastRecord(record)).toMatchObject({
+        outcome: 'outage',
+        blocked: true,
+        reasons: ['DECODER_UNAVAILABLE'],
+      });
     });
   });
 });

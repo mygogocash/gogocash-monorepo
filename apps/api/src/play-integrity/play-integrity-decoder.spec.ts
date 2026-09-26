@@ -40,18 +40,44 @@ const ENV_KEYS = [
   'PLAY_INTEGRITY_DECODE_TIMEOUT_MS',
 ] as const;
 
-function gaxiosLikeError(status: number | undefined, code?: string) {
+const DECODE_URL =
+  'https://playintegrity.googleapis.com/v1/co.gogocash.app:decodeIntegrityToken';
+const OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+// The error body Google APIs send when they refuse a request's arguments.
+const DECODE_REFUSAL_BODY = {
+  error: {
+    code: 400,
+    message: 'Integrity token cannot be decoded due to invalid arguments.',
+    status: 'INVALID_ARGUMENT',
+  },
+};
+// The error body the OAuth token endpoint sends when it refuses the
+// service-account credential (for example a deleted or rotated key).
+const OAUTH_REFUSAL_BODY = {
+  error: 'invalid_grant',
+  error_description: 'Invalid JWT Signature.',
+};
+
+function gaxiosLikeError(
+  status: number | undefined,
+  code?: string,
+  request: { url?: string | URL; data?: unknown } = {},
+) {
   // Shaped like a GaxiosError: its message and config carry the request body,
-  // which is the integrity token, plus the bearer header.
+  // which is the integrity token, plus the bearer header. Current gaxios puts a
+  // URL object on config.url; older versions used a string.
+  const config = {
+    url: request.url,
+    data: { integrityToken: TOKEN },
+    headers: { Authorization: 'Bearer fake-access-token' },
+  };
   return Object.assign(new Error(`Request failed ${TOKEN}`), {
     name: 'GaxiosError',
     status,
     code,
-    response: status === undefined ? undefined : { status },
-    config: {
-      data: { integrityToken: TOKEN },
-      headers: { Authorization: 'Bearer fake-access-token' },
-    },
+    response:
+      status === undefined ? undefined : { status, data: request.data, config },
+    config,
   });
 }
 
@@ -178,16 +204,87 @@ describe('PlayIntegrityDecoder', () => {
     expect(__mocks.decodeIntegrityToken).toHaveBeenCalledTimes(2);
   });
 
-  it('given HTTP 400 (Google refused the token) > then "token_invalid"', async () => {
+  it.each([
+    ['a URL object', new URL(DECODE_URL)],
+    ['a string URL', DECODE_URL],
+  ])(
+    'given HTTP 400 from the decode call (%s) > then "token_invalid"',
+    async (_label, url) => {
+      configure();
+      __mocks.decodeIntegrityToken.mockRejectedValue(
+        gaxiosLikeError(400, undefined, { url, data: DECODE_REFUSAL_BODY }),
+      );
+      const result = await new PlayIntegrityDecoder().decode(TOKEN);
+      expect(result).toEqual({
+        ok: false,
+        failure: 'token_invalid',
+        decodeMs: expect.any(Number),
+      });
+      expect(loggedText()).toContain('source=decode_call');
+    },
+  );
+
+  it('given HTTP 400 with no request URL but the Google API refusal body > then "token_invalid"', async () => {
     configure();
-    __mocks.decodeIntegrityToken.mockRejectedValue(gaxiosLikeError(400));
+    __mocks.decodeIntegrityToken.mockRejectedValue(
+      gaxiosLikeError(400, undefined, { data: DECODE_REFUSAL_BODY }),
+    );
     const result = await new PlayIntegrityDecoder().decode(TOKEN);
-    expect(result).toEqual({
-      ok: false,
-      failure: 'token_invalid',
-      decodeMs: expect.any(Number),
-    });
+    expect(result).toMatchObject({ ok: false, failure: 'token_invalid' });
   });
+
+  it.each([
+    ['a URL object', new URL(OAUTH_TOKEN_URL)],
+    ['a string URL', OAUTH_TOKEN_URL],
+    ['no URL', undefined],
+  ])(
+    'given HTTP 400 from the OAuth token endpoint (%s) > then "unavailable": our credential, not the device',
+    async (_label, url) => {
+      configure();
+      __mocks.decodeIntegrityToken.mockRejectedValue(
+        gaxiosLikeError(400, undefined, { url, data: OAUTH_REFUSAL_BODY }),
+      );
+      const result = await new PlayIntegrityDecoder().decode(TOKEN);
+      expect(result).toEqual({
+        ok: false,
+        failure: 'unavailable',
+        decodeMs: expect.any(Number),
+      });
+      const text = loggedText();
+      expect(text).toContain('source=token_endpoint');
+      expect(text).not.toContain('invalid_grant');
+      expect(text).not.toContain('Invalid JWT Signature');
+    },
+  );
+
+  it('given HTTP 400 from the token endpoint URL even with a Google API body > then "unavailable"', async () => {
+    configure();
+    __mocks.decodeIntegrityToken.mockRejectedValue(
+      gaxiosLikeError(400, undefined, {
+        url: new URL(OAUTH_TOKEN_URL),
+        data: DECODE_REFUSAL_BODY,
+      }),
+    );
+    const result = await new PlayIntegrityDecoder().decode(TOKEN);
+    expect(result).toMatchObject({ ok: false, failure: 'unavailable' });
+  });
+
+  it.each([
+    ['no URL and no body', {}],
+    ['another host', { url: new URL('https://example.invalid/x') }],
+    ['an unparseable URL', { url: 'not a url' }],
+  ])(
+    'given HTTP 400 of unknown origin (%s) > then "unavailable"',
+    async (_label, request) => {
+      configure();
+      __mocks.decodeIntegrityToken.mockRejectedValue(
+        gaxiosLikeError(400, undefined, request),
+      );
+      const result = await new PlayIntegrityDecoder().decode(TOKEN);
+      expect(result).toMatchObject({ ok: false, failure: 'unavailable' });
+      expect(loggedText()).toContain('source=unknown');
+    },
+  );
 
   it.each([401, 403, 404, 429, 500, 502, 503])(
     'given HTTP %i > then "unavailable" (our credentials, quota or Google — not the device)',

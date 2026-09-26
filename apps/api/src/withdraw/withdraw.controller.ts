@@ -300,8 +300,12 @@ export class WithdrawController {
    * record in `pending`; admin fulfils externally and flips to `paid` via
    * `PATCH /withdraw/:id/mark-paid`. USDT, USDC, or cUSD on Celo.
    */
-  // tokenOptional: MiniPay is web-only, so this route can never carry a token
-  // from its real client. A token that IS presented is still verified.
+  // tokenOptional: this route has two clients. The native Android app uses it
+  // in stablecoin markets and sends a token when it can get one, so enforce
+  // judges every token presented here. The MiniPay web client shares the route
+  // and cannot produce a token, and the API cannot tell the two apart, so
+  // require cannot demand a token on this route: a request with none is still
+  // allowed (recorded as "missing") in every mode.
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, PlayIntegrityGuard)
   @PlayIntegrityAction('withdraw.manual', { tokenOptional: true })
   @ApiBody({ type: CreateManualWithdrawRequestDto })

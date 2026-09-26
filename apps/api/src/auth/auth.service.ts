@@ -1874,10 +1874,14 @@ export class AuthService {
    *
    * Incrementing the version invalidates every previously minted access and
    * refresh token: the guard compares on every request behind a 60s cache, so
-   * revocation takes effect within a minute.
+   * revocation takes effect within a minute. This bump is the authoritative
+   * control.
    *
-   * The account's Firebase logins are then signed out as well, so a device
-   * still holding one cannot exchange it for a new backend session.
+   * It then revokes the account's Firebase refresh tokens, but only on a
+   * process that holds a Firebase Admin credential. gogocash-api, which serves
+   * sign-out-everywhere, holds none by design (the key is worker-only; see
+   * `apps/api/.env.example`), so there this step is a logged no-op and the
+   * account's Firebase logins are not revoked.
    */
   async revokeAllSessions(
     userId: string,
@@ -1902,6 +1906,10 @@ export class AuthService {
 
   /**
    * Revokes the Firebase refresh tokens of every Firebase login on the account.
+   *
+   * Needs a Firebase Admin credential. Without one it logs a skip and returns
+   * — which is always the case on gogocash-api, since that key is worker-only
+   * by design.
    *
    * Best effort by design: the `session_version` bump above is the
    * authoritative revocation and has already been written. Nothing here
