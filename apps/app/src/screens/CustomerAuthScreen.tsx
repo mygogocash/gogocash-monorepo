@@ -184,6 +184,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
+import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
 // Premium polish for the consent checkbox checked state (web-only transform smoothing).
 const webConsentCheckboxMotionStyle = {
@@ -321,6 +322,9 @@ function createPhoneOtpAttemptSnapshot(
 }
 
 export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
+  // Sign-in and phone one-time code entry: Android window protection
+  // (obscured touches, overlays) while this route is focused.
+  useSecureWindow();
   const styles = useThemedStyles(createAuthScreenStyles);
   // Launch market for NEW accounts: the region the user sees (picked or
   // geo-detected), not the phone dial-code dropdown below.

@@ -19,6 +19,13 @@ import {
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 
 export class ApiError extends Error {
+  /**
+   * The remediation dialog a Play Integrity refusal asks for, from a 403
+   * body's `remediation` (e.g. `GET_INTEGRITY`). Same pattern gate as `code`;
+   * the Play Integrity helper allowlists the dialog names it acts on.
+   */
+  public readonly remediation?: string;
+
   constructor(
     message: string,
     public readonly status: number,
@@ -41,10 +48,13 @@ export class ApiError extends Error {
      * failed" with nothing saying whether the device was offline, DNS failed,
      * or the request was malformed (GH #1374).
      */
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; remediation?: string },
   ) {
     super(message, options);
     this.name = "ApiError";
+    if (options?.remediation !== undefined) {
+      this.remediation = options.remediation;
+    }
   }
 }
 
@@ -72,6 +82,16 @@ function readSafeApiErrorCode(responseBody: unknown): string | undefined {
   const code = body.code;
   return typeof code === "string" && SAFE_API_ERROR_CODE_PATTERN.test(code)
     ? code
+    : undefined;
+}
+
+function readSafeRemediation(responseBody: unknown): string | undefined {
+  const body = readObjectBody(responseBody);
+  if (!body) return undefined;
+  const remediation = body.remediation;
+  return typeof remediation === "string" &&
+    SAFE_API_ERROR_CODE_PATTERN.test(remediation)
+    ? remediation
     : undefined;
 }
 
@@ -559,6 +579,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           statusCode: response.status,
         });
         const rateLimitMeta = readRateLimitMeta(responseBody);
+        const remediation = sessionInvalidationFailed
+          ? undefined
+          : readSafeRemediation(responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
@@ -569,6 +592,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             : readSafeApiErrorCode(responseBody),
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
+          remediation !== undefined ? { remediation } : undefined,
         );
       }
 
@@ -699,6 +723,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           statusCode: response.status,
         });
         const rateLimitMeta = readRateLimitMeta(responseBody);
+        const remediation = sessionInvalidationFailed
+          ? undefined
+          : readSafeRemediation(responseBody);
         throw new ApiError(
           sessionInvalidationFailed
             ? "Could not clear the expired session."
@@ -709,6 +736,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             : readSafeApiErrorCode(responseBody),
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
+          remediation !== undefined ? { remediation } : undefined,
         );
       }
 
@@ -904,6 +932,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         statusCode: raw.status,
       });
       const rateLimitMeta = readRateLimitMeta(responseBody);
+      const remediation = sessionInvalidationFailed
+        ? undefined
+        : readSafeRemediation(responseBody);
       throw new ApiError(
         sessionInvalidationFailed
           ? "Could not clear the expired session."
@@ -914,6 +945,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           : readSafeApiErrorCode(responseBody),
         rateLimitMeta.retryAfterSeconds,
         rateLimitMeta.bucket,
+        remediation !== undefined ? { remediation } : undefined,
       );
     }
 

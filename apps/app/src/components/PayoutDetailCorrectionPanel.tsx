@@ -23,6 +23,14 @@ import {
 } from "@gogocash/contracts";
 import { normalizeDigitPayoutAccountInput } from "@mobile/withdraw/payoutMethodModel";
 import type { AwaitingPayoutCorrection } from "@mobile/withdraw/payoutDetailCorrection";
+import {
+  getPlayIntegrityHeaders,
+  isPlayIntegrityRefusal,
+  maybeShowPlayIntegrityRemediation,
+  playIntegrityChallengePost,
+  playIntegrityErrorCopy,
+  type PlayIntegrityHeaders,
+} from "@mobile/withdraw/playIntegrity";
 
 const TITLE = "Update your bank details";
 const BODY =
@@ -92,6 +100,7 @@ export function PayoutDetailCorrectionPanel({
     setBusy(true);
     setError("");
     setSuccess("");
+    let integrity: PlayIntegrityHeaders | undefined;
     try {
       const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
       if (!client) {
@@ -99,15 +108,28 @@ export function PayoutDetailCorrectionPanel({
         return;
       }
       const api = createWithdrawApi(client, requestIdentity);
-      await api.correctPayoutDetails({
-        account_number: number,
-        account_name: name,
-        bank_name: bank,
+      // Correcting payout details redirects money, so each save gets its own
+      // single-use Play Integrity challenge (no headers off Android or with
+      // the API mode off).
+      integrity = await getPlayIntegrityHeaders({
+        action: "withdraw.payout_details",
+        post: playIntegrityChallengePost(client, requestIdentity),
       });
+      await api.correctPayoutDetails(
+        {
+          account_number: number,
+          account_name: name,
+          bank_name: bank,
+        },
+        integrity.headers,
+      );
       await invalidateCustomerWalletQueries(queryClient);
       setSuccess(tc(SUCCESS_LABEL));
-    } catch {
-      setError(tc(ERROR_LABEL));
+    } catch (caught) {
+      if (isPlayIntegrityRefusal(caught)) {
+        await maybeShowPlayIntegrityRemediation(caught, integrity);
+      }
+      setError(tc(playIntegrityErrorCopy(caught) ?? ERROR_LABEL));
     } finally {
       setBusy(false);
     }

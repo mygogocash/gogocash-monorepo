@@ -49,6 +49,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
 // Tap-target expansion for icon/text-only buttons shorter than the 44px minimum
 // (chevron back-link + the text-only "Back" buttons). 12px on each side lifts the
@@ -272,6 +273,9 @@ function PhoneNumberScreen() {
 }
 
 function PhoneOtpScreen() {
+  // One-time code entry: Android window protection (obscured touches,
+  // overlays) while this route is focused.
+  useSecureWindow();
   const styles = useThemedStyles(createProfilePhoneScreenStyles);
   const { colors } = useTheme();
   const router = useRouter();

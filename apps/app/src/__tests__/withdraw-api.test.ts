@@ -339,6 +339,140 @@ describe("createWithdrawApi", () => {
     );
   });
 
+  describe("Play Integrity extra headers", () => {
+    // Obviously fake values: the real token and nonce never reach fixtures.
+    const integrityHeaders = {
+      "X-Play-Integrity-Nonce": "fake-nonce-000000000000000000000000000000000",
+      "X-Play-Integrity-Token": "fake-integrity-token",
+    };
+
+    it("submitBankTransfer > given extra headers > merges them after the Idempotency-Key", async () => {
+      const client = createBaseClient();
+      const api = createWithdrawApi(client);
+
+      await api.submitBankTransfer(
+        {
+          accountName: "Kunanon Jarat",
+          accountNumber: "0891234567",
+          amountNet: 500,
+          bankName: "PromptPay",
+        },
+        "idem-123",
+        integrityHeaders,
+      );
+
+      expect(client.post).toHaveBeenCalledWith(
+        "/withdraw/bank-transfer",
+        expect.objectContaining({ amount_net: 500 }),
+        { "Idempotency-Key": "idem-123", ...integrityHeaders },
+      );
+    });
+
+    it("createMethod > given extra headers > sends them with the method body", async () => {
+      const client = createBaseClient();
+      const api = createWithdrawApi(client);
+      const body = {
+        account_name: "Demo Shopper",
+        account_no: "0012345678",
+        bank_name: "Kasikorn Bank",
+        bank_code: "004",
+        is_default: true,
+      };
+
+      await api.createMethod(body, integrityHeaders);
+
+      expect(client.post).toHaveBeenCalledWith(
+        "/withdraw/methods",
+        body,
+        integrityHeaders,
+      );
+    });
+
+    it("updateMethod and correctPayoutDetails > given extra headers > carry them on the PATCH with the initiating identity", async () => {
+      const client = createBaseClient();
+      const requestIdentity = {
+        accessToken: "backend-user-a",
+        accountId: "user-a",
+      };
+      const api = createWithdrawApi(client, requestIdentity);
+
+      await api.updateMethod(
+        "method-1",
+        { is_default: false },
+        { "X-Play-Integrity-Error": "-1" },
+      );
+      await api.correctPayoutDetails(
+        {
+          account_number: "1234567890",
+          account_name: "Somchai",
+          bank_name: "Krungthai",
+        },
+        integrityHeaders,
+      );
+
+      expect(client.patch).toHaveBeenNthCalledWith(
+        1,
+        "/withdraw/methods/method-1",
+        { is_default: false },
+        { "X-Play-Integrity-Error": "-1" },
+        { expectedSessionIdentity: requestIdentity },
+      );
+      expect(client.patch).toHaveBeenNthCalledWith(
+        2,
+        "/withdraw/payout-details",
+        {
+          account_number: "1234567890",
+          account_name: "Somchai",
+          bank_name: "Krungthai",
+        },
+        integrityHeaders,
+        { expectedSessionIdentity: requestIdentity },
+      );
+    });
+
+    it("given empty extra headers > keeps the exact legacy call shape", async () => {
+      const client = createBaseClient();
+      const api = createWithdrawApi(client);
+
+      await api.createMethod(
+        {
+          account_name: "Demo Shopper",
+          account_no: "0012345678",
+          bank_name: "Kasikorn Bank",
+          bank_code: "004",
+          is_default: true,
+        },
+        {},
+      );
+      await api.updateMethod("method-1", { is_default: false }, {});
+      await api.correctPayoutDetails(
+        {
+          account_number: "1234567890",
+          account_name: "Somchai",
+          bank_name: "Krungthai",
+        },
+        {},
+      );
+      await api.submitBankTransfer(
+        {
+          accountName: "Kunanon Jarat",
+          accountNumber: "0891234567",
+          amountNet: 500,
+          bankName: "PromptPay",
+        },
+        "idem-123",
+        {},
+      );
+
+      expect(client.post.mock.calls[0]).toHaveLength(2);
+      expect(client.patch.mock.calls[0]).toHaveLength(2);
+      expect(client.patch.mock.calls[1]).toHaveLength(2);
+      expect(client.post.mock.calls[1][2]).toEqual({
+        "Idempotency-Key": "idem-123",
+      });
+    });
+  });
+
   it("submitBankTransfer > given includeMyCashback true > posts include_mycashback true (#1159)", async () => {
     const client = createBaseClient();
     const api = createWithdrawApi(client);

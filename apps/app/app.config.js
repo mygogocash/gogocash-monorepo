@@ -208,6 +208,18 @@ const isStoreAdsBuildProfile = [
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
 const isGoGoPassNativeOnlyBuildProfile =
   process.env.EAS_BUILD_PROFILE === "production-gogopass";
+// Every eas.json lane with store distribution (no `distribution: "internal"`,
+// no dev client). android-manifest-hardening.test.ts derives the same set from
+// eas.json, so a new store profile that is missing here fails CI.
+const isStoreBuildProfile = [
+  "closedtest",
+  "beta",
+  "production",
+  "production-closed",
+  "production-push-internal",
+  "production-gogopass",
+  "staging-gogopass",
+].includes(process.env.EAS_BUILD_PROFILE ?? "");
 
 /** @param {ConfigContext} context @returns {ExpoConfig} */
 const enableGototrack =
@@ -277,6 +289,16 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.10: adds the local play-integrity Android module (Kotlin, plus
+  // com.google.android.play:integrity 1.6.0). JS from this tree calls its
+  // requestToken/showDialog; a 1.0.9 binary has no such module, so this JS
+  // must never OTA onto it. The helper already degrades to "no headers" when
+  // the bridge is absent, but the runtime split keeps the lineages honest.
+  // Server-side PLAY_INTEGRITY_MODE stays off until the new binary is out.
+  // The same binary adds the local secure-window Android module (JS no-ops
+  // without it) and manifest-level hardening: app-owned backup rules, a
+  // release network security config, narrowed FileProvider paths, and the
+  // blocked overlay permission.
   // 1.0.9: adds the expo-widgets iOS Live Activity extension target
   // (ExpoWidgetsTarget) plus the expo-widgets / @expo/ui native modules, and
   // puts `com.apple.security.application-groups` on BOTH the app and the
@@ -320,7 +342,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.9",
+  version: "1.0.10",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -430,6 +452,11 @@ const mobileExpoConfig = ({ config }) => ({
       },
     ],
     package: appIdentity.androidPackage,
+    // The Expo template's main manifest declares "display over other apps";
+    // no release feature uses it. The template's debug manifest re-declares
+    // it, so dev tooling keeps it. RECEIVE_BOOT_COMPLETED stays: it belongs to
+    // expo-notifications / WorkManager.
+    blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW"],
     // Play IME inset contract: keep adjustResize so the keyboard does not cover
     // inputs once edge-to-edge is on (Android 15+ / RN 0.86).
     softwareKeyboardLayoutMode: "resize",
@@ -563,10 +590,19 @@ const mobileExpoConfig = ({ config }) => ({
     [
       "expo-secure-store",
       {
+        // Android backup rules are app-owned (withAndroidBackupRules below).
+        configureAndroidBackup: false,
         faceIDPermission:
           "GoGoCash uses Face ID to unlock your saved sign-in so you do not have to sign in again.",
       },
     ],
+    // Nothing app-private goes to cloud backup or device-to-device transfer.
+    "./plugins/withAndroidBackupRules",
+    // Release variant only: cleartext off, system CAs, Certificate Transparency.
+    // Debug variants keep the template's Metro cleartext allowance.
+    "./plugins/withReleaseNetworkSecurityConfig",
+    // Library FileProviders map only the directories they actually share.
+    "./plugins/withNarrowFileProviderPaths",
     [
       "expo-font",
       {
@@ -659,7 +695,10 @@ const mobileExpoConfig = ({ config }) => ({
     // disabled. Force-remove those from every merged Android manifest. Do not
     // strip com.google.android.gms.permission.AD_ID — AdMob needs it, and an
     // app-level tools:node="remove" is app-wide (#2309 / #2215).
-    "./plugins/withFacebookStorePrivacy",
+    [
+      "./plugins/withFacebookStorePrivacy",
+      { facebookLoginConfigured: facebookNativeConfigured },
+    ],
     // AdMob APPLICATION_ID. Local plugins (not the vendor plugin) so Android
     // keeps AD_ID + fail-closed sample fallback, and iOS gets ATT / SKAdNetwork
     // with the same requireAppId contract. Production EAS fails closed without
@@ -703,6 +742,11 @@ const mobileExpoConfig = ({ config }) => ({
       "./plugins/withOptionalAppleSignInEntitlement",
       { enabled: appleSignInEntitlementEnabled },
     ],
+    // Registered explicitly (it used to be auto-applied) so store builds can
+    // drop the generated `exp+<slug>` deep-link scheme: release builds carry no
+    // dev launcher, so nothing handles it. Kept last so its manifest mod still
+    // runs before the other app plugins, as the auto-applied copy did.
+    ["expo-dev-client", { addGeneratedScheme: !isStoreBuildProfile }],
   ],
   extra: {
     accountDataSource:

@@ -273,6 +273,70 @@ describe("GoGoCash mobile API client", () => {
     });
   });
 
+  it("mobile api client > given a Play Integrity refusal > then exposes the remediation dialog name on ApiError", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json(
+          {
+            code: "PLAY_INTEGRITY_FAILED",
+            message:
+              "We couldn't verify this device. Update Google Play and try again.",
+            remediation: "GET_INTEGRITY",
+            statusCode: 403,
+          },
+          { status: 403 },
+        ),
+      ),
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(
+      client.post("/withdraw/bank-transfer"),
+    ).rejects.toMatchObject({
+      code: "PLAY_INTEGRITY_FAILED",
+      remediation: "GET_INTEGRITY",
+      status: 403,
+    });
+  });
+
+  it("mobile api client > given an unsafe or missing remediation > then leaves it undefined", async () => {
+    const respond = (remediation: unknown) =>
+      createMobileApiClient({
+        baseUrl: "https://api-staging.gogocash.co",
+        fetchImpl: vi.fn(async () =>
+          Response.json(
+            { code: "PLAY_INTEGRITY_FAILED", message: "refused", remediation },
+            { status: 403 },
+          ),
+        ),
+        sessionStore: createSessionStore("mobile-token"),
+      }).post("/withdraw/methods");
+
+    for (const remediation of [
+      undefined,
+      42,
+      "<img src=x>",
+      "get_integrity",
+      "X".repeat(65),
+    ]) {
+      const error = await respond(remediation).catch((caught) => caught);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).remediation).toBeUndefined();
+    }
+  });
+
+  it("ApiError > given the legacy positional constructor > then remediation stays optional", () => {
+    const error = new ApiError("Network request failed", 0, "NETWORK_ERROR");
+
+    expect(error.remediation).toBeUndefined();
+    expect(
+      new ApiError("refused", 403, "PLAY_INTEGRITY_FAILED", undefined, undefined, {
+        remediation: "GET_LICENSED",
+      }).remediation,
+    ).toBe("GET_LICENSED");
+  });
+
   it("mobile api client > given an unsafe server error code > then does not expose it", async () => {
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",

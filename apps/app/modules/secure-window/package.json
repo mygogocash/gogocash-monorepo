@@ -1,0 +1,7 @@
+{
+  "name": "secure-window",
+  "version": "0.1.0",
+  "description": "Android window protections for money and one-time-code screens (local Expo module)",
+  "main": "index.ts",
+  "private": true
+}

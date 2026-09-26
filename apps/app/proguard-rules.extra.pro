@@ -13,3 +13,5 @@
 # JS bridge still reflects into these packages.
 -keep class co.gogocash.gototrack.** { *; }
 -keep class co.gogocash.facebook.** { *; }
+-keep class co.gogocash.integrity.** { *; }
+-keep class co.gogocash.securewindow.** { *; }

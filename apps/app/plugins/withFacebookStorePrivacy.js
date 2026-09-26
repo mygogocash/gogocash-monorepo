@@ -26,6 +26,14 @@ const FACEBOOK_DISABLED_METADATA = [
   "com.facebook.sdk.AdvertiserIDCollectionEnabled",
 ];
 const FACEBOOK_INIT_PROVIDER = "com.facebook.internal.FacebookInitProvider";
+// facebook-common declares these for the login UI. They only have a job when
+// the native Facebook login plugin is configured for the build; otherwise the
+// exported CustomTabActivity is an entry point with nothing behind it.
+const FACEBOOK_LOGIN_ACTIVITIES = [
+  "com.facebook.FacebookActivity",
+  "com.facebook.CustomTabMainActivity",
+  "com.facebook.CustomTabActivity",
+];
 
 function getMainApplication(manifest) {
   const mainApplication = manifest.application?.find((application) =>
@@ -87,7 +95,26 @@ function forceRemoveProcessStartInitializer(manifest) {
   }
 }
 
-function applyFacebookStorePrivacyManifest(manifest) {
+function forceRemoveActivity(manifest, name) {
+  const mainApplication = getMainApplication(manifest);
+  mainApplication.activity = mainApplication.activity ?? [];
+  const attributes = { "android:name": name, "tools:node": "remove" };
+  const entry = mainApplication.activity.find(
+    (activity) => activity?.$?.["android:name"] === name,
+  );
+  if (entry) {
+    entry.$ = attributes;
+  } else {
+    mainApplication.activity.push({ $: attributes });
+  }
+}
+
+/**
+ * @param {object} manifest
+ * @param {{ facebookLoginConfigured?: boolean }} [options] Login activities are
+ *   removed only when the caller says native Facebook login is not configured.
+ */
+function applyFacebookStorePrivacyManifest(manifest, options = {}) {
   manifest.$ = manifest.$ ?? {};
   manifest.$["xmlns:tools"] = manifest.$["xmlns:tools"] ?? TOOLS_NS;
   for (const permission of FACEBOOK_AD_PERMISSIONS) {
@@ -98,12 +125,17 @@ function applyFacebookStorePrivacyManifest(manifest) {
     forceDisableMetadata(manifest, name);
   }
   forceRemoveProcessStartInitializer(manifest);
+  if (options.facebookLoginConfigured === false) {
+    for (const name of FACEBOOK_LOGIN_ACTIVITIES) {
+      forceRemoveActivity(manifest, name);
+    }
+  }
   return manifest;
 }
 
-function withFacebookStorePrivacy(config) {
+function withFacebookStorePrivacy(config, options = {}) {
   config = withAndroidManifest(config, (cfg) => {
-    applyFacebookStorePrivacyManifest(cfg.modResults.manifest);
+    applyFacebookStorePrivacyManifest(cfg.modResults.manifest, options);
     return cfg;
   });
   return withProjectBuildGradle(config, (cfg) => {
@@ -124,4 +156,5 @@ module.exports.FACEBOOK_AD_ID_PERMISSION = FACEBOOK_AD_ID_PERMISSION;
 module.exports.FACEBOOK_AD_PERMISSIONS = FACEBOOK_AD_PERMISSIONS;
 module.exports.FACEBOOK_DISABLED_METADATA = FACEBOOK_DISABLED_METADATA;
 module.exports.FACEBOOK_INIT_PROVIDER = FACEBOOK_INIT_PROVIDER;
+module.exports.FACEBOOK_LOGIN_ACTIVITIES = FACEBOOK_LOGIN_ACTIVITIES;
 module.exports.pinFacebookAndroidSdkVersion = pinFacebookAndroidSdkVersion;

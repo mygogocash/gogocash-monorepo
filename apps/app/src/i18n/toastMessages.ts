@@ -121,6 +121,19 @@ export const authEmailNoticeMessages = {
   missingEmail: "Enter the email address for your account.",
 } as const;
 
+/**
+ * Play Integrity refusals on money routes, matched by API error code (like
+ * WITHDRAW_METHOD_DUPLICATE). Outside the Could-not pattern on purpose: the
+ * remedy is on the device (update Google Play), or waiting out an outage, not
+ * repeating the same tap. Mirrors the API's own refusal copy.
+ */
+export const playIntegrityErrorMessages = {
+  deviceNotVerified:
+    "We couldn't verify this device. Update Google Play and try again.",
+  verificationUnavailable:
+    "Device verification is temporarily unavailable. Please try again in a few minutes.",
+} as const;
+
 /** Approved messages that intentionally break the "Could not … Please try again." pattern. */
 export const approvedNonStandardErrorMessages = [
   authSendErrorMessages.rateLimit,
@@ -138,6 +151,8 @@ export const approvedNonStandardErrorMessages = [
   authEmailErrorMessages.invalidEmail,
   authEmailErrorMessages.requiresRecentLogin,
   toastErrorMessages.connectionFailed,
+  playIntegrityErrorMessages.deviceNotVerified,
+  playIntegrityErrorMessages.verificationUnavailable,
 ] as const;
 
 /** Validates a user-facing error string follows the house pattern. */

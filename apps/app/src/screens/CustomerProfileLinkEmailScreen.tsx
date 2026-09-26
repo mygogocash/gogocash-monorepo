@@ -32,6 +32,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
 const MIN_PASSWORD_LENGTH = 6;
 
@@ -51,6 +52,9 @@ export const lineMiniAppLinkEmailExistingHint =
   "This account already has an email. Verify it again here to create a password, or use Forgot password on the app login screen.";
 
 export function CustomerProfileLinkEmailScreen() {
+  // One-time code entry: Android window protection (obscured touches,
+  // overlays) while this route is focused.
+  useSecureWindow();
   const styles = useThemedStyles(createLinkEmailStyles);
   const tc = useCopy();
   const router = useRouter();

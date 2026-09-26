@@ -719,6 +719,8 @@
   "mobileShopNowContinueWithoutCashback": "Continue without cashback",
   "mobilePayoutAccountDigitsOnly": "Account number must contain digits only.",
   "mobilePayoutMethodDuplicate": "This withdrawal method is already saved. Edit the existing method or use a different account.",
+  "mobilePlayIntegrityDeviceNotVerified": "We couldn't verify this device. Update Google Play and try again.",
+  "mobilePlayIntegrityUnavailable": "Device verification is temporarily unavailable. Please try again in a few minutes.",
   "mobileMyCashbackBalanceLabel": "MyCashback balance",
   "mobileMyCashbackConditionalBalanceHint": "Subject to withdrawal conditions",
   "mobileMyCashbackWithdrawalConditionsTitle": "MyCashback withdrawal conditions",

@@ -719,6 +719,8 @@
   "mobileShopNowContinueWithoutCashback": "ไปต่อโดยไม่รับแคชแบ็ก",
   "mobilePayoutAccountDigitsOnly": "เลขที่บัญชีต้องประกอบด้วยตัวเลขเท่านั้น",
   "mobilePayoutMethodDuplicate": "ช่องทางรับเงินนี้ถูกบันทึกไว้แล้ว แก้ไขช่องทางเดิมหรือใช้บัญชีอื่น",
+  "mobilePlayIntegrityDeviceNotVerified": "ไม่สามารถยืนยันอุปกรณ์นี้ได้ กรุณาอัปเดต Google Play แล้วลองใหม่อีกครั้ง",
+  "mobilePlayIntegrityUnavailable": "ระบบยืนยันอุปกรณ์ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้งในอีกไม่กี่นาที",
   "mobileMyCashbackBalanceLabel": "ยอดเงินคงเหลือจาก MyCashback",
   "mobileMyCashbackConditionalBalanceHint": "เป็นไปตามเงื่อนไขการถอนเงิน",
   "mobileMyCashbackWithdrawalConditionsTitle": "เงื่อนไขในการถอนยอดเงินจาก MyCashback",

@@ -39,6 +39,9 @@ vi.mock("expo-router", () => ({
   }),
   usePathname: () => "/login",
   useLocalSearchParams: () => ({}),
+  // Same no-op as the shared expo-router stub; Android renders reach
+  // useSecureWindow's focus effect.
+  useFocusEffect: () => undefined,
 }));
 
 const isLineLoginConfigured = vi.fn(() =>

@@ -651,6 +651,8 @@
   "mobileShopNowContinueWithoutCashback": "Tiếp tục mà không nhận hoàn tiền",
   "mobilePayoutAccountDigitsOnly": "Số tài khoản chỉ được chứa chữ số.",
   "mobilePayoutMethodDuplicate": "Phương thức rút tiền này đã được lưu. Hãy chỉnh sửa phương thức hiện có hoặc dùng tài khoản khác.",
+  "mobilePlayIntegrityDeviceNotVerified": "Chúng tôi không thể xác minh thiết bị này. Hãy cập nhật Google Play rồi thử lại.",
+  "mobilePlayIntegrityUnavailable": "Tính năng xác minh thiết bị tạm thời không khả dụng. Vui lòng thử lại sau vài phút.",
   "mobileMyCashbackBalanceLabel": "Số dư MyCashback",
   "mobileMyCashbackConditionalBalanceHint": "Áp dụng theo điều kiện rút tiền",
   "mobileMyCashbackWithdrawalConditionsTitle": "Điều kiện rút tiền MyCashback",

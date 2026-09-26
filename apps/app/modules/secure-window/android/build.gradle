@@ -1,0 +1,18 @@
+// Local Expo module: obscured-touch filtering, overlay hiding and
+// accessibility-data sensitivity for money and one-time-code screens.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'co.gogocash.securewindow'
+version = '0.1.0'
+
+android {
+  namespace "co.gogocash.securewindow"
+  defaultConfig {
+    minSdkVersion 24
+    versionCode 1
+    versionName "0.1.0"
+  }
+}

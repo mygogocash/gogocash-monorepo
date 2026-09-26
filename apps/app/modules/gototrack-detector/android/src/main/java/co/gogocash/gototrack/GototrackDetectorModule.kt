@@ -3,9 +3,11 @@ package co.gogocash.gototrack
 import android.Manifest
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
@@ -36,7 +38,7 @@ class GototrackDetectorModule : Module() {
       val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
-      requireContext().startActivity(intent)
+      startSettingsActivity(requireContext(), intent)
     }
 
     // F3 — the prompt channel is useless without POST_NOTIFICATIONS on
@@ -77,7 +79,7 @@ class GototrackDetectorModule : Module() {
           putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-      context.startActivity(settingsIntent)
+      startSettingsActivity(context, settingsIntent)
       false
     }
 
@@ -88,7 +90,7 @@ class GototrackDetectorModule : Module() {
           putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-      context.startActivity(intent)
+      startSettingsActivity(context, intent)
     }
 
     AsyncFunction("getCurrentForegroundPackage") {
@@ -154,6 +156,29 @@ class GototrackDetectorModule : Module() {
 
   private fun requireContext(): Context =
     appContext.reactContext ?: throw ReactContextUnavailableException()
+
+  // Some OEM builds ship without the usage-access screen, and API 24-25 have no
+  // per-app notification settings screen. Fall back to the app's details page
+  // (where both can still be reached); if even that is missing, do nothing
+  // rather than rejecting the JS call.
+  private fun startSettingsActivity(context: Context, intent: Intent) {
+    try {
+      context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+      val fallback =
+        Intent(
+          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          Uri.fromParts("package", context.packageName, null),
+        ).apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      try {
+        context.startActivity(fallback)
+      } catch (_: ActivityNotFoundException) {
+        // No settings activity at all on this device.
+      }
+    }
+  }
 
   private fun startMonitorService() {
     val context = requireContext()

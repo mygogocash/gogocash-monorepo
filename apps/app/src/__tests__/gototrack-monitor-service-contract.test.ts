@@ -106,13 +106,56 @@ describe("GoGoTrack monitor service contract", () => {
     expect(monitorSource).toContain("FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP");
     // No broadcast trampoline remains: the old action -> receiver ->
     // startActivity path BAL-blocks on Android 16, so the receiver action
-    // must be gone from the monitor (the receiver branch itself stays as a
-    // fallback for prompts posted before the fix).
+    // must be gone from the monitor.
     expect(monitorSource).not.toContain("ACTION_ACCEPT");
     // The deeplink stays scoped to our own package — `packageName` in this
     // scope is the *merchant* package, so the scoping must read the app
     // package explicitly.
     expect(monitorSource).toContain("setPackage(this@GototrackMonitorService.packageName)");
+  });
+});
+
+describe("GoGoTrack monitor service hardening", () => {
+  function functionBody(source: string, signature: string): string {
+    const start = source.indexOf(signature);
+    expect(start, `${signature} is missing`).toBeGreaterThanOrEqual(0);
+    const open = source.indexOf("{", start);
+    let depth = 0;
+    for (let index = open; index < source.length; index += 1) {
+      if (source[index] === "{") depth += 1;
+      if (source[index] === "}") depth -= 1;
+      if (depth === 0) return source.slice(open, index + 1);
+    }
+    throw new Error(`${signature} has no closing brace`);
+  }
+
+  it("makes every PendingIntent immutable on every supported API level", () => {
+    const body = functionBody(monitorSource, "private fun pendingIntentFlags(");
+    expect(body).toContain("PendingIntent.FLAG_IMMUTABLE");
+    // minSdk 24 already has FLAG_IMMUTABLE (API 23); no version branch.
+    expect(body).not.toContain("Build.VERSION");
+    const pendingIntentCalls =
+      monitorSource.match(/PendingIntent\.get(Activity|Broadcast)\(/g) ?? [];
+    expect(pendingIntentCalls).toHaveLength(3);
+    expect(monitorSource.match(/pendingIntentFlags\(/g) ?? []).toHaveLength(
+      pendingIntentCalls.length + 1,
+    );
+  });
+
+  it("makes the accept PendingIntent single-use", () => {
+    const body = functionBody(monitorSource, "private fun pendingIntentFlags(");
+    expect(body).toContain("PendingIntent.FLAG_ONE_SHOT");
+    expect(monitorSource).toMatch(
+      /val acceptPending =\s*PendingIntent\.getActivity\([^)]*pendingIntentFlags\(oneShot = true\)/,
+    );
+    expect(monitorSource.match(/oneShot = true/g) ?? []).toHaveLength(1);
+  });
+
+  it("stops the foreground service when Usage Access is revoked", () => {
+    const body = functionBody(monitorSource, "private fun pollOnce(");
+    expect(body).toMatch(
+      /if \(!GototrackUsageAccess\.hasUsageAccess\(this\)\) \{\s*stopSelf\(\)\s*return\s*\}/,
+    );
   });
 });
 
@@ -138,6 +181,12 @@ describe("GototrackPromptReceiver contract", () => {
     expect(promptReceiverSource).toMatch(/ACTION_DISMISS|ACTION_SWIPE/);
     expect(promptReceiverSource).toContain("markMerchantDismissed");
   });
+
+  it("has no accept trampoline left: nothing sends it and it cannot start activities", () => {
+    expect(promptReceiverSource).not.toContain("ACTION_ACCEPT");
+    expect(promptReceiverSource).not.toContain("EXTRA_DEEPLINK");
+    expect(promptReceiverSource).not.toContain("startActivity(");
+  });
 });
 
 describe("GototrackDetectorModule contract", () => {
@@ -153,6 +202,24 @@ describe("GototrackDetectorModule contract", () => {
     );
     // No expo-notifications — the mandate is native APIs only.
     expect(detectorModuleSource).not.toContain("expo-notifications");
+  });
+
+  it("routes every settings screen launch through an ActivityNotFoundException guard", () => {
+    const helper = "private fun startSettingsActivity(";
+    expect(detectorModuleSource).toContain(helper);
+    expect(detectorModuleSource).toContain("catch (_: ActivityNotFoundException)");
+    expect(detectorModuleSource).toContain(
+      "Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
+    );
+    // Only the guarded helper touches startActivity directly.
+    const helperStart = detectorModuleSource.indexOf(helper);
+    const outsideHelper =
+      detectorModuleSource.slice(0, helperStart) +
+      detectorModuleSource.slice(
+        detectorModuleSource.indexOf("\n  }\n", helperStart),
+      );
+    expect(outsideHelper).not.toContain(".startActivity(");
+    expect(detectorModuleSource.match(/startSettingsActivity\(/g) ?? []).toHaveLength(4);
   });
 
   it("exposes prompt dismissal for the activate route (#2379)", () => {

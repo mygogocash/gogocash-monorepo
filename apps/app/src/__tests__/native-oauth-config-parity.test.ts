@@ -295,9 +295,12 @@ describe("native oauth config parity", () => {
         }),
       ),
     ).toBeUndefined();
-    expect(evaluateConfig({}).plugins).toContain(
+    // Always registered; without native login config it also strips Meta's
+    // login activities.
+    expect(evaluateConfig({}).plugins).toContainEqual([
       "./plugins/withFacebookStorePrivacy",
-    );
+      { facebookLoginConfigured: false },
+    ]);
     expect(
       facebookPlugin(
         evaluateConfig({
@@ -332,9 +335,10 @@ describe("native oauth config parity", () => {
       EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
       EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
     });
-    expect(enabledConfig.plugins).toContain(
+    expect(enabledConfig.plugins).toContainEqual([
       "./plugins/withFacebookStorePrivacy",
-    );
+      { facebookLoginConfigured: true },
+    ]);
   });
 
   it("registers the Android LINE package-query plugin only with complete config", () => {

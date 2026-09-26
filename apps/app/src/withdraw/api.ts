@@ -246,6 +246,17 @@ export function createWithdrawApi(
       : client.post<TResponse>(path, body);
   }
 
+  // Play Integrity headers ride as an optional trailing argument. Absent or
+  // empty keeps the exact pre-integrity call shape, so a device that attaches
+  // nothing (web, iOS, server mode off) sends byte-for-byte what it did before.
+  function optionalHeaders(
+    extraHeaders?: Record<string, string>,
+  ): Record<string, string> | undefined {
+    return extraHeaders && Object.keys(extraHeaders).length > 0
+      ? extraHeaders
+      : undefined;
+  }
+
   return {
     checkBalance() {
       return post<CheckWithdrawResponse>("/withdraw/check");
@@ -253,22 +264,37 @@ export function createWithdrawApi(
     listMethods() {
       return get<WithdrawMethodListResponse>("/withdraw/methods-list");
     },
-    createMethod(body: CreateWithdrawMethodRequest) {
-      return post<WithdrawMethodMutationResponse>("/withdraw/methods", body);
+    createMethod(
+      body: CreateWithdrawMethodRequest,
+      extraHeaders?: Record<string, string>,
+    ) {
+      return post<WithdrawMethodMutationResponse>(
+        "/withdraw/methods",
+        body,
+        optionalHeaders(extraHeaders),
+      );
     },
-    updateMethod(id: string, body: Partial<CreateWithdrawMethodRequest>) {
+    updateMethod(
+      id: string,
+      body: Partial<CreateWithdrawMethodRequest>,
+      extraHeaders?: Record<string, string>,
+    ) {
       return patch<WithdrawMethodMutationResponse>(
         `/withdraw/methods/${id}`,
         body,
+        optionalHeaders(extraHeaders),
       );
     },
-    correctPayoutDetails(body: {
-      account_number: string;
-      account_name: string;
-      bank_name: string;
-      bank_code?: string;
-      method_id?: string;
-    }) {
+    correctPayoutDetails(
+      body: {
+        account_number: string;
+        account_name: string;
+        bank_name: string;
+        bank_code?: string;
+        method_id?: string;
+      },
+      extraHeaders?: Record<string, string>,
+    ) {
       return patch<{
         message: string;
         data: {
@@ -277,7 +303,7 @@ export function createWithdrawApi(
           method_updated: boolean;
         };
         status: string;
-      }>("/withdraw/payout-details", body);
+      }>("/withdraw/payout-details", body, optionalHeaders(extraHeaders));
     },
     previewFee(body: {
       amount: number;
@@ -302,6 +328,7 @@ export function createWithdrawApi(
     async submitBankTransfer(
       request: WithdrawBankTransferRequest,
       idempotencyKey: string,
+      extraHeaders?: Record<string, string>,
     ) {
       if (!idempotencyKey) {
         throw new Error("submitBankTransfer requires an Idempotency-Key");
@@ -337,6 +364,7 @@ export function createWithdrawApi(
         },
         {
           "Idempotency-Key": idempotencyKey,
+          ...extraHeaders,
         },
       );
     },

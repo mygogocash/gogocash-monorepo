@@ -46,6 +46,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
 // Mirrors the web LinkMyCashback copy (web link-mycashback/constants.ts).
 //
@@ -171,6 +172,9 @@ function LinkOtpBoxes({
 }
 
 export function CustomerMyCashbackSignInScreen() {
+  // One-time code entry: Android window protection (obscured touches,
+  // overlays) while this route is focused.
+  useSecureWindow();
   const styles = useThemedStyles(createMyCashbackSignInScreenStyles);
   const tc = useCopy();
   const { colors } = useTheme();

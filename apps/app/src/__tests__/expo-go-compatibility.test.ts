@@ -152,6 +152,8 @@ describe("mobile Expo SDK target", () => {
       "modules/gototrack-detector/index.ts",
       "modules/gototrack-live-activity/index.ts",
       "modules/folding-feature/index.ts",
+      "modules/play-integrity/index.ts",
+      "modules/secure-window/index.ts",
     ]) {
       const source = fs.readFileSync(path.join(appRoot, modulePath), "utf8");
 

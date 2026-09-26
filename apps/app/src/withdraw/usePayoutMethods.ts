@@ -13,6 +13,7 @@ import {
   createWithdrawApi,
   unwrapWithdrawMethodRecord,
   unwrapWithdrawMethodRecords,
+  type WithdrawMethodMutationResponse,
 } from "@mobile/withdraw/api";
 import {
   buildFixturePayoutMethods,
@@ -28,6 +29,12 @@ import {
   resolvePayoutMethodsQueryKey,
   resolvePayoutMethodsSessionScope,
 } from "@mobile/withdraw/payoutMethodsQueryKey";
+import {
+  getPlayIntegrityHeaders,
+  isPlayIntegrityRefusal,
+  maybeShowPlayIntegrityRemediation,
+  playIntegrityChallengePost,
+} from "@mobile/withdraw/playIntegrity";
 
 export type PayoutMethodsStatus = "disabled" | "empty" | "error" | "loading" | "ready";
 
@@ -132,9 +139,26 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
         is_default: draft.isDefault,
       };
 
-      const response = existingId
-        ? await withdrawApi.updateMethod(existingId, payload)
-        : await withdrawApi.createMethod(payload);
+      // A payout destination is a money redirect: every save gets its own
+      // single-use Play Integrity challenge (no headers off Android or with
+      // the API mode off).
+      const integrity = await getPlayIntegrityHeaders({
+        action: existingId ? "withdraw.method_update" : "withdraw.method_create",
+        post: playIntegrityChallengePost(client, requestIdentity),
+      });
+      let response: WithdrawMethodMutationResponse;
+      try {
+        response = existingId
+          ? await withdrawApi.updateMethod(existingId, payload, integrity.headers)
+          : await withdrawApi.createMethod(payload, integrity.headers);
+      } catch (error) {
+        // Only this hook holds the native handle, so it offers the dialog;
+        // the screen then shows the code-based copy.
+        if (isPlayIntegrityRefusal(error)) {
+          await maybeShowPlayIntegrityRemediation(error, integrity);
+        }
+        throw error;
+      }
 
       // Edit (PATCH) historically returned the bare record while create wrapped
       // it in `{ data }`; tolerate either so the save doesn't throw on a write

@@ -1,0 +1,26 @@
+// Local Expo module: classic Play Integrity tokens + remediation dialogs for
+// money-moving requests. The API's PLAY_INTEGRITY_MODE decides whether a token
+// is asked for at all; this bridge only answers when it is.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'co.gogocash.integrity'
+version = '0.1.0'
+
+android {
+  namespace "co.gogocash.integrity"
+  defaultConfig {
+    minSdkVersion 24
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // 1.5.0+ is required for IntegrityManager.showDialog(IntegrityDialogRequest)
+  // and the GET_INTEGRITY / GET_STRONG_INTEGRITY dialogs. firebase-auth pulls
+  // 1.3.0 transitively; Gradle resolves the app to this newer version.
+  implementation "com.google.android.play:integrity:1.6.0"
+}

@@ -3,27 +3,11 @@ package co.gogocash.gototrack
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.app.NotificationManagerCompat
 
 class GototrackPromptReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {
-      ACTION_ACCEPT -> {
-        val deepLink = intent.getStringExtra(EXTRA_DEEPLINK) ?: return
-        val launchIntent =
-          Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            setPackage(context.packageName)
-          }
-        try {
-          context.startActivity(launchIntent)
-        } catch (_: Throwable) {
-          // Ignored if BAL-blocked on Android 12+; GototrackMonitorService now uses
-          // direct PendingIntent.getActivity for prompts (#2379).
-        }
-        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_PROMPT)
-      }
       ACTION_DISMISS -> {
         val notificationId =
           intent.getIntExtra(EXTRA_NOTIFICATION_ID, NOTIFICATION_ID_PROMPT)
@@ -45,9 +29,9 @@ class GototrackPromptReceiver : BroadcastReceiver() {
   }
 
   companion object {
-    const val ACTION_ACCEPT = "co.gogocash.gototrack.action.PROMPT_ACCEPT"
+    // Accept taps open the activation screen directly through an activity
+    // PendingIntent (#2379); this receiver only handles dismissals.
     const val ACTION_DISMISS = "co.gogocash.gototrack.action.PROMPT_DISMISS"
-    const val EXTRA_DEEPLINK = "deeplink"
     const val EXTRA_NOTIFICATION_ID = "notificationId"
     const val EXTRA_MERCHANT_ID = "merchantId"
     const val EXTRA_FROM_SWIPE = "fromSwipe"

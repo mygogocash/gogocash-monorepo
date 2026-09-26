@@ -87,7 +87,11 @@ class GototrackMonitorService : Service() {
       return
     }
 
+    // Usage Access revoked in Settings: nothing can be detected, so drop the
+    // foreground service and its ongoing notification. The opt-in pref is
+    // kept; the next JS config sync restarts the monitor once access returns.
     if (!GototrackUsageAccess.hasUsageAccess(this)) {
+      stopSelf()
       return
     }
 
@@ -213,12 +217,14 @@ class GototrackMonitorService : Service() {
         putExtra(GototrackPromptReceiver.EXTRA_FROM_SWIPE, true)
       }
 
+    // Single-use: one tap (body or Accept action) opens this detection's
+    // activation screen once; the system cancels the PendingIntent after it.
     val acceptPending =
       PendingIntent.getActivity(
         this,
         1,
         acceptIntent,
-        pendingIntentFlags(),
+        pendingIntentFlags(oneShot = true),
       )
     val dismissPending =
       PendingIntent.getBroadcast(
@@ -395,12 +401,11 @@ class GototrackMonitorService : Service() {
     return JSONObject(responseText)
   }
 
-  private fun pendingIntentFlags(): Int {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    } else {
-      PendingIntent.FLAG_UPDATE_CURRENT
-    }
+  // FLAG_IMMUTABLE exists since API 23, below minSdk 24, so every supported
+  // release gets immutable PendingIntents.
+  private fun pendingIntentFlags(oneShot: Boolean = false): Int {
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    return if (oneShot) flags or PendingIntent.FLAG_ONE_SHOT else flags
   }
 
   companion object {

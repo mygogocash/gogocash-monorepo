@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -165,6 +165,28 @@ describe("native runtime roster", () => {
     expect(NATIVE_RUNTIME.some((e) => e.pkg === "expo-widgets")).toBe(true);
   });
 
+  /**
+   * Local Expo modules under apps/app/modules never appear in package.json, so
+   * the dependency roster above cannot see them. Same rule, keyed by directory.
+   */
+  const LOCAL_NATIVE_MODULES = [
+    { introducedIn: "1.0.10", dir: "modules/play-integrity" },
+    { introducedIn: "1.0.10", dir: "modules/secure-window" },
+  ] as const;
+
+  it("version > given every local native module > then it is high enough for all of them", () => {
+    for (const entry of LOCAL_NATIVE_MODULES) {
+      expect(
+        existsSync(resolve(__dirname, "../..", entry.dir, "expo-module.config.json")),
+        `${entry.dir} is listed but missing`,
+      ).toBe(true);
+      expect(
+        gte(configVersion, entry.introducedIn),
+        `${entry.dir} needs version >= ${entry.introducedIn}, config says ${configVersion}`,
+      ).toBe(true);
+    }
+  });
+
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {
     expect(gte(configVersion, "0.4.0")).toBe(true);
   });
@@ -174,7 +196,7 @@ describe("native runtime roster", () => {
   // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
   // LINE SDK runtime and remains higher than that closed train.
   it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
-    expect(configVersion).toBe("1.0.9");
+    expect(configVersion).toBe("1.0.10");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

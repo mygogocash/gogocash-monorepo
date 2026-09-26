@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { secureRandomUUID } from "@mobile/security/secureRandomId";
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -71,6 +72,14 @@ import {
   nextCouponApplyGeneration,
   shouldAcceptCouponPreview,
 } from "@mobile/withdraw/couponApplyGeneration";
+import {
+  getPlayIntegrityHeaders,
+  isPlayIntegrityRefusal,
+  maybeShowPlayIntegrityRemediation,
+  playIntegrityChallengePost,
+  playIntegrityErrorCopy,
+  type PlayIntegrityHeaders,
+} from "@mobile/withdraw/playIntegrity";
 import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
 import {
@@ -140,6 +149,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography, shadows } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
 type MoneyActionMode = "method" | "methodCreate" | "myCashback" | "withdraw";
 
@@ -468,6 +478,9 @@ function MoneyActionSelect({
 }
 
 export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
+  // Withdraw and payout-method create/edit: Android window protection
+  // (obscured touches, overlays) while this route is focused.
+  useSecureWindow();
   const styles = useThemedStyles(createMoneyActionScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -1077,6 +1090,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
         const isClientAccountValidation =
           error instanceof PayoutAccountValidationError;
+        // usePayoutMethods already offered any remediation dialog; a refused
+        // device is an expected outcome, not a crash.
+        const isIntegrityRefusal = isPlayIntegrityRefusal(error);
         // Expected product outcomes stay out of Error Tracking while retaining
         // low-cardinality, PII-free form analytics.
         if (isDuplicateMethod || isClientAccountValidation) {
@@ -1090,7 +1106,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             attemptNumber: methodSaveAttemptRef.current,
           });
         }
-        if (!isDuplicateMethod && !isClientAccountValidation) {
+        if (
+          !isDuplicateMethod &&
+          !isClientAccountValidation &&
+          !isIntegrityRefusal
+        ) {
           captureHandledException(error, {
             surface: "CustomerMoneyActionScreen.saveMethod",
           });
@@ -1099,10 +1119,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           tc(
             isDuplicateMethod
               ? WITHDRAW_METHOD_DUPLICATE_MESSAGE
-              : userErrorMessageFromUnknown(
-                  error,
-                  toastErrorMessages.saveWithdrawalMethodFailed,
-                ),
+              : (playIntegrityErrorCopy(error) ??
+                  userErrorMessageFromUnknown(
+                    error,
+                    toastErrorMessages.saveWithdrawalMethodFailed,
+                  )),
           ),
         ]);
       }
@@ -1321,6 +1342,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (env.accountDataSource === "backend") {
       setWithdrawing(true);
       void (async () => {
+        let integrity: PlayIntegrityHeaders | undefined;
         try {
           const sessionStore = await getSharedSessionStore();
           if (!sessionStore) {
@@ -1363,8 +1385,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               previousCommand?.effectFingerprint === effectFingerprint &&
               previousCommand.userScope === userScope
                 ? previousCommand.key
-                : (globalThis.crypto?.randomUUID?.() ??
-                  `${Date.now()}-${decision.amount}`);
+                : secureRandomUUID();
             const command = await writePendingWithdrawCommand({
               effectFingerprint,
               key: candidateKey,
@@ -1454,8 +1475,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             previousCommand?.effectFingerprint === effectFingerprint &&
             previousCommand.userScope === userScope
               ? previousCommand.key
-              : (globalThis.crypto?.randomUUID?.() ??
-                `${Date.now()}-${decision.amount}`);
+              : secureRandomUUID();
           const command = await writePendingWithdrawCommand({
             effectFingerprint,
             key: candidateKey,
@@ -1463,6 +1483,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           });
           const idempotencyKey = command.key;
           withdrawCommandRef.current = command;
+
+          // A fresh single-use Play Integrity challenge for every attempt,
+          // bound to this command's Idempotency-Key (a retry of the same
+          // command still needs a new nonce). Resolves to no headers off
+          // Android, on binaries without the bridge, or with the API mode off.
+          integrity = await getPlayIntegrityHeaders({
+            action: "withdraw.bank_transfer",
+            idempotencyKey,
+            post: playIntegrityChallengePost(client, requestIdentity),
+          });
 
           // Avoid submitting a command prepared for account A if logout/login
           // happened while persistent storage was being written.
@@ -1485,6 +1515,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               includeMyCashback: includeMyCashback && myCashbackIncludedTHB > 0,
             },
             idempotencyKey,
+            integrity.headers,
           );
           if (
             !mobileSessionMatchesIdentity(
@@ -1541,7 +1572,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             withdrawCommandRef.current = null;
           }
           haptics.error();
-          const catalogCopy = userCopyForWithdrawFailure(error);
+          if (isPlayIntegrityRefusal(error)) {
+            // Let Play offer its fix (update Play services, close a
+            // screen-capturing app, …) before the copy below explains it.
+            await maybeShowPlayIntegrityRemediation(error, integrity);
+          }
+          const catalogCopy =
+            userCopyForWithdrawFailure(error) ?? playIntegrityErrorCopy(error);
           const telemetry = catalogCopy
             ? mapWithdrawFormError(catalogCopy)
             : null;
@@ -1583,10 +1620,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               uncertainNetworkFailure
                 ? withdrawUncertainCopy
                 : (catalogCopy ??
-                  userErrorMessageFromUnknown(
-                    error,
-                    toastErrorMessages.withdrawalFailed,
-                  )),
+                    userErrorMessageFromUnknown(
+                      error,
+                      toastErrorMessages.withdrawalFailed,
+                    )),
             ),
           ]);
         } finally {
