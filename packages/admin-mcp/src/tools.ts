@@ -7,10 +7,13 @@ import {
 } from "./deny.js";
 import {
   classifySearchQuery,
+  redactActivityPage,
   redactConversionPage,
+  redactMissingOrderPage,
   redactUserRow,
   redactWithdrawPage,
 } from "./redact.js";
+import { INPUT_LIMITS } from "./tool-schemas.js";
 
 export type JsonToolResult = {
   content: Array<{ type: "text"; text: string }>;
@@ -69,7 +72,7 @@ const handlers: Record<string, ToolHandler> = {
   list_offers: async (ctx, input) => {
     const { search, page, limit } = z
       .object({
-        search: z.string().optional(),
+        search: z.string().max(INPUT_LIMITS.search).optional(),
         page: z.coerce.number().int().min(1).optional(),
         limit: z.coerce.number().int().min(1).max(100).optional(),
       })
@@ -84,7 +87,9 @@ const handlers: Record<string, ToolHandler> = {
   },
 
   get_offer: async (ctx, input) => {
-    const { id } = z.object({ id: z.string().min(1) }).parse(input);
+    const { id } = z
+      .object({ id: z.string().min(1).max(INPUT_LIMITS.id) })
+      .parse(input);
     return jsonResult(
       await ctx.client.request(`/offer/admin/${encodeURIComponent(id)}`),
     );
@@ -93,7 +98,7 @@ const handlers: Record<string, ToolHandler> = {
   search_users: async (ctx, input) => {
     const { search, page } = z
       .object({
-        search: z.string().optional(),
+        search: z.string().max(INPUT_LIMITS.search).optional(),
         page: z.coerce.number().int().min(1).optional(),
       })
       .parse(input ?? {});
@@ -138,7 +143,9 @@ const handlers: Record<string, ToolHandler> = {
   },
 
   list_missing_orders: async (ctx) =>
-    jsonResult(await ctx.client.request("/admin/missing-orders")),
+    jsonResult(
+      redactMissingOrderPage(await ctx.client.request("/admin/missing-orders")),
+    ),
 
   list_banners: async (ctx) =>
     jsonResult(await ctx.client.request("/admin/banner-home")),
@@ -159,17 +166,20 @@ const handlers: Record<string, ToolHandler> = {
     const params = new URLSearchParams();
     params.set("page", String(page ?? 1));
     return jsonResult(
-      await ctx.client.request(`/admin/activity?${params.toString()}`),
+      redactActivityPage(
+        await ctx.client.request(`/admin/activity?${params.toString()}`),
+      ),
     );
   },
 
   update_offer_tracking: async (ctx, input) => {
     const parsed = z
       .object({
-        id: z.string().min(1),
+        id: z.string().min(1).max(INPUT_LIMITS.id),
         tracking_link: z
           .string()
           .regex(/^https:\/\/\S+$/)
+          .max(INPUT_LIMITS.url)
           .optional(),
         merchant_domains: z
           .array(z.string().min(1).max(253))
@@ -204,7 +214,7 @@ const handlers: Record<string, ToolHandler> = {
   set_offer_country: async (ctx, input) => {
     const parsed = z
       .object({
-        id: z.string().min(1),
+        id: z.string().min(1).max(INPUT_LIMITS.id),
         market: z.string().length(2),
         op: z.enum(["add", "remove"]),
         confirm: z.literal(true),
@@ -223,7 +233,10 @@ const handlers: Record<string, ToolHandler> = {
 
   approve_offer: async (ctx, input) => {
     const parsed = z
-      .object({ id: z.string().min(1), confirm: z.literal(true) })
+      .object({
+        id: z.string().min(1).max(INPUT_LIMITS.id),
+        confirm: z.literal(true),
+      })
       .parse(input);
     return jsonResult(
       await ctx.client.request(
@@ -236,8 +249,8 @@ const handlers: Record<string, ToolHandler> = {
   reject_offer: async (ctx, input) => {
     const parsed = z
       .object({
-        id: z.string().min(1),
-        reason: z.string().min(1),
+        id: z.string().min(1).max(INPUT_LIMITS.id),
+        reason: z.string().min(1).max(INPUT_LIMITS.reason),
         confirm: z.literal(true),
       })
       .parse(input);
@@ -255,7 +268,10 @@ const handlers: Record<string, ToolHandler> = {
   save_top_brands: async (ctx, input) => {
     const parsed = z
       .object({
-        offer_ids: z.array(z.string().min(1)).min(1).max(16),
+        offer_ids: z
+          .array(z.string().min(1).max(INPUT_LIMITS.id))
+          .min(1)
+          .max(16),
         confirm: z.literal(true),
       })
       .parse(input);

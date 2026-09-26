@@ -37,6 +37,7 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
 import { useEffect, useState } from "react";
 
 /**
@@ -85,6 +86,17 @@ const CREATE_AC_PILL =
  * has to come past it.
  */
 const EARN_CURRENCY = "THB";
+
+/** Export columns, in the order and under the headers of the referrals CSV. */
+const REFERRAL_CSV_COLUMNS: readonly CsvColumn[] = [
+  { key: "inviterName", header: "inviter" },
+  { key: "inviterId", header: "inviterId" },
+  { key: "friendName", header: "friend" },
+  { key: "friendId", header: "friendId" },
+  { key: "createdAt", header: "createdAt" },
+  { key: "conversions", header: "conversions" },
+  { key: "earned", header: `earned_${EARN_CURRENCY}` },
+];
 
 function createdOn(iso: string): string {
   if (!iso) return "—";
@@ -159,29 +171,13 @@ export default function ReferralManagement() {
   const maxConversions = listQ.data?.maxConversions ?? 0;
 
   const exportCsv = () => {
-    const header = `inviter,inviterId,friend,friendId,createdAt,conversions,earned_${EARN_CURRENCY}\n`;
-    const lines = rows
-      .map((r) =>
-        [
-          r.inviterName,
-          r.inviterId,
-          r.friendName,
-          r.friendId,
-          r.createdAt,
-          r.conversions,
-          r.earned,
-        ].join(","),
-      )
-      .join("\n");
-    const blob = new Blob([header + lines], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "referrals.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      "referrals.csv",
+      toCsv(
+        rows.map((row) => ({ ...row })),
+        REFERRAL_CSV_COLUMNS,
+      ),
+    );
     toast.success("Export started");
   };
 

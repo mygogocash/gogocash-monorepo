@@ -58,6 +58,13 @@ vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
 
+// The real CSV builder runs; only the browser download is captured.
+const csvDownload = vi.hoisted(() => ({ downloadCsv: vi.fn() }));
+vi.mock("@/lib/csvExport", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/csvExport")>()),
+  downloadCsv: csvDownload.downloadCsv,
+}));
+
 import ReferralManagement from "./ReferralManagement";
 
 function renderTable() {
@@ -252,5 +259,29 @@ describe("ReferralManagement list layout", () => {
     await screen.findByText("Somchai");
     expect(api.getReferrals).toHaveBeenCalled();
     expect(api.getReferrals.mock.calls[0]?.[0]).not.toHaveProperty("status");
+  });
+});
+
+describe("ReferralManagement CSV export", () => {
+  it("given a display name a spreadsheet would run as a formula > then the export keeps the columns and opens it as text", async () => {
+    setViewport(1280);
+    api.getReferrals.mockResolvedValue(
+      page([{ ...NOK, inviterName: "@SUM(1+1)", friendName: "Nok, Jr" }]),
+    );
+    renderTable();
+    await screen.findByText("Nok, Jr");
+
+    await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    expect(csvDownload.downloadCsv).toHaveBeenCalledTimes(1);
+    const [filename, csv] = csvDownload.downloadCsv.mock.calls[0] as [
+      string,
+      string,
+    ];
+    expect(filename).toBe("referrals.csv");
+    expect(csv.split("\r\n")).toEqual([
+      "inviter,inviterId,friend,friendId,createdAt,conversions,earned_THB",
+      '\'@SUM(1+1),u-1,"Nok, Jr",u-2,2026-07-01T00:00:00.000Z,3,96',
+    ]);
   });
 });

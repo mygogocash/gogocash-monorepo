@@ -111,3 +111,77 @@ export function redactWithdrawPage(body: unknown): unknown {
     ),
   };
 }
+
+/**
+ * Missing-order claims, allowlist only. The claim carries the customer's name,
+ * email and phone, their free-text remarks, evidence object keys, the merchant
+ * order id and admin notes; none of that is needed to triage the queue, and
+ * the text fields are written by customers. Counts stand in for the lists.
+ */
+function redactMissingOrderRow(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    id: row.id ?? row._id,
+    userId: row.userId ?? row.user_id,
+    merchantId: row.merchantId ?? row.offer_id,
+    merchantName: row.merchantName,
+    orderAmount: row.orderAmount,
+    currency: row.currency,
+    purchaseDate: row.purchaseDate,
+    submittedDate: row.submittedDate,
+    status: row.status,
+    resolvedAt: row.resolvedAt ?? null,
+    evidenceCount: Array.isArray(row.evidence) ? row.evidence.length : 0,
+    noteCount: Array.isArray(row.notes) ? row.notes.length : 0,
+  };
+}
+
+/**
+ * Admin activity events, allowlist only. `actor_label` names the admin,
+ * `summary` is prose that can name the customer, and `metadata` is free-form,
+ * so all three stay out; what happened, to which record and when remains.
+ */
+function redactActivityRow(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    _id: row._id ?? row.id,
+    occurred_at: row.occurred_at,
+    actor_type: row.actor_type,
+    action: row.action,
+    entity_type: row.entity_type,
+    entity_id: row.entity_id,
+    access_kind: row.access_kind,
+  };
+}
+
+/**
+ * Redacts every row of a `{ data: [...] }` page (or a bare array). Any other
+ * shape is replaced by an empty page rather than passed through, so a changed
+ * API response cannot carry unredacted records to the model.
+ */
+function redactPageRows(
+  body: unknown,
+  redactRow: (row: Record<string, unknown>) => Record<string, unknown>,
+): unknown {
+  const redactRows = (rows: unknown[]) =>
+    rows
+      .filter((row): row is Record<string, unknown> =>
+        Boolean(row && typeof row === "object"),
+      )
+      .map((row) => redactRow(row));
+  if (Array.isArray(body)) return redactRows(body);
+  if (!body || typeof body !== "object") return { data: [] };
+  const page = body as { data?: unknown };
+  if (!Array.isArray(page.data)) return { data: [] };
+  return { ...page, data: redactRows(page.data) };
+}
+
+export function redactMissingOrderPage(body: unknown): unknown {
+  return redactPageRows(body, redactMissingOrderRow);
+}
+
+export function redactActivityPage(body: unknown): unknown {
+  return redactPageRows(body, redactActivityRow);
+}

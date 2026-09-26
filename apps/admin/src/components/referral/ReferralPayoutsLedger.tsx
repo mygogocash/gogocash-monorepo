@@ -30,6 +30,7 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
 import { useEffect, useState } from "react";
 
 /**
@@ -62,6 +63,17 @@ const BONUS_CURRENCY = "THB";
 
 /** A page big enough to total a month, bounded so an export cannot hang. */
 const EXPORT_LIMIT = 1000;
+
+/** Export columns, in the order and under the headers finance reconciles against. */
+const PAYOUT_CSV_COLUMNS: readonly CsvColumn[] = [
+  { key: "paidAt", header: "paid_at" },
+  { key: "inviterName", header: "inviter" },
+  { key: "inviterId", header: "inviter_id" },
+  { key: "friendName", header: "friend" },
+  { key: "friendId", header: "friend_id" },
+  { key: "conversionId", header: "conversion_id" },
+  { key: "bonus", header: `bonus_${BONUS_CURRENCY}` },
+];
 
 /** Design-set roles rather than raw sizes: the date box is a small field. */
 const FIELD =
@@ -146,29 +158,13 @@ export default function ReferralPayoutsLedger() {
       limit: EXPORT_LIMIT,
       ...filters,
     });
-    const header = `paid_at,inviter,inviter_id,friend,friend_id,conversion_id,bonus_${BONUS_CURRENCY}\n`;
-    const lines = all.data
-      .map((r) =>
-        [
-          r.paidAt,
-          r.inviterName,
-          r.inviterId,
-          r.friendName,
-          r.friendId,
-          r.conversionId,
-          r.bonus,
-        ].join(","),
-      )
-      .join("\n");
-    const blob = new Blob([header + lines], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "referral-payouts.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      "referral-payouts.csv",
+      toCsv(
+        all.data.map((row) => ({ ...row })),
+        PAYOUT_CSV_COLUMNS,
+      ),
+    );
     toast.success(
       all.total > all.data.length
         ? `Exported the first ${all.data.length} of ${all.total} — narrow the dates for the rest`

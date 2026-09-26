@@ -29,7 +29,11 @@ import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Point, PointDocument } from 'src/point/schemas/point.schema';
-import { getAdminAuth, verifyFirebaseIdToken } from './firebase-admin.provider';
+import {
+  getAdminAuth,
+  getSecondaryAdminAuth,
+  verifyFirebaseIdToken,
+} from './firebase-admin.provider';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import {
@@ -62,6 +66,7 @@ import {
   firebaseSocialProviderFromSignInProvider,
   isMiniPayPrimaryAccount,
   isPrimarySignInProvider,
+  isSyntheticFirebaseId,
   listUsableSignInMethods,
   SOCIAL_IDENTITY_FIELDS,
   type FirebaseLoginField,
@@ -138,6 +143,90 @@ function readUserSessionVersion(user: unknown): number {
   return readSessionVersionValue(
     (user as { session_version?: unknown } | null)?.session_version,
   );
+}
+
+/**
+ * Every real Firebase login on an account: the fields account erasure reads
+ * (`FIREBASE_LOGIN_FIELDS` plus the phone logins in `firebase_phone_uids`).
+ * Stand-ins minted by sign-ins that never touch Firebase (`line_…`,
+ * `telegram_…`, `minipay:…`, `email_…`) and erased `deleted:` markers name no
+ * login at Google, so they are left out. Each uid is listed once.
+ */
+function firebaseLoginUidsOf(user: unknown): string[] {
+  if (!user || typeof user !== 'object') return [];
+  const row = user as Record<string, unknown>;
+  const phoneLogins = Array.isArray(row.firebase_phone_uids)
+    ? (row.firebase_phone_uids as unknown[])
+    : [];
+  const uids = [
+    ...FIREBASE_LOGIN_FIELDS.map((field) => row[field]),
+    ...phoneLogins,
+  ]
+    .filter((uid): uid is string => typeof uid === 'string')
+    .map((uid) => uid.trim())
+    .filter(
+      (uid) =>
+        !isSyntheticFirebaseId(uid) &&
+        !uid.startsWith('email_') &&
+        !uid.startsWith('deleted:'),
+    );
+  return [...new Set(uids)];
+}
+
+/**
+ * Revoking Firebase refresh tokens is a privileged Admin call. Verifying ID
+ * tokens is not, so a process may legitimately run without a credential (see
+ * `firebase-admin.provider.ts`). Without one the call cannot succeed, so it is
+ * skipped rather than attempted.
+ */
+function hasFirebaseAdminCredential(): boolean {
+  return Boolean(
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim(),
+  );
+}
+
+/** Sign out everywhere must not wait on Google longer than this per login. */
+const FIREBASE_REVOKE_TIMEOUT_MS = 5_000;
+
+const isFirebaseUserNotFound = (error: unknown) =>
+  (error as { code?: unknown } | null)?.code === 'auth/user-not-found';
+
+/**
+ * Revokes one Firebase login. During the project cutover a login may exist
+ * only in the secondary project, so a miss on the primary retries there (as
+ * account erasure does). A miss in both surfaces as auth/user-not-found.
+ */
+async function revokeFirebaseLogin(uid: string): Promise<void> {
+  let secondary: ReturnType<typeof getSecondaryAdminAuth> = null;
+  try {
+    await getAdminAuth().revokeRefreshTokens(uid);
+    return;
+  } catch (error) {
+    if (isFirebaseUserNotFound(error)) secondary = getSecondaryAdminAuth();
+    if (!secondary) throw error;
+  }
+  await secondary.revokeRefreshTokens(uid);
+}
+
+async function withRevokeTimeout(work: Promise<void>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          Object.assign(new Error('Firebase revocation timed out'), {
+            code: 'timeout',
+          }),
+        ),
+      FIREBASE_REVOKE_TIMEOUT_MS,
+    );
+  });
+  try {
+    await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 @Injectable()
@@ -1786,6 +1875,9 @@ export class AuthService {
    * Incrementing the version invalidates every previously minted access and
    * refresh token: the guard compares on every request behind a 60s cache, so
    * revocation takes effect within a minute.
+   *
+   * The account's Firebase logins are then signed out as well, so a device
+   * still holding one cannot exchange it for a new backend session.
    */
   async revokeAllSessions(
     userId: string,
@@ -1804,7 +1896,58 @@ export class AuthService {
     if (next === null) {
       throw new UnauthorizedException('Invalid session');
     }
+    await this.revokeFirebaseSessions(objectId);
     return { session_version: next };
+  }
+
+  /**
+   * Revokes the Firebase refresh tokens of every Firebase login on the account.
+   *
+   * Best effort by design: the `session_version` bump above is the
+   * authoritative revocation and has already been written. Nothing here
+   * throws — each failure is logged with the account id and the Firebase error
+   * code (never the Firebase uid) and the remaining logins are still revoked.
+   */
+  private async revokeFirebaseSessions(
+    objectId: Types.ObjectId,
+  ): Promise<void> {
+    const userIdHex = objectId.toHexString();
+
+    let uids: string[];
+    try {
+      uids = firebaseLoginUidsOf(
+        await this.userService.findOne({ _id: objectId }),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Firebase session revocation skipped for user ${userIdHex}: account read failed`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return;
+    }
+    if (uids.length === 0) return;
+
+    if (!hasFirebaseAdminCredential()) {
+      this.logger.warn(
+        `Firebase session revocation skipped for user ${userIdHex}: no Firebase Admin credential on this process`,
+      );
+      return;
+    }
+
+    const results = await Promise.allSettled(
+      uids.map((uid) => withRevokeTimeout(revokeFirebaseLogin(uid))),
+    );
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') return;
+      // A login that no longer exists has no session left to end.
+      if (isFirebaseUserNotFound(result.reason)) return;
+      const code =
+        (result.reason as { code?: unknown } | null)?.code ?? 'unknown';
+      this.logger.error(
+        `Firebase session revocation failed for user ${userIdHex} (login ${index + 1} of ${uids.length}, code ${String(code)})`,
+        result.reason instanceof Error ? result.reason.stack : undefined,
+      );
+    });
   }
 
   /**

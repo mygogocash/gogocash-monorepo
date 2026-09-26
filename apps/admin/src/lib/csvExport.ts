@@ -25,9 +25,29 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
+/**
+ * Excel, Google Sheets and LibreOffice evaluate a cell that begins with one of
+ * these characters as a formula. Exports carry text that members and partners
+ * typed (display names, notes), so every cell is treated as data, never code.
+ */
+const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
+
+/** A plain signed number such as `-12.5` starts with a sign but computes nothing. */
+const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Prefix a single quote to a cell a spreadsheet would run as a formula, so it
+ * opens as the literal text. Plain numbers keep their sign and stay numeric.
+ */
+function neutralizeFormula(value: string): string {
+  if (!FORMULA_TRIGGER.test(value) || PLAIN_NUMBER.test(value)) return value;
+  return `'${value}`;
+}
+
 function escapeField(value: string): string {
-  if (!NEEDS_QUOTING.test(value)) return value;
-  return `"${value.replace(/"/g, '""')}"`;
+  const safe = neutralizeFormula(value);
+  if (!NEEDS_QUOTING.test(safe)) return safe;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 /** Render rows as an RFC 4180 CSV document. Returns the header row alone when `rows` is empty. */

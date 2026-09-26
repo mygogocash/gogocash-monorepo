@@ -29,6 +29,15 @@ import { createHash } from 'node:crypto';
 /** Reclaim a `running` job whose worker likely died before a terminal write. */
 export const SPEND_IMPORT_STALE_RUNNING_MS = 60_000;
 
+/**
+ * The claim count at which a job is failed as `PARSE_ABORTED` instead of being
+ * parsed. The counter is bumped on every claim. The first claim parses; a job
+ * re-claimed once (its worker restarted mid-parse, e.g. a deploy) is parsed
+ * again; a third claim means the file keeps killing the worker, so it is failed
+ * rather than parsed again. Re-uploading a failed file resets the counter.
+ */
+const SPEND_IMPORT_MAX_CLAIMS = 3;
+
 @Injectable()
 export class SpendImportService implements OnModuleInit {
   private readonly logger = new Logger(SpendImportService.name);
@@ -107,6 +116,7 @@ export class SpendImportService implements OnModuleInit {
               row_reject: 0,
               started_at: null,
               finished_at: null,
+              attempts: 0,
             },
           },
           { returnDocument: 'after' },
@@ -179,12 +189,27 @@ export class SpendImportService implements OnModuleInit {
           { status: 'running', started_at: { $lte: staleBefore } },
         ],
       },
-      { $set: { status: 'running', started_at: new Date() } },
+      {
+        $set: { status: 'running', started_at: new Date() },
+        $inc: { attempts: 1 },
+      },
       { returnDocument: 'after' },
     );
     if (!claimed) return;
 
     const userId = String(claimed.user_id);
+    if ((claimed.attempts ?? 0) >= SPEND_IMPORT_MAX_CLAIMS) {
+      this.logger.warn(
+        `spend import abandoned after ${claimed.attempts} claims job=${String(claimed._id)}`,
+      );
+      await this.failJob(claimed._id, 'PARSE_ABORTED');
+      this.capture(userId, 'spend_import_failed', {
+        mapper: 'unknown',
+        error_code: 'PARSE_ABORTED',
+        row_ok: 0,
+      });
+      return;
+    }
     const payload = claimed.payload;
     if (!payload) {
       await this.failJob(claimed._id, 'EMPTY');

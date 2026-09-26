@@ -19,6 +19,61 @@ type LeanMerchant = {
 const ACTIVATION_INSTRUCTIONS =
   'Open the tracked link before checkout. Cashback appears in your GoGoCash wallet after the merchant confirms your order.';
 
+type TimelineRow = Record<string, unknown>;
+
+const idString = (value: unknown): string | undefined =>
+  value === undefined || value === null ? undefined : String(value);
+
+/**
+ * A detection as the agent timeline shows it: the merchant, when, the outcome,
+ * and the ids a follow-up activation needs. What the device observed (URL, app
+ * package, notification text, screenshot job) and device details stay out.
+ */
+function timelineDetection(value: unknown) {
+  const row = (value ?? {}) as TimelineRow;
+  return {
+    id: idString(row._id),
+    merchant_id: row.merchant_id,
+    merchant_name: row.merchant_name,
+    offer_id: row.offer_id,
+    network_merchant_id: row.network_merchant_id,
+    matched: row.matched,
+    recommended_action: row.recommended_action,
+    observed_at: row.observed_at,
+  };
+}
+
+/**
+ * An activation as the agent timeline shows it. The tracking link carries
+ * per-member parameters, so it is reduced to a status: `pending` while the
+ * link is still being minted, `expired` once the window has passed, `active`
+ * inside it, and `unknown` when the row records no window (GoGoTrack mints
+ * write no `expires_at`), so an old click is never reported as live.
+ */
+function timelineActivation(value: unknown, now: number) {
+  const row = (value ?? {}) as TimelineRow;
+  const expiresAt =
+    row.expires_at instanceof Date || typeof row.expires_at === 'string'
+      ? new Date(row.expires_at).getTime()
+      : Number.NaN;
+  const status = !row.deeplink
+    ? 'pending'
+    : !Number.isFinite(expiresAt)
+      ? 'unknown'
+      : expiresAt <= now
+        ? 'expired'
+        : 'active';
+  return {
+    id: idString(row._id),
+    detection_event_id: idString(row.detection_event_id),
+    merchant_id: row.merchant_id,
+    offer_id: row.offer_id,
+    status,
+    created_at: row.createdAt,
+    expires_at: row.expires_at,
+  };
+}
+
 @Injectable()
 export class GototrackAgentService {
   constructor(
@@ -132,11 +187,14 @@ export class GototrackAgentService {
   async getTimeline(userId: string) {
     assertGototrackEnabled();
     const timeline = await this.gototrackService.getTimeline(userId);
+    const now = Date.now();
 
     return {
       type: 'gototrack_timeline' as const,
-      detections: timeline.detections,
-      activations: timeline.activations,
+      detections: timeline.detections.map((row) => timelineDetection(row)),
+      activations: timeline.activations.map((row) =>
+        timelineActivation(row, now),
+      ),
     };
   }
 }

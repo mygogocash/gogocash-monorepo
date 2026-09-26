@@ -41,13 +41,6 @@ export class TelegramBotService {
   }
 
   /**
-   * Generate a verification code
-   */
-  generateVerificationCode(): string {
-    return Math.floor(100000 + Math.random() * 900000).toString();
-  }
-
-  /**
    * Store login session data
    */
   storeLoginSession(telegramUserId: number, data: LoginSession): void {

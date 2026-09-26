@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomInt } from 'node:crypto';
 import { Model, QueryFilter, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -51,6 +52,9 @@ type ReservationItem = {
   variant_sku: string;
   quantity: number;
 };
+
+const ORDER_NUMBER_SUFFIX_LENGTH = 6;
+const ORDER_NUMBER_SUFFIX_SPACE = 36 ** ORDER_NUMBER_SUFFIX_LENGTH;
 
 @Injectable()
 export class CommerceService {
@@ -784,7 +788,12 @@ export class CommerceService {
   }
 
   private createOrderNumber() {
-    const suffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+    // Six base-36 characters drawn from the crypto generator. 36^6 sits under
+    // randomInt's 2^48 range cap, so the draw is uniform with no modulo bias.
+    const suffix = randomInt(ORDER_NUMBER_SUFFIX_SPACE)
+      .toString(36)
+      .padStart(ORDER_NUMBER_SUFFIX_LENGTH, '0')
+      .toUpperCase();
     return `GGC-${Date.now()}-${suffix}`;
   }
 }

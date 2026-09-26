@@ -50,11 +50,82 @@ import { ApiBearerAuth, ApiResponse, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
+import sharp from 'sharp';
 import { multerLimits } from 'src/common/multer-limits';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+/** Pixel cap applied before an avatar is decoded. */
+const AVATAR_MAX_INPUT_PIXELS = 40_000_000;
+const PNG_SIGNATURE = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+/** JPEG, PNG or WebP, identified from the bytes; anything else is `null`. */
+function sniffAvatarFormat(buffer: Buffer): 'jpeg' | 'png' | 'webp' | null {
+  if (
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff
+  ) {
+    return 'jpeg';
+  }
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    return 'png';
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.toString('ascii', 0, 4) === 'RIFF' &&
+    buffer.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return null;
+}
+
+/**
+ * Accept an avatar only when its bytes are JPEG, PNG or WebP (the client's
+ * declared mimetype is not trusted), then re-encode it through sharp so only
+ * freshly encoded pixels are stored. The stored mimetype and file extension
+ * come from that re-encoded output, and the re-encode drops all metadata,
+ * including any GPS position the camera embedded. Resizing is left to the
+ * media optimizer downstream, so stored avatar dimensions are unchanged.
+ */
+async function reencodeAvatarUpload(
+  file: Express.Multer.File | undefined,
+): Promise<Express.Multer.File> {
+  const buffer = file?.buffer;
+  if (!buffer?.length) {
+    throw new BadRequestException('Avatar must be an image file');
+  }
+  if (!sniffAvatarFormat(buffer)) {
+    throw new BadRequestException('Avatar must be a JPEG, PNG, or WebP image.');
+  }
+  let encoded: Buffer;
+  try {
+    encoded = await sharp(buffer, { limitInputPixels: AVATAR_MAX_INPUT_PIXELS })
+      .rotate() // bake EXIF orientation in before the re-encode strips it
+      .webp({ quality: 100, alphaQuality: 100 })
+      .toBuffer();
+  } catch {
+    throw new BadRequestException(
+      'We could not read that image. Choose a different photo.',
+    );
+  }
+  const name = file.originalname?.trim() || 'avatar';
+  const dotIndex = name.lastIndexOf('.');
+  const base = dotIndex > 0 ? name.slice(0, dotIndex) : name;
+  return {
+    ...file,
+    buffer: encoded,
+    mimetype: 'image/webp',
+    originalname: `${base}.webp`,
+    size: encoded.length,
+  };
+}
+
 @Controller('user')
 export class UserController {
   constructor(
@@ -457,13 +528,11 @@ export class UserController {
     @Req() req: Request,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    if (!file?.mimetype?.startsWith('image/')) {
-      throw new BadRequestException('Avatar must be an image file');
-    }
+    const avatar = await reencodeAvatarUpload(file);
 
     const user = req['user'] as { sub?: string };
     const id = new Types.ObjectId(user?.sub);
-    const updated = await this.userService.uploadProfileAvatar(id, file);
+    const updated = await this.userService.uploadProfileAvatar(id, avatar);
     return { avatar_url: updated?.avatar_url ?? '' };
   }
 

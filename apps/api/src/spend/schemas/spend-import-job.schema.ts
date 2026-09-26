@@ -47,6 +47,13 @@ export class SpendImportJob {
   @Prop({ type: Date, default: null })
   started_at: Date | null;
 
+  /**
+   * Worker claims so far. Incremented by the drain claim; a missing value
+   * (documents written before this field) reads as 0.
+   */
+  @Prop({ type: Number, default: 0 })
+  attempts: number;
+
   @Prop({ type: Date, default: null })
   finished_at: Date | null;
 

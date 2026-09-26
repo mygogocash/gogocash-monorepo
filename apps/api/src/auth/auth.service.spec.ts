@@ -43,6 +43,8 @@ jest.mock('./firebase-admin.provider', () => ({
   // Cutover dual-project wrapper: same underlying verification mock, so
   // existing token fixtures drive both the direct and wrapped paths.
   verifyFirebaseIdToken: jest.fn((token: string) => verifyIdTokenMock(token)),
+  // No cutover secondary project unless a test configures one.
+  getSecondaryAdminAuth: jest.fn(() => null),
 }));
 
 // The registration-source guard stays REAL by default: every existing test —
@@ -67,6 +69,7 @@ jest.mock('src/quest-task-engine/registration-source.manifest', () => {
 import axios from 'axios';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { AuthService } from './auth.service';
+import { getAdminAuth, getSecondaryAdminAuth } from './firebase-admin.provider';
 import { FIREBASE_LOGIN_FIELDS } from './social-link-policy';
 import { TelegramAuthDto } from './dto/auth.dto';
 
@@ -3905,6 +3908,270 @@ describe('AuthService', () => {
       });
 
       await expect(service.revokeAllSessions(USER_ID)).rejects.toBeTruthy();
+    });
+
+    /*
+     * Sign out everywhere also ends the account's Firebase sessions, so a
+     * device still holding a Firebase login cannot mint a new backend session
+     * from it. Best effort: the session_version bump is the authoritative
+     * revocation and must never wait on, or fail because of, Google.
+     */
+    describe('Firebase session revocation', () => {
+      const revokeRefreshTokens = jest.fn();
+      const CREDENTIAL_ENV = 'FIREBASE_SERVICE_ACCOUNT_JSON';
+      let savedCredential: string | undefined;
+
+      beforeEach(() => {
+        revokeRefreshTokens.mockReset().mockResolvedValue(undefined);
+        (getAdminAuth as jest.Mock).mockImplementation(() => ({
+          verifyIdToken: verifyIdTokenMock,
+          revokeRefreshTokens,
+        }));
+        savedCredential = process.env[CREDENTIAL_ENV];
+        // Presence is all the service checks; the provider itself is mocked.
+        process.env[CREDENTIAL_ENV] = 'configured-in-test';
+      });
+
+      afterEach(() => {
+        (getAdminAuth as jest.Mock).mockImplementation(() => ({
+          verifyIdToken: verifyIdTokenMock,
+        }));
+        if (savedCredential === undefined) delete process.env[CREDENTIAL_ENV];
+        else process.env[CREDENTIAL_ENV] = savedCredential;
+      });
+
+      const linkedAccount = () => ({
+        ...makeUser({ id_firebase: 'fb-main', id_password: 'fb-password' }),
+        id_google: 'fb-google',
+        id_facebook: ' fb-facebook ',
+        // A phone login that is also the main login must be revoked once.
+        firebase_phone_uids: ['fb-phone', 'fb-main'],
+      });
+
+      it('given linked Firebase logins > then revokes each one once, after the version bump', async () => {
+        const order: string[] = [];
+        const incrementSessionVersion = jest.fn(async () => {
+          order.push('increment');
+          return 4;
+        });
+        revokeRefreshTokens.mockImplementation(async (uid: string) => {
+          order.push(`revoke:${uid}`);
+        });
+        const { service } = makeService({
+          userService: {
+            incrementSessionVersion,
+            findOne: jest.fn().mockResolvedValue(linkedAccount()),
+          },
+        });
+
+        await expect(service.revokeAllSessions(USER_ID)).resolves.toEqual({
+          session_version: 4,
+        });
+
+        expect(
+          revokeRefreshTokens.mock.calls.map(([uid]) => uid).sort(),
+        ).toEqual(
+          [
+            'fb-facebook',
+            'fb-google',
+            'fb-main',
+            'fb-password',
+            'fb-phone',
+          ].sort(),
+        );
+        expect(order[0]).toBe('increment');
+      });
+
+      it('given stand-in ids from logins that never touch Firebase > then none is sent to Firebase', async () => {
+        const { service } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue({
+              ...makeUser({ id_firebase: `line_${USER_ID}` }),
+              id_google: 'fb-google',
+              id_password: 'email_member@gogocash.co',
+            }),
+          },
+        });
+
+        await service.revokeAllSessions(USER_ID);
+
+        expect(revokeRefreshTokens.mock.calls.map(([uid]) => uid)).toEqual([
+          'fb-google',
+        ]);
+      });
+
+      it('given Firebase refuses a revocation > then the local revocation still succeeds and the failure is logged', async () => {
+        revokeRefreshTokens.mockImplementation(async (uid: string) => {
+          if (uid === 'fb-google') {
+            throw Object.assign(new Error('upstream unavailable'), {
+              code: 'auth/internal-error',
+            });
+          }
+        });
+        const { service } = makeService({
+          userService: {
+            incrementSessionVersion: jest.fn().mockResolvedValue(9),
+            findOne: jest.fn().mockResolvedValue(linkedAccount()),
+          },
+        });
+        const logError = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(service.revokeAllSessions(USER_ID)).resolves.toEqual({
+          session_version: 9,
+        });
+
+        // The other logins are still revoked.
+        expect(revokeRefreshTokens).toHaveBeenCalledTimes(5);
+        expect(logError).toHaveBeenCalledTimes(1);
+        const [message] = logError.mock.calls[0] as [string];
+        expect(message).toContain(USER_ID);
+        expect(message).toContain('auth/internal-error');
+        // The Firebase uid is an identifier; the account id is enough.
+        expect(message).not.toContain('fb-google');
+      });
+
+      it('given a login Firebase no longer has > then it is not reported as a failure', async () => {
+        revokeRefreshTokens.mockImplementation(async (uid: string) => {
+          if (uid === 'fb-phone') {
+            throw Object.assign(new Error('no such user'), {
+              code: 'auth/user-not-found',
+            });
+          }
+        });
+        const { service } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(linkedAccount()),
+          },
+        });
+        const logError = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(service.revokeAllSessions(USER_ID)).resolves.toEqual({
+          session_version: 1,
+        });
+        expect(logError).not.toHaveBeenCalled();
+      });
+
+      it('given a login only the cutover secondary project has > then it is revoked there', async () => {
+        const secondaryRevoke = jest.fn().mockResolvedValue(undefined);
+        (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+          revokeRefreshTokens: secondaryRevoke,
+        });
+        revokeRefreshTokens.mockImplementation(async (uid: string) => {
+          if (uid === 'fb-phone') {
+            throw Object.assign(new Error('no such user'), {
+              code: 'auth/user-not-found',
+            });
+          }
+        });
+        const { service } = makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(linkedAccount()),
+          },
+        });
+        const logError = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        try {
+          await service.revokeAllSessions(USER_ID);
+        } finally {
+          (getSecondaryAdminAuth as jest.Mock).mockReturnValue(null);
+        }
+        expect(secondaryRevoke.mock.calls.map(([uid]) => uid)).toEqual([
+          'fb-phone',
+        ]);
+        expect(logError).not.toHaveBeenCalled();
+      });
+
+      it('given Google never answers > then sign out everywhere still returns', async () => {
+        jest.useFakeTimers();
+        try {
+          revokeRefreshTokens.mockImplementation(
+            () => new Promise<void>(() => undefined),
+          );
+          const { service } = makeService({
+            userService: {
+              incrementSessionVersion: jest.fn().mockResolvedValue(3),
+              findOne: jest.fn().mockResolvedValue(linkedAccount()),
+            },
+          });
+          const logError = jest
+            .spyOn((service as any).logger, 'error')
+            .mockImplementation(() => undefined);
+
+          const pending = service.revokeAllSessions(USER_ID);
+          await jest.advanceTimersByTimeAsync(10_000);
+          await expect(pending).resolves.toEqual({ session_version: 3 });
+          expect(logError).toHaveBeenCalled();
+          expect(String(logError.mock.calls[0]?.[0])).toContain('timeout');
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('given the account read fails > then the local revocation still succeeds', async () => {
+        const { service } = makeService({
+          userService: {
+            incrementSessionVersion: jest.fn().mockResolvedValue(2),
+            findOne: jest.fn().mockRejectedValue(new Error('db down')),
+          },
+        });
+        jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(service.revokeAllSessions(USER_ID)).resolves.toEqual({
+          session_version: 2,
+        });
+        expect(revokeRefreshTokens).not.toHaveBeenCalled();
+      });
+
+      it('given no Firebase Admin credential on this process > then it skips the privileged call instead of failing', async () => {
+        delete process.env[CREDENTIAL_ENV];
+        const savedAdc = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+        delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+        const { service } = makeService({
+          userService: {
+            incrementSessionVersion: jest.fn().mockResolvedValue(5),
+            findOne: jest.fn().mockResolvedValue(linkedAccount()),
+          },
+        });
+        const logWarn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
+
+        try {
+          await expect(service.revokeAllSessions(USER_ID)).resolves.toEqual({
+            session_version: 5,
+          });
+        } finally {
+          if (savedAdc !== undefined) {
+            process.env.GOOGLE_APPLICATION_CREDENTIALS = savedAdc;
+          }
+        }
+        expect(revokeRefreshTokens).not.toHaveBeenCalled();
+        expect(logWarn).toHaveBeenCalledWith(
+          expect.stringContaining('Firebase Admin credential'),
+        );
+      });
+
+      it('given an unknown account > then Firebase is never called', async () => {
+        const findOne = jest.fn();
+        const { service } = makeService({
+          userService: {
+            incrementSessionVersion: jest.fn().mockResolvedValue(null),
+            findOne,
+          },
+        });
+
+        await expect(service.revokeAllSessions(USER_ID)).rejects.toBeTruthy();
+        expect(findOne).not.toHaveBeenCalled();
+        expect(revokeRefreshTokens).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -252,12 +252,26 @@ export class FirebaseAuthGuard implements CanActivate {
               ...emailFallback,
             ],
           },
-          { _id: 1, id_firebase: 1, id_google: 1, id_facebook: 1 },
+          {
+            _id: 1,
+            id_firebase: 1,
+            id_google: 1,
+            id_facebook: 1,
+            disabled: 1,
+          },
         )
         .lean();
 
       if (!user) {
         throw new UnauthorizedException('User not found');
+      }
+      // Same account-state rule as Path 1 (`resolveSessionVersion`): a disabled
+      // account is refused. Erasure sets `disabled` in the same write as
+      // `anonymized_at`, so this covers anonymised accounts too. Read on the
+      // identity lookup itself, so it costs no extra query; the catch below
+      // turns it into the generic session copy.
+      if ((user as { disabled?: unknown }).disabled === true) {
+        throw new UnauthorizedException('Account is disabled');
       }
       // On a linked-social match the stored uid SHOULD differ — that is the
       // whole point of the extra field — so only the email-fallback case is

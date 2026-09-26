@@ -21,6 +21,9 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
   let verifyIdToken: jest.Mock;
   let findOne: jest.Mock;
   let guard: FirebaseAuthGuard;
+  // Account-state fields layered onto the stored victim row. Tests set this to
+  // model a disabled or anonymised account; null models a deleted one.
+  let storedState: Record<string, unknown> | null;
 
   // The mock database holds ONE user: the victim, registered under
   // VICTIM_UID / VICTIM_EMAIL. It answers queries the way Mongo would:
@@ -37,7 +40,9 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
         lean: jest
           .fn()
           .mockResolvedValue(
-            matches ? { _id: VICTIM_ID, id_firebase: VICTIM_UID } : null,
+            matches && storedState
+              ? { _id: VICTIM_ID, id_firebase: VICTIM_UID, ...storedState }
+              : null,
           ),
       };
     });
@@ -55,6 +60,7 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
   beforeEach(() => {
     verifyIdToken = verifyFirebaseIdToken as jest.Mock;
     verifyIdToken.mockReset();
+    storedState = {};
     findOne = buildFindOne();
     const userModel = { findOne } as never;
     // JWT path always falls through so every test exercises the Firebase path.
@@ -133,5 +139,100 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('uid mismatch'));
+  });
+
+  /*
+   * Account state. The backend-JWT path refuses an account that is disabled or
+   * no longer exists (see firebase-auth.guard.backend-token.spec.ts). This path
+   * must refuse the same accounts with the same generic copy, so which
+   * credential a caller presents cannot change whether a closed account works.
+   */
+  describe('account state', () => {
+    const GENERIC_401 = 'Your session has expired. Please sign in again.';
+
+    const uidMatchToken = () => {
+      verifyIdToken.mockResolvedValue({
+        uid: VICTIM_UID,
+      } satisfies DecodedToken);
+    };
+
+    it('given a disabled account > then rejects with the generic session copy', async () => {
+      storedState = { disabled: true };
+      uidMatchToken();
+      const { context, request } = contextFor(`disabled-${Date.now()}`);
+
+      const error = await guard.canActivate(context).then(
+        () => null,
+        (rejection: unknown) => rejection,
+      );
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as UnauthorizedException).message).toBe(GENERIC_401);
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given an anonymised account reached through the verified-email fallback > then rejects', async () => {
+      // Erasure sets `disabled: true` in the same write as `anonymized_at`.
+      storedState = { anonymized_at: new Date(), disabled: true };
+      verifyIdToken.mockResolvedValue({
+        uid: 'another-project-uid',
+        email: VICTIM_EMAIL,
+        email_verified: true,
+      } satisfies DecodedToken);
+      const { context, request } = contextFor(`anonymised-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a deleted account > then rejects with the generic session copy', async () => {
+      storedState = null;
+      uidMatchToken();
+      const { context, request } = contextFor(`deleted-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).rejects.toThrow(GENERIC_401);
+      expect(request.user).toBeUndefined();
+    });
+
+    it('given a disabled account > then a repeat of the same token is refused too, not served from the token cache', async () => {
+      storedState = { disabled: true };
+      uidMatchToken();
+      const token = `disabled-repeat-${Date.now()}`;
+
+      await expect(
+        guard.canActivate(contextFor(token).context),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(
+        guard.canActivate(contextFor(token).context),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('given an active account > then still authenticates and reads the account state in the same query', async () => {
+      storedState = { disabled: false };
+      uidMatchToken();
+      const { context, request } = contextFor(`active-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toEqual({
+        sub: VICTIM_ID,
+        userId: VICTIM_ID,
+        firebaseId: VICTIM_UID,
+      });
+      // One read, not two: the state check rides on the identity lookup.
+      expect(findOne).toHaveBeenCalledTimes(1);
+      expect(findOne.mock.calls[0][1]).toEqual(
+        expect.objectContaining({ disabled: 1 }),
+      );
+    });
+
+    it('given a row predating the disabled field > then authenticates', async () => {
+      storedState = {};
+      uidMatchToken();
+      const { context } = contextFor(`legacy-row-${Date.now()}`);
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    });
   });
 });

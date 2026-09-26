@@ -38,7 +38,10 @@ describe('SpendImportService drain', () => {
           },
         ],
       },
-      { $set: { status: 'running', started_at: expect.any(Date) } },
+      {
+        $set: { status: 'running', started_at: expect.any(Date) },
+        $inc: { attempts: 1 },
+      },
       { returnDocument: 'after' },
     );
     const staleCutoff = (
@@ -146,6 +149,103 @@ describe('SpendImportService drain', () => {
   });
 });
 
+describe('SpendImportService drain attempt cap', () => {
+  it('parses a job on its first claim', async () => {
+    const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
+    const jobId = new Types.ObjectId();
+    const { service, jobModel, txModel } = makeImportService({
+      _id: jobId,
+      user_id: USER_ID,
+      payload: buf,
+      filename: 'Export_sample.csv',
+      status: 'running',
+      attempts: 1,
+    });
+
+    await service.drainOne();
+
+    expect(txModel.create).toHaveBeenCalled();
+    expect(jobModel.updateOne).toHaveBeenCalledWith(
+      { _id: jobId },
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'succeeded' }),
+      }),
+    );
+  });
+
+  it('parses a job written before the counter existed', async () => {
+    const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
+    const jobId = new Types.ObjectId();
+    const { service, jobModel } = makeImportService({
+      _id: jobId,
+      user_id: USER_ID,
+      payload: buf,
+      filename: 'Export_sample.csv',
+      status: 'running',
+    });
+
+    await service.drainOne();
+
+    expect(jobModel.updateOne).toHaveBeenCalledWith(
+      { _id: jobId },
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'succeeded' }),
+      }),
+    );
+  });
+
+  it('parses a job again on its second claim (one restart mid-parse)', async () => {
+    const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
+    const jobId = new Types.ObjectId();
+    const { service, jobModel } = makeImportService({
+      _id: jobId,
+      user_id: USER_ID,
+      payload: buf,
+      filename: 'Export_sample.csv',
+      status: 'running',
+      attempts: 2,
+    });
+
+    await service.drainOne();
+
+    expect(jobModel.updateOne).toHaveBeenCalledWith(
+      { _id: jobId },
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'succeeded' }),
+      }),
+    );
+  });
+
+  it('fails a job claimed a third time as PARSE_ABORTED without parsing it again', async () => {
+    const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
+    const jobId = new Types.ObjectId();
+    const { service, jobModel, txModel, walletModel } = makeImportService({
+      _id: jobId,
+      user_id: USER_ID,
+      payload: buf,
+      filename: 'Export_sample.csv',
+      status: 'running',
+      attempts: 3,
+    });
+
+    await service.drainOne();
+
+    expect(txModel.create).not.toHaveBeenCalled();
+    expect(walletModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(jobModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(jobModel.updateOne).toHaveBeenCalledWith(
+      { _id: jobId },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          status: 'failed',
+          error_code: 'PARSE_ABORTED',
+        }),
+        $unset: { payload: 1 },
+      }),
+    );
+  });
+});
+
 describe('SpendImportService enqueue', () => {
   it('re-queues a failed hash instead of mapping the unique index to IN_FLIGHT', async () => {
     const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
@@ -191,6 +291,7 @@ describe('SpendImportService enqueue', () => {
           status: 'queued',
           error_code: null,
           payload: buf,
+          attempts: 0,
         }),
       }),
       { returnDocument: 'after' },
@@ -259,6 +360,7 @@ function makeImportService(claimed: {
   payload: Buffer;
   filename: string;
   status: string;
+  attempts?: number;
 }) {
   const jobModel = {
     createIndexes: jest.fn().mockResolvedValue([]),

@@ -83,6 +83,7 @@ export const SPEND_JOB_ERROR_CODES = [
   "CRON_DISABLED",
   "PERSIST_FAILED",
   "BANK_LINK_UNAVAILABLE",
+  "PARSE_ABORTED",
 ] as const;
 export type SpendJobErrorCode = (typeof SPEND_JOB_ERROR_CODES)[number];
 

@@ -78,6 +78,67 @@ describe('TransactionsService', () => {
     );
   });
 
+  /*
+   * Offer names come from affiliate feeds and admin input. A spreadsheet runs a
+   * cell that begins with =, +, -, @, tab or CR as a formula, so such a cell is
+   * prefixed with a single quote; a comma, quote or line break is RFC 4180
+   * quoted so it cannot shift the columns after it.
+   */
+  describe('exportCsv cell safety', () => {
+    const row = (offer_name: string, amount = 12.5) => ({
+      _id: 'c1',
+      type: 'conversion' as const,
+      user_id: 'u1',
+      amount,
+      currency: 'THB',
+      status: 'approved',
+      date: '2026-09-01T00:00:00.000Z',
+      offer_name,
+      flagged: false,
+    });
+
+    const exportRows = async (rows: ReturnType<typeof row>[]) => {
+      jest.spyOn(service, 'findAll').mockResolvedValue({
+        data: rows,
+      } as unknown as Awaited<ReturnType<TransactionsService['findAll']>>);
+      return (await service.exportCsv({})).split('\n').slice(1);
+    };
+
+    it.each([
+      [
+        '=HYPERLINK("https://x.test","open")',
+        `"'=HYPERLINK(""https://x.test"",""open"")"`,
+      ],
+      ['+1+1', "'+1+1"],
+      ['-1+1', "'-1+1"],
+      ['@SUM(1)', "'@SUM(1)"],
+      ['\tcmd', "'\tcmd"],
+      ['\r=1', `"'\r=1"`],
+    ])(
+      'given an offer name starting with a formula trigger (%j) > then it is exported as text',
+      async (offerName, expectedCell) => {
+        const [line] = await exportRows([row(offerName)]);
+        expect(line).toBe(
+          `c1,conversion,u1,12.5,THB,approved,2026-09-01T00:00:00.000Z,${expectedCell},false`,
+        );
+      },
+    );
+
+    it('given an offer name with a comma > then it is quoted instead of shifting columns', async () => {
+      const [line] = await exportRows([row('Shop, Inc')]);
+      expect(line).toBe(
+        'c1,conversion,u1,12.5,THB,approved,2026-09-01T00:00:00.000Z,"Shop, Inc",false',
+      );
+    });
+
+    it('given a negative amount > then it stays a plain number', async () => {
+      const [line] = await exportRows([row('Shop', -3.25)]);
+      expect(line).toBe(
+        'c1,conversion,u1,-3.25,THB,approved,2026-09-01T00:00:00.000Z,Shop,false',
+      );
+    });
+  });
+
   it('flags a conversion transaction', async () => {
     const validId = new Types.ObjectId().toHexString();
     conversionModel.exec.mockResolvedValue({

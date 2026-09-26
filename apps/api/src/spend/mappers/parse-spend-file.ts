@@ -547,14 +547,43 @@ function slipOk(
   };
 }
 
+/**
+ * Slip images are bounded before any full decode: sharp refuses inputs over
+ * a pixel cap, and every decode is resized to fit inside a `SLIP_MAX_EDGE_PX`
+ * square, so a tall image is bounded as well as a wide one. JPEG gets a higher
+ * cap so full-resolution 48/50 MP phone photos still read — JPEG decodes shrink
+ * on load — while PNG/WebP, which decode at full size, keep the tight one.
+ */
+const SLIP_MAX_INPUT_PIXELS = 40_000_000;
+const SLIP_MAX_JPEG_INPUT_PIXELS = 120_000_000;
+const SLIP_MAX_EDGE_PX = 1600;
+
+const isJpeg = (buf: Buffer) =>
+  buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+
+const SLIP_FIT = {
+  width: SLIP_MAX_EDGE_PX,
+  height: SLIP_MAX_EDGE_PX,
+  fit: 'inside',
+  withoutEnlargement: true,
+} as const;
+
+function slipImage(buf: Buffer): sharp.Sharp {
+  return sharp(buf, {
+    limitInputPixels: isJpeg(buf)
+      ? SLIP_MAX_JPEG_INPUT_PIXELS
+      : SLIP_MAX_INPUT_PIXELS,
+  });
+}
+
 async function decodeQrPayload(
   buf: Buffer,
 ): Promise<{ payload: string | null; width: number }> {
   try {
-    const image = sharp(buf).rotate().ensureAlpha();
+    const image = slipImage(buf).rotate().ensureAlpha();
     const meta = await image.metadata();
     const width = meta.width ?? 0;
-    const prepared = width > 1600 ? image.resize(1600) : image;
+    const prepared = image.resize(SLIP_FIT);
     const { data, info } = await prepared.raw().toBuffer({
       resolveWithObject: true,
     });
@@ -570,12 +599,12 @@ async function decodeQrPayload(
 }
 
 export async function prepareSlipForOcr(buf: Buffer): Promise<Buffer> {
-  return sharp(buf)
+  return slipImage(buf)
     .rotate()
     .grayscale()
     .normalize()
     .sharpen()
-    .resize({ width: 1600, withoutEnlargement: true })
+    .resize(SLIP_FIT)
     .png()
     .toBuffer();
 }

@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import sharp from 'sharp';
+import { crc32, deflateSync } from 'node:zlib';
 import { Request, Response } from 'express';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
@@ -240,37 +242,175 @@ describe('UserController', () => {
   });
 
   describe('POST /user/profile/avatar', () => {
-    it('uploadProfileAvatar > given a non-image file > then rejects with BadRequestException', async () => {
-      const req = {
-        user: { sub: new Types.ObjectId().toString() },
-      } as unknown as Request;
+    const reqFor = (id = new Types.ObjectId()) =>
+      ({ user: { sub: id.toString() } }) as unknown as Request;
+    const upload = (
+      buffer: Buffer | undefined,
+      mimetype: string,
+      originalname = 'avatar.bin',
+    ) =>
+      ({
+        buffer,
+        mimetype,
+        originalname,
+        size: buffer?.length ?? 0,
+      }) as Express.Multer.File;
+    const solid = (format: 'jpeg' | 'png' | 'webp' | 'gif') =>
+      sharp({
+        create: {
+          width: 8,
+          height: 6,
+          channels: 3,
+          background: { r: 200, g: 40, b: 40 },
+        },
+      })
+        .toFormat(format)
+        .toBuffer();
+    const storedFile = (): Express.Multer.File =>
+      userService.uploadProfileAvatar.mock.calls[0][1];
 
+    it('uploadProfileAvatar > given a non-image file > then rejects with BadRequestException', async () => {
       await expect(
-        controller.uploadProfileAvatar(req, {
+        controller.uploadProfileAvatar(reqFor(), {
           mimetype: 'application/pdf',
         } as Express.Multer.File),
       ).rejects.toThrow(BadRequestException);
       expect(userService.uploadProfileAvatar).not.toHaveBeenCalled();
     });
 
-    it('uploadProfileAvatar > given an image file > then returns avatar_url from the service', async () => {
-      const id = new Types.ObjectId();
-      const req = { user: { sub: id.toString() } } as unknown as Request;
+    it('uploadProfileAvatar > given a JPEG > then stores a re-encoded WebP and returns avatar_url', async () => {
       userService.uploadProfileAvatar.mockResolvedValue({
-        avatar_url: 'local-media:avatar.jpg',
+        avatar_url: 'local-media:avatar.webp',
       });
 
       await expect(
-        controller.uploadProfileAvatar(req, {
-          mimetype: 'image/jpeg',
-        } as Express.Multer.File),
-      ).resolves.toEqual({ avatar_url: 'local-media:avatar.jpg' });
+        controller.uploadProfileAvatar(
+          reqFor(),
+          upload(await solid('jpeg'), 'image/jpeg', 'me.jpg'),
+        ),
+      ).resolves.toEqual({ avatar_url: 'local-media:avatar.webp' });
 
       expect(userService.uploadProfileAvatar).toHaveBeenCalledWith(
         expect.any(Types.ObjectId),
-        expect.objectContaining({ mimetype: 'image/jpeg' }),
+        expect.objectContaining({ mimetype: 'image/webp' }),
       );
+      const stored = storedFile();
+      expect(stored.originalname).toBe('me.webp');
+      expect(stored.size).toBe(stored.buffer.length);
+      const meta = await sharp(stored.buffer).metadata();
+      expect(meta.format).toBe('webp');
+      expect([meta.width, meta.height]).toEqual([8, 6]);
     });
+
+    it.each(['png', 'webp'] as const)(
+      'uploadProfileAvatar > given a %s > then accepts it',
+      async (format) => {
+        userService.uploadProfileAvatar.mockResolvedValue({ avatar_url: 'x' });
+
+        await controller.uploadProfileAvatar(
+          reqFor(),
+          upload(await solid(format), `image/${format}`, `me.${format}`),
+        );
+
+        expect(storedFile().mimetype).toBe('image/webp');
+      },
+    );
+
+    it('uploadProfileAvatar > given PNG bytes with a generic client label > then trusts the bytes', async () => {
+      userService.uploadProfileAvatar.mockResolvedValue({ avatar_url: 'x' });
+
+      await controller.uploadProfileAvatar(
+        reqFor(),
+        upload(await solid('png'), 'application/octet-stream', 'blob'),
+      );
+
+      expect(storedFile().mimetype).toBe('image/webp');
+    });
+
+    it('uploadProfileAvatar > given SVG markup labelled image/svg+xml > then rejects it', async () => {
+      const svg = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>',
+        'utf8',
+      );
+
+      await expect(
+        controller.uploadProfileAvatar(
+          reqFor(),
+          upload(svg, 'image/svg+xml', 'a.svg'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(userService.uploadProfileAvatar).not.toHaveBeenCalled();
+    });
+
+    it('uploadProfileAvatar > given SVG markup labelled image/png > then rejects it', async () => {
+      const svg = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>',
+        'utf8',
+      );
+
+      await expect(
+        controller.uploadProfileAvatar(
+          reqFor(),
+          upload(svg, 'image/png', 'a.png'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(userService.uploadProfileAvatar).not.toHaveBeenCalled();
+    });
+
+    it('uploadProfileAvatar > given a GIF > then rejects it', async () => {
+      await expect(
+        controller.uploadProfileAvatar(
+          reqFor(),
+          upload(await solid('gif'), 'image/gif', 'a.gif'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(userService.uploadProfileAvatar).not.toHaveBeenCalled();
+    });
+
+    it('uploadProfileAvatar > given a truncated JPEG > then rejects it', async () => {
+      const jpeg = await solid('jpeg');
+
+      await expect(
+        controller.uploadProfileAvatar(
+          reqFor(),
+          upload(jpeg.subarray(0, 12), 'image/jpeg', 'a.jpg'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(userService.uploadProfileAvatar).not.toHaveBeenCalled();
+    });
+
+    it('uploadProfileAvatar > given an image over the input pixel cap > then rejects it', async () => {
+      // 1-bit greyscale PNG claiming 9000x5000 (45M px) in a few KB.
+      const chunk = (type: string, data: Buffer): Buffer => {
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(data.length, 0);
+        const typed = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+        const checksum = Buffer.alloc(4);
+        checksum.writeUInt32BE(crc32(typed) >>> 0, 0);
+        return Buffer.concat([length, typed, checksum]);
+      };
+      const header = Buffer.alloc(13);
+      header.writeUInt32BE(9000, 0);
+      header.writeUInt32BE(5000, 4);
+      header[8] = 1;
+      const rows = deflateSync(Buffer.alloc((1 + Math.ceil(9000 / 8)) * 5000), {
+        level: 9,
+      });
+      const bomb = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk('IHDR', header),
+        chunk('IDAT', rows),
+        chunk('IEND', Buffer.alloc(0)),
+      ]);
+
+      await expect(
+        controller.uploadProfileAvatar(
+          reqFor(),
+          upload(bomb, 'image/png', 'a.png'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(userService.uploadProfileAvatar).not.toHaveBeenCalled();
+    }, 30_000);
   });
 
   describe('GET /user/profile/avatar/stream', () => {

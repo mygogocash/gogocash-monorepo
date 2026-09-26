@@ -26,6 +26,7 @@ import SearchBar from "@/components/ui/button/SearchBar";
 import toast from "react-hot-toast";
 import { formatDate } from "@/lib/dateFormat";
 import { CREDIT_TIER_BADGE } from "@/lib/creditTier";
+import { downloadCsv, toCsv, type CsvColumn } from "@/lib/csvExport";
 import { useState } from "react";
 
 // Compact numeric filter input (matches the SearchBar/SortByDropdown header style).
@@ -37,6 +38,16 @@ const INFO_CARD =
   "rounded-lg border border-gray-200 bg-white/80 p-4 dark:border-gray-800 dark:bg-white/[0.03]";
 const CARD_HEADING =
   "mb-3 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400";
+
+/** Export columns, in the order and under the headers of the credit-score CSV. */
+const CREDIT_SCORE_CSV_COLUMNS: readonly CsvColumn[] = [
+  { key: "userId", header: "userId" },
+  { key: "userName", header: "userName" },
+  { key: "email", header: "email" },
+  { key: "currentScore", header: "score" },
+  { key: "tier", header: "tier" },
+  { key: "lastUpdated", header: "lastUpdated" },
+];
 
 export default function CreditScoreManagement() {
   const cardList = useAdminCardList();
@@ -115,22 +126,13 @@ export default function CreditScoreManagement() {
   const rows = listQ.data?.data ?? [];
 
   const exportCsv = () => {
-    const header = "userId,userName,email,score,tier,lastUpdated\n";
-    const lines = rows
-      .map(
-        (r) =>
-          `${r.userId},${r.userName.replace(/,/g, " ")},${r.email},${r.currentScore},${r.tier},${r.lastUpdated}`,
-      )
-      .join("\n");
-    const blob = new Blob([header + lines], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "credit-scores.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      "credit-scores.csv",
+      toCsv(
+        rows.map((row) => ({ ...row })),
+        CREDIT_SCORE_CSV_COLUMNS,
+      ),
+    );
     toast.success("Export started");
   };
 
