@@ -690,6 +690,9 @@ const mobileExpoConfig = ({ config }) => ({
     // while iOS autolinking excludes the module. Channel ID is passed to
     // Line.setup() at runtime, not compiled into the manifest.
     ...(lineNativeConfigured ? ["./plugins/withLineAndroidLogin"] : []),
+    // Android autolinks @xmartlabs/react-native-line whether or not LINE is
+    // configured, and 6.0.1 does not compile against React Native 0.88.
+    "./plugins/withLineLoginActivityAccessor",
     // Facebook's Android libraries declare Privacy Sandbox audience
     // permissions and a process-start initializer even when collection is
     // disabled. Force-remove those from every merged Android manifest. Do not
