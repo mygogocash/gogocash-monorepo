@@ -171,7 +171,9 @@ describe("canonical missing-order resource contract", () => {
 
   it.each([
     ["pending", "Pending"],
-    ["under_review", "Under review"],
+    // Owner call 2026-09-26: a claim sent to the partner is still "Pending" to the
+    // customer; "Under review" is admin wording.
+    ["under_review", "Pending"],
     ["approved", "Approved"],
     ["rejected", "Rejected"],
   ] as const)(

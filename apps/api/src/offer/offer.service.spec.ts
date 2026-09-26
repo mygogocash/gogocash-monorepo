@@ -2849,6 +2849,20 @@ describe('OfferService', () => {
       expect(missionOrderModel.find.mock.calls[0][0].status).toBe('approved');
     });
 
+    it('getMissingOrder > given Pending > then it also returns claims already sent to the partner', async () => {
+      // Owner call 2026-09-26: a claim sent to the partner (under_review) still
+      // reads "Pending" to the customer, so the Pending filter must include it.
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getMissingOrder(1, 10, '', userId, {
+        status: 'pending',
+      });
+
+      expect(missionOrderModel.find.mock.calls[0][0].status).toEqual({
+        $in: ['pending', 'under_review'],
+      });
+    });
+
     it('getMissingOrder > given an unknown status > then it is ignored rather than queried', async () => {
       const userId = new Types.ObjectId().toHexString();
 

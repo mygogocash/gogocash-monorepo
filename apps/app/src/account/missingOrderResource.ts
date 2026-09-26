@@ -119,7 +119,9 @@ const MISSING_ORDER_STATUS_LABELS: Record<
   string
 > = {
   pending: "Pending",
-  under_review: "Under review",
+  // Owner call 2026-09-26: sent to the partner, still "Pending" to the customer.
+  // "Under review" is admin wording.
+  under_review: "Pending",
   approved: "Approved",
   rejected: "Rejected",
 };

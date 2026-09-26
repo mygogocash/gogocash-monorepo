@@ -457,11 +457,12 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     ]) {
       expect(await screen.findByText(orderId)).toBeTruthy();
     }
-    for (const status of ["Pending", "Under review", "Approved", "Rejected"]) {
-      // getAllByText, not getByText: "Under review" is also the name of the sub-section
-      // this list lives in, so the exact string legitimately appears twice on screen.
+    for (const status of ["Approved", "Rejected"]) {
       expect(screen.getAllByText(status).length).toBeGreaterThan(0);
     }
+    // Owner call 2026-09-26: a claim sent to the partner (under_review) reads
+    // "Pending" too, so both the pending and the submitted claim say it.
+    expect(screen.getAllByText("Pending")).toHaveLength(2);
   });
 
   it("renders exact claim-list errors with retry and uses field validation copy unrelated to attachments", async () => {

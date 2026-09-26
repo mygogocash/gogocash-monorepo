@@ -720,23 +720,54 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
 
-    it('createAffiliate > given an empty general target and a hashless legacy Involve cache > then reuses it read-only', async () => {
+    it('createAffiliate > given an empty general target and a hashless legacy Involve cache > then reuses it without re-minting and records the tap time', async () => {
       const user = { _id: new Types.ObjectId() };
+      const legacyId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue(user);
       deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        _id: legacyId,
         deeplink: 'https://existing.example/general',
         source: 'involve',
       });
       deeplinkModel.findOneAndUpdate.mockResolvedValue({ _id: 'legacy' });
 
-      await service.createAffiliate(
+      const result = await service.createAffiliate(
         { offer_id: 7, merchant_id: 8, deeplink: '' } as never,
         user._id.toString(),
       );
 
+      expect(result).toMatchObject({
+        deeplink: 'https://existing.example/general',
+      });
       expect(deeplinkModel.findOne).toHaveBeenCalledTimes(2);
+      // Only the tap time is appended; the row keeps its legacy identity.
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: legacyId, destination_hash: { $exists: false } },
+        { $push: { click_date: expect.any(Date) } },
+      );
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a hashless legacy cache and the tap time cannot be saved > then still hands the customer the link', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        _id: new Types.ObjectId(),
+        deeplink: 'https://existing.example/general',
+        source: 'involve',
+      });
+      deeplinkModel.updateOne.mockRejectedValueOnce(new Error('write failed'));
+
+      const result = await service.createAffiliate(
+        { offer_id: 7, merchant_id: 8, deeplink: '' } as never,
+        user._id.toString(),
+      );
+
+      expect(result).toMatchObject({
+        deeplink: 'https://existing.example/general',
+      });
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 

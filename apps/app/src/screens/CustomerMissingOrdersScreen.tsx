@@ -237,7 +237,8 @@ const MISSING_ORDER_STATUS_TONE: Record<
   StatusPillTone
 > = {
   pending: "pending",
-  under_review: "info",
+  // Owner call 2026-09-26: reads "Pending" to the customer, so same tone.
+  under_review: "pending",
   approved: "success",
   rejected: "failed",
 };
@@ -1535,8 +1536,8 @@ function MissingOrdersClaimHistory() {
 
   const statusOptions: ListFilterOption[] = [
     { label: tc("All statuses"), value: MISSING_ORDER_STATUS_ANY },
+    // "Pending" also returns claims already sent to the partner (under_review).
     { label: tc("Pending"), value: "pending" },
-    { label: tc("Under review"), value: "under_review" },
     { label: tc("Approved"), value: "approved" },
     { label: tc("Rejected"), value: "rejected" },
   ];

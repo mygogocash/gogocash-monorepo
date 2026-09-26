@@ -58,9 +58,9 @@ describe("StatusPill — one status tag for wallet rows and claim rows", () => {
     expect(map).toMatch(/approved:\s*"success"/);
     expect(map).toMatch(/rejected:\s*"failed"/);
     expect(map).toMatch(/pending:\s*"pending"/);
-    // Blue, not amber (founder call 2026-08-14): "under review" is with the team, which
-    // is a different state from "pending", waiting to be picked up.
-    expect(map).toMatch(/under_review:\s*"info"/);
+    // Owner call 2026-09-26: a claim sent to the partner reads "Pending" to the
+    // customer, so it wears the same tone as every other pending claim.
+    expect(map).toMatch(/under_review:\s*"pending"/);
   });
 
   it("every claim status has a tone — a new one cannot fall through to a default", () => {
