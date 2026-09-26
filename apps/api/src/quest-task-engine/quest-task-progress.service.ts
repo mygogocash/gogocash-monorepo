@@ -613,7 +613,7 @@ export function referralStageAwardPoints(
  * tie the task stored first does, so the choice never depends on anything but
  * the quest document itself.
  */
-export function primaryReferralTaskKey(
+function primaryReferralTaskKey(
   tasks: ReadonlyArray<
     Pick<CanonicalQuestTask, 'task_key' | 'task_type' | 'enabled'> & {
       sort_order?: number;
