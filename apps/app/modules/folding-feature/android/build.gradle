@@ -18,4 +18,7 @@ android {
 
 dependencies {
   implementation "androidx.window:window:1.2.0"
+  // Consumer-based listener API (WindowInfoTrackerCallbackAdapter); the core
+  // artifact only exposes WindowInfoTracker.windowLayoutInfo as a Flow.
+  implementation "androidx.window:window-java:1.2.0"
 }

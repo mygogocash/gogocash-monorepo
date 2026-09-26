@@ -1,6 +1,7 @@
 package co.gogocash.folding
 
 import androidx.core.util.Consumer
+import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
@@ -16,6 +17,9 @@ import java.util.concurrent.Executor
 class FoldingFeatureModule : Module() {
   private var latestSnapshot: Map<String, Any?>? = null
   private var layoutConsumer: Consumer<WindowLayoutInfo>? = null
+  // The adapter maps each consumer to its collector job per instance, so the
+  // instance that registered a consumer must be the one that removes it.
+  private var layoutTracker: WindowInfoTrackerCallbackAdapter? = null
   private var trackedActivity: android.app.Activity? = null
 
   override fun definition() = ModuleDefinition {
@@ -53,7 +57,8 @@ class FoldingFeatureModule : Module() {
     trackedActivity = activity
 
     try {
-      val tracker = WindowInfoTracker.getOrCreate(activity)
+      val tracker =
+        WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(activity))
       val executor = Executor { command -> command.run() }
       val consumer = Consumer<WindowLayoutInfo> { info ->
         val snapshot = mapLayoutInfo(info)
@@ -64,26 +69,28 @@ class FoldingFeatureModule : Module() {
         )
       }
       layoutConsumer = consumer
+      layoutTracker = tracker
       tracker.addWindowLayoutInfoListener(activity, executor, consumer)
     } catch (_: Throwable) {
       latestSnapshot = null
       layoutConsumer = null
+      layoutTracker = null
       trackedActivity = null
     }
   }
 
   private fun stopObserving() {
-    val activity = trackedActivity
+    val tracker = layoutTracker
     val consumer = layoutConsumer
-    if (activity != null && consumer != null) {
+    if (tracker != null && consumer != null) {
       try {
-        WindowInfoTracker.getOrCreate(activity)
-          .removeWindowLayoutInfoListener(consumer)
+        tracker.removeWindowLayoutInfoListener(consumer)
       } catch (_: Throwable) {
         // ignore teardown races
       }
     }
     layoutConsumer = null
+    layoutTracker = null
     trackedActivity = null
   }
 

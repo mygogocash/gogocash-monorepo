@@ -108,6 +108,25 @@ describe("folding-feature module", () => {
     expect(gradle).toContain("androidx.window:window:1.2.0");
   });
 
+  it("uses the window-java callback adapter for its listener API", () => {
+    // WindowInfoTracker itself only exposes a Flow; the Consumer-based
+    // add/removeWindowLayoutInfoListener live on the window-java adapter. The
+    // adapter tracks listeners per instance, so one instance must serve both
+    // calls or the layout collector is never cancelled.
+    const gradle = readMobileFile(
+      "modules/folding-feature/android/build.gradle",
+    );
+    const kotlin = readMobileFile(
+      "modules/folding-feature/android/src/main/java/co/gogocash/folding/FoldingFeatureModule.kt",
+    );
+    expect(gradle).toContain("androidx.window:window-java:1.2.0");
+    expect(kotlin).toContain(
+      "import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter",
+    );
+    expect(kotlin).toContain("private var layoutTracker: WindowInfoTrackerCallbackAdapter?");
+    expect(kotlin.match(/WindowInfoTrackerCallbackAdapter\(/g)).toHaveLength(1);
+  });
+
   it("useWindowLayout subscribes to folding feature on Android only", () => {
     const source = readMobileFile("src/hooks/useWindowLayout.ts");
     expect(source).toContain("Platform.OS !== \"android\"");
