@@ -44,8 +44,9 @@ server decodes and checks the verdict, so the client cannot fake it.
 ### API surface (`apps/api/src/play-integrity/`)
 
 `POST /play-integrity/challenge` — `FirebaseAuthGuard`, `TermsAcceptanceGuard`,
-`RateLimitGuard` (10 per minute, per client and per signed-in member, shared
-Mongo budget). Body: `action` (one of the actions below) and an optional
+`RateLimitGuard` (10 per minute per signed-in member, and 60 per minute per
+client address so members behind one carrier NAT do not share a small budget;
+shared Mongo store). Body: `action` (one of the actions below) and an optional
 `idempotency_key`.
 
 - Mode off: `{ enabled: false }`.
@@ -66,7 +67,7 @@ action with `@PlayIntegrityAction`:
 | `PATCH /withdraw/payout-details` | `withdraw.payout_details` | Yes |
 | `POST /withdraw` | `withdraw.create` | No (no app caller) |
 | `POST /withdraw/signature` | `withdraw.signature` | No (no app caller) |
-| `POST /withdraw/request-manual` | `withdraw.manual` (`tokenOptional`) | No (MiniPay is web only) |
+| `POST /withdraw/request-manual` | `withdraw.manual` (`tokenOptional`) | Yes on native Android (stablecoin markets); never from the MiniPay web client, so `require` does not demand a token here |
 
 Request headers, sent by the Android app only: `X-Play-Integrity-Token`,
 `X-Play-Integrity-Nonce`, and `X-Play-Integrity-Error` (the numeric client
@@ -145,7 +146,7 @@ decides what that means.
 | Collection | Holds | Lifetime |
 | --- | --- | --- |
 | `play_integrity_challenges` | Nonce hash, member, action, optional idempotency key, status | TTL at expiry (5 minutes) |
-| `play_integrity_verdicts` | Member, action, mode, outcome, blocked, reasons, risk signals, remediation, client error code, decode time, and Google's labels (app recognition, version code, certificate match yes/no, device labels, activity level, licensing, Play Protect, app access categories) | **90 days** (TTL) |
+| `play_integrity_verdicts` | Member, action, mode, outcome, blocked, reasons, risk signals, remediation, client error code, decode time, and Google's labels (app recognition, version code, certificate match yes/no, device labels, activity level, SDK version, licensing, Play Protect, app access categories, location-spoofing categories when Google sends them) | **90 days** (TTL) |
 
 Never stored or logged: the token, the nonce, certificate digests, the raw
 payload, or any device identifier. Google's Play Integrity terms forbid using
@@ -184,11 +185,15 @@ build is refused. Move testers to `production` or `production-closed` first.
 1. **Play Console → Test and release → App integrity → Play Integrity API.**
    The Cloud project link is done. Linking enables the Play Integrity API in
    that project.
-2. **Responses → Change responses.** Turn on all optional responses: Play
-   Protect verdict, recent device activity and app access risk. They apply
-   to production immediately; the parser already tolerates them. Before
-   turning on app access risk, settle the Data safety answer the kit marks
-   **DECISION PENDING**.
+2. **Responses → Change responses.** This is the single checklist for
+   opt-ins. Turn on the responses the API consumes: Play Protect verdict,
+   recent device activity, device attributes, and app access risk. They apply
+   to production immediately; the parser already tolerates them.
+   - Before turning on **app access risk**, settle the Data safety answer the
+     kit marks **DECISION PENDING** (Installed apps / Other actions).
+   - Do not opt in to any other response (for example a future
+     location-spoofing verdict or device recall) until the Data safety kit
+     has been re-derived for it.
 3. **Testing responses** (same page): set fixed verdicts for licence-tester
    accounts to exercise the pipeline. Verdict rows then show
    `is_testing_response: true` and reason `TESTING_RESPONSE`. They are

@@ -46,7 +46,9 @@ on the Play production track, then a shadow rollout.
 7. **`enforce` lets tokenless requests through; `require` refuses them.** The
    API has no platform header, so old Android builds, web, iOS, LINE and
    MiniPay all look the same. `require` is a founder decision, not a rollout
-   step.
+   step. `POST /withdraw/request-manual` stays `tokenOptional` even though
+   native Android sends a token there, because the MiniPay web client shares
+   the route and cannot attest.
 8. **Play Console response changes reach production immediately.** The
    verdict parser must keep tolerating unknown fields and enum values, and
    unknown values must never count as a pass.
