@@ -15,5 +15,6 @@ Sending the wrong token class is the most common cause of 401 noise.
 
 - [auth-providers](./auth-providers.md) — what is offered, what is hidden; Firebase Apple already Enabled on prod; SIWA IPA still blocked on Apple Identifiers
 - [token-precedence](./token-precedence.md) — native sends the backend JWT, not the Firebase ID token
-- [guard-ordering](./guard-ordering.md) — auth before rate limiting; `key` + `authenticatedPrincipal` options
+- [guard-ordering](./guard-ordering.md) — auth before rate limiting; `key` + `authenticatedPrincipal` options; shared Mongo rate-limit store
+- [play-integrity](./play-integrity.md) — device attestation on withdraw money routes; `PLAY_INTEGRITY_MODE` default off; guard last; no tokens or device IDs stored
 - [minipay-siwe](./minipay-siwe.md) — where the SIWE flow lives on the client, and why partner deeplinks stay opaque

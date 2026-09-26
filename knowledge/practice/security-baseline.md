@@ -54,6 +54,38 @@ banner only marks itself dismissed after the server confirms the write. Data
 export goes through the session-bound `POST /pdpa/data-export`, never a fake
 success toast. Details in [data-rights](../compliance/data-rights.md).
 
+## Device signals for fraud control
+
+- **Never use `ANDROID_ID`** — or IMEI, MAC address, serial number or any other
+  hardware identifier — to limit abuse, link accounts or score fraud.
+  Android's unique-identifier guidance recommends against them and points to
+  Play Integrity for abuse prevention, and they can be reset or spoofed on
+  exactly the devices worth worrying about.
+- The server-verified signal is **Play Integrity** on the money routes
+  ([play-integrity](../identity/play-integrity.md)). Its terms forbid using it
+  to fingerprint or track users or devices, so verdicts are kept as labels with
+  a 90-day TTL and are never combined into a device ID.
+- Client-side checks (root detection, emulator heuristics) may only feed
+  telemetry. The server decides.
+
+## Client-shipped API keys
+
+Keys compiled into the app or web bundle (Firebase Android / iOS / web API
+keys, the PostHog project key, the RevenueCat public key, the AdMob app ID) are
+public identifiers by design. Their protection is **provider-side
+restriction**, not secrecy.
+
+Standing ops task, with value-free receipts in
+[secret-rotation-539](../../docs/secret-rotation-539.md):
+
+- Keep an inventory of every client-shipped key: provider, project, platform,
+  and where it is injected (EAS secret, `eas.json`, Docker build arg).
+- Record a restriction receipt per key: Android package name plus Play App
+  Signing SHA-1 plus API allowlist; iOS bundle ID; web HTTP referrers.
+- One key per platform, never shared across Android, iOS and web.
+- Re-check the inventory whenever a key, SDK or build profile is added, and at
+  least once per quarter.
+
 ## Trivy advisory coverage changes over time
 
 A green `DevSecOps / trivy · filesystem` does **not** mean zero known HIGH

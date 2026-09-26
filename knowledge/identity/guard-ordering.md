@@ -30,8 +30,12 @@ joins the existing shared budget — see
 
 ## `RateLimitGuard` options (load-bearing)
 
-Source: `apps/api/src/auth/rate-limit.guard.ts`. In-memory per API instance —
-horizontal scale needs a shared store before this is the primary abuse defense.
+Source: `apps/api/src/auth/rate-limit.guard.ts`. Budgets are shared across API
+replicas: `RateLimitSharedModule` (imported by `AppModule`) installs
+`MongoRateLimitHitStore` (collection `rate_limit_hits`, TTL index) at module
+init, so every replica counts against one budget (#2068). The in-memory store
+remains only where that module is not installed (tests, `NODE_ENV=test`).
+Guards look the store up per request; never cache it in a constructor.
 
 | Option | Effect |
 | --- | --- |
@@ -54,6 +58,13 @@ edge header may use `CF-Connecting-IP` / `X-Forwarded-For`. Direct-to-origin
 traffic collapses into one shared per-route bucket.
 
 `E2E_DISABLE_RATE_LIMIT=1` is honored **only when `NODE_ENV !== 'production'`**.
+
+## Money routes: Play Integrity last
+
+On the withdraw money routes `PlayIntegrityGuard` runs **after**
+`FirebaseAuthGuard`, `TermsAcceptanceGuard` and any `RateLimitGuard`, so an
+unauthenticated request never consumes a nonce or a Google decode — see
+[play-integrity](./play-integrity.md).
 
 ## Authenticated catalogue search
 

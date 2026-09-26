@@ -3,7 +3,19 @@
 Pinned to store-distributed EAS profiles `production` and `production-closed`
 (closed test / alpha). Both pin `EXPO_PUBLIC_ENABLE_GOTOTRACK=0`,
 `EXPO_PUBLIC_ENABLE_GOGOPASS=0`, and `SENTRY_DISABLE_AUTO_UPLOAD=true`.
-Re-derive from the **exact candidate AAB** before submit if flags change.
+GoGoSpend is **on** in both (no `EXPO_PUBLIC_ENABLE_SPEND` pin; unset means
+on), so the slip camera, photo picker and file import are in the binary even
+though server access is granted per member. Re-derive from the **exact
+candidate AAB** before submit if flags change.
+
+Last re-derived from source on 2026-09-26 (app `1.0.10`). If the Console form
+was pasted from an earlier version of this kit, resubmit it and keep a
+readback receipt: earlier versions answered No for photos, files, purchase
+history, address, date of birth, location, search, crash logs and
+diagnostics.
+
+Rows marked **DECISION PENDING** depend on an open founder decision (listed at
+the end). Paste the answer shown; it describes what the binary does today.
 
 Package: `co.gogocash.app` · Privacy policy: `https://gogocash.co/privacy-notice`
 (listing may still show `/privacy-policy`, which redirects).
@@ -26,52 +38,72 @@ Account deletion URL (Data safety form):
 ## Data types collected (account-bound; encrypted in transit)
 
 Mark **Collected = Yes**, **Shared = No** (not sold; not transferred to data
-brokers). Purpose notes below match shipped behavior.
+brokers) unless the sharing section says otherwise. Service providers that
+process data for us (Expo, PostHog, Google/Firebase, the API host) are not
+"sharing" in the Play sense. Purpose notes below match shipped behavior.
 
 ### Personal info
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Phone number | Yes | Account management, App functionality | Firebase Phone OTP auth |
-| Email address | Yes | Account management | Email/password + Google sign-in |
 | Name | Yes | Account management | Profile display name when provided |
+| Email address | Yes | Account management | Email/password + Google sign-in |
 | User IDs | Yes | Account management, Analytics | Internal account id / auth uid |
-| Address | No | — | |
-| Other info | No | — | |
+| Address | Yes | Account management | **Optional.** Profile legal address, province, city and postcode fields |
+| Phone number | Yes | Account management, App functionality | Firebase Phone OTP auth |
+| Other info | Yes | App functionality, Account management | **Optional.** Date of birth, entered on the profile or age-verification page |
 
 ### Financial info
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Purchase history | No* | — | *Affiliate cashback conversions are merchant-side; we store wallet ledger for the user, not Play Billing SKUs in this build |
+| Purchase history | Yes | App functionality | **Optional.** Missing-order claims (order ID, amount, purchase date, shop) and GoGoSpend transactions read from a slip or imported from a file. No Play Billing purchases in this build |
 | Credit score | No | — | My Rating Score surface is not credit; gated separately |
-| Other financial info | Yes | App functionality | Withdrawal payout methods: PromptPay ID / bank account number + bank metadata for payouts |
+| User payment info | Yes | App functionality | **Optional** until withdraw setup. Withdrawal payout methods: bank account number + bank metadata, or a PromptPay ID (which can be a national ID number). No card numbers |
+| Other financial info | Yes | App functionality | **Optional.** GoGoSpend imports of bank or expense-app statements |
 
-### Photos and videos / files / contacts / calendar / location
+### Location
+
+| Type | Collected | Purpose | Notes |
+| --- | --- | --- | --- |
+| Approximate location | Yes | Analytics | **Optional** (only after analytics consent). Product analytics derives a coarse location from the IP address. No location permission is requested. **DECISION PENDING:** answer No only after IP-based location is turned off in the app and in the analytics project |
+| Precise location | No | — | No location permission |
+
+### Photos and videos
+
+| Type | Collected | Purpose | Notes |
+| --- | --- | --- | --- |
+| Photos | Yes | App functionality | **Optional.** GoGoSpend payment slips from the camera or photo library. Ephemeral: **No** — a slip read is processed in memory and not stored, but an image sent through file import is held until the import is parsed, then deleted |
+| Videos | No | — | |
+
+### Files and docs
+
+| Type | Collected | Purpose | Notes |
+| --- | --- | --- | --- |
+| Files and docs | Yes | App functionality | **Optional.** GoGoSpend CSV / Excel / image import. The file is deleted once the import is parsed; the parsed transactions stay with the account |
+
+### Contacts / calendar
 
 | Type | Collected |
 | --- | --- |
-| Photos / videos | No (no camera/gallery collection in store v1) |
-| Files / docs | No |
 | Contacts | No |
 | Calendar | No |
-| Approximate / precise location | No |
 
 ### App activity
 
-| Type | Collected | Notes |
-| --- | --- | --- |
-| App interactions | Yes (limited) | In-app navigation / product events via **PostHog** only after PDPA/cookie consent |
-| In-app search history | No | |
-| Installed apps | **No** | **GoGoTrack is off / disabled** on `production` and `production-closed`. `PACKAGE_USAGE_STATS` is **not** present in the store binary (config plugin strips Usage Access + FGS). Do **not** declare installed-apps / Usage Access for this AAB. |
-| Other user-generated content | No | No UGC feed |
-| Other actions | No | |
+| Type | Collected | Purpose | Notes |
+| --- | --- | --- | --- |
+| App interactions | Yes | Analytics, App functionality | Product events via **PostHog** only after PDPA analytics consent. Screen-load timing per route via EAS Observe runs without that consent. **DECISION PENDING:** optional if Observe is gated on consent, otherwise required |
+| In-app search history | Yes | App functionality | Ephemeral: **Yes**. Search terms are sent to fetch results and are not stored server-side; recent searches stay on the device |
+| Installed apps | **No** | — | **GoGoTrack is off / disabled** on `production` and `production-closed`. `PACKAGE_USAGE_STATS` is **not** present in the store binary (config plugin strips Usage Access + FGS). Do **not** declare installed-apps / Usage Access for this AAB. |
+| Other user-generated content | Yes | App functionality | **Optional.** The note on a missing-order claim, and answers to in-app surveys (after analytics consent) |
+| Other actions | No | — | |
 
 ### Web browsing / messages / audio
 
 | Type | Collected |
 | --- | --- |
-| Web browsing history | No |
+| Web browsing history | No (the in-app Learn Center viewer shows our guide pages; browsing is not recorded) |
 | Emails / SMS / other messages | No (OTP is Firebase Auth, not stored as message content in-app) |
 | Voice / sound recordings | No |
 
@@ -79,15 +111,46 @@ brokers). Purpose notes below match shipped behavior.
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Device or other IDs | Yes | Analytics, Fraud prevention / security, Advertising | PostHog distinct id / device identifiers under consent; Firebase auth device checks; Android advertising ID used by AdMob for non-personalised rewarded ads and **shared with Google** for ad serving |
+| Device or other IDs | Yes | App functionality, Analytics, Fraud prevention / security, Advertising | Over-the-air update client ID (Expo); analytics installation IDs (PostHog under consent, EAS Observe sampling); Firebase auth device checks; Play Integrity device attestation (see below); Android advertising ID used by AdMob for non-personalised rewarded ads and **shared with Google** for ad serving |
 
-### Crash / diagnostics
+### App info and performance
 
-| Type | Collected | Notes |
-| --- | --- | --- |
-| Crash logs | **No** | **Sentry is not used** — founder policy; `EXPO_PUBLIC_SENTRY_DSN` must stay unset. Do not declare crash SDK collection. |
-| Diagnostics | No | Beyond PostHog product analytics under consent |
-| Other performance data | No | |
+| Type | Collected | Purpose | Notes |
+| --- | --- | --- | --- |
+| Crash logs | Yes | App functionality, Analytics | Collected by service providers: EAS Observe (Expo) crash and exit reports, and PostHog error tracking after analytics consent. **Sentry is not used** — founder policy; `EXPO_PUBLIC_SENTRY_DSN` must stay unset. **DECISION PENDING:** optional if Observe is gated on consent, otherwise required |
+| Diagnostics | Yes | App functionality, Analytics | Same providers. Stack traces, request failure codes and latency bands. **DECISION PENDING:** as Crash logs |
+| Other app performance data | Yes | App functionality, Analytics | EAS Observe startup and screen-load timing. **DECISION PENDING:** as Crash logs |
+
+---
+
+## Play Integrity (withdraw fraud prevention)
+
+The Android app includes the Google Play Integrity library. When the server
+turns the check on, the app asks Google Play for an integrity token before a
+money action (bank withdrawal, adding or editing a payout method, correcting
+payout details) and the API has Google decode it.
+
+| Console item | Answer |
+| --- | --- |
+| Data types | **Device or other IDs** (Google Play's device attestation), counted in that row above. Google also receives the request nonce, app metadata (package, version, signing certificate) and the Play licence status of the install; the API keeps only pass/fail labels derived from them |
+| Purpose | **Fraud prevention, security, and compliance** |
+| Collected | Yes — processed by Google Play as a service provider. Google's own disclosure: encrypted, not transferred to third parties, deleted after a fixed retention period |
+| Shared | No — not shared with third parties, never sold, not used for advertising |
+| Retention | The API keeps a verdict summary (pass/fail, reasons, device and app integrity labels) for **90 days**, then deletes it automatically; it is also erased with the account and included in the PDPA data export |
+| Not stored | The token, the nonce, certificate digests and any device identifier. Google's Play Integrity terms forbid using it to fingerprint or track users or devices |
+
+The library ships in every build from `1.0.10`, including while the server
+keeps the check off, so declare it for any AAB that contains it.
+
+**DECISION PENDING:** if the optional "app access risk" response is turned on
+in Play Console, Google Play also checks for running apps that can capture the
+screen or control the device (the Play Protect response adds Play Protect
+status, which is device information). The API stores only Google's category
+labels, never app names. Decide whether that needs an Installed apps or Other
+actions answer before turning app access risk on; Console changes apply to
+production immediately.
+
+Rollout and operations: [docs/PLAY_INTEGRITY_PLAN.md](../../../../docs/PLAY_INTEGRITY_PLAN.md).
 
 ---
 
@@ -102,15 +165,29 @@ recipient **Google** (AdMob), purpose **Advertising**. Non-personalised
 rewarded ads still transmit the advertising ID to Google.
 
 Operational processors (Firebase Auth, Railway API host, PostHog under consent,
+Expo for over-the-air updates and EAS Observe, Google Play Integrity,
 payment/payout rails) stay service providers under our privacy notice.
+
+Before rewarded ads are switched on (`EXPO_PUBLIC_ENABLE_REWARDED_ADS`), add
+the data types Google's Mobile Ads SDK collects for advertising (approximate
+location, app interactions, diagnostics) as **shared with Google**.
+
+**DECISION PENDING:** shop links carry the member's account ID to affiliate
+networks for cashback attribution. Confirm whether that is a User IDs share
+before resubmitting.
 
 ---
 
 ## Ephemeral / required / optional
 
 - Phone / email: **required** for account creation paths that use them.
+- Address, date of birth, purchase history, photos, files, user-generated
+  content: **optional** — collected only when the member uses that feature.
 - Payout PromptPay / bank: **optional** until the user initiates withdraw setup.
+- In-app search history: **ephemeral**.
 - Analytics (PostHog): **optional** — consent-gated; deny ⇒ no product analytics.
+- EAS Observe (crash logs, diagnostics, performance, screen-load timing):
+  **required** today. **DECISION PENDING** (see below).
 
 ---
 
@@ -121,21 +198,41 @@ recollection. Kept as a separate table on purpose: the answer rows above are
 **paste-ready** for the Play Console, and repo paths must not be pasted into it.
 
 Re-verify this table against the exact candidate AAB before submit — a flag flip
-changes the answers, not just the evidence.
+changes the answers, not just the evidence. `apps/app/src/__tests__/data-safety-kit-drift.test.ts`
+fails when a collecting dependency (image picker, document picker, EAS
+Observe, Google Mobile Ads, the Play Integrity module) is present while its
+row says No.
 
 | Answer above | Source of truth | What it establishes |
 | --- | --- | --- |
 | Financial info collected, but **no exact amounts** reach analytics | `packages/analytics-schema/src/bands.ts` | `amountBand()` / `pointsBand()` bucket money and point totals into coarse ranges; non-finite or negative inputs collapse to `unknown` so a raw value cannot leak through an unexpected path |
 | Device or other IDs — **no raw resource ids** in analytics | `apps/app/src/analytics/endpointGroup.ts` | Path segments matching UUID / Mongo ObjectId / numeric / long-hex are replaced before an event is sent, and query strings are stripped |
-| Crash logs **No** | `apps/app/eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD=true`, no `EXPO_PUBLIC_SENTRY_DSN` on any profile) · `apps/app/src/__tests__/store-launch-config-contract.test.ts` | The DSN is absent and its reappearance fails the suite, so no crash SDK transmits |
-| App interactions **only after consent** | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is not constructed unless `analyticsConsentGranted === true`; denial yields the no-op client |
+| Address / Other info (date of birth) **Yes** | `apps/app/src/components/ProfileInfoPanel.tsx` (legal address, `BirthDateField`) · `apps/app/src/account/ageVerificationResource.ts` · `apps/api/src/user/schemas/user.schema.ts` | Profile form fields persisted through `PUT /user/profile` |
+| Purchase history **Yes** | `apps/app/src/account/missingOrderResource.ts` · `apps/api/src/spend/spend-import.service.ts` · `apps/api/src/spend/spend.controller.ts` (`slips/read`) | Claims send order ID, amount and date; GoGoSpend stores parsed transactions |
+| Photos / Files and docs **Yes**, not ephemeral | `apps/app/src/spend/pickSpendImportFile.ts` · `apps/app/src/spend/spendResource.ts` · `apps/api/src/spend/spend-import.service.ts` (`$unset: { payload: 1 }`) | Camera, library and document picker feed `/spend/slips/read` (read, not saved) and `/spend/imports` (held until parsed, then removed) |
+| Approximate location **Yes** | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is built without `disableGeoip`, so PostHog adds IP-derived location |
+| In-app search history **Yes**, ephemeral | `apps/app/src/account/searchResource.ts` · `apps/app/src/search/searchHistory.ts` | The query goes to the offer search endpoint; history is kept in on-device storage |
+| Crash logs / Diagnostics / performance **Yes** | `apps/app/app/_layout.tsx` (`Observe.configure`, `ObserveRoot.wrap`) · `apps/app/src/observability/client.ts` · `apps/app/eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD=true`) · `apps/app/src/__tests__/store-launch-config-contract.test.ts` | EAS Observe runs in every release build; PostHog exceptions follow consent; the Sentry DSN is absent and its reappearance fails the suite |
+| App interactions **after consent** (PostHog) | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is not constructed unless `analyticsConsentGranted === true`; denial yields the no-op client |
 | Installed apps **No** / `PACKAGE_USAGE_STATS` absent | `apps/app/plugins/withGototrackUsageAccess.js` · `apps/app/eas.json` (`EXPO_PUBLIC_ENABLE_GOTOTRACK=0`) | The config plugin force-removes the Usage Access permission and the special-use foreground service from the merged manifest |
 | No session recording on native | `apps/app/src/analytics/SessionReplayGate.native.tsx` | Native gate renders `null`; the RN SDK is constructed without any replay flag |
+| Play Integrity: fraud prevention, 90-day retention, nothing identifying stored | `apps/app/modules/play-integrity/` · `apps/api/src/play-integrity/schemas/play-integrity-verdict.schema.ts` | Verdict summaries only, TTL 90 days; erased with the account and exported on request |
 
 ⚠️ The installed-apps row is the one claim **no source file can fully close**:
 the strip happens at Gradle merge time, so the receipt is the merged
 `AndroidManifest.xml` extracted from the candidate AAB, not a passing test. See
 #1292 item 7.
+
+---
+
+## Open founder decisions behind DECISION PENDING rows
+
+| Decision | Rows it changes |
+| --- | --- |
+| Gate EAS Observe on analytics consent, or keep it always on and name Expo in the privacy notice | Crash logs, Diagnostics, Other app performance data, App interactions: optional vs required |
+| Turn off IP-derived location in PostHog (client option plus project IP discard) | Approximate location: No vs Yes |
+| Whether account IDs passed to affiliate networks count as sharing | User IDs: Shared |
+| Turn on Play Integrity's optional app access risk response | Installed apps / Other actions |
 
 ---
 

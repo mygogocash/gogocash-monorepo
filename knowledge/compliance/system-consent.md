@@ -32,6 +32,8 @@ change belongs here.
 | --- | --- | --- | --- |
 | **Push** (`expo-notifications` / Android 13+ `POST_NOTIFICATIONS`) | Account Settings toggle → peek → OS sheet — **not** cold start | **Yes** — `PushPermissionPrimer` before first undetermined ask | **Yes** — `openAppSettings({ surface: "notifications" })` |
 | **Camera / Photos** (`expo-image-picker`) | GoGoSpend slip pick (photos / camera) | **Yes** — `SpendMediaPermissionPrimer` before first undetermined ask | **Yes** — `openAppSettings()` (app Settings) |
+| **Photos, Android 12 and below** (`READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE`, `maxSdkVersion` 32, merged from `expo-image-picker` and `expo-file-system`) | GoGoSpend slip pick from the library on API 32 and below. API 33+ uses the system photo picker and asks for nothing | **Yes** — same `SpendMediaPermissionPrimer` | **Yes** — `openAppSettings()` |
+| **Camera in a WebView** (`react-native-webview`, Learn Center viewer) | Only if a loaded page asks for camera access. The viewer shows our guide pages, which never do, so no member should see this prompt | No | No |
 | **Files** (`expo-document-picker`) | Spend CSV/XLS/slip file | — | N/A (system file UI); still usable when media denied |
 | **ATT** (iOS, `expo-tracking-transparency`) | Rewarded-ad **Watch** / configure — **not** first launch | Watch is the gate; optional Watch one-liner copy exists in `systemConsentCopy` (T7) — not a cold-start primer | **No** (denied ATT still loads non-personalised ads) |
 | **AD_ID** (Android) | Install / Play | N/A | N/A |
@@ -41,6 +43,20 @@ change belongs here.
 
 Copy source of truth for push + Spend primers / denied recovery:
 `apps/app/src/consent/systemConsentCopy.ts` (EN keys + TH/VI overlays via `tc()`).
+
+## Declared by a dependency, never prompted by a feature
+
+These appear in the Play permission list without any runtime ask. Confirm
+them in Play Console → App bundle explorer after each native build.
+
+| Permission | Source | Status |
+| --- | --- | --- |
+| `SYSTEM_ALERT_WINDOW` ("display over other apps") | Expo template main manifest | No feature uses it. Removed from release builds by `android.blockedPermissions` in `apps/app/app.config.js`; the template's debug manifest keeps it for dev tooling |
+| `RECEIVE_BOOT_COMPLETED` | `expo-notifications` (WorkManager) | Normal permission, kept; blocking it breaks the notifications library |
+| `com.google.android.gms.permission.AD_ID` | AdMob (`react-native-google-mobile-ads`) | Kept on purpose; declared in Play App content and Data safety |
+| `com.android.vending.BILLING` | RevenueCat (`react-native-purchases`) | No purchase flow while GoGoPass is off on the store profiles |
+
+Play Integrity (`apps/app/modules/play-integrity`) adds **no** permission.
 
 ## Never requested
 

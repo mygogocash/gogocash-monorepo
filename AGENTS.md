@@ -30,6 +30,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Detection event** — The record produced by a match, whose id must survive into activation. `knowledge/gototrack/detection-event.md`
 - **Shared activation rate-limit budget** — Both activate routes share one budget so they cannot drift apart. `knowledge/gototrack/rate-limit-budget.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
+- **Play Integrity on money routes** — PLAY_INTEGRITY_MODE is the only switch (default off); the guard runs last; never store tokens, nonces or device IDs. `knowledge/identity/play-integrity.md`
 - **Conversion net (fee + Max cap)** — Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure. `knowledge/ledger/conversion-net.md`
 - **MyCashback withdraw earn-to-unlock gate** — MCB companion withdraw requires available GGC floors, 1A unlock, and GGC-only fee coverage. `knowledge/ledger/mycashback-withdraw-gate.md`
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
@@ -132,6 +133,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Auth providers** — What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts. `knowledge/identity/auth-providers.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
 - **MiniPay SIWE UX** — Where the MiniPay SIWE flow lives on the client, and how partner deeplinks stay opaque. `knowledge/identity/minipay-siwe.md`
+- **Play Integrity on money routes** — PLAY_INTEGRITY_MODE is the only switch (default off); the guard runs last; never store tokens, nonces or device IDs. `knowledge/identity/play-integrity.md`
 - **Token precedence** — Every app surface sends the backend session JWT; Firebase tokens are explicit identity proofs only. `knowledge/identity/token-precedence.md`
 
 ## ledger

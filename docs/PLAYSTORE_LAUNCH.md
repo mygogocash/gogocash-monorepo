@@ -204,14 +204,27 @@ Pinned by `apps/app/src/__tests__/play-data-safety-declarations.test.ts` to
 
 Summary (re-derive from the exact AAB before submit):
 
-- Personal info: phone number (OTP auth), email (email/password auth), name/avatar.
-- Financial info: payout details (PromptPay ID / bank account) for withdrawals.
+- Personal info: phone number (OTP auth), email (email/password auth), name,
+  and optional profile address and date of birth.
+- Financial info: payout details (PromptPay ID / bank account) for withdrawals;
+  optional purchase history (missing-order claims, GoGoSpend transactions).
+- Photos and files: GoGoSpend slip camera, photo picker and statement import
+  ship in the store binary.
 - App activity / Usage Access: only if GoGoTrack ships (it does NOT in this
   first build — `PACKAGE_USAGE_STATS` absent).
 - Analytics: PostHog is configured for production and remains consent-gated.
-- Crash data: Sentry is disabled by founder policy.
+- Crash data: Sentry is disabled by founder policy, but EAS Observe collects
+  crash, diagnostic and performance data, so those rows are **Yes**.
+- Device or other IDs: includes the advertising ID, **shared with Google**
+  (AdMob), and Play Integrity device attestation from `1.0.10`
+  ([PLAY_INTEGRITY_PLAN.md](PLAY_INTEGRITY_PLAN.md)).
+- Rows marked **DECISION PENDING** in the kit wait on a founder call; paste
+  what the kit says the binary does today.
 - Data deletion: `https://app.gogocash.co/account-deletion`.
-- **Financial features**, **IARC**, **no ads** — see `DECLARATIONS.md`.
+- **Financial features**, **IARC**, **ads (Contains ads: Yes)** and the
+  **Advertising ID** declaration — see `DECLARATIONS.md`. The AdMob SDK and the
+  `AD_ID` permission are in the Android binary even while the rewarded-ads flag
+  is off, so never answer "no ads".
   GoGoPass is gated off the Android store binary, so do not answer Play Billing
   as if GoGoPass ships in this AAB.
 
@@ -266,9 +279,10 @@ explicitly disabled. The startup invariant and required evidence are defined in
 
 ## Post-launch roadmap
 
-- **Play Integrity API** (withdraw fraud protection, activates the 7 console
-  integrity services): full phased plan in [PLAY_INTEGRITY_PLAN.md](PLAY_INTEGRITY_PLAN.md).
-  Start after production access; founder Phase 0 (GCP linkage) can happen any time.
+- **Play Integrity API** (withdraw fraud protection): implemented, default
+  off. Waiting on founder Phase 0 (service account and Console responses; the
+  Cloud project link is done), app `1.0.10` on the production track, then a
+  shadow rollout. Runbook in [PLAY_INTEGRITY_PLAN.md](PLAY_INTEGRITY_PLAN.md).
 
 ## Suggested order
 

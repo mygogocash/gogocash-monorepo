@@ -40,6 +40,25 @@ itself does not process card checkout for merchants.
   child-directed.
 - Affiliate / offer listings are product content, not a second ad network.
 
+### Advertising ID (App content → Advertising ID)
+
+- Does your app use advertising ID? **Yes.** The AdMob SDK ships in the
+  Android binary and `com.google.android.gms.permission.AD_ID` stays in the
+  merged manifest on purpose (`apps/app/app.config.js`).
+- Purpose: **Advertising or marketing** (AdMob rewarded ads, non-personalised).
+  GoGoCash's own code never reads or stores the advertising ID.
+- Keep this consistent with Data safety: **Device or other IDs** collected and
+  **shared with Google** for advertising (`DATA_SAFETY.md`).
+
+---
+
+## App integrity (Play Integrity API)
+
+From app `1.0.10` the Android binary includes the Play Integrity library for
+withdraw fraud prevention. It needs no permission and no App content form;
+the Data safety answer is in `DATA_SAFETY.md` ("Play Integrity"). Setup,
+Console responses and rollout: `docs/PLAY_INTEGRITY_PLAN.md`.
+
 ---
 
 ## Target audience and Families (Play Policy 2026-08-28)
@@ -111,7 +130,9 @@ The in-app “I confirm I am at least 20” checkbox is a legal capacity
 attestation for account creation under Thai law, not a mixed-audience age
 screen.
 
-We do not serve ads. We do not collect data from children.
+The app contains ads: optional AdMob rewarded videos that an adult member
+chooses to watch. Ads are not directed at children, and we do not collect data
+from children.
 ```
 
 ---
