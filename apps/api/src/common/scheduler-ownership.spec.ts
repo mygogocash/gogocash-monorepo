@@ -1,10 +1,224 @@
 import { describeSchedulerOwnership } from './scheduler-ownership';
 
+/**
+ * The value one key renders. Compared whole, so `off` cannot pass for
+ * `off(invalid)` the way a substring match would let it.
+ */
+function field(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  return describeSchedulerOwnership(env)
+    .split(' ')
+    .find((part) => part.startsWith(`${key}=`))
+    ?.slice(key.length + 1);
+}
+
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
     );
+  });
+
+  it('keeps the existing keys in place when the referral and payout flags are set, so current greps still match', () => {
+    expect(
+      describeSchedulerOwnership({
+        QUEST_TASK_V2_ENABLED: 'true',
+        REFERRAL_BONUS_ENABLED: 'true',
+        REFERRAL_VIEW_TRACKING_ENABLED: 'true',
+        REFERRAL_RECONCILE_APPLY: 'true',
+        PURCHASE_PAYOUT_REPAIR: 'apply',
+      }),
+    ).toBe(
+      'scheduler-ownership legacy_crons=on quest_v2=on quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on referral_bonus=on referral_view_tracking=on referral_reconcile=apply purchase_payout_repair=apply',
+    );
+  });
+
+  // Same reading as isReferralBonusEnabled / isReferralViewTrackingEnabled:
+  // opt-in, only the literal `true` (trimmed, any case) turns them on.
+  describe.each(['REFERRAL_BONUS_ENABLED', 'REFERRAL_VIEW_TRACKING_ENABLED'])(
+    '%s',
+    (name) => {
+      const key =
+        name === 'REFERRAL_BONUS_ENABLED'
+          ? 'referral_bonus'
+          : 'referral_view_tracking';
+
+      it.each([
+        ['unset', undefined, 'off'],
+        ['blank', '   ', 'off'],
+        ['true', 'true', 'on'],
+        ['padded upper-case TRUE', ' TRUE ', 'on'],
+        ['false', 'false', 'off'],
+        ['FALSE', 'FALSE', 'off'],
+      ])('given %s > then reports %s', (_label, raw, expected) => {
+        expect(field(raw === undefined ? {} : { [name]: raw }, key)).toBe(
+          expected,
+        );
+      });
+
+      it.each(['1', 'yes', 'on', 'enabled', 'ture'])(
+        'given the malformed value %j > then reports off(invalid), which is what the runtime does with it',
+        (raw) => {
+          expect(field({ [name]: raw }, key)).toBe('off(invalid)');
+        },
+      );
+    },
+  );
+
+  describe('REFERRAL_RECONCILE_APPLY', () => {
+    // referralReconcileMode: off unless this stack owns crons AND the funnel is
+    // being written; then only the literal `true` writes, anything else reports.
+    const tracking = { REFERRAL_VIEW_TRACKING_ENABLED: 'true' };
+
+    it.each([
+      ['unset', undefined, 'dry'],
+      ['blank', '', 'dry'],
+      ['true', 'true', 'apply'],
+      ['padded upper-case TRUE', ' TRUE ', 'apply'],
+      ['false', 'false', 'dry'],
+    ])(
+      'given tracking on and %s > then reports %s',
+      (_label, raw, expected) => {
+        expect(
+          field(
+            raw === undefined
+              ? tracking
+              : { ...tracking, REFERRAL_RECONCILE_APPLY: raw },
+            'referral_reconcile',
+          ),
+        ).toBe(expected);
+      },
+    );
+
+    it.each(['apply', '1', 'yes'])(
+      'given the malformed value %j > then reports dry(invalid), because the runtime reports rather than writes',
+      (raw) => {
+        expect(
+          field(
+            { ...tracking, REFERRAL_RECONCILE_APPLY: raw },
+            'referral_reconcile',
+          ),
+        ).toBe('dry(invalid)');
+      },
+    );
+
+    it('given referral view tracking off > then off, whatever the apply flag says', () => {
+      expect(
+        field({ REFERRAL_RECONCILE_APPLY: 'true' }, 'referral_reconcile'),
+      ).toBe('off');
+      expect(
+        field(
+          {
+            REFERRAL_VIEW_TRACKING_ENABLED: '1',
+            REFERRAL_RECONCILE_APPLY: 'true',
+          },
+          'referral_reconcile',
+        ),
+      ).toBe('off');
+    });
+
+    it('given CRON_ENABLED=false > then off, because this stack does not run the sweep', () => {
+      expect(
+        field(
+          {
+            ...tracking,
+            CRON_ENABLED: 'false',
+            REFERRAL_RECONCILE_APPLY: 'true',
+          },
+          'referral_reconcile',
+        ),
+      ).toBe('off');
+    });
+
+    it('given a malformed value on a stack where the sweep is off > then off(invalid)', () => {
+      expect(
+        field({ REFERRAL_RECONCILE_APPLY: 'apply' }, 'referral_reconcile'),
+      ).toBe('off(invalid)');
+    });
+  });
+
+  describe('PURCHASE_PAYOUT_REPAIR', () => {
+    // purchasePayoutRepairMode: absent or blank = off, the literal `apply`
+    // writes, any other value reports.
+    it.each([
+      ['unset', undefined, 'off'],
+      ['blank', '   ', 'off'],
+      ['apply', 'apply', 'apply'],
+      ['padded upper-case APPLY', ' APPLY ', 'apply'],
+      ['dry', 'dry', 'dry'],
+      ['report', 'report', 'dry'],
+    ])('given %s > then reports %s', (_label, raw, expected) => {
+      expect(
+        field(
+          raw === undefined ? {} : { PURCHASE_PAYOUT_REPAIR: raw },
+          'purchase_payout_repair',
+        ),
+      ).toBe(expected);
+    });
+
+    it.each(['true', '1', 'off', 'false', 'appl'])(
+      'given the malformed value %j > then reports dry(invalid), because the runtime reports rather than writes',
+      (raw) => {
+        expect(
+          field({ PURCHASE_PAYOUT_REPAIR: raw }, 'purchase_payout_repair'),
+        ).toBe('dry(invalid)');
+      },
+    );
+
+    it('given CRON_ENABLED=false > then off, whatever the flag says', () => {
+      expect(
+        field(
+          { CRON_ENABLED: 'false', PURCHASE_PAYOUT_REPAIR: 'apply' },
+          'purchase_payout_repair',
+        ),
+      ).toBe('off');
+      expect(
+        field(
+          { CRON_ENABLED: 'false', PURCHASE_PAYOUT_REPAIR: 'true' },
+          'purchase_payout_repair',
+        ),
+      ).toBe('off(invalid)');
+    });
+  });
+
+  describe('given the ambient process env disagrees with the injected env', () => {
+    const names = [
+      'CRON_ENABLED',
+      'REFERRAL_BONUS_ENABLED',
+      'REFERRAL_VIEW_TRACKING_ENABLED',
+      'REFERRAL_RECONCILE_APPLY',
+      'PURCHASE_PAYOUT_REPAIR',
+    ] as const;
+    const saved: Partial<Record<(typeof names)[number], string>> = {};
+
+    beforeEach(() => {
+      for (const name of names) saved[name] = process.env[name];
+      process.env.CRON_ENABLED = 'false';
+      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      process.env.REFERRAL_VIEW_TRACKING_ENABLED = 'true';
+      process.env.REFERRAL_RECONCILE_APPLY = 'true';
+      process.env.PURCHASE_PAYOUT_REPAIR = 'apply';
+    });
+
+    afterEach(() => {
+      for (const name of names) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+    });
+
+    it('then the injected env stays authoritative (the gates must not fall back to process.env for omitted keys)', () => {
+      const line = describeSchedulerOwnership({});
+      expect(line).toContain('legacy_crons=on ');
+      expect(line).toContain(
+        'referral_bonus=off referral_view_tracking=off referral_reconcile=off purchase_payout_repair=off',
+      );
+    });
+
+    it('then an injected tracking switch is read against the injected cron owner, not the ambient one', () => {
+      expect(
+        field({ REFERRAL_VIEW_TRACKING_ENABLED: 'true' }, 'referral_reconcile'),
+      ).toBe('dry');
+    });
   });
 
   it('reports RevenueCat refresh ownership only when both the integration and legacy cron owner are on', () => {
@@ -123,5 +337,15 @@ describe('describeSchedulerOwnership', () => {
       TELEGRAM_BOT_TOKEN: '12345:secret-token-value',
     });
     expect(line).not.toContain('secret-token-value');
+  });
+
+  it('never echoes a raw referral or payout flag value, only the state it resolves to', () => {
+    const line = describeSchedulerOwnership({
+      REFERRAL_BONUS_ENABLED: 'raw-bonus-value',
+      REFERRAL_VIEW_TRACKING_ENABLED: 'raw-tracking-value',
+      REFERRAL_RECONCILE_APPLY: 'raw-reconcile-value',
+      PURCHASE_PAYOUT_REPAIR: 'raw-repair-value',
+    });
+    expect(line).not.toMatch(/raw-/);
   });
 });

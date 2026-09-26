@@ -16,19 +16,25 @@ smoke tests and candidate API readiness checks pass.
 
 Dev and staging Railway Mongo are converted and verified: both run authenticated
 single-node replica sets (rs0; `mongo:8.0.4` on dev, `mongo:8.3.4` on staging)
-and MongoDB transactions commit. All 18 QUEST_TASK_V2_REQUIRED_INDEXES plus the
-canonical fence doc `quest_source_config_fence` (fence_key
-`task-v2-source-config-v1`, revision 0) are in place on both environments. The
-index migration has been executed on both: the legacy unique
+and MongoDB transactions commit. All 18 QUEST_TASK_V2_REQUIRED_INDEXES of that
+date plus the canonical fence doc `quest_source_config_fence` (fence_key
+`task-v2-source-config-v1`, revision 0) were in place on both environments;
+#2772 (2026-09-19) raised the contract to 19 by adding
+`quest_task_progress.quest_progress_scope_lookup`, so an environment migrated
+before it needs the migration re-run. The index migration has been executed
+on both: the legacy unique
 `conversions.conversion_id_1` was dropped and recreated non-unique, with
 identity uniqueness now enforced by the partial unique composite index
 `uniq_conversion_provider_identity` on (source, provider_account,
 provider_conversion_id); the staging pre-check found 0 duplicate identity
-groups across 2907 string-identity conversions. `conversion_id_1` must remain
-non-unique even if `QUEST_TASK_V2_ENABLED` is later set false — the composite
-index now carries the uniqueness guarantee. The policy/category integrity
-migration has been applied on both Railway environments (writers drained,
-quarantine=0) and policy endpoints serve.
+groups across 2907 string-identity conversions. On a migrated database (fence
+present) `conversion_id_1` must remain non-unique even if
+`QUEST_TASK_V2_ENABLED` is later set false — the composite index carries the
+uniqueness guarantee. The only exception is the rehearsed back-out of a partial
+apply in `docs/quest-task-v2-reconciliation.md`, which must end with it UNIQUE
+again. The policy/category integrity migration has been applied on both
+Railway environments (writers drained, quarantine=0) and policy endpoints
+serve.
 
 **Production API uses this Railway Mongo service (verified 2026-07-28).** The
 production service inventory names it `MongoDB`; it hosts internal `rs0`,
@@ -41,11 +47,13 @@ See `knowledge/delivery/production-cutover-status.md` and `docs/RECOVERY.md`.
 Policy integrity history on Atlas (2026-07-20, #407) remains in
 `docs/policy-category-integrity-rollout.md`.
 
-Known failure mode from the rollout: if any required index conflicts with an
-existing same-name index (e.g. `conversion_id_1` still unique), `createIndex`
-silently no-ops, `QuestTaskTransactionService.assertReady()` throws every
-tick, and the outbox consumer's drain loop swallows the error — outbox rows
-sit `status: pending` with `attempts: 0` and no error logs.
+Known failure mode from the rollout: a required index that conflicts with an
+existing same-name index does not no-op; it would abort apply partway, before
+the fence. The migration preflight now reports the conflict and apply refuses
+before any write. Once the fence exists, a missing or drifted required index
+makes `QuestTaskTransactionService.assertReady()` return 503 on every sign-up
+and conversion ingest, and outbox rows sit `status: pending` with
+`attempts: 0`. See `docs/quest-task-v2-reconciliation.md`.
 
 ## 1. Record the exact target before changing it
 
@@ -223,7 +231,9 @@ with `replicaSet=rs0`, redeploy the exact candidate SHA, and verify:
 
 1. deployment proof reports the requested environment and exact SHA;
 2. the API topology/readiness probe reports replica-set transaction support;
-3. task-v2, withdrawal, and policy migration dry-run checks pass;
+3. the task-v2 migration dry-run reports `topology.ready: true` and
+   `blockers: []` (it exits 1 until the migration has been applied), and the
+   withdrawal and policy migration dry-run checks pass;
 4. every old writer remains stopped before any policy-latch apply.
 
 Only then follow the writer-drain and apply contract in

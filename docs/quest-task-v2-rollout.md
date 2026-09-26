@@ -1,6 +1,6 @@
 # Quest task-v2 rollout gate (#353)
 
-Last updated: 2026-07-18
+Last updated: 2026-09-26
 
 Keep missing `reward_model` reads compatible as `legacy_v1`. Do not create a
 `task_v2` quest until the task engine flag is enabled and MongoDB reports
@@ -15,9 +15,14 @@ does not yet meet this gate and the flag stays off there.
 - `QUEST_TASK_V2_ENABLED=true` in Railway dev and staging since 2026-07-18.
 - Dev and staging Mongo are authenticated single-node replica sets (`rs0`;
   Mongo 8.0.4 dev / 8.3.4 staging); transactions commit. Conversion complete.
-- All 18 `QUEST_TASK_V2_REQUIRED_INDEXES` plus the canonical fence doc
-  `quest_source_config_fence` (_id/fence_key `task-v2-source-config-v1`,
-  revision 0) are in place on both envs.
+- All 18 `QUEST_TASK_V2_REQUIRED_INDEXES` of that date plus the canonical
+  fence doc `quest_source_config_fence` (_id/fence_key
+  `task-v2-source-config-v1`, revision 0) were in place on both envs. #2772
+  (2026-09-19) added a 19th, `quest_task_progress.quest_progress_scope_lookup`
+  (`quest-task-index.contract.ts`), so the contract now requires 19. An env
+  migrated before #2772 needs the migration re-run: its dry-run lists that
+  index under `missing_task_v2_indexes`, and until it exists `assertReady()`
+  refuses every sign-up and conversion ingest with 503.
 - Index migration executed on both envs: legacy `conversions.conversion_id_1`
   was unique and the task-v2 contract requires it NON-unique; it was dropped
   and recreated non-unique. Identity uniqueness is now enforced by the
@@ -34,18 +39,55 @@ does not yet meet this gate and the flag stays off there.
   completed=true with 0 pts (progress-only by design); replaying the same
   conversion source_event_id credited zero additional points.
 - GitHub issue #353 closed 2026-07-18 with acceptance evidence.
-- Rollback: set `QUEST_TASK_V2_ENABLED=false` (the consumer no-ops
-  instantly). The added indexes are harmless while disabled, but
-  `conversion_id_1` must stay non-unique — the composite index now carries
-  the identity-uniqueness guarantee.
+- Rollback: `QUEST_TASK_V2_ENABLED=false` stops evaluation only — the outbox
+  consumer and reconciler no-op on their next tick. Journaling continues: once
+  the canonical fence exists, every sign-up and conversion ingest still writes
+  its transition and outbox row whatever the flag says
+  (`durableJournalRequired()`), and those rows wait as `pending` until the flag
+  returns. Turning it off also returns 503 for task-v2 revision publication and
+  admin edits of task_v2 quest config, and keeps GoGoPass enrollment paused. The
+  flag does not bring back the legacy path, and the preparation
+  migration is fix-forward (see "Preparation migration" below). On a migrated
+  database `conversion_id_1` must stay non-unique: the composite index carries
+  identity uniqueness, and `assertReady()` rejects a unique `conversion_id_1`.
 
-### Known failure mode: conflicting required index
+### Known failure mode: missing or conflicting required index
 
-If any required index conflicts (e.g. `conversion_id_1` still unique),
-`createIndex` silently no-ops against the same-name index,
-`QuestTaskTransactionService.assertReady()` throws every tick, and the outbox
-consumer's drain loop swallows the error — outbox rows sit `status: pending`,
-`attempts: 0` with no error logs.
+A same-name index with a different spec (or the same key under another name)
+cannot be created over. It does not no-op: it would abort apply partway, after
+conversions changed and before the fence. The migration's preflight now reports
+these under `index_spec_conflicts` / `index_key_conflicts`, and apply refuses
+before its first write. Once the fence
+exists, any required index that is missing or drifted (for example an env
+migrated before #2772) makes `assertReady()` throw `Quest task-v2 identity
+index preflight failed (<names>)`: sign-ups and conversion ingest return 503,
+and with the flag on the outbox consumer throws before leasing a row, so rows
+sit `status: pending`, `attempts: 0`. Nest's `Scheduler` logger records that
+error on every 1s tick. Re-run the migration dry-run before investigating
+anything else.
+
+### Preparation migration
+
+`migrate:conversion-provider-identity` (commands and report keys in
+`docs/quest-task-v2-reconciliation.md`) creates the conversion identity
+index, all 19 required indexes, and last the canonical fence. From the first
+task-v2 index until the fence exists, `durableJournalRequired()` returns 503
+for every sign-up and conversion ingest, even with the flag off, so the
+window must cover the whole apply with writers paused. The fence then moves
+all sign-ups and conversion ingest onto the task-v2 journal path while the
+flag is still off (outbox rows queue, and quarantine auto-resolution waits for
+the flag), so keep the gap before enabling task-v2 short.
+
+- Dry-run first. Apply runs the same read-only preflight and refuses before
+  any write while `blockers` is non-empty (replica-set topology, a malformed
+  fence, duplicate keys for a unique index, index name/key conflicts).
+- If apply still dies partway (dropped session, a writer that was not paused),
+  fix forward: correct the cause and re-run apply. It is idempotent and
+  resumes. Do not hand-insert the fence; `assertReady()` keeps returning 503
+  until every index exists.
+- Emergency back-out is allowed only if it was rehearsed on a restore of the
+  same backup. It must end with `conversions.conversion_id_1` UNIQUE again,
+  after a duplicate check; see `docs/quest-task-v2-reconciliation.md`.
 
 ### Outbox payload identity contract
 
@@ -211,8 +253,13 @@ reconciliation and Point partial-index preflight are clean, deploy
 missing-as-legacy plus assignment-boundary code with
 `QUEST_TASK_V2_ENABLED=false`; complete the legacy quest backfill; complete
 the membership dry-run/apply/zero-rerun gates above; enable the keyed legacy
-scheduler; only then enable task-v2 on a replica set. A disabled flag or
-unsupported topology must return 503 before a task-v2 config mutation.
+scheduler; run the preparation migration above (clean dry-run, then apply in
+one window); only then enable task-v2 on a replica set. A disabled flag or
+unsupported topology must return 503 before a task-v2 config mutation. Before
+the window, confirm the live flag and fence state rather than trusting this
+file: grep the `scheduler-ownership` boot line (`quest_v2=`) on
+`gogocash-api` and `gogocash-worker`, and look up the fence document.
+`quest_v2=on` reflects the env value only, not readiness.
 #353 was closed on 2026-07-18 with the acceptance evidence captured on the
 thread (7/7 exact-once acceptance on dev and staging, including a replayed
 conversion source_event_id crediting zero additional points).

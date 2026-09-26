@@ -1,12 +1,25 @@
+import {
+  QUEST_TASK_V2_REQUIRED_INDEXES,
+  questTaskIndexMatches,
+} from './quest-task-index.contract';
+
 export const CONVERSION_PROVIDER_IDENTITY_INDEX =
   'uniq_conversion_provider_identity';
-const CONVERSION_RAW_ID_INDEX = 'conversion_id_1';
+export const CONVERSION_RAW_ID_INDEX = 'conversion_id_1';
 
 type IndexInfo = {
   name?: string;
   key?: Record<string, number>;
   unique?: boolean;
+  sparse?: boolean;
+  partialFilterExpression?: Record<string, unknown>;
 };
+
+const providerIndexContract = QUEST_TASK_V2_REQUIRED_INDEXES.find(
+  (index) =>
+    index.collection === 'conversions' &&
+    index.name === CONVERSION_PROVIDER_IDENTITY_INDEX,
+)!;
 
 export type ConversionMigrationCollection = {
   countDocuments(filter: Record<string, unknown>): Promise<number>;
@@ -26,6 +39,8 @@ export type ConversionMigrationCollection = {
 export type ConversionProviderIndexMigrationReport = {
   total: number;
   needs_backfill: number;
+  /** True when more duplicate identities exist than `duplicate_identities` lists. */
+  duplicate_identities_truncated: boolean;
   duplicate_identities: Array<{
     _id: {
       source: string;
@@ -80,12 +95,55 @@ const effectiveIdentityProjection = {
   },
 };
 
+const IDENTITY_FIELDS = [
+  'source',
+  'provider_account',
+  'provider_conversion_id',
+];
+const DUPLICATE_IDENTITY_SAMPLE_LIMIT = 25;
+
+/**
+ * The identity each conversion will carry in the unique index once apply has
+ * run. Apply backfills only documents missing a field, and it writes all three
+ * effective values there; every other document keeps its stored values, and
+ * the partial filter leaves out rows whose account or id is not a string.
+ * Counting anything else would report collisions the index build never hits.
+ */
+const postBackfillIdentityPipeline = [
+  {
+    $addFields: {
+      __needs_backfill: {
+        $or: IDENTITY_FIELDS.map((field) => ({
+          $eq: [{ $type: `$${field}` }, 'missing'],
+        })),
+      },
+    },
+  },
+  {
+    $project: Object.fromEntries(
+      IDENTITY_FIELDS.map((field) => [
+        field,
+        {
+          $cond: [
+            '$__needs_backfill',
+            effectiveIdentityProjection[
+              field as keyof typeof effectiveIdentityProjection
+            ],
+            { $ifNull: [`$${field}`, null] },
+          ],
+        },
+      ]),
+    ),
+  },
+  { $match: providerIndexContract.partialFilterExpression },
+];
+
 async function duplicateIdentities(collection: ConversionMigrationCollection) {
   return collection
     .aggregate<
       ConversionProviderIndexMigrationReport['duplicate_identities'][number]
     >([
-      { $project: effectiveIdentityProjection },
+      ...postBackfillIdentityPipeline,
       {
         $group: {
           _id: {
@@ -97,7 +155,8 @@ async function duplicateIdentities(collection: ConversionMigrationCollection) {
         },
       },
       { $match: { count: { $gt: 1 } } },
-      { $limit: 25 },
+      // One past the sample size, so the report can tell "25" from "25+".
+      { $limit: DUPLICATE_IDENTITY_SAMPLE_LIMIT + 1 },
     ])
     .toArray();
 }
@@ -113,13 +172,22 @@ export async function migrateConversionProviderIdentity(
       { provider_conversion_id: { $exists: false } },
     ],
   };
-  const [total, needsBackfill, duplicates, initialIndexes] = await Promise.all([
-    collection.countDocuments({}),
-    collection.countDocuments(missingFilter),
-    duplicateIdentities(collection),
-    collectionIndexes(collection),
-  ]);
-  if (duplicates.length > 0) {
+  const [total, needsBackfill, sampledDuplicates, initialIndexes] =
+    await Promise.all([
+      collection.countDocuments({}),
+      collection.countDocuments(missingFilter),
+      duplicateIdentities(collection),
+      collectionIndexes(collection),
+    ]);
+  const duplicates = sampledDuplicates.slice(
+    0,
+    DUPLICATE_IDENTITY_SAMPLE_LIMIT,
+  );
+  const duplicatesTruncated =
+    sampledDuplicates.length > DUPLICATE_IDENTITY_SAMPLE_LIMIT;
+  // Dry-run reports collisions so the preflight can list them as a blocker;
+  // apply refuses before its first write.
+  if (options.apply && duplicates.length > 0) {
     throw new Error(
       `Conversion provider identity migration found ${duplicates.length} duplicate canonical identities; resolve them before index changes.`,
     );
@@ -128,20 +196,21 @@ export async function migrateConversionProviderIdentity(
   const initialProviderIndex = initialIndexes.find(
     (index) => index.name === CONVERSION_PROVIDER_IDENTITY_INDEX,
   );
-  const initialRawIndex = initialIndexes.find((index) =>
-    sameKey(index.key, { conversion_id: 1 }),
-  );
   if (!options.apply) {
     return {
       total,
       needs_backfill: needsBackfill,
+      duplicate_identities_truncated: duplicatesTruncated,
       duplicate_identities: duplicates,
       modified: 0,
       provider_index_ready: Boolean(
         initialProviderIndex?.unique &&
         sameKey(initialProviderIndex.key, providerKey),
       ),
-      legacy_unique_index_present: initialRawIndex?.unique === true,
+      legacy_unique_index_present: initialIndexes.some(
+        (index) =>
+          index.unique === true && sameKey(index.key, { conversion_id: 1 }),
+      ),
       applied: false,
     };
   }
@@ -160,9 +229,12 @@ export async function migrateConversionProviderIdentity(
   const providerIndex = indexes.find(
     (index) => index.name === CONVERSION_PROVIDER_IDENTITY_INDEX,
   );
+  // Replace a same-name index that fails the task-v2 contract in any way
+  // (uniqueness, key, sparse or partial filter). Leaving one in place would
+  // make the task-v2 index step throw after this collection was changed.
   if (
     providerIndex &&
-    (!providerIndex.unique || !sameKey(providerIndex.key, providerKey))
+    !questTaskIndexMatches(providerIndex, providerIndexContract)
   ) {
     await collection.dropIndex(CONVERSION_PROVIDER_IDENTITY_INDEX);
     indexes = await collectionIndexes(collection);
@@ -175,10 +247,7 @@ export async function migrateConversionProviderIdentity(
     await collection.createIndex(providerKey, {
       name: CONVERSION_PROVIDER_IDENTITY_INDEX,
       unique: true,
-      partialFilterExpression: {
-        provider_account: { $type: 'string' },
-        provider_conversion_id: { $type: 'string' },
-      },
+      partialFilterExpression: providerIndexContract.partialFilterExpression,
     });
   }
 
@@ -200,6 +269,7 @@ export async function migrateConversionProviderIdentity(
   return {
     total,
     needs_backfill: needsBackfill,
+    duplicate_identities_truncated: false,
     duplicate_identities: duplicatesAfterBackfill,
     modified: backfill.modifiedCount,
     provider_index_ready: finalIndexes.some(

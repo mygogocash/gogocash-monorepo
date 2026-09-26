@@ -6,8 +6,20 @@
  * jobs, and the Telegram poller at a time (withdrawals is the global
  * kill-switch state). Logged once at bootstrap (both dist/main and dist/worker)
  * so the single-owner audit is a log grep on each service instead of guesswork.
+ *
+ * The referral and purchase-payout keys at the end are the switches that decide
+ * whether inviter cash moves (#2819). Each renders what its own runtime gate
+ * resolves the value to — never the raw value — with `(invalid)` appended when
+ * the value is not a spelling that gate or its docs name, so
+ * `REFERRAL_BONUS_ENABLED=1` shows as `off(invalid)` instead of passing for a
+ * switch someone turned on. New keys are appended only: operators grep the
+ * existing ones (`quest_v2=on`) as they stand.
  */
 import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
+import { purchasePayoutRepairMode } from '../point/purchase-payout-repair';
+import { isReferralBonusEnabled } from '../point/referral-bonus';
+import { referralReconcileMode } from '../user/referral-reconcile-gate';
+import { isReferralViewTrackingEnabled } from '../user/referral-view-id';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -16,11 +28,35 @@ import {
   isWithdrawalsEnabled,
 } from '../withdraw/withdraw-gate';
 
+/** Spellings the opt-in `true`-only switches treat as deliberate. */
+const BOOLEAN_SPELLINGS = ['true', 'false'];
+/** `apply` writes; the other two are the names the code and docs give report mode. */
+const PURCHASE_PAYOUT_REPAIR_SPELLINGS = ['apply', 'dry', 'report'];
+
+/**
+ * A resolved state, suffixed `(invalid)` when the raw value was set to
+ * something the gate does not recognize. Blank counts as unset: every gate
+ * here treats the two alike.
+ */
+function withValidity(
+  state: string,
+  raw: string | undefined,
+  known: readonly string[],
+): string {
+  const normalized = raw?.trim().toLowerCase() ?? '';
+  return normalized === '' || known.includes(normalized)
+    ? state
+    : `${state}(invalid)`;
+}
+
 export function describeSchedulerOwnership(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const onOff = (enabled: boolean) => (enabled ? 'on' : 'off');
-  const legacyCrons = isLegacyCronEnabled(env.CRON_ENABLED);
+  // `?? ''`, never bare: an undefined argument triggers the gate's default
+  // parameter and reads ambient process.env, and the referral and repair modes
+  // below are derived from this. Blank and absent both mean on.
+  const legacyCrons = isLegacyCronEnabled(env.CRON_ENABLED ?? '');
   // Same semantics as quest-task-transaction.service.ts (trim + lowercase).
   const questV2 = env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true';
   const questProvisionalMode = ['shadow', 'live'].includes(
@@ -54,6 +90,43 @@ export function describeSchedulerOwnership(
     ['1', 'true', 'yes'].includes(
       env.REVENUECAT_ENTITLEMENTS_ENABLED?.trim().toLowerCase() ?? '',
     );
+  // Opt-in, only the literal `true`. The bonus key is the env switch alone:
+  // the admin brake (`referral_bonus_paused`) lives in the database and can
+  // still stop payouts that this line reports as on.
+  const referralBonusRaw = env.REFERRAL_BONUS_ENABLED;
+  const referralBonus = withValidity(
+    onOff(isReferralBonusEnabled(referralBonusRaw ?? '')),
+    referralBonusRaw,
+    BOOLEAN_SPELLINGS,
+  );
+  const referralViewTrackingRaw = env.REFERRAL_VIEW_TRACKING_ENABLED;
+  const referralViewTrackingOn = isReferralViewTrackingEnabled(
+    referralViewTrackingRaw ?? '',
+  );
+  const referralViewTracking = withValidity(
+    onOff(referralViewTrackingOn),
+    referralViewTrackingRaw,
+    BOOLEAN_SPELLINGS,
+  );
+  // The same off/dry/apply the nightly jobs compute, so a web stack with
+  // CRON_ENABLED=false reports off even when the flag is set to write.
+  const referralReconcile = withValidity(
+    referralReconcileMode({
+      apply: env.REFERRAL_RECONCILE_APPLY,
+      cronEnabled: legacyCrons,
+      trackingEnabled: referralViewTrackingOn,
+    }),
+    env.REFERRAL_RECONCILE_APPLY,
+    BOOLEAN_SPELLINGS,
+  );
+  const purchasePayoutRepair = withValidity(
+    purchasePayoutRepairMode({
+      cronEnabled: legacyCrons,
+      repair: env.PURCHASE_PAYOUT_REPAIR,
+    }),
+    env.PURCHASE_PAYOUT_REPAIR,
+    PURCHASE_PAYOUT_REPAIR_SPELLINGS,
+  );
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -65,6 +138,10 @@ export function describeSchedulerOwnership(
     `withdrawal_settlements=${onOff(withdrawalSettlements)} ` +
     `person_profile_sync=${onOff(personProfileSync)} ` +
     `revenuecat_refresh=${onOff(revenueCatRefresh)} ` +
-    `tracking_liveness_probes=${onOff(isTrackingLivenessProbesEnabled(env.TRACKING_LIVENESS_PROBES_ENABLED))}`
+    `tracking_liveness_probes=${onOff(isTrackingLivenessProbesEnabled(env.TRACKING_LIVENESS_PROBES_ENABLED))} ` +
+    `referral_bonus=${referralBonus} ` +
+    `referral_view_tracking=${referralViewTracking} ` +
+    `referral_reconcile=${referralReconcile} ` +
+    `purchase_payout_repair=${purchasePayoutRepair}`
   );
 }

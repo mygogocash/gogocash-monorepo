@@ -179,12 +179,29 @@ railway variables --set 'QUEST_TASK_V2_ENABLED=true' --service gogocash-api
 
 Status (2026-07-18): `true` on **dev** and **staging** since the completed quest
 task-v2 rollout (issue #353, exact-once acceptance passed 7/7 on both envs).
-**Not yet enabled on production.** Rollback: set `QUEST_TASK_V2_ENABLED=false` —
-the outbox consumer no-ops instantly. The added task-v2 indexes are harmless
-while disabled, but `conversions.conversion_id_1` must stay NON-unique: identity
-uniqueness is now enforced by the composite unique index
+**Not yet enabled on production** as of that date; confirm the live value with
+the `scheduler-ownership` boot line before relying on it. `quest_v2=on` reflects
+the env value only, not readiness (fence, indexes, topology).
+
+Setting `QUEST_TASK_V2_ENABLED=false` stops evaluation only: the outbox consumer
+and reconciler no-op on their next tick. Journaling continues: once the
+preparation migration has created the canonical fence, every sign-up and
+conversion ingest writes its transition and outbox row whatever the flag says.
+It also blocks what needs the engine on: task-v2 revision publication and
+admin edits of task_v2 quest config return 503 (`quest-revision.service.ts`,
+`quest-task-state-inspector.service.ts`), and GoGoPass enrollment stays paused
+(`questBenefitsCompatible()` in `customer-entitlement.service.ts`, which also
+keeps it paused while any open quest is still `legacy_v1`).
+The task-v2 indexes are NOT harmless while the flag is off: any of them except
+the two allowed baselines (a plain `conversions.conversion_id_1` and a
+contract-matching `points.uniq_point_idempotency_key`) makes sign-ups and
+conversion ingest return 503 without the fence, even with the flag off
+(`durableJournalRequired()` in `quest-task-transaction.service.ts`). On a
+migrated database `conversions.conversion_id_1` must stay NON-unique: identity
+uniqueness is enforced by the composite unique index
 `uniq_conversion_provider_identity` on
-(source, provider_account, provider_conversion_id).
+(source, provider_account, provider_conversion_id). The migration is
+fix-forward; see `docs/quest-task-v2-rollout.md`.
 
 ### Legacy cron gate (RUNTIME-LAZY)
 
@@ -237,7 +254,9 @@ configPath `apps/api/railway.worker.json`), `scripts/railway-lane-check.mjs`
 
 Verify on both services after deploy: `railway logs --service <svc> | grep scheduler-ownership`
 — exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
-`quest_v2=` / `quest_provisional=` fields match the intended owner too.
+`quest_v2=` / `quest_provisional=` fields match the intended owner too. The line ends with
+`referral_bonus=`, `referral_view_tracking=`, `referral_reconcile=` and `purchase_payout_repair=`
+(see Referral switches below).
 
 Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
 heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
@@ -264,6 +283,39 @@ database still says `open`, and that month's prizes are never distributed with
 no error anywhere. Doubly gated: it also respects `CRON_ENABLED`, so it stays
 single-owned across the two stacks. Turning it off re-strands every month-end
 until someone closes the quest by hand.
+
+### Referral switches (RUNTIME-LAZY, opt-in)
+
+Each reads only `true` (trimmed, any case) as on; unset or anything else is off.
+
+- `REFERRAL_VIEW_TRACKING_ENABLED` — the landing beacon on `gogocash-api` writes the
+  invite funnel only while this is on. The nightly referral reconcile runs on the cron
+  owner and reads this flag from **that service's own env**
+  (`user/referral-reconcile.service.ts`, via `isReferralViewTrackingEnabled()` in
+  `user/referral-view-id.ts`): set it on `gogocash-worker` as well, or the job
+  stays `off` while the api records visits.
+- `REFERRAL_RECONCILE_APPLY` — worker. Off: the job reports what it would credit
+  (`dry`). `true`: for each credited friend it writes `referred_by`, queues the
+  inviter's join-points `quest_outbox` row, and records an audit claim.
+- `REFERRAL_BONUS_ENABLED` — inviter cash payouts. Scheduled payouts run in the nightly
+  pass on the cron owner; manual admin triggers on `gogocash-api` read the api's env. The
+  first boot or nightly pass that sees it on draws the programme start line
+  (`inviter_bonus_started_at`); once drawn it never moves, and purchases approved before
+  it never pay. Switching it off (or the admin `referral_bonus_paused` brake) defers
+  owed bonuses without spending a retry attempt; it does not forfeit them. Switching it
+  back on pays the deferred backlog through the nightly sweep (at most 200 per pass).
+  Both services also run the start-line check at boot, so keep the value identical on both.
+
+Verify with the boot line on each service: `referral_bonus=on|off`,
+`referral_view_tracking=on|off`, `referral_reconcile=off|dry|apply` and
+`purchase_payout_repair=off|dry|apply`, each resolved the way its runtime gate resolves
+it. A value outside the documented spellings renders with `(invalid)`, e.g.
+`REFERRAL_BONUS_ENABLED=1` shows `referral_bonus=off(invalid)`. For
+`PURCHASE_PAYOUT_REPAIR` the gate treats any non-empty value other than `apply`
+as report mode, but only `dry` and `report` render clean; `true` shows
+`purchase_payout_repair=dry(invalid)`. `referral_reconcile` and
+`purchase_payout_repair` read `off` on any service with `CRON_ENABLED=false`. The bonus
+key shows the env switch only; the database brake can still stop payouts it reports as on.
 
 Optional / feature-gated (set only if used): `CORS_EXTRA_ORIGINS` (comma-separated exact-match
 origins merged into the API CORS allow-list at runtime — use for Railway preview hosts
