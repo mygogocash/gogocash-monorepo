@@ -33,11 +33,11 @@ const APPROVED_STATUSES = new Set(['approved', 'paid']);
 const REJECTED_STATUS = 'rejected';
 
 /** Order numbers compare trimmed and case-blind: customers type them by hand. */
-export function normalizeOrderNumber(value: unknown): string {
+function normalizeOrderNumber(value: unknown): string {
   return typeof value === 'string' ? value.trim().toUpperCase() : '';
 }
 
-export function claimOrderNumber(claim: OutcomeClaim): string {
+function claimOrderNumber(claim: OutcomeClaim): string {
   return normalizeOrderNumber(claim.order_id ?? claim.orderId);
 }
 
