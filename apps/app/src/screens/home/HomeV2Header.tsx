@@ -29,6 +29,21 @@ import { HomeV2QuestBadge } from "./HomeV2QuestBadge";
 /** Search pill and profile button share one 44pt row (tap-target floor). */
 const HEADER_ROW = 44;
 const HEADER_BOTTOM = 12;
+/** The pill's hairline border (styles.search) and the hint's line box (styles.searchText). */
+const SEARCH_BORDER = 1;
+const SEARCH_HINT_LINE = 20;
+
+/**
+ * OS text-size cap for the search pill's typing hint. The pill stays one 44dp
+ * row, because the pinned header height and Home's scroll offsets are built on
+ * it, so the cap is the largest multiplier at which the hint's line box still
+ * fits inside the border, less 1dp for pixel rounding:
+ * (44 - 2 - 1) / 20 = 2.05. Uncapped, iOS accessibility sizes (2.643 at AX
+ * Extra Large) cut the bottom off the hint (device pass 2026-09-27). The hint
+ * is decorative; the button keeps its full accessibility label.
+ */
+const SEARCH_HINT_MAX_FONT_SCALE =
+  Math.floor(((HEADER_ROW - SEARCH_BORDER * 2 - 1) / SEARCH_HINT_LINE) * 100) / 100;
 
 /** Top padding: clear the status bar, or keep a little air when there is none. */
 export function homeV2HeaderPaddingTop(insetTop: number): number {
@@ -163,6 +178,7 @@ export function HomeV2Header({
         >
           <Search size={20} color={colors.muted} weight="bold" />
           <HomeSearchTypingHint
+            maxFontSizeMultiplier={SEARCH_HINT_MAX_FONT_SCALE}
             style={[
               styles.searchText,
               // Muted grey clears 4.5:1 on the light field only a shade darker.
@@ -223,13 +239,13 @@ const styles = StyleSheet.create({
     height: HEADER_ROW,
     paddingLeft: 14,
     paddingRight: v2Space.md,
-    borderWidth: 1,
+    borderWidth: SEARCH_BORDER,
     borderRadius: v2Shape.pill,
   },
   searchText: {
     flex: 1,
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: SEARCH_HINT_LINE,
   },
 });
 
