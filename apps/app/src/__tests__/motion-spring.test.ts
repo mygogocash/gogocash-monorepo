@@ -42,5 +42,10 @@ describe("motion.spring", () => {
     expect(motion.spring.bouncy.damping).toBeLessThan(
       critical(motion.spring.bouncy),
     );
+    for (const name of ["press", "indicator", "sheet"] as const) {
+      expect(motion.spring[name].damping).toBeGreaterThanOrEqual(
+        critical(motion.spring[name]),
+      );
+    }
   });
 });

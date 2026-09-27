@@ -18,6 +18,7 @@ import type { TopBrandCard } from "@mobile/account/topBrandResource";
 import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { BrandLogoTile, brandInitials } from "@mobile/components/BrandLogoTile";
 import {
+  BRAND_CARD_MAX_FONT_SCALE,
   getScaledCompactBrandCardMetrics,
   getScaledLargeBrandCardMetrics,
   PHONE_CARD_SCALE,
@@ -171,6 +172,10 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   if (!chrome) {
     throw new Error("BrandCard chrome metrics missing");
   }
+  // L text scales with the OS setting up to the same cap the reserved height
+  // grows to (`fontScale` in BrandCardScaleOptions), so the rate is never cut.
+  const textMaxFontScale =
+    props.size === "L" ? BRAND_CARD_MAX_FONT_SCALE : undefined;
 
   // #496 — one chip definition for both sizes: the L and S branches rendered the same
   // markup, and only L had it. Both cards pin it to the image top-left.
@@ -253,6 +258,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
           </BrandLogoTile>
         )}
         <Text
+          maxFontSizeMultiplier={textMaxFontScale}
           numberOfLines={1}
           style={
             props.size === "L"
@@ -289,6 +295,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
           }
         >
           <Text
+            maxFontSizeMultiplier={textMaxFontScale}
             numberOfLines={1}
             style={
               props.size === "L"
@@ -308,6 +315,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             {tc(cashbackCaption)}
           </Text>
           <Text
+            maxFontSizeMultiplier={textMaxFontScale}
             style={
               props.size === "L"
                 ? [

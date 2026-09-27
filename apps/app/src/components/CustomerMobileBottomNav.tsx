@@ -1,15 +1,13 @@
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { resolveCustomerV2PrimaryItems } from "@mobile/navigation/customerShellVariant";
+import { resolveCustomerV2NavigationAction } from "@mobile/navigation/customerV2Navigation";
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import {
-  type ComponentType,
-  useEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   Animated,
   type LayoutChangeEvent,
   Platform,
+  type PressableStateCallbackType,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -17,22 +15,32 @@ import {
 } from "react-native";
 import Reanimated, {
   interpolate,
+  makeMutable,
   useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
   type SharedValue,
 } from "react-native-reanimated";
 import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import {
+  BadgePercent as PromosIcon,
   CircleUserRound as ProfileIcon,
   Heart as HeartIcon,
   Home as HomeIcon,
   Link2 as LinkIcon,
+  ReceiptText as ActivityIcon,
   Trophy as TrophyIcon,
   WalletCards as WalletIcon,
+  Tag as TicketIcon,
+  type IconComponent,
 } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
+import { v2ChromeLabelLines, v2ChromeLabelMaxFontScale } from "@mobile/theme/v2Tokens";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import * as Haptics from "expo-haptics";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -84,6 +92,7 @@ import {
 import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
+import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -133,20 +142,178 @@ const BOTTOM_NAV_PILL_BORDER = 1;
  */
 const usesLiquidGlass = isLiquidGlassAvailable();
 
-type BottomNavIconComponent = ComponentType<{
-  color?: string;
-  size?: number;
-  strokeWidth?: number;
-}>;
-
-const bottomNavIcons: Record<string, BottomNavIconComponent> = {
+const bottomNavIcons: Record<string, IconComponent> = {
+  // v2 only (Gojek pattern): a percent seal for Promos and a receipt for
+  // Activity, which lists transactions, not a wallet.
+  activity: ActivityIcon,
+  coupons: TicketIcon,
   favorite: HeartIcon,
   golink: LinkIcon,
   home: HomeIcon,
   profile: ProfileIcon,
+  promos: PromosIcon,
   quest: TrophyIcon,
   wallet: WalletIcon,
 };
+
+/** Horizontal padding of the v2 bar; the sliding marker's track sits inside it. */
+const V2_BAR_PAD_X = 8;
+/** Depth of the brand glow under the v2 marker (Gojek measures ~16dp on a 65dp bar). */
+const V2_INDICATOR_GLOW_HEIGHT = 24;
+/** Primary at this alpha is the glow's top stop; it fades to fully transparent. */
+const V2_INDICATOR_GLOW_ALPHA = 0.12;
+
+/*
+ * v2 sliding marker (Gojek pattern): ONE indicator per bar travels between
+ * cells on `motion.spring.indicator`, on the UI thread.
+ *
+ * Its position lives in module scope, in CELL units, because a menu switch
+ * usually changes which dock instance is on screen: Home (and Profile, opened
+ * from Home's avatar) share the hosted dock, but Promos, Activity and sign-in
+ * are stack screens that mount their own. A per-instance value would restart the slide from the old cell
+ * the moment the new screen paints — a visible jump back. One shared value
+ * lets the incoming dock pick the spring up mid-flight; cell units let docks
+ * of different widths share it.
+ *
+ * Only the most recently mounted dock that is still mounted — the one on top
+ * of the navigation stack — writes, so a covered dock re-rendering on a
+ * pathname change can never fight the visible one. `target` is the last
+ * commanded cell: -1 means no tab is selected (shop detail, search), null
+ * means nothing has been commanded yet this session.
+ */
+type V2IndicatorDock = { readonly resync: () => void };
+
+type V2IndicatorState = {
+  docks: V2IndicatorDock[];
+  readonly position: SharedValue<number>;
+  /** Bumped on every new target, so a deferred resync can tell it is stale. */
+  revision: number;
+  target: number | null;
+  readonly visibility: SharedValue<number>;
+};
+
+let v2Indicator: V2IndicatorState | null = null;
+
+function getV2Indicator(): V2IndicatorState {
+  if (!v2Indicator) {
+    v2Indicator = {
+      docks: [],
+      position: makeMutable(0),
+      revision: 0,
+      target: null,
+      visibility: makeMutable(0),
+    };
+  }
+  return v2Indicator;
+}
+
+function isTopV2Dock(dock: V2IndicatorDock | null): boolean {
+  const { docks } = getV2Indicator();
+  return dock !== null && docks[docks.length - 1] === dock;
+}
+
+function moveV2Indicator(
+  index: number,
+  { reducedMotion, snap = false }: { reducedMotion: boolean; snap?: boolean },
+) {
+  const indicator = getV2Indicator();
+  if (indicator.target === index) {
+    return;
+  }
+  const wasHidden = indicator.target === null || indicator.target < 0;
+  const instant = snap || reducedMotion;
+  indicator.target = index;
+  indicator.revision += 1;
+  if (index < 0) {
+    indicator.visibility.value = instant
+      ? 0
+      : withTiming(0, timingConfig(motion.duration.micro, "out"));
+    return;
+  }
+  // Assigning a new animation replaces the running one, so a rapid second
+  // switch re-aims the spring from wherever the marker is, keeping its
+  // velocity. Arriving from "no tab" lands in place and fades in instead of
+  // sweeping across cells the user never left.
+  indicator.position.value =
+    instant || wasHidden
+      ? index
+      : withSpring(index, springConfig("indicator"));
+  indicator.visibility.value =
+    instant || !wasHidden
+      ? 1
+      : withTiming(1, timingConfig(motion.duration.micro, "out"));
+}
+
+/**
+ * Registers this dock with the shared marker and keeps the marker on its
+ * selected cell while it is the visible dock. Writes only shared values — no
+ * React state — so a menu switch adds no JS-thread render work.
+ */
+function useV2IndicatorAuthority(activeIndex: number, reducedMotion: boolean) {
+  const latest = useRef({ activeIndex, reducedMotion });
+  const dockRef = useRef<V2IndicatorDock | null>(null);
+  const snapNext = useRef(false);
+
+  useEffect(() => {
+    const indicator = getV2Indicator();
+    const dock: V2IndicatorDock = {
+      resync: () =>
+        moveV2Indicator(latest.current.activeIndex, {
+          reducedMotion: latest.current.reducedMotion,
+        }),
+    };
+    // The first dock on screen (cold start) lands in place: launch is not a
+    // tab switch, so nothing slides.
+    snapNext.current = indicator.docks.length === 0;
+    indicator.docks.push(dock);
+    dockRef.current = dock;
+    return () => {
+      const wasTop = isTopV2Dock(dock);
+      indicator.docks = indicator.docks.filter((entry) => entry !== dock);
+      dockRef.current = null;
+      if (wasTop) {
+        // The dock underneath is visible again (back, pop, dismissTo). Let
+        // the rest of this navigation's renders land, then re-aim at the cell
+        // it actually shows — unless something (a tab press, the revealed
+        // dock's own route change) has already aimed the marker since.
+        const revision = indicator.revision;
+        requestAnimationFrame(() => {
+          const current = getV2Indicator();
+          if (current.revision !== revision) {
+            return;
+          }
+          current.docks[current.docks.length - 1]?.resync();
+        });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    latest.current = { activeIndex, reducedMotion };
+    if (!isTopV2Dock(dockRef.current)) {
+      return;
+    }
+    moveV2Indicator(activeIndex, { reducedMotion, snap: snapNext.current });
+    snapNext.current = false;
+  }, [activeIndex, reducedMotion]);
+}
+
+/** `#RRGGBB` / `#RGB` at `alpha`, so the glow stays the theme's own primary. */
+function withAlpha(hex: string, alpha: number): string {
+  const raw = hex.replace("#", "");
+  const full =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((digit) => digit + digit)
+          .join("")
+      : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return hex;
+  }
+  const value = Number.parseInt(full, 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
 
 export function CustomerMobileBottomNav({
   activeRouteId: activeRouteIdOverride,
@@ -219,13 +386,17 @@ export function CustomerMobileBottomNav({
     resolveMobileNavDensity(chrome.mobile?.density),
     densityOverride,
   );
-  const visibleNavItems = applyGoLinkChrome(
-    resolveMobileBottomNavItems(webMobileBottomNavItems, {
-      ...chrome,
-      mobile: { density },
-    }),
-    goLinkMode,
-  );
+  const shellVariant = useCustomerShellVariant();
+  const visibleNavItems =
+    shellVariant === "v2"
+      ? resolveCustomerV2PrimaryItems()
+      : applyGoLinkChrome(
+          resolveMobileBottomNavItems(webMobileBottomNavItems, {
+            ...chrome,
+            mobile: { density },
+          }),
+          goLinkMode,
+        );
   const navAvailableWidth =
     Math.min(windowWidth, mobileShellLayout.bottomNavMaxWidth) -
     mobileShellLayout.bottomNavEdgeGap * 2;
@@ -250,14 +421,18 @@ export function CustomerMobileBottomNav({
    */
   const shellCollapseStyle = useAnimatedStyle(
     () => ({
-      marginHorizontal: interpolate(collapse.value, [0, 1], [0, collapsedInset]),
+      marginHorizontal: interpolate(
+        collapse.value,
+        [0, 1],
+        [0, collapsedInset],
+      ),
       minHeight: interpolate(
         collapse.value,
         [0, 1],
         [mobileShellLayout.bottomNavMinHeight, BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
       ),
     }),
-    [collapsedInset],
+    Platform.OS === "web" ? [collapsedInset] : undefined,
   );
   // Holds the strip the pill gave up, so a scroll-and-tap cannot reach the offer
   // underneath it — the exact mis-tap Instagram users report on their own collapse.
@@ -266,10 +441,14 @@ export function CustomerMobileBottomNav({
       height: interpolate(
         collapse.value,
         [0, 1],
-        [0, mobileShellLayout.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
+        [
+          0,
+          mobileShellLayout.bottomNavMinHeight -
+            BOTTOM_NAV_COLLAPSED_MIN_HEIGHT,
+        ],
       ),
     }),
-    [],
+    Platform.OS === "web" ? [] : undefined,
   );
   const walletFabRef = useRef<View | null>(null);
   // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
@@ -299,9 +478,16 @@ export function CustomerMobileBottomNav({
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
     bottomNav4: chrome.bottom_nav_4,
+    shellVariant,
     callbackUrl,
     pathname,
   });
+  const v2ActiveIndex =
+    shellVariant === "v2"
+      ? visibleNavItems.findIndex(
+          (item) => bottomNavRouteIdFromHref(item.href) === activeRouteId,
+        )
+      : -1;
 
   function handleBottomNavPress(href: string) {
     // checklist.design mobile tab bar: a selection haptic on every tab press.
@@ -309,6 +495,17 @@ export function CustomerMobileBottomNav({
     // and native-only, since expo-haptics has no web implementation.
     if (Platform.OS !== "web") {
       void Haptics.selectionAsync();
+    }
+    if (shellVariant === "v2" && bottomNavRouteIdFromHref(href) !== activeRouteId) {
+      // Same frame as the navigate call below: the marker starts travelling on
+      // the UI thread now, so the tap is answered even if the destination
+      // takes a while to paint. The route change then finds it already aimed.
+      const pressedIndex = visibleNavItems.findIndex(
+        (item) => item.href === href,
+      );
+      if (pressedIndex >= 0) {
+        moveV2Indicator(pressedIndex, { reducedMotion });
+      }
     }
     const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
       isAuthed,
@@ -338,7 +535,14 @@ export function CustomerMobileBottomNav({
       return;
     }
 
-    if (href === "/wallet") {
+    if (shellVariant === "v2") {
+      const destination = protectedTarget ?? href;
+      const action = resolveCustomerV2NavigationAction(pathname, destination);
+      router[action](destination as never);
+      return;
+    }
+
+    if (href === "/wallet" && shellVariant === "legacy") {
       // The reveal must never bypass the auth guard: an unauthed tap has to
       // land wherever the guard actually sends it (login), not on a wallet
       // reveal it's about to be redirected away from. A not-ready (hydrating)
@@ -362,9 +566,7 @@ export function CustomerMobileBottomNav({
         walletFabRef.current,
         (origin) => {
           walletMeasureCancelRef.current = null;
-          walletReveal.start(origin, () =>
-            router.navigate("/wallet" as never),
-          );
+          walletReveal.start(origin, () => router.navigate("/wallet" as never));
         },
       );
       return;
@@ -392,11 +594,9 @@ export function CustomerMobileBottomNav({
       void haptics.selection();
     }
     /*
-     * navigate(), not push(): a dock tab is a destination you return to, not a
-     * step forward. push() never dedupes, so Home -> Wallet -> Home used to
-     * stack a second (tabs) entry on top of /wallet and slide in from the right
-     * on the way *back* — the space only ever extended forward and nothing ever
-     * felt like returning. navigate() pops to the existing entry instead.
+     * Legacy keeps its existing navigator behavior. V2 above explicitly pops
+     * to the tab host or replaces a menu screen: this router version does not
+     * pop an existing stack entry for a plain navigate() call.
      */
     router.navigate(href as never);
   }
@@ -406,32 +606,43 @@ export function CustomerMobileBottomNav({
       <View
         style={[
           styles.bottomNavWrap,
-          getBottomNavEdgeInsets(bottomInset),
+          shellVariant === "v2"
+            ? [styles.bottomNavBarWrap, { paddingBottom: bottomInset }]
+            : getBottomNavEdgeInsets(bottomInset),
           webScrollContainerChild ? webFixedBottomNavStyle : null,
         ]}
       >
         {/* Inert filler for the height the pill gave up. It must sit OUTSIDE the
             pill: once the pill is short, this is the only thing standing between a
             mid-scroll tap and the offer card underneath. */}
-        <Reanimated.View style={[styles.bottomNavDeadZone, deadZoneStyle]} />
+        {shellVariant === "legacy" ? (
+          <Reanimated.View style={[styles.bottomNavDeadZone, deadZoneStyle]} />
+        ) : null}
         <Reanimated.View
+          testID={shellVariant === "v2" ? "customer-bottom-nav-bar" : undefined}
           style={[
-            styles.bottomNav,
+            shellVariant === "v2" ? styles.bottomNavBar : styles.bottomNav,
             {
               // Liquid Glass brings its own material. Keeping the 0.52 tint on top
               // of it would be the "glass sandwich" — two translucent layers
               // fighting, and the tint wins, so the real glass would be paid for
               // and then hidden. The rim goes too: the material draws its own edge.
-              backgroundColor: usesLiquidGlass
-                ? "transparent"
-                : surfaces.bottomNavBackground,
-              borderColor: usesLiquidGlass
-                ? "transparent"
-                : surfaces.bottomNavBorder,
+              backgroundColor:
+                shellVariant === "v2"
+                  ? colors.card
+                  : usesLiquidGlass
+                    ? "transparent"
+                    : surfaces.bottomNavBackground,
+              borderColor:
+                shellVariant === "v2"
+                  ? colors.border
+                  : usesLiquidGlass
+                    ? "transparent"
+                    : surfaces.bottomNavBorder,
             },
             // Pulls the pill in from both sides while shrunk (the tabs are flex:1
             // and redistribute) and shortens it — on the UI thread.
-            shellCollapseStyle,
+            shellVariant === "legacy" ? shellCollapseStyle : null,
           ]}
         >
           {/* Frosted pill: the blur samples whatever scrolls beneath the nav, and
@@ -442,34 +653,45 @@ export function CustomerMobileBottomNav({
               bottomNavMinHeight is now 76 (the approved design's bar height).
               getToastBottomClearance derives from that constant, so toasts
               follow automatically and the #1421 contract still holds. */}
-          <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurClip]}>
-            {usesLiquidGlass ? (
-              // iOS 26. "regular" rather than "clear": clear is for glass over a
-              // controlled backdrop, and this pill floats over arbitrary brand
-              // artwork where the labels still have to be readable.
-              <GlassView
-                glassEffectStyle="regular"
-                style={StyleSheet.absoluteFill}
-              />
-            ) : Platform.OS === "web" ? (
-              // Web: drive backdrop-filter directly. expo-blur's web build ties
-              // its scrim alpha to `intensity` — the 18px blur the design calls
-              // for drags a ~0.7 darkening with it, which alone is heavier than
-              // the approved 0.52 tint and buries the blur it just produced.
-              // A bare backdrop-filter gives the exact blur with no scrim, so
-              // bottomNavBackground stays the single tint.
-              <View
-                style={[StyleSheet.absoluteFill, styles.bottomNavBlurWeb]}
-              />
-            ) : (
-              <BlurView
-                experimentalBlurMethod="dimezisBlurView"
-                intensity={90}
-                style={StyleSheet.absoluteFill}
-                tint={resolved === "dark" ? "dark" : "light"}
-              />
-            )}
-          </View>
+          {shellVariant === "legacy" ? (
+            <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurClip]}>
+              {usesLiquidGlass ? (
+                // iOS 26. "regular" rather than "clear": clear is for glass over a
+                // controlled backdrop, and this pill floats over arbitrary brand
+                // artwork where the labels still have to be readable.
+                <GlassView
+                  glassEffectStyle="regular"
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : Platform.OS === "web" ? (
+                // Web: drive backdrop-filter directly. expo-blur's web build ties
+                // its scrim alpha to `intensity` — the 18px blur the design calls
+                // for drags a ~0.7 darkening with it, which alone is heavier than
+                // the approved 0.52 tint and buries the blur it just produced.
+                // A bare backdrop-filter gives the exact blur with no scrim, so
+                // bottomNavBackground stays the single tint.
+                <View
+                  style={[StyleSheet.absoluteFill, styles.bottomNavBlurWeb]}
+                />
+              ) : (
+                <BlurView
+                  experimentalBlurMethod="dimezisBlurView"
+                  intensity={90}
+                  style={StyleSheet.absoluteFill}
+                  tint={resolved === "dark" ? "dark" : "light"}
+                />
+              )}
+            </View>
+          ) : null}
+          {shellVariant === "v2" ? (
+            <BottomNavBarIndicator
+              activeIndex={v2ActiveIndex}
+              count={visibleNavItems.length}
+              reducedMotion={reducedMotion}
+              styles={styles}
+              windowWidth={windowWidth}
+            />
+          ) : null}
           {visibleNavItems.map((item) => {
             const routeId = bottomNavRouteIdFromHref(item.href);
             const active = routeId === activeRouteId;
@@ -496,34 +718,64 @@ export function CustomerMobileBottomNav({
                 onPress={
                   comingSoon ? undefined : () => handleBottomNavPress(item.href)
                 }
-                pressScale={motion.scale.subtlePress}
+                pressScale={
+                  shellVariant === "v2" ? 1 : motion.scale.subtlePress
+                }
                 style={StyleSheet.flatten([
-                  styles.bottomNavItem,
-                  emphasized ? styles.bottomNavItemEmphasized : null,
+                  shellVariant === "v2"
+                    ? styles.bottomNavBarItem
+                    : styles.bottomNavItem,
+                  shellVariant === "legacy" && emphasized
+                    ? styles.bottomNavItemEmphasized
+                    : null,
                 ])}
               >
-                <BottomNavSelectionVisual
-                  active={active}
-                  avatarUrl={
-                    typeof session?.avatar_url === "string" &&
-                    session.avatar_url.trim()
-                      ? session.avatar_url.trim()
-                      : null
-                  }
-                  collapse={collapse}
-                  comingSoon={comingSoon}
-                  emphasized={emphasized}
-                  initials={profileInitials}
-                  label={label}
-                  labelBox={labelBox}
-                  name={item.icon}
-                  onLabelLayout={onLabelLayout}
-                  profileMode={profileMode}
-                  reducedMotion={reducedMotion}
-                  routeId={routeId}
-                  styles={styles}
-                  walletFabRef={walletFabRef}
-                />
+                {shellVariant === "v2" ? (
+                  // Render prop: the icon dips while the finger is down. The
+                  // pressable itself stays still (pressScale 1) so the marker
+                  // edge never wobbles.
+                  ({ pressed }: PressableStateCallbackType) => (
+                    <BottomNavBarVisual
+                      active={active}
+                      avatarUrl={
+                        typeof session?.avatar_url === "string"
+                          ? session.avatar_url.trim() || null
+                          : null
+                      }
+                      initials={profileInitials}
+                      label={label}
+                      name={item.icon}
+                      pressed={pressed}
+                      profileMode={profileMode}
+                      reducedMotion={reducedMotion}
+                      styles={styles}
+                      walletFabRef={emphasized ? walletFabRef : undefined}
+                    />
+                  )
+                ) : (
+                  <BottomNavSelectionVisual
+                    active={active}
+                    avatarUrl={
+                      typeof session?.avatar_url === "string" &&
+                      session.avatar_url.trim()
+                        ? session.avatar_url.trim()
+                        : null
+                    }
+                    collapse={collapse}
+                    comingSoon={comingSoon}
+                    emphasized={emphasized}
+                    initials={profileInitials}
+                    label={label}
+                    labelBox={labelBox}
+                    name={item.icon}
+                    onLabelLayout={onLabelLayout}
+                    profileMode={profileMode}
+                    reducedMotion={reducedMotion}
+                    routeId={routeId}
+                    styles={styles}
+                    walletFabRef={walletFabRef}
+                  />
+                )}
               </MotionPressable>
             );
           })}
@@ -544,6 +796,190 @@ const webFixedBottomNavStyle = {
 } as unknown as ViewStyle;
 
 type BottomNavStyles = ReturnType<typeof createBottomNavStyles>;
+
+/**
+ * The v2 bar's one marker: a 3dp primaryDark edge over a soft brand glow,
+ * sliding between cells (see `moveV2Indicator`). Decorative — selection is
+ * announced by each tab's `accessibilityState.selected`.
+ */
+function BottomNavBarIndicator({
+  activeIndex,
+  count,
+  reducedMotion,
+  styles,
+  windowWidth,
+}: {
+  activeIndex: number;
+  count: number;
+  reducedMotion: boolean;
+  styles: BottomNavStyles;
+  windowWidth: number;
+}) {
+  const { colors } = useTheme();
+  useV2IndicatorAuthority(activeIndex, reducedMotion);
+  const { position, visibility } = getV2Indicator();
+  /*
+   * The v2 bar spans its parent (maxWidth 100%), which is the window on every
+   * phone route, so the estimate puts the first frame on the right cell; the
+   * track's own layout corrects it wherever the parent is narrower.
+   */
+  const [trackWidth, setTrackWidth] = useState<number | null>(null);
+  const width = trackWidth ?? Math.max(0, windowWidth - V2_BAR_PAD_X * 2);
+  const cellWidth = count > 0 ? width / count : 0;
+  const slideStyle = useAnimatedStyle(
+    () => ({
+      opacity: visibility.value,
+      transform: [{ translateX: position.value * cellWidth }],
+    }),
+    Platform.OS === "web" ? [cellWidth] : undefined,
+  );
+
+  return (
+    <View
+      accessibilityElementsHidden
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      onLayout={(event: LayoutChangeEvent) => {
+        const measured = event.nativeEvent.layout.width;
+        setTrackWidth((current) =>
+          measured > 0 && measured !== current ? measured : current,
+        );
+      }}
+      style={styles.bottomNavBarIndicatorTrack}
+      testID="customer-bottom-nav-indicator"
+    >
+      <Reanimated.View
+        style={[styles.bottomNavBarIndicatorCell, { width: cellWidth }, slideStyle]}
+        testID="customer-bottom-nav-indicator-cell"
+      >
+        <LinearGradientFill
+          direction="toBottom"
+          stops={[
+            ["0%", withAlpha(colors.primary, V2_INDICATOR_GLOW_ALPHA)],
+            ["100%", withAlpha(colors.primary, 0)],
+          ]}
+        />
+        <View style={styles.bottomNavBarIndicator} />
+      </Reanimated.View>
+    </View>
+  );
+}
+
+/** V2 follows the supplied Gojek pattern: a top marker, soft wash and stable labels. */
+function BottomNavBarVisual({
+  active,
+  avatarUrl,
+  initials,
+  label,
+  name,
+  pressed,
+  profileMode,
+  reducedMotion,
+  styles,
+  walletFabRef,
+}: BottomNavIconProps & {
+  label: string;
+  pressed: boolean;
+  reducedMotion: boolean;
+  styles: BottomNavStyles;
+  walletFabRef?: RefObject<View | null>;
+}) {
+  const iconPulse = useRef(new Animated.Value(1)).current;
+  const pressScale = useSharedValue(1);
+  const wasPressed = useRef(false);
+
+  useEffect(() => {
+    // Touch-down dips the glyph over `micro`; release settles on spring.press
+    // (critically damped — no bounce on a control). Reduce Motion: no dip.
+    if (reducedMotion) {
+      pressScale.value = 1;
+    } else if (pressed) {
+      pressScale.value = withTiming(
+        motion.scale.tabIconPress,
+        timingConfig(motion.duration.micro, "out"),
+      );
+    } else if (wasPressed.current) {
+      pressScale.value = withSpring(1, springConfig("press"));
+    }
+    wasPressed.current = pressed;
+  }, [pressScale, pressed, reducedMotion]);
+
+  const pressStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: pressScale.value }] }),
+    Platform.OS === "web" ? [] : undefined,
+  );
+
+  useEffect(() => {
+    iconPulse.stopAnimation();
+    if (!active || reducedMotion) {
+      iconPulse.setValue(1);
+      return;
+    }
+
+    // Only the newly selected icon lifts. Deselection and reselecting the same
+    // destination don't replay a pulse; rapid switches cancel the old one.
+    iconPulse.setValue(0);
+    const animation = Animated.timing(iconPulse, {
+      duration: motion.duration.bottomNavIcon,
+      easing: motion.easing.standard,
+      toValue: 1,
+      useNativeDriver: motion.useNativeDriver,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [active, iconPulse, reducedMotion]);
+
+  const iconScale = iconPulse.interpolate({
+    inputRange: [0, 0.45, 1],
+    outputRange: [1, motion.bottomNavBarSelection.iconPeakScale, 1],
+    extrapolate: "clamp",
+  });
+  const iconLift = iconPulse.interpolate({
+    inputRange: [0, 0.45, 1],
+    outputRange: [0, motion.bottomNavBarSelection.iconLiftY, 0],
+    extrapolate: "clamp",
+  });
+
+  return (
+    <>
+      {/* Press dip (UI thread) wraps the selection lift (native driver): two
+          owners, two views, so neither transform overwrites the other. */}
+      <Reanimated.View style={[styles.bottomNavBarIcon, pressStyle]}>
+        <Animated.View
+          ref={walletFabRef}
+          style={{ transform: [{ translateY: iconLift }, { scale: iconScale }] }}
+        >
+          <BottomNavIcon
+            active={active}
+            avatarUrl={avatarUrl}
+            initials={initials}
+            name={name}
+            profileMode={profileMode}
+            flat
+          />
+        </Animated.View>
+      </Reanimated.View>
+      {/* 200% text (device pass 2026-09-27): a one-word Latin label stays on
+          one line — five cells cannot fit "Home" at 2x, and Android split it
+          "Hom / e"; a phrase ("Trang chủ") and any Thai label ("หน้าแรก")
+          keep two lines and wrap between words. Capped like the Quest tabs;
+          native shrinks what still does not fit. The tab's
+          accessibilityLabel keeps the full name. */}
+      <Text
+        adjustsFontSizeToFit
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={v2ChromeLabelMaxFontScale}
+        numberOfLines={v2ChromeLabelLines(label)}
+        style={[
+          styles.bottomNavBarLabel,
+          active ? styles.bottomNavBarLabelActive : null,
+        ]}
+      >
+        {label}
+      </Text>
+    </>
+  );
+}
 
 function useBottomNavSelectionProgress(
   active: boolean,
@@ -662,10 +1098,13 @@ function BottomNavSelectionVisual({
       style.height = interpolate(collapse.value, [0, 1], [labelBox, 0]);
     }
     return style;
-  }, [labelBox]);
-  const dotVisibilityStyle = useAnimatedStyle(() => ({
-    opacity: collapse.value,
-  }), []);
+  }, Platform.OS === "web" ? [labelBox] : undefined);
+  const dotVisibilityStyle = useAnimatedStyle(
+    () => ({
+      opacity: collapse.value,
+    }),
+    Platform.OS === "web" ? [] : undefined,
+  );
   const crossfadeIcon = name !== "profile" || profileMode === "signedOut";
   const iconProps = {
     avatarUrl,
@@ -783,23 +1222,33 @@ function BottomNavSelectionVisual({
   );
 }
 
+type BottomNavIconProps = {
+  active: boolean;
+  avatarUrl?: string | null;
+  initials: string | null;
+  name: string;
+  profileMode: "pending" | "signedIn" | "signedOut";
+  flat?: boolean;
+};
+
 function BottomNavIcon({
   active,
   avatarUrl,
   initials,
   name,
   profileMode,
-}: {
-  active: boolean;
-  avatarUrl?: string | null;
-  initials: string | null;
-  name: string;
-  profileMode: "pending" | "signedIn" | "signedOut";
-}) {
+  flat = false,
+}: BottomNavIconProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
-  const color = active ? colors.onPrimary : colors.muted;
+  const color = active
+    ? flat
+      ? colors.primaryDark
+      : colors.onPrimary
+    : colors.muted;
+  const size = flat ? 24 : 21;
+  const profileSize = flat ? { width: size, height: size } : null;
 
   /*
    * #1409 — the Profile tab shows the member's photo on EVERY route.
@@ -815,7 +1264,7 @@ function BottomNavIcon({
   if (name === "profile") {
     // Auth state not resolved yet — a neutral disc, so neither state is guessed.
     if (profileMode === "pending") {
-      return <View style={styles.bottomNavProfilePending} />;
+      return <View style={[styles.bottomNavProfilePending, profileSize]} />;
     }
 
     // Signed out: the generic outline, which is what ProfileIcon was already
@@ -824,8 +1273,9 @@ function BottomNavIcon({
       return (
         <ProfileIcon
           color={color}
-          size={21}
+          size={size}
           strokeWidth={typography.iconStrokeWidth}
+          weight={flat ? "fill" : undefined}
         />
       );
     }
@@ -837,8 +1287,8 @@ function BottomNavIcon({
         <ProfileAvatarImage
           accessibilityLabel="Profile avatar"
           avatarUrl={avatarUrl}
-          size={21}
-          style={styles.bottomNavProfileAvatar}
+          size={size}
+          style={[styles.bottomNavProfileAvatar, profileSize]}
         />
       );
     }
@@ -848,7 +1298,7 @@ function BottomNavIcon({
       return (
         <View
           accessibilityLabel="Profile initials"
-          style={styles.bottomNavProfileInitials}
+          style={[styles.bottomNavProfileInitials, profileSize]}
         >
           <Text style={styles.bottomNavProfileInitialsText}>{initials}</Text>
         </View>
@@ -863,19 +1313,100 @@ function BottomNavIcon({
       <ProfileAvatarImage
         accessibilityLabel="Profile avatar"
         avatarUrl={null}
-        size={21}
-        style={styles.bottomNavProfileAvatar}
+        size={size}
+        style={[styles.bottomNavProfileAvatar, profileSize]}
       />
     );
   }
 
   return (
-    <Icon color={color} size={21} strokeWidth={typography.iconStrokeWidth} />
+    <Icon
+      color={color}
+      size={size}
+      strokeWidth={typography.iconStrokeWidth}
+      weight={flat ? (V2_ICON_WEIGHT_OVERRIDES[name] ?? "fill") : undefined}
+    />
   );
 }
 
+/*
+ * The v2 bar draws its glyphs in Phosphor's "fill" style, but a link has no
+ * enclosed area: Phosphor's filled link is a solid rounded square with the
+ * chain cut out, which read as a broken tile on the GoGoLink tab. The chain
+ * is drawn "bold" instead — a clean link at the filled glyphs' visual weight.
+ */
+const V2_ICON_WEIGHT_OVERRIDES: Readonly<Record<string, "bold">> = {
+  golink: "bold",
+};
+
 function createBottomNavStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    bottomNavBarWrap: {
+      backgroundColor: colors.card,
+      maxWidth: "100%",
+    },
+    bottomNavBar: {
+      alignItems: "stretch",
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      paddingHorizontal: V2_BAR_PAD_X,
+    },
+    bottomNavBarItem: {
+      alignItems: "center",
+      flex: 1,
+      gap: 4,
+      justifyContent: "center",
+      minHeight: 72,
+      minWidth: NAV_COLLAPSED_MIN_TAP_TARGET,
+      paddingHorizontal: 4,
+      paddingVertical: 12,
+    },
+    // Spans the cells (inside the bar padding); the marker cell slides in it.
+    bottomNavBarIndicatorTrack: {
+      height: V2_INDICATOR_GLOW_HEIGHT,
+      left: V2_BAR_PAD_X,
+      pointerEvents: "none",
+      position: "absolute",
+      right: V2_BAR_PAD_X,
+      top: 0,
+    },
+    bottomNavBarIndicatorCell: {
+      height: V2_INDICATOR_GLOW_HEIGHT,
+      left: 0,
+      overflow: "hidden",
+      position: "absolute",
+      top: 0,
+    },
+    // Gojek: 3dp edge inset 8dp from each side of the cell.
+    bottomNavBarIndicator: {
+      backgroundColor: colors.primaryDark,
+      borderBottomLeftRadius: 3,
+      borderBottomRightRadius: 3,
+      height: 3,
+      left: 8,
+      position: "absolute",
+      right: 8,
+      top: 0,
+    },
+    bottomNavBarIcon: {
+      alignItems: "center",
+      height: 24,
+      justifyContent: "center",
+      width: 24,
+    },
+    bottomNavBarLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "500",
+      lineHeight: 18,
+      textAlign: "center",
+      width: "100%",
+    },
+    bottomNavBarLabelActive: {
+      color: colors.ink,
+      fontWeight: "700",
+    },
     bottomNavWrap: {
       bottom: 0,
       left: 0,

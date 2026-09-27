@@ -2,6 +2,7 @@ import { getLocales } from "expo-localization";
 import {
   createContext,
   type PropsWithChildren,
+  type ReactNode,
   useContext,
   useEffect,
   useMemo,
@@ -108,7 +109,7 @@ function resolveInitialRegion(): RegionState | null {
   return null;
 }
 
-export function LocaleProvider({ children }: PropsWithChildren) {
+export function LocaleProvider({ children, fallback = null }: PropsWithChildren<{ fallback?: ReactNode }>) {
   const [locale, setLocaleState] = useState<Locale | null>(resolveInitialLocale);
   const [region, setRegionState] = useState<RegionState | null>(resolveInitialRegion);
 
@@ -181,11 +182,11 @@ export function LocaleProvider({ children }: PropsWithChildren) {
     [locale, region]
   );
 
-  // Native first paint before the async read resolves — render nothing rather
-  // than flashing the default locale/region, then swap. Web never hits this (seeded).
+  // Keep brand-only startup content visible without flashing the default
+  // locale/region. The fallback must not depend on locale context or fonts.
   // Placed after all hooks so hook order stays stable across renders.
   if (value === null) {
-    return null;
+    return fallback;
   }
 
   // Sync bus ambient locale before children mount/effects so page_view super

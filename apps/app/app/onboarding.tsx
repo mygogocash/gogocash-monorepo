@@ -1,7 +1,9 @@
 import { useRouter } from "expo-router";
 
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { markOnboardingSeen } from "@mobile/onboarding/onboardingSeen";
 import { OnboardingScreen } from "@mobile/onboarding/OnboardingScreen";
+import { OnboardingV2Screen } from "@mobile/onboarding/v2/OnboardingV2Screen";
 
 /**
  * First-launch onboarding. Reached only when the market's `feature.onboarding`
@@ -9,10 +11,12 @@ import { OnboardingScreen } from "@mobile/onboarding/OnboardingScreen";
  * has not seen it — see `useOnboardingGate`.
  *
  * Thin by design: the route owns navigation and the seen flag, the screen owns
- * the experience.
+ * the experience. The v2 (Gojek-pattern) shell gets the story-intro screen;
+ * legacy and desktop keep the original. Both finish through the same path.
  */
 export default function OnboardingRoute() {
   const router = useRouter();
+  const variant = useCustomerShellVariant();
 
   async function finish(): Promise<void> {
     // Awaited so the device flag is written before Home remounts and re-reads
@@ -22,5 +26,9 @@ export default function OnboardingRoute() {
     router.replace("/" as never);
   }
 
-  return <OnboardingScreen onFinish={() => void finish()} />;
+  return variant === "v2" ? (
+    <OnboardingV2Screen onFinish={() => void finish()} />
+  ) : (
+    <OnboardingScreen onFinish={() => void finish()} />
+  );
 }

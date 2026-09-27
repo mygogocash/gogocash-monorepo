@@ -798,7 +798,7 @@ describe('PolicyAggregateService', () => {
     const h = makeHarness();
     const priorEnvironment = process.env.RAILWAY_ENVIRONMENT_NAME;
     const priorSha = process.env.RAILWAY_GIT_COMMIT_SHA;
-    process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'preview';
     process.env.RAILWAY_GIT_COMMIT_SHA = 'f'.repeat(40);
     h.qaFailureInjection.consumeOnce.mockReturnValueOnce(true);
 
@@ -808,7 +808,7 @@ describe('PolicyAggregateService', () => {
       );
 
       expect(h.qaFailureInjection.consumeOnce).toHaveBeenCalledWith({
-        environment: 'staging',
+        environment: 'preview',
         candidate_sha: 'f'.repeat(40),
         request_key: request.request_key,
         failure_point: 'after-media-put-before-db-commit',

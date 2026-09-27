@@ -1,6 +1,6 @@
 import { type ViewStyle } from "react-native";
 
-import { webCategoryDirectory } from "@mobile/design/webDesignParity";
+import type { CategoryDirectoryCard } from "@mobile/account/directoryCatalogResource";
 import { type MobileRouteId } from "@mobile/navigation/routes";
 
 export type DiscoveryVariant = Extract<
@@ -8,16 +8,12 @@ export type DiscoveryVariant = Extract<
   "brand" | "category" | "coupons" | "discover" | "shops"
 >;
 
-type FixtureCategoryDirectoryItem = (typeof webCategoryDirectory.cards)[number];
-/** Widened so live category cards from the API share the same shape as fixtures. */
-export type CategoryDirectoryItem = Omit<
-  FixtureCategoryDirectoryItem,
-  "href" | "imageAsset" | "title"
-> & {
-  href: string;
-  imageAsset: string;
-  title: string;
-};
+/**
+ * One category directory card. Fixture and live API rows both resolve to this
+ * shape (resolveCategoryDirectoryCards): an illustrated art key, plus the
+ * admin-uploaded image when the category has one.
+ */
+export type CategoryDirectoryItem = CategoryDirectoryCard;
 
 /** Runtime directory row — fixtures and live API offers both satisfy this shape. */
 export type BrandDirectoryStore = {
