@@ -34,6 +34,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
 import {
+  ApproveNotificationCampaignDto,
   PreviewNotificationCampaignAudienceDto,
   RetractNotificationCampaignDto,
   SaveNotificationCampaignDto,
@@ -222,7 +223,9 @@ export class NotificationCampaignAdminController {
   /**
    * Second-admin approval of the campaign's current copy. Needed before a
    * promotional campaign, or in-app copy that makes a claim, can send. The
-   * author and the last editor get 403; any edit clears the approval.
+   * author and the last editor get 403; any edit clears the approval. With
+   * `expected_updated_at`, a campaign changed since the approver loaded it
+   * gets 409 `CAMPAIGN_CHANGED` instead of an approval.
    */
   @Post(':id/approve')
   @Roles('approver')
@@ -231,8 +234,10 @@ export class NotificationCampaignAdminController {
     summary:
       'Approve a campaign written by another admin. Required for promotional and claim copy.',
   })
+  @ApiBody({ type: ApproveNotificationCampaignDto, required: false })
   async approve(
     @Param('id') id: string,
+    @Body() dto: ApproveNotificationCampaignDto,
     @Query('market') market?: string,
     @Req() req?: Request,
   ): Promise<NotificationCampaignResponse> {
@@ -243,6 +248,7 @@ export class NotificationCampaignAdminController {
       actor.id,
       access ?? undefined,
       market,
+      dto.expected_updated_at,
     );
     if (result.changed) {
       await this.adminActivity?.append({

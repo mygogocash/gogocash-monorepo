@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 
 import { SupportInboxService } from './support-inbox.service';
-import { LINE_PUSH_URL } from './support-provider-client';
+import { LINE_PUSH_URL, LINE_REPLY_URL } from './support-provider-client';
 
 /**
  * S4 (plan 2026-09-27 §5.5, §5.8, §13): support-inbox hardening.
@@ -901,6 +901,479 @@ describe('SupportInboxService hardening (S4)', () => {
   });
 });
 
+/**
+ * S5 (plan 2026-09-27 §8.1): free LINE `replyToken` auto-acknowledgement,
+ * behind `LINE_REPLY_ACK_ENABLED` (default off). At most one ack per thread
+ * per 12h, only for a new 1:1 message (never a duplicate or a redelivery), and
+ * the reply token is never stored or logged.
+ */
+describe('SupportInboxService LINE reply-ack (S5)', () => {
+  const REPLY_TOKEN = 'reply-token-7f3a9c';
+  const MEMBER_TEXT = 'my order is missing please help';
+  const HOUR_MS = 60 * 60 * 1000;
+
+  beforeEach(() => {
+    process.env.LINE_MESSAGING_CHANNEL_SECRET = LINE_SECRET;
+    process.env.LINE_MESSAGING_CHANNEL_TOKEN = 'line-token';
+    process.env.LINE_REPLY_ACK_ENABLED = '1';
+    delete process.env.SUPPORT_HOURS_JSON;
+  });
+
+  afterEach(() => {
+    delete process.env.LINE_MESSAGING_CHANNEL_SECRET;
+    delete process.env.LINE_MESSAGING_CHANNEL_TOKEN;
+    delete process.env.LINE_REPLY_ACK_ENABLED;
+    delete process.env.SUPPORT_HOURS_JSON;
+    jest.restoreAllMocks();
+  });
+
+  function okPost() {
+    return jest.fn(async (_url: string, _init?: unknown) => ({
+      ok: true,
+      status: 200,
+    }));
+  }
+
+  function event(
+    over: {
+      userId?: string;
+      messageId?: string;
+      replyToken?: string;
+      timestamp?: number;
+      sourceType?: string;
+      isRedelivery?: boolean;
+      mode?: string;
+    } = {},
+  ) {
+    return {
+      type: 'message',
+      mode: over.mode ?? 'active',
+      timestamp: over.timestamp ?? Date.now(),
+      replyToken: over.replyToken ?? REPLY_TOKEN,
+      deliveryContext: { isRedelivery: over.isRedelivery ?? false },
+      source: {
+        userId: over.userId ?? 'U-ack',
+        type: over.sourceType ?? 'user',
+      },
+      message: {
+        id: over.messageId ?? 'm-ack-1',
+        type: 'text',
+        text: MEMBER_TEXT,
+      },
+    };
+  }
+
+  function replyCalls(post: jest.Mock) {
+    return post.mock.calls.filter(([url]) => url === LINE_REPLY_URL);
+  }
+
+  it('makes no reply call while the flag is off (unset or not the literal "1")', async () => {
+    for (const value of [undefined, '0', 'true', ' 1 ']) {
+      if (value === undefined) delete process.env.LINE_REPLY_ACK_ENABLED;
+      else process.env.LINE_REPLY_ACK_ENABLED = value;
+      const fake = makeFakes();
+      const post = okPost();
+
+      await expect(
+        fake.ingestLine({ events: [event()] }, { post }),
+      ).resolves.toEqual({ accepted: 1 });
+
+      expect(post).not.toHaveBeenCalled();
+      expect(fake.messages.map((row) => row.direction)).toEqual(['inbound']);
+      expect(fake.threads[0]?.last_auto_ack_at ?? null).toBeNull();
+    }
+  });
+
+  it('replies once to a new message and records it as a free line_reply auto-reply', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+
+    await expect(
+      fake.ingestLine({ events: [event()] }, { post }),
+    ).resolves.toEqual({ accepted: 1 });
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, init] = post.mock.calls[0] as [
+      string,
+      { headers: Record<string, string>; body: string; timeoutMs?: number },
+    ];
+    expect(url).toBe(LINE_REPLY_URL);
+    expect(init.timeoutMs).toBe(2_000);
+    expect(init.headers.Authorization).toBe('Bearer line-token');
+    expect(init.headers).not.toHaveProperty('X-Line-Retry-Key');
+    const sent = JSON.parse(init.body) as {
+      replyToken: string;
+      messages: Array<{ type: string; text: string }>;
+    };
+    expect(sent.replyToken).toBe(REPLY_TOKEN);
+    expect(sent.messages).toHaveLength(1);
+
+    const [thread] = fake.threads;
+    const ack = fake.messages.find((row) => row.direction === 'outbound');
+    expect(ack).toMatchObject({
+      thread_id: thread?._id,
+      channel: 'line_oa',
+      provider_message_id: 'ack:m-ack-1',
+      direction: 'outbound',
+      kind: 'auto_reply',
+      system_code: 'ack',
+      sent_by_admin_id: null,
+      delivery_kind: 'line_reply',
+      delivery_state: 'sent',
+      body: sent.messages[0]?.text,
+    });
+    expect(thread?.last_auto_ack_at).toBeInstanceOf(Date);
+    // The ack answers nothing: the thread stays in the staff queue.
+    expect(thread?.status).toBe('open');
+  });
+
+  it('never replies to a duplicate delivery of the same message', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+    const payload = { events: [event()] };
+
+    await fake.ingestLine(payload, { post });
+    await expect(fake.ingestLine(payload, { post })).resolves.toEqual({
+      accepted: 0,
+    });
+
+    expect(replyCalls(post)).toHaveLength(1);
+    expect(
+      fake.messages.filter((row) => row.direction === 'outbound'),
+    ).toHaveLength(1);
+  });
+
+  it('never replies to a redelivered event, even when it is stored for the first time', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+
+    await expect(
+      fake.ingestLine({ events: [event({ isRedelivery: true })] }, { post }),
+    ).resolves.toEqual({ accepted: 1 });
+
+    expect(post).not.toHaveBeenCalled();
+    expect(fake.threads[0]?.last_auto_ack_at ?? null).toBeNull();
+  });
+
+  it('never replies into a group or room, or in standby mode', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+
+    await fake.ingestLine(
+      {
+        events: [
+          event({ userId: 'U-g', messageId: 'm-g', sourceType: 'group' }),
+          event({ userId: 'U-r', messageId: 'm-r', sourceType: 'room' }),
+          event({ userId: 'U-s', messageId: 'm-s', mode: 'standby' }),
+        ],
+      },
+      { post },
+    );
+
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges a thread at most once per 12h', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+
+    await fake.ingestLine({ events: [event({ messageId: 'm-1' })] }, { post });
+    await fake.ingestLine(
+      { events: [event({ messageId: 'm-2', replyToken: 'reply-2' })] },
+      { post },
+    );
+    expect(replyCalls(post)).toHaveLength(1);
+
+    // 13 hours later the next new message is acknowledged again.
+    const [thread] = fake.threads;
+    if (!thread) throw new Error('thread expected');
+    thread.last_auto_ack_at = new Date(Date.now() - 13 * HOUR_MS);
+    await fake.ingestLine(
+      { events: [event({ messageId: 'm-3', replyToken: 'reply-3' })] },
+      { post },
+    );
+    expect(replyCalls(post)).toHaveLength(2);
+    expect(
+      fake.messages
+        .filter((row) => row.direction === 'outbound')
+        .map((row) => row.provider_message_id),
+    ).toEqual(['ack:m-1', 'ack:m-3']);
+  });
+
+  it('sends one ack for several messages from the same member in one webhook', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+
+    await expect(
+      fake.ingestLine(
+        {
+          events: [
+            event({ messageId: 'm-a', replyToken: 'reply-a' }),
+            event({ messageId: 'm-b', replyToken: 'reply-b' }),
+          ],
+        },
+        { post },
+      ),
+    ).resolves.toEqual({ accepted: 2 });
+
+    expect(replyCalls(post)).toHaveLength(1);
+  });
+
+  it('still returns { accepted } when LINE refuses the reply (4xx), writes no ack row, and lets the next message try again', async () => {
+    const fake = makeFakes();
+    const invalidToken = jest.fn(async () => ({ ok: false, status: 400 }));
+    const rateLimited = jest.fn(async () => ({ ok: false, status: 429 }));
+
+    await expect(
+      fake.ingestLine(
+        { events: [event({ messageId: 'm-f1' })] },
+        { post: invalidToken },
+      ),
+    ).resolves.toEqual({ accepted: 1 });
+    await expect(
+      fake.ingestLine(
+        { events: [event({ messageId: 'm-f2', replyToken: 'reply-f2' })] },
+        { post: rateLimited },
+      ),
+    ).resolves.toEqual({ accepted: 1 });
+
+    expect(invalidToken).toHaveBeenCalledTimes(1);
+    expect(rateLimited).toHaveBeenCalledTimes(1);
+    const outbound = fake.messages.filter(
+      (row) => row.direction === 'outbound',
+    );
+    expect(outbound).toEqual([]);
+    expect(fake.threads[0]?.last_auto_ack_at ?? null).toBeNull();
+
+    const post = okPost();
+    await fake.ingestLine(
+      { events: [event({ messageId: 'm-f3', replyToken: 'reply-f3' })] },
+      { post },
+    );
+    expect(replyCalls(post)).toHaveLength(1);
+  });
+
+  it('keeps the 12h slot when the reply outcome is unknown (timeout, network error, 5xx), so no second ack follows', async () => {
+    const outcomes: Array<{
+      reason: string;
+      status: string;
+      post: () => Promise<{ ok: boolean; status: number }>;
+    }> = [
+      {
+        reason: 'timeout',
+        status: 'none',
+        post: async () => {
+          throw Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+        },
+      },
+      {
+        reason: 'network',
+        status: 'none',
+        post: async () => {
+          throw new Error('ECONNRESET');
+        },
+      },
+      {
+        reason: 'http_error',
+        status: '503',
+        post: async () => ({ ok: false, status: 503 }),
+      },
+    ];
+    for (const outcome of outcomes) {
+      const logs: string[] = [];
+      jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation((...args: unknown[]) => {
+          logs.push(args.map((arg) => String(arg)).join(' '));
+        });
+      const fake = makeFakes();
+      const ambiguous = jest.fn(outcome.post);
+
+      await expect(
+        fake.ingestLine(
+          { events: [event({ messageId: 'm-u1' })] },
+          { post: ambiguous },
+        ),
+      ).resolves.toEqual({ accepted: 1 });
+
+      expect(ambiguous).toHaveBeenCalledTimes(1);
+      // LINE may already have delivered it: the slot stays claimed...
+      expect(fake.threads[0]?.last_auto_ack_at).toBeInstanceOf(Date);
+      // ...but nothing claims it was sent.
+      expect(
+        fake.messages.filter((row) => row.direction === 'outbound'),
+      ).toEqual([]);
+      expect(logs).toContain(
+        `support.line_ack result=unknown reason=${outcome.reason} status=${outcome.status}`,
+      );
+
+      // The next new message inside 12h gets no second ack.
+      const post = okPost();
+      await expect(
+        fake.ingestLine(
+          { events: [event({ messageId: 'm-u2', replyToken: 'reply-u2' })] },
+          { post },
+        ),
+      ).resolves.toEqual({ accepted: 1 });
+      expect(replyCalls(post)).toHaveLength(0);
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('sends exactly one ack when two webhooks for the same member race', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+    // Hold each thread read until both webhooks have read the thread, so both
+    // see it un-acked before either claims the slot. Only the compare-and-set
+    // on `last_auto_ack_at` can then stop the second ack.
+    let readers = 0;
+    let releaseReaders: () => void = () => undefined;
+    const bothRead = new Promise<void>((resolve) => {
+      releaseReaders = resolve;
+    });
+    const fallback = setTimeout(() => releaseReaders(), 1_000);
+    fake.hooks.afterThreadFindOne = async () => {
+      readers += 1;
+      if (readers === 2) releaseReaders();
+      await bothRead;
+    };
+
+    try {
+      await expect(
+        Promise.all([
+          fake.ingestLine(
+            { events: [event({ messageId: 'm-r1', replyToken: 'reply-r1' })] },
+            { post },
+          ),
+          fake.ingestLine(
+            { events: [event({ messageId: 'm-r2', replyToken: 'reply-r2' })] },
+            { post },
+          ),
+        ]),
+      ).resolves.toEqual([{ accepted: 1 }, { accepted: 1 }]);
+    } finally {
+      clearTimeout(fallback);
+    }
+
+    expect(readers).toBe(2);
+    expect(fake.threads).toHaveLength(1);
+    expect(replyCalls(post)).toHaveLength(1);
+    const acks = fake.messages.filter((row) => row.direction === 'outbound');
+    expect(acks).toHaveLength(1);
+    expect(acks[0]?.provider_message_id).toMatch(/^ack:m-r[12]$/);
+    expect(fake.threads[0]?.last_auto_ack_at).toBeInstanceOf(Date);
+  });
+
+  it('never stores or logs the reply token or the member text', async () => {
+    const logs: string[] = [];
+    const capture = (...args: unknown[]) => {
+      logs.push(args.map((arg) => String(arg)).join(' '));
+    };
+    for (const level of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
+      jest.spyOn(Logger.prototype, level).mockImplementation(capture);
+    }
+    process.env.SUPPORT_HOURS_JSON = '{not json';
+    const fake = makeFakes();
+
+    await fake.ingestLine(
+      { events: [event({ messageId: 'm-ok' })] },
+      { post: okPost() },
+    );
+    await fake.ingestLine(
+      { events: [event({ userId: 'U-2', messageId: 'm-bad' })] },
+      { post: jest.fn(async () => ({ ok: false, status: 500 })) },
+    );
+
+    const stored = JSON.stringify([fake.threads, fake.messages]);
+    expect(stored).not.toContain(REPLY_TOKEN);
+    expect(logs.length).toBeGreaterThan(0);
+    for (const line of logs) {
+      expect(line).not.toContain(REPLY_TOKEN);
+      expect(line).not.toContain(MEMBER_TEXT);
+      expect(line).not.toContain('line-token');
+      expect(line).not.toContain('U-ack');
+    }
+    expect(logs.some((line) => line.includes('support.line_ack'))).toBe(true);
+  });
+
+  it('adds the configured support hours to the ack, and nothing when unset', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+    await fake.ingestLine({ events: [event({ messageId: 'm-h0' })] }, { post });
+    const plain = fake.messages.find(
+      (row) => row.provider_message_id === 'ack:m-h0',
+    );
+    expect(plain?.body).not.toMatch(/\d/);
+
+    process.env.SUPPORT_HOURS_JSON = JSON.stringify({
+      days: ['mon', 'tue', 'wed', 'thu', 'fri'],
+      open: '09:00',
+      close: '18:00',
+    });
+    await fake.ingestLine(
+      { events: [event({ userId: 'U-h', messageId: 'm-h1' })] },
+      { post },
+    );
+    const withHours = fake.messages.find(
+      (row) => row.provider_message_id === 'ack:m-h1',
+    );
+    expect(withHours?.body).toContain('09:00–18:00');
+  });
+
+  it('writes in the linked member locale and in Thai for an unlinked LINE sender', async () => {
+    const vi = new Types.ObjectId();
+    const en = new Types.ObjectId();
+    const fake = makeFakes({
+      users: [
+        { _id: vi, id_line: 'U-vi', locale: 'vi' },
+        { _id: en, id_line: 'U-en', locale: 'en' },
+      ],
+    });
+    const post = okPost();
+
+    await fake.ingestLine(
+      {
+        events: [
+          event({ userId: 'U-vi', messageId: 'm-vi', replyToken: 'r-vi' }),
+          event({ userId: 'U-en', messageId: 'm-en', replyToken: 'r-en' }),
+          event({ userId: 'U-th', messageId: 'm-th', replyToken: 'r-th' }),
+        ],
+      },
+      { post },
+    );
+
+    const bodyOf = (id: string) =>
+      fake.messages.find((row) => row.provider_message_id === `ack:${id}`)
+        ?.body as string;
+    expect(bodyOf('m-vi')).toMatch(/^Cảm ơn bạn/);
+    expect(bodyOf('m-en')).toMatch(/^Thanks/);
+    expect(bodyOf('m-th')).toMatch(/^ขอบคุณ/);
+  });
+
+  it('keeps staff replies on paid Push after an ack', async () => {
+    const fake = makeFakes();
+    const post = okPost();
+    await fake.ingestLine({ events: [event()] }, { post });
+    const [thread] = fake.threads;
+
+    await fake.service.sendReply(
+      String(thread?._id),
+      'hello from staff',
+      { id: 'admin-1' },
+      { post },
+    );
+
+    expect(post.mock.calls.map(([url]) => url)).toEqual([
+      LINE_REPLY_URL,
+      LINE_PUSH_URL,
+    ]);
+    const staff = fake.messages.find(
+      (row) => row.sent_by_admin_id === 'admin-1',
+    );
+    expect(staff).toMatchObject({ delivery_kind: 'line_push', kind: 'text' });
+  });
+});
+
 function dateMs(value: unknown): number {
   if (!(value instanceof Date)) throw new Error('expected a Date');
   return value.getTime();
@@ -1059,7 +1532,7 @@ function hydrate(store: Row[], row: Row) {
 }
 
 function makeFakes(options?: {
-  users?: Array<{ _id: Types.ObjectId; id_line?: string }>;
+  users?: Array<{ _id: Types.ObjectId; id_line?: string; locale?: string }>;
   failThreadIndex?: Error;
 }) {
   const threads: Row[] = [];
@@ -1068,6 +1541,8 @@ function makeFakes(options?: {
   const messageIndexCalls: unknown[][] = [];
   const hooks: {
     beforeThreadUpdateOne?: () => void;
+    /** Awaited after each thread findOne has read its row. */
+    afterThreadFindOne?: () => Promise<void>;
     messageFindOneReturnsNull?: boolean;
     /** Throws on the next message updateOne whose $set matches this state. */
     failMessageStateWrite?: string;
@@ -1094,7 +1569,9 @@ function makeFakes(options?: {
     },
     findOne: async (filter: Row) => {
       const row = threads.find((item) => matches(item, filter));
-      return row ? hydrate(threads, row) : null;
+      const doc = row ? hydrate(threads, row) : null;
+      await hooks.afterThreadFindOne?.();
+      return doc;
     },
     findOneAndUpdate: async (
       filter: Row,
@@ -1248,12 +1725,18 @@ function makeFakes(options?: {
     messages.push(row);
     return row;
   };
-  const ingestLine = (payload: unknown) => {
+  const ingestLine = (
+    payload: unknown,
+    ingestOptions?: Parameters<SupportInboxService['ingestLineWebhook']>[1],
+  ) => {
     const rawBody = Buffer.from(JSON.stringify(payload));
     const signature = createHmac('sha256', LINE_SECRET)
       .update(rawBody)
       .digest('base64');
-    return service.ingestLineWebhook({ rawBody, signature, payload });
+    return service.ingestLineWebhook(
+      { rawBody, signature, payload },
+      ingestOptions,
+    );
   };
   const ingestMessenger = (payload: unknown) => {
     const rawBody = Buffer.from(JSON.stringify(payload));

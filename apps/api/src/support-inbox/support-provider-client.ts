@@ -1,6 +1,9 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 
 export const LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push';
+export const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
+/** The reply-ack runs inside the webhook request, so it may never hold it long. */
+export const LINE_REPLY_TIMEOUT_MS = 2_000;
 export const FACEBOOK_MESSAGES_URL =
   'https://graph.facebook.com/v21.0/me/messages';
 
@@ -19,7 +22,7 @@ export function isMessengerWindowOpen(
 
 export type SupportHttpPost = (
   url: string,
-  init: { headers: Record<string, string>; body: string },
+  init: { headers: Record<string, string>; body: string; timeoutMs?: number },
 ) => Promise<{ ok: boolean; status: number }>;
 
 const defaultPost: SupportHttpPost = async (url, init) => {
@@ -27,6 +30,7 @@ const defaultPost: SupportHttpPost = async (url, init) => {
     method: 'POST',
     headers: init.headers,
     body: init.body,
+    ...(init.timeoutMs ? { signal: AbortSignal.timeout(init.timeoutMs) } : {}),
   });
   return { ok: response.ok, status: response.status };
 };
@@ -65,6 +69,65 @@ export async function pushLineText(input: {
   });
   if (!result.ok && !(result.status === 409 && input.retryKey)) {
     throw new ServiceUnavailableException('LINE Push failed.');
+  }
+}
+
+/**
+ * Flat on purpose: the API compiles without `strictNullChecks`, where a union
+ * discriminated on a boolean does not narrow.
+ */
+export type LineReplyResult = {
+  ok: boolean;
+  /** Null when `ok`. */
+  reason: 'not_configured' | 'http_error' | 'timeout' | 'network' | null;
+  /** HTTP status when LINE answered; null for no answer or no call. */
+  status: number | null;
+};
+
+/**
+ * One free LINE Reply (plan §8.1). Reply messages do not count toward the
+ * monthly message quota; Push does.
+ *
+ * A reply token is single-use and valid for about one minute after the
+ * webhook, so there is no retry and no `X-Line-Retry-Key` (the Reply API does
+ * not take one). Never throws: the caller is the webhook, which must answer
+ * 200 whatever happens here. The result carries a reason and an HTTP status
+ * only — never the token, the text or the transport's error message.
+ */
+export async function replyLineText(input: {
+  channelToken: string;
+  replyToken: string;
+  text: string;
+  post?: SupportHttpPost;
+}): Promise<LineReplyResult> {
+  const token = input.channelToken.trim();
+  if (!token) return { ok: false, reason: 'not_configured', status: null };
+  const post = input.post ?? defaultPost;
+  try {
+    const result = await post(LINE_REPLY_URL, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        replyToken: input.replyToken,
+        messages: [{ type: 'text', text: input.text }],
+      }),
+      timeoutMs: LINE_REPLY_TIMEOUT_MS,
+    });
+    return {
+      ok: result.ok,
+      reason: result.ok ? null : 'http_error',
+      status: result.status,
+    };
+  } catch (error) {
+    const name = (error as { name?: unknown } | null)?.name;
+    const timedOut = name === 'TimeoutError' || name === 'AbortError';
+    return {
+      ok: false,
+      reason: timedOut ? 'timeout' : 'network',
+      status: null,
+    };
   }
 }
 

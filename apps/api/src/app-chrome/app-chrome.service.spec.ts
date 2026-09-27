@@ -93,6 +93,8 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
         onboarding: 'hidden',
+        chat: 'hidden',
+        support_chat: 'hidden',
       },
       feature_badges: {
         golink: 'none',
@@ -105,6 +107,8 @@ describe('AppChromeService', () => {
         spend: 'none',
         compare: 'none',
         onboarding: 'none',
+        chat: 'none',
+        support_chat: 'none',
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -131,6 +135,8 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
         onboarding: 'hidden',
+        chat: 'hidden',
+        support_chat: 'hidden',
       },
       profile_quest_history: true,
     });

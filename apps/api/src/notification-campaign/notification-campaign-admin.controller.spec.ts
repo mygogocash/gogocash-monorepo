@@ -1,10 +1,14 @@
 import 'reflect-metadata';
 
+import { ValidationPipe } from '@nestjs/common';
+
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
+import { ApproveNotificationCampaignDto } from './dto/notification-campaign.dto';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
 import type { NotificationCampaignService } from './notification-campaign.service';
 
@@ -261,12 +265,18 @@ describe('NotificationCampaignAdminController delegation', () => {
     );
 
     await expect(
-      controller.approve('c1', 'TH', {
+      controller.approve('c1', {}, 'TH', {
         user: { sub: 'admin-3', email: 'ops@gogocash.com' },
       } as never),
     ).resolves.toEqual({ campaign: { id: 'c1' } });
 
-    expect(approve).toHaveBeenCalledWith('c1', 'admin-3', undefined, 'TH');
+    expect(approve).toHaveBeenCalledWith(
+      'c1',
+      'admin-3',
+      undefined,
+      'TH',
+      undefined,
+    );
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
         actor_type: 'admin',
@@ -275,6 +285,30 @@ describe('NotificationCampaignAdminController delegation', () => {
         entity_type: 'notification_campaign',
         entity_id: 'c1',
       }),
+    );
+  });
+
+  it('passes the version the approver saw through to the service', async () => {
+    const approve = jest
+      .fn()
+      .mockResolvedValue({ campaign: { id: 'c1' }, changed: true });
+    const controller = new NotificationCampaignAdminController({
+      approve,
+    } as unknown as NotificationCampaignService);
+
+    await controller.approve(
+      'c1',
+      { expected_updated_at: '2026-09-27T02:00:00.000Z' },
+      'TH',
+      { user: { sub: 'admin-3' } } as never,
+    );
+
+    expect(approve).toHaveBeenCalledWith(
+      'c1',
+      'admin-3',
+      undefined,
+      'TH',
+      '2026-09-27T02:00:00.000Z',
     );
   });
 
@@ -333,6 +367,46 @@ describe('NotificationCampaignAdminController delegation', () => {
   it('wraps a campaign in the single-campaign envelope', async () => {
     await expect(controllerWith({}).cancel('c1')).resolves.toEqual({
       campaign: { id: 'c1' },
+    });
+  });
+});
+
+/**
+ * The approve body runs through the same global pipe as production
+ * (whitelist + forbidNonWhitelisted), so the version pin is validated and
+ * nothing else rides along.
+ */
+describe('ApproveNotificationCampaignDto through the global pipe', () => {
+  const pipe = new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS);
+  const metadata = {
+    type: 'body' as const,
+    metatype: ApproveNotificationCampaignDto,
+    data: '',
+  };
+
+  it('keeps an ISO-8601 version pin', async () => {
+    const dto = (await pipe.transform(
+      { expected_updated_at: '2026-09-27T02:00:00.000Z' },
+      metadata,
+    )) as ApproveNotificationCampaignDto;
+    expect(dto.expected_updated_at).toBe('2026-09-27T02:00:00.000Z');
+  });
+
+  it('accepts an empty body, the pre-pin admin build', async () => {
+    const dto = (await pipe.transform(
+      {},
+      metadata,
+    )) as ApproveNotificationCampaignDto;
+    expect(dto.expected_updated_at).toBeUndefined();
+  });
+
+  it.each([
+    ['not a timestamp', { expected_updated_at: 'yesterday' }],
+    ['not a string', { expected_updated_at: 1_790_000_000_000 }],
+    ['an unknown field', { approved_by: 'admin-9' }],
+  ])('400s %s', async (_name, body) => {
+    await expect(pipe.transform(body, metadata)).rejects.toMatchObject({
+      status: 400,
     });
   });
 });

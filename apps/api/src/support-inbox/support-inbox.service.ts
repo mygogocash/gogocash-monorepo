@@ -1,10 +1,12 @@
 import {
+  isUserLocale,
   SUPPORT_CHAT_PAGE_DEFAULT,
   SUPPORT_STAFF_TEXT_MAX,
   SUPPORT_UNANSWERED_STATUSES,
   type SupportDeliveryKind,
   type SupportDeliveryState,
   type SupportThreadStatus,
+  type UserLocale,
 } from '@gogocash/contracts';
 import {
   BadRequestException,
@@ -13,6 +15,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -33,6 +36,7 @@ import {
   type SupportChannel,
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
+import { buildClosedLine } from './support-auto-reply';
 import {
   assertStaffReplyAllowed,
   deliverStaffReply,
@@ -43,6 +47,15 @@ import {
   SUPPORT_THREAD_INDEXES,
   SupportIndexBootstrap,
 } from './support-inbox-indexes';
+import { readSupportHours } from './support-hours';
+import {
+  isLineAutoAckDue,
+  isLineReplyAckEnabled,
+  isLineReplyDefinitelyUnsent,
+  LINE_AUTO_ACK_DEFAULT_LOCALE,
+  renderLineAutoAck,
+  type LineAutoAckHoursState,
+} from './support-line-auto-ack';
 import {
   decodeSupportCursor,
   encodeSupportCursor,
@@ -50,8 +63,10 @@ import {
 } from './support-paging';
 import {
   messengerWindowEndsAt,
+  replyLineText,
   type SupportHttpPost,
 } from './support-provider-client';
+import { SupportWakePushService } from './support-wake-push';
 import {
   SupportWebhookSignatureError,
   verifyFacebookMessengerSignature,
@@ -81,6 +96,8 @@ function derivedReplyKey(
     .slice(0, 32);
   return `out:${threadId}:auto:${digest}:${bucket}`;
 }
+
+const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 /** D-13: threads are retained for 730 days after their last activity. */
 const SUPPORT_RETENTION_MS = 730 * 24 * 60 * 60 * 1000;
@@ -240,6 +257,10 @@ export class SupportInboxService {
     private readonly conversions: Model<Conversion>,
     @InjectModel(MissionOrder.name)
     private readonly missingOrders: Model<MissionOrder>,
+    // S10: text-free wake push after a staff reply on an in_app thread.
+    // Optional so specs and callers that never reply in-app need not wire it.
+    @Optional()
+    private readonly wakePush?: SupportWakePushService,
   ) {}
 
   private env(): SupportInboxEnv {
@@ -272,11 +293,20 @@ export class SupportInboxService {
     return input.challenge;
   }
 
-  async ingestLineWebhook(input: {
-    rawBody: Buffer;
-    signature?: string;
-    payload: unknown;
-  }): Promise<{ accepted: number }> {
+  /**
+   * Stores every new LINE text message. With `LINE_REPLY_ACK_ENABLED=1` it
+   * then sends at most one free reply-ack per sender (S5, plan §8.1) — only
+   * for a message stored by this call, so never for a duplicate or a
+   * redelivery. Ack failures never change the result or the 200.
+   */
+  async ingestLineWebhook(
+    input: {
+      rawBody: Buffer;
+      signature?: string;
+      payload: unknown;
+    },
+    options?: { post?: SupportHttpPost },
+  ): Promise<{ accepted: number }> {
     const secret = this.env().lineChannelSecret;
     try {
       verifyLineMessagingSignature({
@@ -292,6 +322,9 @@ export class SupportInboxService {
     }
     const events = extractLineEvents(input.payload);
     let accepted = 0;
+    // First new message per sender only. The reply token lives in this local
+    // map for the length of the request: never stored, never logged.
+    const acks = new Map<string, LineAckCandidate>();
     for (const event of events) {
       const stored = await this.storeInbound({
         channel: 'line_oa',
@@ -301,9 +334,166 @@ export class SupportInboxService {
         inboundAt: event.at,
         messagingWindowEndsAt: null,
       });
-      if (stored) accepted += 1;
+      if (!stored) continue;
+      accepted += 1;
+      if (event.replyToken && !acks.has(event.userId)) {
+        acks.set(event.userId, {
+          userId: event.userId,
+          messageId: event.messageId,
+          replyToken: event.replyToken,
+        });
+      }
+    }
+    if (acks.size > 0 && isLineReplyAckEnabled()) {
+      const now = new Date();
+      await Promise.all(
+        [...acks.values()].map((ack) =>
+          this.sendLineAutoAck(ack, now, options?.post),
+        ),
+      );
     }
     return { accepted };
+  }
+
+  /**
+   * One free LINE reply-ack (S5). At most one per thread per 12h: the slot is
+   * claimed with a compare-and-set on `last_auto_ack_at` before LINE is
+   * called, so concurrent webhooks cannot both ack. It is released again only
+   * when LINE definitely did not send the reply (a 4xx refusal), so the next
+   * new message can try with its own token. After a timeout, a network error
+   * or a 5xx LINE may already have delivered it, so the slot stays claimed and
+   * the outcome is logged as `result=unknown`; no row is written, because
+   * nothing confirms the ack was sent. On success an outbound `line_reply`
+   * auto-reply row records what was sent (idempotent on `ack:<inbound id>`);
+   * the thread status does not move. Never throws; logs a result, reason and
+   * status code only.
+   */
+  private async sendLineAutoAck(
+    ack: LineAckCandidate,
+    now: Date,
+    post?: SupportHttpPost,
+  ): Promise<void> {
+    try {
+      const channelToken = this.env().lineChannelToken;
+      if (!channelToken.trim()) {
+        this.logger.warn(
+          'support.line_ack result=skipped reason=not_configured',
+        );
+        return;
+      }
+      const thread = await this.threads.findOne({
+        channel: 'line_oa',
+        channel_user_id: ack.userId,
+      });
+      if (!thread || !isLineAutoAckDue(thread.last_auto_ack_at, now)) return;
+
+      const locale = await this.lineAckLocale(thread);
+      const { hours, invalid } = readSupportHours();
+      if (invalid) this.logger.warn('support.hours_config_invalid');
+      const rendered = renderLineAutoAck(locale, hours, now);
+
+      const previous = thread.last_auto_ack_at ?? null;
+      const claim = await this.threads.updateOne(
+        { _id: thread._id, last_auto_ack_at: previous },
+        { $set: { last_auto_ack_at: now } },
+      );
+      if (!claim.matchedCount) return;
+
+      const result = await replyLineText({
+        channelToken,
+        replyToken: ack.replyToken,
+        text: rendered.text,
+        post,
+      });
+      if (!result.ok) {
+        const unsent = isLineReplyDefinitelyUnsent(result);
+        if (unsent) {
+          await this.threads.updateOne(
+            { _id: thread._id, last_auto_ack_at: now },
+            { $set: { last_auto_ack_at: previous } },
+          );
+        }
+        this.logger.warn(
+          `support.line_ack result=${unsent ? 'failed' : 'unknown'} reason=${
+            result.reason
+          } status=${result.status ?? 'none'}`,
+        );
+        return;
+      }
+      this.logger.log('support.line_ack result=sent');
+      await this.recordLineAutoAck(thread, ack.messageId, {
+        text: rendered.text,
+        locale,
+        hours: rendered.hours,
+        at: now,
+      });
+    } catch (error) {
+      this.logger.error(
+        `support.line_ack result=error code=${
+          (error as { code?: unknown })?.code ?? 'unknown'
+        }`,
+      );
+    }
+  }
+
+  /** The linked member's own locale; Thai for an unlinked LINE OA sender. */
+  private async lineAckLocale(
+    thread: SupportThreadDocument,
+  ): Promise<UserLocale> {
+    if (!thread.gogocash_user_id) return LINE_AUTO_ACK_DEFAULT_LOCALE;
+    const user = await this.users
+      .findById(thread.gogocash_user_id)
+      .select({ locale: 1 })
+      .lean();
+    const locale: unknown = user?.locale;
+    return isUserLocale(locale) ? locale : LINE_AUTO_ACK_DEFAULT_LOCALE;
+  }
+
+  /**
+   * The ack was delivered: from here on a failed write is logged, never
+   * thrown, and `last_auto_ack_at` stays set so no second ack is sent.
+   */
+  private async recordLineAutoAck(
+    thread: SupportThreadDocument,
+    inboundMessageId: string,
+    sent: {
+      text: string;
+      locale: UserLocale;
+      hours: LineAutoAckHoursState;
+      at: Date;
+    },
+  ): Promise<void> {
+    try {
+      await this.messages.create({
+        thread_id: thread._id,
+        channel: 'line_oa',
+        provider_message_id: `ack:${inboundMessageId}`,
+        direction: 'outbound',
+        body: sent.text,
+        sent_by_admin_id: null,
+        kind: 'auto_reply',
+        system_code: 'ack',
+        system_vars: { locale: sent.locale, hours: sent.hours },
+        delivery_kind: 'line_reply',
+        delivery_state: 'sent',
+      });
+      await this.threads.updateOne(
+        { _id: thread._id },
+        {
+          $max: {
+            last_message_at: sent.at,
+            retain_until: supportRetainUntil(sent.at),
+          },
+        },
+      );
+    } catch (error) {
+      if (isDuplicateKey(error)) return;
+      this.logger.error(
+        `support.line_ack_record_failed code=${
+          (error as { code?: unknown })?.code ?? 'unknown'
+        }`,
+      );
+    }
   }
 
   async ingestFacebookWebhook(input: {
@@ -581,6 +771,14 @@ export class SupportInboxService {
     this.logger.log(
       `support.outbound channel=${thread.channel} delivery_kind=${deliveryKind}`,
     );
+    if (thread.channel === 'in_app' && this.wakePush) {
+      // Never throws; coalesced to one push per member per 5 minutes.
+      await this.wakePush.notifyStaffReply({
+        thread,
+        messageId: String(claim.row._id),
+        now,
+      });
+    }
     return {
       ok: true,
       providerMessageId,
@@ -588,6 +786,136 @@ export class SupportInboxService {
       deliveryState: 'sent',
       duplicate: false,
     };
+  }
+
+  /**
+   * S10: the member's own in-app thread, created on their first message.
+   * Keyed only on `(in_app, <user id>)` — the unique index is the fence — and
+   * always tied to that same user (`linked_how: 'app_session'`). Starts in
+   * `self_serve`; the member's message then sets the real status. A thread
+   * whose owner does not match is never served.
+   */
+  async getOrCreateMemberThread(
+    userId: string,
+    now: Date,
+  ): Promise<SupportThreadDocument> {
+    if (!EXACT_OBJECT_ID_HEX.test(userId)) {
+      throw new NotFoundException('Support thread not found.');
+    }
+    await this.requireSupportStorageReady();
+    const key = { channel: 'in_app' as const, channel_user_id: userId };
+    let thread: SupportThreadDocument | null;
+    try {
+      thread = await this.threads.findOneAndUpdate(
+        key,
+        {
+          $setOnInsert: {
+            ...key,
+            gogocash_user_id: new Types.ObjectId(userId),
+            linked_how: 'app_session',
+            status: 'self_serve',
+            last_inbound_at: now,
+            messaging_window_ends_at: null,
+            last_message_at: now,
+            retain_until: supportRetainUntil(now),
+          },
+        },
+        { upsert: true, returnDocument: 'after' },
+      );
+    } catch (error) {
+      // Lost a concurrent first-message race: the winner's thread exists.
+      if (!isDuplicateKey(error)) throw error;
+      thread = await this.threads.findOne(key);
+    }
+    if (!thread || String(thread.gogocash_user_id ?? '') !== userId) {
+      throw new NotFoundException('Support thread not found.');
+    }
+    return thread;
+  }
+
+  /**
+   * `POST /admin/customer-inbox/:threadId/close` (S10 API). Idempotent: a
+   * thread that is already closed is returned as is, with no second system
+   * line. The write is conditional on "not closed" so two admins closing at
+   * once record one closure. In-app threads get a "Conversation closed"
+   * system line (no provider call; LINE/Messenger threads are only marked,
+   * since a system row there would read as a paid message in the ledger).
+   */
+  async closeThread(
+    threadId: string,
+    actorId: string,
+    options?: { now?: Date },
+  ): Promise<{ ok: true; alreadyClosed: boolean; closedAt: Date | null }> {
+    const thread = await this.requireThread(threadId);
+    const now = options?.now ?? new Date();
+    if (thread.status === 'closed') {
+      return { ok: true, alreadyClosed: true, closedAt: thread.closed_at };
+    }
+    const inApp = thread.channel === 'in_app';
+    const updated = await this.threads.findOneAndUpdate(
+      { _id: thread._id, status: { $ne: 'closed' } },
+      {
+        $set: {
+          status: 'closed',
+          closed_at: now,
+          closed_by_admin_id: actorId,
+          resolved_via: 'staff',
+        },
+        $max: {
+          retain_until: supportRetainUntil(now),
+          ...(inApp ? { last_message_at: now } : {}),
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    if (!updated) {
+      const current = await this.requireThread(threadId);
+      return { ok: true, alreadyClosed: true, closedAt: current.closed_at };
+    }
+    if (inApp) {
+      const line = buildClosedLine('staff');
+      try {
+        await this.messages.create({
+          thread_id: thread._id,
+          channel: 'in_app',
+          provider_message_id: `sys:closed:${String(thread._id)}:${now.getTime()}`,
+          direction: 'outbound',
+          body: line.body,
+          // Not a staff reply: it must not count as one or end a wait.
+          sent_by_admin_id: null,
+          kind: 'system',
+          system_code: line.system_code,
+          system_vars: line.system_vars,
+          delivery_kind: 'in_app',
+        });
+      } catch (error) {
+        if (!isDuplicateKey(error)) {
+          this.logger.error(
+            `support.close_line_write_failed code=${
+              (error as { code?: unknown })?.code ?? 'unknown'
+            }`,
+          );
+        }
+      }
+    }
+    this.logger.log(`support.thread_closed channel=${thread.channel}`);
+    return { ok: true, alreadyClosed: false, closedAt: now };
+  }
+
+  /**
+   * `POST /admin/customer-inbox/:threadId/read`: staff have seen the thread
+   * up to now. Monotonic (`$max`), so a replay or an older request never moves
+   * it back. Drives the member's "Seen" label (D-20).
+   */
+  async markThreadRead(
+    threadId: string,
+    options?: { now?: Date },
+  ): Promise<void> {
+    const thread = await this.requireThread(threadId);
+    await this.threads.updateOne(
+      { _id: thread._id },
+      { $max: { staff_last_read_at: options?.now ?? new Date() } },
+    );
   }
 
   /**
@@ -1061,21 +1389,49 @@ function isDuplicateKey(error: unknown): boolean {
   );
 }
 
-function extractLineEvents(payload: unknown): Array<{
+type LineAckCandidate = {
+  userId: string;
+  messageId: string;
+  replyToken: string;
+};
+
+type LineInboundEvent = {
   userId: string;
   messageId: string;
   text: string;
   at: Date;
-}> {
+  /**
+   * In memory only — never stored or logged. Null when the event must not be
+   * answered: a redelivery (`deliveryContext.isRedelivery`), a group or room
+   * message (a reply would post into the group), standby mode (another
+   * channel owns replies), or no usable token.
+   */
+  replyToken: string | null;
+};
+
+/** LINE reply tokens are short opaque strings; anything longer is not one. */
+const LINE_REPLY_TOKEN_MAX = 256;
+
+function lineReplyToken(rec: Record<string, unknown>): string | null {
+  const source = rec.source as { type?: unknown } | undefined;
+  const delivery = rec.deliveryContext as
+    { isRedelivery?: unknown } | undefined;
+  if (source?.type !== 'user') return null;
+  if (rec.mode === 'standby') return null;
+  if (delivery?.isRedelivery === true) return null;
+  const token = rec.replyToken;
+  return typeof token === 'string' &&
+    token.length > 0 &&
+    token.length <= LINE_REPLY_TOKEN_MAX
+    ? token
+    : null;
+}
+
+function extractLineEvents(payload: unknown): LineInboundEvent[] {
   if (!payload || typeof payload !== 'object') return [];
   const events = (payload as { events?: unknown }).events;
   if (!Array.isArray(events)) return [];
-  const out: Array<{
-    userId: string;
-    messageId: string;
-    text: string;
-    at: Date;
-  }> = [];
+  const out: LineInboundEvent[] = [];
   for (const event of events) {
     if (!event || typeof event !== 'object') continue;
     const rec = event as Record<string, unknown>;
@@ -1092,6 +1448,7 @@ function extractLineEvents(payload: unknown): Array<{
       messageId: message.id,
       text,
       at: ts,
+      replyToken: lineReplyToken(rec),
     });
   }
   return out;

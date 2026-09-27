@@ -914,14 +914,28 @@ export class NotificationCampaignService {
    * hash no longer matches the document and send refuses with
    * `APPROVAL_REQUIRED`. Any later edit clears it. Legacy campaigns saved
    * before authorship was recorded have no author to exclude.
+   *
+   * `expectedUpdatedAt` is the `updated_at` of the copy on the approver's
+   * screen. This request loads the campaign itself, so without it a stale
+   * screen would approve whatever the author saved last. When it is sent and
+   * the stored version differs (or the row records none), the approval is
+   * refused with 409 `CAMPAIGN_CHANGED` before anything is written.
    */
   async approve(
     id: string,
     actorId: string,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    expectedUpdatedAt?: string,
   ): Promise<{ campaign: NotificationCampaign; changed: boolean }> {
     assertCanMutateGlobal(access);
+    const shownVersion =
+      expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (shownVersion && Number.isNaN(shownVersion.getTime())) {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
     const scope = await this.resolveMarket(market);
     const campaignId = this.toObjectId(id);
     const existing = await this.requireCampaign(id, scope);
@@ -942,7 +956,22 @@ export class NotificationCampaignService {
       );
     }
     if (existing.approved_by === approver) {
+      // Any edit clears the approval, so the stored copy is still the copy this
+      // admin approved: a retry is a no-op, not an approval of something new.
       return { campaign: toContract(existing), changed: false };
+    }
+    if (
+      shownVersion &&
+      !(
+        existing.updatedAt instanceof Date &&
+        existing.updatedAt.getTime() === shownVersion.getTime()
+      )
+    ) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        'This campaign changed while you were reviewing it. Reload it and approve again.',
+      );
     }
 
     const approved = (await this.campaignModel
@@ -951,9 +980,13 @@ export class NotificationCampaignService {
           _id: campaignId,
           market: scope,
           status: { $in: [...EDITABLE_STATUSES] },
-          ...(existing.updatedAt instanceof Date
-            ? { updatedAt: existing.updatedAt }
-            : {}),
+          // The version the approver was shown (equal to the one loaded, as
+          // checked above), else the one this request loaded.
+          ...(shownVersion
+            ? { updatedAt: shownVersion }
+            : existing.updatedAt instanceof Date
+              ? { updatedAt: existing.updatedAt }
+              : {}),
         },
         {
           $set: {

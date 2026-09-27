@@ -1102,6 +1102,143 @@ describe('approve', () => {
   });
 });
 
+/**
+ * The approver pins the version on their screen (`expected_updated_at`). The
+ * approve request reads the campaign itself, so without the pin a stale screen
+ * would approve copy the author saved after the approver loaded it.
+ */
+describe('approve — pinned to the version the approver saw', () => {
+  const SHOWN = SERVICE_UPDATE.updatedAt.toISOString();
+
+  it('approves when the pinned version is the stored one, and writes against it', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    const result = await h.service.approve(
+      String(CAMPAIGN_ID),
+      'approver-1',
+      undefined,
+      'TH',
+      SHOWN,
+    );
+
+    expect(result.changed).toBe(true);
+    expect(result.campaign.approved_by).toBe('approver-1');
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+  });
+
+  it('409s CAMPAIGN_CHANGED for a stale pin and changes nothing', async () => {
+    // The author saved new copy at 00:05; the approver's screen shows 00:00.
+    const h = harness({
+      campaign: {
+        ...SERVICE_UPDATE,
+        copy: { en: { title: 'Earn 50% back', body: 'This week' } },
+        updatedAt: new Date('2026-09-26T00:05:00.000Z'),
+      },
+    });
+
+    await expectCode(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        SHOWN,
+      ),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('keeps today’s behaviour when no pin is sent', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    const result = await h.service.approve(
+      String(CAMPAIGN_ID),
+      'approver-1',
+      undefined,
+      'TH',
+      undefined,
+    );
+
+    expect(result.changed).toBe(true);
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    // Still pinned to the version this request loaded.
+    expect(filter.updatedAt).toBe(SERVICE_UPDATE.updatedAt);
+  });
+
+  it('409s when an edit lands between the load and the approval write', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+    // The load saw 00:00 (matching the pin); the author's save then moved the
+    // document to 00:05 before the conditional write ran.
+    const live = {
+      ...SERVICE_UPDATE,
+      updatedAt: new Date('2026-09-26T00:05:00.000Z'),
+    };
+    h.campaignModel.findOneAndUpdate.mockImplementation(((
+      filter: Record<string, unknown>,
+    ) => ({
+      lean: () =>
+        Promise.resolve(
+          filter.updatedAt instanceof Date &&
+            filter.updatedAt.getTime() === live.updatedAt.getTime()
+            ? live
+            : null,
+        ),
+    })) as never);
+
+    await expectCode(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        SHOWN,
+      ),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+  });
+
+  it('fails closed when a pin is sent for a row that records no version', async () => {
+    const { updatedAt: _updatedAt, ...legacy } = SERVICE_UPDATE;
+    void _updatedAt;
+    const h = harness({ campaign: legacy });
+
+    await expectCode(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        SHOWN,
+      ),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('400s a pin that is not a timestamp', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    await expect(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        'not-a-date',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
+
 describe('retract', () => {
   it('hides a sent update and records who and why', async () => {
     const h = harness({ campaign: { ...SERVICE_UPDATE, status: 'sent' } });

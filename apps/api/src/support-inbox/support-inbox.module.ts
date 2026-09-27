@@ -6,7 +6,9 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminRoleModule } from '../admin/roles/admin-role.module';
+import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { NotificationModule } from '../notification/notification.module';
 import {
   MissionOrder,
   MissionOrderSchema,
@@ -16,6 +18,7 @@ import {
   Conversion,
   ConversionSchema,
 } from '../withdraw/schemas/conversion.schema';
+import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 
 import { AdminSupportInboxController } from './admin-support-inbox.controller';
 import {
@@ -26,7 +29,11 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
+import { SupportChatContextService } from './support-chat-context.service';
+import { SupportChatController } from './support-chat.controller';
+import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
+import { SupportWakePushService } from './support-wake-push';
 import { SupportWebhookController } from './support-webhook.controller';
 
 @Module({
@@ -37,16 +44,36 @@ import { SupportWebhookController } from './support-webhook.controller';
     AdminRoleModule,
     // Audit rows for inbox writes (ids and lengths only).
     AdminActivityModule,
+    // S10: `PushDispatcherService` + `NotificationPreferenceService` for the
+    // text-free wake push after a staff reply on an in-app thread.
+    // NotificationModule imports nothing from here, so there is no cycle.
+    NotificationModule,
     MongooseModule.forFeature([
       { name: SupportThread.name, schema: SupportThreadSchema },
       { name: SupportMessage.name, schema: SupportMessageSchema },
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
+      // S10: ownership-checked withdrawal context cards (read-only).
+      { name: Withdraw.name, schema: WithdrawSchema },
     ]),
   ],
-  controllers: [SupportWebhookController, AdminSupportInboxController],
-  providers: [SupportInboxService, AuthAdminGuard, RolesGuard, RateLimitGuard],
+  controllers: [
+    SupportWebhookController,
+    AdminSupportInboxController,
+    // Member routes at /support/chat (Firebase → Terms → rate limit).
+    SupportChatController,
+  ],
+  providers: [
+    SupportInboxService,
+    SupportChatService,
+    SupportChatContextService,
+    SupportWakePushService,
+    AuthAdminGuard,
+    RolesGuard,
+    RateLimitGuard,
+    FirebaseAuthGuard,
+  ],
   exports: [SupportInboxService],
 })
 export class SupportInboxModule {}

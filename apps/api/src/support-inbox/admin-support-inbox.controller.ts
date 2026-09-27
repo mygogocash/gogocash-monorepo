@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -152,5 +153,50 @@ export class AdminSupportInboxController {
       },
     });
     return result;
+  }
+
+  /**
+   * Close a thread (S10 API; the button ships in S11). Idempotent: closing a
+   * closed thread changes nothing and writes no second audit row. In-app
+   * threads get a "Conversation closed" system line; nothing is sent to LINE
+   * or Messenger.
+   */
+  @Post(':threadId/close')
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  @AdminNativeWriteCapability(
+    ADMIN_NATIVE_WRITE_CAPABILITIES.SUPPORT_INBOX_SEND,
+  )
+  async close(@Param('threadId') threadId: string, @Req() req: Request) {
+    const actor = requireAdminActor(req);
+    const result = await this.inbox.closeThread(threadId, actor.id);
+    if (!result.alreadyClosed) {
+      await this.activity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'support_inbox.thread_closed',
+        entity_type: 'support_thread',
+        entity_id: threadId,
+        summary: 'Closed a customer inbox thread',
+        metadata: { resolved_via: 'staff' },
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Staff have read the thread up to now (drives the member's "Seen" label,
+   * D-20). Idempotent and monotonic; a state marker, not an audited write.
+   */
+  @Post(':threadId/read')
+  @HttpCode(204)
+  @Roles('support')
+  @RequirePermission('inbox:manage')
+  @AdminNativeWriteCapability(
+    ADMIN_NATIVE_WRITE_CAPABILITIES.SUPPORT_INBOX_SEND,
+  )
+  async markRead(@Param('threadId') threadId: string): Promise<void> {
+    await this.inbox.markThreadRead(threadId);
   }
 }

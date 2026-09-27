@@ -276,6 +276,26 @@ export class SendNotificationCampaignDto {
   expected_recipient_count!: number;
 }
 
+/**
+ * Body of `POST /admin/notification-campaigns/:id/approve`.
+ *
+ * `expected_updated_at` is the `updated_at` of the campaign copy the approver
+ * reviewed. When it no longer matches the stored campaign the approval is
+ * refused with 409 `CAMPAIGN_CHANGED`, so an approver's stale screen cannot
+ * approve copy the author saved after it loaded. Optional so an older admin
+ * build that posts `{}` keeps today's behaviour.
+ */
+export class ApproveNotificationCampaignDto {
+  @ApiPropertyOptional({
+    description:
+      'The updated_at of the campaign version the approver reviewed. The approval is refused (409 CAMPAIGN_CHANGED) if the campaign has changed since.',
+    example: '2026-09-27T02:00:00.000Z',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expected_updated_at?: string;
+}
+
 /** Body of `POST /admin/notification-campaigns/:id/retract`. */
 export class RetractNotificationCampaignDto {
   @ApiProperty({

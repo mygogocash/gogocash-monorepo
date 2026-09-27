@@ -1,6 +1,7 @@
 import type { SupportChannel, SupportDeliveryKind } from '@gogocash/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 
+import { isSupportChatEnabled } from './support-chat-enabled';
 import {
   isMessengerWindowOpen,
   pushLineText,
@@ -19,8 +20,10 @@ import {
  * `if (line_oa) … else messenger` branch: an `in_app` thread would have been
  * sent to the Messenger Send API.)
  *
- * `in_app` is refused with 409 `IN_APP_DISABLED` until S10 turns it into a
- * DB-first delivery with no external call.
+ * `in_app` (S10) is a DB-first delivery with no external call: the claimed
+ * outbound row IS the delivery, and the member app reads it on its next poll
+ * (plus a text-free wake push, sent by the service). While
+ * `SUPPORT_CHAT_ENABLED` is not `1` it is refused with 409 `IN_APP_DISABLED`.
  */
 
 export type StaffReplyTarget = {
@@ -73,7 +76,8 @@ export function assertStaffReplyAllowed(
       }
       return 'messenger_send';
     case 'in_app':
-      throw inAppDisabled();
+      if (!isSupportChatEnabled()) throw inAppDisabled();
+      return 'in_app';
     default:
       return unsupportedChannel(target.channel);
   }
@@ -118,7 +122,10 @@ export async function deliverStaffReply(
       });
       return 'messenger_send';
     case 'in_app':
-      throw inAppDisabled();
+      // No provider: the row is already in the member's thread. Re-checked so
+      // a flag flipped off between the gate and the delivery still refuses.
+      if (!isSupportChatEnabled()) throw inAppDisabled();
+      return 'in_app';
     default:
       return unsupportedChannel(target.channel);
   }
