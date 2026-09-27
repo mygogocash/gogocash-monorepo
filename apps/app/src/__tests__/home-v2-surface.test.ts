@@ -31,9 +31,10 @@ describe("Home v2 product truth (source)", () => {
 
   it("puts no numbers, rates or promises in the hero band copy", () => {
     const literals = [...band.matchAll(/tc\("([^"]+)"/g)].map((match) => match[1]);
-    expect(literals).toEqual(
-      expect.arrayContaining(["Every shop starts here.", "Hi, {name}"]),
-    );
+    // The pinned header greets by name now (LINE-style top); the band keeps
+    // one number-free line.
+    expect(literals).toEqual(expect.arrayContaining(["Earn cashback every time you shop"]));
+    expect(literals).not.toContain("Hi, {name}");
     expect(literals).not.toContain("Start shopping");
     for (const literal of literals) expect(literal).not.toMatch(/\d|%/);
   });
@@ -70,7 +71,7 @@ describe("Home v2 product truth (source)", () => {
 
   it("shows CMS ads directly under the search header, once, with the band as the empty fallback", () => {
     expect(router).toMatch(
-      /shellVariant === "v2" \? homeV2ShowsAds \? <><HomeV2GreetingBand greetingName=\{mobileTabletGreetingName\} \/><View [^>]*><HomeV2AdsBanner [^\n]*? \/><\/View><\/> : <HomeV2HeroBand /,
+      /shellVariant === "v2" \? homeV2ShowsAds \? <><HomeV2GreetingBand \/><View [^>]*><HomeV2AdsBanner [^\n]*? \/><\/View><\/> : <HomeV2HeroBand /,
     );
     // The old lower slot is gone: v2 never renders the legacy banner block.
     const v2Branch = router.slice(router.indexOf("<HomeServices showsAds"), router.indexOf("</> : homeSections}"));

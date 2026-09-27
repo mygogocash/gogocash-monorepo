@@ -23,7 +23,6 @@ const SIZE = 44;
 /** Photo / initials disc, leaving a visible gap inside the ring. */
 const AVATAR = 36;
 const RING = 2;
-const HAIRLINE = 1.5;
 
 export const HOME_V2_PROFILE_HREF = "/profile";
 
@@ -83,9 +82,13 @@ export function HomeV2ProfileButton() {
       accessibilityRole="button"
       contentStyle={[
         styles.frame,
+        // A solid disc like the header's white search pill: the green header
+        // showed through the old see-through frame, and its grey hairline and
+        // dark glyph read as a broken control.
+        { backgroundColor: colors.card },
         ringed
           ? { borderColor: getServiceTone(colors, "membership").fg, borderWidth: RING }
-          : { borderColor: colors.border, borderWidth: HAIRLINE },
+          : { borderColor: colors.card, borderWidth: 0 },
       ]}
       onPress={() => router.push(resolveHomeV2ProfileTarget(member) as never)}
       pressScale={motion.scale.tabIconPress}

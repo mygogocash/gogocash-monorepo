@@ -1,5 +1,12 @@
 import { useContext, useEffect, useState } from "react";
-import { StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type ScrollView } from "react-native";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useScrollOffset,
+  type AnimatedRef,
+} from "react-native-reanimated";
 import { StatusBar } from "expo-status-bar";
 import { NavigationContext } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,12 +15,14 @@ import { SpringPressable } from "@mobile/components/SpringPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { elevationCss } from "@mobile/theme/elevation";
+import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { Search } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
-import { v2HomeHeaderGradient, v2Shape, v2Space } from "@mobile/theme/v2Tokens";
+import { v2HomeHeaderGradient, v2OnHomeGreen, v2Shape, v2Space } from "@mobile/theme/v2Tokens";
 
 import { HomeSearchTypingHint } from "./HomeSearchTypingHint";
+import { resolveHomeGreetingName } from "./homeGreeting";
 import { HomeV2ProfileButton } from "./HomeV2ProfileButton";
 import { HomeV2QuestBadge } from "./HomeV2QuestBadge";
 
@@ -27,9 +36,12 @@ export function homeV2HeaderPaddingTop(insetTop: number): number {
   return safeTop > 0 ? safeTop + 4 : v2Space.sm;
 }
 
-/** Full pinned-header height; Home offsets its scroll content by this. */
+/** The "Hi {name}!" row above the search row; it folds away as Home scrolls. */
+export const HOME_V2_GREETING_ROW = 64;
+
+/** Full (expanded) pinned-header height; Home offsets its scroll content by this. */
 export function homeV2HeaderHeight(insetTop: number): number {
-  return homeV2HeaderPaddingTop(insetTop) + HEADER_ROW + HEADER_BOTTOM;
+  return homeV2HeaderPaddingTop(insetTop) + HOME_V2_GREETING_ROW + HEADER_ROW + HEADER_BOTTOM;
 }
 
 /**
@@ -45,19 +57,34 @@ export const HOME_V2_HEADER_TUCK = v2Shape.card;
  * away under it. Soft shadow in light, hairline in dark; white status-bar
  * glyphs only while Home is focused.
  */
-export function HomeV2Header({ onSearch }: { onSearch: () => void }) {
+export function HomeV2Header({
+  greetingName,
+  onSearch,
+  scrollRef,
+}: {
+  greetingName?: string;
+  onSearch: () => void;
+  /** Home's scroll view: the greeting row folds away with the first 64dp of scroll. */
+  scrollRef?: AnimatedRef<ScrollView>;
+}) {
   const { colors } = useTheme();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const stops = v2HomeHeaderGradient(colors);
-  // Sized from layout: a "100%" svg keeps its first size on native.
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  // The gradient is sized once to the EXPANDED header (width from layout):
+  // a "100%" svg keeps its first size on native, and re-measuring on every
+  // fold frame would re-render the header 60 times a second.
+  const [width, setWidth] = useState<number | null>(null);
+  const expandedHeight = homeV2HeaderHeight(insets.top);
   const focused = useHomeFocused();
+  // First name only, never contact data (an email/phone username greets as "Hi!").
+  const name = resolveHomeGreetingName(greetingName);
+  const fold = useGreetingFold(scrollRef);
   return (
     <View
       onLayout={(event: LayoutChangeEvent) => {
-        const { width, height } = event.nativeEvent.layout;
-        setSize((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+        const next = event.nativeEvent.layout.width;
+        setWidth((prev) => (prev === next ? prev : next));
       }}
       style={[
         styles.header,
@@ -74,7 +101,29 @@ export function HomeV2Header({ onSearch }: { onSearch: () => void }) {
     >
       {/* White status-bar glyphs on the green, only while Home is in front. */}
       {focused ? <StatusBar style="light" /> : null}
-      {size ? <LinearGradientFill direction="diagonal135" size={size} stops={stops} /> : null}
+      {width ? (
+        <LinearGradientFill
+          direction="diagonal135"
+          size={{ width, height: expandedHeight }}
+          stops={stops}
+        />
+      ) : null}
+      {/* LINE-style top (owner 2026-09-27): greeting left, profile right. */}
+      <Animated.View style={[styles.greetingRow, fold]} testID="home-v2-greeting-row">
+        <View style={styles.greetingCopy}>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={[styles.greeting, { color: v2OnHomeGreen }]}
+          >
+            {name ? tc("Hi {name}!").replaceAll("{name}", name) : tc("Hi!")}
+          </Text>
+          <Text numberOfLines={1} style={[styles.tagline, { color: v2OnHomeGreen }]}>
+            {tc("Every shop starts here.")}
+          </Text>
+        </View>
+        <HomeV2ProfileButton />
+      </Animated.View>
       <View style={styles.row}>
         <SpringPressable
           accessibilityRole="button"
@@ -100,7 +149,6 @@ export function HomeV2Header({ onSearch }: { onSearch: () => void }) {
           />
         </SpringPressable>
         <HomeV2QuestBadge />
-        <HomeV2ProfileButton />
       </View>
     </View>
   );
@@ -122,6 +170,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: v2Space.sm,
+  },
+  greetingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: v2Space.sm,
+    overflow: "hidden",
+  },
+  greetingCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  greeting: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: "800",
+  },
+  tagline: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
   },
   searchBox: {
     flex: 1,
@@ -157,4 +225,24 @@ function useHomeFocused(): boolean {
     };
   }, [navigation]);
   return focused;
+}
+
+/**
+ * Folds the greeting row away over the first HOME_V2_GREETING_ROW of scroll
+ * (height and opacity follow the scroll on the UI thread), leaving the search
+ * row pinned. Scroll-linked, so it simply follows the finger — nothing plays
+ * on its own for Reduce Motion to stop.
+ */
+function useGreetingFold(scrollRef?: AnimatedRef<ScrollView>) {
+  const scrollY = useScrollOffset(scrollRef ?? null);
+  return useAnimatedStyle(
+    () => {
+      const y = scrollRef ? scrollY.value : 0;
+      return {
+        height: interpolate(y, [0, HOME_V2_GREETING_ROW], [HOME_V2_GREETING_ROW, 0], Extrapolation.CLAMP),
+        opacity: interpolate(y, [0, HOME_V2_GREETING_ROW * 0.6], [1, 0], Extrapolation.CLAMP),
+      };
+    },
+    Platform.OS === "web" ? [scrollRef] : undefined,
+  );
 }
