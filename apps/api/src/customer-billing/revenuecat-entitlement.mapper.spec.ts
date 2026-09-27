@@ -192,6 +192,172 @@ describe('mapRevenueCatSubscriber', () => {
     ).toEqual({ isActive: false, status: 'invalid' });
   });
 
+  describe('store period type', () => {
+    function withPeriodType(periodType: unknown, subscriptionPresent = true) {
+      return mapRevenueCatSubscriber(
+        {
+          request_date_ms: now.getTime(),
+          subscriber: {
+            original_app_user_id: 'member-1',
+            entitlements: {
+              gogopass: {
+                expires_date: '2026-09-09T12:00:00.000Z',
+                product_identifier: 'gogopass_monthly_thb_v2',
+                purchase_date: '2026-08-09T12:00:00.000Z',
+              },
+            },
+            subscriptions: subscriptionPresent
+              ? {
+                  gogopass_monthly_thb_v2: {
+                    expires_date: '2026-09-09T12:00:00.000Z',
+                    is_sandbox: false,
+                    original_purchase_date: '2026-08-09T12:00:00.000Z',
+                    period_type: periodType,
+                    purchase_date: '2026-08-09T12:00:00.000Z',
+                    store: 'app_store',
+                  },
+                }
+              : {},
+          },
+        },
+        'gogopass',
+        now,
+      );
+    }
+
+    it.each([
+      ['trial', 'trial'],
+      ['TRIAL', 'trial'],
+      [' intro ', 'intro'],
+      ['normal', 'normal'],
+      // A Play prepaid plan is a paid period.
+      ['prepaid', 'normal'],
+    ])('maps RevenueCat period_type %j to %j', (raw, expected) => {
+      expect(withPeriodType(raw)).toMatchObject({
+        isActive: true,
+        periodType: expected,
+        status: 'active',
+      });
+    });
+
+    it.each([['promo'], [''], [null], [42], [undefined]])(
+      'never guesses a period for %j',
+      (raw) => {
+        expect(withPeriodType(raw)).not.toHaveProperty('periodType');
+      },
+    );
+
+    it('omits the period when the originating subscription is absent', () => {
+      expect(withPeriodType('trial', false)).not.toHaveProperty('periodType');
+    });
+  });
+
+  describe('product switch re-projection', () => {
+    it('projects the upgraded annual product, not the replaced monthly one', () => {
+      expect(
+        mapRevenueCatSubscriber(
+          {
+            request_date_ms: now.getTime(),
+            subscriber: {
+              original_app_user_id: 'member-1',
+              entitlements: {
+                gogopass: {
+                  expires_date: '2027-08-09T11:00:00.000Z',
+                  product_identifier: 'gogopass_annual_thb_v2',
+                  purchase_date: '2026-08-09T11:00:00.000Z',
+                },
+              },
+              subscriptions: {
+                // Replaced by the upgrade: its cancellation and trial state
+                // must not leak onto the annual projection.
+                gogopass_monthly_thb_v2: {
+                  expires_date: '2026-08-09T11:00:00.000Z',
+                  is_sandbox: false,
+                  original_purchase_date: '2026-07-20T00:00:00.000Z',
+                  period_type: 'trial',
+                  purchase_date: '2026-07-20T00:00:00.000Z',
+                  store: 'play_store',
+                  unsubscribe_detected_at: '2026-08-09T11:00:00.000Z',
+                },
+                gogopass_annual_thb_v2: {
+                  expires_date: '2027-08-09T11:00:00.000Z',
+                  is_sandbox: false,
+                  original_purchase_date: '2026-08-09T11:00:00.000Z',
+                  period_type: 'normal',
+                  purchase_date: '2026-08-09T11:00:00.000Z',
+                  store: 'play_store',
+                },
+              },
+            },
+          },
+          'gogopass',
+          now,
+        ),
+      ).toEqual({
+        environment: 'production',
+        expiresAt: new Date('2027-08-09T11:00:00.000Z'),
+        isActive: true,
+        originalAppUserId: 'member-1',
+        originalPurchaseAt: new Date('2026-08-09T11:00:00.000Z'),
+        periodType: 'normal',
+        productId: 'gogopass_annual_thb_v2',
+        providerObservedAt: now,
+        purchasedAt: new Date('2026-08-09T11:00:00.000Z'),
+        status: 'active',
+        store: 'play_store',
+        willRenew: true,
+      });
+    });
+
+    it('projects a legacy member moved to the v2 SKU on the v2 product', () => {
+      expect(
+        mapRevenueCatSubscriber(
+          {
+            request_date_ms: now.getTime(),
+            subscriber: {
+              original_app_user_id: 'member-1',
+              entitlements: {
+                gogopass: {
+                  expires_date: '2026-09-01T00:00:00.000Z',
+                  product_identifier: 'gogopass_monthly_thb_v2',
+                  purchase_date: '2026-08-01T00:00:00.000Z',
+                },
+              },
+              subscriptions: {
+                gogopass_monthly_thb: {
+                  expires_date: '2026-08-01T00:00:00.000Z',
+                  is_sandbox: false,
+                  original_purchase_date: '2026-03-01T00:00:00.000Z',
+                  period_type: 'normal',
+                  purchase_date: '2026-07-01T00:00:00.000Z',
+                  store: 'app_store',
+                },
+                gogopass_monthly_thb_v2: {
+                  expires_date: '2026-09-01T00:00:00.000Z',
+                  is_sandbox: false,
+                  original_purchase_date: '2026-03-01T00:00:00.000Z',
+                  period_type: 'normal',
+                  purchase_date: '2026-08-01T00:00:00.000Z',
+                  store: 'app_store',
+                },
+              },
+            },
+          },
+          'gogopass',
+          now,
+        ),
+      ).toMatchObject({
+        isActive: true,
+        originalPurchaseAt: new Date('2026-03-01T00:00:00.000Z'),
+        periodType: 'normal',
+        productId: 'gogopass_monthly_thb_v2',
+        purchasedAt: new Date('2026-08-01T00:00:00.000Z'),
+        status: 'active',
+        willRenew: true,
+      });
+    });
+  });
+
   it('fails closed when the provider observation timestamp is missing or malformed', () => {
     const subscriber = {
       entitlements: {},

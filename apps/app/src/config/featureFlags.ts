@@ -4,6 +4,8 @@
 // unlaunched surfaces pin `"0"` in eas.json / Dockerfile defaults; the web build must also declare
 // each EXPO_PUBLIC_ENABLE_* as a build ARG in Dockerfile.web.railway or Metro
 // never sees it (an omitted ARG = undefined = enabled — the beta GoGoPass leak).
+// Exceptions that fail CLOSED (only the literal "1" enables): GoGoPass and its
+// upsell moments; see each resolver.
 //
 // EXPO_PUBLIC_* vars are inlined into the JS bundle at build time, so a direct
 // process.env read (the same pattern src/config/env.ts uses) is available to
@@ -21,12 +23,38 @@ function resolveFeatureEnabled(value: string | undefined): boolean {
   return value !== "0";
 }
 
+/**
+ * GoGoPass (the /membership paywall, the More tile, the Me card and every
+ * tier mark). Fail-CLOSED, an exception to this file's default-on contract
+ * (brief section 9): the surface sells real subscriptions, so ONLY the literal
+ * "1" shows it. An unset EAS env, an omitted Docker ARG or an `eas update`
+ * from a shell without the variable keeps it hidden. production-gogopass and
+ * staging-gogopass pin "1"; every other profile pins "0".
+ */
 export function resolveGoGoPassEnabled(value: string | undefined): boolean {
-  return resolveFeatureEnabled(value);
+  return value === "1";
 }
 
 export function isGoGoPassEnabled(): boolean {
-  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_GOGOPASS);
+  return resolveGoGoPassEnabled(process.env.EXPO_PUBLIC_ENABLE_GOGOPASS);
+}
+
+/**
+ * GoGoPass upsell moments (brief section 2, slice B4): the withdrawal-fee row
+ * and the Quest-award row, plus the member's waiver line item and Quest bonus
+ * line. Fail-CLOSED, inverting this file's default-on contract: only the
+ * literal "1" enables it, so an omitted Docker ARG or EAS env can never put an
+ * upsell on a money screen. It also needs `isGoGoPassEnabled()`, the app-chrome
+ * `feature.gogopass` gate and a server-admitted audience before anything shows.
+ */
+export function resolveGoGoPassUpsellEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isGoGoPassUpsellEnabled(): boolean {
+  return resolveGoGoPassUpsellEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL,
+  );
 }
 
 /**

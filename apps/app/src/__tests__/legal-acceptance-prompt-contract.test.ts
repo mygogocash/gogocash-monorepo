@@ -101,8 +101,16 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
      * with the gate change that lets a member-initiated prompt cross the
      * allowlist. A caller added here without that pairing still reaches nothing.
      *
+     * The GoGoPass v2 paywall (brief section 3, "terms reacceptance") belongs
+     * here for the same reason. It fires ONLY from `reviewTerms`, the handler
+     * of the "Review Terms" button on the card it shows when the server's
+     * admission reason is `terms_required`. The member reads that card and
+     * decides whether to press it; nothing fires from the status fetch, a
+     * mount, an effect, or a poll. `/membership` is outside the gate's path
+     * allowlist, so the request reaches a mounted gate.
+     *
      * The set stays exact. A caller added without a member tap behind it is
-     * still the failure this test exists to catch, and five entries make that
+     * still the failure this test exists to catch, and six entries make that
      * easier to slip past than one — so the justification above has to be
      * extended, not the list quietly appended to.
      */
@@ -112,6 +120,7 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
       "screens/CustomerGoLinkScreen.tsx",
       "screens/CustomerHomeScreen.tsx",
       "screens/CustomerShopDetailScreen.tsx",
+      "screens/v2/membership/MembershipV2Screen.tsx",
     ]);
   });
 

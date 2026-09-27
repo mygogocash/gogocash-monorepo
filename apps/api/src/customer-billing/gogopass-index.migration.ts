@@ -97,19 +97,18 @@ async function legacyWebhookIdentityCount(
 }
 
 /**
- * Dry-run/apply migration. It never drops or rewrites an index: wrong-name,
- * wrong-key, or wrong-option collisions require an explicitly reviewed repair.
+ * Audits (and with `apply`, creates) an exact index list. It never drops or
+ * rewrites an index: wrong-name, wrong-key, or wrong-option collisions and
+ * duplicate data under a unique key require an explicitly reviewed repair.
+ * Shared by the GoGoPass core and billing-ledger migrations.
  */
-export async function migrateGoGoPassIndexes(
+export async function migrateRequiredIndexes(
   database: GoGoPassIndexDatabase,
+  requiredIndexes: readonly GoGoPassRequiredIndex[],
   options: { apply: boolean },
-): Promise<{
-  indexes: GoGoPassIndexMigrationRow[];
-  privacy: GoGoPassPrivacyMigrationRow;
-  ready: boolean;
-}> {
+): Promise<GoGoPassIndexMigrationRow[]> {
   const reports: GoGoPassIndexMigrationRow[] = [];
-  for (const required of GOGOPASS_REQUIRED_INDEXES) {
+  for (const required of requiredIndexes) {
     const collection = database.collection(required.collection);
     const indexes = await collectionIndexes(collection);
     if (indexes.some((index) => gogopassIndexMatches(index, required))) {
@@ -176,6 +175,26 @@ export async function migrateGoGoPassIndexes(
       ready: true,
     });
   }
+  return reports;
+}
+
+/**
+ * Dry-run/apply migration. It never drops or rewrites an index: wrong-name,
+ * wrong-key, or wrong-option collisions require an explicitly reviewed repair.
+ */
+export async function migrateGoGoPassIndexes(
+  database: GoGoPassIndexDatabase,
+  options: { apply: boolean },
+): Promise<{
+  indexes: GoGoPassIndexMigrationRow[];
+  privacy: GoGoPassPrivacyMigrationRow;
+  ready: boolean;
+}> {
+  const reports = await migrateRequiredIndexes(
+    database,
+    GOGOPASS_REQUIRED_INDEXES,
+    options,
+  );
   const webhookInbox = database.collection('revenuecat_webhook_inbox');
   const legacyRows = await legacyWebhookIdentityCount(webhookInbox);
   let privacy: GoGoPassPrivacyMigrationRow;

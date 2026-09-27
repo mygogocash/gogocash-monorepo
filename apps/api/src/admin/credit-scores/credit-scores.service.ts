@@ -26,6 +26,7 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
 import { Membership } from '../membership/schemas/membership.schema';
 import { applyGoGoPassRatingBoost } from 'src/customer-billing/gogopass-benefits';
+import { resolveGoGoPassBoostsActive } from 'src/customer-billing/gogopass-trial-benefit.policy';
 import {
   revenueCatBenefitMembershipFilter,
   revenueCatMembershipQualifiesForBenefitAt,
@@ -615,15 +616,23 @@ export class CreditScoresService {
     // Qualify against the clock *after* the read. A last_verified_at stamped
     // during the query (or 1ms of CI load) is still "now", not in the future.
     const now = new Date();
-    const rating = applyGoGoPassRatingBoost(
-      breakdown.final_score,
-      config.max_score ?? 1000,
+    // A trial earns the boost only under the trial benefit policy (2+ refunds
+    // bar it; no trial context, no boost), the rule every GoGoPass benefit uses.
+    const boostActive =
       revenueCatMembershipQualifiesForBenefitAt(
         activeGoGoPass as unknown as Record<string, unknown> | null,
         this.revenueCatOptions,
         now,
         now,
-      ),
+      ) &&
+      (await resolveGoGoPassBoostsActive(this.membershipModel.db, {
+        periodType: activeGoGoPass?.provider_period_type,
+        userId: userObjectId,
+      }));
+    const rating = applyGoGoPassRatingBoost(
+      breakdown.final_score,
+      config.max_score ?? 1000,
+      boostActive,
     );
     const effectiveBreakdown = {
       ...breakdown,

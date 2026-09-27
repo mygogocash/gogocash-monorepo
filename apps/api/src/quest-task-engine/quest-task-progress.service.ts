@@ -16,6 +16,8 @@ import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { attributionRestsOnInviterWord } from 'src/user/referral-claim-settle';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { resolveGoGoPassQuestBonusLedger } from 'src/customer-billing/gogopass-benefits';
+import { revenueCatMembershipInAcceptedEnvironment } from 'src/customer-billing/gogopass-review-sandbox';
+import { resolveGoGoPassBoostsActive } from 'src/customer-billing/gogopass-trial-benefit.policy';
 import {
   revenueCatHistoricalBenefitMembershipFilter,
   revenueCatMembershipQualifiesForBenefitAt,
@@ -1343,8 +1345,21 @@ export class QuestTaskProgressService {
       },
       null,
       session ? { session } : {},
-    )) as unknown as MembershipAudienceRecord | null;
-    return membershipQualifiesAt(membership, tierIds, at);
+    )) as unknown as
+      | (MembershipAudienceRecord & {
+          provider_environment?: unknown;
+          source?: unknown;
+        })
+      | null;
+    // An App Review sandbox membership is shown active but never unlocks a
+    // members-only Quest: RevenueCat rows count only in the accepted
+    // environment, the same rule every GoGoPass money benefit uses.
+    return (
+      revenueCatMembershipInAcceptedEnvironment(
+        membership,
+        this.revenueCatOptions,
+      ) && membershipQualifiesAt(membership, tierIds, at)
+    );
   }
 
   private async applyEffect(
@@ -1664,6 +1679,7 @@ export class QuestTaskProgressService {
           { session },
         )) as unknown as
           | (MembershipAudienceRecord & {
+              provider_period_type?: unknown;
               source?: unknown;
             })
           | null;
@@ -1675,7 +1691,15 @@ export class QuestTaskProgressService {
             this.revenueCatOptions,
             benefitAt,
             verifiedAt,
-          ),
+          ) &&
+          // A trial earns the boost only under the trial benefit policy (2+
+          // refunds bar it; no trial context, no boost), read in this
+          // transaction's session.
+          (await resolveGoGoPassBoostsActive(this.membershipModel.db, {
+            periodType: membership.provider_period_type,
+            session,
+            userId: beneficiaryId,
+          })),
         );
       } else {
         originalBonusPoints = await this.originalGoGoPassBonusPoints(

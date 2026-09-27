@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -37,6 +37,14 @@ const renderHero = (props: Parameters<typeof AccountWalletHeroCard>[0] = {}) =>
       ),
     ),
   );
+
+// GoGoPass fails closed (brief section 9): only "1" shows member treatment.
+beforeEach(() => {
+  vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("AccountWalletHeroCard masked user id (render)", () => {
   // Owner redesign 2026-08-12 (ENG.svg): the hero id is copy-only — the
@@ -131,8 +139,15 @@ describe("AccountWalletHeroCard GoGoPass rollout flag (render)", () => {
     expect(screen.getByText("Demo User")).toBeTruthy();
   });
 
-  it("given the flag unset > then the gogopass tier still renders the ring + badge (default unchanged)", () => {
+  it("given the flag unset > then the gogopass tier renders plain (fail-closed)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    renderHero();
+    expect(screen.queryByLabelText("GoGoPass member")).toBeNull();
+    expect(screen.queryByLabelText("GOGOPASS member")).toBeNull();
+  });
+
+  it('given the flag "1" > then the gogopass tier renders the ring + badge', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     renderHero();
     expect(screen.getByLabelText("GoGoPass member")).toBeTruthy();
     expect(screen.getByLabelText("GOGOPASS member")).toBeTruthy();

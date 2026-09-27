@@ -72,6 +72,23 @@ describe('audienceForOpsAlert', () => {
     ]);
   });
 
+  it('sends GoGoPass billing mismatches to super admins only', () => {
+    // Money owed to or by a paying member; only super admins can act on the
+    // store and billing side.
+    for (const key of [
+      'ops.gogopass.paid_not_member',
+      'ops.gogopass.member_not_paid',
+    ] as const) {
+      expect(audienceForOpsAlert(key)).toEqual(['superadmin']);
+    }
+  });
+
+  it('routes the GoGoPass refund review (2+ refunds, owner rule) to super admins, as the other GoGoPass billing alerts', () => {
+    expect(audienceForOpsAlert('ops.gogopass.refund_abuse_review')).toEqual([
+      'superadmin',
+    ]);
+  });
+
   /**
    * Every declared alert must have an audience. A missing entry would silently
    * reach the shared mailbox only — which looks like working software and is

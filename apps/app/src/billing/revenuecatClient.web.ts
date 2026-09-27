@@ -17,6 +17,8 @@ type WebPackage = {
       formattedPrice: string;
     };
     identifier: string;
+    /** ISO 8601 billing period ("P1M", "P1Y"); null for non-subscriptions. */
+    normalPeriodDuration?: string | null;
   };
 };
 type WebPurchasesInstance = {
@@ -129,8 +131,20 @@ export function createRevenueCatPlatformClient(
       return settled;
     },
 
-    purchase(period: GoGoPassBillingPeriod, guard, beginPurchase) {
+    purchase(
+      period: GoGoPassBillingPeriod,
+      guard,
+      beginPurchase,
+      productChange,
+    ) {
       return runOperation(async () => {
+        if (productChange) {
+          // Web Billing changes periods on its own manage page.
+          throw new RevenueCatClientError(
+            "plan_change_unsupported",
+            "GoGoPass plan changes on the web happen in Manage subscription.",
+          );
+        }
         const configuredPurchases = requireConfiguredPurchases();
         assertRevenueCatIdentityMatches(appUserId, guard.expectedAppUserId);
         const offerings = await configuredPurchases.getOfferings();
@@ -147,8 +161,10 @@ export function createRevenueCatPlatformClient(
             identifier: rcPackage.webBillingProduct.identifier,
             price:
               rcPackage.webBillingProduct.currentPrice.amountMicros / 1_000_000,
+            subscriptionPeriod: rcPackage.webBillingProduct.normalPeriodDuration,
           },
           guard,
+          period,
         );
         await beginPurchase();
         try {
@@ -162,6 +178,7 @@ export function createRevenueCatPlatformClient(
       });
     },
 
+    supportsPlanChange: false,
     supportsRestore: false,
   };
 }

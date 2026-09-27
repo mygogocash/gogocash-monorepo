@@ -11,11 +11,11 @@ import {
 } from './notification-event.catalog';
 
 /**
- * `packages/contracts` cannot import `apps/api`, so the eleven event keys are
+ * `packages/contracts` cannot import `apps/api`, so the catalog event keys are
  * written down twice. This file is the reason that is safe: the duplication is
  * a compile-time-free copy held in place by an assertion, not by discipline.
  *
- * Without it, adding a twelfth catalog event would ship an API that dispatches
+ * Without it, adding a catalog event would ship an API that dispatches
  * it, a ledger that stores it, and a screen that silently drops it.
  */
 describe('notification activity contract parity', () => {
@@ -46,6 +46,13 @@ describe('notification activity contract parity', () => {
     expect(resolveNotificationActivityPath('withdrawal.paid')).toBe('/wallet');
     expect(resolveNotificationActivityPath('referral.friend_joined')).toBe(
       '/referral',
+    );
+  });
+
+  it('given the GoGoPass trial reminder > then it opens the membership screen', () => {
+    // Where the member can see the renewal and reach Manage subscription.
+    expect(resolveNotificationActivityPath('gogopass.trial_ending')).toBe(
+      '/membership',
     );
   });
 

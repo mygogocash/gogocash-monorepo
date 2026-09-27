@@ -19,12 +19,22 @@ import { revenueCatCustomerCenterClient } from "./revenuecatCustomerCenter";
 import { RevenueCatCustomerCenterError } from "./revenuecatCustomerCenter.types";
 import { createGoGoPassPurchaseRetryStore } from "./gogopassPurchaseRetryStorage";
 import {
+  trackGoGoPassManageOpened,
+  trackGoGoPassPlanChangeResult,
+  trackGoGoPassPurchaseResult,
+  trackGoGoPassRestoreResult,
+} from "./gogopassTelemetry";
+import { isGoGoPassPlanChangeEnabled } from "./gogopassPlanChangeFlag";
+import {
   createGoGoPassPurchaseController,
   GoGoPassPurchaseError,
+  resolveGoGoPassClientPlatform,
+  resolveGoGoPassPurchaseBlock,
   type GoGoPassPurchaseErrorCode,
 } from "./revenuecatPurchase";
 
 export type GoGoPassPurchasePhase =
+  | "changing_plan"
   | "error"
   | "loading"
   | "managing"
@@ -37,6 +47,14 @@ export type GoGoPassPurchaseOutcome =
   | "already_active"
   | "cancelled"
   | "error";
+
+/** `error` means `errorCode` says why; the others are the store's answer. */
+export type GoGoPassPlanChangeOutcome =
+  | "cancelled"
+  | "changed"
+  | "confirming"
+  | "error"
+  | "scheduled";
 
 export type GoGoPassUnavailableReason =
   | "already_active"
@@ -87,25 +105,33 @@ function readUiErrorCode(error: unknown): GoGoPassUiErrorCode {
   return "purchase_failed";
 }
 
+function isOperationPhase(phase: GoGoPassPurchasePhase): boolean {
+  return (
+    phase === "changing_plan" ||
+    phase === "managing" ||
+    phase === "purchasing" ||
+    phase === "restoring"
+  );
+}
+
 function resolveUnavailableReason(
   status: GoGoPassSubscriptionStatus | null,
   phase: GoGoPassPurchasePhase,
   apiKey: string | null,
 ): GoGoPassUnavailableReason | null {
   if (phase === "loading") return "status_loading";
-  if (phase === "managing" || phase === "purchasing" || phase === "restoring") {
-    return "operation_in_progress";
-  }
+  if (isOperationPhase(phase)) return "operation_in_progress";
   if (phase === "error" || !status) return "status_error";
   if (!status.enabled) return "billing_unavailable";
   if (!status.appUserId?.trim()) return "identity_unavailable";
   if (status.isActive) return "already_active";
-  if (status.purchaseBlockedReason) {
-    return status.purchaseBlockedReason === "pilot_capacity_reached"
+  const blocked = resolveGoGoPassPurchaseBlock(status);
+  if (blocked) {
+    return blocked === "pilot_capacity_reached"
       ? "pilot_closed"
-      : status.purchaseBlockedReason === "purchase_reconciliation_pending"
+      : blocked === "purchase_reconciliation_pending"
         ? "operation_in_progress"
-        : status.purchaseBlockedReason === "purchase_not_open"
+        : blocked === "purchase_not_open"
           ? "launch_scheduled"
           : "billing_unavailable";
   }
@@ -131,9 +157,62 @@ export function useGoGoPassPurchase() {
   );
   renderedIdentity.current = requestIdentity;
   const stateOperationGeneration = useRef(0);
+  /**
+   * The billing operation (purchase, restore, plan change, manage) this
+   * account has in flight. The controller already refuses a second one; this
+   * keeps the refusal from reaching state. Without it a duplicate call (a
+   * double tap that lands before the re-render disables the control) bumps
+   * the generation, commits "operation_in_progress" over the running
+   * operation and makes its real answer, and its analytics, get discarded.
+   */
+  const inFlightOperation = useRef<{
+    readonly identity: MobileSessionIdentity | null;
+    readonly key: string;
+    readonly promise: Promise<unknown>;
+  } | null>(null);
+  const operationInFlightForRenderedAccount = useCallback(() => {
+    const current = inFlightOperation.current;
+    return Boolean(
+      current && sameSessionIdentity(current.identity, renderedIdentity.current),
+    );
+  }, []);
+  /**
+   * Runs one billing operation per account. The same request again (same
+   * operation, same target) joins the one in flight and gets its answer; a
+   * different request resolves `busyResult` without touching state. An
+   * operation of a previous account never blocks the account now rendered.
+   */
+  const runExclusive = useCallback(
+    <T,>(key: string, busyResult: T, work: () => Promise<T>): Promise<T> => {
+      const current = inFlightOperation.current;
+      if (
+        current &&
+        sameSessionIdentity(current.identity, renderedIdentity.current)
+      ) {
+        return current.key === key
+          ? (current.promise as Promise<T>)
+          : Promise.resolve(busyResult);
+      }
+      const promise = work();
+      const entry = { identity: renderedIdentity.current, key, promise };
+      inFlightOperation.current = entry;
+      const release = () => {
+        if (inFlightOperation.current === entry) inFlightOperation.current = null;
+      };
+      promise.then(release, release);
+      return promise;
+    },
+    [],
+  );
   const apiKey = useMemo(
     () => getRevenueCatPublicApiKey(Platform.OS, env),
     [env],
+  );
+  // Build-time values; read once per mount like the API key.
+  const planChangeEnabled = useMemo(() => isGoGoPassPlanChangeEnabled(), []);
+  const clientPlatform = useMemo(
+    () => resolveGoGoPassClientPlatform(Platform.OS),
+    [],
   );
   const controllerPromise = useRef<{
     identity: MobileSessionIdentity;
@@ -191,6 +270,10 @@ export function useGoGoPassPurchase() {
             },
             client: revenueCatPlatformClient,
             initialRetryableAttemptId,
+            planChange: {
+              enabled: planChangeEnabled,
+              platform: clientPlatform,
+            },
             ...(retryStore
               ? {
                   retryAttemptPersistence: {
@@ -204,7 +287,7 @@ export function useGoGoPassPurchase() {
       };
     }
     return controllerPromise.current.promise;
-  }, [apiKey, env.apiUrl, requestOwnerKey]);
+  }, [apiKey, clientPlatform, env.apiUrl, planChangeEnabled, requestOwnerKey]);
 
   const status =
     ownedStatus && sameSessionIdentity(ownedStatus.identity, requestIdentity)
@@ -213,6 +296,11 @@ export function useGoGoPassPurchase() {
 
   const loadStatus = useCallback(
     async (reconcileProvider: boolean) => {
+      // A pull-to-refresh or status check while a store operation runs must
+      // not pre-empt it: the operation re-reads the status itself, and its
+      // answer (an activation the member just paid for) must not be dropped
+      // for an older snapshot that would reopen checkout.
+      if (operationInFlightForRenderedAccount()) return;
       const operationIdentity = renderedIdentity.current;
       const generation = ++stateOperationGeneration.current;
       const canCommit = () =>
@@ -228,7 +316,7 @@ export function useGoGoPassPurchase() {
         if (!canCommit() || !operationIdentity) return;
         setOwnedStatus({ identity: operationIdentity, status: nextStatus });
         setCancelledRetryOwner(
-          nextStatus.purchaseBlockedReason ===
+          resolveGoGoPassPurchaseBlock(nextStatus) ===
             "purchase_reconciliation_pending" && controller.hasRetryablePurchase
             ? operationIdentity
             : null,
@@ -242,7 +330,7 @@ export function useGoGoPassPurchase() {
         setPhase("error");
       }
     },
-    [getController],
+    [getController, operationInFlightForRenderedAccount],
   );
 
   const refresh = useCallback(() => loadStatus(false), [loadStatus]);
@@ -253,36 +341,40 @@ export function useGoGoPassPurchase() {
   }, [refresh]);
 
   const purchaseWithOutcome = useCallback(
-    async (period: "annual" | "monthly"): Promise<GoGoPassPurchaseOutcome> => {
-      const operationIdentity = renderedIdentity.current;
-      const generation = ++stateOperationGeneration.current;
-      const canCommit = () =>
-        stateOperationGeneration.current === generation &&
-        sameSessionIdentity(renderedIdentity.current, operationIdentity);
-      setPhase("purchasing");
-      setErrorCode(null);
-      setCancelledRetryOwner(null);
-      try {
-        const controller = await getController();
-        const result = await controller.purchase(period);
-        if (!canCommit() || !operationIdentity) return "error";
-        setOwnedStatus({ identity: operationIdentity, status: result.status });
-        if (result.outcome === "cancelled") {
-          setCancelledRetryOwner(operationIdentity);
-          setErrorCode("purchase_cancelled");
-        } else {
-          setCancelledRetryOwner(null);
+    (period: "annual" | "monthly"): Promise<GoGoPassPurchaseOutcome> =>
+      runExclusive<GoGoPassPurchaseOutcome>(`purchase:${period}`, "error", async () => {
+        const operationIdentity = renderedIdentity.current;
+        const generation = ++stateOperationGeneration.current;
+        const canCommit = () =>
+          stateOperationGeneration.current === generation &&
+          sameSessionIdentity(renderedIdentity.current, operationIdentity);
+        setPhase("purchasing");
+        setErrorCode(null);
+        setCancelledRetryOwner(null);
+        try {
+          const controller = await getController();
+          const result = await controller.purchase(period);
+          if (!canCommit() || !operationIdentity) return "error";
+          setOwnedStatus({ identity: operationIdentity, status: result.status });
+          if (result.outcome === "cancelled") {
+            setCancelledRetryOwner(operationIdentity);
+            setErrorCode("purchase_cancelled");
+          } else {
+            setCancelledRetryOwner(null);
+          }
+          setPhase("ready");
+          trackGoGoPassPurchaseResult(result.outcome, null);
+          return result.outcome;
+        } catch (error) {
+          if (!canCommit()) return "error";
+          const code = readUiErrorCode(error);
+          setErrorCode(code);
+          setPhase("error");
+          trackGoGoPassPurchaseResult("error", code);
+          return "error";
         }
-        setPhase("ready");
-        return result.outcome;
-      } catch (error) {
-        if (!canCommit()) return "error";
-        setErrorCode(readUiErrorCode(error));
-        setPhase("error");
-        return "error";
-      }
-    },
-    [getController],
+      }),
+    [getController, runExclusive],
   );
 
   const purchase = useCallback(
@@ -293,54 +385,103 @@ export function useGoGoPassPurchase() {
     [purchaseWithOutcome],
   );
 
-  const restore = useCallback(async (): Promise<boolean> => {
-    const operationIdentity = renderedIdentity.current;
-    const generation = ++stateOperationGeneration.current;
-    const canCommit = () =>
-      stateOperationGeneration.current === generation &&
-      sameSessionIdentity(renderedIdentity.current, operationIdentity);
-    setPhase("restoring");
-    setErrorCode(null);
-    try {
-      const controller = await getController();
-      const result = await controller.restore();
-      if (!canCommit() || !operationIdentity) return false;
-      setOwnedStatus({ identity: operationIdentity, status: result.status });
-      setCancelledRetryOwner(null);
-      setPhase("ready");
-      return true;
-    } catch (error) {
-      if (!canCommit()) return false;
-      setErrorCode(readUiErrorCode(error));
-      setPhase("error");
-      return false;
-    }
-  }, [getController]);
+  /**
+   * Monthly <-> yearly for an active member (slice B3). The controller
+   * re-reads the server status first and refuses anything the server, the
+   * flag or the store does not allow; a cancelled store sheet is an answer,
+   * not an error.
+   */
+  const changePlanWithOutcome = useCallback(
+    (period: "annual" | "monthly"): Promise<GoGoPassPlanChangeOutcome> =>
+      runExclusive<GoGoPassPlanChangeOutcome>(`plan_change:${period}`, "error", async () => {
+        const operationIdentity = renderedIdentity.current;
+        const generation = ++stateOperationGeneration.current;
+        const canCommit = () =>
+          stateOperationGeneration.current === generation &&
+          sameSessionIdentity(renderedIdentity.current, operationIdentity);
+        setPhase("changing_plan");
+        setErrorCode(null);
+        try {
+          const controller = await getController();
+          const result = await controller.changePlan(period);
+          if (!canCommit() || !operationIdentity) return "error";
+          setOwnedStatus({ identity: operationIdentity, status: result.status });
+          setPhase("ready");
+          trackGoGoPassPlanChangeResult({ code: null, outcome: result.outcome, to: period });
+          return result.outcome;
+        } catch (error) {
+          if (!canCommit()) return "error";
+          const code = readUiErrorCode(error);
+          setErrorCode(code);
+          setPhase("error");
+          trackGoGoPassPlanChangeResult({ code, outcome: "error", to: period });
+          return "error";
+        }
+      }),
+    [getController, runExclusive],
+  );
 
-  const manageSubscription = useCallback(async (): Promise<boolean> => {
-    const operationIdentity = renderedIdentity.current;
-    const generation = ++stateOperationGeneration.current;
-    const canCommit = () =>
-      stateOperationGeneration.current === generation &&
-      sameSessionIdentity(renderedIdentity.current, operationIdentity);
-    setPhase("managing");
-    setErrorCode(null);
-    try {
-      const controller = await getController();
-      const nextStatus = await controller.manage({
-        present: () => revenueCatCustomerCenterClient.presentCustomerCenter(),
-      });
-      if (!canCommit() || !operationIdentity) return false;
-      setOwnedStatus({ identity: operationIdentity, status: nextStatus });
-      setPhase("ready");
-      return true;
-    } catch (error) {
-      if (!canCommit()) return false;
-      setErrorCode(readUiErrorCode(error));
-      setPhase("error");
-      return false;
-    }
-  }, [getController]);
+  const restore = useCallback(
+    (): Promise<boolean> =>
+      runExclusive("restore", false, async () => {
+        const operationIdentity = renderedIdentity.current;
+        const generation = ++stateOperationGeneration.current;
+        const canCommit = () =>
+          stateOperationGeneration.current === generation &&
+          sameSessionIdentity(renderedIdentity.current, operationIdentity);
+        setPhase("restoring");
+        setErrorCode(null);
+        try {
+          const controller = await getController();
+          const result = await controller.restore();
+          if (!canCommit() || !operationIdentity) return false;
+          setOwnedStatus({ identity: operationIdentity, status: result.status });
+          setCancelledRetryOwner(null);
+          setPhase("ready");
+          trackGoGoPassRestoreResult(true, null);
+          return true;
+        } catch (error) {
+          if (!canCommit()) return false;
+          const code = readUiErrorCode(error);
+          setErrorCode(code);
+          setPhase("error");
+          trackGoGoPassRestoreResult(false, code);
+          return false;
+        }
+      }),
+    [getController, runExclusive],
+  );
+
+  const manageSubscription = useCallback(
+    (): Promise<boolean> =>
+      runExclusive("manage", false, async () => {
+        const operationIdentity = renderedIdentity.current;
+        const generation = ++stateOperationGeneration.current;
+        const canCommit = () =>
+          stateOperationGeneration.current === generation &&
+          sameSessionIdentity(renderedIdentity.current, operationIdentity);
+        setPhase("managing");
+        setErrorCode(null);
+        try {
+          const controller = await getController();
+          const nextStatus = await controller.manage({
+            present: () => revenueCatCustomerCenterClient.presentCustomerCenter(),
+          });
+          if (!canCommit() || !operationIdentity) return false;
+          setOwnedStatus({ identity: operationIdentity, status: nextStatus });
+          setPhase("ready");
+          // The web manage page is opened by the screen, which reports it there.
+          trackGoGoPassManageOpened(nextStatus.store);
+          return true;
+        } catch (error) {
+          if (!canCommit()) return false;
+          setErrorCode(readUiErrorCode(error));
+          setPhase("error");
+          return false;
+        }
+      }),
+    [getController, runExclusive],
+  );
 
   const preparePaywall = useCallback(async (): Promise<boolean> => {
     const operationIdentity = renderedIdentity.current;
@@ -366,20 +507,35 @@ export function useGoGoPassPurchase() {
     cancelledRetryOwner &&
     requestIdentity &&
     sameSessionIdentity(cancelledRetryOwner, requestIdentity) &&
-    status?.purchaseBlockedReason === "purchase_reconciliation_pending",
+    status &&
+    resolveGoGoPassPurchaseBlock(status) === "purchase_reconciliation_pending",
   );
-  const operationBusy =
-    phase === "managing" || phase === "purchasing" || phase === "restoring";
-  const supportsRestore = Boolean(
+  const operationBusy = isOperationPhase(phase);
+  // Capability only (store client, key, server identity). Not cleared while
+  // busy, so a Restore control stays mounted, disabled, through its own
+  // restore and any other operation; `supportsRestore` is "can restore now".
+  const restoreCapable = Boolean(
     revenueCatPlatformClient.supportsRestore &&
+    apiKey &&
+    status?.enabled &&
+    status.appUserId?.trim(),
+  );
+  const supportsRestore = restoreCapable && !operationBusy;
+  const supportsManageSubscription = Boolean(
+    revenueCatCustomerCenterClient.supportsCustomerCenter &&
     !operationBusy &&
     apiKey &&
     status?.enabled &&
     status.appUserId?.trim(),
   );
-  const supportsManageSubscription = Boolean(
-    revenueCatCustomerCenterClient.supportsCustomerCenter &&
-    !operationBusy &&
+  // Capability only: whether this build and store client can switch periods
+  // in-app. Whether THIS member may is the server's `planChange` (see
+  // resolveGoGoPassPlanChangeRequest). Not cleared while busy, so the manage
+  // view does not reshuffle under an open store sheet; callers disable on
+  // `phase` instead.
+  const supportsPlanChange = Boolean(
+    planChangeEnabled &&
+    revenueCatPlatformClient.supportsPlanChange === true &&
     apiKey &&
     status?.enabled &&
     status.appUserId?.trim(),
@@ -392,6 +548,7 @@ export function useGoGoPassPurchase() {
 
   return {
     canPurchase: unavailableReason === null || cancelledRetryAvailable,
+    changePlanWithOutcome,
     errorCode,
     manageSubscription,
     paywallReady,
@@ -402,8 +559,10 @@ export function useGoGoPassPurchase() {
     reconcile,
     refresh,
     restore,
+    restoreCapable,
     status,
     supportsManageSubscription,
+    supportsPlanChange,
     supportsRestore,
     unavailableReason,
   };

@@ -57,7 +57,6 @@ const LOCKED: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerFavoriteBrandsScreen.tsx", "sectionTitle"],
   ["screens/CustomerGoGoTrackScreen.tsx", "sectionTitle"],
   ["screens/CustomerGoLinkScreen.tsx", "sectionTitle"],
-  ["screens/CustomerMembershipScreen.tsx", "sectionTitle"],
   ["screens/CustomerMissingOrdersScreen.tsx", "claimHistoryTitle"],
   ["screens/CustomerMissingOrdersScreen.tsx", "faqTitle"],
   ["screens/CustomerMissingOrdersScreen.tsx", "sectionTitle"],

@@ -184,8 +184,15 @@ describe("CustomerProfileScreen GoGoPass rollout flag (render)", () => {
     expect(screen.getByText("Missing Orders")).toBeTruthy();
   });
 
-  it("hub > given the flag unset > then the GoGoPass row still renders (default unchanged)", () => {
+  it("hub > given the flag unset > then the GoGoPass row is hidden (fail-closed)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    renderScreen();
+    expect(screen.queryByText("GoGoPass")).toBeNull();
+    expect(screen.getByText("GoGoTrack")).toBeTruthy();
+  });
+
+  it('hub > given the flag "1" > then the GoGoPass row renders', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     renderScreen();
     expect(screen.getByText("GoGoPass")).toBeTruthy();
   });

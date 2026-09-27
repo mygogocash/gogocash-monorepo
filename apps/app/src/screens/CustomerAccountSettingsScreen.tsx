@@ -38,7 +38,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { OsGrantChecklistSection } from "@mobile/components/OsGrantChecklistSection";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
-import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
+import { parseGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -59,6 +59,10 @@ import {
 import { useToast } from "@mobile/hooks/useToast";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { createCustomerBillingApi } from "@mobile/billing/api";
+import {
+  resolveGoGoPassManageLink,
+  type GoGoPassManageLink,
+} from "@mobile/billing/gogopassManageLink";
 import { revenueCatCustomerCenterClient } from "@mobile/billing/revenuecatCustomerCenter";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 import { createPdpaApi } from "@mobile/pdpa/api";
@@ -1122,9 +1126,10 @@ function PdpaDataRightsSection() {
   const [deletionBillingCheck, setDeletionBillingCheck] = useState<
     "active" | "idle" | "inactive" | "unknown"
   >("idle");
-  const [deletionManagementUrl, setDeletionManagementUrl] = useState<
-    string | null
-  >(null);
+  // Native never links a Web Billing member out (no steering); see
+  // resolveGoGoPassManageLink.
+  const [deletionManageLink, setDeletionManageLink] =
+    useState<GoGoPassManageLink>({ kind: "none" });
   const [deletionCheckPending, setDeletionCheckPending] = useState(false);
   /*
    * #1429 — the typed confirmation.
@@ -1179,7 +1184,7 @@ function PdpaDataRightsSection() {
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
-      setDeletionManagementUrl(null);
+      setDeletionManageLink({ kind: "none" });
     }
   }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
 
@@ -1294,16 +1299,18 @@ function PdpaDataRightsSection() {
           return;
         }
         let billingCheck: "active" | "inactive" | "unknown" = "unknown";
-        let managementUrl: string | null = null;
+        let manageLink: GoGoPassManageLink = { kind: "none" };
         try {
           const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
           if (client) {
-            const status = await createCustomerBillingApi(
-              client,
-              ownerIdentity,
-            ).getGoGoPassStatus();
-            if (isGoGoPassSubscriptionStatus(status)) {
-              managementUrl = status.managementUrl ?? null;
+            const status = parseGoGoPassSubscriptionStatus(
+              await createCustomerBillingApi(
+                client,
+                ownerIdentity,
+              ).getGoGoPassStatus(),
+            );
+            if (status) {
+              manageLink = resolveGoGoPassManageLink(status, Platform.OS);
               billingCheck = status.enabled
                 ? status.isActive
                   ? "active"
@@ -1318,7 +1325,7 @@ function PdpaDataRightsSection() {
         }
         deletionOwnerRef.current = ownerIdentity;
         setDeletionBillingCheck(billingCheck);
-        setDeletionManagementUrl(managementUrl);
+        setDeletionManageLink(manageLink);
         setConfirmingDeletion(true);
       } catch {
         toast.show(tc(toastErrorMessages.submitRequestFailed));
@@ -1379,7 +1386,7 @@ function PdpaDataRightsSection() {
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
-      setDeletionManagementUrl(null);
+      setDeletionManageLink({ kind: "none" });
     }
   };
 
@@ -1521,11 +1528,11 @@ function PdpaDataRightsSection() {
                     </Text>
                   </Pressable>
                 </Link>
-              ) : deletionManagementUrl ? (
+              ) : deletionManageLink.kind === "link" ? (
                 <Pressable
                   accessibilityRole="link"
                   onPress={() => {
-                    void Linking.openURL(deletionManagementUrl);
+                    void Linking.openURL(deletionManageLink.url);
                   }}
                   style={styles.subscriptionButton}
                 >
@@ -1533,6 +1540,10 @@ function PdpaDataRightsSection() {
                     {tc("Manage subscription before deleting")}
                   </Text>
                 </Pressable>
+              ) : deletionManageLink.kind === "elsewhere" ? (
+                <Text style={styles.deletionBillingWarningText}>
+                  {tc("You're already subscribed on another platform. Manage it there.")}
+                </Text>
               ) : null}
             </View>
           ) : confirmingDeletion && deletionBillingCheck === "unknown" ? (
@@ -1553,11 +1564,11 @@ function PdpaDataRightsSection() {
                     </Text>
                   </Pressable>
                 </Link>
-              ) : deletionManagementUrl ? (
+              ) : deletionManageLink.kind === "link" ? (
                 <Pressable
                   accessibilityRole="link"
                   onPress={() => {
-                    void Linking.openURL(deletionManagementUrl);
+                    void Linking.openURL(deletionManageLink.url);
                   }}
                   style={styles.subscriptionButton}
                 >
@@ -1565,6 +1576,10 @@ function PdpaDataRightsSection() {
                     {tc("Check GoGoPass before deleting")}
                   </Text>
                 </Pressable>
+              ) : deletionManageLink.kind === "elsewhere" ? (
+                <Text style={styles.deletionBillingWarningText}>
+                  {tc("You're already subscribed on another platform. Manage it there.")}
+                </Text>
               ) : null}
             </View>
           ) : null}

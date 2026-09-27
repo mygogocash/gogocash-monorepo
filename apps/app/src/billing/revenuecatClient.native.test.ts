@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createRevenueCatPlatformClient } from "./revenuecatClient.native";
+import { RevenueCatPaymentPendingError } from "./revenuecatClient.types";
 
 function setup({
+  platformOS,
   preferredUILocale,
-}: { preferredUILocale?: string | null } = {}) {
+}: { platformOS?: string; preferredUILocale?: string | null } = {}) {
   const monthly = {
     identifier: "$rc_monthly",
     product: {
@@ -35,6 +37,7 @@ function setup({
     client: createRevenueCatPlatformClient(
       async () => sdk,
       preferredUILocale === undefined ? undefined : () => preferredUILocale,
+      platformOS,
     ),
     monthly,
     sdk,
@@ -131,7 +134,6 @@ describe("native RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: period === "annual" ? 490 : 49,
         },
         async () => undefined,
       );
@@ -153,7 +155,6 @@ describe("native RevenueCat client", () => {
         allowedProductIds: ["gogopass_monthly"],
         expectedAppUserId: "account-a",
         expectedCurrencyCode: "THB",
-        expectedPrice: 49,
       },
       beginPurchase,
     );
@@ -180,7 +181,6 @@ describe("native RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: 49,
         },
         beginPurchase,
       ),
@@ -216,7 +216,6 @@ describe("native RevenueCat client", () => {
         allowedProductIds: ["gogopass_monthly"],
         expectedAppUserId: "account-a",
         expectedCurrencyCode: "THB",
-        expectedPrice: 49,
       },
       async () => undefined,
     );
@@ -246,7 +245,6 @@ describe("native RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: 49,
         },
         async () => undefined,
       ),
@@ -258,7 +256,8 @@ describe("native RevenueCat client", () => {
   it.each([
     ["product id", { product: { identifier: "another_product" } }],
     ["currency", { product: { currencyCode: "USD" } }],
-    ["price", { product: { price: 48.99 } }],
+    ["price (free)", { product: { price: 0 } }],
+    ["price (not a number)", { product: { price: Number.NaN } }],
   ] as const)(
     "fails closed before charge when the native %s mismatches",
     async (_label, patch) => {
@@ -280,7 +279,6 @@ describe("native RevenueCat client", () => {
             allowedProductIds: ["gogopass_monthly"],
             expectedAppUserId: "account-a",
             expectedCurrencyCode: "THB",
-            expectedPrice: 49,
           },
           async () => undefined,
         ),
@@ -288,6 +286,24 @@ describe("native RevenueCat client", () => {
       expect(sdk.purchasePackage).not.toHaveBeenCalled();
     },
   );
+
+  it("charges the store's own price: a repriced THB product still reaches checkout (no literal)", async () => {
+    const { client, monthly, sdk } = setup();
+    const repriced = { ...monthly, product: { ...monthly.product, price: 59, priceString: "฿59.00" } };
+    sdk.getOfferings.mockResolvedValueOnce({ current: { monthly: repriced } } as never);
+    await client.configure({ apiKey: "test_public", appUserId: "account-a" });
+
+    await client.purchase(
+      "monthly",
+      {
+        allowedProductIds: ["gogopass_monthly"],
+        expectedAppUserId: "account-a",
+        expectedCurrencyCode: "THB",
+      },
+      async () => undefined,
+    );
+    expect(sdk.purchasePackage).toHaveBeenCalledWith(repriced);
+  });
 
   it("fails closed when the configured native identity differs from the purchase guard", async () => {
     const { client, sdk } = setup();
@@ -300,7 +316,6 @@ describe("native RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: 49,
         },
         async () => undefined,
       ),
@@ -323,5 +338,129 @@ describe("native RevenueCat client", () => {
     ).resolves.toBeUndefined();
 
     expect(sdk.configure).toHaveBeenCalledTimes(2);
+  });
+});
+
+/*
+ * Slice B3 (brief section 6): monthly <-> yearly inside ONE store
+ * subscription. Google Play needs the product-change info or it sells a second,
+ * parallel subscription; the App Store switches within the group by itself.
+ */
+describe("native RevenueCat client > plan change", () => {
+  const annualGuard = {
+    allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
+    expectedAppUserId: "account-a",
+    expectedCurrencyCode: "THB",
+  };
+  const monthlyGuard = annualGuard;
+
+  it("advertises in-app plan change on native", () => {
+    expect(setup().client.supportsPlanChange).toBe(true);
+  });
+
+  it("upgrades on Google Play with WITH_TIME_PRORATION against the current subscription", async () => {
+    const { annual, client, sdk } = setup({ platformOS: "android" });
+    await client.configure({ apiKey: "goog_public", appUserId: "account-a" });
+
+    await client.purchase("annual", annualGuard, async () => undefined, {
+      fromProductId: "gogopass_monthly",
+      replacementMode: "WITH_TIME_PRORATION",
+    });
+
+    expect(sdk.purchasePackage).toHaveBeenCalledWith(annual, null, {
+      oldProductIdentifier: "gogopass_monthly",
+      replacementMode: "WITH_TIME_PRORATION",
+    });
+  });
+
+  it("downgrades on Google Play with DEFERRED, naming the Play subscription without its base plan", async () => {
+    const { annual, client, monthly, sdk } = setup({ platformOS: "android" });
+    sdk.getOfferings.mockResolvedValueOnce({
+      current: {
+        annual: {
+          ...annual,
+          product: { ...annual.product, identifier: "gogopass:annual" },
+        },
+        monthly: {
+          ...monthly,
+          product: { ...monthly.product, identifier: "gogopass:monthly" },
+        },
+      },
+    });
+    await client.configure({ apiKey: "goog_public", appUserId: "account-a" });
+
+    await client.purchase(
+      "monthly",
+      { ...monthlyGuard, allowedProductIds: ["gogopass:monthly", "gogopass:annual"] },
+      async () => undefined,
+      { fromProductId: "gogopass:annual", replacementMode: "DEFERRED" },
+    );
+
+    expect(sdk.purchasePackage).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: "$rc_monthly" }),
+      null,
+      { oldProductIdentifier: "gogopass", replacementMode: "DEFERRED" },
+    );
+  });
+
+  it("lets the App Store switch within the subscription group without product-change info", async () => {
+    const { annual, client, sdk } = setup({ platformOS: "ios" });
+    await client.configure({ apiKey: "appl_public", appUserId: "account-a" });
+
+    await client.purchase("annual", annualGuard, async () => undefined, {
+      fromProductId: "gogopass_monthly",
+      replacementMode: "WITH_TIME_PRORATION",
+    });
+
+    expect(sdk.purchasePackage).toHaveBeenCalledWith(annual);
+  });
+
+  it.each([
+    ["the member is already on the selected plan", "gogopass_annual", "plan_unchanged"],
+    ["the current product is not in this offering (legacy SKU)", "gogopass_monthly_legacy", "package_mismatch"],
+  ] as const)(
+    "refuses before the store sheet when %s",
+    async (_label, fromProductId, code) => {
+      const { client, sdk } = setup({ platformOS: "android" });
+      const beginPurchase = vi.fn(async () => undefined);
+      await client.configure({ apiKey: "goog_public", appUserId: "account-a" });
+
+      await expect(
+        client.purchase("annual", annualGuard, beginPurchase, {
+          fromProductId,
+          replacementMode: "WITH_TIME_PRORATION",
+        }),
+      ).rejects.toMatchObject({ code });
+      expect(beginPurchase).not.toHaveBeenCalled();
+      expect(sdk.purchasePackage).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still applies the server product and currency guard to the plan it switches to", async () => {
+    const { annual, client, monthly, sdk } = setup({ platformOS: "android" });
+    sdk.getOfferings.mockResolvedValueOnce({
+      current: { annual: { ...annual, product: { ...annual.product, currencyCode: "USD" } }, monthly },
+    });
+    await client.configure({ apiKey: "goog_public", appUserId: "account-a" });
+
+    await expect(
+      client.purchase("annual", annualGuard, async () => undefined, {
+        fromProductId: "gogopass_monthly",
+        replacementMode: "WITH_TIME_PRORATION",
+      }),
+    ).rejects.toMatchObject({ code: "package_mismatch" });
+    expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  });
+
+  it("reports a Play payment that is still clearing as pending, not as a failure", async () => {
+    const { client, sdk } = setup({ platformOS: "android" });
+    sdk.purchasePackage.mockRejectedValueOnce(
+      Object.assign(new Error("pending"), { code: "20" }),
+    );
+    await client.configure({ apiKey: "goog_public", appUserId: "account-a" });
+
+    await expect(
+      client.purchase("monthly", monthlyGuard, async () => undefined),
+    ).rejects.toBeInstanceOf(RevenueCatPaymentPendingError);
   });
 });

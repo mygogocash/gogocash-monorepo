@@ -92,6 +92,57 @@ function referenceLine(
   return reference ? [`${label}: ${reference}`] : [];
 }
 
+/**
+ * The GoGoPass trial end date, written the way this locale writes dates, on
+ * the Bangkok clock (GoGoPass is sold on the Thai storefront only).
+ *
+ * `endsAt` is an ISO instant rather than a pre-formatted string because the
+ * Activity row re-renders it in whatever language the member reads later. A
+ * missing or unparseable value returns `null` so the caller can use its
+ * dateless sentence instead of printing "Invalid Date".
+ */
+function trialEndDate(
+  vars: NotificationEventVars,
+  intlLocale: string,
+): string | null {
+  const raw = vars.endsAt?.trim();
+  if (!raw) return null;
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat(intlLocale, {
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'Asia/Bangkok',
+      year: 'numeric',
+    }).format(at);
+  } catch {
+    return null;
+  }
+}
+
+type TrialCancelCopy = {
+  readonly app_store: string;
+  readonly play_store: string;
+  readonly web: string;
+  readonly fallback: string;
+};
+
+/**
+ * Where this member cancels, by the store that bills them. The store names are
+ * product names and stay untranslated; an unknown store gets the generic line.
+ */
+function trialCancelLine(
+  vars: NotificationEventVars,
+  copy: TrialCancelCopy,
+): string {
+  const store = vars.store?.trim();
+  if (store === 'app_store' || store === 'play_store' || store === 'web') {
+    return copy[store];
+  }
+  return copy.fallback;
+}
+
 /* -------------------------------------------------------------------------- */
 /* English — the floor                                                         */
 /* -------------------------------------------------------------------------- */
@@ -200,6 +251,33 @@ const en: NotificationLocaleCopy = {
       'If this was not you, change your sign-in method and contact support.',
     ],
   },
+  // No price and no trial length: the server has neither from the store, and
+  // a hard-coded figure would go stale the day the offering changes.
+  'gogopass.trial_ending': {
+    subject: (vars) => {
+      const date = trialEndDate(vars, 'en-GB');
+      return date
+        ? `Your GoGoPass free trial ends on ${date}`
+        : 'Your GoGoPass free trial is ending soon';
+    },
+    lines: (vars) => {
+      const date = trialEndDate(vars, 'en-GB');
+      return [
+        date
+          ? `Your free trial ends on ${date}. Your paid GoGoPass subscription then starts automatically.`
+          : 'Your free trial is ending soon. Your paid GoGoPass subscription then starts automatically.',
+        trialCancelLine(vars, {
+          app_store:
+            "Don't want to be charged? Cancel in your App Store subscriptions at least 24 hours before the trial ends.",
+          play_store:
+            "Don't want to be charged? Cancel in your Google Play subscriptions at least 24 hours before the trial ends.",
+          web: "Don't want to be charged? Cancel from Manage subscription on the GoGoPass page at least 24 hours before the trial ends.",
+          fallback:
+            "Don't want to be charged? Cancel where you subscribed at least 24 hours before the trial ends.",
+        }),
+      ];
+    },
+  },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -302,6 +380,32 @@ const th: Partial<NotificationLocaleCopy> = {
       vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
       'หากไม่ใช่คุณ กรุณาเปลี่ยนวิธีเข้าสู่ระบบและติดต่อฝ่ายช่วยเหลือ',
     ],
+  },
+  // Draft pending native review (GoGoPass launch copy pass).
+  'gogopass.trial_ending': {
+    subject: (vars) => {
+      const date = trialEndDate(vars, 'th-TH');
+      return date
+        ? `ช่วงทดลองใช้ฟรี GoGoPass ของคุณจะสิ้นสุดในวันที่ ${date}`
+        : 'ช่วงทดลองใช้ฟรี GoGoPass ของคุณใกล้สิ้นสุดแล้ว';
+    },
+    lines: (vars) => {
+      const date = trialEndDate(vars, 'th-TH');
+      return [
+        date
+          ? `ช่วงทดลองใช้ฟรีของคุณจะสิ้นสุดในวันที่ ${date} จากนั้นการสมัครสมาชิก GoGoPass แบบชำระเงินจะเริ่มต้นโดยอัตโนมัติ`
+          : 'ช่วงทดลองใช้ฟรีของคุณใกล้สิ้นสุดแล้ว จากนั้นการสมัครสมาชิก GoGoPass แบบชำระเงินจะเริ่มต้นโดยอัตโนมัติ',
+        trialCancelLine(vars, {
+          app_store:
+            'หากไม่ต้องการถูกเรียกเก็บเงิน โปรดยกเลิกในการสมัครสมาชิกของ App Store อย่างน้อย 24 ชั่วโมงก่อนช่วงทดลองสิ้นสุด',
+          play_store:
+            'หากไม่ต้องการถูกเรียกเก็บเงิน โปรดยกเลิกในการสมัครใช้บริการของ Google Play อย่างน้อย 24 ชั่วโมงก่อนช่วงทดลองสิ้นสุด',
+          web: 'หากไม่ต้องการถูกเรียกเก็บเงิน โปรดยกเลิกที่ "จัดการการสมัครสมาชิก" ในหน้า GoGoPass อย่างน้อย 24 ชั่วโมงก่อนช่วงทดลองสิ้นสุด',
+          fallback:
+            'หากไม่ต้องการถูกเรียกเก็บเงิน โปรดยกเลิกในช่องทางที่คุณใช้สมัคร อย่างน้อย 24 ชั่วโมงก่อนช่วงทดลองสิ้นสุด',
+        }),
+      ];
+    },
   },
 };
 
@@ -407,6 +511,32 @@ const vi: Partial<NotificationLocaleCopy> = {
       vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
       'Nếu đây không phải bạn, hãy đổi phương thức đăng nhập và liên hệ bộ phận hỗ trợ.',
     ],
+  },
+  // Draft pending native review (GoGoPass launch copy pass).
+  'gogopass.trial_ending': {
+    subject: (vars) => {
+      const date = trialEndDate(vars, 'vi-VN');
+      return date
+        ? `Thời gian dùng thử miễn phí GoGoPass của bạn kết thúc vào ${date}`
+        : 'Thời gian dùng thử miễn phí GoGoPass của bạn sắp kết thúc';
+    },
+    lines: (vars) => {
+      const date = trialEndDate(vars, 'vi-VN');
+      return [
+        date
+          ? `Thời gian dùng thử miễn phí của bạn kết thúc vào ${date}. Sau đó, gói GoGoPass trả phí sẽ tự động bắt đầu.`
+          : 'Thời gian dùng thử miễn phí của bạn sắp kết thúc. Sau đó, gói GoGoPass trả phí sẽ tự động bắt đầu.',
+        trialCancelLine(vars, {
+          app_store:
+            'Không muốn bị tính phí? Hãy hủy trong mục đăng ký của App Store ít nhất 24 giờ trước khi thời gian dùng thử kết thúc.',
+          play_store:
+            'Không muốn bị tính phí? Hãy hủy trong mục gói đăng ký của Google Play ít nhất 24 giờ trước khi thời gian dùng thử kết thúc.',
+          web: 'Không muốn bị tính phí? Hãy hủy tại "Quản lý gói đăng ký" trên trang GoGoPass ít nhất 24 giờ trước khi thời gian dùng thử kết thúc.',
+          fallback:
+            'Không muốn bị tính phí? Hãy hủy tại nơi bạn đã đăng ký ít nhất 24 giờ trước khi thời gian dùng thử kết thúc.',
+        }),
+      ];
+    },
   },
 };
 

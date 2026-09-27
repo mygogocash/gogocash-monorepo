@@ -233,3 +233,117 @@ describe('notification copy catalog > says what actually happens', () => {
     },
   );
 });
+
+/**
+ * GoGoPass trial reminder (brief slice C2): "{end−3d} — we remind you".
+ *
+ * The date is an ISO instant formatted per locale on the Bangkok clock at
+ * render time, so the Activity row re-renders it in whatever language the
+ * member reads later. The copy never states a price: prices come only from
+ * the store offering, which the server does not have.
+ */
+describe('notification copy catalog > gogopass.trial_ending', () => {
+  // 30 Oct 2026 01:30 in Bangkok, but still 29 Oct in UTC.
+  const ENDS_AT = '2026-10-29T18:30:00.000Z';
+
+  it.each([
+    ['en', '30 October 2026'],
+    ['th', '30 ตุลาคม 2569'],
+    ['vi', '30 tháng 10, 2026'],
+  ])(
+    'in %s > states the trial end date on the Bangkok calendar (%s)',
+    (locale, expected) => {
+      const rendered = renderNotificationCopy(
+        'gogopass.trial_ending',
+        { endsAt: ENDS_AT, store: 'app_store' },
+        locale,
+      );
+      expect(rendered.locale).toBe(locale);
+      expect(rendered.subject).toContain(expected);
+      expect(rendered.push.body).toContain(expected);
+    },
+  );
+
+  it.each([
+    ['app_store', 'App Store'],
+    ['play_store', 'Google Play'],
+    ['web', 'Manage subscription'],
+  ])(
+    'in en with store %s > tells the member where to cancel (%s) and the 24h rule',
+    (store, where) => {
+      const body = renderNotificationCopy(
+        'gogopass.trial_ending',
+        { endsAt: ENDS_AT, store },
+        'en',
+      ).push.body;
+      expect(body).toContain(where);
+      expect(body).toContain('24 hours');
+      expect(body).toMatch(/automatically/i);
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > names the store and the Manage subscription wording the app uses',
+    (locale) => {
+      const render = (store: string) =>
+        renderNotificationCopy(
+          'gogopass.trial_ending',
+          { endsAt: ENDS_AT, store },
+          locale,
+        ).push.body;
+      expect(render('app_store')).toContain('App Store');
+      expect(render('play_store')).toContain('Google Play');
+      expect(render('web')).toContain(
+        {
+          en: 'Manage subscription',
+          th: 'จัดการการสมัครสมาชิก',
+          vi: 'Quản lý gói đăng ký',
+        }[locale],
+      );
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > never states a price or a trial length the server cannot know',
+    (locale) => {
+      for (const store of ['app_store', 'play_store', 'web', undefined]) {
+        const rendered = renderNotificationCopy(
+          'gogopass.trial_ending',
+          { endsAt: ENDS_AT, store },
+          locale,
+        );
+        const copy = [rendered.subject, ...rendered.lines].join('\n');
+        expect(copy).not.toMatch(/฿|THB|\b49\b|\b490\b/);
+        expect(copy).not.toMatch(/month|เดือน|tháng dùng thử/i);
+      }
+    },
+  );
+
+  it.each([...USER_LOCALES])(
+    'in %s > given no or an invalid end date > then it still renders a complete sentence',
+    (locale) => {
+      for (const endsAt of [undefined, '', 'not-a-date']) {
+        const rendered = renderNotificationCopy(
+          'gogopass.trial_ending',
+          { endsAt, store: 'play_store' },
+          locale,
+        );
+        expect(rendered.locale).toBe(locale);
+        expect(rendered.subject.trim().length).toBeGreaterThan(0);
+        expect(rendered.subject).not.toContain('undefined');
+        expect(rendered.subject).not.toContain('Invalid');
+        expect(rendered.push.body).not.toContain('Invalid');
+      }
+    },
+  );
+
+  it('given an unknown store > then it falls back to a generic cancel instruction', () => {
+    const body = renderNotificationCopy(
+      'gogopass.trial_ending',
+      { endsAt: ENDS_AT, store: 'amazon' },
+      'en',
+    ).push.body;
+    expect(body).toContain('where you subscribed');
+    expect(body).not.toContain('amazon');
+  });
+});

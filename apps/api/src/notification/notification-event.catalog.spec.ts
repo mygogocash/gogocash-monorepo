@@ -19,6 +19,7 @@ describe('notification event catalog', () => {
       [
         'cashback.confirmed',
         'cashback.tracked',
+        'gogopass.trial_ending',
         'referral.bonus_credited',
         'referral.friend_joined',
         'security.email_changed',
@@ -58,6 +59,7 @@ describe('notification event catalog', () => {
     expect(pushEvents.sort()).toEqual(
       [
         'cashback.confirmed',
+        'gogopass.trial_ending',
         'quest.points_earned',
         'referral.bonus_credited',
         'referral.friend_joined',
@@ -77,6 +79,18 @@ describe('notification event catalog', () => {
     ] as const) {
       expect(NOTIFICATION_EVENT_CATALOG[key].channels).toEqual(['email']);
     }
+  });
+
+  it('catalog > given the GoGoPass trial reminder > then it is push plus the in-app row, never email, and respects the opt-out', () => {
+    // Brief slice C2: "push and in-app message". The in-app Activity row is
+    // written by every dispatch; `channels` only lists outbound transports.
+    expect(NOTIFICATION_EVENT_CATALOG['gogopass.trial_ending']).toEqual({
+      key: 'gogopass.trial_ending',
+      category: 'money',
+      channels: ['push'],
+      alwaysSend: false,
+      label: 'GoGoPass free trial ending',
+    });
   });
 
   it('render > given a withdrawal.paid payload > then subject and bodies interpolate it', () => {

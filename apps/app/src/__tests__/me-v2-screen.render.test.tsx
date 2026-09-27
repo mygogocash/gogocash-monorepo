@@ -85,6 +85,8 @@ function mount(node: ReturnType<typeof createElement>, variant: "legacy" | "v2" 
 let pushed: string[] = [];
 
 beforeEach(() => {
+  // GoGoPass fails closed (brief section 9): only "1" shows the card and row.
+  vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
   pushed = [];
   openedExternal.length = 0;
   resetSessionEntrances();

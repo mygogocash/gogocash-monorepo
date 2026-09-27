@@ -200,6 +200,8 @@ describe('AdminService', () => {
           _id: 'superadmin-roster',
           sequence: 1,
         }),
+        // GoGoPass trial claims released with a rejected withdrawal's waiver.
+        deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
       }),
     };
     userModel = {
@@ -1953,6 +1955,97 @@ describe('AdminService', () => {
         }),
         session,
       );
+    });
+
+    /*
+     * Round 2 finding: the rejection freed the monthly waiver slot but kept
+     * the free-trial claim (member and payout account), so the member lost
+     * their one trial waiver for good and the bank account stayed burned for
+     * every other account. It is released with the slot, as the chain
+     * rollback already does.
+     */
+    it('given a rejected trial-waived withdrawal > releases its trial claim in the same transaction', async () => {
+      const id = new Types.ObjectId().toString();
+      const claims = {
+        deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }),
+      };
+      connection.collection.mockImplementation((name: string) =>
+        name === 'gogopass_trial_waiver_claims'
+          ? claims
+          : {
+              findOneAndUpdate: jest.fn().mockResolvedValue({
+                _id: 'superadmin-roster',
+                sequence: 1,
+              }),
+            },
+      );
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      goGoPassBenefitRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          benefit_key: 'withdraw_fee_waiver_v1',
+          discount_amount: 20,
+          membership_id: new Types.ObjectId(),
+          period_end: new Date('2026-10-01T00:00:00.000Z'),
+          period_start: new Date('2026-09-01T00:00:00.000Z'),
+          slot: 1,
+          withdraw_id: new Types.ObjectId(id),
+        }),
+      );
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(claims.deleteMany).toHaveBeenCalledTimes(1);
+      expect(claims.deleteMany).toHaveBeenCalledWith(
+        { withdraw_id: new Types.ObjectId(id) },
+        { session },
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.gogopass_benefit.released',
+          metadata: expect.objectContaining({ trial_claim_released: true }),
+        }),
+        session,
+      );
+    });
+
+    it('given a rejected withdrawal with no GoGoPass waiver > touches no trial claim', async () => {
+      const id = new Types.ObjectId().toString();
+      const claims = { deleteMany: jest.fn() };
+      connection.collection.mockImplementation((name: string) =>
+        name === 'gogopass_trial_waiver_claims' ? claims : {},
+      );
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(claims.deleteMany).not.toHaveBeenCalled();
     });
 
     it('updateRequestWithdraw > given already-rejected status replay > then does not emit withdraw_failed', async () => {

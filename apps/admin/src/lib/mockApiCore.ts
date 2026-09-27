@@ -108,6 +108,7 @@ import {
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
+import { tryMockGoGoPassConsoleRequest } from "@/lib/mockGoGoPassConsole";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -6873,6 +6874,9 @@ export async function handleMockApiRequest(
 
   const legalHit = tryMockLegalDocumentsRequest(input);
   if (legalHit) return legalHit;
+
+  const gogopassHit = tryMockGoGoPassConsoleRequest(input);
+  if (gogopassHit) return gogopassHit;
 
   const rolesHit = tryRolesRequest(input);
   if (rolesHit) return rolesHit;

@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Same seam mocks as customer-account-settings.render.test.tsx — the screen
 // pulls locale, session, auth and API modules that need happy-dom stand-ins.
@@ -113,7 +113,13 @@ const renderScreen = () =>
     ),
   );
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(() => {
+  // GoGoPass fails closed (brief section 9): only "1" shows the manage row.
+  vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
   billingHarness.centerSupported = true;
   billingHarness.manageSubscription.mockReset();
   billingHarness.manageSubscription.mockResolvedValue(true);

@@ -1,7 +1,9 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -12,6 +14,10 @@ import {
   requireOneOf,
 } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
 import {
   HQ_ACCESS,
   isEmptyCountryAssignment,
@@ -26,6 +32,19 @@ import {
   UpdateMembershipTierDto,
 } from './dto/membership.dto';
 
+/**
+ * Brief §5.9 tier guard. Every RevenueCat projection writes this tier, and in
+ * pilot mode the projection refuses an inactive or missing one, so deleting
+ * or switching it off would turn the next renewal of every paying member into
+ * a paid-but-not-member incident. New sales are stopped with the sales switch,
+ * not by breaking the tier.
+ */
+export const GOGOPASS_TIER_LOCKED_MESSAGE =
+  "This is the GoGoPass tier that paying members are on, so it can't be deleted or turned off. To stop new GoGoPass sales, ask engineering to close sales instead.";
+
+export const MEMBERSHIP_TIER_IN_USE_MESSAGE =
+  "Members are still on this tier, so it can't be deleted. Move or end those memberships first.";
+
 @Injectable()
 export class MembershipService {
   constructor(
@@ -35,7 +54,15 @@ export class MembershipService {
     private readonly membershipTierModel: Model<MembershipTier>,
     @InjectModel(Membership.name)
     private readonly membershipModel: Model<Membership>,
+    @Optional()
+    @Inject(REVENUECAT_OPTIONS)
+    private readonly revenueCatOptions?: Pick<RevenueCatOptions, 'tierId'>,
   ) {}
+
+  private isGoGoPassTier(tierId: Types.ObjectId): boolean {
+    const configured = this.revenueCatOptions?.tierId?.trim().toLowerCase();
+    return Boolean(configured) && configured === tierId.toHexString();
+  }
 
   async getStats() {
     const now = new Date();
@@ -72,6 +99,9 @@ export class MembershipService {
 
   async updateTier(id: string, data: UpdateMembershipTierDto) {
     const tierId = requireObjectId(id, 'tier id');
+    if (data.is_active === false && this.isGoGoPassTier(tierId)) {
+      throw new ConflictException(GOGOPASS_TIER_LOCKED_MESSAGE);
+    }
     const patch: Partial<UpdateMembershipTierDto> = {};
     if (data.name !== undefined) patch.name = data.name;
     if (data.price !== undefined) patch.price = data.price;
@@ -97,6 +127,22 @@ export class MembershipService {
 
   async deleteTier(id: string) {
     const tierId = requireObjectId(id, 'tier id');
+    if (this.isGoGoPassTier(tierId)) {
+      throw new ConflictException(GOGOPASS_TIER_LOCKED_MESSAGE);
+    }
+    // A deleted tier strands every membership row and entitlement period that
+    // points at it (populate returns null, the projection loses its tier).
+    const inUse = await this.membershipModel
+      .exists({
+        $or: [
+          { tier_id: tierId },
+          { 'provider_entitlement_periods.tier_id': tierId },
+        ],
+      })
+      .exec();
+    if (inUse) {
+      throw new ConflictException(MEMBERSHIP_TIER_IN_USE_MESSAGE);
+    }
 
     const tier = await this.membershipTierModel
       .findByIdAndDelete(tierId)

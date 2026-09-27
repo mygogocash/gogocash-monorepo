@@ -69,7 +69,11 @@ function makeService(
   const indexReadiness = {
     assertReady: jest.fn().mockResolvedValue(undefined),
   };
+  const billingLedger = {
+    recordWebhookEvent: jest.fn().mockResolvedValue('recorded'),
+  };
   return {
+    billingLedger,
     entitlements,
     inboxModel,
     service: new RevenueCatWebhookService(
@@ -77,6 +81,7 @@ function makeService(
       entitlements as never,
       options,
       indexReadiness as never,
+      billingLedger as never,
     ),
   };
 }
@@ -238,5 +243,235 @@ describe('RevenueCatWebhookService', () => {
         signature: signature(),
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  describe('PRODUCT_CHANGE plan-change hint', () => {
+    function signed(body: Buffer) {
+      const digest = createHmac('sha256', options.webhookHmacSecret)
+        .update(`${timestamp}.`)
+        .update(body)
+        .digest('hex');
+      return `t=${timestamp},v1=${digest}`;
+    }
+
+    it('given a PRODUCT_CHANGE event > then the old and new products reach the entitlement sync as a hint', async () => {
+      const changePayload = {
+        api_version: '1.0',
+        event: {
+          app_user_id: '11111111-2222-4333-8444-555555555555',
+          id: 'event-2',
+          new_product_id: 'gogopass_monthly_thb',
+          product_id: 'gogopass_annual_thb',
+          type: 'PRODUCT_CHANGE',
+        },
+      };
+      const body = Buffer.from(JSON.stringify(changePayload));
+      const { entitlements, service } = makeService();
+
+      await service.handle({
+        authorization: options.webhookAuthorization,
+        now,
+        payload: changePayload,
+        rawBody: body,
+        signature: signed(body),
+      });
+
+      expect(entitlements.syncByAppUserIds).toHaveBeenCalledWith(
+        ['11111111-2222-4333-8444-555555555555'],
+        now,
+        {
+          productChange: {
+            fromProductId: 'gogopass_annual_thb',
+            toProductId: 'gogopass_monthly_thb',
+          },
+        },
+      );
+    });
+
+    it('given a PRODUCT_CHANGE without a new product id > then no hint is passed', async () => {
+      const changePayload = {
+        api_version: '1.0',
+        event: {
+          app_user_id: '11111111-2222-4333-8444-555555555555',
+          id: 'event-3',
+          product_id: 'gogopass_annual_thb',
+          type: 'PRODUCT_CHANGE',
+        },
+      };
+      const body = Buffer.from(JSON.stringify(changePayload));
+      const { entitlements, service } = makeService();
+
+      await service.handle({
+        authorization: options.webhookAuthorization,
+        now,
+        payload: changePayload,
+        rawBody: body,
+        signature: signed(body),
+      });
+
+      expect(entitlements.syncByAppUserIds).toHaveBeenCalledWith(
+        ['11111111-2222-4333-8444-555555555555'],
+        now,
+      );
+    });
+  });
+
+  describe('billing ledger (shadow)', () => {
+    function handle(service: RevenueCatWebhookService) {
+      return service.handle({
+        authorization: options.webhookAuthorization,
+        now,
+        payload,
+        rawBody,
+        signature: signature(),
+      });
+    }
+
+    it('records the verified payload in the ledger after claiming the event and before reconciling', async () => {
+      const { billingLedger, entitlements, inboxModel, service } =
+        makeService();
+
+      await expect(handle(service)).resolves.toMatchObject({
+        status: 'processed',
+      });
+
+      expect(billingLedger.recordWebhookEvent).toHaveBeenCalledWith(
+        payload,
+        now,
+      );
+      const ledgerOrder =
+        billingLedger.recordWebhookEvent.mock.invocationCallOrder[0];
+      expect(ledgerOrder).toBeGreaterThan(
+        inboxModel.findOneAndUpdate.mock.invocationCallOrder[0],
+      );
+      expect(ledgerOrder).toBeLessThan(
+        entitlements.syncByAppUserIds.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each(['failed', 'not_ready'])(
+      'given the ledger write is %s > then the entitlement still syncs, the inbox row is failed LedgerWriteFailed and RevenueCat is told to redeliver',
+      async (outcome) => {
+        const { billingLedger, entitlements, inboxModel, service } =
+          makeService();
+        billingLedger.recordWebhookEvent.mockResolvedValue(outcome);
+
+        await expect(handle(service)).rejects.toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+
+        expect(entitlements.syncByAppUserIds).toHaveBeenCalled();
+        expect(inboxModel.updateOne).toHaveBeenCalledTimes(1);
+        expect(inboxModel.updateOne).toHaveBeenCalledWith(
+          {
+            event_id: 'event-1',
+            processing_lease_id: expect.any(String),
+            status: 'processing',
+          },
+          {
+            $set: { failure_code: 'LedgerWriteFailed', status: 'failed' },
+            $unset: {
+              processing_expires_at: '',
+              processing_lease_id: '',
+              processing_started_at: '',
+            },
+          },
+        );
+      },
+    );
+
+    it('given the ledger writer throws > then the entitlement still syncs and the event is kept for redelivery', async () => {
+      const { billingLedger, entitlements, inboxModel, service } =
+        makeService();
+      billingLedger.recordWebhookEvent.mockRejectedValue(
+        new Error('ledger exploded'),
+      );
+
+      await expect(handle(service)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(entitlements.syncByAppUserIds).toHaveBeenCalled();
+      expect(inboxModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $set: { failure_code: 'LedgerWriteFailed', status: 'failed' },
+        }),
+      );
+    });
+
+    it.each(['recorded', 'duplicate', 'disabled', 'ignored'])(
+      'given the ledger outcome %s > then the event is processed normally',
+      async (outcome) => {
+        const { billingLedger, service } = makeService();
+        billingLedger.recordWebhookEvent.mockResolvedValue(outcome);
+
+        await expect(handle(service)).resolves.toMatchObject({
+          status: 'processed',
+        });
+      },
+    );
+
+    it('given a redelivery of an event whose ledger write failed > then it is reclaimed and processed once the ledger dedupes it', async () => {
+      const { billingLedger, entitlements, service } = makeService({
+        body_sha256: createHash('sha256').update(rawBody).digest('hex'),
+        event_id: 'event-1',
+        failure_code: 'LedgerWriteFailed',
+        status: 'failed',
+      });
+      billingLedger.recordWebhookEvent.mockResolvedValue('duplicate');
+
+      await expect(handle(service)).resolves.toEqual({
+        duplicate: false,
+        received: true,
+        status: 'processed',
+      });
+      expect(entitlements.syncByAppUserIds).toHaveBeenCalled();
+    });
+
+    it('given both the ledger and the sync fail > then the sync failure is recorded and rethrown', async () => {
+      const { billingLedger, entitlements, inboxModel, service } =
+        makeService();
+      billingLedger.recordWebhookEvent.mockResolvedValue('failed');
+      class ProviderDown extends Error {
+        override name = 'ProviderDown';
+      }
+      entitlements.syncByAppUserIds.mockRejectedValue(new ProviderDown('x'));
+
+      await expect(handle(service)).rejects.toBeInstanceOf(ProviderDown);
+      expect(inboxModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(inboxModel.updateOne).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $set: { failure_code: 'ProviderDown', status: 'failed' },
+        }),
+      );
+    });
+
+    it('does not write the ledger again for an exact processed retry', async () => {
+      const { billingLedger, service } = makeService({
+        body_sha256: createHash('sha256').update(rawBody).digest('hex'),
+        event_id: 'event-1',
+        status: 'processed',
+      });
+
+      await handle(service);
+
+      expect(billingLedger.recordWebhookEvent).not.toHaveBeenCalled();
+    });
+
+    it('does not write the ledger for a request that fails authentication', async () => {
+      const { billingLedger, service } = makeService();
+
+      await expect(
+        service.handle({
+          authorization: 'Bearer forged',
+          now,
+          payload,
+          rawBody,
+          signature: signature(),
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(billingLedger.recordWebhookEvent).not.toHaveBeenCalled();
+    });
   });
 });

@@ -35,6 +35,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.involve_mint_quota_warn',
   'ops.scheduler.heartbeat_healthy',
   'ops.account.erasure_incomplete',
+  'ops.gogopass.paid_not_member',
+  'ops.gogopass.member_not_paid',
+  'ops.gogopass.refund_abuse_review',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -103,6 +106,10 @@ export interface OpsAlertVars {
   readonly occurredAt?: string;
   /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
   readonly dueAt?: string;
+  /** GoGoPass reconciliation: mismatches the nightly check already fixed. */
+  readonly healed?: string;
+  /** GoGoPass reconciliation: mismatches still waiting for a person or the store. */
+  readonly unresolved?: string;
 }
 
 /** One labelled fact, rendered as a row in the email's detail box. */
@@ -267,6 +274,108 @@ const SIGN_OFF = [
   '',
   'This is an automated internal GoGoCash operations alert. Do not reply.',
 ];
+
+/** A caller-supplied count as a number; anything unparseable reads as zero. */
+function countOf(value?: string): number {
+  const parsed = Number(value?.trim() ?? '');
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+const gogopassPaidNotMember: OpsAlertEventDefinition = {
+  key: 'ops.gogopass.paid_not_member',
+  label: 'GoGoPass paid but not a member (ops)',
+  tag: 'GoGoPass',
+  // Brief §5.5 `paid_not_member`, the P1 integrity alert: someone is being
+  // charged for benefits they do not have. Counts only; no member identity.
+  subject: (vars) => {
+    const count = vars.count?.trim();
+    return count
+      ? `GoGoPass — ${count} member(s) paid but did not have their membership`
+      : 'GoGoPass — a member paid but did not have their membership';
+  },
+  lines: () => [
+    'A member paid for GoGoPass through the app store or the website, but their membership was not switched on. They are paying for benefits they are not getting.',
+    'The system checks this every night and switches the membership on by itself when it can.',
+  ],
+  rows: (vars) => [
+    ...optionalRow('Fixed automatically', vars.healed, 1),
+    ...optionalRow('Still not fixed', vars.unresolved, 1),
+    ...optionalRow('Checked at', bangkokDateTime(vars.occurredAt), 2),
+  ],
+  closingLines: (vars) => {
+    if (countOf(vars.unresolved) > 0) {
+      return [
+        'Send this email to a developer today. The members still not fixed have paid, and their membership has to be checked by hand.',
+      ];
+    }
+    if (countOf(vars.healed) > 0) {
+      return [
+        'Nothing is left to fix. This email is sent so someone can ask why the membership did not switch on at the time of payment.',
+      ];
+    }
+    return [];
+  },
+};
+
+const gogopassMemberNotPaid: OpsAlertEventDefinition = {
+  key: 'ops.gogopass.member_not_paid',
+  label: 'GoGoPass membership on after payment stopped (ops)',
+  tag: 'GoGoPass',
+  subject: (vars) => {
+    const ended = countOf(vars.count);
+    const unchecked = countOf(vars.unresolved);
+    if (ended > 0) {
+      return `GoGoPass — ${ended} membership(s) were still on after payment stopped`;
+    }
+    if (unchecked > 0) {
+      return `GoGoPass — ${unchecked} membership(s) could not be checked against the store`;
+    }
+    return 'GoGoPass — memberships did not match the store';
+  },
+  lines: () => [
+    'The nightly check found GoGoPass memberships still switched on although the member is no longer paying. It switched them off.',
+    'Benefits already stop when a membership has gone a day without a check, so these members were not getting fee waivers in the meantime. Nothing is taken back.',
+  ],
+  rows: (vars) => [
+    ...optionalRow('Ended now', vars.count, 1),
+    ...optionalRow('Could not check', vars.unresolved, 1),
+    ...optionalRow('Checked at', bangkokDateTime(vars.occurredAt), 2),
+  ],
+  closingLines: (vars) =>
+    countOf(vars.unresolved) > 0
+      ? [
+          'If this email arrives two nights in a row, send it to a developer: the memberships that could not be checked are still waiting on the store.',
+        ]
+      : [],
+};
+
+const gogopassRefundAbuseReview: OpsAlertEventDefinition = {
+  key: 'ops.gogopass.refund_abuse_review',
+  label: 'GoGoPass member refunded twice or more (ops review)',
+  tag: 'GoGoPass',
+  // Owner rule: 2+ refunds = no future trial benefits + ops review. Sent once
+  // per account, when its net refunds reach 2. The member is named by the
+  // internal account id the GoGoPass console filters on (never an app user
+  // id, a store receipt or contact data).
+  subject: (vars) => {
+    const count = vars.count?.trim();
+    return `GoGoPass — a member has been refunded ${count || '2 or more'} times; review the account`;
+  },
+  lines: () => [
+    'A GoGoPass member has been refunded by the App Store, Google Play or the website at least twice.',
+    'Under the GoGoPass refund rule this member no longer gets free-trial benefits (fee waiver, Quest and rating boosts). Nothing already used is taken back, and a paid membership keeps its benefits.',
+  ],
+  rows: (vars) => [
+    ...optionalRow('Refunds', vars.count, 1),
+    ...optionalRow('Recorded at', bangkokDateTime(vars.occurredAt), 1),
+    ...optionalRow('Member id', vars.reference, 2),
+    ...optionalRow('Member ref', vars.userRef, 2),
+  ],
+  closingLines: () => [
+    'Open the GoGoPass console, filter the ledger by this member id and review the refunds. Decide whether the account needs any further action.',
+  ],
+  cta: () => ({ label: 'Open GoGoPass console', href: adminUrl('/gogopass') }),
+};
 
 const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   'ops.withdrawal.requested': {
@@ -686,6 +795,9 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'Nothing in the admin panel changes this. Send this email to a developer — the limit is a setting, and raising it or adding a second partner is their call.',
     ],
   },
+  'ops.gogopass.paid_not_member': gogopassPaidNotMember,
+  'ops.gogopass.member_not_paid': gogopassMemberNotPaid,
+  'ops.gogopass.refund_abuse_review': gogopassRefundAbuseReview,
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

@@ -1,4 +1,6 @@
+import GoGoPassConsole from "@/components/gogopass/GoGoPassConsole";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import UsersManagementTabs from "@/components/user/UsersManagementTabs";
 import { Metadata } from "next";
 import {
   awaitPageDynamicProps,
@@ -9,27 +11,22 @@ import { isGoGoPassEnabled } from "@/config/featureFlags";
 
 export const metadata: Metadata = {
   title: "GoGoPass | GoGoCash Admin",
-  description: "GoGoPass membership program administration",
+  description:
+    "Read-only GoGoPass billing console: members, ledger, webhook failures, stale verification and waiver redemptions",
 };
 
 export default async function GoGoPassPage(props: DefaultAppPageProps) {
   if (!isGoGoPassEnabled()) notFound();
   await awaitPageDynamicProps(props);
   return (
-    <div>
+    <div className="min-w-0">
       <PageBreadcrumb
         pageTitle="GoGoPass"
         items={[{ label: "Home", href: "/" }, { label: "GoGoPass" }]}
       />
-      <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
-        <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
-          Membership program
-        </h1>
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          Manage GoGoPass tiers, benefits, and member eligibility. Connect your
-          backend APIs here when ready; this page is a shell for the membership
-          program.
-        </p>
+      <div className="mt-6 space-y-6">
+        <UsersManagementTabs />
+        <GoGoPassConsole />
       </div>
     </div>
   );

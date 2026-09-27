@@ -18,6 +18,13 @@ export const ADMIN_READ_ACTIONS = [
   'withdraw.list_viewed',
   'withdraw.user_summary_viewed',
   'notification.email_list_viewed',
+  // GoGoPass admin console (brief slice C1): member billing state, the
+  // billing ledger and waiver redemptions are personal financial data.
+  'gogopass.members_viewed',
+  'gogopass.stale_verification_viewed',
+  'gogopass.ledger_viewed',
+  'gogopass.inbox_failures_viewed',
+  'gogopass.redemptions_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

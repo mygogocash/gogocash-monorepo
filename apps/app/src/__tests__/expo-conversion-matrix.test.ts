@@ -164,7 +164,7 @@ const finalParityBatchRoutes = [
     routeId: "linkMycashbackSignIn",
   },
   {
-    component: "CustomerMembershipScreen",
+    component: "MembershipV2Screen",
     file: "apps/app/app/membership.tsx",
     routeId: "membership",
   },

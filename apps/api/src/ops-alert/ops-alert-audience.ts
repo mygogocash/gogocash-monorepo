@@ -51,6 +51,13 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
   'ops.account.erasure_incomplete': ['superadmin'],
+  // GoGoPass billing mismatches: money a paying member is owed or is being
+  // honoured without. Only super admins can act on the store/billing side.
+  'ops.gogopass.paid_not_member': ['superadmin'],
+  'ops.gogopass.member_not_paid': ['superadmin'],
+  // Owner rule "2+ refunds = ops review": the same people who own the
+  // GoGoPass billing side decide what happens to the account.
+  'ops.gogopass.refund_abuse_review': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

@@ -109,6 +109,14 @@ export const navItems: NavItem[] = [
         permission: "users:view",
       },
       {
+        // Read-only billing console (GoGoPass slice C1). Hidden with
+        // Membership and Subscription when NEXT_PUBLIC_ENABLE_GOGOPASS=0.
+        name: "GoGoPass",
+        path: "/gogopass",
+        pro: false,
+        permission: "users:view",
+      },
+      {
         name: "Credit score",
         path: "/credit-score",
         pro: false,

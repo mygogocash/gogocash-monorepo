@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import { CustomerBillingController } from './customer-billing.controller';
 import { CustomerBillingService } from './customer-billing.service';
+import { GoGoPassValuePreviewService } from './gogopass-value-preview.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -41,6 +42,10 @@ describe('CustomerBillingController', () => {
       .mockResolvedValue({ permit: { status: 'purchase_started' } }),
   };
 
+  const valuePreview = {
+    getValuePreview: jest.fn().mockResolvedValue({ preview: null }),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
@@ -48,6 +53,7 @@ describe('CustomerBillingController', () => {
       providers: [
         { provide: CustomerBillingService, useValue: service },
         { provide: CustomerEntitlementService, useValue: entitlements },
+        { provide: GoGoPassValuePreviewService, useValue: valuePreview },
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
@@ -84,6 +90,33 @@ describe('CustomerBillingController', () => {
       authenticatedPrincipal: { maxPerClient: 300 },
       key: 'gogopass-entitlement-status',
       max: 60,
+      windowMs: 60_000,
+    });
+  });
+
+  it('getGoGoPassValuePreview > reads only the authenticated caller history', () => {
+    controller.getGoGoPassValuePreview(reqWithUser('member-1'));
+
+    expect(valuePreview.getValuePreview).toHaveBeenCalledWith('member-1');
+  });
+
+  it('getGoGoPassValuePreview > refuses a request without an authenticated subject', () => {
+    expect(() =>
+      controller.getGoGoPassValuePreview({} as unknown as Request),
+    ).toThrow('Missing authenticated user');
+    expect(valuePreview.getValuePreview).not.toHaveBeenCalled();
+  });
+
+  it('getGoGoPassValuePreview > carries its own bounded authenticated read budget', () => {
+    expect(
+      Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        CustomerBillingController.prototype.getGoGoPassValuePreview,
+      ),
+    ).toEqual({
+      authenticatedPrincipal: { maxPerClient: 100 },
+      key: 'gogopass-value-preview',
+      max: 10,
       windowMs: 60_000,
     });
   });

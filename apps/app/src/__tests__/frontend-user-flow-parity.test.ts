@@ -607,15 +607,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     expectedLinks: ["/profile"],
     landmarks: [
       "GoGoPass",
-      "Withdrawal fee discounts",
-      "Reward boosts",
+      "What you get",
       "useGoGoPassPurchase",
+      "useMembershipOffering",
+      "MembershipPlanCard",
+      "MembershipLegalLinks",
     ],
     routeId: "membership",
-    routeMarkers: ["CustomerMembershipScreen"],
-    screenFiles: ["src/screens/CustomerMembershipScreen.tsx"],
+    routeMarkers: ["MembershipV2Screen"],
+    screenFiles: ["src/screens/v2/membership/MembershipV2Screen.tsx"],
     userFlow:
-      "Customer reviews GoGoPass benefits and purchases the selected RevenueCat package in place.",
+      "Customer reviews GoGoPass benefits, store-priced plans and renewal terms, and purchases the selected RevenueCat package in place.",
   },
   {
     appFile: "app/credit-score.tsx",

@@ -29,14 +29,17 @@ describe("resolveProfileStatusLabel", () => {
   });
 
   it("given the gogopass tier > then the pill reads only the product name", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     expect(resolveProfileStatusLabel("gogopass")).toBe("GoGoPass");
   });
 
   it("given the gogopass-pro tier > then Pro keeps its own label", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     expect(resolveProfileStatusLabel("gogopass-pro")).toBe("GoGoPass Pro");
   });
 
   it("given a paid tier > then the free-member label is replaced, not appended", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     // The whole point of the owner's follow-up: never "GoGoPass GoGoCash User".
     for (const tier of ["gogopass", "gogopass-pro"]) {
       expect(resolveProfileStatusLabel(tier)).not.toContain("GoGoCash User");

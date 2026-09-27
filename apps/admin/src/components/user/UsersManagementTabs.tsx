@@ -10,6 +10,7 @@ const USERS_MANAGEMENT_NAV = [
   { label: "MyCashBack Users", href: "/users/mycashback" },
   { label: "Membership", href: "/membership" },
   { label: "Subscription", href: "/subscription" },
+  { label: "GoGoPass", href: "/gogopass" },
   { label: "Credit score", href: "/credit-score" },
   { label: "Referral", href: "/referral" },
 ] as const;
@@ -20,7 +21,7 @@ function isTabActive(pathname: string, href: string): boolean {
 }
 
 export default function UsersManagementTabs() {
-  // Hide pre-launch tabs (Membership/Subscription behind GOGOPASS, Credit score
+  // Hide pre-launch tabs (Membership/Subscription/GoGoPass behind GOGOPASS, Credit score
   // behind CREDIT_SCORE) when their NEXT_PUBLIC_ENABLE_* flag is "0"; default-on.
   const tabs = filterHiddenAdminItems(USERS_MANAGEMENT_NAV);
   return (

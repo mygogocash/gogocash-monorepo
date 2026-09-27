@@ -2,7 +2,7 @@
  * The member-facing Activity list: this member's own money and account events.
  *
  * Activity is NOT a feed. It is a second reading of the notification delivery
- * ledger the API already writes — the same eleven catalog events, the same copy,
+ * ledger the API already writes — the same catalog events, the same copy,
  * scoped to one member and shown only to them. There is no social surface, no
  * other member's name, and no event that is not already a notification.
  *
@@ -16,7 +16,7 @@
 import type { UserLocale } from "./user-locale.ts";
 
 /**
- * The eleven events a member can see. Deliberately a copy of the API's
+ * The events a member can see. Deliberately a copy of the API's
  * `NOTIFICATION_EVENT_KEYS` rather than an import: `packages/contracts` must not
  * depend on `apps/api`. `notification-activity.contract-parity.spec.ts` asserts
  * the two lists are identical in membership and order, so the duplication cannot
@@ -34,6 +34,7 @@ export const NOTIFICATION_ACTIVITY_EVENT_KEYS = [
   "referral.bonus_credited",
   "security.email_changed",
   "security.new_sign_in",
+  "gogopass.trial_ending",
 ] as const;
 
 export type NotificationActivityEventKey =
@@ -74,15 +75,16 @@ export const NOTIFICATION_ACTIVITY_PATHS = [
   "/wallet",
   "/referral",
   "/language",
+  "/membership",
 ] as const;
 
 export type NotificationActivityPath =
   (typeof NOTIFICATION_ACTIVITY_PATHS)[number];
 
 /**
- * Where tapping a row goes. Total over the eleven keys — a `Record`, not a
- * lookup with a fallback, so adding a twelfth catalog event is a compile error
- * here rather than a row that silently opens the wallet.
+ * Where tapping a row goes. Total over the event keys — a `Record`, not a
+ * lookup with a fallback, so adding a catalog event is a compile error here
+ * rather than a row that silently opens the wallet.
  *
  * `/language` is Account Settings. The route is named for the screen's original
  * single job; `app/language.tsx` renders `CustomerAccountSettingsScreen`, which
@@ -108,6 +110,8 @@ const ACTIVITY_PATH_BY_EVENT: Record<
   // Account Settings: where a member acts on "that was not me".
   "security.email_changed": "/language",
   "security.new_sign_in": "/language",
+  // The GoGoPass screen shows the renewal and links to Manage subscription.
+  "gogopass.trial_ending": "/membership",
 };
 
 export function resolveNotificationActivityPath(

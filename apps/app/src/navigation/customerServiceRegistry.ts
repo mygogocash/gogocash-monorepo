@@ -20,19 +20,36 @@ const entry = (
   state: "available",
 });
 
+const GOGOPASS_HREF = "/membership";
+
 // Filter these using the SAME country, binary, platform and product-access
 // policy as Profile. Relocating a service must never make it newly eligible.
 export const gatedCustomerServices: readonly CustomerServiceEntry[] = [
-  entry("membership", "GoGoPass", "/membership", true),
+  entry("membership", "GoGoPass", GOGOPASS_HREF, true),
   entry("gototrack", "GoGoTrack", "/gototrack", true),
   entry("spend", "GoGoSpend", "/spend", true),
   entry("credit-score", "My Rating Score", "/credit-score", true),
 ];
 
+/**
+ * GoGoPass is not offered inside the LINE MINI App until LINE's payment
+ * policy is checked (owner decision 2026-09-27; brief section 4). One rule for
+ * every GoGoPass entry this app builds: the More tile, the Me card and the Me
+ * row. Outside LINE the list is returned unchanged.
+ */
+export function withoutGoGoPassInLineMiniApp<T extends { readonly href: string }>(
+  items: readonly T[],
+  inLineMiniApp: boolean,
+): readonly T[] {
+  return inLineMiniApp ? items.filter((item) => item.href !== GOGOPASS_HREF) : items;
+}
+
 export function resolveCustomerServices(input: {
   chrome: ResolvedAppChrome;
   goLinkMode: "hidden" | "comingSoon" | "enabled";
   allowedProfileHrefs: readonly string[];
+  /** Running inside the LINE MINI App, where GoGoPass is not offered. */
+  inLineMiniApp?: boolean;
 }): readonly CustomerServiceEntry[] {
   const items = [
     entry("shop", "Shop", "/shops"),
@@ -48,8 +65,11 @@ export function resolveCustomerServices(input: {
       state: input.goLinkMode === "comingSoon" ? "comingSoon" : "available",
     });
   items.push(
-    ...gatedCustomerServices.filter((service) =>
-      input.allowedProfileHrefs.includes(service.href),
+    ...withoutGoGoPassInLineMiniApp(
+      gatedCustomerServices.filter((service) =>
+        input.allowedProfileHrefs.includes(service.href),
+      ),
+      input.inLineMiniApp === true,
     ),
   );
   if (input.chrome.features.referral === "live")
@@ -60,8 +80,10 @@ export function resolveCustomerServices(input: {
 /** Home grid: up to seven services, then More (Gojek's 4x2 launcher). */
 export const HOME_SERVICE_SLOTS = 7;
 
-// GoGoPass has its own Home entry (the membership strip under the grid), so it
-// never also takes a tile.
+// GoGoPass has no Home entry: the owner dropped the Home strip on 2026-09-27
+// (a5e28339b) and kept it reachable from More (the `membership` tile, which
+// /membership turns into the paywall or the manage view) and the Me card.
+// It therefore never fills a Home grid slot either.
 const HOME_GRID_EXCLUDED = new Set(["membership"]);
 
 export function resolveHomeCustomerServices(

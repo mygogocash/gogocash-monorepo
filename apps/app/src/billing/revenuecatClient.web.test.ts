@@ -71,7 +71,6 @@ describe("web RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: period === "annual" ? 490 : 49,
         },
         async () => undefined,
       );
@@ -93,7 +92,6 @@ describe("web RevenueCat client", () => {
         allowedProductIds: ["gogopass_monthly"],
         expectedAppUserId: "account-a",
         expectedCurrencyCode: "THB",
-        expectedPrice: 49,
       },
       beginPurchase,
     );
@@ -122,7 +120,6 @@ describe("web RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: 49,
         },
         beginPurchase,
       ),
@@ -152,7 +149,6 @@ describe("web RevenueCat client", () => {
       allowedProductIds: ["gogopass_monthly"],
       expectedAppUserId: "account-a",
       expectedCurrencyCode: "THB",
-      expectedPrice: 49,
     };
 
     const first = client.purchase("monthly", guard, async () => undefined);
@@ -174,7 +170,7 @@ describe("web RevenueCat client", () => {
   it.each([
     ["product id", { identifier: "another_product" }, {}],
     ["currency", {}, { currency: "USD" }],
-    ["price", {}, { amountMicros: 48_000_000 }],
+    ["price (free)", {}, { amountMicros: 0 }],
   ] as const)(
     "fails closed before charge when the web %s mismatches",
     async (_label, productPatch, pricePatch) => {
@@ -203,7 +199,6 @@ describe("web RevenueCat client", () => {
             allowedProductIds: ["gogopass_monthly"],
             expectedAppUserId: "account-a",
             expectedCurrencyCode: "THB",
-            expectedPrice: 49,
           },
           async () => undefined,
         ),
@@ -211,6 +206,34 @@ describe("web RevenueCat client", () => {
       expect(purchases.purchase).not.toHaveBeenCalled();
     },
   );
+
+  it("charges the store's own price: a repriced THB product still reaches checkout (no literal)", async () => {
+    const { client, monthly, purchases } = setup();
+    const repriced = {
+      ...monthly,
+      webBillingProduct: {
+        ...monthly.webBillingProduct,
+        currentPrice: {
+          ...monthly.webBillingProduct.currentPrice,
+          amountMicros: 59_000_000,
+          formattedPrice: "฿59.00",
+        },
+      },
+    };
+    purchases.getOfferings.mockResolvedValueOnce({ current: { monthly: repriced } } as never);
+    await client.configure({ apiKey: "rcb_public", appUserId: "account-a" });
+
+    await client.purchase(
+      "monthly",
+      {
+        allowedProductIds: ["gogopass_monthly"],
+        expectedAppUserId: "account-a",
+        expectedCurrencyCode: "THB",
+      },
+      async () => undefined,
+    );
+    expect(purchases.purchase).toHaveBeenCalledTimes(1);
+  });
 
   it("fails closed when the configured web identity differs from the purchase guard", async () => {
     const { client, purchases } = setup();
@@ -223,7 +246,6 @@ describe("web RevenueCat client", () => {
           allowedProductIds: ["gogopass_monthly"],
           expectedAppUserId: "account-a",
           expectedCurrencyCode: "THB",
-          expectedPrice: 49,
         },
         async () => undefined,
       ),
@@ -246,5 +268,29 @@ describe("web RevenueCat client", () => {
     ).resolves.toBeUndefined();
 
     expect(configure).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("web RevenueCat client > plan change", () => {
+  it("leaves period changes to the Web Billing manage page", async () => {
+    const { client, purchases } = setup();
+    await client.configure({ apiKey: "rcb_public", appUserId: "account-a" });
+    const beginPurchase = vi.fn(async () => undefined);
+
+    expect(client.supportsPlanChange).toBe(false);
+    await expect(
+      client.purchase(
+        "annual",
+        {
+          allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
+          expectedAppUserId: "account-a",
+          expectedCurrencyCode: "THB",
+        },
+        beginPurchase,
+        { fromProductId: "gogopass_monthly", replacementMode: "WITH_TIME_PRORATION" },
+      ),
+    ).rejects.toMatchObject({ code: "plan_change_unsupported" });
+    expect(beginPurchase).not.toHaveBeenCalled();
+    expect(purchases.purchase).not.toHaveBeenCalled();
   });
 });

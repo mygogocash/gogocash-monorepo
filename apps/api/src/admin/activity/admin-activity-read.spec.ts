@@ -187,6 +187,18 @@ describe('admin-activity-read', () => {
     expect(isAdminReadAction('wallet.frozen')).toBe(false);
   });
 
+  it('isAdminReadAction > registers every GoGoPass console list read', () => {
+    for (const action of [
+      'gogopass.members_viewed',
+      'gogopass.stale_verification_viewed',
+      'gogopass.ledger_viewed',
+      'gogopass.inbox_failures_viewed',
+      'gogopass.redemptions_viewed',
+    ]) {
+      expect(isAdminReadAction(action)).toBe(true);
+    }
+  });
+
   it('readExpireAt > stamps a deadline ADMIN_READ_EVENT_RETENTION_DAYS from now', () => {
     const now = new Date('2026-08-31T00:00:00.000Z');
     const expire = readExpireAt(now);

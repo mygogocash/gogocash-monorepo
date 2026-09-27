@@ -116,7 +116,7 @@ describe("home service grid", () => {
     expect(grid.find((s) => s.id === "golink")?.state).toBe("comingSoon");
   });
 
-  it("keeps GoGoPass on its own strip instead of a duplicate tile", () => {
+  it("keeps GoGoPass off the Home grid: More and the Me card are its entries", () => {
     const services = resolveCustomerServices({
       chrome,
       goLinkMode: "hidden",

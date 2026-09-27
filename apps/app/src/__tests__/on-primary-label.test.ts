@@ -89,7 +89,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/home/customerHomeStyles.ts", "mobileTabletGoLinkActionText"],
   ["screens/home/customerHomeStyles.ts", "desktopGoLinkGoBadgeText"],
   ["screens/home/customerHomeStyles.ts", "searchResultActionText"],
-  ["billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
+  ["screens/v2/membership/MembershipPlanCard.tsx", "ctaLabel"],
   ["components/AccountPageShell.tsx", "railLabelActive"],
   ["components/AccountPageShell.tsx", "railSubLabelActive"],
   ["components/AccountPageShell.tsx", "walletWithdrawText"],

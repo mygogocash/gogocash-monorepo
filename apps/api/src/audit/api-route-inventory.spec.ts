@@ -499,15 +499,28 @@ describe('API route inventory', () => {
     // /admin/missing-orders/{id}/submit and PUT .../{id}/unsubmit (+2 paths,
     // +2 total, +2 role_gated, `support` + brands:manage like a case note).
     // They move a claim between New and Submitted and pay nothing.
+    // 2026-09-27: GoGoPass value preview adds GET
+    // /customer-billing/gogopass/value-preview (+1 path, +1 total, +1
+    // authenticated). Firebase + terms + per-member rate limit, like the
+    // status read beside it. It reads only the caller's own withdrawal fees
+    // and Quest awards, returns integer satang and points or no card, and
+    // changes nothing.
+    // 2026-09-27: GoGoPass admin console (slice C1) adds AdminGoGoPassController
+    // with six GETs under /admin/gogopass (summary, members,
+    // stale-verification, ledger, inbox-failures, redemptions): +1
+    // controller, +6 paths, +6 total, +6 role_gated. `viewer` +
+    // users:view, HQ scope only, every list read written to the admin access
+    // log. There is no write route: RevenueCat rows change only at the
+    // provider and the ledger is immutable.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 553,
-      controllers: 83,
-      paths: 478,
+      total: 560,
+      controllers: 84,
+      paths: 485,
       public: 92,
-      authenticated: 125,
-      role_gated: 329,
+      authenticated: 126,
+      role_gated: 335,
       partner_scoped: 1,
       internal: 6,
     });
@@ -692,6 +705,26 @@ describe('API route inventory', () => {
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
+    for (const path of [
+      '/admin/gogopass/summary',
+      '/admin/gogopass/members',
+      '/admin/gogopass/stale-verification',
+      '/admin/gogopass/ledger',
+      '/admin/gogopass/inbox-failures',
+      '/admin/gogopass/redemptions',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['viewer'],
+      });
+    }
+    expect(
+      inventory.routes.filter(
+        (route) =>
+          route.path.startsWith('/admin/gogopass/') && route.method !== 'GET',
+      ),
+    ).toEqual([]);
     expect(
       findRoute(inventory, 'PATCH', '/admin/product-access/{product}'),
     ).toMatchObject({
@@ -821,6 +854,13 @@ describe('API route inventory', () => {
     });
     expect(
       findRoute(inventory, 'GET', '/customer-billing/gogopass'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/customer-billing/gogopass/value-preview'),
     ).toMatchObject({
       classification: 'authenticated',
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],

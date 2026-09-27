@@ -321,6 +321,144 @@ describe('CreditScoresService', () => {
     );
   });
 
+  /*
+   * Round 2 finding: the rating boost read only the membership, so a trial
+   * member barred by 2+ refunds, or any trial member while the billing
+   * ledger is off, still got +20%. It follows the same trial policy as the
+   * withdrawal waiver now.
+   */
+  describe('getOrRefreshCustomerRating > GoGoPass trial policy', () => {
+    const trialEnv = {
+      GOGOPASS_BILLING_LEDGER_ENABLED: 'true',
+      GOGOPASS_PAYOUT_FINGERPRINT_SECRET: 'r'.repeat(32),
+      GOGOPASS_TRIAL_BENEFIT_POLICY: undefined,
+    };
+    const saved: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const key of Object.keys(trialEnv)) saved[key] = process.env[key];
+    });
+    afterEach(() => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+
+    async function ratingFor(
+      periodType: 'normal' | 'trial',
+      env: Record<string, string | undefined>,
+      refunds = 0,
+    ) {
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      const validId = new Types.ObjectId().toHexString();
+      jest.spyOn(service, 'getConfig').mockResolvedValue({
+        tiers: [{ name: 'Gold', min_score: 0, max_score: 1000 }],
+        max_score: 1000,
+      } as any);
+      jest.spyOn(service, 'calculateScore').mockResolvedValue({
+        conversion_count: 0,
+        total_spend: 0,
+        referral_count: 0,
+        account_age_days: 0,
+        weighted_conversion: 0,
+        weighted_spend: 0,
+        weighted_referral: 0,
+        weighted_age: 0,
+        raw_total: 0.5,
+        final_score: 500,
+      });
+      userModel.findById.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            _id: validId,
+            credit_score: 0,
+            credit_tier: 'none',
+          }),
+        }),
+      });
+      userModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      const ratingAt = new Date();
+      membershipModel.findOne.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            end_date: new Date(ratingAt.getTime() + 86_400_000),
+            last_verified_at: new Date(ratingAt.getTime() - 60_000),
+            provider_entitlement_id: 'gogopass',
+            provider_environment: 'production',
+            provider_period_type: periodType,
+            provider_product_id: 'gogopass_monthly_thb',
+            source: 'revenuecat',
+            start_date: new Date(ratingAt.getTime() - 86_400_000),
+            status: 'active',
+            tier_id: revenueCatOptions.tierId,
+          }),
+        }),
+      });
+      const ledger = {
+        countDocuments: jest.fn(async (filter: { event_type: string }) =>
+          filter.event_type === 'refund' ? refunds : 0,
+        ),
+      };
+      membershipModel.db = {
+        collection: jest.fn((name: string) =>
+          name === 'gogopass_trial_waiver_claims'
+            ? { findOne: jest.fn().mockResolvedValue(null) }
+            : ledger,
+        ),
+      };
+      const result = await service.getOrRefreshCustomerRating(validId);
+      return { breakdown: result.breakdown, db: membershipModel.db };
+    }
+
+    it('given a trial member in good standing with the policy wired > then the boost applies', async () => {
+      const { breakdown } = await ratingFor('trial', trialEnv);
+
+      expect(breakdown).toEqual(
+        expect.objectContaining({
+          gogopass_bonus_score: 100,
+          final_score: 600,
+        }),
+      );
+    });
+
+    it('given a trial member with 2 refunds > then no rating boost', async () => {
+      const { breakdown } = await ratingFor('trial', trialEnv, 2);
+
+      expect(breakdown).toEqual(
+        expect.objectContaining({ gogopass_bonus_score: 0, final_score: 500 }),
+      );
+    });
+
+    it('given a trial member while the billing ledger is off > then no rating boost (fail closed)', async () => {
+      const { breakdown } = await ratingFor('trial', {
+        ...trialEnv,
+        GOGOPASS_BILLING_LEDGER_ENABLED: undefined,
+      });
+
+      expect(breakdown).toEqual(
+        expect.objectContaining({ gogopass_bonus_score: 0, final_score: 500 }),
+      );
+    });
+
+    it('given a paid member with 2 refunds > then the boost applies and the trial policy is not read', async () => {
+      const { breakdown, db } = await ratingFor('normal', trialEnv, 2);
+
+      expect(breakdown).toEqual(
+        expect.objectContaining({
+          gogopass_bonus_score: 100,
+          final_score: 600,
+        }),
+      );
+      expect(db.collection).not.toHaveBeenCalled();
+    });
+  });
+
   it('getOrRefreshCustomerRating > given last_verified_at 1ms after the pre-query clock > still applies the boost', async () => {
     jest.useFakeTimers();
     const queryAt = new Date('2026-08-17T12:00:00.000Z');

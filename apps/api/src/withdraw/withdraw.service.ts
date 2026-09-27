@@ -46,12 +46,21 @@ import {
   revenueCatMembershipQualifiesForBenefitAt,
 } from 'src/customer-billing/revenuecat-benefit-eligibility';
 import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
+import { gogopassWaiverMinorUnits } from 'src/customer-billing/gogopass-billing-ledger.money';
+import {
+  claimGoGoPassTrialWaiver,
+  goGoPassTrialPayoutFingerprint,
+  loadGoGoPassTrialBenefitContext,
+  moveGoGoPassTrialPayoutClaim,
+  releaseGoGoPassTrialWaiver,
+} from 'src/customer-billing/gogopass-trial-benefit.policy';
 import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
 import {
   evaluatePayoutIdentifier,
+  normalizeGoGoPassPeriodType,
   normalizePayoutDigits,
   SEEDED_COUNTRIES,
 } from '@gogocash/contracts';
@@ -227,6 +236,14 @@ type GoGoPassWithdrawalBenefit = {
   discount: number;
   finalFee: number;
   remainingAfterClaim: number;
+  /** Granted during a free trial. */
+  trial: boolean;
+  /**
+   * Set when the waiver uses the member's one limited-policy trial waiver:
+   * the claim to record in the same transaction, keyed by the payout
+   * account's HMAC fingerprint (never the raw number).
+   */
+  trialClaim?: { payoutFingerprint: string };
 };
 
 function isMongoDuplicateKeyError(error: unknown): boolean {
@@ -803,12 +820,27 @@ export class WithdrawService {
     }
   }
 
+  /**
+   * The GoGoPass fee waiver this withdrawal earns, or `null`.
+   *
+   * Free-trial members follow the owner-approved trial policy through the
+   * shared resolver (the status's `trialFeeWaiverAllowance` uses the same
+   * one): at most one waiver during the trial, one trial waiver per payout
+   * bank account ever, none after 2+ refunds, and none when a prerequisite is
+   * missing (fail closed). A claim (`session` set) must know the payout
+   * account, so a lane without one (MiniPay) gets no trial waiver; the preview
+   * has no account yet and checks the member only, and the claim inside the
+   * withdrawal transaction stays authoritative. The App Review sandbox row
+   * never reaches here: the benefit filter accepts only the accepted
+   * environment.
+   */
   private async resolveGoGoPassWithdrawalBenefit(input: {
     userId: Types.ObjectId;
     baseFee: number;
     currency: string;
     now: Date;
     session?: ClientSession;
+    payoutAccount?: { accountNumber: string };
   }): Promise<GoGoPassWithdrawalBenefit | null> {
     const membershipQuery = this.membershipModel.findOne({
       user_id: input.userId,
@@ -860,11 +892,29 @@ export class WithdrawService {
     const occupiedSlots = (await redemptionsQuery.exec()).map(
       (redemption) => redemption.slot,
     );
+    const periodType = normalizeGoGoPassPeriodType(
+      membership.provider_period_type,
+    );
+    const payoutFingerprint =
+      periodType === 'trial' && input.payoutAccount
+        ? goGoPassTrialPayoutFingerprint(input.payoutAccount)
+        : undefined;
+    const trial =
+      periodType === 'trial'
+        ? await loadGoGoPassTrialBenefitContext(this.connection, {
+            payoutFingerprint,
+            requirePayoutFingerprint: input.session !== undefined,
+            session: input.session,
+            userId: input.userId,
+          })
+        : undefined;
     const waiver = resolveGoGoPassWithdrawWaiver({
       active: true,
       baseFee: input.baseFee,
       currency: input.currency,
       occupiedSlots,
+      periodType,
+      trial,
     });
     if (!waiver.eligible) return null;
 
@@ -875,7 +925,11 @@ export class WithdrawService {
       slot: waiver.slot,
       discount: waiver.discount,
       finalFee: waiver.finalFee,
-      remainingAfterClaim: Math.max(0, 2 - occupiedSlots.length - 1),
+      remainingAfterClaim: waiver.remainingAfterClaim,
+      trial: waiver.trial,
+      ...(waiver.trial && trial?.policy === 'limited' && payoutFingerprint
+        ? { trialClaim: { payoutFingerprint } }
+        : {}),
     };
   }
 
@@ -3981,6 +4035,12 @@ export class WithdrawService {
               { session: rollbackSession },
             );
           if (releasedGoGoPassBenefit) {
+            // The waiver was never used, so its trial claim (member and payout
+            // account) is freed in the same rollback.
+            await releaseGoGoPassTrialWaiver(this.connection, {
+              session: rollbackSession,
+              withdrawId: record._id,
+            });
             await this.adminActivity.appendRequired(
               {
                 actor_type: 'system',
@@ -5347,6 +5407,10 @@ export class WithdrawService {
               currency,
               now: new Date(),
               session,
+              // The account this withdrawal pays to; only the keyed
+              // fingerprint of its digits is used (one trial waiver per
+              // bank account, whatever bank name was typed).
+              payoutAccount: { accountNumber },
             });
         if (gogopassBenefit) {
           preview = {
@@ -5474,11 +5538,31 @@ export class WithdrawService {
                 base_fee: preview.base_fee,
                 discount_amount: gogopassBenefit.discount,
                 final_fee: gogopassBenefit.finalFee,
+                // Satang expand (brief §5.4): omitted, never guessed, when an
+                // amount is not exact in satang; the backfill audit reports it.
+                ...(gogopassWaiverMinorUnits({
+                  baseFee: preview.base_fee,
+                  discount: gogopassBenefit.discount,
+                  finalFee: gogopassBenefit.finalFee,
+                }) ?? {}),
                 policy_version: 'gogopass-v1',
               },
             ],
             { session },
           );
+          if (gogopassBenefit.trialClaim) {
+            // Same transaction as the waiver: a concurrent claim for this
+            // member or payout account write-conflicts, the transaction
+            // retries, and the retry sees the claim and grants no waiver.
+            await claimGoGoPassTrialWaiver(this.connection, {
+              membershipId: gogopassBenefit.membershipId,
+              now: new Date(),
+              payoutFingerprint: gogopassBenefit.trialClaim.payoutFingerprint,
+              session,
+              userId: new Types.ObjectId(user._id),
+              withdrawId: record._id,
+            });
+          }
         }
         let companionAmount = 0;
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
@@ -5560,6 +5644,7 @@ export class WithdrawService {
                 period_end: gogopassBenefit.periodEnd.toISOString(),
                 discount: gogopassBenefit.discount,
                 final_fee: gogopassBenefit.finalFee,
+                ...(gogopassBenefit.trial ? { trial: true } : {}),
               },
             },
             session,
@@ -5876,6 +5961,7 @@ export class WithdrawService {
     let session: ClientSession | undefined;
     try {
       session = await this.connection.startSession();
+      const correctionSession = session;
       let outcome = {
         updatedIds: [] as string[],
         methodUpdated: false,
@@ -5956,6 +6042,14 @@ export class WithdrawService {
           }
           updatedIds.push(String(nextRow._id));
           if (previousNumber) previousAccountNumbers.add(previousNumber);
+          if (Number(row.gogopass_fee_waiver ?? 0) > 0) {
+            await this.recheckGoGoPassTrialWaiverOnCorrection({
+              accountNumber,
+              ownerId,
+              row: nextRow,
+              session: correctionSession,
+            });
+          }
         }
 
         const methodPatch: Record<string, string> = {
@@ -6021,6 +6115,116 @@ export class WithdrawService {
     } finally {
       await session?.endSession();
     }
+  }
+
+  /**
+   * Keeps a corrected withdrawal's free-trial waiver tied to the account the
+   * money now goes to (owner rule: one trial waiver per payout bank account
+   * ever). Runs in the correction's transaction for a row carrying a GoGoPass
+   * waiver; a paid-period or `full`-policy waiver holds no account claim and
+   * is left alone. When the new account already used a trial waiver, or
+   * cannot be fingerprinted, the waiver comes off (brief: the normal fee is
+   * charged) and, since it was never paid out, its monthly slot and the
+   * member's trial claim are freed exactly as a rejection frees them.
+   */
+  private async recheckGoGoPassTrialWaiverOnCorrection(input: {
+    accountNumber: string;
+    ownerId: Types.ObjectId;
+    row: {
+      _id?: unknown;
+      gogopass_fee_waiver?: number;
+      withdraw_fee_base?: number;
+    };
+    session: ClientSession;
+  }): Promise<void> {
+    const withdrawId = new Types.ObjectId(String(input.row._id));
+    const outcome = await moveGoGoPassTrialPayoutClaim(this.connection, {
+      newPayoutFingerprint: goGoPassTrialPayoutFingerprint({
+        accountNumber: input.accountNumber,
+      }),
+      now: new Date(),
+      session: input.session,
+      withdrawId,
+    });
+    if (outcome !== 'taken' && outcome !== 'unverifiable') return;
+
+    const baseFee = Number(input.row.withdraw_fee_base);
+    if (!Number.isFinite(baseFee) || baseFee < 0) {
+      // Never guess a fee on a money row: refuse the whole correction.
+      throw new ConflictException(
+        'The withdrawal fee could not be recalculated. Contact support.',
+      );
+    }
+    const released = await this.gogopassBenefitRedemptionModel
+      .findOneAndDelete(
+        {
+          benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+          withdraw_id: withdrawId,
+        },
+        { session: input.session },
+      )
+      .exec();
+    await releaseGoGoPassTrialWaiver(this.connection, {
+      session: input.session,
+      withdrawId,
+    });
+    const repriced = await this.withdrawModel
+      .updateOne(
+        mongoFilter({
+          _id: withdrawId,
+          user_id: input.ownerId,
+          method: 'bank_transfer',
+          status: 'pending',
+          gogopass_fee_waiver: input.row.gogopass_fee_waiver,
+        }),
+        {
+          $set: { withdraw_fee_discount: 0, withdraw_fee_final: baseFee },
+          $unset: {
+            gogopass_fee_waiver: '',
+            gogopass_benefit_period_start: '',
+            gogopass_benefit_period_end: '',
+            gogopass_benefit_slot: '',
+          },
+        },
+        { session: input.session },
+      )
+      .exec();
+    if (repriced.matchedCount !== 1) {
+      throw new ConflictException(
+        'The withdrawal changed while you were editing. Refresh and try again.',
+      );
+    }
+    await this.adminActivity.appendRequired(
+      {
+        actor_type: 'customer',
+        actor_id: String(input.ownerId),
+        actor_label: String(input.ownerId),
+        action: 'withdraw.gogopass_benefit.released',
+        entity_type: 'withdraw',
+        entity_id: String(withdrawId),
+        summary:
+          outcome === 'taken'
+            ? 'Removed the GoGoPass trial waiver: the corrected payout account already used a trial waiver'
+            : 'Removed the GoGoPass trial waiver: the corrected payout account could not be checked',
+        metadata: {
+          reason:
+            outcome === 'taken'
+              ? 'corrected_payout_account_trial_claimed'
+              : 'corrected_payout_account_unverifiable',
+          benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+          withdraw_id: String(withdrawId),
+          ...(released
+            ? {
+                redemption_id: String(released._id),
+                slot: released.slot,
+                discount_amount: released.discount_amount,
+              }
+            : {}),
+          withdraw_fee_final: baseFee,
+        },
+      },
+      input.session,
+    );
   }
 
   private async assertLegacyRankPayoutWinner(

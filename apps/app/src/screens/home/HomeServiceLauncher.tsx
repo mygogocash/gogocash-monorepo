@@ -1,5 +1,6 @@
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
+import { trackGoGoPassEntryTapped } from "@mobile/billing/gogopassTelemetry";
 import { useRouter } from "expo-router";
 import { View, StyleSheet } from "react-native";
 import { ServiceTile } from "@mobile/components/v2/ServiceTile";
@@ -51,7 +52,11 @@ export function HomeServiceLauncher({
             id={service.id}
             index={index}
             label={label}
-            onPress={() => openService(service.href)}
+            onPress={() => {
+              // GoGoPass funnel: the legacy and desktop All services tile.
+              if (service.id === "membership") trackGoGoPassEntryTapped("more_tile");
+              openService(service.href);
+            }}
           />
         );
       })}

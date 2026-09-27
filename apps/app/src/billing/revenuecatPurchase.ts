@@ -1,4 +1,5 @@
 import type {
+  GoGoPassAdmissionReason,
   GoGoPassEnrollmentPermitRequest,
   GoGoPassEnrollmentPermitReleaseResponse,
   GoGoPassEnrollmentPermitResponse,
@@ -8,9 +9,18 @@ import { ApiError } from "@mobile/api/client";
 import { randomUUID as createNativeUuid } from "expo-crypto";
 import type { GoGoPassSubscriptionStatus } from "./api";
 import {
+  resolveGoGoPassPlanChangeScope,
+  type GoGoPassClientPlatform,
+} from "@gogocash/contracts";
+import {
+  GOGOPASS_PURCHASE_CURRENCY,
+  isSameGoGoPassProduct,
+  RevenueCatClientError,
+  RevenueCatPaymentPendingError,
   RevenueCatPurchaseCancelledError,
   type GoGoPassBillingPeriod,
   type RevenueCatPlatformClient,
+  type RevenueCatReplacementMode,
 } from "./revenuecatClient.types";
 
 export type GoGoPassPurchaseErrorCode =
@@ -18,7 +28,11 @@ export type GoGoPassPurchaseErrorCode =
   | "entitlement_pending"
   | "identity_unavailable"
   | "operation_in_progress"
+  | "payment_pending"
   | "pilot_closed"
+  | "plan_change_elsewhere"
+  | "plan_change_unavailable"
+  | "plan_unchanged"
   | "restore_unavailable"
   | "sdk_unconfigured";
 
@@ -52,15 +66,122 @@ type PurchaseResult = {
   status: GoGoPassSubscriptionStatus;
 };
 
+export type GoGoPassPlanChangeDirection = "downgrade" | "upgrade";
+
+export type GoGoPassPlanChangeResult = {
+  readonly direction: GoGoPassPlanChangeDirection;
+  readonly outcome: "cancelled" | "changed" | "confirming" | "scheduled";
+  readonly status: GoGoPassSubscriptionStatus;
+};
+
+export type GoGoPassPlanChangeRequest = {
+  readonly direction: GoGoPassPlanChangeDirection;
+  readonly fromProductId: string;
+  readonly replacementMode: RevenueCatReplacementMode;
+};
+
+export function resolveGoGoPassClientPlatform(
+  os: string,
+): GoGoPassClientPlatform {
+  return os === "ios" || os === "android" ? os : "web";
+}
+
+/**
+ * Why the server does not admit a purchase right now, or null when it does.
+ * `admissionReason` is the real reason (the tolerant parser turns an unknown
+ * future code into `unavailable`); the frozen `purchaseBlockedReason` is its
+ * legacy projection, which an older server sends alone. Either one blocks:
+ * a server that stops sending the legacy field must not open checkout.
+ */
+export function resolveGoGoPassPurchaseBlock(
+  status: Pick<
+    GoGoPassSubscriptionStatus,
+    "admissionReason" | "purchaseBlockedReason"
+  >,
+): GoGoPassAdmissionReason | null {
+  return status.admissionReason ?? status.purchaseBlockedReason ?? null;
+}
+
+/**
+ * Owner decision 6: annual ranks above monthly. Moving up takes effect now
+ * with the unused time credited; moving down waits for the renewal. The App
+ * Store derives the same from the group ranking; Google Play needs the mode.
+ */
+const PLAN_CHANGE_REPLACEMENT_MODE: Record<
+  GoGoPassPlanChangeDirection,
+  RevenueCatReplacementMode
+> = {
+  downgrade: "DEFERRED",
+  upgrade: "WITH_TIME_PRORATION",
+};
+
+/**
+ * Whether this client may switch the member's period in its own store sheet,
+ * decided from the server status only (brief section 5.6). The server's
+ * `planChange.allowed` already folds in billing issues and a change that is
+ * already pending; the store that sold the subscription decides where the
+ * change happens. Anything unknown refuses.
+ */
+export function resolveGoGoPassPlanChangeRequest({
+  platform,
+  status,
+  target,
+}: {
+  platform: GoGoPassClientPlatform;
+  status: GoGoPassSubscriptionStatus;
+  target: GoGoPassBillingPeriod;
+}): GoGoPassPlanChangeRequest {
+  if (status.isActive !== true) {
+    throw new GoGoPassPurchaseError(
+      "plan_change_unavailable",
+      "Only an active GoGoPass subscription can change plan.",
+    );
+  }
+  const scope = resolveGoGoPassPlanChangeScope(status.store, platform);
+  if (scope === "other_store" || scope === "web") {
+    throw new GoGoPassPurchaseError(
+      "plan_change_elsewhere",
+      "This GoGoPass subscription changes plan where it was bought.",
+    );
+  }
+  const fromProductId = status.productId?.trim() ?? "";
+  if (
+    scope !== "this_store" ||
+    status.planChange?.allowed !== true ||
+    !fromProductId
+  ) {
+    throw new GoGoPassPurchaseError(
+      "plan_change_unavailable",
+      "The server does not allow a GoGoPass plan change right now.",
+    );
+  }
+  const direction: GoGoPassPlanChangeDirection =
+    target === "annual" ? "upgrade" : "downgrade";
+  return {
+    direction,
+    fromProductId,
+    replacementMode: PLAN_CHANGE_REPLACEMENT_MODE[direction],
+  };
+}
+
+function resolvePlanChangeOutcome(
+  request: GoGoPassPlanChangeRequest,
+  synced: GoGoPassSubscriptionStatus,
+): GoGoPassPlanChangeResult["outcome"] {
+  if (!synced.enabled || synced.isActive !== true) return "confirming";
+  // A downgrade is deferred by the store: the current plan runs to renewal.
+  if (request.direction === "downgrade") return "scheduled";
+  return synced.productId &&
+    !isSameGoGoPassProduct(synced.productId, request.fromProductId)
+    ? "changed"
+    : "confirming";
+}
+
 export type GoGoPassRetryAttemptPersistence = {
   clear(): Promise<void>;
   save(attemptId: string): Promise<void>;
 };
 
-const GOGOPASS_PURCHASE_TERMS = {
-  annual: { expectedCurrencyCode: "THB", expectedPrice: 490 },
-  monthly: { expectedCurrencyCode: "THB", expectedPrice: 49 },
-} as const;
 
 export function createGoGoPassPurchaseAttemptId(): string {
   try {
@@ -81,6 +202,7 @@ export function createGoGoPassPurchaseController({
   client,
   createAttemptId = createGoGoPassPurchaseAttemptId,
   initialRetryableAttemptId = null,
+  planChange,
   retryAttemptPersistence,
 }: {
   api: CustomerEntitlementApi;
@@ -89,6 +211,11 @@ export function createGoGoPassPurchaseController({
   client: RevenueCatPlatformClient;
   createAttemptId?: () => string;
   initialRetryableAttemptId?: string | null;
+  /**
+   * In-app plan change (slice B3). Absent means off: `changePlan` refuses.
+   * `enabled` is the fail-closed EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE flag.
+   */
+  planChange?: { enabled: boolean; platform: GoGoPassClientPlatform };
   retryAttemptPersistence?: GoGoPassRetryAttemptPersistence;
 }) {
   let operation: Promise<unknown> | null = null;
@@ -177,17 +304,15 @@ export function createGoGoPassPurchaseController({
     current: GoGoPassSubscriptionStatus,
     hasOwnedRetry = false,
   ): void => {
-    if (current.purchaseBlockedReason) {
-      if (
-        hasOwnedRetry &&
-        current.purchaseBlockedReason === "purchase_reconciliation_pending"
-      ) {
+    const blocked = resolveGoGoPassPurchaseBlock(current);
+    if (blocked) {
+      if (hasOwnedRetry && blocked === "purchase_reconciliation_pending") {
         return;
       }
       throw new GoGoPassPurchaseError(
-        current.purchaseBlockedReason === "pilot_capacity_reached"
+        blocked === "pilot_capacity_reached"
           ? "pilot_closed"
-          : current.purchaseBlockedReason === "purchase_reconciliation_pending"
+          : blocked === "purchase_reconciliation_pending"
             ? "operation_in_progress"
             : "billing_unavailable",
         "GoGoPass purchase is blocked by the server readiness check.",
@@ -366,7 +491,7 @@ export function createGoGoPassPurchaseController({
             {
               allowedProductIds: current.allowedProductIds ?? [],
               expectedAppUserId: configuration.appUserId,
-              ...GOGOPASS_PURCHASE_TERMS[period],
+              expectedCurrencyCode: GOGOPASS_PURCHASE_CURRENCY,
             },
             async () => {
               assertOperationOwner();
@@ -403,11 +528,126 @@ export function createGoGoPassPurchaseController({
               },
             };
           }
+          if (error instanceof RevenueCatPaymentPendingError) {
+            // Play took the order and waits for the money. The started permit
+            // stays with the server; the webhook activates when it clears.
+            throw new GoGoPassPurchaseError(
+              "payment_pending",
+              "The GoGoPass purchase is waiting for the payment to clear.",
+              { cause: error },
+            );
+          }
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.code === "GOGOPASS_ALREADY_ACTIVE"
+          ) {
+            // The server's last fence before the sheet: an entitlement was
+            // recorded since the reservation (another device, another store,
+            // the web). No sheet opened, so nothing was charged here; the
+            // member is simply already subscribed.
+            const activeStatus = await requireActiveReconciliation();
+            await clearRetryableAttempt(false);
+            return { outcome: "already_active", status: activeStatus };
+          }
           throw error;
         }
         const activeStatus = await requireActiveReconciliation();
         await clearRetryableAttempt(false);
         return { outcome: "active", status: activeStatus };
+      });
+    },
+
+    /**
+     * Switches an active member between monthly and yearly in the store that
+     * sold the subscription (brief section 6). Not an enrollment: no pilot
+     * permit is taken, and the store sheet runs with the product-change fence
+     * so it can never become a second, parallel subscription. The server
+     * re-projects the new product from RevenueCat (PRODUCT_CHANGE).
+     */
+    changePlan(
+      target: GoGoPassBillingPeriod,
+    ): Promise<GoGoPassPlanChangeResult> {
+      return runOperation(async () => {
+        if (!planChange?.enabled || !client.supportsPlanChange) {
+          throw new GoGoPassPurchaseError(
+            "plan_change_unavailable",
+            "In-app GoGoPass plan change is off on this build or platform.",
+          );
+        }
+        const configuration = await requireBillingConfiguration();
+        const { current } = configuration;
+        const request = resolveGoGoPassPlanChangeRequest({
+          platform: planChange.platform,
+          status: current,
+          target,
+        });
+        assertOperationOwner();
+        await client.configure({
+          apiKey: configuration.apiKey,
+          appUserId: configuration.appUserId,
+        });
+        assertOperationOwner();
+        try {
+          await client.purchase(
+            target,
+            {
+              allowedProductIds: current.allowedProductIds ?? [],
+              expectedAppUserId: configuration.appUserId,
+              expectedCurrencyCode: GOGOPASS_PURCHASE_CURRENCY,
+            },
+            async () => {
+              assertOperationOwner();
+            },
+            {
+              fromProductId: request.fromProductId,
+              replacementMode: request.replacementMode,
+            },
+          );
+        } catch (error) {
+          if (error instanceof RevenueCatPurchaseCancelledError) {
+            return {
+              direction: request.direction,
+              outcome: "cancelled",
+              status: current,
+            };
+          }
+          if (error instanceof RevenueCatPaymentPendingError) {
+            throw new GoGoPassPurchaseError(
+              "payment_pending",
+              "The GoGoPass plan change is waiting for the payment to clear.",
+              { cause: error },
+            );
+          }
+          if (
+            error instanceof RevenueCatClientError &&
+            error.code === "plan_unchanged"
+          ) {
+            throw new GoGoPassPurchaseError(
+              "plan_unchanged",
+              "The GoGoPass subscription is already on the selected plan.",
+              { cause: error },
+            );
+          }
+          throw error;
+        }
+        let synced: GoGoPassSubscriptionStatus;
+        try {
+          synced = await api.syncGoGoPassStatus();
+        } catch {
+          // The store accepted the change; the server has not confirmed it
+          // yet. The hourly refresh and the webhook finish the projection.
+          return {
+            direction: request.direction,
+            outcome: "confirming",
+            status: current,
+          };
+        }
+        return {
+          direction: request.direction,
+          outcome: resolvePlanChangeOutcome(request, synced),
+          status: synced,
+        };
       });
     },
 

@@ -96,6 +96,13 @@ ARG EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=0
 # until Play/ASC ads declarations and a dogfood profile exist. An omitted ARG
 # is undefined → enabled — the beta GoGoPass leak. AdMob has no web SDK.
 ARG EXPO_PUBLIC_ENABLE_REWARDED_ADS=0
+# GoGoPass upsell moments (withdraw fee + Quest award). Fail-CLOSED: only the
+# literal "1" enables them; ARG 0 keeps the default explicit.
+ARG EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL=0
+# In-app GoGoPass plan change (monthly <-> yearly). Fail-CLOSED: only the
+# literal "1" enables it, and it has no web surface (Web Billing members change
+# plan on the RevenueCat page). ARG 0 keeps the default explicit.
+ARG EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=0
 # VAPID public key for Web Push. Public by design; the private half is
 # server-side only and must never be baked into a client bundle.
 ARG EXPO_PUBLIC_VAPID_PUBLIC_KEY
@@ -137,6 +144,8 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=$EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS \
     EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=$EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY \
     EXPO_PUBLIC_ENABLE_REWARDED_ADS=$EXPO_PUBLIC_ENABLE_REWARDED_ADS \
+    EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL=$EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL \
+    EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=$EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE \
     EXPO_PUBLIC_VAPID_PUBLIC_KEY=$EXPO_PUBLIC_VAPID_PUBLIC_KEY \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
     EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID

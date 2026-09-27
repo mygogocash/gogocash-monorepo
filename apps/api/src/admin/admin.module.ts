@@ -81,6 +81,7 @@ import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
+import { AdminGoGoPassModule } from './gogopass/admin-gogopass.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
@@ -363,6 +364,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminScopeModule,
     AdminRoleModule,
     AdminNotificationModule,
+    // Read-only GoGoPass console (brief slice C1): /admin/gogopass/*.
+    AdminGoGoPassModule,
   ],
   controllers: [
     AdminController,

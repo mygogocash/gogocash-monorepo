@@ -72,6 +72,18 @@ export class NotificationDeliveryVars {
 
   @Prop({ type: String, required: false })
   detail?: string;
+
+  /**
+   * GoGoPass trial end, as an ISO-8601 UTC instant. The only non-preformatted
+   * var: the copy formats it per locale on the Bangkok clock when the row is
+   * re-rendered. Carries no money and no member data.
+   */
+  @Prop({ type: String, required: false })
+  endsAt?: string;
+
+  /** Closed store kind (`app_store` | `play_store` | `web`), never a raw id. */
+  @Prop({ type: String, required: false })
+  store?: string;
 }
 
 export const NotificationDeliveryVarsSchema = SchemaFactory.createForClass(

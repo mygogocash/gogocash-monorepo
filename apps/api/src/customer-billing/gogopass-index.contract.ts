@@ -114,6 +114,21 @@ export const GOGOPASS_REQUIRED_INDEXES: readonly GoGoPassRequiredIndex[] = [
   },
 ];
 
+/**
+ * A `revenuecat_app_user_id` lookup that `uniq_user_revenuecat_app_user_id`
+ * can serve. MongoDB plans a partial index only when the query itself
+ * restates the index's filter (`$type` is never inferred from an equality),
+ * so a bare `{ $in: ids }` scans the whole users collection on every
+ * webhook. The ids are non-empty strings already, so the result is the same.
+ */
+export function revenueCatAppUserIdLookup(appUserIds: readonly string[]): {
+  $gt: '';
+  $in: string[];
+  $type: 'string';
+} {
+  return { $gt: '', $in: [...appUserIds], $type: 'string' };
+}
+
 export function gogopassIndexMatches(
   index: GoGoPassIndexInfo,
   required: GoGoPassRequiredIndex,

@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import {
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,7 @@ import { countReferralInvites } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useGoGoPassChromeAnswer } from "@mobile/billing/useGoGoPassChromeAnswer";
 import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
@@ -55,6 +57,7 @@ import {
   useHostedActiveTabPress,
   useSuppressHostedBottomNav,
 } from "@mobile/navigation/bottomNavHost";
+import { withoutGoGoPassInLineMiniApp } from "@mobile/navigation/customerServiceRegistry";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -69,9 +72,11 @@ import {
   ME_LOCALE_ENDONYMS,
   ME_V2_FIXED_DESTINATIONS,
   isMeGoGoPassCardNavigable,
+  resolveMeGoGoPassTarget,
   resolveMeGoGoPassView,
   resolveMeSecondaryIdentity,
   resolveMeV2Menu,
+  toGoGoPassClientPlatform,
   type MeV2Row,
 } from "./meV2Model";
 import { useMeGoGoPassStatus } from "./useMeGoGoPassStatus";
@@ -140,13 +145,44 @@ export function CustomerMeV2Screen() {
   });
 
   // Same lists, same filters, same "Profile" exclusion as the legacy hub.
+  // GoGoPass (row and card) is additionally withheld in the LINE MINI App.
+  const inLineMiniApp = detectLineMiniAppRuntime();
   const subNavItems = filterHiddenProfileMenuItems(profileHubSubNavItems, chrome.features, access);
-  const menuItems = filterHiddenProfileMenuItems(legalMenuItems, chrome.features, access).filter(
-    (item) => item.label !== "Profile",
+  const hubMenuItems = (items: readonly (typeof legalMenuItems)[number][]) =>
+    withoutGoGoPassInLineMiniApp(
+      items.filter((item) => item.label !== "Profile"),
+      inLineMiniApp,
+    );
+  const offerMenuItems = hubMenuItems(
+    filterHiddenProfileMenuItems(legalMenuItems, chrome.features, access),
   );
-  const membershipVisible = menuItems.some(
+  // The market's app-chrome gate (rollback, country, cohort) hides the
+  // GoGoPass OFFER. It never hides a paying member (brief section 10: "Paid
+  // members keep their benefits"): while the build ships GoGoPass outside
+  // LINE, the status is read whatever the chrome says, and a member keeps the
+  // card (billing-issue warning included) and the GoGoPass row.
+  const membershipOfferVisible = offerMenuItems.some(
     (item) => item.href === ME_V2_FIXED_DESTINATIONS.membership,
   );
+  const gogopassReadable = isGoGoPassEnabled() && !inLineMiniApp;
+  const gogopass = useMeGoGoPassStatus(gogopassReadable);
+  // The promo and win-back sell, so like /membership they need the market's
+  // real "live" answer, never the compiled default a failed cold-start fetch
+  // settles the session chrome on.
+  const gogopassChrome = useGoGoPassChromeAnswer(gogopassReadable);
+  const gogopassOfferVisible =
+    membershipOfferVisible && gogopassChrome.settled && gogopassChrome.gogopass === "live";
+  const gogopassMember = gogopass.data?.enabled === true && gogopass.data.isActive === true;
+  const menuItems =
+    gogopassMember && !membershipOfferVisible
+      ? hubMenuItems(
+          filterHiddenProfileMenuItems(
+            legalMenuItems,
+            { ...chrome.features, gogopass: "live" },
+            access,
+          ),
+        )
+      : offerMenuItems;
   const inviteVisible = menuItems.some((item) => item.href === "/referral");
 
   const referral = useCustomerAccountResource<null, unknown>({
@@ -161,12 +197,15 @@ export function CustomerMeV2Screen() {
       ? countReferralInvites(referral.data)
       : null;
 
-  const gogopass = useMeGoGoPassStatus(membershipVisible);
   const gogopassView = resolveMeGoGoPassView({
-    visible: membershipVisible,
+    visible: gogopassReadable,
+    offerVisible: gogopassOfferVisible,
     state: gogopass.state,
     data: gogopass.data,
+    platform: toGoGoPassClientPlatform(Platform.OS),
+    now: Date.now(),
   });
+  const gogopassTarget = resolveMeGoGoPassTarget(gogopassView);
   const membershipCardNavigable = isMeGoGoPassCardNavigable(gogopassView);
   const menu = resolveMeV2Menu({ subNavItems, menuItems, membershipCardNavigable });
 
@@ -230,6 +269,10 @@ export function CustomerMeV2Screen() {
     [navigate],
   );
   const isBeta = useCallback((href: string) => profileRowShowsBeta(href, chrome), [chrome]);
+  const openGoGoPass = () => {
+    if (gogopassTarget?.kind === "external") openExternalUrl(gogopassTarget.url);
+    else if (gogopassTarget) navigate(gogopassTarget.href);
+  };
 
   const hasSession = Boolean(session?.access_token);
   if (isProfileResourceBlocking(profileResource.status, hasSession)) {
@@ -316,13 +359,13 @@ export function CustomerMeV2Screen() {
           </MeIdentityCard>
         </Rise>
         <LineMiniAppSignInSetupCard
-          inLineMiniApp={detectLineMiniAppRuntime()}
+          inLineMiniApp={inLineMiniApp}
           phone={resolveProfilePhone(session)}
         />
         {gogopassView.kind !== "hidden" ? (
           <Rise id="gogopass" index={2}>
             <MeGoGoPassCard
-              onOpen={() => navigate(ME_V2_FIXED_DESTINATIONS.membership)}
+              onOpen={openGoGoPass}
               onRetry={() => void gogopass.refetch()}
               view={gogopassView}
             />
