@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import {
   ENGAGEMENT_FORBIDDEN_ITEM_FIELDS,
   HOME_FEED_INTERLEAVE_PATTERN,
@@ -12,6 +12,7 @@ import {
   type HomeFeedResponse,
 } from '@gogocash/contracts';
 import { Types } from 'mongoose';
+import { toCouponFlashSaleItem } from '../flash-sale/flash-sale-items';
 import type { HomeFeedQueryDto } from './dto/home-feed-query.dto';
 import {
   HOME_FEED_ENABLED_ENV,
@@ -367,6 +368,40 @@ describe('HomeFeedService cursor validation', () => {
   });
 });
 
+describe('HomeFeedService offer pool cap', () => {
+  it('loads the whole market catalogue (far above 500 offers) and logs if the cap is ever hit', async () => {
+    const { service, offers } = setup();
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      await page(service, { country: 'TH' });
+      const cap = offers.chain.limit.mock.calls[0][0] as number;
+      // A 1000+ brand market must not lose its newer brands' cards, coupons
+      // and deals to an `_id`-ordered truncation.
+      expect(cap).toBeGreaterThanOrEqual(5000);
+      expect(warn).not.toHaveBeenCalled();
+
+      const full = setup({
+        offers: Array.from({ length: cap }, (_, i) => ({
+          ...offerRows()[0],
+          _id: oid(0x500000 + i),
+          offer_id: 10_000 + i,
+          merchant_id: 10_000 + i,
+          brand_id: undefined,
+          offer_name_display: `Brand ${i}`,
+        })),
+      });
+      await page(full.service, { country: 'TH' });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('home_feed_offer_pool_truncated market=TH'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe('HomeFeedService market scoping', () => {
   it('scopes every pool to the market and the shop-detail gate', async () => {
     const { service, offers, coupons, deals, brands } = setup();
@@ -400,9 +435,17 @@ describe('HomeFeedService market scoping', () => {
     expect(couponFilter.archived_at).toEqual({ $exists: false });
     expect(couponFilter.disabled).toEqual({ $ne: true });
     expect(couponFilter.end_date).toEqual({ $gte: '2026-09-27' });
-    expect(couponFilter.offer_id.$in.map(String).sort()).toEqual(
-      [...servable].sort(),
+    // `coupons.offer_id` resolves to a Mixed path at runtime, so Mongoose does
+    // not cast this filter: it must carry the stored ObjectIds themselves
+    // (plus the hex spelling for legacy string rows), or it matches nothing.
+    const couponParents = couponFilter.offer_id.$in as unknown[];
+    const objectIds = couponParents.filter(
+      (value): value is Types.ObjectId => value instanceof Types.ObjectId,
     );
+    expect(objectIds.map(String).sort()).toEqual([...servable].sort());
+    expect(
+      couponParents.filter((value) => typeof value === 'string').sort(),
+    ).toEqual([...servable].sort());
 
     const dealFilter = deals.find.mock.calls[0][0];
     expect(dealFilter).toEqual(
@@ -580,6 +623,42 @@ describe('HomeFeedService composition', () => {
     const { items } = await page(service);
     expect(items[0]).toEqual(expect.objectContaining({ value: expected }));
   });
+
+  it.each([
+    [{ discount: 20, discount_type: 'cash', discount_currency: 'thb' }],
+    [{ discount: 19.99, discount_type: 'cash', discount_currency: 'THB' }],
+    [{ discount: 20.005, discount_type: 'cash', discount_currency: 'THB' }],
+    [{ discount: 0.001, discount_type: 'cash', discount_currency: 'THB' }],
+    [{ discount: '1,000', discount_type: 'cash', discount_currency: 'USD' }],
+    [{ discount: 12.5, discount_type: 'percent' }],
+    [{ discount: '15', discount_type: 'percent' }],
+    [{ discount: 0, discount_type: 'percent' }],
+  ])(
+    'sends the same promo value and brand name as the Flash Sale card for %p',
+    async (fields) => {
+      // One coupon, one parent offer, one linked Brand: both v2 surfaces must
+      // print the same tag and the same brand name for it.
+      const row = coupon({
+        _id: C1,
+        name: 'Parity coupon',
+        offer_id: OFFER_A,
+        ...fields,
+      });
+      const { service } = setup({ coupons: [row] });
+      const { items } = await page(service);
+      const feed = items.find((item) => item.kind === 'coupon');
+      const flash = toCouponFlashSaleItem(row, offerRows()[0], brandRows()[0]);
+      expect(feed).toBeDefined();
+      expect(flash).not.toBeNull();
+      expect({
+        value: feed?.kind === 'coupon' ? feed.value : undefined,
+        brandName: feed?.brandName,
+      }).toEqual({
+        value: flash?.value,
+        brandName: flash?.brandName,
+      });
+    },
+  );
 
   it.each([
     [{ min_spend: '0', min_spend_currency: 'THB' }, null],

@@ -2,6 +2,7 @@ import {
   ConflictException,
   HttpException,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -119,6 +120,7 @@ function harness(member: Member = {}) {
     service,
     issuer,
     capture,
+    pointModel,
     recordIssued,
     appendRequired,
     checkins,
@@ -385,6 +387,25 @@ describe('DailyCheckinService', () => {
   });
 
   describe('claim', () => {
+    it("looks the day's Point row up with the index-served typed filter", async () => {
+      // `uniq_point_idempotency_key` is partial on `$type: 'string'`; a bare
+      // equality cannot use it and scans the whole points ledger inside the
+      // claim transaction. The fake matches both forms, so pin the shape.
+      const h = harness();
+      const findOne = jest.spyOn(h.pointModel, 'findOne');
+
+      await h.service.claim(MEMBER, bangkokNoon('2026-09-27'));
+
+      expect(findOne.mock.calls.map(([filter]) => filter)).toEqual([
+        {
+          idempotency_key: {
+            $eq: `daily_checkin:${MEMBER}:2026-09-27`,
+            $type: 'string',
+          },
+        },
+      ]);
+    });
+
     it('grants Day 1 once: one ledger row, one check-in row, and the status in the reply', async () => {
       const h = harness();
       const reply = await h.service.claim(MEMBER, bangkokNoon('2026-09-27'));
@@ -575,6 +596,191 @@ describe('DailyCheckinService', () => {
       expect(early.replayed).toBe(false);
       expect(early.granted).toMatchObject({ cycle_day: 2, points: 10 });
       expect(early.next_reset_at).toBe('2026-09-28T17:00:00.000Z');
+    });
+
+    it('never records a streak reset for a double tap racing across Bangkok midnight', async () => {
+      // Write skew: 23:59:59.999 (day D) and 00:00:00.000 (day D+1) insert
+      // different day keys, so the unique index alone lets the D+1 claim plan
+      // `gap` from a view that misses the uncommitted day-D row. Both claims
+      // write the shared last row, so the later one retries and continues.
+      const h = harness();
+      await h.service.claim(MEMBER, new Date('2026-09-25T05:00:00.000Z'));
+      await h.service.claim(MEMBER, new Date('2026-09-26T05:00:00.000Z'));
+
+      const [late, early] = await Promise.allSettled([
+        h.service.claim(MEMBER, new Date('2026-09-27T16:59:59.999Z')),
+        h.service.claim(MEMBER, new Date('2026-09-27T17:00:00.000Z')),
+      ]);
+
+      const rows = h.checkins
+        .committed({})
+        .sort((a, b) => String(a.day_key).localeCompare(String(b.day_key)));
+      expect(rows.map((row) => [row.day_key, row.cycle_day])).toEqual([
+        ['2026-09-25', 1],
+        ['2026-09-26', 2],
+        ['2026-09-27', 3],
+        ['2026-09-28', 4],
+      ]);
+      expect(late).toMatchObject({
+        status: 'fulfilled',
+        value: { day_key: '2026-09-27', granted: { cycle_day: 3 } },
+      });
+      expect(early).toMatchObject({
+        status: 'fulfilled',
+        value: {
+          day_key: '2026-09-28',
+          granted: { cycle_day: 4, streak_length: 4 },
+        },
+      });
+      expect(rows.map((row) => row.next_day_key)).toEqual([
+        '2026-09-26',
+        '2026-09-27',
+        '2026-09-28',
+        undefined,
+      ]);
+    });
+
+    describe('a day-D claim that loses Bangkok midnight to day D+1', () => {
+      const D_LAST_MS = new Date('2026-09-27T16:59:59.999Z');
+      const D1_MIDNIGHT = new Date('2026-09-27T17:00:00.000Z');
+      let warn: jest.SpyInstance;
+      let error: jest.SpyInstance;
+
+      beforeEach(() => {
+        warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => {});
+        error = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => {});
+      });
+
+      afterEach(() => {
+        warn.mockRestore();
+        error.mockRestore();
+      });
+
+      async function seedTwoDays(h: Harness) {
+        await h.service.claim(MEMBER, new Date('2026-09-25T05:00:00.000Z'));
+        await h.service.claim(MEMBER, new Date('2026-09-26T05:00:00.000Z'));
+      }
+
+      function dayRows(h: Harness) {
+        return h.checkins
+          .committed({})
+          .sort((a, b) => String(a.day_key).localeCompare(String(b.day_key)))
+          .map((row) => [row.day_key, row.cycle_day]);
+      }
+
+      function expectSuperseded(caught: unknown) {
+        expect(caught).toBeInstanceOf(ConflictException);
+        expect(errorBody(caught).code).toBe('DAILY_CHECKIN_SUPERSEDED');
+        expect(warn).toHaveBeenCalledWith('daily_checkin_claim_superseded');
+        expect(error).not.toHaveBeenCalled();
+      }
+
+      it('is refused as superseded (409, a warning, not a 500) once D+1 is recorded, and writes nothing', async () => {
+        const h = harness();
+        await seedTwoDays(h);
+        const early = await h.service.claim(MEMBER, D1_MIDNIGHT);
+        expect(early.granted).toMatchObject({ cycle_day: 1, streak_length: 1 });
+
+        const caught = await h.service.claim(MEMBER, D_LAST_MS).catch((e) => e);
+
+        expectSuperseded(caught);
+        expect(dayRows(h)).toEqual([
+          ['2026-09-25', 1],
+          ['2026-09-26', 2],
+          ['2026-09-28', 1],
+        ]);
+        expect(h.points.committed({})).toHaveLength(3);
+      });
+
+      it('answers a status read on the older day the same way', async () => {
+        const h = harness();
+        await seedTwoDays(h);
+        await h.service.claim(MEMBER, D1_MIDNIGHT);
+        expectSuperseded(
+          await h.service.getStatus(MEMBER, D_LAST_MS).catch((e) => e),
+        );
+      });
+
+      it('is refused as superseded when both race and D+1 starts first', async () => {
+        const h = harness();
+        await seedTwoDays(h);
+
+        const [early, late] = await Promise.allSettled([
+          h.service.claim(MEMBER, D1_MIDNIGHT),
+          h.service.claim(MEMBER, D_LAST_MS),
+        ]);
+
+        expect(early).toMatchObject({
+          status: 'fulfilled',
+          value: { day_key: '2026-09-28', replayed: false },
+        });
+        expect(late.status).toBe('rejected');
+        expectSuperseded((late as PromiseRejectedResult).reason);
+        expect(dayRows(h)).toEqual([
+          ['2026-09-25', 1],
+          ['2026-09-26', 2],
+          ['2026-09-28', 1],
+        ]);
+      });
+
+      it('still answers its own grant when it committed first and D+1 commits before its read-back', async () => {
+        const h = harness();
+        await seedTwoDays(h);
+        // Hold the day-D request between its commit and its read-back (the
+        // session end sits between the two) while the D+1 claim commits.
+        const db = h.checkinModel.db as {
+          startSession: () => Promise<FakeSession>;
+        };
+        const start = db.startSession;
+        let early: Promise<unknown> | undefined;
+        db.startSession = async () => {
+          db.startSession = start;
+          const session = await start();
+          const end = session.endSession.bind(session);
+          session.endSession = async () => {
+            await end();
+            early = h.service.claim(MEMBER, D1_MIDNIGHT);
+            await early;
+          };
+          return session;
+        };
+
+        const late = await h.service.claim(MEMBER, D_LAST_MS);
+
+        expect(late).toMatchObject({
+          day_key: '2026-09-27',
+          replayed: false,
+          granted: { cycle_day: 3, streak_length: 3 },
+          cycle: { current_day: 3, claimed_today: true },
+        });
+        await expect(early).resolves.toMatchObject({
+          day_key: '2026-09-28',
+          granted: { cycle_day: 4, streak_length: 4 },
+        });
+        expect(dayRows(h)).toEqual([
+          ['2026-09-25', 1],
+          ['2026-09-26', 2],
+          ['2026-09-27', 3],
+          ['2026-09-28', 4],
+        ]);
+        expect(error).not.toHaveBeenCalled();
+      });
+
+      it('still fails closed as corruption (500, error log) on a row two or more days ahead', async () => {
+        const h = harness();
+        await seedTwoDays(h);
+        await h.service.claim(MEMBER, new Date('2026-09-30T05:00:00.000Z'));
+
+        const caught = await h.service.claim(MEMBER, D_LAST_MS).catch((e) => e);
+
+        expect(caught).toBeInstanceOf(InternalServerErrorException);
+        expect(error).toHaveBeenCalledWith('daily_checkin_state_invalid');
+        expect(h.points.committed({})).toHaveLength(3);
+      });
     });
 
     it.each([

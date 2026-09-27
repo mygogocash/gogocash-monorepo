@@ -9,10 +9,8 @@ import {
   decodeHomeFeedCursor,
   encodeHomeFeedCursor,
   homeFeedSnapshotBucket,
-  isDisplayablePromoValue,
   parseIso2,
   type EngagementMoney,
-  type EngagementPromoValue,
   type HomeFeedBrandItem,
   type HomeFeedCouponItem,
   type HomeFeedCursor,
@@ -21,7 +19,7 @@ import {
   type HomeFeedItemKind,
   type HomeFeedResponse,
 } from '@gogocash/contracts';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { resolveXtraMarketCountry } from 'src/involve-xtra/involve-xtra.markets';
@@ -38,6 +36,13 @@ import {
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import type { HomeFeedQueryDto } from './dto/home-feed-query.dto';
 import {
+  boundedCardText,
+  couponPromoValue,
+  decimalToMinor,
+  engagementBrandName,
+  isoCurrency,
+} from './engagement-card-values';
+import {
   BRAND_PRESENTATION_SELECT,
   SHOP_DETAIL_GATE_FILTER,
   passesShopDetailGate,
@@ -46,7 +51,6 @@ import {
   couponBangkokBoundary,
   isPublicCouponEligible,
   parseBoolean,
-  parseOptionalNumber,
 } from './public-coupon-eligibility';
 import { Coupon } from './schemas/coupon.schema';
 import { Offer } from './schemas/offer.schema';
@@ -97,8 +101,15 @@ const HOME_FEED_SNAPSHOT_MAX_ITEMS = 120;
  * Query caps. The live catalogue is a few hundred offers and well under fifty
  * coupons, so these never bite today; they bound a public read that has no
  * operator between the catalogue and the response.
+ *
+ * The offer cap is different in kind: the offers it loads are the parent
+ * universe for all three pools. A coupon or deal is served only when its
+ * parent was loaded, and the brand pool ranks only loaded offers, so an
+ * `_id`-ordered truncation silently drops every newer brand's card, coupons
+ * and deals. It therefore sits an order of magnitude above any real market
+ * catalogue, and reaching it is logged (`home_feed_offer_pool_truncated`).
  */
-const OFFER_POOL_QUERY_LIMIT = 500;
+const OFFER_POOL_QUERY_LIMIT = 5000;
 const COUPON_POOL_QUERY_LIMIT = 200;
 const DEAL_POOL_QUERY_LIMIT = 200;
 
@@ -108,7 +119,6 @@ const SNAPSHOT_CACHE_MAX_MARKETS = 64;
 /** Markets are ISO-2; an absent or blank country is Thailand (M0.5). */
 const DEFAULT_FEED_MARKET = 'TH';
 
-const TITLE_MAX_CHARS = 160;
 const IMAGE_URL_MAX_CHARS = 2048;
 
 const OFFER_POOL_SELECT = [
@@ -252,16 +262,6 @@ function idOf(value: unknown): string | null {
   return /^[a-f0-9]{24}$/i.test(id) ? id.toLowerCase() : null;
 }
 
-function boundedText(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  const chars = Array.from(trimmed);
-  return chars.length > TITLE_MAX_CHARS
-    ? chars.slice(0, TITLE_MAX_CHARS).join('').trimEnd()
-    : trimmed;
-}
-
 function nonEmpty(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -277,50 +277,6 @@ function safeHttpsImageUrl(value: unknown): string | null {
   } catch {
     return null;
   }
-}
-
-function isoCurrency(value: unknown): string | null {
-  const text = nonEmpty(value)?.toUpperCase();
-  return text && /^[A-Z]{3}$/.test(text) ? text : null;
-}
-
-/**
- * A plain decimal with at most two fractional digits -> integer hundredths,
- * parsed from the digits rather than through binary floating point. Commas are
- * read as thousands separators. Anything else (exponents, three decimals,
- * words, zero or negative) is `null`.
- */
-function decimalToMinor(value: unknown): number | null {
-  let text: string;
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return null;
-    text = String(value);
-  } else if (typeof value === 'string') {
-    text = value.trim().replace(/,/g, '');
-  } else {
-    return null;
-  }
-  const match = text.match(/^(\d{1,12})(?:\.(\d{1,2}))?$/);
-  if (!match) return null;
-  const minor =
-    Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-  return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
-}
-
-function couponPromoValue(coupon: LeanRow): EngagementPromoValue | null {
-  let value: EngagementPromoValue | null = null;
-  if (coupon.discount_type === 'percent') {
-    const percent = parseOptionalNumber(coupon.discount);
-    value = percent === null ? null : { type: 'percent', percent };
-  } else if (coupon.discount_type === 'cash') {
-    const amountMinor = decimalToMinor(coupon.discount);
-    const currency = isoCurrency(coupon.discount_currency);
-    value =
-      amountMinor !== null && currency
-        ? { type: 'cash', amountMinor, currency }
-        : null;
-  }
-  return isDisplayablePromoValue(value) ? value : null;
 }
 
 function couponMinSpend(coupon: LeanRow): EngagementMoney | null {
@@ -534,6 +490,11 @@ export class HomeFeedService {
       .limit(OFFER_POOL_QUERY_LIMIT)
       .lean()
       .exec()) as unknown as LeanRow[];
+    if (offers.length >= OFFER_POOL_QUERY_LIMIT) {
+      this.logger.warn(
+        `home_feed_offer_pool_truncated market=${market} limit=${OFFER_POOL_QUERY_LIMIT}`,
+      );
+    }
 
     const servable = offers.filter(
       (offer) => idOf(offer._id) && isServableParentOffer(offer, marketTokens),
@@ -566,10 +527,7 @@ export class HomeFeedService {
         (brand ?? {}) as Brand,
         offer as unknown as Offer,
       ) as unknown as LeanRow;
-      const brandName =
-        boundedText(brand?.brand_name) ||
-        boundedText(offer.offer_name_display) ||
-        boundedText(offer.offer_name);
+      const brandName = engagementBrandName(offer, brand);
       if (!brandName) continue;
       const cashbackRate = resolveOfferCashbackLabel(projected) || null;
       parents.set(offerId, {
@@ -592,11 +550,21 @@ export class HomeFeedService {
     now: Date,
     horizon: Date,
   ): Promise<HomeFeedCouponItem[]> {
+    // `coupons.offer_id` is declared with the `Types.ObjectId` value class,
+    // which resolves to a Mixed path at runtime
+    // (`CouponSchema.path('offer_id').instance === 'Mixed'`), so Mongoose does
+    // NOT cast this filter. Coupons are written with an ObjectId
+    // (`OfferService.updateCoupon`), so the filter must carry ObjectIds; the
+    // hex spelling also matches any legacy row stored as a string. The rows
+    // are re-keyed through `idOf` below, which reads both.
+    const parentIds = [...parents.keys()];
     const rows = (await this.couponModel
       .find({
         archived_at: { $exists: false },
         disabled: { $ne: true },
-        offer_id: { $in: [...parents.keys()] },
+        offer_id: {
+          $in: [...parentIds.map((id) => new Types.ObjectId(id)), ...parentIds],
+        },
         // A coupon's end date is a Bangkok calendar day ('YYYY-MM-DD…'), so
         // anything before today cannot be live. Eligibility is still decided
         // below by `isPublicCouponEligible`.
@@ -613,7 +581,7 @@ export class HomeFeedService {
       const id = idOf(row._id);
       const parentId = idOf(row.offer_id);
       const parent = parentId ? parents.get(parentId) : undefined;
-      const title = boundedText(row.name);
+      const title = boundedCardText(row.name);
       if (!id || !parent || !title) continue;
       // Live now and still live when this snapshot expires.
       if (
@@ -678,7 +646,7 @@ export class HomeFeedService {
       const id = idOf(row._id);
       const parentId = idOf(row.offerId);
       const parent = parentId ? parents.get(parentId) : undefined;
-      const title = boundedText(row.campaignName);
+      const title = boundedCardText(row.campaignName);
       if (!id || !parent || !title) continue;
       if (
         row.source !== INVOLVE_CAMPAIGN_SOURCE ||

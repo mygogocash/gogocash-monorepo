@@ -84,7 +84,10 @@ import {
 } from './quest-task.contract';
 import { normalizeHiddenBackupOfferIds } from './quest-hidden-backup-brands';
 import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
-import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
+import {
+  assertSamePointLedgerEffect,
+  pointLedgerKeyFilter,
+} from './point-ledger-idempotency';
 import {
   ADMIN_POINT_GRANT_CONVERSION_ID,
   ADMIN_POINT_RECIPIENT_MATCH_LIMIT,
@@ -465,7 +468,7 @@ export class PointService {
         // idempotent replay — points_granted must fire only on insert.
         const rawResult = (await this.pointModel
           .findOneAndUpdate(
-            { idempotency_key: key },
+            pointLedgerKeyFilter(key),
             { $setOnInsert: pointEntry },
             {
               upsert: true,
@@ -495,7 +498,7 @@ export class PointService {
         // Unique-key race: another writer already inserted. Treat as replay —
         // the winner emits; we must not double-fire analytics.
         const winner = await this.pointModel
-          .findOne({ idempotency_key: key })
+          .findOne(pointLedgerKeyFilter(key))
           .exec();
         if (winner) {
           const durable = assertSamePointLedgerEffect(winner, pointEntry);
@@ -603,7 +606,7 @@ export class PointService {
       try {
         await session.withTransaction(async () => {
           const existing = await this.pointModel
-            .findOne({ idempotency_key: idempotencyKey })
+            .findOne(pointLedgerKeyFilter(idempotencyKey))
             .session(session)
             .exec();
           if (existing) {
@@ -646,7 +649,7 @@ export class PointService {
         // winner owns the credit and the audit row; this caller must never
         // report a fresh one.
         const winner = await this.pointModel
-          .findOne({ idempotency_key: idempotencyKey })
+          .findOne(pointLedgerKeyFilter(idempotencyKey))
           .exec();
         // `points` has exactly one unique index, so the collided row should
         // always be readable. If it is not, surface the driver's own error
@@ -855,7 +858,7 @@ export class PointService {
       // idempotent replay — points_clawed_back must fire only on insert.
       const rawResult = (await this.pointModel
         .findOneAndUpdate(
-          { idempotency_key: key },
+          pointLedgerKeyFilter(key),
           { $setOnInsert: pointEntry },
           {
             upsert: true,
@@ -893,7 +896,7 @@ export class PointService {
       // Unique-key race: another writer already inserted. Treat as replay —
       // the winner emits; we must not double-fire analytics.
       const winner = await this.pointModel
-        .findOne({ idempotency_key: key })
+        .findOne(pointLedgerKeyFilter(key))
         .exec();
       if (winner) return assertSamePointLedgerEffect(winner, pointEntry);
       throw error;

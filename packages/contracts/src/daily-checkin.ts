@@ -56,11 +56,16 @@ export type DailyCheckinPointAction =
  * - `DAILY_CHECKIN_MISCONFIGURED` (503): bad `DAILY_CHECKIN_SCHEDULE` or TTL.
  * - `DAILY_CHECKIN_BOOST_UNAVAILABLE` (403): boost permit refused because today
  *   is unclaimed or the boost is already used.
+ * - `DAILY_CHECKIN_SUPERSEDED` (409): the request's Bangkok day is already
+ *   behind the member's ledger (a claim or read for day D arrived after day D+1
+ *   was recorded, e.g. a double tap straddling midnight). Nothing was written;
+ *   the app treats it like a replay and re-reads the status.
  */
 export const DAILY_CHECKIN_ERROR_CODES = [
   "DAILY_CHECKIN_DISABLED",
   "DAILY_CHECKIN_MISCONFIGURED",
   "DAILY_CHECKIN_BOOST_UNAVAILABLE",
+  "DAILY_CHECKIN_SUPERSEDED",
 ] as const;
 export type DailyCheckinErrorCode = (typeof DAILY_CHECKIN_ERROR_CODES)[number];
 

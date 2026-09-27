@@ -53,6 +53,19 @@ export class DailyCheckin {
   @Prop({ type: Types.ObjectId, required: false, ref: 'WithdrawFeeCoupon' })
   coupon_id?: Types.ObjectId;
 
+  /**
+   * Day key of the claim that was planned from this row (its successor),
+   * written in the successor's transaction. That write is the claim's
+   * per-member fence: two claims planned from the same last row — a double
+   * tap straddling Bangkok midnight, one for day D and one for D+1 — insert
+   * different `day_key`s, so without it both could commit and the D+1 row
+   * would record a streak reset (`gap`) although day D was claimed. Both now
+   * update this row, the loser gets a WriteConflict, and its retry plans from
+   * the winner's row. Internal: not exported to the member.
+   */
+  @Prop({ type: String, required: false, match: /^\d{4}-\d{2}-\d{2}$/ })
+  next_day_key?: string;
+
   createdAt?: Date;
 }
 

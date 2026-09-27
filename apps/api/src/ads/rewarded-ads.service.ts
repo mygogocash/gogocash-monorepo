@@ -56,6 +56,18 @@ export type RewardedAdSsvResult = {
 
 const BOOST_UNAVAILABLE_CODE: DailyCheckinErrorCode =
   'DAILY_CHECKIN_BOOST_UNAVAILABLE';
+const SUPERSEDED_CODE: DailyCheckinErrorCode = 'DAILY_CHECKIN_SUPERSEDED';
+
+/** Daily Rewards' 409 for a request whose Bangkok day is behind the ledger. */
+function isSupersededConflict(error: unknown): boolean {
+  if (!(error instanceof ConflictException)) return false;
+  const body = error.getResponse();
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === SUPERSEDED_CODE
+  );
+}
 
 /**
  * Everything but the boost counts toward the legacy `daily_bonus` cap and
@@ -286,7 +298,7 @@ export class RewardedAdsService {
     now: Date,
   ): Promise<RewardedAdPermitResult> {
     if (!isDailyCheckinEnabled()) throw this.boostUnavailable();
-    const quote = await this.dailyCheckin.todayBoostQuote(userId, now);
+    const quote = await this.boostQuote(userId, now);
     if (!quote || !isValidBoostSnapshot(quote.boost_points)) {
       throw this.boostUnavailable();
     }
@@ -326,6 +338,22 @@ export class RewardedAdsService {
       throw error;
     }
     return { permitId, remainingToday: 0, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * Today's boost quote. A request for day D that lands after the member's
+   * day-D+1 claim gets `DAILY_CHECKIN_SUPERSEDED` from Daily Rewards; day D's
+   * boost is simply no longer on offer, so the boost answers with its own
+   * existing refusal (403 `DAILY_CHECKIN_BOOST_UNAVAILABLE`) and the app keeps
+   * one code to handle. Every other failure passes through unchanged.
+   */
+  private async boostQuote(userId: string, now: Date) {
+    try {
+      return await this.dailyCheckin.todayBoostQuote(userId, now);
+    } catch (error) {
+      if (isSupersededConflict(error)) throw this.boostUnavailable();
+      throw error;
+    }
   }
 
   /**

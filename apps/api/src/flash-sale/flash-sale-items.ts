@@ -1,13 +1,12 @@
 import { Types } from 'mongoose';
-import {
-  isDisplayablePromoValue,
-  type EngagementPromoValue,
-  type FlashSaleItem,
-} from '@gogocash/contracts';
+import type { FlashSaleItem } from '@gogocash/contracts';
 
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import type { Brand } from 'src/brand/schemas/brand.schema';
-import { parseOptionalNumber } from 'src/offer/public-coupon-eligibility';
+import {
+  couponPromoValue,
+  engagementBrandName,
+} from 'src/offer/engagement-card-values';
 import type { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveOfferCashbackLabel } from 'src/offer/top-brand.contract';
 
@@ -68,7 +67,6 @@ export const FLASH_SALE_OFFER_SELECT = [
 
 const MAX_MEDIA_URL_LENGTH = 2048;
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
 type Row = Record<string, unknown>;
 
@@ -106,34 +104,6 @@ export function flashSaleMediaUrl(value: unknown): string | null {
 }
 
 /**
- * The coupon's real discount as a promo tag, or null. Percent is sent as
- * stored; cash becomes integer hundredths (`amount × 100`) with its stored
- * ISO 4217 currency. A missing type or currency is null rather than a guess,
- * and `isDisplayablePromoValue` keeps "0% off" and "฿0" off every card.
- */
-export function couponPromoValue(coupon: Row): EngagementPromoValue | null {
-  const discount = parseOptionalNumber(coupon.discount);
-  if (discount === null) return null;
-  let value: unknown = null;
-  if (coupon.discount_type === 'percent') {
-    value = { type: 'percent', percent: discount };
-  } else if (coupon.discount_type === 'cash') {
-    const currency = trimmed(coupon.discount_currency).toUpperCase();
-    if (!CURRENCY_PATTERN.test(currency)) return null;
-    value = {
-      type: 'cash',
-      amountMinor: Math.round(discount * 100),
-      currency,
-    };
-  }
-  return isDisplayablePromoValue(value) ? value : null;
-}
-
-function brandName(offer: Row): string {
-  return trimmed(offer.offer_name_display) || trimmed(offer.offer_name);
-}
-
-/**
  * Logo and cover through the same Brand presentation every other public read
  * uses (the home feed, the shop page): the linked Brand's assets first, the
  * offer's legacy media as fallback, and only URLs on the GoGoCash media host.
@@ -167,7 +137,7 @@ export function toCouponFlashSaleItem(
 ): FlashSaleItem | null {
   const id = objectIdHex(coupon._id);
   const brandId = objectIdHex(offer._id);
-  const name = brandName(offer);
+  const name = engagementBrandName(offer, brand);
   const title = trimmed(coupon.name);
   if (!id || !brandId || !name || !title) return null;
   return {
@@ -192,7 +162,7 @@ export function toBrandFlashSaleItem(
   brand?: Row,
 ): FlashSaleItem | null {
   const id = objectIdHex(offer._id);
-  const name = brandName(offer);
+  const name = engagementBrandName(offer, brand);
   if (!id || !name) return null;
   return {
     kind: 'brand',

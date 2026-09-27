@@ -326,3 +326,130 @@ describe("HomeV2FloatingWidget", () => {
     expect(transform).toContain("translateY(648px)");
   });
 });
+
+describe("HomeV2FloatingWidget — stress", () => {
+  beforeEach(() => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_FLOATING_WIDGET", "1");
+    globalThis.localStorage.clear();
+    resetSessionEntrances();
+    resetFloatingWidgetSessionForTests();
+    state.widget = widget();
+    state.reduced = false;
+    state.openLink.mockClear();
+    state.track.mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const savedPosition = () =>
+    JSON.parse(globalThis.localStorage.getItem(FLOATING_WIDGET_POSITION_STORAGE_KEY) ?? "null");
+  /** The bubble's corner from the frame transform (the frame sits 22dp up-left of it). */
+  const corner = () => {
+    const transform = screen.getByTestId("home-v2-floating-widget").style.transform;
+    const x = Number(/translateX\((-?[\d.]+)px\)/.exec(transform)?.[1]);
+    const y = Number(/translateY\((-?[\d.]+)px\)/.exec(transform)?.[1]);
+    return { x: x + 22, y: y + 22 };
+  };
+
+  it("a drag far past every edge keeps the bubble in the frame and snaps it to the nearest side", async () => {
+    const view = render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+
+    pointer("mouseDown", bubble, 320, 650);
+    pointer("mouseMove", bubble, 300, 600);
+    pointer("mouseMove", bubble, -5_000, -5_000);
+    pointer("mouseUp", bubble, -5_000, -5_000);
+    await settle();
+    // Left edge (16dp inset), top of the range (headerBottom + 22 = 128).
+    expect(savedPosition()).toEqual({ v: 1, widgetId: "songkran_2026", side: "left", y: 128 });
+
+    pointer("mouseDown", bubble, 40, 150);
+    pointer("mouseMove", bubble, 60, 170);
+    pointer("mouseMove", bubble, 50_000, 50_000);
+    pointer("mouseUp", bubble, 50_000, 50_000);
+    await settle();
+    // Right edge, lowest top edge: 844 − 110 − 64 = 670.
+    expect(savedPosition()).toEqual({ v: 1, widgetId: "songkran_2026", side: "right", y: 670 });
+    expect(state.openLink).not.toHaveBeenCalled();
+
+    // The harness's shared values do not persist across renders, so the
+    // resting corner is read from a fresh mount of the saved drop.
+    view.unmount();
+    render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await screen.findByRole("link", { name: "Songkran rewards" });
+    expect(corner()).toEqual({ x: 390 - 16 - 64, y: 670 });
+  });
+
+  it("movement within 6dp (straight or diagonal) is a tap; anything past it is a drag", async () => {
+    render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+    // Separate, deliberate presses: two seconds apart, past the double-tap guard.
+    let clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const press = (dx: number, dy: number) => {
+      clock += 2_000;
+      pointer("mouseDown", bubble, 320, 650);
+      pointer("mouseMove", bubble, 320 + dx, 650 + dy);
+      pointer("mouseUp", bubble, 320 + dx, 650 + dy);
+      fireEvent.click(bubble, { clientX: 320 + dx, clientY: 650 + dy });
+    };
+    press(6, 0);
+    press(0, -6);
+    press(4, 4); // 5.66dp
+    expect(state.openLink).toHaveBeenCalledTimes(3);
+    press(7, 0);
+    press(5, 5); // 7.07dp
+    await settle();
+    expect(state.openLink).toHaveBeenCalledTimes(3);
+    expect(trackedCalls("floating_widget_clicked")).toHaveLength(3);
+  });
+
+  it("a rotation re-places the remembered side inside the new frame, and rotating back restores its height", async () => {
+    globalThis.localStorage.setItem(
+      FLOATING_WIDGET_POSITION_STORAGE_KEY,
+      JSON.stringify({ v: 1, widgetId: "songkran_2026", side: "left", y: 400 }),
+    );
+    // Landscape: 390 − 90 − 64 = 236 is the lowest the bubble may sit.
+    const landscape: FloatingWidgetBounds = { width: 844, height: 390, top: 80, bottom: 90 };
+    const view = render(<HomeV2FloatingWidget bounds={landscape} />);
+    await screen.findByRole("link", { name: "Songkran rewards" });
+    expect(corner()).toEqual({ x: 16, y: 236 });
+
+    // A frame too short for the bubble hides it rather than overlapping the tab bar.
+    view.rerender(<HomeV2FloatingWidget bounds={{ width: 844, height: 60, top: 0, bottom: 0 }} />);
+    expect(screen.queryByTestId("home-v2-floating-widget")).toBeNull();
+
+    // Back to portrait: the remembered height, not the landscape clamp.
+    view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await screen.findByRole("link", { name: "Songkran rewards" });
+    expect(corner()).toEqual({ x: 16, y: 400 });
+    expect(savedPosition()).toEqual({ v: 1, widgetId: "songkran_2026", side: "left", y: 400 });
+  });
+
+  it("a triple tap on × reports one dismissal", async () => {
+    render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await screen.findByRole("link", { name: "Songkran rewards" });
+    const hide = screen.getByRole("button", { name: "Hide until tomorrow" });
+    act(() => {
+      fireEvent.click(hide);
+      fireEvent.click(hide);
+      fireEvent.click(hide);
+    });
+    await settle();
+    expect(screen.queryByTestId("home-v2-floating-widget")).toBeNull();
+    expect(trackedCalls("floating_widget_dismissed")).toHaveLength(1);
+  });
+
+  it("a double tap on the bubble opens its destination once", async () => {
+    render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    const bubble = await screen.findByRole("link", { name: "Songkran rewards" });
+    act(() => {
+      fireEvent.click(bubble);
+      fireEvent.click(bubble);
+    });
+    expect(state.openLink).toHaveBeenCalledTimes(1);
+    expect(trackedCalls("floating_widget_clicked")).toHaveLength(1);
+  });
+});

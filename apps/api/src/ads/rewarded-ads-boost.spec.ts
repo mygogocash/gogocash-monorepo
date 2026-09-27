@@ -407,6 +407,43 @@ describe('RewardedAdsService — Daily Rewards boost (D4)', () => {
       expect(h.permits.docs).toHaveLength(0);
     });
 
+    it('refuses a day-D boost request that lost midnight to a day-D+1 claim with 403 DAILY_CHECKIN_BOOST_UNAVAILABLE, not 409 SUPERSEDED', async () => {
+      const h = harness();
+      await h.checkin.claim(MEMBER, day(0));
+      await h.checkin.claim(MEMBER, day(1));
+      // Day D's quote now throws 409 DAILY_CHECKIN_SUPERSEDED (the ledger is
+      // on D+1); the boost contract stays on its own refusal code.
+      await expect(
+        h.checkin.todayBoostQuote(MEMBER, day(0, 5)),
+      ).rejects.toThrow(ConflictException);
+      const error = await errorOf(
+        h.service.issuePermit(
+          MEMBER,
+          AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+          day(0, 5),
+        ),
+      );
+      expect(error).toBeInstanceOf(ForbiddenException);
+      expect(error.getStatus()).toBe(403);
+      expect(codeOf(error)).toBe('DAILY_CHECKIN_BOOST_UNAVAILABLE');
+      expect(h.permits.docs).toHaveLength(0);
+    });
+
+    it('lets every other todayBoostQuote failure through unchanged, including other 409s', async () => {
+      const h = harness();
+      const other = new ConflictException({ code: 'SOMETHING_ELSE' });
+      jest.spyOn(h.checkin, 'todayBoostQuote').mockRejectedValueOnce(other);
+      const error = await errorOf(
+        h.service.issuePermit(
+          MEMBER,
+          AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+          day(0, 5),
+        ),
+      );
+      expect(error).toBe(other);
+      expect(h.permits.docs).toHaveLength(0);
+    });
+
     it('issues a boost permit after today’s claim and snapshots day_key and boost_points', async () => {
       const h = harness();
       await h.checkin.claim(MEMBER, day(0));

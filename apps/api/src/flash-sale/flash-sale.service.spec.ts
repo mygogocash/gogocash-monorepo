@@ -661,6 +661,52 @@ describe('FlashSaleService.getCurrent', () => {
       expect(atEnd.status).toBe('none');
     });
 
+    it('never serves a cached coupon past its own Bangkok end', async () => {
+      const service = await build();
+      // No end_time: live through 2026-10-01 23:59:59.999 Bangkok.
+      const couponEnd = new Date('2026-10-01T16:59:59.999Z');
+      stubCampaign(
+        campaignDoc({
+          starts_at: new Date(couponEnd.getTime() - HOUR),
+          ends_at: new Date(couponEnd.getTime() + HOUR),
+        }),
+      );
+      couponFind.mockReturnValue(
+        query([
+          couponDoc(COUPON_A, SHOPEE, { end_date: '2026-10-01' }),
+          couponDoc(COUPON_B, LAZADA),
+        ]),
+      );
+      offerFind.mockReturnValue(
+        query([
+          offerDoc(SHOPEE, 'Shopee'),
+          offerDoc(LAZADA, 'Lazada'),
+          offerDoc(AGODA, 'Agoda'),
+        ]),
+      );
+
+      const before = await service.getCurrent(
+        'TH',
+        new Date(couponEnd.getTime() - 10_000),
+        ON,
+      );
+      expect(before.campaign?.items?.map((item) => item.id)).toContain(
+        COUPON_A.toHexString(),
+      );
+
+      // 5 s after Bangkok midnight, inside the 30 s TTL: the entry must have
+      // expired with the coupon, so the re-read drops it.
+      const after = await service.getCurrent(
+        'TH',
+        new Date(couponEnd.getTime() + 5_000),
+        ON,
+      );
+      expect(campaignFindOne).toHaveBeenCalledTimes(2);
+      expect(after.campaign?.items?.map((item) => item.id)).not.toContain(
+        COUPON_A.toHexString(),
+      );
+    });
+
     it('keeps markets apart', async () => {
       const service = await build();
       stubCampaign(null);

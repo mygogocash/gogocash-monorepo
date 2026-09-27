@@ -356,6 +356,30 @@ describe('adminCreatePoint', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('looks the ledger key up with the index-served typed filter, in and after the transaction', async () => {
+    // `uniq_point_idempotency_key` is partial on `$type: 'string'`; a bare
+    // `{ idempotency_key }` equality cannot use it and scans the whole ledger.
+    const harness = makeService({
+      create: async () => {
+        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+      },
+      existingLedgerRow: null,
+    });
+    const key = adminPointLedgerKey({
+      userId: MEMBER_ID,
+      action: GRANT_ACTION,
+      points: 500,
+    });
+
+    await expect(
+      harness.service.adminCreatePoint(INPUT, ACTOR),
+    ).rejects.toThrow('E11000 duplicate key');
+    expect(harness.findOne.mock.calls.map(([filter]) => filter)).toEqual([
+      { idempotency_key: { $eq: key, $type: 'string' } },
+      { idempotency_key: { $eq: key, $type: 'string' } },
+    ]);
+  });
+
   it('surfaces the original write error when no winner row can be read', async () => {
     // Defensive: `points` has one unique index, so an 11000 here should always
     // be findable. If it is not, the honest answer is the driver's own error —

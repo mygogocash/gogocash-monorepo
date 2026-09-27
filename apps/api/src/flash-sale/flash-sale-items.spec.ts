@@ -4,11 +4,11 @@ import { findForbiddenEngagementFields } from '@gogocash/contracts';
 import {
   FLASH_SALE_COUPON_SELECT,
   FLASH_SALE_OFFER_SELECT,
-  couponPromoValue,
   flashSaleMediaUrl,
   toBrandFlashSaleItem,
   toCouponFlashSaleItem,
 } from './flash-sale-items';
+import { couponPromoValue } from 'src/offer/engagement-card-values';
 
 const OFFER_ID = new Types.ObjectId('64b000000000000000000001');
 const COUPON_ID = new Types.ObjectId('64c000000000000000000001');
@@ -165,6 +165,15 @@ describe('couponPromoValue', () => {
     ],
     ['legacy row without a type', { discount: 50 }],
     ['non-numeric discount', { discount: 'fifty', discount_type: 'percent' }],
+    // Same strict money parse as the home feed: never rounded into a figure.
+    [
+      'cash with more than two decimals',
+      { discount: 20.005, discount_type: 'cash', discount_currency: 'THB' },
+    ],
+    [
+      'cash that would round to zero',
+      { discount: 0.001, discount_type: 'cash', discount_currency: 'THB' },
+    ],
   ])('returns null for %s (no invented or "0% off" tag)', (_label, row) => {
     expect(couponPromoValue(row)).toBeNull();
   });
@@ -217,6 +226,25 @@ describe('toCouponFlashSaleItem', () => {
     expect(item?.brandName).toBe('shopee_th');
     expect(item?.logoUrl).toBeNull();
     expect(item?.imageUrl).toBeNull();
+  });
+
+  it('names the card after the linked Brand first, like the home feed', () => {
+    const brand = { _id: BRAND_ID, brand_name: '  Shopee Official  ' };
+    const offer = offerRow({ brand_id: BRAND_ID });
+    expect(toCouponFlashSaleItem(couponRow(), offer, brand)?.brandName).toBe(
+      'Shopee Official',
+    );
+    expect(toBrandFlashSaleItem(offer, brand)).toMatchObject({
+      brandName: 'Shopee Official',
+      title: 'Shopee Official',
+    });
+    // A blank Brand name falls back to the offer display name.
+    expect(
+      toCouponFlashSaleItem(couponRow(), offer, {
+        _id: BRAND_ID,
+        brand_name: ' ',
+      })?.brandName,
+    ).toBe('Shopee');
   });
 
   it('skips a coupon with no usable title or brand name', () => {

@@ -553,3 +553,62 @@ describe("HomeV2MoreFeed > analytics and scroll", () => {
     expect(state.get).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("HomeV2MoreFeed > stress", () => {
+  it("a 500-row page renders one maximum page of cards (30), in bounded time", async () => {
+    state.get.mockResolvedValueOnce(couponsPage("c", 500, null));
+    const started = performance.now();
+    renderFeed();
+    await screen.findByRole("link", { name: /Coupon c0,/ });
+    const elapsed = performance.now() - started;
+    expect(screen.getAllByRole("link", { name: /^Siam Mall, Coupon c\d+,/ })).toHaveLength(30);
+    expect(screen.queryByRole("link", { name: /Coupon c30,/ })).toBeNull();
+    expect(elapsed).toBeLessThan(3_000);
+  });
+
+  it("a scroll storm (200 loadMore calls) and a retry storm after a failure each send one request", async () => {
+    let failNext: (reason: unknown) => void = () => {};
+    let resolveRetry: (value: unknown) => void = () => {};
+    state.get.mockResolvedValueOnce(couponsPage("a", 20, "cur1"));
+    state.get.mockReturnValueOnce(new Promise((_, reject) => (failNext = reject)));
+    state.get.mockReturnValueOnce(new Promise((done) => (resolveRetry = done)));
+    const { ref } = renderFeed();
+    await screen.findByText("Coupon a0");
+
+    act(() => {
+      for (let call = 0; call < 200; call += 1) ref.current?.loadMore();
+    });
+    await waitFor(() => expect(state.get).toHaveBeenCalledTimes(2));
+    await act(async () => failNext(new ApiError("boom", 503)));
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+
+    act(() => {
+      for (let call = 0; call < 50; call += 1) {
+        fireEvent.click(tryAgain);
+        ref.current?.loadMore();
+      }
+    });
+    await waitFor(() => expect(state.get).toHaveBeenCalledTimes(3));
+    expect(requestedPaths()[2]).toBe("/offer/home-feed?country=TH&cursor=cur1&limit=20");
+    await act(async () => resolveRetry(couponsPage("b", 20, null)));
+    expect(await screen.findByText("Coupon b0")).toBeTruthy();
+    expect(state.get).toHaveBeenCalledTimes(3);
+  });
+
+  it("a page of repeats, operator objects and hostile ids renders only the one real card", async () => {
+    state.get.mockResolvedValueOnce(
+      body([
+        coupon("c1"),
+        coupon("c1"),
+        { ...coupon("c2"), id: { $gt: "" } },
+        { ...coupon("c3"), brandId: "../../admin" },
+        { ...coupon("c4"), kind: { $in: ["coupon"] } },
+        coupon("c1"),
+      ]),
+    );
+    renderFeed();
+    await screen.findByRole("link", { name: /Coupon c1,/ });
+    expect(screen.getAllByRole("link", { name: /^Siam Mall, Coupon/ })).toHaveLength(1);
+    expect(document.body.innerHTML).not.toContain("admin");
+  });
+});

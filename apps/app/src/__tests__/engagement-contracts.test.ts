@@ -74,6 +74,7 @@ describe("daily check-in constants", () => {
       "DAILY_CHECKIN_DISABLED",
       "DAILY_CHECKIN_MISCONFIGURED",
       "DAILY_CHECKIN_BOOST_UNAVAILABLE",
+      "DAILY_CHECKIN_SUPERSEDED",
     ]);
   });
 });

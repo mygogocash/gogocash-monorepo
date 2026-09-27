@@ -20,7 +20,10 @@ import {
   SHOP_DETAIL_GATE_FILTER,
   passesShopDetailGate,
 } from 'src/offer/home-feed-parent-gate';
-import { isPublicCouponEligible } from 'src/offer/public-coupon-eligibility';
+import {
+  couponBangkokBoundary,
+  isPublicCouponEligible,
+} from 'src/offer/public-coupon-eligibility';
 import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { countryEligibilityClause } from 'src/utils/country';
@@ -54,13 +57,27 @@ type StoredCampaign = {
 
 type CacheEntry = {
   computedAt: number;
-  /** Never later than the next status boundary (startsAt or endsAt). */
+  /**
+   * Never later than the next status boundary (startsAt or endsAt), nor than
+   * the end of any coupon the answer lists.
+   */
   expiresAt: number;
   status: FlashSaleStatus;
   campaign: FlashSaleCampaign | null;
 };
 
 type ItemRef = { kind: FlashSaleRefKind; id: Types.ObjectId };
+
+type LiveItems = {
+  items: FlashSaleItem[];
+  /**
+   * The first instant a listed coupon stops being eligible (its inclusive
+   * Bangkok end + 1 ms), or null when no coupon is listed. The cache entry
+   * must not outlive it, or a coupon that ended at Bangkok midnight would
+   * stay on the bar for the rest of the 30 s TTL.
+   */
+  firstCouponExpiryMs: number | null;
+};
 
 function validDate(value: unknown): Date | null {
   return value instanceof Date && Number.isFinite(value.getTime())
@@ -273,7 +290,11 @@ export class FlashSaleService {
     }
 
     const expiresAt = Math.min(ttlEnd, endMs);
-    const items = await this.liveItems(doc.items, market, now);
+    const { items, firstCouponExpiryMs } = await this.liveItems(
+      doc.items,
+      market,
+      now,
+    );
     if (items.length === 0) {
       this.logger.warn(
         `flash_sale_live_without_items market=${market} campaign=${id}`,
@@ -282,7 +303,10 @@ export class FlashSaleService {
     }
     return {
       computedAt: nowMs,
-      expiresAt,
+      expiresAt:
+        firstCouponExpiryMs === null
+          ? expiresAt
+          : Math.min(expiresAt, firstCouponExpiryMs),
       status: 'live',
       campaign: { ...base, items },
     };
@@ -292,11 +316,13 @@ export class FlashSaleService {
     storedItems: unknown,
     market: string,
     now: Date,
-  ): Promise<FlashSaleItem[]> {
+  ): Promise<LiveItems> {
     const refs = itemRefs(storedItems);
     // Fail closed: without a market clause the offer read would be global.
     const marketClause = countryEligibilityClause(market);
-    if (refs.length === 0 || !marketClause) return [];
+    if (refs.length === 0 || !marketClause) {
+      return { items: [], firstCouponExpiryMs: null };
+    }
 
     const couponIds = refs
       .filter((ref) => ref.kind === 'coupon')
@@ -350,6 +376,7 @@ export class FlashSaleService {
     };
 
     const items: FlashSaleItem[] = [];
+    let firstCouponExpiryMs: number | null = null;
     for (const ref of refs) {
       const hex = ref.id.toHexString();
       let item: FlashSaleItem | null = null;
@@ -360,6 +387,20 @@ export class FlashSaleService {
           coupon && parent
             ? toCouponFlashSaleItem(coupon.row, parent, brandOf(parent))
             : null;
+        if (item && coupon) {
+          // Eligible means a parseable end, inclusive to the millisecond.
+          const end = couponBangkokBoundary(
+            coupon.row.end_date,
+            coupon.row.end_time,
+            true,
+          );
+          if (end !== null) {
+            firstCouponExpiryMs = Math.min(
+              firstCouponExpiryMs ?? Number.POSITIVE_INFINITY,
+              end + 1,
+            );
+          }
+        }
       } else {
         const offer = offerById.get(hex);
         item = offer ? toBrandFlashSaleItem(offer, brandOf(offer)) : null;
@@ -367,7 +408,7 @@ export class FlashSaleService {
       if (item) items.push(item);
       if (items.length >= FLASH_SALE_MAX_ITEMS) break;
     }
-    return items;
+    return { items, firstCouponExpiryMs };
   }
 
   /**

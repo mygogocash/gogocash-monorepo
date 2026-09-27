@@ -32,6 +32,7 @@ import {
   isDailyCheckinBoostUnavailableError,
   isDailyCheckinDisabledError,
   isDailyCheckinOfflineError,
+  isDailyCheckinSupersededError,
   isDailyCheckinTermsError,
   playDailyCheckinBoost,
 } from "./dailyCheckinApi";
@@ -92,6 +93,14 @@ export type UseDailyCheckinResult = {
 
 /** Re-read the status once this long after a rewarded ad whose mint is pending. */
 const BOOST_PENDING_RECHECK_MS = 5_000;
+/**
+ * The Terms prompt is an overlay on Home: accepting it fires no focus or
+ * foreground event, so a card walled by a 428 status read would stay walled.
+ * After the member opens the prompt from the card, the status is re-read this
+ * often, at most this many times (one minute), until it stops answering 428.
+ */
+const TERMS_RECHECK_MS = 5_000;
+const TERMS_RECHECK_LIMIT = 12;
 
 function sameAccount(
   current: MobileSessionIdentity | null,
@@ -145,7 +154,10 @@ export function useDailyCheckin(input: {
       }
       return createDailyCheckinApi(client, identity).getStatus();
     },
-    retry: false,
+    // A read that lost Bangkok midnight to a newer claim (409 SUPERSEDED) is
+    // settled a moment later; retry it once rather than show an error.
+    retry: (failures, error) => failures < 1 && isDailyCheckinSupersededError(error),
+    retryDelay: 500,
     staleTime: 30_000,
   });
 
@@ -169,11 +181,34 @@ export function useDailyCheckin(input: {
   const [claimTermsAt, setClaimTermsAt] = useState<number | null>(null);
   const [claiming, setClaiming] = useState(false);
   const claimInFlight = useRef(false);
-  const [celebration, setCelebration] = useState<DailyCheckinCelebration | null>(null);
+  // Per-member UI state is tagged with the account it belongs to: the card
+  // stays mounted across an account switch, and the next member must never
+  // see the last one's celebration, pending boost or Terms re-checks.
+  const accountKey = scope ?? "";
+  const [celebration, setCelebration] = useState<{
+    readonly scope: string;
+    readonly value: DailyCheckinCelebration;
+  } | null>(null);
+  const ownCelebration = celebration?.scope === accountKey ? celebration.value : null;
   const nonceRef = useRef(0);
 
+  /**
+   * Set each time the member opens the Terms prompt from the card, pinned to
+   * the data it happened on (like the claim failures above): the first
+   * successful read lifts the wall and ends the re-checks for good, so a later
+   * Terms change never starts them without a tap.
+   */
+  const [termsReview, setTermsReview] = useState<{
+    readonly scope: string;
+    readonly stamp: number;
+    readonly tap: number;
+  } | null>(null);
+
   const [boostPlaying, setBoostPlaying] = useState(false);
-  const [boostPendingDay, setBoostPendingDay] = useState<string | null>(null);
+  const [boostPending, setBoostPending] = useState<{ readonly scope: string; readonly day: string } | null>(
+    null,
+  );
+  const boostPendingDay = boostPending?.scope === accountKey ? boostPending.day : null;
   const [boostHidden, setBoostHidden] = useState(false);
   const boostInFlight = useRef(false);
 
@@ -248,10 +283,53 @@ export function useDailyCheckin(input: {
     return () => clearTimeout(timer);
   }, [boostPendingDay, refetchStatus]);
 
+  // Walled by a 428 status read after the member opened the Terms prompt:
+  // re-read until the wall lifts (the status answers) or the window closes.
+  // The read goes around the query on purpose: a refetch of a query with no
+  // data resets it to pending, which would flash the shimmer over the wall on
+  // every tick. Only a successful read lands in the cache; a 428 (or any other
+  // failure) leaves the wall exactly as it is.
+  const statusTermsWall = isDailyCheckinTermsError(statusError);
+  const termsRecheckInFlight = useRef(false);
+  const recheckTerms = useCallback(async () => {
+    const started = identityRef.current;
+    if (termsRecheckInFlight.current || !started) return;
+    termsRecheckInFlight.current = true;
+    try {
+      const client = await getSharedMobileApiClient(env.apiUrl);
+      if (!client) return;
+      const next = await createDailyCheckinApi(client, started).getStatus();
+      if (!sameAccount(identityRef.current, started)) return;
+      queryClient.setQueryData(statusKey, next);
+    } catch {
+      // Still 428 (not accepted yet) or unreachable: the next tick tries again.
+    } finally {
+      termsRecheckInFlight.current = false;
+    }
+  }, [env.apiUrl, queryClient, statusKey]);
+  useEffect(() => {
+    if (
+      !termsReview ||
+      termsReview.scope !== accountKey ||
+      termsReview.stamp !== dataStamp ||
+      !statusTermsWall
+    ) {
+      return;
+    }
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      void recheckTerms();
+      if (tries >= TERMS_RECHECK_LIMIT) clearInterval(timer);
+    }, TERMS_RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [accountKey, dataStamp, recheckTerms, statusTermsWall, termsReview]);
+
   const claim = useCallback(async () => {
     if (claimInFlight.current || !status || status.cycle.claimed_today) return;
     if (!identity || !scope) return;
     const started = identity;
+    const startedScope = scope;
     trackClientEvent("daily_reward_claim_tapped", { cycle_day: status.cycle.current_day });
     claimInFlight.current = true;
     setClaiming(true);
@@ -263,11 +341,16 @@ export function useDailyCheckin(input: {
       if (!client) throw new Error("Daily Rewards needs a signed-in API client.");
       const result = await createDailyCheckinApi(client, started).claim(key);
       if (!sameAccount(identityRef.current, started)) return;
+      // A status read that left before the claim committed (a focus or
+      // foreground re-read, pull-to-refresh) would land on top of this answer
+      // and bring Claim back. Drop it: the claim response is the newer truth.
+      await queryClient.cancelQueries({ queryKey: statusKey });
+      if (!sameAccount(identityRef.current, started)) return;
       queryClient.setQueryData(statusKey, statusFromClaim(result));
       // A replay is success (the original grant); re-read to be sure of state.
       if (result.replayed) void queryClient.invalidateQueries({ queryKey: statusKey });
       nonceRef.current += 1;
-      setCelebration({ nonce: nonceRef.current, grant: result.granted });
+      setCelebration({ scope: startedScope, value: { nonce: nonceRef.current, grant: result.granted } });
       playHaptic("rewardLanded");
       const line = dailyRewardsClaimAnnouncement(result.granted);
       AccessibilityInfo.announceForAccessibility(tc(line.template, line.values));
@@ -279,6 +362,10 @@ export function useDailyCheckin(input: {
         setClaimOfflineAt(stamp);
       } else if (isDailyCheckinTermsError(error)) {
         setClaimTermsAt(stamp);
+      } else if (isDailyCheckinSupersededError(error)) {
+        // The next Bangkok day was already claimed and nothing was written:
+        // not a failure. Re-read, as after a replay.
+        void queryClient.invalidateQueries({ queryKey: statusKey });
       } else {
         toast?.show(tc(DAILY_REWARDS_COPY.claimError), { variant: "error" });
       }
@@ -291,6 +378,7 @@ export function useDailyCheckin(input: {
   const watchBoost = useCallback(async () => {
     if (boostInFlight.current || !status || !boostOffer || !identity?.accountId) return;
     const started = identity;
+    const startedScope = accountKey;
     const userId = started.accountId?.trim() ?? "";
     trackClientEvent("daily_reward_boost_tapped", { cycle_day: status.cycle.current_day });
     const adUnitId = resolvePlatformRewardedAdUnitId({
@@ -320,10 +408,15 @@ export function useDailyCheckin(input: {
         refetchStatus: () => checkin.getStatus(),
       });
       if (!sameAccount(identityRef.current, started)) return;
-      if (outcome.status) queryClient.setQueryData(statusKey, outcome.status);
+      if (outcome.status) {
+        // Same rule as the claim: an older in-flight read must not undo this one.
+        await queryClient.cancelQueries({ queryKey: statusKey });
+        if (!sameAccount(identityRef.current, started)) return;
+        queryClient.setQueryData(statusKey, outcome.status);
+      }
       switch (outcome.result) {
         case "granted": {
-          setBoostPendingDay(null);
+          setBoostPending(null);
           playHaptic("rewardLanded");
           const text = tc(DAILY_REWARDS_COPY.boostGranted, { points: boostOffer.points });
           AccessibilityInfo.announceForAccessibility(text);
@@ -331,7 +424,7 @@ export function useDailyCheckin(input: {
           break;
         }
         case "pending":
-          setBoostPendingDay(dayKey);
+          setBoostPending({ scope: startedScope, day: dayKey });
           break;
         case "no_fill":
           toast?.show(tc(DAILY_REWARDS_COPY.boostNoFill), { variant: "info" });
@@ -357,7 +450,7 @@ export function useDailyCheckin(input: {
       boostInFlight.current = false;
       setBoostPlaying(false);
     }
-  }, [adClient, boostOffer, env, identity, queryClient, status, statusKey, tc, toast]);
+  }, [accountKey, adClient, boostOffer, env, identity, queryClient, status, statusKey, tc, toast]);
 
   const retry = useCallback(() => {
     if (signedIn) void statusQuery.refetch();
@@ -371,7 +464,11 @@ export function useDailyCheckin(input: {
       return;
     }
     setClaimTermsAt(null);
-  }, [tc, toast]);
+    // A fresh object each tap restarts the one-minute window.
+    setTermsReview((previous) => ({ scope: accountKey, stamp: dataStamp, tap: (previous?.tap ?? 0) + 1 }));
+    // Terms accepted earlier (after the re-check window closed): read now.
+    if (statusTermsWall) void recheckTerms();
+  }, [accountKey, dataStamp, recheckTerms, statusTermsWall, tc, toast]);
 
   return {
     phase,
@@ -382,7 +479,7 @@ export function useDailyCheckin(input: {
     claiming,
     boostPhase,
     boostOffer,
-    celebration,
+    celebration: ownCelebration,
     claim: () => {
       void claim();
     },

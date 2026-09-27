@@ -373,8 +373,10 @@ describe('DailyCheckinCouponIssuer.issue', () => {
         expires_at: existing.end_at,
       },
     });
+    // `$type` repeats the partial index filter so the planner can use
+    // uniq_withdraw_fee_coupon_source_key (a bare equality is a COLLSCAN).
     expect(model.findOne).toHaveBeenCalledWith({
-      source_key: `daily_checkin:${USER_ID}:cycle-1`,
+      source_key: { $eq: `daily_checkin:${USER_ID}:cycle-1`, $type: 'string' },
     });
     expect(model.create).not.toHaveBeenCalled();
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
@@ -466,9 +468,11 @@ describe('DailyCheckinCouponIssuer.issue', () => {
     let reads = 0;
     const model = {
       findOne: jest.fn((filter: Record<string, unknown>) => {
+        const wanted = (filter.source_key as { $eq?: unknown } | undefined)
+          ?.$eq;
         const snapshot =
           'source_key' in filter
-            ? (rows.find((row) => row.source_key === filter.source_key) ?? null)
+            ? (rows.find((row) => row.source_key === wanted) ?? null)
             : null;
         const chain = query(snapshot);
         // Both racers read before either writes: the check-then-insert race.

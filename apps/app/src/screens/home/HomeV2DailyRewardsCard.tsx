@@ -95,6 +95,8 @@ const BUTTON_HEIGHT = 44;
 const INFO_SIZE = 44;
 const BURST_MS = 1_200;
 const BURST_MS_DAY7 = 1_700;
+/** A second Use inside this window is the same tap bouncing, not a new intent. */
+const USE_COUPON_REPEAT_MS = 1_000;
 
 const BURST: readonly SparkleSpec[] = [
   { x: 0.1, y: 0.12, size: 10, tone: "goldLight" },
@@ -132,6 +134,7 @@ function DailyRewardsHost({
 }) {
   const data = useDailyCheckin({ enabled: true, adsEnabled, adClient });
   const router = useRouter();
+  const lastUseAtRef = useRef<number | null>(null);
   if (data.phase === "hidden") return null;
   return (
     <DailyRewardsCardView
@@ -144,6 +147,12 @@ function DailyRewardsHost({
       onRetry={data.retry}
       onReviewTerms={data.reviewTerms}
       onUseCoupon={(code) => {
+        // A double tap would push /withdraw twice: the hidden screen underneath
+        // takes the one-shot code and the one on top opens without it.
+        const now = Date.now();
+        const last = lastUseAtRef.current;
+        if (last !== null && now >= last && now - last < USE_COUPON_REPEAT_MS) return;
+        lastUseAtRef.current = now;
         // No props on purpose: the code is a bearer secret (analytics-schema).
         trackClientEvent("daily_reward_coupon_use_tapped", {});
         // Never in the URL: on web the router writes it into window.location,
@@ -529,6 +538,15 @@ function DailyRewardsLoading({ label }: { readonly label: string }) {
 /* Bottom bar and buttons                                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Large OS text (the same 1.3x line the track wraps at). One row cannot hold a
+ * sentence and a button at that size: the button keeps its natural width, the
+ * text column shrinks to nothing and a long label runs off the card.
+ */
+function useLargeText(): boolean {
+  return useWindowDimensions().fontScale >= LARGE_TEXT_SCALE;
+}
+
 function BottomBar({
   text,
   action,
@@ -540,12 +558,17 @@ function BottomBar({
 }) {
   const { colors } = useTheme();
   const quest = getServiceTone(colors, "quest");
+  // Large text stacks the action under the text, full width.
+  const stacked = useLargeText();
   return (
-    <View style={[styles.bar, { backgroundColor: quest.tint }]} testID="daily-rewards-bar">
+    <View
+      style={[styles.bar, stacked ? styles.barStacked : null, { backgroundColor: quest.tint }]}
+      testID="daily-rewards-bar"
+    >
       {text ? (
         <Text
           {...(textRole ? { role: textRole } : null)}
-          style={[styles.barText, { color: colors.ink }]}
+          style={[styles.barText, stacked ? styles.barTextStacked : null, { color: colors.ink }]}
           testID="daily-rewards-bar-text"
         >
           {text}
@@ -588,6 +611,7 @@ function PrimaryButton({
   readonly testID?: string;
 }) {
   const palette = useButtonColors();
+  const largeText = useLargeText();
   return (
     <SpringPressable
       accessibilityLabel={busy && busyLabel ? busyLabel : (accessibilityLabel ?? label)}
@@ -597,11 +621,12 @@ function PrimaryButton({
       disabled={busy}
       haptic="primaryPress"
       onPress={onPress}
-      style={grow ? styles.buttonGrow : null}
+      // The stacked bar already stretches its action; `flex: 1` in a column would size it from zero.
+      style={grow && !largeText ? styles.buttonGrow : null}
       testID={testID}
     >
       {busy ? <ActivityIndicator color={palette.ink} size="small" /> : null}
-      <Text numberOfLines={1} style={[styles.buttonText, { color: palette.ink }]}>
+      <Text numberOfLines={largeText ? 2 : 1} style={[styles.buttonText, { color: palette.ink }]}>
         {label}
       </Text>
     </SpringPressable>
@@ -642,12 +667,13 @@ function SecondaryButton({
 
 function SignInButton({ label }: { readonly label: string }) {
   const palette = useButtonColors();
+  const labelLines = useLargeText() ? 2 : 1;
   // Link asChild forwards style through a Slot that rejects arrays on web.
   const flat = useMemo(() => ({ ...styles.button, backgroundColor: palette.fill }), [palette.fill]);
   return (
     <Link asChild href={buildLoginRedirectWithCallback("/") as never}>
       <Pressable accessibilityLabel={label} accessibilityRole="link" style={flat} testID="daily-rewards-sign-in">
-        <Text numberOfLines={1} style={[styles.buttonText, { color: palette.ink }]}>
+        <Text numberOfLines={labelLines} style={[styles.buttonText, { color: palette.ink }]}>
           {label}
         </Text>
       </Pressable>
@@ -849,6 +875,16 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "500",
     paddingVertical: v2Space.xxs,
+  },
+  barStacked: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    paddingLeft: 6,
+  },
+  barTextStacked: {
+    // In a column `flex: 1` would size the text from a zero basis; let it take its own height.
+    flex: 0,
+    paddingHorizontal: v2Space.md - 6,
   },
   button: {
     minHeight: BUTTON_HEIGHT,

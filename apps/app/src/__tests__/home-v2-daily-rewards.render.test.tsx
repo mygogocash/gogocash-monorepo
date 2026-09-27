@@ -304,6 +304,31 @@ describe("HomeV2DailyRewardsCard — states", () => {
     await waitFor(() => expect(state.get).toHaveBeenCalledTimes(2));
   });
 
+  it("a claim superseded by the next Bangkok day is handled like a replay: no error toast, the status is re-read", async () => {
+    // Tapped at 23:59:59 while a claim for the next day already landed:
+    // the server wrote nothing and answers 409 DAILY_CHECKIN_SUPERSEDED.
+    state.get
+      .mockResolvedValueOnce(statusPayload({ currentDay: 3 }))
+      .mockResolvedValue(statusPayload({ currentDay: 1, claimedToday: true, dayKey: "2026-09-28" }));
+    state.post.mockRejectedValue(new ApiError("superseded", 409, "DAILY_CHECKIN_SUPERSEDED"));
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: "Claim today's +15" }));
+    await waitFor(() => expect(state.get).toHaveBeenCalledTimes(2));
+    await screen.findByText("Come back tomorrow for +10");
+    expect(state.toast).not.toHaveBeenCalled();
+    expect(state.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("a status read superseded at midnight retries once instead of showing an error", async () => {
+    state.get
+      .mockRejectedValueOnce(new ApiError("superseded", 409, "DAILY_CHECKIN_SUPERSEDED"))
+      .mockResolvedValue(statusPayload({ currentDay: 3 }));
+    renderCard();
+    expect(await screen.findByRole("button", { name: "Claim today's +15" })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load Daily Rewards")).toBeNull();
+    expect(state.get).toHaveBeenCalledTimes(2);
+  });
+
   it("a failed claim toasts once and keeps the claim available", async () => {
     state.get.mockResolvedValue(statusPayload({ currentDay: 3 }));
     state.post.mockRejectedValue(new ApiError("boom", 500));

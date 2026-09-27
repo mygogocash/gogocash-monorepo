@@ -40,7 +40,10 @@ import {
 } from 'src/ads/schemas/rewarded-ad-permit.schema';
 import type { AnalyticsContext } from 'src/analytics/analytics-context';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
+import {
+  assertSamePointLedgerEffect,
+  pointLedgerKeyFilter,
+} from 'src/point/point-ledger-idempotency';
 import { Point } from 'src/point/schemas/point.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { bangkokDayKey, nextBangkokDayStart } from 'src/utils/bangkok-day';
@@ -100,11 +103,13 @@ const LEDGER_CONVERSION_ID = 0;
 const COUPON_LANE_CURRENCY = 'THB';
 const WAIVER_REWARD: DailyCheckinReward = 'points_and_withdraw_fee_waiver';
 const MISCONFIGURED_CODE: DailyCheckinErrorCode = 'DAILY_CHECKIN_MISCONFIGURED';
+const SUPERSEDED_CODE: DailyCheckinErrorCode = 'DAILY_CHECKIN_SUPERSEDED';
 const UNAVAILABLE_MESSAGE = 'Daily Rewards is temporarily unavailable.';
 const MEMBER_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
 /** A `daily_checkins` row as read back (lean) or as just written. */
 type CheckinRow = {
+  _id?: unknown;
   user_id: unknown;
   day_key: string;
   cycle_id: string;
@@ -154,6 +159,20 @@ class CorruptCheckinStateError extends Error {
   }
 }
 
+/**
+ * The member's newest row is for the Bangkok day AFTER this request's day:
+ * a claim or read for day D that lost midnight to a day-D+1 claim (a double
+ * tap straddling midnight, or replicas a few ms apart). That is an ordering
+ * the request lost, not corrupted state: refuse it, write nothing, and let the
+ * client re-read. A row two or more days ahead is still corruption.
+ */
+class SupersededClaimError extends Error {
+  constructor() {
+    super('a later Bangkok day is already recorded');
+    this.name = 'SupersededClaimError';
+  }
+}
+
 function isDuplicateKeyError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -198,6 +217,13 @@ function grantOf(row: CheckinRow): DailyCheckinGrant {
 
 function ledgerKey(userHex: string, dayKey: string): string {
   return `${LEDGER_ACTION}:${userHex}:${dayKey}`;
+}
+
+/** The Bangkok day after `dayKey` (a validated `YYYY-MM-DD`). */
+function followingDayKey(dayKey: string): string {
+  return bangkokDayKey(
+    nextBangkokDayStart(new Date(`${dayKey}T12:00:00.000+07:00`)),
+  );
 }
 
 @Injectable()
@@ -313,7 +339,11 @@ export class DailyCheckinService implements OnModuleInit {
       await session.endSession();
     }
 
-    const after = await this.loadState(userOid, dayKey);
+    // Read back through this request's day only: a day-D+1 claim may have
+    // committed since, and the answer to a day-D claim is day D's state.
+    const after = await this.loadState(userOid, dayKey, undefined, {
+      throughDay: true,
+    });
     if (after.next.status !== 'claimed' || !after.last) {
       throw new ConflictException(
         'Your claim is still being processed. Please try again.',
@@ -376,6 +406,7 @@ export class DailyCheckinService implements OnModuleInit {
 
     const userHex = userOid.toHexString();
     const plan = this.planClaim(config, userHex, dayKey, state);
+    await this.fenceOnLastClaim(state.last, dayKey, session);
     const pointInserted = await this.writeLedger(userOid, plan, session);
 
     const coupon =
@@ -441,6 +472,30 @@ export class DailyCheckinService implements OnModuleInit {
   }
 
   /**
+   * Serialises claims that plan from the same last row. The unique
+   * `(user_id, day_key)` index only fences claims for the SAME day; two claims
+   * for adjacent days (a double tap straddling Bangkok midnight) insert
+   * different keys and, under snapshot isolation, the later-day one can plan
+   * from a snapshot missing the earlier-day row and record a streak reset
+   * (write skew). Writing the shared last row makes them conflict: the loser's
+   * WriteConflict is a TransientTransactionError, `withTransaction` retries it,
+   * and the retry plans from the winner's committed row. A member's first
+   * claim has no row to write and is not fenced this way; the worst case there
+   * is a Day 1 recorded twice, never a second grant for one day.
+   */
+  private async fenceOnLastClaim(
+    last: CheckinRow | null,
+    dayKey: string,
+    session: ClientSession,
+  ): Promise<void> {
+    if (!last?._id) return;
+    await this.checkinModel
+      .updateOne({ _id: last._id }, { $set: { next_day_key: dayKey } })
+      .session(session)
+      .exec();
+  }
+
+  /**
    * The Point row, in the claim's session. Returns whether this claim wrote
    * it. A row already holding the key must be the same effect, or the claim
    * fails closed with `POINT_IDEMPOTENCY_KEY_CONFLICT`.
@@ -459,7 +514,7 @@ export class DailyCheckinService implements OnModuleInit {
       idempotency_key: plan.pointKey,
     };
     const existing = await this.pointModel
-      .findOne({ idempotency_key: plan.pointKey })
+      .findOne(pointLedgerKeyFilter(plan.pointKey))
       .session(session)
       .lean()
       .exec();
@@ -491,13 +546,24 @@ export class DailyCheckinService implements OnModuleInit {
     return { ...status, granted: grantOf(state.last), replayed: true };
   }
 
+  /**
+   * The member's latest rows and the D2 verdict for `dayKey`. A newer row
+   * dated the next Bangkok day means this request lost midnight
+   * (`SupersededClaimError`); `throughDay` instead reads only rows up to
+   * `dayKey`, for answering a day-D claim that has already committed.
+   */
   private async loadState(
     userOid: Types.ObjectId,
     dayKey: string,
     session?: ClientSession,
+    options: { throughDay?: boolean } = {},
   ): Promise<MemberState> {
     const recent = (await this.checkinModel
-      .find({ user_id: userOid })
+      .find(
+        options.throughDay
+          ? { user_id: userOid, day_key: { $lte: dayKey } }
+          : { user_id: userOid },
+      )
       .sort({ day_key: -1 })
       .limit(DAILY_CHECKIN_CYCLE_LENGTH)
       .session(session ?? null)
@@ -506,6 +572,13 @@ export class DailyCheckinService implements OnModuleInit {
     try {
       recent.forEach(assertRow);
       const last = recent[0] ?? null;
+      if (
+        last &&
+        isDailyCheckinDayKey(dayKey) &&
+        last.day_key === followingDayKey(dayKey)
+      ) {
+        throw new SupersededClaimError();
+      }
       const next = nextCheckinState(
         {
           lastDayKey: last?.day_key ?? null,
@@ -834,8 +907,19 @@ export class DailyCheckinService implements OnModuleInit {
     return new Types.ObjectId(trimmed);
   }
 
-  /** Corrupted ledger state becomes a generic 500; everything else as-is. */
+  /**
+   * A lost midnight race becomes a 409 the client treats as a replay;
+   * corrupted ledger state becomes a generic 500; everything else as-is.
+   */
   private translate(error: unknown): unknown {
+    if (error instanceof SupersededClaimError) {
+      this.logger.warn('daily_checkin_claim_superseded');
+      return new ConflictException({
+        code: SUPERSEDED_CODE,
+        message:
+          'A newer Daily Rewards day is already recorded. Refresh to see it.',
+      });
+    }
     if (
       error instanceof CorruptCheckinStateError ||
       error instanceof RangeError

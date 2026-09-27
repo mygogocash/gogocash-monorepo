@@ -91,6 +91,19 @@ export function isDailyCheckinTermsError(error: unknown): boolean {
   return error instanceof ApiError && error.status === 428;
 }
 
+/**
+ * `409 DAILY_CHECKIN_SUPERSEDED`: the request's Bangkok day is already behind
+ * the member's ledger (a tap at 23:59:59 after the next day's claim landed).
+ * Nothing was written; like a replay, the remedy is to re-read the status.
+ */
+export function isDailyCheckinSupersededError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "DAILY_CHECKIN_SUPERSEDED"
+  );
+}
+
 /** Boost permit refused: today unclaimed, or the boost already used. */
 export function isDailyCheckinBoostUnavailableError(error: unknown): boolean {
   return (

@@ -16,15 +16,23 @@ export function questTaskV2LedgerKeyPrefix(questId: string): string {
 /**
  * Index-usable range for `uniq_point_idempotency_key` prefix scans.
  * Prefer this over an unanchored regex so Mongo can walk the unique index.
+ * That index is partial on `{ $type: 'string', $gt: '' }`, and the planner
+ * uses a partial index only when the query implies its filter: the bounds
+ * imply `$gt: ''` but not `$type`, so without the explicit `$type` the
+ * leaderboard `$match` is a COLLSCAN of the whole points ledger (MongoDB
+ * explain). The `$type` changes nothing that matches (see
+ * `pointLedgerKeyFilter` for the same fix on exact-key lookups).
  */
 export function questTaskV2LedgerKeyPrefixRange(questId: string): {
   $gte: string;
   $lt: string;
+  $type: 'string';
 } {
   const prefix = questTaskV2LedgerKeyPrefix(questId);
   return {
     $gte: prefix,
     $lt: `${prefix}\uffff`,
+    $type: 'string' as const,
   };
 }
 

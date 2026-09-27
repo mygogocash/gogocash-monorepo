@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { AppState } from "react-native";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { UseFlashSaleResult } from "@mobile/screens/home/flashSale/useFlashSale";
@@ -546,5 +547,96 @@ describe("/flash-sale route", () => {
     render(<FlashSaleRoute />);
     expect(screen.getByTestId("flash-sale-v2-screen")).toBeTruthy();
     await waitFor(() => expect(state.fetch).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("FlashSaleScreenV2 — stress", () => {
+  beforeEach(() => {
+    state.flag = true;
+    state.override = null;
+    state.fontScale = 1;
+    state.reducedMotion = false;
+    state.openLink.mockClear();
+    state.track.mockClear();
+    state.brandNav.mockClear();
+    state.fetch.mockReset();
+    vi.stubGlobal("fetch", state.fetch);
+    resetSessionEntrances();
+  });
+
+  it("500 items from a runaway server render at most 12 cards", async () => {
+    const items = Array.from({ length: 500 }, (_, index) => ({
+      ...couponItem,
+      id: `c${index}`,
+      brandId: `offer-${index}`,
+    }));
+    respondWith(livePayload(items));
+    const started = performance.now();
+    render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    const elapsed = performance.now() - started;
+    expect(screen.getAllByTestId(/^flash-sale-v2-item-coupon-/)).toHaveLength(12);
+    // Bounded work: the grid never grows with the payload.
+    expect(elapsed).toBeLessThan(3_000);
+  });
+
+  it("a repeated item renders one card, and React never sees two children with one key", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      respondWith(livePayload([couponItem, couponItem, brandItem, brandItem, couponItem]));
+      render(<FlashSaleScreenV2 />);
+      await screen.findByTestId("flash-sale-v2-grid");
+      expect(screen.getAllByTestId("flash-sale-v2-item-coupon-c1")).toHaveLength(1);
+      expect(screen.getAllByTestId("flash-sale-v2-brand-offer-2")).toHaveLength(1);
+      expect(errors.mock.calls.flat().map(String).join(" ")).not.toMatch(/same key/);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("a burst of background/foreground flaps re-reads a stale sale once, not once per flap", async () => {
+    const listeners: Array<(next: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation(((_type: string, handler: (next: string) => void) => {
+      listeners.push(handler);
+      return { remove: vi.fn() };
+    }) as typeof AppState.addEventListener);
+    const realNow = Date.now.bind(Date);
+    let skew = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
+    try {
+      respondWith(livePayload());
+      render(<FlashSaleScreenV2 />);
+      await screen.findByTestId("flash-sale-v2-grid");
+      expect(state.fetch).toHaveBeenCalledTimes(1);
+
+      // Past the server's 30s cache window, on a slow network: the re-read hangs.
+      skew = 31_000;
+      state.fetch.mockImplementation(() => new Promise(() => {}));
+      // Real flaps are frames apart: let the query's batched notices land between them.
+      for (let flap = 0; flap < 20; flap += 1) {
+        act(() => listeners.forEach((listener) => listener("inactive")));
+        act(() => listeners.forEach((listener) => listener("active")));
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        });
+      }
+      expect(state.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a device clock five hours fast still shows the server's time left", async () => {
+    const realNow = Date.now.bind(Date);
+    const skewed = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 5 * HOUR);
+    try {
+      respondWith(livePayload());
+      render(<FlashSaleScreenV2 />);
+      expect((await screen.findByTestId("flash-sale-v2-countdown")).textContent).toBe("01:22:18");
+      expect(screen.getByLabelText("Ends in 1 hour 22 minutes")).toBeTruthy();
+    } finally {
+      skewed.mockRestore();
+    }
   });
 });

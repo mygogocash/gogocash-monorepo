@@ -103,6 +103,19 @@ export function dailyCheckinCouponSourceKey(
   return `${DAILY_CHECKIN_COUPON_SOURCE}:${userId}:${cycleId}`;
 }
 
+/**
+ * The replay lookup by `source_key`, shaped so
+ * `uniq_withdraw_fee_coupon_source_key` can serve it. That index is partial on
+ * `{ source_key: { $type: 'string' } }`, and the planner only uses a partial
+ * index when the query implies its filter: a bare equality does not imply
+ * `$type` and is a COLLSCAN of every withdraw fee coupon (MongoDB 8 explain),
+ * inside the Day-7 claim transaction. The repeated `$type` makes it an IXSCAN
+ * without changing what matches.
+ */
+export function dailyCheckinCouponSourceKeyFilter(sourceKey: string) {
+  return { source_key: { $eq: sourceKey, $type: 'string' as const } };
+}
+
 /** 23:59:59.999 Asia/Bangkok on the day `days` after `now`'s Bangkok day. */
 function bangkokEndOfDayAfter(now: Date, days: number): Date {
   const [year, month, day] = bangkokDayKey(now).split('-').map(Number);
@@ -299,7 +312,7 @@ export class DailyCheckinCouponIssuer {
     const sourceKey = dailyCheckinCouponSourceKey(userId, input.cycleId);
 
     const minted = (await this.couponModel
-      .findOne({ source_key: sourceKey })
+      .findOne(dailyCheckinCouponSourceKeyFilter(sourceKey))
       .session(session)
       .exec()) as CouponRow | null;
     if (minted) {

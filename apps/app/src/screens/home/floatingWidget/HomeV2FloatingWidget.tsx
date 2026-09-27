@@ -87,6 +87,8 @@ const FRAME_PAD = DISMISS_HIT / 2;
 const DISMISS_GLYPH_OFFSET = FRAME_PAD + DISMISS_GLYPH_INSET - DISMISS_GLYPH / 2;
 const FRAME_SIZE = FLOATING_WIDGET_BUBBLE_SIZE + FRAME_PAD;
 const LIFT_SCALE = 1.06;
+/** A second tap inside this window is the same tap bouncing: one open, one event. */
+const OPEN_REPEAT_MS = 1_000;
 const SHADOW_REST = "0 4px 12px rgba(0, 0, 0, 0.18)";
 const SHADOW_LIFTED = "0 12px 28px rgba(0, 0, 0, 0.26)";
 const isWeb = Platform.OS === "web";
@@ -227,6 +229,10 @@ export function FloatingWidgetBubble({
    * the finger by the slop.
    */
   const slopRef = useRef<FloatingWidgetPoint>({ x: 0, y: 0 });
+  /** Device time of the last open, so a double tap pushes one screen and counts one click. */
+  const lastOpenAtRef = useRef<number | null>(null);
+  /** × already handled: taps that land before the bubble unmounts report nothing more. */
+  const dismissedRef = useRef(false);
 
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
@@ -388,6 +394,10 @@ export function FloatingWidgetBubble({
       draggedRef.current = false;
       return;
     }
+    const now = Date.now();
+    const last = lastOpenAtRef.current;
+    if (last !== null && now >= last && now - last < OPEN_REPEAT_MS) return;
+    lastOpenAtRef.current = now;
     trackClientEvent("floating_widget_clicked", {
       widget_id: widget.id,
       destination_kind: target.kind,
@@ -400,6 +410,8 @@ export function FloatingWidgetBubble({
   };
 
   const dismiss = () => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
     trackClientEvent("floating_widget_dismissed", { widget_id: widget.id });
     onDismiss();
   };

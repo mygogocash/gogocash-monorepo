@@ -133,7 +133,10 @@ export function useFlashSale({ enabled = true }: { readonly enabled?: boolean } 
   useEffect(() => {
     if (!canFetch || !active) return;
     if (dataUpdatedAt > 0 && Date.now() - dataUpdatedAt >= FLASH_SALE_STALE_MS) {
-      void queryRefetch();
+      // Join a re-read already in flight: a burst of background/foreground
+      // flaps (Control Center, a Face ID sheet) would otherwise abort and
+      // restart the request once per flap.
+      void queryRefetch({ cancelRefetch: false });
     }
   }, [active, canFetch, dataUpdatedAt, queryRefetch]);
 

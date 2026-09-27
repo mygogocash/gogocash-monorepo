@@ -228,9 +228,17 @@ function parseCampaign(raw: unknown): FlashSaleCampaign | null {
   };
   if (Array.isArray(record.items)) {
     const items: FlashSaleItem[] = [];
+    // `kind:id` is the grid's React key and the analytics position key: a
+    // repeated row would paint twice and collide. The first copy wins, and a
+    // repeat never takes one of the 12 slots.
+    const seen = new Set<string>();
     for (const entry of record.items) {
       const item = parseItem(entry);
-      if (item) items.push(item);
+      if (!item) continue;
+      const key = `${item.kind}:${item.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
       if (items.length >= FLASH_SALE_MAX_ITEMS) break;
     }
     campaign.items = items;
