@@ -169,6 +169,20 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/CustomerMoneyActionScreen.tsx",
     why: "Withdraw: heights already pinned to this same reference by withdraw-field-height-parity.",
   },
+  // v2 sign-in (Gojek pattern, 2026-09-27): underline fields rather than boxes,
+  // so there is no box shape to match. Listed until the browser check lands.
+  {
+    file: "src/screens/v2/auth/AuthPhoneStepV2.tsx",
+    why: "v2 sign-in (Gojek pattern): 48dp underline phone field, no box; browser check pending.",
+  },
+  {
+    file: "src/screens/v2/auth/AuthOtpStepV2.tsx",
+    why: "v2 sign-in (Gojek pattern): hidden code field over 48x56 slots, no box; browser check pending.",
+  },
+  {
+    file: "src/screens/v2/auth/AuthEmailStepV2.tsx",
+    why: "v2 sign-in (Gojek pattern): 48dp underline email/password fields, no box; browser check pending.",
+  },
 ];
 
 /**
@@ -192,6 +206,10 @@ const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
   "src/components/DesktopHeaderSearch.tsx",
   "src/components/RegionPickerList.tsx",
+  // v2 shop pages (Gojek GoFood pattern, 2026-09-27): the shared 44-tall search
+  // pill in the pinned header. The one v2 shop-kit file that mounts a text box;
+  // /shops, /category, /search and /favorite all reuse it.
+  "src/components/v2/shops/SearchPillV2.tsx",
 ];
 
 /** Every non-test source file that mounts a text box. */

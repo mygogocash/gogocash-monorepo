@@ -28,6 +28,14 @@ const repoRoot = path.resolve(mobileRoot, "../..");
 
 const frontendFlowContracts: FrontendFlowContract[] = [
   {
+    appFile: "app/services.tsx",
+    landmarks: ["useCustomerServices", "HomeServiceLauncher"],
+    routeId: "services",
+    routeMarkers: ["CustomerServicesScreen"],
+    screenFiles: ["src/screens/CustomerServicesScreen.tsx"],
+    userFlow: "Customer opens More, chooses an eligible service, and retains its return path through sign-in.",
+  },
+  {
     appFile: "app/(tabs)/index.tsx",
     landmarks: [
       "webHomeSearchPlaceholder",

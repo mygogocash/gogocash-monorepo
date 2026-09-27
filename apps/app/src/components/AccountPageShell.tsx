@@ -89,7 +89,7 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
-export type AccountRouteId = "wallet" | "quest" | "favorite" | "profile";
+export type AccountRouteId = "coupons" | "home" | "wallet" | "quest" | "favorite" | "profile";
 type WalletMetric = (typeof webWalletSummaryMetrics)[number];
 
 export function AccountPageShell({
@@ -244,8 +244,6 @@ export function AccountPageShell({
         return;
       }
 
-  useHostedActiveTabPress(handleActiveTabPress);
-
       const action = resolveBottomNavReselectAction({
         canRefresh: Boolean(onRefresh),
         offsetY: scrollOffsetRef.current,
@@ -263,6 +261,8 @@ export function AccountPageShell({
     },
     [activeRouteId, effectiveScrollRef, handleRefresh, onRefresh, reducedMotion, refreshing],
   );
+
+  useHostedActiveTabPress(handleActiveTabPress, activeRouteId);
 
   const profileSurfaceBlock = (
     <View

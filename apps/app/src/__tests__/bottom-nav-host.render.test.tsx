@@ -47,6 +47,25 @@ describe("bottom nav host", () => {
     expect(calls).toEqual(["home"]);
   });
 
+  it("keeps retained Home and Profile handlers separate and clears only the unmounted route", () => {
+    const calls: string[] = [];
+    const home = () => calls.push("home");
+    const profile = () => calls.push("profile");
+    const { result, rerender } = renderHook(({ profileMounted }) => {
+      useHostedActiveTabPress(home, "home");
+      useHostedActiveTabPress(profileMounted ? profile : undefined, "profile");
+      return useHostedActiveTabPressDispatch();
+    }, { wrapper, initialProps: { profileMounted: true } });
+    act(() => result.current("home"));
+    act(() => result.current("profile"));
+    act(() => result.current("home"));
+    expect(calls).toEqual(["home", "profile", "home"]);
+    rerender({ profileMounted: false });
+    act(() => result.current("home"));
+    act(() => result.current("profile"));
+    expect(calls).toEqual(["home", "profile", "home", "home"]);
+  });
+
   it("given the screen unmounts > then the dock can no longer scroll it", () => {
     // A dock that outlives the screen it was scrolling is the whole risk of
     // moving the callback out of the screen.

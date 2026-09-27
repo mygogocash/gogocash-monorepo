@@ -1,10 +1,16 @@
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
-import { Animated } from "react-native";
+import { render, screen, waitFor } from "@testing-library/react";
+import { Animated, Platform } from "react-native";
+import * as Reanimated from "react-native-reanimated";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const pathnameState = vi.hoisted(() => ({ pathname: "/" }));
 const reducedMotionState = vi.hoisted(() => ({ enabled: false }));
+
+vi.mock("react-native-reanimated", async (importOriginal) => {
+  const actual = await importOriginal<typeof Reanimated>();
+  return { ...actual, useAnimatedStyle: vi.fn(actual.useAnimatedStyle) };
+});
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({
@@ -38,9 +44,41 @@ vi.mock("@mobile/lib/haptics", () => ({
 
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { motion } from "@mobile/theme/motion";
+import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
+
+const v2Dock = () =>
+  createElement(
+    CustomerShellContext.Provider,
+    { value: "v2" },
+    createElement(CustomerMobileBottomNav, { bottomInset: 0 }),
+  );
 
 describe("CustomerMobileBottomNav selection motion", () => {
+  it.each(["legacy", "v2"] as const)(
+    "%s omits web-only worklet dependencies on Android",
+    async (variant) => {
+      const originalPlatform = Platform.OS;
+      const animatedStyle = vi.mocked(Reanimated.useAnimatedStyle);
+      try {
+        Platform.OS = "android";
+        render(
+          createElement(
+            CustomerShellContext.Provider,
+            { value: variant },
+            createElement(CustomerMobileBottomNav, { bottomInset: 0 }),
+          ),
+        );
+        await waitFor(() => expect(animatedStyle).toHaveBeenCalled());
+        expect(
+          animatedStyle.mock.calls.every((call) => call[1] === undefined),
+        ).toBe(true);
+      } finally {
+        Platform.OS = originalPlatform;
+      }
+    },
+  );
   beforeEach(() => {
+    vi.mocked(Reanimated.useAnimatedStyle).mockClear();
     pathnameState.pathname = "/";
     reducedMotionState.enabled = false;
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
@@ -118,9 +156,58 @@ describe("CustomerMobileBottomNav selection motion", () => {
 
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    expect(screen.getByTestId("bottom-nav-active-rim-wallet").style.opacity).toBe(
-      "0",
+    expect(
+      screen.getByTestId("bottom-nav-active-rim-wallet").style.opacity,
+    ).toBe("0");
+  });
+
+  it("v2 > pulses only the newly selected icon and cancels it on a rapid switch", () => {
+    const timingSpy = vi.spyOn(Animated, "timing");
+    const view = render(v2Dock());
+    const pulseIndex = timingSpy.mock.calls.findIndex(
+      ([, config]) => config.duration === motion.duration.bottomNavIcon,
     );
+    expect(pulseIndex).toBeGreaterThanOrEqual(0);
+    const stopPulse = vi.spyOn(
+      timingSpy.mock.results[pulseIndex].value,
+      "stop",
+    );
+    timingSpy.mockClear();
+
+    pathnameState.pathname = "/coupons";
+    view.rerender(v2Dock());
+    expect(stopPulse).toHaveBeenCalled();
+    expect(
+      timingSpy.mock.calls.filter(
+        ([, config]) => config.duration === motion.duration.bottomNavIcon,
+      ),
+    ).toHaveLength(1);
+    expect(timingSpy).toHaveBeenCalledWith(
+      expect.any(Animated.Value),
+      expect.objectContaining({
+        duration: motion.duration.bottomNavIcon,
+        useNativeDriver: motion.useNativeDriver,
+        toValue: 1,
+      }),
+    );
+
+    timingSpy.mockClear();
+    view.rerender(v2Dock());
+    expect(timingSpy).not.toHaveBeenCalled();
+  });
+
+  it("v2 > Reduce Motion skips both icon and selection timelines on route changes", () => {
+    reducedMotionState.enabled = true;
+    const timingSpy = vi.spyOn(Animated, "timing");
+    const view = render(v2Dock());
+    pathnameState.pathname = "/coupons";
+    view.rerender(v2Dock());
+    expect(timingSpy).not.toHaveBeenCalled();
+    expect(
+      screen
+        .getByRole("button", { name: "Promos" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
   });
 
   it("wallet mint > given Wallet is selected > then the overlay is shown", () => {
@@ -129,8 +216,8 @@ describe("CustomerMobileBottomNav selection motion", () => {
 
     render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
 
-    expect(screen.getByTestId("bottom-nav-active-rim-wallet").style.opacity).toBe(
-      "1",
-    );
+    expect(
+      screen.getByTestId("bottom-nav-active-rim-wallet").style.opacity,
+    ).toBe("1");
   });
 });

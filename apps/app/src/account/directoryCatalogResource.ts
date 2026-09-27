@@ -1,9 +1,12 @@
+import type { CategoryIconKey } from "@gogocash/contracts";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import {
   mapOffersToCatalogBrands,
   type CatalogBrand,
 } from "@mobile/api/catalogMapper";
 import { isOfferListResponse } from "@mobile/api/catalogTypes";
+import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
+import { resolveCategoryArtKey } from "@mobile/components/v2/categoryArt/categoryArtKey";
 import { resolveFixtureBrandCountries } from "@mobile/i18n/fixtureRegionCountries";
 import { filterCatalogItemsByRegion, offerMatchesRegion } from "@mobile/i18n/regionCatalogFilter";
 import type { RegionCode } from "@mobile/i18n/regionTypes";
@@ -305,36 +308,100 @@ export function resolveCategoryIconImages(
 
 export type CategoryDirectoryCard = {
   href: string;
-  imageAsset: string;
   title: string;
+  /** Illustrated category art (CATEGORY_ICON_KEYS): icon_key, else the label, else "default". */
+  iconKey: CategoryIconKey;
+  /** Admin-uploaded category image (`category.image`), http(s) only. */
+  imageUri?: string;
 };
 
+/** Fixture/legacy directory rows. Extra fields (the legacy photo `imageAsset`) are ignored. */
+export type CategoryDirectoryCardSource = {
+  href: string;
+  title: string;
+  iconKey?: string;
+  imageUri?: string;
+};
+
+const HTTP_URL = /^https?:\/\//i;
+
+/**
+ * Only absolute http(s) uploads become a card image; everything else draws the
+ * art. They go through the shared media resolver so a dead Drive hotlink or the
+ * media-host fallback behaves exactly like brand logos and banners.
+ */
+function toCategoryImageUri(image: string | undefined): string | undefined {
+  const trimmed = image?.trim();
+  return trimmed && HTTP_URL.test(trimmed) ? resolveRemoteImageUri(trimmed) : undefined;
+}
+
+/*
+ * Founder call 2026-07-22 (category-glyph.render.test.tsx): category chrome shows
+ * the built-in icon, never the admin-uploaded image — the Drive-migrated uploads
+ * were mismatched and several MB each. Directory cards follow the same rule and
+ * draw the illustrated art for every category. The card still supports an
+ * `imageUri` if that call is reversed; it is simply not populated here.
+ */
+const CATEGORY_UPLOADS_ENABLED = false;
+
+function toCategoryDirectoryCard(
+  title: string,
+  href: string,
+  iconKey: unknown,
+  image: string | undefined,
+): CategoryDirectoryCard {
+  const imageUri = CATEGORY_UPLOADS_ENABLED ? toCategoryImageUri(image) : undefined;
+  return {
+    href,
+    title,
+    iconKey: resolveCategoryArtKey({ iconKey, name: title }),
+    ...(imageUri ? { imageUri } : {}),
+  };
+}
+
+/**
+ * One card per backend category (All excluded, Others parked under Home &
+ * Living), each with its own art key and optional uploaded image — never a
+ * shared placeholder photo.
+ */
 export function mapBackendCategoryDirectoryCards(
-  categories: readonly string[],
+  payload: CategoryListPayload | CategoryListItem[] | null | undefined,
 ): CategoryDirectoryCard[] {
-  return categories
+  const itemsByName = new Map<string, CategoryListItem>();
+  for (const item of normalizeCategoryListItems(payload)) {
+    const name = item.name?.trim();
+    if (name && !itemsByName.has(name)) itemsByName.set(name, item);
+  }
+
+  return mapBackendCategoryList(payload)
     .filter((title) => title !== "All")
-    .map((title) => ({
-      href: `/category/${encodeURIComponent(title)}`,
-      imageAsset: "popular-dinner",
-      title,
-    }));
+    .map((title) => {
+      const item = itemsByName.get(title);
+      return toCategoryDirectoryCard(
+        title,
+        `/category/${encodeURIComponent(title)}`,
+        item?.icon_key,
+        item?.image,
+      );
+    });
 }
 
 export function resolveCategoryDirectoryCards(
   source: AccountDataSource,
   data: unknown,
-  fallback: readonly CategoryDirectoryCard[],
+  fallback: readonly CategoryDirectoryCardSource[],
 ): readonly CategoryDirectoryCard[] {
   if (source === "backend" && data != null && typeof data === "object") {
     if (Array.isArray(data) || "data" in data) {
       return mapBackendCategoryDirectoryCards(
-        mapBackendCategoryList(data as CategoryListPayload | CategoryListItem[]),
+        data as CategoryListPayload | CategoryListItem[],
       );
     }
   }
 
-  return fallback;
+  return fallback.map((card) =>
+    toCategoryDirectoryCard(card.title, card.href, card.iconKey, card.imageUri),
+  );
 }
 
 export type CategoryExploreStore = {
@@ -344,6 +411,16 @@ export type CategoryExploreStore = {
   href?: string;
   logoUri: string;
   tint: string;
+  /*
+   * Client-only extras for the v2 category rows (ShopRowV2): the offer id
+   * (public coupons group by it, favourites key on it), the catalog category,
+   * and the real promo facts the row may tag. Optional so fixture rows, which
+   * carry none of them, still satisfy the type; the legacy grid ignores them.
+   */
+  id?: string;
+  category?: string;
+  showGrabCoupon?: boolean;
+  expireInDays?: number | null;
 };
 
 export function mapDirectoryStoresToCategoryExplore(
@@ -356,6 +433,10 @@ export function mapDirectoryStoresToCategoryExplore(
     href: store.href,
     logoUri: store.logoUri,
     tint: store.tint,
+    id: store.id,
+    category: store.category,
+    showGrabCoupon: store.showGrabCoupon,
+    expireInDays: store.expireInDays ?? null,
   }));
 }
 

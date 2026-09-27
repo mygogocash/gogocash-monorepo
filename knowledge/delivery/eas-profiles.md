@@ -3,7 +3,7 @@ type: Environment
 title: EAS build profiles
 description: Which profile targets which API, Android perf knobs, and the iOS credentials blocker.
 tags: [audience:internal, delivery, mobile]
-timestamp: 2026-08-22T00:00:00+07:00
+timestamp: 2026-09-27T00:00:00+07:00
 ---
 
 # EAS build profiles
@@ -115,6 +115,18 @@ look like application bugs. OTA cannot ship this bump.
 Native phone OTP uses `@react-native-firebase/*` when Google services files are
 present. The old `expo-firebase-core` Gradle patch/`postinstall` was removed
 (#1131) — that package is no longer in the lockfile.
+
+The mobile workspace `postinstall` now runs
+`apps/app/scripts/patch-sentry-react-native.mjs` (owner decision 2026-09-27:
+patch rather than upgrade Sentry). `@sentry/react-native` 7.11.x
+`ios/RNSentryReplay.mm` imports `React/RCTTextView.h`, which React Native 0.88
+no longer ships, so every iOS compile failed. The import is dead (the file uses
+only the string class name), and the script wraps it in `#if __has_include`.
+npm runs workspace `postinstall` on the root `npm ci` that EAS and CI use;
+`--ignore-scripts` web images skip it harmlessly. Outside the known-broken
+range it prints that the patch is no longer needed and changes nothing; widen
+`KNOWN_BROKEN_RANGES` for a confirmed-broken release, or delete the script once
+a newer Sentry builds on iOS.
 
 ## ⚠️ iOS credentials still require an interactive step
 

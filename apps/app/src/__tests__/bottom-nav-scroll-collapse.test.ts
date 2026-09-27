@@ -207,7 +207,9 @@ describe("shrunk-state geometry", () => {
       /onLayout=\{labelBox === null \? onLabelLayout : undefined\}/,
     );
     // Until measured the worklet omits height entirely, leaving `auto` intact.
-    expect(nav).toMatch(/if \(labelBox !== null\)[\s\S]{0,120}height = interpolate/);
+    expect(nav).toMatch(
+      /if \(labelBox !== null\)[\s\S]{0,120}height = interpolate/,
+    );
   });
 
   /**
@@ -227,7 +229,7 @@ describe("shrunk-state geometry", () => {
     expect(nav).toMatch(/deadZoneStyle/);
     // Sized from the difference between the two heights, so it cannot drift.
     expect(nav).toMatch(
-      /mobileShellLayout\.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT/,
+      /mobileShellLayout\.bottomNavMinHeight\s*-\s*BOTTOM_NAV_COLLAPSED_MIN_HEIGHT/,
     );
   });
 
@@ -278,7 +280,7 @@ describe("shrunk-state geometry", () => {
         .replace(/\/\/.*$/gm, "")
         .replace(/\/\*[\s\S]*?\*\//g, "");
       expect(storeCode).not.toMatch(/useNativeDriver/);
-      expect(storeCode).not.toContain('Animated,');
+      expect(storeCode).not.toContain("Animated,");
     });
 
     it("store > keeps the exact approved feel: 220ms, motion.easing.out curve", () => {

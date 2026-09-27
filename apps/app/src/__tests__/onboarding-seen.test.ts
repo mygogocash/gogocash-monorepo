@@ -36,6 +36,13 @@ function read(rel: string): string {
   return readFileSync(resolve(appRoot, rel), "utf8");
 }
 
+/** Every v2 (Gojek story-intro) onboarding component, as repo-relative paths. */
+function onboardingV2Files(): string[] {
+  return readdirSync(resolve(appRoot, "src/onboarding/v2"))
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => `src/onboarding/v2/${name}`);
+}
+
 function fakeStore(): OnboardingSeenStore & { map: Map<string, string> } {
   const map = new Map<string, string>();
   return {
@@ -243,6 +250,31 @@ describe("onboarding copy", () => {
     }
   });
 
+  it("pins every tc() literal the v2 story intro renders to the same catalogue", () => {
+    /*
+     * The v2 screen reuses the legacy copy word for word. A new literal there
+     * would reach tc() without ever entering ONBOARDING_COPY, so the th/vi
+     * check below could not see it and a Thai member would read English.
+     */
+    const files = onboardingV2Files();
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "src/onboarding/v2/OnboardingV2Screen.tsx",
+        "src/onboarding/v2/OnboardingSlideArt.tsx",
+      ]),
+    );
+    const rendered = files.flatMap((file) =>
+      [...read(file).matchAll(/tc\(\s*"((?:[^"\\]|\\.)*)"/g)].map(
+        (match) => `${file}: ${match[1]}`,
+      ),
+    );
+    expect(rendered.length).toBeGreaterThan(0);
+    for (const entry of rendered) {
+      const line = entry.slice(entry.indexOf(": ") + 2);
+      expect([...ONBOARDING_COPY], entry).toContain(line);
+    }
+  });
+
   it("covers all three cards, title and body", () => {
     // Catches the reverse drift: a card added to the array but its copy never
     // reaching the catalogue, which would ship English to a Thai member.
@@ -433,6 +465,19 @@ describe("onboarding route wiring", () => {
       "src/onboarding/OnboardingBackdrop.tsx",
     ]) {
       expect(read(file)).not.toMatch(/^\s+if \([^)]*\.value ===/m);
+    }
+  });
+
+  it("keeps the v2 story intro on the same rule: no render-phase `.value ===` guard", () => {
+    /*
+     * The v2 screen, its progress bars and its slide art all drive shared
+     * values (entrance, fill, crossfade). The same device-caught defect would
+     * return the moment one of them guarded a write with a render-time read.
+     */
+    const files = onboardingV2Files();
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    for (const file of files) {
+      expect(read(file), file).not.toMatch(/^\s+if \([^)]*\.value ===/m);
     }
   });
 });

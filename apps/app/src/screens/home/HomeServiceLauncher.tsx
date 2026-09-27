@@ -1,0 +1,68 @@
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
+import { useRouter } from "expo-router";
+import { View, StyleSheet } from "react-native";
+import { ServiceTile } from "@mobile/components/v2/ServiceTile";
+import { useCopy } from "@mobile/i18n/useCopy";
+import type { CustomerServiceEntry } from "@mobile/navigation/customerServiceRegistry";
+
+function useServiceNavigation() {
+  const router = useRouter();
+  const { ready, isAuthed } = useAuthGuardSession();
+  return (href: string) =>
+    router.push(
+      (ready && isAuthed
+        ? href
+        : (buildProtectedLoginRedirect(href) ?? href)) as never,
+    );
+}
+
+/*
+ * The v2 service grid: four columns of Gojek-pattern tiles, a short last row
+ * left-aligned (never padded with fillers). Coming-soon services stay visible
+ * as a disabled tile with a muted "Soon" badge; hidden services never arrive
+ * here (resolveCustomerServices already dropped them).
+ */
+export function HomeServiceLauncher({
+  services,
+  entranceKey = "service-launcher",
+}: {
+  services: readonly CustomerServiceEntry[];
+  /** Session-entrance group, so Home and More each greet once. */
+  entranceKey?: string;
+}) {
+  const tc = useCopy();
+  const openService = useServiceNavigation();
+  return (
+    <View style={styles.grid} testID="customer-service-launcher">
+      {services.map((service, index) => {
+        const disabled = service.state === "comingSoon";
+        const label = tc(service.label);
+        return (
+          <ServiceTile
+            key={service.id}
+            // The disabled state is spoken, not only painted (as on More).
+            accessibilityLabel={
+              disabled ? `${label}, ${tc("Coming soon")}` : label
+            }
+            badge={disabled ? tc("Soon") : undefined}
+            disabled={disabled}
+            entranceKey={entranceKey}
+            id={service.id}
+            index={index}
+            label={label}
+            onPress={() => openService(service.href)}
+          />
+        );
+      })}
+    </View>
+  );
+}
+const styles = StyleSheet.create({
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: 12,
+    width: "100%",
+  },
+});

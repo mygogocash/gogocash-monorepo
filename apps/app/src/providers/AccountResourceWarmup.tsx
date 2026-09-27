@@ -10,6 +10,7 @@ import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated"
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 
 /**
  * Starts public and authed account-resource queries as soon as the query client
@@ -23,6 +24,7 @@ export function AccountResourceWarmup() {
   const sessionHydrated = useMobileSessionHydrated();
   const catalogCountry = useCatalogCountry();
   const env = getMobileEnv();
+  const shellVariant = useCustomerShellVariant();
 
   useEffect(() => {
     if (!env.apiUrl || !sessionHydrated) {
@@ -34,8 +36,9 @@ export function AccountResourceWarmup() {
       env.apiUrl,
       env.accountDataSource,
       catalogCountry,
+      { includeDeals: shellVariant === "v2" },
     );
-  }, [catalogCountry, env.accountDataSource, env.apiUrl, queryClient, sessionHydrated]);
+  }, [catalogCountry, env.accountDataSource, env.apiUrl, queryClient, sessionHydrated, shellVariant]);
 
   useEffect(() => {
     if (
