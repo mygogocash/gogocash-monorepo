@@ -28,10 +28,7 @@ export async function fetchAllDirectoryOfferPages(
   if (!isOfferListResponse(first)) {
     return first;
   }
-  const lastPage = Math.min(
-    Math.max(1, Math.floor(Number(first.totalPages)) || 1),
-    DIRECTORY_OFFER_BROWSE_MAX_PAGES,
-  );
+  const lastPage = Math.min(Math.max(1, first.totalPages || 1), DIRECTORY_OFFER_BROWSE_MAX_PAGES);
   const rest = await Promise.all(
     Array.from({ length: lastPage - 1 }, (_, index) => fetchPage(index + 2)),
   );
