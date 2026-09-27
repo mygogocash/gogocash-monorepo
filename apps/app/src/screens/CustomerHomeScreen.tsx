@@ -3,7 +3,7 @@ import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
 import { HomeServiceLauncher, HomeMembershipStrip } from "./home/HomeServiceLauncher";
 import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
-import { HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
+import { HOME_V2_GREETING_ROW, HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
 import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from "./home/HomeV2HeroBand";
 import { HomeV2AdsBanner, useHomeV2PromoBanners } from "./home/HomeV2HeroCarousel";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
@@ -287,7 +287,8 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
-      progressViewOffset={shellVariant === "v2" ? HOME_V2_HEADER_TUCK : undefined}
+      // v2: below the greeting row, which covers the scroll view's top spacer at rest.
+      progressViewOffset={shellVariant === "v2" ? HOME_V2_GREETING_ROW + HOME_V2_HEADER_TUCK : undefined}
       refreshing={refreshing}
       tintColor={colors.primaryDark}
     />
@@ -673,9 +674,12 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
           {/* v2 pinned header: absolute + zIndex above the page, but first in
               reading and tab order, where a header belongs. */}
           {shellVariant === "v2" ? (
-            <HomeV2Header onSearch={openMobileSearch} />
+            <HomeV2Header greetingName={mobileTabletGreetingName} onSearch={openMobileSearch} scrollRef={homeV2Scroll.animatedRef} />
           ) : null}
-          <HomeScrollFrame offsetTop={shellVariant === "v2" ? homeV2HeaderOffset - HOME_V2_HEADER_TUCK : null}>
+          {/* v2: the frame starts under the FOLDED header (search row only); the
+              content opens with a spacer the height of the greeting row, so as the
+              row folds away the content rises into the space it frees — no gap. */}
+          <HomeScrollFrame offsetTop={shellVariant === "v2" ? homeV2HeaderOffset - HOME_V2_GREETING_ROW - HOME_V2_HEADER_TUCK : null}>
           <ScrollView
             alwaysBounceVertical
             onScroll={handleMobileScroll}
@@ -689,7 +693,8 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
             refreshControl={homeRefreshControl}
             showsVerticalScrollIndicator={false}
           >
-            {shellVariant === "v2" ? homeV2ShowsAds ? <><HomeV2GreetingBand greetingName={mobileTabletGreetingName} /><View style={{ marginTop: -HOME_V2_GREETING_OVERLAP }}><HomeV2AdsBanner aspectRatio={homeLayout.mainBannerAspectRatio} banners={homeV2Promo.banners} loading={homeV2Promo.loading} onRegionChange={() => setHomeV2RegionSheetOpen(true)} /></View></> : <HomeV2HeroBand greetingName={mobileTabletGreetingName} onRegionChange={() => setHomeV2RegionSheetOpen(true)} scrollRef={homeV2Scroll.animatedRef} /> : <MobileTabletHomeHeader
+            {shellVariant === "v2" ? <View style={{ height: HOME_V2_GREETING_ROW }} testID="home-v2-greeting-spacer" /> : null}
+            {shellVariant === "v2" ? homeV2ShowsAds ? <><HomeV2GreetingBand /><View style={{ marginTop: -HOME_V2_GREETING_OVERLAP }}><HomeV2AdsBanner aspectRatio={homeLayout.mainBannerAspectRatio} banners={homeV2Promo.banners} loading={homeV2Promo.loading} onRegionChange={() => setHomeV2RegionSheetOpen(true)} /></View></> : <HomeV2HeroBand greetingName={mobileTabletGreetingName} onRegionChange={() => setHomeV2RegionSheetOpen(true)} scrollRef={homeV2Scroll.animatedRef} /> : <MobileTabletHomeHeader
               greetingName={mobileTabletGreetingName}
               homeLayout={homeLayout}
               isGoLinkCovered={mobileTabletGoLinkCovered}

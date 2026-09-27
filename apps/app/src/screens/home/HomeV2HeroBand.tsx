@@ -76,16 +76,8 @@ export function useHomeV2ScrollLink(scrollRef: RefObject<ScrollView | null>) {
   return { animatedRef, attach };
 }
 
-/**
- * First name only, and never an email or phone number — a handle that looks
- * like contact data is not a greeting.
- */
-export function resolveHomeGreetingName(name?: string): string | undefined {
-  const first = typeof name === "string" ? name.trim().split(/\s+/)[0] : "";
-  if (!first || first.length > 20) return undefined;
-  if (first.includes("@") || /^\+?[\d-]+$/.test(first)) return undefined;
-  return first;
-}
+// Re-exported for existing callers; the logic lives in ./homeGreeting.
+export { resolveHomeGreetingName } from "./homeGreeting";
 
 type ArtShape = {
   readonly key: string;
@@ -182,10 +174,10 @@ function HomeV2HeroArt() {
  * thread; Reduce Motion keeps it fixed to the page.
  */
 export function HomeV2HeroBand({
-  greetingName,
   onRegionChange,
   scrollRef,
 }: {
+  /** Kept for callers; the pinned header now greets by name (LINE-style top). */
   greetingName?: string;
   onRegionChange: () => void;
   scrollRef: AnimatedRef<ScrollView>;
@@ -196,7 +188,6 @@ export function HomeV2HeroBand({
   // Green like the header and greeting band (owner 2026-09-27); white copy passes AA on it.
   const stops = v2HomeGreetingBandGradient(colors);
   const topTint = stops[0][1];
-  const name = resolveHomeGreetingName(greetingName);
   const [bandSize, setBandSize] = useState<{ width: number; height: number } | null>(null);
   const scrollY = useScrollOffset(scrollRef);
   const parallax = useAnimatedStyle(
@@ -259,13 +250,9 @@ export function HomeV2HeroBand({
               numberOfLines={3}
               style={[styles.headline, { color: v2OnHomeGreen }]}
             >
-              {name ? tc("Hi, {name}", { name }) : tc("Every shop starts here.")}
+              {/* The header now greets by name (LINE-style top); the band carries the promise. */}
+              {tc("Earn cashback every time you shop")}
             </Text>
-            {name ? (
-              <Text numberOfLines={2} style={[styles.subline, { color: v2OnHomeGreen }]}>
-                {tc("Every shop starts here.")}
-              </Text>
-            ) : null}
           </View>
           <HomeV2HeroArt />
         </View>

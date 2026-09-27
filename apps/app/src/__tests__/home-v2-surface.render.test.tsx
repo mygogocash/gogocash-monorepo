@@ -100,12 +100,14 @@ describe("Home v2 helpers", () => {
   it("clears the status bar and keeps a 44pt search row", () => {
     expect(homeV2HeaderPaddingTop(0)).toBe(12);
     expect(homeV2HeaderPaddingTop(59)).toBe(63);
-    expect(homeV2HeaderHeight(59) - homeV2HeaderPaddingTop(59)).toBe(56);
+    // LINE-style top (owner 2026-09-27): a 64dp greeting row above the 44dp
+    // search row, plus 12dp below — the expanded pinned header.
+    expect(homeV2HeaderHeight(59) - homeV2HeaderPaddingTop(59)).toBe(120);
   });
 });
 
 describe("Home v2 pinned header", () => {
-  it("opens search from the pill and puts the profile button top right, where the globe was", () => {
+  it("greets on the first row with the profile at its right, then search with the trophy", () => {
     const onSearch = vi.fn();
     render(<HomeV2Header onSearch={onSearch} />);
     expect(screen.getByText("Find your next shop")).toBeTruthy();
@@ -115,14 +117,35 @@ describe("Home v2 pinned header", () => {
     });
     fireEvent.click(search);
     expect(onSearch).toHaveBeenCalledTimes(1);
-    // The row is exactly search pill + profile; the language circle is gone.
+    // Row 1: greeting + profile (LINE-style); row 2: search pill + GoGoQuest.
+    const greetingRow = screen.getByTestId("home-v2-greeting-row");
+    expect(greetingRow.contains(screen.getByRole("heading", { name: "Hi!" }))).toBe(true);
+    expect(greetingRow.contains(screen.getByRole("button", { name: "Profile" }))).toBe(true);
+    expect(greetingRow.contains(search)).toBe(false);
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toBe(search);
-    expect(buttons[1]).toBe(screen.getByRole("button", { name: "Profile" }));
+    expect(buttons[0]).toBe(screen.getByRole("button", { name: "Profile" }));
+    expect(buttons[1]).toBe(search);
+    expect(screen.getByTestId("home-v2-quest-badge")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Language and region" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Profile" }));
     expect(state.push).toHaveBeenCalledWith("/profile");
+  });
+});
+
+describe("Home v2 header greeting", () => {
+  it("greets a named member by first name with the tagline beneath", () => {
+    render(<HomeV2Header greetingName="Ana Lim" onSearch={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Hi Ana!" })).toBeTruthy();
+    expect(screen.getByText("Every shop starts here.")).toBeTruthy();
+  });
+
+  it("never greets with contact data", () => {
+    render(<HomeV2Header greetingName="ana@example.com" onSearch={vi.fn()} />);
+    expect(screen.queryByText(/ana@example\.com/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Hi!" })).toBeTruthy();
+    render(<HomeV2Header greetingName="+66812345678" onSearch={vi.fn()} />);
+    expect(screen.queryByText(/66812345678/)).toBeNull();
   });
 });
 
@@ -140,9 +163,9 @@ describe("Home v2 hero band (fallback when the CMS has no banners)", () => {
     );
   }
 
-  it("leads guests with the tagline and no shop-pick CTA (founder removal 2026-09-27)", () => {
+  it("leads with the promise and no shop-pick CTA (founder removal 2026-09-27)", () => {
     render(<Band />);
-    expect(screen.getByRole("heading", { name: "Every shop starts here." })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Earn cashback every time you shop" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Pick a shop, then tap Shop Now" })).toBeNull();
     expect(screen.queryByTestId("home-primary-shop-cta")).toBeNull();
     // The region notice is the band's only control: no primary, no old pill.
@@ -169,16 +192,10 @@ describe("Home v2 hero band (fallback when the CMS has no banners)", () => {
     expect(homeV2CashbackCardOffset(false)).toBeGreaterThan(0);
   });
 
-  it("greets a named member and keeps the tagline beneath", () => {
+  it("leaves the greeting to the pinned header (the band carries the promise)", () => {
     render(<Band name="Ana Lim" />);
-    expect(screen.getByRole("heading", { name: "Hi, Ana" })).toBeTruthy();
-    expect(screen.getByText("Every shop starts here.")).toBeTruthy();
-  });
-
-  it("never greets with contact data", () => {
-    render(<Band name="ana@example.com" />);
-    expect(screen.queryByText(/ana@example\.com/)).toBeNull();
-    expect(screen.getByRole("heading", { name: "Every shop starts here." })).toBeTruthy();
+    expect(screen.queryByText(/Ana/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Earn cashback every time you shop" })).toBeTruthy();
   });
 
   it("keeps decorative art out of the accessibility tree and free of numbers", () => {
