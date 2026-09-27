@@ -33,6 +33,53 @@ describe('Brand presentation projection', () => {
     expect(projected.banner).toBe('');
   });
 
+  it('returns only public fields for trusted Brand media assets', () => {
+    delete process.env.R2_PUBLIC_BASE_URL;
+    const storedAsset = (url: string) => ({
+      provider: 'r2' as const,
+      ownership: 'command-owned' as const,
+      owner_key: 'owner-key',
+      owner_attempt_token: 'attempt-token',
+      url,
+      bucket: 'gogocash-catalog-production',
+      object_key: 'brands/acme.webp',
+      sha256: 'abc123',
+      original_name: 'acme.png',
+      content_type: 'image/webp',
+    });
+    const brand = {
+      brand_name: 'Acme',
+      logo_asset: storedAsset('https://media.gogocash.co/brands/acme.webp'),
+      banner_asset: storedAsset(
+        'https://media.gogocash.co/brand-banners/acme.webp',
+      ),
+    } as Brand;
+
+    const projected = projectBrandPresentation(brand);
+    const integration = projectIntegrationWithBrandPresentation(brand, {
+      _id: 'offer-1',
+    } as unknown as Offer);
+
+    expect(projected.logo_asset).toEqual({
+      url: 'https://media.gogocash.co/brands/acme.webp',
+      content_type: 'image/webp',
+    });
+    expect(projected.banner_asset).toEqual({
+      url: 'https://media.gogocash.co/brand-banners/acme.webp',
+      content_type: 'image/webp',
+    });
+    for (const body of [
+      JSON.stringify(projected),
+      JSON.stringify(integration),
+    ]) {
+      expect(body).not.toContain('owner_attempt_token');
+      expect(body).not.toContain('owner_key');
+      expect(body).not.toContain('object_key');
+      expect(body).not.toContain('"bucket"');
+      expect(body).not.toContain('sha256');
+    }
+  });
+
   it('drops provider copy and raw assets while preserving canonical Brand media', () => {
     delete process.env.R2_PUBLIC_BASE_URL;
     const result = projectIntegrationWithBrandPresentation(
