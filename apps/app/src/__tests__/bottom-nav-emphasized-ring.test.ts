@@ -93,11 +93,17 @@ describe("bottom nav wallet frame", () => {
    */
   it("active > given ANY tab is selected > then it gets the same mint fill Wallet has", () => {
     // The rim must not be gated behind `emphasized` any more.
-    expect(nav).not.toMatch(/\{emphasized \? \(\s*<Animated\.View\s*style=\{\[styles\.bottomNavItemEmphasizedActive/);
+    expect(nav).not.toMatch(
+      /\{emphasized \? \(\s*<Animated\.View\s*style=\{\[styles\.bottomNavItemEmphasizedActive/,
+    );
     // Dot and active title sit ON mint for every tab, so they take the on-primary
     // treatment unconditionally rather than only when emphasized.
-    expect(nav).not.toMatch(/emphasized \? styles\.bottomNavActiveDotEmphasized : null/);
-    expect(nav).not.toMatch(/emphasized \? styles\.bottomNavLabelEmphasized : null/);
+    expect(nav).not.toMatch(
+      /emphasized \? styles\.bottomNavActiveDotEmphasized : null/,
+    );
+    expect(nav).not.toMatch(
+      /emphasized \? styles\.bottomNavLabelEmphasized : null/,
+    );
   });
 
   it("active > given the shrunk state > then the dot is visible against mint", () => {
@@ -122,9 +128,9 @@ describe("bottom nav wallet frame", () => {
     expect(styleBlock("bottomNavLabelEmphasized")).toMatch(
       /color: colors\.onPrimary\b/,
     );
-    // Any selected tab sits on mint, so the middle `primaryDark` branch is gone.
+    // Legacy selected icons still sit on mint. V2's flat bar uses brand green.
     expect(nav).toMatch(
-      /const color =\s*active\s*\?\s*colors\.onPrimary\s*:\s*colors\.muted/,
+      /const color =\s*active\s*\?\s*flat\s*\?\s*colors\.primaryDark\s*:\s*colors\.onPrimary\s*:\s*colors\.muted/,
     );
   });
 
@@ -138,7 +144,8 @@ describe("bottom nav wallet frame", () => {
 
   it("icon > given the frame sits in the row > then it matches its neighbours", () => {
     // The disc justified a smaller 20pt glyph; inline, it should be the row's 21.
-    expect(nav).toMatch(/size=\{21\}/);
+    expect(nav).toMatch(/const size = flat \? 24 : 21/);
+    expect(nav).toMatch(/<Icon[\s\S]*?size=\{size\}/);
     expect(nav).not.toMatch(/size=\{emphasized \? 20 : 21\}/);
   });
 

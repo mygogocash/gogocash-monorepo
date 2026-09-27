@@ -59,6 +59,7 @@ const FRAME_PAGES: ReadonlyArray<{
   file: string;
   contentStyle: string | null;
 }> = [
+  { file: "src/screens/CustomerServicesScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerProfileDetailScreen.tsx", contentStyle: null },
   /*
    * Joined 2026-09-13, adopting the frame in place of hand-rolled chrome. It

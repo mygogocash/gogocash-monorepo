@@ -30,6 +30,8 @@ import { AppProviders } from "@mobile/providers/AppProviders";
 import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 import { WebMcpRoot } from "@mobile/webmcp/WebMcpRoot";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
 // Alias hosts share this service but not provider registration/localStorage
 // with the app host. Canonicalize before auth UI or SDK initialization.
@@ -221,6 +223,24 @@ export default ObserveRoot.wrap(RootLayout);
 function RootStack() {
   const { isAuthed } = useAuthGuardSession();
   const colors = useThemeColors();
+  const shellVariant = useCustomerShellVariant();
+  const reducedMotion = useReducedMotion();
+  /*
+   * Stack motion. Every screen gets the platform push unless Reduce Motion is
+   * on. Under v2 the menu roots — Home and Me inside (tabs), Deals, Activity
+   * and guest sign-in — swap instantly instead: the bottom bar carries the
+   * motion (its marker slides), and a page animation on top would spend the
+   * 500ms menu-switch budget. Everything else on this stack (shop detail,
+   * category, withdraw, legal, services…) keeps its push so depth still reads
+   * as depth. In legacy both values resolve to the same preset. Reduce Motion
+   * turns stack pushes off in BOTH variants (the committed build still pushed
+   * under Reduce Motion); that is the app-wide motion rule — every animation
+   * honours the setting — not a v2-only change.
+   */
+  const stackAnimation = reducedMotion ? "none" : "default";
+  const menuRootScreenOptions = {
+    animation: shellVariant === "v2" || reducedMotion ? "none" : "default",
+  } as const;
 
   // React Navigation paints the scene background from its theme (DefaultTheme is the
   // light #F2F2F2). Feed it our resolved palette so every screen's backdrop follows
@@ -243,6 +263,8 @@ function RootStack() {
     <Stack
       screenOptions={{
         headerShown: false,
+        // Non-menu routes push; menu roots override this per screen below.
+        animation: stackAnimation,
         // Theme the navigator scene background; otherwise React Navigation's default
         // light (#F2F2F2) shows through behind every screen in dark mode.
         contentStyle: { backgroundColor: colors.background },
@@ -251,20 +273,24 @@ function RootStack() {
       {/* Unauthenticated-only. Declared first → the fallback target for a denied
           protected route is `/login`. */}
       <Stack.Protected guard={!isAuthed}>
-        <Stack.Screen name="login" />
+        <Stack.Screen name="login" options={menuRootScreenOptions} />
         <Stack.Screen name="register" />
       </Stack.Protected>
 
       {/* Public home/tabs. Declared before the protected group so an authenticated
           user hitting the now-removed `/login` falls back to home, not a protected
           screen. */}
-      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="(tabs)" options={menuRootScreenOptions} />
 
       {/* Self-guarded in `app/wallet.tsx` / `app/favorite.tsx` (redirect to
           /login?callbackUrl=… when logged out). Kept out of Stack.Protected so
           a bottom-nav tap during native hydrate is not dropped to bare /login. */}
-      <Stack.Screen name="wallet" />
+      <Stack.Screen name="wallet" options={menuRootScreenOptions} />
       <Stack.Screen name="favorite" />
+
+      {/* Deals is a v2 menu root on this stack (not a tab), so it is declared
+          only to carry the instant menu swap. */}
+      <Stack.Screen name="coupons" options={menuRootScreenOptions} />
 
       {/* First-launch onboarding. Unguarded on purpose: its audience has no
           account yet. Only the Home tab redirects here (useOnboardingGate), so

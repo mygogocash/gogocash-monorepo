@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-27** — [eas-profiles](./delivery/eas-profiles.md): the mobile
+  workspace `postinstall` guards the dead `React/RCTTextView.h` import in
+  `@sentry/react-native` 7.11.x (React Native 0.88 no longer ships the
+  header, which failed every iOS build). Patch, not a Sentry upgrade.
+
 - **2026-09-25** — [auth-providers](./identity/auth-providers.md): Profile
   linking now refuses a Firebase login that another account holds in **any**
   of `id_firebase` / `id_google` / `id_facebook` / `id_password`, not only the

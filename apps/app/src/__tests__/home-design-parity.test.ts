@@ -362,9 +362,7 @@ describe("Expo home design parity", () => {
     // Banners now flow through useCustomerAccountResource + resolveHomeHeroBanners
     // (admin-configurable in backend mode; identical to webHomeHeroBanners in
     // fixtures mode). The main/side split is preserved on the resolved list.
-    expect(homeFile).toContain(
-      'heroBanners.filter((banner) => banner.placement === "main")'
-    );
+    expect(homeFile).toMatch(/heroBanners\.filter\(\s*\(banner\) => banner\.placement === "main"/);
     expect(homeFile).toContain("heroCarouselSlides.map");
     expect(homeFile).toContain("setHeroBannerWidth");
     expect(homeFile).toContain("styles.heroScroll");

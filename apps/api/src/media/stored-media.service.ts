@@ -20,6 +20,11 @@ import {
   canonicalMediaOriginalName,
   isLegacyGoogleDriveFileId,
   isLocalMediaRef,
+  isCanonicalObjectKey,
+  isObjectKeyInMediaFolder,
+  parseLocalMediaRef,
+  parseR2PublicUrl,
+  unnestGcsObjectKey,
 } from './stored-media.util';
 
 export type StoredMediaAsset =
@@ -46,6 +51,19 @@ export type CommandOwnedStoredMediaAsset = Extract<
   StoredMediaAsset,
   { provider: 'r2' }
 >;
+
+/**
+ * Limits what one caller may stream. Omitted fields keep the unscoped
+ * behaviour, so existing callers are unchanged.
+ */
+export type StoredMediaReadScope = {
+  /** Stream R2 and local-media refs only when the object sits in one of these folders. */
+  folders?: readonly MediaFolder[];
+  /** Object-key prefixes this caller may never stream. */
+  deniedKeyPrefixes?: readonly string[];
+  /** Stream bare legacy Google Drive file ids. Defaults to true. */
+  legacyDriveIds?: boolean;
+};
 
 export type PreparedCommandOwnedUpload = {
   asset: CommandOwnedStoredMediaAsset;
@@ -314,7 +332,73 @@ export class StoredMediaService {
     }
   }
 
-  async getReadableStream(stored: string) {
+  /**
+   * True when `stored` is an R2 or local-media ref this service owns and its
+   * object sits in `folder`. Foreign URLs, Drive ids and non-strings are false.
+   */
+  isStoredInFolder(stored: unknown, folder: MediaFolder): boolean {
+    if (typeof stored !== 'string') {
+      return false;
+    }
+    const objectKey = this.ownedObjectKey(stored.trim());
+    return (
+      objectKey !== null &&
+      isObjectKeyInMediaFolder(objectKey, resolveMediaFolder(folder))
+    );
+  }
+
+  private ownedObjectKey(stored: string): string | null {
+    if (this.r2ObjectStorage.ownsUrl(stored)) {
+      return (
+        parseR2PublicUrl(stored, this.r2ObjectStorage.getPublicBaseUrl())
+          ?.objectKey ?? null
+      );
+    }
+    return parseLocalMediaRef(stored);
+  }
+
+  private assertReadableInScope(
+    stored: string,
+    scope: StoredMediaReadScope,
+  ): void {
+    const refuse = () => {
+      throw new HttpException(
+        'Unsupported media reference',
+        HttpStatus.BAD_REQUEST,
+      );
+    };
+    if (isLegacyGoogleDriveFileId(stored)) {
+      if (scope.legacyDriveIds === false) refuse();
+      return;
+    }
+    if (!scope.folders && !scope.deniedKeyPrefixes) {
+      return;
+    }
+    // Scoped reads fail closed: a ref must resolve to exactly one object we own.
+    const objectKey = this.ownedObjectKey(stored);
+    if (objectKey === null || !isCanonicalObjectKey(objectKey)) {
+      refuse();
+      return;
+    }
+    const unnested = unnestGcsObjectKey(objectKey);
+    if (
+      scope.deniedKeyPrefixes?.some(
+        (prefix) => objectKey.startsWith(prefix) || unnested.startsWith(prefix),
+      )
+    ) {
+      refuse();
+    }
+    if (
+      scope.folders &&
+      !scope.folders.some((folder) =>
+        isObjectKeyInMediaFolder(objectKey, resolveMediaFolder(folder)),
+      )
+    ) {
+      refuse();
+    }
+  }
+
+  async getReadableStream(stored: string, scope: StoredMediaReadScope = {}) {
     const trimmed = stored.trim();
     if (!trimmed) {
       throw new HttpException(
@@ -322,6 +406,7 @@ export class StoredMediaService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    this.assertReadableInScope(trimmed, scope);
 
     if (this.r2ObjectStorage.ownsUrl(trimmed)) {
       return this.r2ObjectStorage.getFileStream(trimmed);
