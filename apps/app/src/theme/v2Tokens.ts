@@ -47,6 +47,32 @@ export const v2Type = {
   display: { fontSize: 28, lineHeight: 34, fontWeight: "800" as const },
 } as const;
 
+/**
+ * OS text-size cap for short labels in fixed-width v2 chrome: bottom-bar tabs
+ * and service tiles (200% device pass, 2026-09-27). The label still grows by
+ * 30%, and each control keeps its full accessibilityLabel for screen readers.
+ * Body copy and money figures are never capped with this.
+ */
+export const v2ChromeLabelMaxFontScale = 1.3;
+
+/** Thai script, which sets no spaces between words. */
+const THAI_SCRIPT = /[\u0E00-\u0E7F]/u;
+
+/**
+ * Lines a short chrome label may take: one for a single Latin word, so it is
+ * never split mid-word ("Hom / e"), and two for a phrase ("Khuyến mãi"), so it
+ * wraps between its words instead of truncating.
+ *
+ * Any label with Thai script keeps the legacy two lines. Thai has no spaces,
+ * so a space-free Thai label is usually several words ("คะแนนเรตติ้งของฉัน"),
+ * and Android, iOS and browsers break it on dictionary word boundaries. One
+ * line would shrink it on native, or cut it on web, at the default text size.
+ */
+export function v2ChromeLabelLines(label: string): 1 | 2 {
+  const text = label.trim();
+  return THAI_SCRIPT.test(text) || /\s/.test(text) ? 2 : 1;
+}
+
 export type V2Surfaces = {
   /** Page ground on v2 menu pages: hairline cards on white (light). */
   readonly page: string;

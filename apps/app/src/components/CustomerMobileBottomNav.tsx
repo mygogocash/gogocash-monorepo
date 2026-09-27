@@ -43,6 +43,7 @@ import {
   type IconComponent,
 } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
+import { v2ChromeLabelLines, v2ChromeLabelMaxFontScale } from "@mobile/theme/v2Tokens";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { ActivityTabBadgeV2 } from "@mobile/components/v2/ActivityTabBadgeV2";
@@ -995,8 +996,17 @@ function BottomNavBarVisual({
         </Animated.View>
         {badge}
       </Reanimated.View>
+      {/* 200% text (device pass 2026-09-27): a one-word Latin label stays on
+          one line — five cells cannot fit "Home" at 2x, and Android split it
+          "Hom / e"; a phrase ("Trang chủ") and any Thai label ("หน้าแรก")
+          keep two lines and wrap between words. Capped like the Quest tabs;
+          native shrinks what still does not fit. The tab's
+          accessibilityLabel keeps the full name. */}
       <Text
-        numberOfLines={2}
+        adjustsFontSizeToFit
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={v2ChromeLabelMaxFontScale}
+        numberOfLines={v2ChromeLabelLines(label)}
         style={[
           styles.bottomNavBarLabel,
           active ? styles.bottomNavBarLabelActive : null,

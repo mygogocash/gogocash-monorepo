@@ -39,6 +39,23 @@ export function homeV2HeaderPaddingTop(insetTop: number): number {
 /** The "Hi {name}!" row above the search row; it folds away as Home scrolls. */
 export const HOME_V2_GREETING_ROW = 64;
 
+/** The greeting row's two line boxes and the gap between them (styles below). */
+const GREETING_LINE = 34;
+const TAGLINE_LINE = 20;
+const GREETING_GAP = 2;
+
+/**
+ * OS text-size cap for the greeting and the tagline. The row stays a fixed
+ * 64dp, because the fold animation and Home's scroll offsets are built on it,
+ * so the cap is the largest multiplier at which both lines still fit, less 1dp
+ * per line for pixel rounding: (64 - 2 - 2) / (34 + 20) = 1.11. Uncapped, 200%
+ * text cut the tagline and pushed it into the search pill (device pass
+ * 2026-09-27). Both lines are decorative; the search and profile keep scaling.
+ */
+const GREETING_MAX_FONT_SCALE =
+  Math.floor(((HOME_V2_GREETING_ROW - GREETING_GAP - 2) / (GREETING_LINE + TAGLINE_LINE)) * 100) /
+  100;
+
 /** Full (expanded) pinned-header height; Home offsets its scroll content by this. */
 export function homeV2HeaderHeight(insetTop: number): number {
   return homeV2HeaderPaddingTop(insetTop) + HOME_V2_GREETING_ROW + HEADER_ROW + HEADER_BOTTOM;
@@ -113,12 +130,17 @@ export function HomeV2Header({
         <View style={styles.greetingCopy}>
           <Text
             accessibilityRole="header"
+            maxFontSizeMultiplier={GREETING_MAX_FONT_SCALE}
             numberOfLines={1}
             style={[styles.greeting, { color: v2OnHomeGreen }]}
           >
             {name ? tc("Hi {name}!").replaceAll("{name}", name) : tc("Hi!")}
           </Text>
-          <Text numberOfLines={1} style={[styles.tagline, { color: v2OnHomeGreen }]}>
+          <Text
+            maxFontSizeMultiplier={GREETING_MAX_FONT_SCALE}
+            numberOfLines={1}
+            style={[styles.tagline, { color: v2OnHomeGreen }]}
+          >
             {tc("Every shop starts here.")}
           </Text>
         </View>
@@ -179,16 +201,16 @@ const styles = StyleSheet.create({
   },
   greetingCopy: {
     flex: 1,
-    gap: 2,
+    gap: GREETING_GAP,
   },
   greeting: {
     fontSize: 28,
-    lineHeight: 34,
+    lineHeight: GREETING_LINE,
     fontWeight: "800",
   },
   tagline: {
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: TAGLINE_LINE,
     fontWeight: "600",
   },
   searchBox: {
