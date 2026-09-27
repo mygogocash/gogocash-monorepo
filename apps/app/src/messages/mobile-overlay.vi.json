@@ -1468,5 +1468,6 @@
   "authV2HeadlineLogin": "Chào mừng bạn đến với GoGoCash!",
   "authV2HeadlineRegister": "Tham gia GoGoCash",
   "authV2ContinueWithProvider": "Tiếp tục với {provider}",
-  "authV2ByGoGo": "By GoGo"
+  "authV2ByGoGo": "By GoGo",
+  "mobileW2_301": "Liên kết này chỉ theo dõi hoàn tiền cho lượt truy cập này. Hãy bắt đầu lại từ GoGoCash mỗi lần bạn mua sắm."
 }

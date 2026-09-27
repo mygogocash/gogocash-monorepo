@@ -75,6 +75,10 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { GoLinkSheetV2 } from "@mobile/screens/v2/golink/GoLinkSheetV2";
+import { type GoLinkSheetV2ViewModel } from "@mobile/screens/v2/golink/goLinkSheetV2ViewModel";
+import { GoLinkResultSheetV2 } from "@mobile/screens/v2/golink/GoLinkResultSheetV2";
 
 const guidelineSteps = [
   {
@@ -194,6 +198,9 @@ export function CustomerGoLinkScreen({
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { width } = useWindowDimensions();
+  // v2 (Gojek-pattern) presentation. The hook already answers "legacy" on
+  // desktop widths and outside a CustomerShellProvider.
+  const shellVariant = useCustomerShellVariant();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const isHomeSheet = presentation === "homeSheet";
   const [goLinkInput, setGoLinkInput] = useState("");
@@ -372,6 +379,91 @@ export function CustomerGoLinkScreen({
     setGoLinkResultOpen(true);
   };
 
+  /*
+   * The handlers and overlays both presentations share. Each body is the one
+   * the legacy JSX used inline, moved here unchanged so the Shop Now money
+   * path, the guide and the consent wall exist exactly once in this screen.
+   */
+  const openGoLinkGuide = () => {
+    haptics.impact();
+    setGuidelineOpen(true);
+  };
+  const closeGoLinkResult = () => {
+    setGoLinkResultOpen(false);
+    setGoLinkResultHref("");
+  };
+  const shopNowFromGoLinkResult = () => {
+    const pastedUrl = goLinkResultHref;
+    const offer = goLinkMatch.offer;
+    setGoLinkResultOpen(false);
+    setGoLinkResultHref("");
+    if (!liveGoLink) {
+      router.push(goLinkShopNowRoute);
+      return;
+    }
+    if (!offer) {
+      return;
+    }
+    if (!isAuthed) {
+      router.push(buildLoginRedirectWithCallback("/golink") as never);
+      return;
+    }
+    void openGoLinkTrackedUrl(offer, pastedUrl);
+  };
+  const guidelineOverlay = guidelineOpen ? <GoLinkGuidelineDialog onClose={() => setGuidelineOpen(false)} /> : null;
+  /*
+    #1390 — the same wall Shop Detail shows for a 428, mounted here because
+    GoGoLink had none. No `onRetry`: #1359 established that a consent gate
+    reproduces identically on retry, so the only control that can help is
+    the one that re-opens the Terms.
+  */
+  const consentWallOverlay = consentWallOffer ? (
+    <ShopRedirectOverlay
+      brand={goLinkConsentWallBrand(consentWallOffer)}
+      failed
+      failureKind="consent"
+      logoUri={resolvePublicOfferLogo(consentWallOffer)}
+      onCancel={() => setConsentWallOffer(null)}
+      onReviewTerms={reviewTermsForConsentWall}
+    />
+  ) : null;
+
+  // v2 (Gojek-pattern) sheet: presentation only. It receives the screen's
+  // existing state, handlers and overlays; every hook above runs for both
+  // presentations, and desktop plus the home-hosted sheet stay legacy.
+  if (shellVariant === "v2" && !isDesktop && !isHomeSheet) {
+    const vm: GoLinkSheetV2ViewModel = {
+      pastedText: goLinkInput,
+      errorKey: goLinkError,
+      onPasteAndGo: handlePasteAndGo,
+      onOpenGuide: openGoLinkGuide,
+      onClose: () => runExitAnimation(),
+      isClosing,
+      backdropOpacity,
+      sheetTranslateY,
+      overlays: (
+        <>
+          {guidelineOverlay}
+          {goLinkResultOpen && goLinkResultHref ? (
+            <GoLinkResultSheetV2
+              apiUrl={env.apiUrl}
+              formatCashbackLabel={goLinkCashbackLabel}
+              href={goLinkResultHref}
+              live={liveGoLink}
+              match={goLinkMatch}
+              onClose={closeGoLinkResult}
+              onShopNow={shopNowFromGoLinkResult}
+              productPreview={goLinkProductPreview}
+              TermsPanel={GoLinkTermsPanel}
+            />
+          ) : null}
+          {consentWallOverlay}
+        </>
+      ),
+    };
+    return <GoLinkSheetV2 vm={vm} />;
+  }
+
   return (
     <View
       style={[
@@ -431,10 +523,7 @@ export function CustomerGoLinkScreen({
                 <MotionPressable
                   accessibilityLabel={tc("GoGoLink information")}
                   accessibilityRole="button"
-                  onPress={() => {
-                    haptics.impact();
-                    setGuidelineOpen(true);
-                  }}
+                  onPress={openGoLinkGuide}
                   pressScale={motion.scale.subtlePress}
                   style={styles.infoButton}
                 >
@@ -559,53 +648,18 @@ export function CustomerGoLinkScreen({
           </Animated.View>
         </View>
       </View>
-      {guidelineOpen ? <GoLinkGuidelineDialog onClose={() => setGuidelineOpen(false)} /> : null}
+      {guidelineOverlay}
       {goLinkResultOpen && goLinkResultHref ? (
         <GoLinkResultDialog
           href={goLinkResultHref}
           live={liveGoLink}
           match={goLinkMatch}
-          onClose={() => {
-            setGoLinkResultOpen(false);
-            setGoLinkResultHref("");
-          }}
-          onShopNow={() => {
-            const pastedUrl = goLinkResultHref;
-            const offer = goLinkMatch.offer;
-            setGoLinkResultOpen(false);
-            setGoLinkResultHref("");
-            if (!liveGoLink) {
-              router.push(goLinkShopNowRoute);
-              return;
-            }
-            if (!offer) {
-              return;
-            }
-            if (!isAuthed) {
-              router.push(buildLoginRedirectWithCallback("/golink") as never);
-              return;
-            }
-            void openGoLinkTrackedUrl(offer, pastedUrl);
-          }}
+          onClose={closeGoLinkResult}
+          onShopNow={shopNowFromGoLinkResult}
           productPreview={goLinkProductPreview}
         />
       ) : null}
-      {/*
-        #1390 — the same wall Shop Detail shows for a 428, mounted here because
-        GoGoLink had none. No `onRetry`: #1359 established that a consent gate
-        reproduces identically on retry, so the only control that can help is
-        the one that re-opens the Terms.
-      */}
-      {consentWallOffer ? (
-        <ShopRedirectOverlay
-          brand={goLinkConsentWallBrand(consentWallOffer)}
-          failed
-          failureKind="consent"
-          logoUri={resolvePublicOfferLogo(consentWallOffer)}
-          onCancel={() => setConsentWallOffer(null)}
-          onReviewTerms={reviewTermsForConsentWall}
-        />
-      ) : null}
+      {consentWallOverlay}
     </View>
   );
 }
