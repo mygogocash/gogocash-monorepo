@@ -28,7 +28,7 @@ export const ONBOARDING_CARD_COPY: readonly OnboardingCardCopy[] = [
   {
     id: "payouts",
     title: "Get paid your way",
-    body: "Bank transfer, LINE Pay or a crypto wallet. Your cashback, your call.",
+    body: "Withdraw by bank transfer, PromptPay or a crypto wallet, depending on your country.",
   },
   {
     /*

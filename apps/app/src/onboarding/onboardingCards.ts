@@ -121,23 +121,15 @@ const BRAND_LOGOS: readonly OnboardingLogo[] = [
   },
 ];
 
+/*
+ * Only marks a member can actually be paid to. The rails come from the country
+ * registry (packages/contracts country-registry.ts): bank and PromptPay in
+ * Thailand, crypto everywhere, crypto being a USDT/USDC send to an EVM address
+ * on Polygon, BNB Chain or Celo (apps/api withdraw-chain.ts). MetaMask holds
+ * such an address. LINE Pay, Base, World and Telegram were never payout
+ * destinations, so they are not drawn.
+ */
 const PAYOUT_LOGOS: readonly OnboardingLogo[] = [
-  {
-    id: "linepay",
-    source: require("../../assets/onboarding/payout-linepay.webp"),
-    label: "LINE Pay",
-    x: 0.04,
-    y: 0.04,
-    scale: 1.05,
-  },
-  {
-    id: "base",
-    source: require("../../assets/onboarding/payout-base.webp"),
-    label: "Base",
-    x: 0.96,
-    y: 0.0,
-    scale: 0.95,
-  },
   {
     id: "metamask",
     source: require("../../assets/onboarding/payout-metamask.webp"),
@@ -145,22 +137,6 @@ const PAYOUT_LOGOS: readonly OnboardingLogo[] = [
     x: 0.0,
     y: 0.6,
     scale: 1.05,
-  },
-  {
-    id: "world",
-    source: require("../../assets/onboarding/payout-world.webp"),
-    label: "World",
-    x: 1.0,
-    y: 0.58,
-    scale: 0.95,
-  },
-  {
-    id: "telegram",
-    source: require("../../assets/onboarding/payout-telegram.webp"),
-    label: "Telegram",
-    x: 0.5,
-    y: 1.0,
-    scale: 1.0,
   },
 ];
 
