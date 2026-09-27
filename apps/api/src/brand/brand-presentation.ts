@@ -2,12 +2,12 @@ import type { Brand } from './schemas/brand.schema';
 import type { Offer } from '../offer/schemas/offer.schema';
 import type { CategoryMediaAsset } from '../offer/schemas/category.schema';
 import { resolvePublicOfferLogo } from '../offer/offer-logo.util';
+import {
+  type PublicMediaAsset,
+  toPublicMediaAsset,
+} from '../media/public-media-asset';
 
 const GOGOCASH_MEDIA_ORIGIN = 'https://media.gogocash.co';
-
-type MediaAssetCarrier = {
-  url?: unknown;
-};
 
 function configuredMediaOrigin(env: NodeJS.ProcessEnv = process.env): string {
   const value = env.R2_PUBLIC_BASE_URL?.trim() || GOGOCASH_MEDIA_ORIGIN;
@@ -52,11 +52,10 @@ function trustedMediaUrl(value: unknown): string | undefined {
   }
 }
 
-function trustedAsset<T extends MediaAssetCarrier>(
-  asset: T | undefined,
-): T | undefined {
-  const url = trustedMediaUrl(asset?.url);
-  return url ? ({ ...asset, url } as T) : undefined;
+function trustedAsset(
+  asset: { url?: unknown } | undefined,
+): PublicMediaAsset | undefined {
+  return toPublicMediaAsset(asset, trustedMediaUrl(asset?.url));
 }
 
 function firstTrusted(...values: unknown[]): string | undefined {

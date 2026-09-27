@@ -6,6 +6,7 @@ import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import ProgrammeBrandHeader from "@/components/brand/ProgrammeBrandHeader";
 import SingleLinkHeader from "@/components/brand/SingleLinkHeader";
 import { apiClient } from "@/lib/api";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
@@ -24,7 +25,7 @@ export default function BrandDetailRouteClient({
 }: BrandDetailRouteClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { countrySet, isHq, can } = usePermissions();
+  const { apiRole, countrySet, isHq, can } = usePermissions();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyOfferRequestForm);
   const [isLoading, setIsLoading] = useState(false);
@@ -148,7 +149,11 @@ export default function BrandDetailRouteClient({
         <SingleLinkHeader
           offer={offer}
           brand={brandPage}
-          canEdit={can("brands:manage")}
+          // Brand media saves on `brands:manage`; a loose link's media goes
+          // through `PATCH /admin/update-offer/:id`, which is superadmin-only.
+          canEdit={
+            brandPage ? can("brands:manage") : isSuperadminApiRole(apiRole)
+          }
           onSaveMedia={async (files) => {
             if (brandPage) {
               await apiClient.uploadBrandMedia(brandPage.brand._id, files);

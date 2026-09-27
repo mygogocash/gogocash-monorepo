@@ -187,14 +187,17 @@ function CountryTabs({
 /**
  * Every link of the brand, from any partner, with a tab per country. On a
  * country tab the coloured row is that country's main link; worldwide links
- * come next. Inactive links can never be the main link.
+ * come next. Inactive links can never be the main link. `canEdit` is false
+ * for admins the main-link save would refuse (it is superadmin-only).
  */
 export default function ProgrammesCard({
   page,
+  canEdit = false,
   onMakeMain,
   onPickTab,
 }: {
   page: BrandPageView;
+  canEdit?: boolean;
   onMakeMain: (offerId: string) => Promise<void>;
   onPickTab: (code: string) => void;
 }) {
@@ -259,9 +262,12 @@ export default function ProgrammesCard({
 
       {needsPick.length ? (
         <p className="text-head-sm mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-600">
-          No main link for {needsPick.join(", ")} yet. Pick one with “Make main
-          link”. Until then the app keeps showing each link as its own card,
-          like today.
+          No main link for {needsPick.join(", ")} yet.{" "}
+          {canEdit
+            ? "Pick one with “Make main link”."
+            : "A superadmin picks it with “Make main link”."}{" "}
+          Until then the app keeps showing each link as its own card, like
+          today.
         </p>
       ) : null}
       {error ? (
@@ -276,7 +282,7 @@ export default function ProgrammesCard({
             key={p.offer_id}
             programme={p}
             view={page.view}
-            canMakeMain={p.state === "live" && !p.is_main}
+            canMakeMain={canEdit && p.state === "live" && !p.is_main}
             busy={busyId !== null}
             onMakeMain={() => void makeMain(p.offer_id)}
           />

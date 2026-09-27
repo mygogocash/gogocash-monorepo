@@ -86,7 +86,14 @@ import {
   productTypeEntryToDraft,
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
-import { formatMaxCap, isMaxCapOn, maxCapCurrency } from "@/lib/offerMaxCap";
+import {
+  formatMaxCap,
+  isMaxCapDraft,
+  isMaxCapOn,
+  MAX_CAP_OFF_COPY,
+  MAX_CAP_REQUIRED_MESSAGE,
+  maxCapCurrency,
+} from "@/lib/offerMaxCap";
 import {
   SHOPBACK_CAVEAT_LABELS,
   shopbackRateFromList,
@@ -1067,6 +1074,46 @@ const FormOffer = ({
     string | null
   >(null);
 
+  // One Auto/Manual setting for both windows (owner, 27 Sep 2026). Manual
+  // starts from the windows customers see today, so no day box starts empty
+  // and a window that followed the partner keeps its number.
+  const windowsManual =
+    form.tracking_mode === "manual" || form.confirm_mode === "manual";
+  const setWindowsMode = (mode: "auto" | "manual") =>
+    setForm((prev) => {
+      if (mode === "auto") {
+        return {
+          ...prev,
+          tracking_period_mode: "auto",
+          tracking_mode: "auto",
+          confirm_mode: "auto",
+        };
+      }
+      const shown = resolveTrackingPeriodPreview(
+        {
+          tracking_period_mode: prev.tracking_period_mode,
+          tracking_mode: prev.tracking_mode,
+          confirm_mode: prev.confirm_mode,
+          tracking_days: prev.tracking_days,
+          confirm_days: prev.confirm_days,
+          validation_terms: offer?.validation_terms ?? null,
+          payment_terms: offer?.payment_terms ?? null,
+          flow_type: prev.flow_type,
+          tracking_subtitle: prev.tracking_subtitle,
+          confirm_subtitle: prev.confirm_subtitle,
+        },
+        offer?.tracking_period ?? null,
+      );
+      return {
+        ...prev,
+        tracking_period_mode: "manual",
+        tracking_mode: "manual",
+        confirm_mode: "manual",
+        tracking_days: shown.tracking_days,
+        confirm_days: shown.confirm_days,
+      };
+    });
+
   const beginEditTrackingPeriod = () => {
     setTrackingPeriodSnapshot({
       tracking_period_mode: form.tracking_period_mode,
@@ -1079,6 +1126,8 @@ const FormOffer = ({
       confirm_subtitle: form.confirm_subtitle,
     });
     setTrackingPeriodSaveError(null);
+    // An offer saved with only one window pinned reads as Manual: pin both.
+    if (form.tracking_mode !== form.confirm_mode) setWindowsMode("manual");
     setEditingTrackingPeriod(true);
   };
 
@@ -1092,19 +1141,19 @@ const FormOffer = ({
 
   const saveTrackingPeriodEdit = async () => {
     if (!form.id) return;
-    // In two-step flow the single visible window IS confirm, so tracking follows
-    // it — otherwise an admin could pin a hidden window they cannot see.
+    // One setting for both windows. In two-step flow the single visible
+    // window IS confirm, and tracking is mirrored from it below.
     const combined = form.flow_type === "two_step";
-    const trackingManual = combined
-      ? form.confirm_mode === "manual"
-      : form.tracking_mode === "manual";
-    const confirmManual = form.confirm_mode === "manual";
+    const trackingManual = windowsManual;
+    const confirmManual = windowsManual;
 
-    // Each pinned window is validated on its OWN value. Requiring both (the old
-    // shared-switch behaviour) would reject a save that pins only one.
     const needs: string[] = [];
-    if (trackingManual && !isValidTrackingDayCount(form.tracking_days)) {
-      needs.push(combined ? "the combined window" : "the tracking window");
+    if (
+      trackingManual &&
+      !combined &&
+      !isValidTrackingDayCount(form.tracking_days)
+    ) {
+      needs.push("the tracking window");
     }
     if (confirmManual && !isValidTrackingDayCount(form.confirm_days)) {
       needs.push(combined ? "the combined window" : "the confirm window");
@@ -1165,12 +1214,9 @@ const FormOffer = ({
         ...prev,
         snapshot: {
           ...prev.snapshot,
-          tracking_period_mode:
-            form.tracking_mode === "manual" || form.confirm_mode === "manual"
-              ? "manual"
-              : "auto",
-          tracking_mode: form.tracking_mode,
-          confirm_mode: form.confirm_mode,
+          tracking_period_mode: windowsManual ? "manual" : "auto",
+          tracking_mode: windowsManual ? "manual" : "auto",
+          confirm_mode: windowsManual ? "manual" : "auto",
           tracking_days: manualDays?.tracking_days ?? form.tracking_days,
           confirm_days: manualDays?.confirm_days ?? form.confirm_days,
           flow_type: form.flow_type,
@@ -1633,7 +1679,7 @@ const FormOffer = ({
       }
     }
     if (maxCapOn && !isMaxCapOn(form.max_cap)) {
-      setCashbackSaveError("Enter a Max cap above 0, or switch Max cap Off.");
+      setCashbackSaveError(MAX_CAP_REQUIRED_MESSAGE);
       return;
     }
     const savedMaxCap = maxCapOn ? form.max_cap : null;
@@ -3112,7 +3158,7 @@ const FormOffer = ({
                                     onChange={(e) => {
                                       const v = e.target.value.trim();
                                       // Digits and one dot, up to 2 decimals.
-                                      if (!/^\d*\.?\d{0,2}$/.test(v)) return;
+                                      if (!isMaxCapDraft(v)) return;
                                       const n = Number(v);
                                       setMaxCapText(v);
                                       setCashbackSaveError(null);
@@ -3139,8 +3185,7 @@ const FormOffer = ({
                             </>
                           ) : (
                             <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
-                              Off — no maximum. Customers earn the full
-                              cashback.
+                              {MAX_CAP_OFF_COPY}
                             </p>
                           )}
                         </div>
@@ -5104,85 +5149,34 @@ const FormOffer = ({
           })()}
           {editingTrackingPeriod && (
             <div className="mt-4 space-y-4 border-t border-gray-200 pt-4 dark:border-gray-800">
-              {/* One control per window. Each mirrors its own partner field in
-                  Auto (Tracking <- validation terms, Confirm <- payment terms),
-                  so pinning one leaves the other following the feed. Two-step
-                  flow has a single visible window, so it shows one control. */}
-              <div className="space-y-3">
-                {form.flow_type === "three_step" ? (
-                  <div>
-                    <p className="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                      Tracking window
-                    </p>
-                    <div className="flex flex-wrap gap-4">
-                      <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                        <input
-                          type="radio"
-                          name="tracking_mode"
-                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
-                          checked={form.tracking_mode === "auto"}
-                          onChange={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              tracking_mode: "auto",
-                            }))
-                          }
-                        />
-                        Auto — partner validation terms
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                        <input
-                          type="radio"
-                          name="tracking_mode"
-                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
-                          checked={form.tracking_mode === "manual"}
-                          onChange={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              tracking_mode: "manual",
-                            }))
-                          }
-                        />
-                        Manual
-                      </label>
-                    </div>
-                  </div>
-                ) : null}
-                <div>
-                  <p className="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    {form.flow_type === "two_step"
-                      ? "Tracking and confirm window"
-                      : "Confirm window"}
-                  </p>
-                  <div className="flex flex-wrap gap-4">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                      <input
-                        type="radio"
-                        name="confirm_mode"
-                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
-                        checked={form.confirm_mode === "auto"}
-                        onChange={() =>
-                          setForm((prev) => ({ ...prev, confirm_mode: "auto" }))
-                        }
-                      />
-                      Auto — partner payment terms
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                      <input
-                        type="radio"
-                        name="confirm_mode"
-                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
-                        checked={form.confirm_mode === "manual"}
-                        onChange={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            confirm_mode: "manual",
-                          }))
-                        }
-                      />
-                      Manual
-                    </label>
-                  </div>
+              {/* One setting for both windows (owner, 27 Sep 2026). Auto
+                  mirrors the partner (Tracking <- validation terms, Confirm <-
+                  payment terms); Manual sets both for this brand. */}
+              <div>
+                <p className="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Tracking and confirm windows
+                </p>
+                <div className="flex flex-wrap gap-4">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                    <input
+                      type="radio"
+                      name="tracking_windows_mode"
+                      className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
+                      checked={!windowsManual}
+                      onChange={() => setWindowsMode("auto")}
+                    />
+                    Auto — partner validation and payment terms
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                    <input
+                      type="radio"
+                      name="tracking_windows_mode"
+                      className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
+                      checked={windowsManual}
+                      onChange={() => setWindowsMode("manual")}
+                    />
+                    Manual — set both for this brand
+                  </label>
                 </div>
               </div>
               <Switch
@@ -5196,8 +5190,8 @@ const FormOffer = ({
                 }
               />
               <TrackingPeriodManualEditor
-                trackingMode={form.tracking_mode}
-                confirmMode={form.confirm_mode}
+                trackingMode={windowsManual ? "manual" : "auto"}
+                confirmMode={windowsManual ? "manual" : "auto"}
                 flowType={form.flow_type}
                 trackingDays={form.tracking_days}
                 confirmDays={form.confirm_days}

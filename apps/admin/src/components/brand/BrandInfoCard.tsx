@@ -111,12 +111,15 @@ function SwitchRow({
 /**
  * Brand info is set once for this brand in this country and copied into every
  * programme below, so the app shows the same thing whichever programme it uses.
+ * `canEdit` is false for admins the save would refuse (it is superadmin-only).
  */
 export default function BrandInfoCard({
   page,
+  canEdit = false,
   onSave,
 }: {
   page: BrandPageView;
+  canEdit?: boolean;
   onSave: (input: BrandPageInfoInput) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -193,11 +196,11 @@ export default function BrandInfoCard({
               {saving ? "Saving…" : "Save changes"}
             </ControlButton>
           </div>
-        ) : (
+        ) : canEdit ? (
           <ControlButton role="secondary" onClick={begin}>
             Edit
           </ControlButton>
-        )}
+        ) : null}
       </div>
 
       {error ? (
