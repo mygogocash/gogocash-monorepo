@@ -18,6 +18,7 @@ import {
   resolvePrivacyCenterTurnAllOffGrants,
 } from "@mobile/pdpa/consentBannerCopy";
 import { InviteRecordSection } from "@mobile/components/InviteRecordSection";
+import { savePrivacyCenterConsent } from "@mobile/pdpa/consentDecision";
 import { useConsentStore } from "@mobile/pdpa/consentStore";
 import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -84,7 +85,14 @@ export function CustomerPrivacyCenterScreen() {
     }
     router.replace(session ? "/profile" : "/");
   }, [router, session]);
-  const { consent, updateConsent } = useConsentStore();
+  const { consent } = useConsentStore();
+  // A save here is a consent decision. On native it also retires the first-run
+  // OS consent alert once the server has recorded it, so a member who chose here
+  // is not asked again on Home; web keeps its banner behaviour
+  // (pdpa/consentDecision.ts). The store re-renders from the save's listeners.
+  const saveConsent = (updates: Partial<Omit<GranularConsent, "essential">>) => {
+    void savePrivacyCenterConsent(updates, { platformOS: Platform.OS });
+  };
   // Native hides the marketing and session-replay rows: both are web-only in
   // effect, and the marketing row is where "advertising measurement cookies"
   // lives — one tap from the consent prompt Apple rejected under 5.1.2(i).
@@ -100,7 +108,7 @@ export function CustomerPrivacyCenterScreen() {
   const setOptionalConsent = (id: OptionalPurposeId, enabled: boolean) => {
     const purpose = optionalPurposes.find((p) => p.id === id);
     if (!purpose) return;
-    void updateConsent({
+    saveConsent({
       [purposeCodeToConsentKey(purpose.purposeCode)]: enabled,
     });
   };
@@ -137,12 +145,12 @@ export function CustomerPrivacyCenterScreen() {
         onAcceptAll={() => {
           // Only grant what this platform actually shows — a hidden row must
           // never be switched on by a button the person cannot audit.
-          void updateConsent(resolvePrivacyCenterAcceptAllGrants(Platform.OS));
+          saveConsent(resolvePrivacyCenterAcceptAllGrants(Platform.OS));
         }}
         onTurnAllOff={() => {
           // No platform scoping needed in reverse: turning everything off grants
           // nothing, so there is no hidden row to protect.
-          void updateConsent(resolvePrivacyCenterTurnAllOffGrants(Platform.OS));
+          saveConsent(resolvePrivacyCenterTurnAllOffGrants(Platform.OS));
         }}
         total={optionalPurposes.length}
       />

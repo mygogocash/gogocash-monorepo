@@ -478,6 +478,11 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
+# In-app chat (BUILD-TIME, fail-closed): the Activity tab Messages segment and
+# the support thread. ONLY the literal "1" shows them; pin 0 until a market is
+# ready (plan docs/superpowers/plans/2026-09-27-in-app-support-chat.md §12).
+railway variables --set 'EXPO_PUBLIC_ENABLE_CHAT_HUB=0' --service app-web
+railway variables --set 'EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=0' --service app-web
 # iOS Live Activity click-out card (BUILD-TIME, fail-closed). ONLY the literal
 # "1" starts an activity; unset and every other value are off, and the resolver
 # also refuses any platform except iOS. There is no web surface at all — the
@@ -502,6 +507,23 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
 # ONLY literal "1" shows SponsoredMission cards (sponsor_mvp_e_enabled).
 # Dockerfile ARG defaults 0; eas.json pins "0" on closedtest/beta/production.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E=0' --service app-web
+# v2 Home engagement (BUILD-TIME, fail-closed; plan 2026-09-27-v2-engagement).
+# ONLY literal "1" enables each surface; unset and every other value are off.
+# Dockerfile ARG defaults 0; eas.json pins "0" on every profile. These are the
+# build-time ceiling only — the API kill switches DAILY_CHECKIN_ENABLED,
+# HOME_FEED_ENABLED, FLASH_SALE_ENABLED and FLOATING_WIDGET_ENABLED (read per
+# request) are the runtime brakes and the rollback path. Leave unset on
+# app-web until the preview dogfood pass; enabling needs a rebuild.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_DAILY_CHECKIN=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_FLASH_SALE=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_FLOATING_WIDGET=0' --service app-web
+# Launch V2 overlay (BUILD-TIME, fail-closed). ONLY literal "1" mounts the
+# first-run intro / member launch overlay. Off on web in v1 regardless, so leave
+# it unset on app-web (Dockerfile ARG defaults 0). eas.json: "1" on development
+# and preview, "0" on closedtest/beta/production. Runtime kill switch for
+# returning users: PostHog UI flag `launch-v2` (off/minimal/on).
+# railway variables --set 'EXPO_PUBLIC_ENABLE_LAUNCH_V2=0' --service app-web
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```
@@ -528,6 +550,19 @@ hosted build. The build guards fail closed if either appears.
 | `/ingest/`        | `https://us.i.posthog.com/`               |
 
 Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy on `gogocash-api` — that would turn the authenticated Nest API into an open relay.
+
+### Launch V2 on the staging OTA channel (mobile EAS, not Railway)
+
+`EXPO_PUBLIC_ENABLE_LAUNCH_V2` is opt-in: only the literal `"1"` turns it on, and the value is inlined when the bundle is built. The `eas.json` values above apply to **native builds only**. `eas update` never reads a build profile's `env`.
+
+- **What an OTA bakes.** `scripts/ota-update-staging.sh` runs `eas update --channel staging --environment preview`. eas-cli builds the bundle with the shell environment, then lays the EAS `preview` environment over it (`{...process.env, ...easEnv}`, with `EXPO_NO_DOTENV=1`; checked in eas-cli 21.2.0 and 24.7.0). A value set in the EAS environment beats the shell. The shell value only counts when EAS does not define the variable.
+- **One channel, two values.** Channel `staging` serves the `preview` profile (`"1"`), `closedtest` (`"0"`) and `staging-gogopass` (extends `closedtest`, `"0"`). One update carries one value to all of them, so a staging OTA ends up either turning Launch V2 on for closedtest binaries or off for preview binaries.
+- **Fail-closed guard.** The script refuses to publish unless `EXPO_PUBLIC_ENABLE_LAUNCH_V2` is set in the shell to exactly `0` or `1`. It reads the effective value with `eas env:exec preview` (read-only, same merge as `eas update`) and refuses if the EAS environment would bake a different value. When the check passes, it prints the value that will ship. It never changes an EAS environment. Usage: `EXPO_PUBLIC_ENABLE_LAUNCH_V2=0 scripts/ota-update-staging.sh "<message>"`. Covered by `node --test scripts/ota-update-staging.test.mjs`.
+- **Owner decision (open).** Should closedtest testers get the same Launch V2 behaviour as preview? Two options:
+  - **(A) Share it.** Accept one value per staging OTA and choose it on each publish.
+  - **(B) Keep it separate.** Move `closedtest`/`staging-gogopass` to their own channel. That needs a native rebuild, because the channel is baked into the binary.
+
+  Until the owner picks one, publish with `0` unless preview testers need the intro. Do not add `EXPO_PUBLIC_ENABLE_LAUNCH_V2` to the EAS `preview` environment without this decision: it would silently override every future publisher's choice.
 
 ## Special notes
 

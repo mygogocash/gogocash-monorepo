@@ -16,6 +16,7 @@ import { hasNonEmptyString, OFFER_REVIEW_MEDIA_SIZES } from "./offerMedia";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { ControlButton } from "@/components/ui/control/Control";
+import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
 
 const PENDING_OFFER_JUMP_LINKS = [
   { id: "pending-offer-section-basic", label: "Basic info" },
@@ -320,7 +321,7 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
             {offer.active_policy ?? offer.categories ?? "—"}
           </DetailRow>
           <DetailRow label="Max cap (admin)">
-            {offer.max_cap != null ? offer.max_cap.toLocaleString() : "—"}
+            {formatMaxCap(offer.max_cap, maxCapCurrency(offer.currency))}
           </DetailRow>
           <DetailRow label="Max commission (store)">
             {offer.commission_store != null

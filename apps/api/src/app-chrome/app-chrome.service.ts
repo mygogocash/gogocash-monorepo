@@ -175,8 +175,8 @@ export class AppChromeService implements OnApplicationBootstrap {
    * Record one market's chrome. Named cells only.
    *
    * Refuses a Quest tab while GoGoQuest is off (409). An empty edit (no
-   * tab, no feature, no density) is 400 — it would write an audit row for
-   * nothing.
+   * tab, no feature, no density, no shell) is 400 — it would write an audit
+   * row for nothing.
    */
   async applyPatch(
     dto: UpdateAppChromeDto,
@@ -187,7 +187,7 @@ export class AppChromeService implements OnApplicationBootstrap {
     const cells = patchedCells(dto, previous);
     if (cells.length === 0) {
       throw new BadRequestException(
-        'Name at least one of bottom_nav_4, features, feature_badges, or mobile_density. An empty edit would record an audit row for a change that did not happen.',
+        'Name at least one of bottom_nav_4, features, feature_badges, mobile_density, or customer_shell. An empty edit would record an audit row for a change that did not happen.',
       );
     }
 
@@ -273,6 +273,9 @@ const FEATURE_SLOT_KEYS: ReadonlyArray<{
   { key: 'spend', slot: 'feature.spend' },
   { key: 'compare', slot: 'feature.compare' },
   { key: 'onboarding', slot: 'feature.onboarding' },
+  { key: 'welcome_v2', slot: 'feature.welcome_v2' },
+  { key: 'chat', slot: 'feature.chat' },
+  { key: 'support_chat', slot: 'feature.support_chat' },
 ];
 
 function patchedCells(
@@ -314,6 +317,14 @@ function patchedCells(
       badge: 'none',
     });
   }
+
+  if (dto.customer_shell === 'legacy' || dto.customer_shell === 'v2') {
+    cells.push({
+      slot: 'customer.shell',
+      destination: dto.customer_shell,
+      badge: 'none',
+    });
+  }
   return cells;
 }
 
@@ -344,8 +355,16 @@ function previousValue(
       return previous.features.compare;
     case 'feature.onboarding':
       return previous.features.onboarding;
+    case 'feature.welcome_v2':
+      return previous.features.welcome_v2;
+    case 'feature.chat':
+      return previous.features.chat;
+    case 'feature.support_chat':
+      return previous.features.support_chat;
     case 'mobile.density':
       return String(previous.mobile.density);
+    case 'customer.shell':
+      return previous.customer.shell;
   }
 }
 
@@ -379,7 +398,15 @@ function chromeAuditSummary(
       return `${market} GoGoCompare is now ${destination}${badgeSuffix}`;
     case 'feature.onboarding':
       return `${market} first-launch onboarding is now ${destination}${badgeSuffix}`;
+    case 'feature.welcome_v2':
+      return `${market} Welcome 2.0 is now ${destination}${badgeSuffix}`;
+    case 'feature.chat':
+      return `${market} in-app messages is now ${destination}${badgeSuffix}`;
+    case 'feature.support_chat':
+      return `${market} in-app support chat is now ${destination}${badgeSuffix}`;
     case 'mobile.density':
       return `${market} nav density is now ${destination}`;
+    case 'customer.shell':
+      return `${market} customer app shell is now ${destination}`;
   }
 }

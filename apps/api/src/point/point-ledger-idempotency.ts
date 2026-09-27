@@ -2,6 +2,19 @@ import { ConflictException } from '@nestjs/common';
 
 export const POINT_IDEMPOTENCY_KEY_CONFLICT = 'POINT_IDEMPOTENCY_KEY_CONFLICT';
 
+/**
+ * The filter for every `points.idempotency_key` lookup or upsert, shaped so
+ * `uniq_point_idempotency_key` can serve it. That index is partial on
+ * `{ $type: 'string', $gt: '' }`, and the planner uses a partial index only
+ * when the query implies its filter: a bare `{ idempotency_key: key }` does
+ * not imply `$type` and is a COLLSCAN of the whole points ledger (MongoDB 8
+ * explain). The repeated `$type` makes it an IXSCAN without changing what
+ * matches. An upsert still seeds `idempotency_key` from the `$eq` on insert.
+ */
+export function pointLedgerKeyFilter(key: string) {
+  return { idempotency_key: { $eq: key, $type: 'string' as const } };
+}
+
 export type PointLedgerEffect = {
   user_id: unknown;
   referral_id?: unknown;

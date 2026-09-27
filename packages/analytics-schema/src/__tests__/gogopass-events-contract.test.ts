@@ -99,8 +99,8 @@ describe("GoGoPass event map (slice B5)", () => {
       ["gogopass_entry_tapped", { surface: "more_tile" }],
       ["gogopass_period_toggled", { period: "annual" }],
       ["gogopass_purchase_started", { period: "monthly", trial: true }],
-      ["gogopass_purchase_result", { outcome: "pending", code: "payment_pending" }],
-      ["gogopass_restore_result", { outcome: "not_found", code: "entitlement_pending" }],
+      ["gogopass_purchase_result", { outcome: "pending", error_code: "payment_pending" }],
+      ["gogopass_restore_result", { outcome: "not_found", error_code: "entitlement_pending" }],
       ["gogopass_manage_opened", { store: "play_store" }],
       [
         "gogopass_plan_change_result",

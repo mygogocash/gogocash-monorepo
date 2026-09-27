@@ -54,6 +54,34 @@ vi.mock("expo-router", async (importOriginal) => ({
   },
 }));
 
+// Welcome 2.0 is off by default; a case can turn it on for the market to see
+// the How cashback works row. Everything else reads the real chrome.
+const welcome = vi.hoisted(() => ({
+  live: false,
+  events: [] as Array<[string, Record<string, unknown>]>,
+}));
+vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/navigation/appChrome")>();
+  return {
+    ...actual,
+    useSessionAppChrome: () => {
+      const chrome = actual.useSessionAppChrome();
+      return welcome.live
+        ? { ...chrome, features: { ...chrome.features, welcome_v2: "live" as const } }
+        : chrome;
+    },
+  };
+});
+vi.mock("@mobile/analytics/bus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/analytics/bus")>();
+  return {
+    ...actual,
+    trackClientEvent: ((name: string, props: Record<string, unknown>) => {
+      welcome.events.push([name, props]);
+    }) as typeof actual.trackClientEvent,
+  };
+});
+
 import { router } from "expo-router";
 import { ToastProvider } from "@mobile/components/Toast";
 import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
@@ -89,6 +117,8 @@ beforeEach(() => {
   vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
   pushed = [];
   openedExternal.length = 0;
+  welcome.live = false;
+  welcome.events = [];
   resetSessionEntrances();
   vi.spyOn(router, "push").mockImplementation((href: unknown) => {
     pushed.push(String(href));
@@ -217,6 +247,34 @@ describe("CustomerMeV2Screen — layout and product truth (fixtures mode)", () =
     fireEvent.click(screen.getByRole("button", { name: "Help Center" }));
     expect(openedExternal).toEqual(["https://lin.ee/7om5sAr"]);
     expect(pushed).not.toContain("https://lin.ee/7om5sAr");
+  });
+});
+
+describe("CustomerMeV2Screen — How cashback works in Help (Welcome 2.0)", () => {
+  // Home's guest card is dismissible for good; the replay stays here.
+  it("adds a How cashback works row under Help & privacy that opens the W2 replay", () => {
+    welcome.live = true;
+    mount(createElement(CustomerMeV2Screen));
+    const help = screen.getByTestId("me-v2-group-help");
+    const row = within(help).getByRole("button", { name: "How cashback works" });
+    expect(screen.queryByText("How you earn")).toBeNull();
+
+    fireEvent.click(row);
+    expect(screen.getByText("How you earn")).toBeTruthy();
+    expect(screen.getByTestId("home-v2-guest-how-steps")).toBeTruthy();
+    expect(welcome.events).toContainEqual([
+      "onboarding_started",
+      { entry_point: "replay", variant: "welcome_v2" },
+    ]);
+    expect(pushed).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("How you earn")).toBeNull();
+  });
+
+  it("has no such row while Welcome 2.0 is off for the market", () => {
+    mount(createElement(CustomerMeV2Screen));
+    expect(screen.queryByRole("button", { name: "How cashback works" })).toBeNull();
   });
 });
 

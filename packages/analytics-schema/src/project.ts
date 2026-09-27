@@ -44,6 +44,25 @@ export const FORBIDDEN_PII_KEYS: ReadonlySet<string> = new Set([
   "href",
   "deeplink",
   "tracking_link",
+  // Coupon codes are bearer secrets (v2 Daily Rewards free-withdrawal
+  // coupon). No event declares these keys; listing them keeps a future
+  // schema edit from shipping one.
+  "code",
+  "coupon_code",
+  // In-app support chat + updates (plan §13 T11 / §15): message text, push
+  // copy, attachment names and links, and in-app routes must never ride a
+  // spread into PostHog. `path` is safe to forbid: no catalogued event
+  // declares it (routes travel as `page_path` / `page_type`), and a push
+  // payload's `path` / `body` are exactly what a careless spread would carry.
+  "message",
+  "body",
+  "text",
+  "preview",
+  "caption",
+  "file_name",
+  "attachment_url",
+  "signed_url",
+  "path",
 ]);
 
 /** PostHog specials that ride alongside a typed payload — never part of `EventPayloadMap`. */
@@ -110,14 +129,22 @@ export const ALLOWED_SUPER_PROP_KEYS: ReadonlySet<string> = new Set([
  * Regenerate by re-deriving from `EventPayloadMap` whenever a payload
  * interface changes — this list is the runtime mirror of that compile-time
  * contract and the two must not drift.
+ *
+ * Exported read-only for contract tests; deliberately not re-exported from
+ * the `index.ts` barrel.
  */
-const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
+export const EVENT_PAYLOAD_KEYS: Readonly<
+  Record<EventName, EventPayloadKeyList>
+> = {
   app_installed: ["install_source", "utm_source", "utm_medium", "utm_campaign", "referrer_code", "is_reinstall"],
   app_opened: ["open_source", "time_since_last_open_h"],
   onboarding_started: ["entry_point", "variant"],
   onboarding_step_viewed: ["step_index", "step_name", "total_steps"],
-  onboarding_completed: ["duration_s", "steps_skipped"],
+  onboarding_completed: ["duration_s", "steps_skipped", "exit_action"],
   onboarding_abandoned: ["last_step_name", "duration_s", "abandon_reason"],
+  launch_variant_shown: ["variant", "reason", "motion", "decision_ms"],
+  launch_variant_skipped: ["variant", "phase", "at_ms"],
+  launch_variant_completed: ["variant", "reason", "motion", "duration_ms", "wait_ms", "capped", "skipped"],
   signup_started: ["auth_provider", "source_section"],
   complete_registration: ["auth_provider", "source_section", "referrer_code", "time_to_signup_s"],
   user_login: ["auth_provider", "is_first_login_on_device", "days_since_last_login"],
@@ -246,16 +273,26 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   gogopass_paywall_viewed: ["surface", "trial_eligible", "value_card_shown"],
   gogopass_period_toggled: ["period"],
   gogopass_purchase_started: ["period", "trial"],
-  gogopass_purchase_result: ["outcome", "code"],
-  gogopass_restore_result: ["outcome", "code"],
+  gogopass_purchase_result: ["outcome", "error_code"],
+  gogopass_restore_result: ["outcome", "error_code"],
   gogopass_manage_opened: ["store"],
-  gogopass_plan_change_result: ["from", "to", "outcome", "code"],
+  gogopass_plan_change_result: ["from", "to", "outcome", "error_code"],
   gogopass_precancel_choice: ["choice"],
   gogopass_upsell_dismissed: ["surface"],
   gogopass_state_changed: ["from", "to", "period_type", "product", "store"],
   gogopass_benefit_redeemed: ["benefit", "amount_bucket"],
   app_backgrounded: ["session_duration_s", "screens_viewed"],
   app_foregrounded: ["session_duration_s", "screens_viewed"],
+  chat_hub_opened: ["entry_point", "support_unread_band", "updates_unread_band"],
+  support_chat_opened: ["entry_point", "has_context"],
+  support_message_sent: ["kind", "length_band", "has_attachment", "is_retry"],
+  support_message_failed: ["error_code"],
+  support_topic_selected: ["topic"],
+  support_self_serve_outcome: ["topic", "outcome"],
+  support_csat_submitted: ["score", "reason_code"],
+  updates_feed_opened: ["entry_point", "unread_band"],
+  update_viewed: ["campaign_id", "category"],
+  update_cta_tapped: ["campaign_id", "category", "state"],
   $rageclick: null,
   dead_click: null,
   $exception: ["exception_type", "sentry_event_id", "page_type", "is_fatal"],
@@ -275,6 +312,19 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   admin_export_downloaded: ["export_type", "row_count"],
   admin_search_performed: ["search_scope", "result_count"],
   cms_content_published: ["collection", "locale", "time_to_publish_h"],
+  // v2 Home engagement
+  daily_reward_viewed: ["state", "cycle_day"],
+  daily_reward_claim_tapped: ["cycle_day"],
+  daily_reward_boost_tapped: ["cycle_day"],
+  daily_reward_coupon_use_tapped: [],
+  withdraw_fee_coupon_issued: ["source", "discount_mode"],
+  home_feed_item_clicked: ["item_kind", "position", "page_index"],
+  home_feed_end_reached: ["items_seen", "pages", "reason"],
+  flash_sale_viewed: ["campaign_id", "status"],
+  flash_sale_item_clicked: ["campaign_id", "item_kind", "position"],
+  floating_widget_viewed: ["widget_id"],
+  floating_widget_clicked: ["widget_id", "destination_kind"],
+  floating_widget_dismissed: ["widget_id"],
 };
 
 function truncateValue(value: unknown): unknown {

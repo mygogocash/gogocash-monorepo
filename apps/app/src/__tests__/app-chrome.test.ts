@@ -49,6 +49,9 @@ describe("parsePublicAppChrome", () => {
         spend: "hidden",
         compare: "hidden",
         onboarding: "hidden",
+        welcome_v2: "hidden",
+        chat: "hidden",
+        support_chat: "hidden",
       },
       feature_badges: {
         golink: "none",
@@ -61,10 +64,14 @@ describe("parsePublicAppChrome", () => {
         spend: "none",
         compare: "none",
         onboarding: "none",
+        welcome_v2: "none",
+        chat: "none",
+        support_chat: "none",
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
       mobile: { density: 5 },
+      customer: { shell: "legacy" },
     });
   });
 
@@ -212,7 +219,123 @@ describe("first-launch onboarding slot", () => {
       "TH",
     );
     // No last-good for this market: the caller falls back to the compiled
-    // default, which is what `useAppChromeStatus` reports once settled.
+    // default. (A fresh NATIVE install in a launched market is the one
+    // exception — treated as enabled before any GET, owner decision 7; see
+    // app-chrome-first-run.test.ts.)
     expect(chrome?.features.onboarding ?? "hidden").toBe("hidden");
+  });
+});
+
+describe("Welcome 2.0 and customer shell cells (admin toggles)", () => {
+  /*
+   * The public GET returns ResolvedAppChrome plus `market`, so an admin who
+   * turns Welcome 2.0 on or moves a market to the v2 shell sends
+   * `features.welcome_v2` and `customer.shell`. The parser must carry both
+   * through, or those toggles change nothing on any device.
+   */
+  it("given feature.welcome_v2 live > then the parsed chrome carries it", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      features: { onboarding: "live", welcome_v2: "live" },
+    });
+    expect(chrome?.features.welcome_v2).toBe("live");
+  });
+
+  it("given customer.shell v2 > then the parsed chrome opens the v2 shell", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      bottom_nav_4: "quest",
+      customer: { shell: "v2" },
+    });
+    expect(chrome?.customer.shell).toBe("v2");
+  });
+
+  it("given a payload with only these two cells > then it is an opinion, not 'no opinion'", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      features: { welcome_v2: "live" },
+      customer: { shell: "v2" },
+    });
+    expect(chrome).toBeDefined();
+    expect(chrome?.features.welcome_v2).toBe("live");
+    expect(chrome?.customer.shell).toBe("v2");
+  });
+
+  it.each([
+    [{ features: { welcome_v2: "enabled" } }],
+    [{ features: { welcome_v2: true } }],
+    [{ customer: { shell: "V2" } }],
+    [{ customer: { shell: "gojek" } }],
+    [{ customer: "v2" }],
+  ])("drops an unknown value rather than coercing it (%j)", (payload) => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      bottom_nav_4: "quest",
+      ...payload,
+    });
+    expect(chrome?.features.welcome_v2).toBe("hidden");
+    expect(chrome?.customer.shell).toBe("legacy");
+  });
+
+  it("keeps the welcome_v2 Beta badge only while Welcome 2.0 is live", () => {
+    expect(
+      parsePublicAppChrome({
+        market: "TH",
+        features: { welcome_v2: "live" },
+        feature_badges: { welcome_v2: "beta" },
+      })?.feature_badges.welcome_v2,
+    ).toBe("beta");
+    expect(
+      parsePublicAppChrome({
+        market: "TH",
+        features: { welcome_v2: "hidden" },
+        feature_badges: { welcome_v2: "beta" },
+      })?.feature_badges.welcome_v2,
+    ).toBe("none");
+  });
+
+  it("given the admin moved the market to v2 > then fetchAppChrome answers v2", async () => {
+    const chrome = await fetchAppChrome(
+      API,
+      vi.fn(async () =>
+        okResponse({
+          market: "TH",
+          features: { welcome_v2: "live" },
+          customer: { shell: "v2" },
+        }),
+      ) as unknown as typeof fetch,
+      "TH",
+    );
+    expect(chrome?.customer.shell).toBe("v2");
+    expect(chrome?.features.welcome_v2).toBe("live");
+  });
+});
+
+describe("in-app chat slots (feature.chat / feature.support_chat)", () => {
+  it("given no recorded row > then both chat surfaces are Off", () => {
+    expect(COMPILED_DEFAULT_APP_CHROME.features.chat).toBe("hidden");
+    expect(COMPILED_DEFAULT_APP_CHROME.features.support_chat).toBe("hidden");
+    expect(parsePublicAppChrome({ market: "TH", bottom_nav_4: "quest" })?.features.chat).toBe(
+      "hidden",
+    );
+  });
+
+  it("given the market turned updates on > then the parsed payload carries chat but not support", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      features: { chat: "live", support_chat: "hidden" },
+    });
+    expect(chrome?.features.chat).toBe("live");
+    expect(chrome?.features.support_chat).toBe("hidden");
+  });
+
+  it("given an unknown chat value > then it is dropped, not coerced to live", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      bottom_nav_4: "quest",
+      features: { chat: "coming_soon", support_chat: true },
+    });
+    expect(chrome?.features.chat).toBe("hidden");
+    expect(chrome?.features.support_chat).toBe("hidden");
   });
 });

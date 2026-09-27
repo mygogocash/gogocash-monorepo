@@ -5,6 +5,9 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
+
+import { campaignApprovalHash } from './campaign-inbox-rules';
 import { buildCampaignAudienceFilter } from './notification-campaign-audience';
 import { NOTIFICATION_CAMPAIGNS_ENABLED_ENV } from './notification-campaign-enabled';
 import { NotificationCampaignService } from './notification-campaign.service';
@@ -30,6 +33,8 @@ function harness(
     reachableCount?: number;
     claimWins?: boolean;
     indexError?: Error;
+    inboxIndexError?: Error;
+    auditDb?: unknown;
   } = {},
 ) {
   const countCalls: Record<string, unknown>[] = [];
@@ -83,6 +88,7 @@ function harness(
         : Promise.resolve([]),
     ),
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+    ...(options.auditDb ? { db: { db: options.auditDb } } : {}),
   };
 
   const outboxModel = {
@@ -112,16 +118,26 @@ function harness(
     ]),
   };
 
+  const updates = {
+    ensureIndexes: jest.fn(() =>
+      options.inboxIndexError
+        ? Promise.reject(options.inboxIndexError)
+        : Promise.resolve(),
+    ),
+  };
+
   const service = new NotificationCampaignService(
     campaignModel as never,
     outboxModel as never,
     recipientModel as never,
     userModel as never,
     countries as never,
+    updates as never,
   );
 
   return {
     service,
+    updates,
     campaignModel,
     outboxModel,
     userModel,
@@ -157,6 +173,7 @@ describe('previewAudience', () => {
       recipient_count: 0,
       reachable_count: 0,
       email_reachable_count: 0,
+      inbox_reachable_count: 0,
     });
   });
 
@@ -200,6 +217,7 @@ describe('previewAudience', () => {
       recipient_count: 1,
       reachable_count: 0,
       email_reachable_count: 1,
+      inbox_reachable_count: 1,
       emails: [
         {
           id: String(emailId),
@@ -219,6 +237,7 @@ describe('previewAudience', () => {
       recipient_count: 42,
       reachable_count: 17,
       email_reachable_count: 0,
+      inbox_reachable_count: 42,
     });
 
     expect(h.userModel.aggregate).toHaveBeenCalledTimes(1);
@@ -588,5 +607,781 @@ describe('update', () => {
       }),
       expect.anything(),
     );
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+/* "GoGoCash updates" (inbox channel)                                        */
+/* ------------------------------------------------------------------------ */
+
+const DAY_MS = 24 * 60 * 60_000;
+
+async function expectCode(
+  promise: Promise<unknown>,
+  status: number,
+  code: string,
+): Promise<void> {
+  await expect(promise).rejects.toMatchObject({
+    status,
+    response: expect.objectContaining({ statusCode: status, code }),
+  });
+}
+
+const SERVICE_UPDATE = {
+  status: 'draft',
+  channels: ['inbox'],
+  category: 'service',
+  copy: { en: { title: 'New shops this week', body: 'Take a look.' } },
+  created_by: 'author-1',
+  updated_by: 'author-1',
+  updatedAt: new Date('2026-09-26T00:00:00.000Z'),
+};
+
+describe('create and update — updates fields and authorship', () => {
+  it('stores category, expiry, button labels and the author', async () => {
+    const h = harness();
+    const expires = new Date(Date.now() + 5 * DAY_MS).toISOString();
+
+    await h.service.create(
+      {
+        name: 'Update',
+        copy: {
+          en: { title: 'News', body: 'Body', cta_label: ' Open wallet ' },
+        },
+        audience: {},
+        channels: ['inbox'],
+        category: 'service',
+        path: '/wallet',
+        expires_at: expires,
+      } as never,
+      undefined,
+      'TH',
+      'author-1',
+    );
+
+    expect(h.campaignModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channels: ['inbox'],
+        category: 'service',
+        expires_at: new Date(expires),
+        created_by: 'author-1',
+        updated_by: 'author-1',
+        copy: {
+          en: { title: 'News', body: 'Body', cta_label: 'Open wallet' },
+        },
+      }),
+    );
+  });
+
+  it('refuses an inbox campaign with no category, with a stable code', async () => {
+    const h = harness();
+    await expectCode(
+      h.service.create(
+        {
+          name: 'Update',
+          copy: { en: { title: 'News', body: 'Body' } },
+          audience: {},
+          channels: ['inbox'],
+        } as never,
+        undefined,
+        'TH',
+        'author-1',
+      ),
+      400,
+      'CATEGORY_REQUIRED',
+    );
+    expect(h.campaignModel.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an inbox button path outside the allowlist', async () => {
+    const h = harness();
+    await expectCode(
+      h.service.create(
+        {
+          name: 'Update',
+          copy: { en: { title: 'News', body: 'Body', cta_label: 'Go' } },
+          audience: {},
+          channels: ['inbox'],
+          category: 'service',
+          path: '/settings',
+        } as never,
+        undefined,
+        'TH',
+        'author-1',
+      ),
+      400,
+      'CTA_PATH_NOT_ALLOWED',
+    );
+  });
+
+  it('clears any approval on edit and records the editor', async () => {
+    const h = harness({
+      campaign: { ...SERVICE_UPDATE, approved_by: 'approver-1' },
+    });
+
+    await h.service.update(
+      String(CAMPAIGN_ID),
+      {
+        name: 'Edited',
+        copy: { en: { title: 'News', body: 'Body' } },
+        audience: {},
+        channels: ['inbox'],
+        category: 'service',
+      } as never,
+      undefined,
+      'TH',
+      'editor-2',
+    );
+
+    const [, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      unknown,
+      { $set: Record<string, unknown>; $unset: Record<string, unknown> },
+    ];
+    expect(update.$set).toMatchObject({
+      updated_by: 'editor-2',
+      category: 'service',
+    });
+    expect(update.$unset).toMatchObject({
+      approved_by: 1,
+      approved_at: 1,
+      approved_content_hash: 1,
+    });
+    expect(update.$set).not.toHaveProperty('created_by');
+  });
+});
+
+describe('send — inbox guards', () => {
+  const dto = { expected_recipient_count: 3 };
+
+  beforeEach(() => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+    delete process.env.PROMO_UPDATES_ENABLED;
+  });
+
+  it('503s CAMPAIGN_INBOX_DISABLED while the inbox flag is off', async () => {
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+    const h = harness({ userCount: 3, campaign: SERVICE_UPDATE });
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      503,
+      'CAMPAIGN_INBOX_DISABLED',
+    );
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('409s PROMO_UPDATES_LOCKED for promotional while that flag is off', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: {
+        ...SERVICE_UPDATE,
+        category: 'promotional',
+        expires_at: new Date(Date.now() + 3 * DAY_MS),
+        approved_by: 'approver-1',
+      },
+    });
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      409,
+      'PROMO_UPDATES_LOCKED',
+    );
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('409s APPROVAL_REQUIRED for claim copy with no approver', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: {
+        ...SERVICE_UPDATE,
+        copy: { en: { title: 'Earn up to 12% back', body: 'This week' } },
+      },
+    });
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      409,
+      'APPROVAL_REQUIRED',
+    );
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('409s APPROVAL_REQUIRED when the author approved their own claim', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: {
+        ...SERVICE_UPDATE,
+        copy: { en: { title: 'Earn 5% back', body: 'This week' } },
+        approved_by: 'author-1',
+      },
+    });
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      409,
+      'APPROVAL_REQUIRED',
+    );
+  });
+
+  it('re-checks update fields at send time (a legacy inbox draft with no category)', async () => {
+    const { category: _category, ...legacy } = SERVICE_UPDATE;
+    void _category;
+    const h = harness({ userCount: 3, campaign: legacy });
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      400,
+      'CATEGORY_REQUIRED',
+    );
+  });
+
+  it('refuses to start when the inbox indexes could not be built', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: SERVICE_UPDATE,
+      inboxIndexError: new Error('index build failed'),
+    });
+    await expect(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('sends an approved claim, pins the copy it validated, records the sender and the audience audit', async () => {
+    const auditDb = {
+      collection: (name: string) =>
+        name === 'notification_campaigns'
+          ? {
+              findOne: () =>
+                Promise.resolve({
+                  market: 'TH',
+                  audience: { markets: ['TH'] },
+                }),
+            }
+          : {
+              countDocuments: () => Promise.resolve(3),
+              aggregate: () => ({
+                toArray: () =>
+                  Promise.resolve([
+                    {
+                      by_market: [{ _id: 'TH', count: 3 }],
+                      by_country: [{ _id: 'TH', count: 3 }],
+                      by_tier: [],
+                      cross_check: [{ count: 3 }],
+                    },
+                  ]),
+              }),
+            },
+    };
+    const approvedClaim = {
+      ...SERVICE_UPDATE,
+      market: 'TH',
+      audience: { markets: ['TH'] },
+      copy: { en: { title: 'Earn 5% back', body: 'This week' } },
+    };
+    const h = harness({
+      userCount: 3,
+      auditDb,
+      campaign: {
+        ...approvedClaim,
+        approved_by: 'approver-1',
+        approved_content_hash: campaignApprovalHash(approvedClaim),
+      },
+    });
+
+    const campaign = await h.service.send(
+      String(CAMPAIGN_ID),
+      dto,
+      undefined,
+      'TH',
+      'sender-1',
+    );
+
+    expect(campaign.status).toBe('sending');
+    expect(h.updates.ensureIndexes).toHaveBeenCalled();
+    const [filter, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      { $set: Record<string, unknown> },
+    ];
+    expect(filter).toMatchObject({
+      updatedAt: SERVICE_UPDATE.updatedAt,
+      approved_by: 'approver-1',
+      approved_content_hash: campaignApprovalHash(approvedClaim),
+    });
+    expect(update.$set).toMatchObject({
+      sent_by: 'sender-1',
+      audience_audit: expect.objectContaining({
+        audience_count: 3,
+        counts_match: true,
+      }),
+    });
+    expect(h.enqueued).toHaveLength(1);
+  });
+
+  it('leaves existing push campaigns without an approval step', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: { copy: { en: { title: 'Earn 12% back', body: 'Now' } } },
+    });
+
+    const campaign = await h.service.send(
+      String(CAMPAIGN_ID),
+      dto,
+      undefined,
+      'TH',
+      'sender-1',
+    );
+
+    expect(campaign.status).toBe('sending');
+    expect(h.updates.ensureIndexes).not.toHaveBeenCalled();
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      unknown,
+    ];
+    expect(filter).not.toHaveProperty('updatedAt');
+  });
+});
+
+/**
+ * MEDIUM 5 — an edit racing an explicit send must never ride an approval.
+ *
+ * The approval stores the hash of the content it signed off. Send re-derives
+ * the hash from what it read, and its atomic `draft -> sending` transition is
+ * conditional on the SAME approver and hash still being on the document. Any
+ * edit unsets both, so it wins or loses the race cleanly — even when it lands
+ * in the same millisecond as the approval (an `updatedAt`-only pin misses that).
+ */
+describe('send — approval pinned to the approved content', () => {
+  const dto = { expected_recipient_count: 3 };
+  const claim = {
+    ...SERVICE_UPDATE,
+    market: 'TH',
+    audience: { markets: ['TH'] },
+    copy: { en: { title: 'Earn 5% back', body: 'This week' } },
+  };
+
+  beforeEach(() => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+  });
+
+  it('409s APPROVAL_REQUIRED when the copy changed after it was approved', async () => {
+    const h = harness({
+      userCount: 3,
+      campaign: {
+        ...claim,
+        copy: { en: { title: 'Earn 50% back', body: 'This week' } },
+        approved_by: 'approver-1',
+        // Signed off on the 5% copy; the document now says 50%.
+        approved_content_hash: campaignApprovalHash(claim),
+      },
+    });
+
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      409,
+      'APPROVAL_REQUIRED',
+    );
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.enqueued).toHaveLength(0);
+  });
+
+  it('refuses the send when an edit lands between its read and its transition, even in the same millisecond', async () => {
+    const approved = {
+      ...claim,
+      _id: CAMPAIGN_ID,
+      approved_by: 'approver-1',
+      approved_content_hash: campaignApprovalHash(claim),
+    };
+    const h = harness({ userCount: 3, campaign: approved });
+    // The racing edit: new copy, approval cleared by update(), and an
+    // `updatedAt` identical to the one send read.
+    const {
+      approved_by: _approver,
+      approved_content_hash: _hash,
+      ...unapproved
+    } = approved;
+    void _approver;
+    void _hash;
+    const live: Record<string, unknown> = {
+      ...unapproved,
+      copy: { en: { title: 'Earn 50% back', body: 'This week' } },
+      updated_by: 'author-1',
+    };
+    h.campaignModel.findOneAndUpdate.mockImplementation(((
+      filter: Record<string, unknown>,
+    ) => ({
+      lean: () =>
+        Promise.resolve(
+          matchesMongoFilter(
+            { ...filter, status: live.status, market: live.market },
+            live,
+          )
+            ? live
+            : null,
+        ),
+    })) as never);
+
+    await expectCode(
+      h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH', 'sender-1'),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    expect(h.enqueued).toHaveLength(0);
+  });
+});
+
+describe('approve', () => {
+  it('refuses self-approval by the author or the last editor', async () => {
+    for (const actor of ['author-1', 'editor-2']) {
+      const h = harness({
+        campaign: { ...SERVICE_UPDATE, updated_by: 'editor-2' },
+      });
+      await expectCode(
+        h.service.approve(String(CAMPAIGN_ID), actor, undefined, 'TH'),
+        403,
+        'SELF_APPROVAL_FORBIDDEN',
+      );
+      expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    }
+  });
+
+  it('records a second admin as the approver of the copy they saw', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    const result = await h.service.approve(
+      String(CAMPAIGN_ID),
+      'approver-1',
+      undefined,
+      'TH',
+    );
+
+    expect(result.changed).toBe(true);
+    expect(result.campaign.approved_by).toBe('approver-1');
+    const [filter, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      { $set: Record<string, unknown> },
+    ];
+    expect(filter).toMatchObject({
+      updatedAt: SERVICE_UPDATE.updatedAt,
+      status: { $in: ['draft', 'scheduled', 'review_required'] },
+    });
+    expect(update.$set).toMatchObject({
+      approved_by: 'approver-1',
+      approved_at: expect.any(Date),
+      // The approval covers exactly the content the approver loaded (the
+      // harness stores market TH and a TH audience alongside it).
+      approved_content_hash: campaignApprovalHash({
+        market: 'TH',
+        audience: { markets: ['TH'] },
+        ...SERVICE_UPDATE,
+      }),
+    });
+  });
+
+  it('409s when the campaign changed under the approver', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE, claimWins: false });
+    await expectCode(
+      h.service.approve(String(CAMPAIGN_ID), 'approver-1', undefined, 'TH'),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+  });
+
+  it('409s for a campaign that already sent', async () => {
+    const h = harness({ campaign: { ...SERVICE_UPDATE, status: 'sent' } });
+    await expectCode(
+      h.service.approve(String(CAMPAIGN_ID), 'approver-1', undefined, 'TH'),
+      409,
+      'APPROVAL_NOT_ALLOWED',
+    );
+  });
+});
+
+/**
+ * The approver pins the version on their screen (`expected_updated_at`). The
+ * approve request reads the campaign itself, so without the pin a stale screen
+ * would approve copy the author saved after the approver loaded it.
+ */
+describe('approve — pinned to the version the approver saw', () => {
+  const SHOWN = SERVICE_UPDATE.updatedAt.toISOString();
+
+  it('approves when the pinned version is the stored one, and writes against it', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    const result = await h.service.approve(
+      String(CAMPAIGN_ID),
+      'approver-1',
+      undefined,
+      'TH',
+      SHOWN,
+    );
+
+    expect(result.changed).toBe(true);
+    expect(result.campaign.approved_by).toBe('approver-1');
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+  });
+
+  it('409s CAMPAIGN_CHANGED for a stale pin and changes nothing', async () => {
+    // The author saved new copy at 00:05; the approver's screen shows 00:00.
+    const h = harness({
+      campaign: {
+        ...SERVICE_UPDATE,
+        copy: { en: { title: 'Earn 50% back', body: 'This week' } },
+        updatedAt: new Date('2026-09-26T00:05:00.000Z'),
+      },
+    });
+
+    await expectCode(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        SHOWN,
+      ),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(h.campaignModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('keeps today’s behaviour when no pin is sent', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    const result = await h.service.approve(
+      String(CAMPAIGN_ID),
+      'approver-1',
+      undefined,
+      'TH',
+      undefined,
+    );
+
+    expect(result.changed).toBe(true);
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    // Still pinned to the version this request loaded.
+    expect(filter.updatedAt).toBe(SERVICE_UPDATE.updatedAt);
+  });
+
+  it('409s when an edit lands between the load and the approval write', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+    // The load saw 00:00 (matching the pin); the author's save then moved the
+    // document to 00:05 before the conditional write ran.
+    const live = {
+      ...SERVICE_UPDATE,
+      updatedAt: new Date('2026-09-26T00:05:00.000Z'),
+    };
+    h.campaignModel.findOneAndUpdate.mockImplementation(((
+      filter: Record<string, unknown>,
+    ) => ({
+      lean: () =>
+        Promise.resolve(
+          filter.updatedAt instanceof Date &&
+            filter.updatedAt.getTime() === live.updatedAt.getTime()
+            ? live
+            : null,
+        ),
+    })) as never);
+
+    await expectCode(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        SHOWN,
+      ),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    const [filter] = h.campaignModel.findOneAndUpdate.mock.calls[0];
+    expect((filter.updatedAt as Date).toISOString()).toBe(SHOWN);
+  });
+
+  it('fails closed when a pin is sent for a row that records no version', async () => {
+    const { updatedAt: _updatedAt, ...legacy } = SERVICE_UPDATE;
+    void _updatedAt;
+    const h = harness({ campaign: legacy });
+
+    await expectCode(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        SHOWN,
+      ),
+      409,
+      'CAMPAIGN_CHANGED',
+    );
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('400s a pin that is not a timestamp', async () => {
+    const h = harness({ campaign: SERVICE_UPDATE });
+
+    await expect(
+      h.service.approve(
+        String(CAMPAIGN_ID),
+        'approver-1',
+        undefined,
+        'TH',
+        'not-a-date',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('retract', () => {
+  it('hides a sent update and records who and why', async () => {
+    const h = harness({ campaign: { ...SERVICE_UPDATE, status: 'sent' } });
+
+    const result = await h.service.retract(
+      String(CAMPAIGN_ID),
+      ' Wrong shop list ',
+      'admin-9',
+      undefined,
+      'TH',
+    );
+
+    expect(result.changed).toBe(true);
+    const [filter, update] = h.campaignModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      { $set: Record<string, unknown> },
+    ];
+    expect(filter).toMatchObject({ status: 'sent', retracted_at: null });
+    expect(update.$set).toMatchObject({
+      retracted_at: expect.any(Date),
+      retracted_by: 'admin-9',
+      retract_reason: 'Wrong shop list',
+    });
+  });
+
+  it('is idempotent for an already retracted update', async () => {
+    const h = harness({
+      campaign: {
+        ...SERVICE_UPDATE,
+        status: 'sent',
+        retracted_at: new Date(),
+        retracted_by: 'admin-9',
+      },
+    });
+
+    const result = await h.service.retract(
+      String(CAMPAIGN_ID),
+      'again',
+      'admin-3',
+      undefined,
+      'TH',
+    );
+
+    expect(result.changed).toBe(false);
+    expect(result.campaign.retracted_by).toBe('admin-9');
+    expect(h.campaignModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('409s for a campaign still sending (cancel hides it) or never sent', async () => {
+    for (const status of ['sending', 'draft']) {
+      const h = harness({ campaign: { ...SERVICE_UPDATE, status } });
+      await expectCode(
+        h.service.retract(String(CAMPAIGN_ID), 'x', 'admin-9', undefined, 'TH'),
+        409,
+        'RETRACT_NOT_ALLOWED',
+      );
+    }
+  });
+
+  it('400s a blank reason', async () => {
+    const h = harness({ campaign: { ...SERVICE_UPDATE, status: 'sent' } });
+    await expectCode(
+      h.service.retract(String(CAMPAIGN_ID), '   ', 'admin-9', undefined, 'TH'),
+      400,
+      'RETRACT_REASON_REQUIRED',
+    );
+  });
+});
+
+describe('scheduled send — inbox gates', () => {
+  const now = new Date();
+
+  beforeEach(() => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    process.env.CRON_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    delete process.env.CRON_ENABLED;
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+  });
+
+  const scheduled = {
+    ...SERVICE_UPDATE,
+    status: 'scheduled',
+    scheduled_at: now,
+    scheduled_recipient_count: 3,
+  };
+
+  const reviewReason = (h: ReturnType<typeof harness>) => {
+    const calls = h.campaignModel.updateOne.mock.calls as unknown[][];
+    return (
+      calls[calls.length - 1]?.[1] as
+        { $set?: Record<string, unknown> } | undefined
+    )?.$set?.schedule_review_reason;
+  };
+
+  it('parks a due inbox schedule for review while the inbox flag is off', async () => {
+    const h = harness({ userCount: 3, campaign: scheduled });
+    await h.service.processDueSchedules(now);
+    expect(h.enqueued).toHaveLength(0);
+    expect(reviewReason(h)).toBe('inbox_disabled');
+  });
+
+  it('parks a due claim schedule with no second-admin approval', async () => {
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+    const h = harness({
+      userCount: 3,
+      campaign: {
+        ...scheduled,
+        copy: { en: { title: 'Earn 5% back', body: 'Now' } },
+      },
+    });
+    await h.service.processDueSchedules(now);
+    expect(h.enqueued).toHaveLength(0);
+    expect(reviewReason(h)).toBe('approval_required');
+  });
+
+  it('starts a valid due inbox schedule', async () => {
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+    const h = harness({ userCount: 3, campaign: scheduled });
+    await h.service.processDueSchedules(now);
+    expect(h.enqueued).toHaveLength(1);
+  });
+});
+
+describe('preview — inbox reach', () => {
+  afterEach(() => {
+    delete process.env.PROMO_UPDATES_CONSENT_MODE;
+  });
+
+  it('counts promotional reach through the opt-in consent lookup', async () => {
+    const h = harness({ userCount: 10, reachableCount: 2 });
+    h.userModel.aggregate.mockResolvedValue([
+      { push: [{ count: 2 }], email: [], inbox_promo: [{ count: 4 }] },
+    ]);
+
+    const preview = await h.service.previewAudience({}, 'TH', {
+      category: 'promotional',
+    });
+
+    expect(preview.inbox_reachable_count).toBe(4);
+    const pipeline = JSON.stringify(h.userModel.aggregate.mock.calls[0][0]);
+    expect(pipeline).toContain('marketing_in_app_enabled');
   });
 });

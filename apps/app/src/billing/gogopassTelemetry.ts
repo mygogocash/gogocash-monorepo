@@ -111,8 +111,8 @@ function isPendingCode(code: ErrorCode): boolean {
   return code === "payment_pending" || code === "entitlement_pending";
 }
 
-function withCode<T extends object>(props: T, code: ErrorCode): T & { code?: string } {
-  return code ? { ...props, code } : props;
+function withCode<T extends object>(props: T, code: ErrorCode): T & { error_code?: string } {
+  return code ? { ...props, error_code: code } : props;
 }
 
 export function trackGoGoPassPurchaseResult(
@@ -121,7 +121,7 @@ export function trackGoGoPassPurchaseResult(
 ): void {
   let props: GoGoPassPurchaseResultProps;
   if (outcome === "active") props = { outcome: "active" };
-  else if (outcome === "already_active") props = { outcome: "active", code: "already_active" };
+  else if (outcome === "already_active") props = { outcome: "active", error_code: "already_active" };
   else if (outcome === "cancelled") props = { outcome: "cancelled" };
   else props = withCode({ outcome: isPendingCode(errorCode) ? "pending" : "error" }, errorCode);
   trackClientEvent("gogopass_purchase_result", props);

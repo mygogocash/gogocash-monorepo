@@ -173,10 +173,241 @@ describe('WithdrawFeeCouponsService', () => {
     await service.list({ search: 'SAVE.*' });
 
     expect(find).toHaveBeenCalledWith({
+      source: { $ne: 'daily_checkin' },
       $or: [
         { code: { $regex: 'SAVE\\.\\*', $options: 'i' } },
         { name: { $regex: 'SAVE\\.\\*', $options: 'i' } },
       ],
+    });
+  });
+
+  describe('list source filter (Daily Rewards system-issued coupons)', () => {
+    function mockListResult() {
+      find.mockReturnValue({
+        sort: () => ({
+          skip: () => ({
+            limit: () => ({
+              lean: jest.fn().mockResolvedValue([]),
+            }),
+          }),
+        }),
+      });
+      countDocuments.mockResolvedValue(0);
+    }
+
+    it('hides system-issued coupons by default, in both the page and the total', async () => {
+      const service = await buildService();
+      mockListResult();
+
+      await expect(service.list({})).resolves.toEqual({
+        data: [],
+        total: 0,
+        page: 1,
+        limit: 20,
+      });
+
+      expect(find).toHaveBeenCalledWith({ source: { $ne: 'daily_checkin' } });
+      expect(countDocuments).toHaveBeenCalledWith({
+        source: { $ne: 'daily_checkin' },
+      });
+    });
+
+    it('treats an explicit admin filter like the default', async () => {
+      const service = await buildService();
+      mockListResult();
+
+      await service.list({ source: 'admin' });
+
+      expect(find).toHaveBeenCalledWith({ source: { $ne: 'daily_checkin' } });
+    });
+
+    it('shows only system-issued coupons when the opt-in filter is on', async () => {
+      const service = await buildService();
+      mockListResult();
+
+      await service.list({ source: 'daily_checkin', search: 'FREEWD' });
+
+      const expected = {
+        source: 'daily_checkin',
+        $or: [
+          { code: { $regex: 'FREEWD', $options: 'i' } },
+          { name: { $regex: 'FREEWD', $options: 'i' } },
+        ],
+      };
+      expect(find).toHaveBeenCalledWith(expected);
+      expect(countDocuments).toHaveBeenCalledWith(expected);
+    });
+
+    it.each(['all', 'DAILY_CHECKIN', '{"$ne":null}', 'x'.repeat(200)])(
+      'rejects the unknown source filter %s before querying',
+      async (source) => {
+        const service = await buildService();
+        mockListResult();
+
+        await expect(service.list({ source })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect(find).not.toHaveBeenCalled();
+        expect(countDocuments).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('system-issued coupon edits', () => {
+    const couponId = new Types.ObjectId().toHexString();
+    const systemCoupon = () =>
+      existingCoupon({
+        code: 'FREEWD0123456789',
+        discount_mode: 'waive',
+        discount_value: 0,
+        quantity: 1,
+        unlimited_quantity: false,
+        source: 'daily_checkin',
+      } as Partial<WithdrawFeeCoupon>);
+
+    it('lets a superadmin disable a system-issued coupon (incident revoke)', async () => {
+      const service = await buildService();
+      const coupon = systemCoupon();
+      findById.mockResolvedValue(coupon);
+
+      await service.update(couponId, { disabled: true }, superadminActor);
+
+      expect(coupon.disabled).toBe(true);
+      expect(coupon.save).toHaveBeenCalledWith({ session });
+      expect(appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'fee_coupon.updated',
+          summary: 'Updated a Daily Rewards fee coupon',
+          metadata: expect.objectContaining({
+            disabled: true,
+            source: 'daily_checkin',
+          }),
+        }),
+        session,
+      );
+    });
+
+    // The code is a bearer secret the issuer never writes to the activity
+    // trail; the incident disable must not write it either.
+    it('keeps the bearer code out of the admin activity trail on disable', async () => {
+      const service = await buildService();
+      findById.mockResolvedValue(systemCoupon());
+
+      await service.update(couponId, { disabled: true }, superadminActor);
+
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(appendRequired.mock.calls)).not.toContain(
+        'FREEWD0123456789',
+      );
+    });
+
+    it.each([
+      { end_at: '2027-12-31T00:00:00.000Z' },
+      { quantity: 5 },
+      { unlimited_quantity: true },
+      { usage_per_user: 10 },
+      { currency: 'USD' },
+      { name: 'Renamed', disabled: true },
+    ] satisfies UpdateWithdrawFeeCouponDto[])(
+      'refuses to change anything but disabled on a system-issued coupon: %o',
+      async (dto) => {
+        const service = await buildService();
+        const coupon = systemCoupon();
+        findById.mockResolvedValue(coupon);
+
+        await expect(
+          service.update(couponId, dto, superadminActor),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(coupon.save).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    // Owner decision 2026-09-27: only a superadmin may enable or disable a
+    // system-issued Daily Rewards coupon. The admin UI hides the controls from
+    // other roles on the strength of this API rule.
+    it.each([
+      { disabled: true },
+      { disabled: false },
+    ] satisfies UpdateWithdrawFeeCouponDto[])(
+      'refuses an approver toggling a system-issued coupon: %o',
+      async (dto) => {
+        const service = await buildService();
+        const coupon = systemCoupon();
+        findById.mockResolvedValue(coupon);
+
+        await expect(
+          service.update(couponId, dto, approverActor),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(coupon.save).not.toHaveBeenCalled();
+        expect(appendRequired).not.toHaveBeenCalled();
+      },
+    );
+
+    // The rule follows the coupon's source, not its discount shape: a
+    // system-issued row that is not a waive must still need a superadmin.
+    it('refuses an approver disabling a non-waive system-issued coupon', async () => {
+      const service = await buildService();
+      const coupon = existingCoupon({
+        code: 'FREEWD0123456789',
+        discount_mode: 'percent',
+        discount_value: 10,
+        quantity: 1,
+        unlimited_quantity: false,
+        source: 'daily_checkin',
+      } as Partial<WithdrawFeeCoupon>);
+      findById.mockResolvedValue(coupon);
+
+      await expect(
+        service.update(couponId, { disabled: true }, approverActor),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(coupon.disabled).toBe(false);
+      expect(coupon.save).not.toHaveBeenCalled();
+      expect(appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('leaves admin-authored coupon edits unchanged', async () => {
+      const service = await buildService();
+      const coupon = existingCoupon();
+      findById.mockResolvedValue(coupon);
+
+      await expect(
+        service.update(
+          couponId,
+          { name: 'Renamed', end_at: '2027-01-01T00:00:00.000Z' },
+          approverActor,
+        ),
+      ).resolves.toBeDefined();
+      expect(coupon.save).toHaveBeenCalledTimes(1);
+      expect(appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summary: 'Updated fee coupon SAVE10',
+          metadata: expect.objectContaining({ code: 'SAVE10' }),
+        }),
+        session,
+      );
+    });
+
+    // The admin DTO allows any alphanumeric code, so an admin can author one
+    // that looks system-issued. The Daily Rewards label and `source` follow
+    // the coupon's own source; the code shape only ever hides the code.
+    it('does not label an admin coupon with a system-shaped code as Daily Rewards', async () => {
+      const service = await buildService();
+      const coupon = existingCoupon({ code: 'FREEWD0123456789' });
+      findById.mockResolvedValue(coupon);
+
+      await service.update(couponId, { name: 'Renamed' }, superadminActor);
+
+      expect(appendRequired).toHaveBeenCalledTimes(1);
+      const [row] = appendRequired.mock.calls[0] as [
+        { summary: string; metadata: Record<string, unknown> },
+      ];
+      expect(row.summary).toBe('Updated fee coupon');
+      expect(row.metadata).not.toHaveProperty('source');
+      expect(row.metadata).not.toHaveProperty('code');
+      expect(JSON.stringify(appendRequired.mock.calls)).not.toContain(
+        'FREEWD0123456789',
+      );
     });
   });
 

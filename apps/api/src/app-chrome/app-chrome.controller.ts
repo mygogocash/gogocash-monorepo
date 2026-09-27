@@ -9,8 +9,8 @@ import { AppChromeService } from './app-chrome.service';
  * Deliberately unauthenticated. The bottom bar needs this BEFORE anyone can
  * sign in (the region picker is the market signal), so a guard here would
  * be a deadlock rather than a hardening, and the response carries nothing
- * private — only which products are on, which 4th tab to draw, and the
- * country default density.
+ * private — only which products are on, which 4th tab to draw, the
+ * country default density, and which app shell (legacy or v2) to open on.
  *
  * An empty collection is the meaningful default: it records no opinion, so
  * every client falls back to the compiled Quest bar.

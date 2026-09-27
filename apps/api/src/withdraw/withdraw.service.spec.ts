@@ -724,6 +724,306 @@ describe('WithdrawService', () => {
     });
   });
 
+  // Daily Rewards (D6/D7): a system-issued coupon is a bearer secret bound to
+  // one member. Lookup, preview and create answer anyone else exactly as they
+  // answer a code that does not exist, so ownership cannot be probed.
+  describe('member-assigned fee coupons (ownership)', () => {
+    const OTHER_USER_ID = new Types.ObjectId().toString();
+    const couponId = new Types.ObjectId();
+    const notFound = {
+      response: { message: 'Coupon code not found.' },
+      status: 400,
+    };
+    const assignedCoupon = (overrides: Record<string, unknown> = {}) => ({
+      _id: couponId,
+      applies_to: ['bank_transfer'],
+      code: 'FREEWD0123456789',
+      currency: 'THB',
+      disabled: false,
+      discount_mode: 'waive' as const,
+      discount_value: 0,
+      end_at: new Date(Date.now() + 86_400_000),
+      name: 'Free withdrawal (Daily Rewards)',
+      quantity: 1,
+      quantity_used: 0,
+      start_at: new Date(Date.now() - 86_400_000),
+      unlimited_quantity: false,
+      usage_per_user: 1,
+      assigned_user_id: new Types.ObjectId(VALID_USER_ID),
+      source: 'daily_checkin',
+      source_key: `daily_checkin:${VALID_USER_ID}:cycle-1`,
+      ...overrides,
+    });
+    const thbFee = () =>
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({
+          minimum_withdraw_thb: 100,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 30,
+          fee_withdraw_usd: 1,
+        }),
+      );
+
+    it('lookupWithdrawFeeCoupon > given the owner > then returns the single-use waiver', async () => {
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(assignedCoupon()),
+      );
+      mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+        queryResult(0),
+      );
+
+      await expect(
+        mocks.service.lookupWithdrawFeeCoupon(
+          'freewd0123456789',
+          VALID_USER_ID,
+        ),
+      ).resolves.toMatchObject({
+        code: 'FREEWD0123456789',
+        discount_mode: 'waive',
+        remaining_uses: 1,
+      });
+    });
+
+    it.each([
+      ['an active coupon', {}],
+      ['a disabled coupon', { disabled: true }],
+      ['an expired coupon', { end_at: new Date(Date.now() - 1_000) }],
+      ['a spent coupon', { quantity_used: 1 }],
+    ])(
+      'lookupWithdrawFeeCoupon > given another member and %s > then answers exactly like an unknown code and counts nothing',
+      async (_label, overrides) => {
+        mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+          queryResult(assignedCoupon(overrides)),
+        );
+
+        await expect(
+          mocks.service.lookupWithdrawFeeCoupon(
+            'FREEWD0123456789',
+            OTHER_USER_ID,
+          ),
+        ).rejects.toMatchObject(notFound);
+        expect(
+          mocks.withdrawFeeCouponRedemptionModel.countDocuments,
+        ).not.toHaveBeenCalled();
+      },
+    );
+
+    it('previewWithdrawFee > given another member > then answers like an unknown code before quoting', async () => {
+      thbFee();
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 0, netAmountTHB: 5_000 } as never);
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(assignedCoupon()),
+      );
+
+      const error = await mocks.service
+        .previewWithdrawFee(
+          {
+            amount: 500,
+            currency: 'THB',
+            method: 'bank_transfer',
+            coupon_code: 'FREEWD0123456789',
+          },
+          OTHER_USER_ID,
+        )
+        .catch((caught: unknown) => caught);
+      expect(error).toMatchObject(notFound);
+      expect(JSON.stringify(error)).not.toContain('coupon_not_owned');
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.countDocuments,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('previewWithdrawFee > given the owner > then quotes a zero fee', async () => {
+      thbFee();
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 0, netAmountTHB: 5_000 } as never);
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(assignedCoupon()),
+      );
+      mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+        queryResult(0),
+      );
+
+      await expect(
+        mocks.service.previewWithdrawFee(
+          {
+            amount: 500,
+            currency: 'THB',
+            method: 'bank_transfer',
+            coupon_code: 'FREEWD0123456789',
+          },
+          VALID_USER_ID,
+        ),
+      ).resolves.toMatchObject({
+        base_fee: 30,
+        discount: 30,
+        final_fee: 0,
+        you_will_receive: 500,
+        coupon: { code: 'FREEWD0123456789' },
+      });
+    });
+
+    const bankTransferFixture = () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      thbFee();
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 0, netAmountTHB: 5_000 } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+    };
+    const bankTransferBody = {
+      account_name: 'Alice',
+      account_number: '0012345678',
+      amount_net: 500,
+      amount_total: 500,
+      bank_name: 'KBANK',
+      currency: 'THB',
+      coupon_code: 'FREEWD0123456789',
+    };
+
+    it('createBankTransfer > given another member’s coupon > then refuses like an unknown code and claims no inventory', async () => {
+      bankTransferFixture();
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(assignedCoupon()),
+      );
+
+      await expect(
+        mocks.service.createBankTransfer(
+          bankTransferBody as never,
+          OTHER_USER_ID,
+          'idem-stranger-coupon',
+        ),
+      ).rejects.toMatchObject(notFound);
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.countDocuments,
+      ).not.toHaveBeenCalled();
+      expect(
+        mocks.withdrawFeeCouponModel.findOneAndUpdate,
+      ).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.create,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('createBankTransfer > given the owner > then redeems the waiver in the serialized transaction', async () => {
+      bankTransferFixture();
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(assignedCoupon()),
+      );
+      mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+        queryResult(0),
+      );
+      mocks.withdrawFeeCouponModel.findOneAndUpdate.mockReturnValue(
+        queryResult(assignedCoupon({ quantity_used: 1 })),
+      );
+      const createdWithdrawId = new Types.ObjectId();
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: createdWithdrawId, amount_net: 500, withdraw_fee_final: 0 },
+      ]);
+      mocks.withdrawFeeCouponRedemptionModel.create.mockResolvedValue([{}]);
+
+      await mocks.service.createBankTransfer(
+        bankTransferBody as never,
+        VALID_USER_ID,
+        'idem-owner-coupon',
+      );
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toMatchObject({
+        coupon_id: couponId,
+        coupon_code: 'FREEWD0123456789',
+        withdraw_fee_base: 30,
+        withdraw_fee_discount: 30,
+        withdraw_fee_final: 0,
+      });
+      expect(
+        mocks.withdrawFeeCouponModel.findOneAndUpdate,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.create,
+      ).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            coupon_id: couponId,
+            user_id: new Types.ObjectId(VALID_USER_ID),
+            withdraw_id: createdWithdrawId,
+          }),
+        ],
+        expect.anything(),
+      );
+      // The code is a bearer secret that becomes live again if an admin
+      // rejects the withdrawal, so no activity row may carry it.
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'withdraw.created' }),
+        expect.anything(),
+      );
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.redeemed',
+          summary: 'Redeemed a Daily Rewards fee coupon',
+        }),
+        expect.anything(),
+      );
+      expect(
+        JSON.stringify(mocks.adminActivity.appendRequired.mock.calls),
+      ).not.toContain('FREEWD0123456789');
+    });
+
+    // An admin can author a code with the system shape. The redeem row's
+    // Daily Rewards label follows the coupon's own source, never the shape;
+    // the shape still keeps the code itself out of the trail.
+    it('createBankTransfer > given an admin coupon with a system-shaped code > then does not label it Daily Rewards', async () => {
+      bankTransferFixture();
+      const adminCoupon = assignedCoupon({
+        name: 'Admin free withdrawal',
+        assigned_user_id: undefined,
+        source: undefined,
+        source_key: undefined,
+      });
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(adminCoupon),
+      );
+      mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+        queryResult(0),
+      );
+      mocks.withdrawFeeCouponModel.findOneAndUpdate.mockReturnValue(
+        queryResult({ ...adminCoupon, quantity_used: 1 }),
+      );
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: new Types.ObjectId(), amount_net: 500, withdraw_fee_final: 0 },
+      ]);
+      mocks.withdrawFeeCouponRedemptionModel.create.mockResolvedValue([{}]);
+
+      await mocks.service.createBankTransfer(
+        bankTransferBody as never,
+        VALID_USER_ID,
+        'idem-admin-shaped-coupon',
+      );
+
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.redeemed',
+          summary: 'Redeemed fee coupon',
+        }),
+        expect.anything(),
+      );
+      const rows = JSON.stringify(
+        mocks.adminActivity.appendRequired.mock.calls,
+      );
+      expect(rows).not.toContain('Daily Rewards');
+      expect(rows).not.toContain('FREEWD0123456789');
+    });
+  });
+
   describe('withdrawals kill-switch (WITHDRAWALS_ENABLED)', () => {
     const originalFlag = process.env.WITHDRAWALS_ENABLED;
     const originalRequestsFlag = process.env.WITHDRAWAL_REQUESTS_ENABLED;
@@ -6424,6 +6724,154 @@ describe('WithdrawService', () => {
       });
       // Involve network name stays available as fallback for unjoined rows.
       expect(project?.offer_name).toBe(1);
+    });
+
+    /*
+     * #2848: the wallet's payoutNew is the rule the admin list and the customer
+     * purchase list now share. This pins the exact stages the wallet sends —
+     * key order included, via JSON — so moving them into one shared builder
+     * cannot change what a member is shown or can withdraw by a single byte.
+     */
+    it('listCheckWithdrawNew > given the cap and payoutNew stages > then they are byte-for-byte the pinned wallet rule', async () => {
+      primeListCheckWithdrawNew(mocks);
+
+      await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const pipeline = mocks.conversionModel.aggregate.mock
+        .calls[0][0] as Array<Record<string, any>>;
+      const capIndex = pipeline.findIndex(
+        (s) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      const cutoff = new Date(
+        process.env.MAX_CAP_ENFORCE_FROM?.trim() || '2026-07-26T16:02:40.000Z',
+      );
+      const pinned = [
+        {
+          $addFields: {
+            max_cap: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ['$catalog_offer_source', 'manual'] },
+                    { $eq: ['$attribution_source', 'shop_detail_manual'] },
+                  ],
+                },
+                {
+                  $cond: [
+                    { $isNumber: '$catalog_max_cap' },
+                    {
+                      $cond: [
+                        { $gt: ['$catalog_max_cap', 0] },
+                        '$catalog_max_cap',
+                        5,
+                      ],
+                    },
+                    null,
+                  ],
+                },
+                {
+                  $cond: [
+                    {
+                      $and: [
+                        { $isNumber: '$offer.max_cap' },
+                        { $gt: ['$offer.max_cap', 0] },
+                      ],
+                    },
+                    '$offer.max_cap',
+                    5,
+                  ],
+                },
+              ],
+            },
+            catalog_policy_resolved: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ['$catalog_offer_source', 'manual'] },
+                    { $eq: ['$attribution_source', 'shop_detail_manual'] },
+                  ],
+                },
+                {
+                  $and: [
+                    { $isNumber: '$catalog_max_cap' },
+                    { $gte: ['$catalog_max_cap', 0] },
+                    { $gt: ['$catalog_policy_version', 0] },
+                    {
+                      $eq: [
+                        '$catalog_currency',
+                        {
+                          $toUpper: {
+                            $ifNull: [
+                              '$original_currency',
+                              { $ifNull: ['$currency', 'THB'] },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+                true,
+              ],
+            },
+          },
+        },
+        {
+          $addFields: {
+            payoutNew: {
+              $cond: [
+                {
+                  $or: [
+                    {
+                      $in: [
+                        '$offer_name',
+                        [
+                          'reward_conversion_quest',
+                          'referral_bonus_conversion',
+                        ],
+                      ],
+                    },
+                    { $eq: ['$quest_synthetic_reward', true] },
+                  ],
+                },
+                '$payout',
+                {
+                  $let: {
+                    vars: {
+                      payoutAfterFee: {
+                        $subtract: [
+                          '$payout',
+                          { $divide: [{ $multiply: ['$payout', 30] }, 100] },
+                        ],
+                      },
+                      conversionAt: {
+                        $ifNull: ['$datetime_conversion', new Date(0)],
+                      },
+                    },
+                    in: {
+                      $cond: [
+                        { $lt: ['$$conversionAt', cutoff] },
+                        '$$payoutAfterFee',
+                        {
+                          $cond: [
+                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                            '$max_cap',
+                            '$$payoutAfterFee',
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ];
+
+      const actual = pipeline.slice(capIndex, capIndex + 2);
+      expect(actual).toStrictEqual(pinned);
+      expect(JSON.stringify(actual)).toBe(JSON.stringify(pinned));
     });
 
     it('listCheckWithdrawNew > given $project > then it exposes original_conversion_status and never flag_reason', async () => {

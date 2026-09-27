@@ -84,6 +84,8 @@ import { AdminNotificationModule } from './notifications/admin-notification.modu
 import { AdminGoGoPassModule } from './gogopass/admin-gogopass.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
+import { BrandPagesController } from './brand-pages/brand-pages.controller';
+import { BrandPagesService } from './brand-pages/brand-pages.service';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
@@ -385,10 +387,12 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
+    BrandPagesController,
     AdminSessionController,
   ],
   providers: [
     AdminService,
+    BrandPagesService,
     AffiliateCatalogAdminService,
     UserAdminService,
     AdminMyCashbackClaimService,

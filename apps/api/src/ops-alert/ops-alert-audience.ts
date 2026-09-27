@@ -58,6 +58,9 @@ const AUDIENCE_BY_EVENT: Record<
   // Owner rule "2+ refunds = ops review": the same people who own the
   // GoGoPass billing side decide what happens to the account.
   'ops.gogopass.refund_abuse_review': ['superadmin'],
+  // D8. Only a super admin may disable system-issued Daily Rewards coupons
+  // (owner decision 2026-09-27); the other brake is a service setting.
+  'ops.rewards.daily_checkin_coupon_budget': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

@@ -17,7 +17,7 @@ with a subsequent `conversion_recorded` within 14 days.
 | Withdraw | `withdraw_started` → `withdraw_method_selected` → `withdraw_requested` → `cashback_withdraw_success` \| `withdraw_failed` |
 | Auth | `signup_started` → `complete_registration` / server `user_login` |
 | Retention | quest + referral + favorites (secondary) |
-| GoGoPass (flag-off until launch) | `gogopass_entry_viewed` → `gogopass_entry_tapped{surface}` → `gogopass_paywall_viewed{surface}` → `gogopass_purchase_started` → `gogopass_purchase_result{outcome}`; server `gogopass_state_changed` (planned) is the revenue and churn truth |
+| GoGoPass (flag-off until launch) | `gogopass_entry_viewed` → `gogopass_entry_tapped{surface}` → `gogopass_paywall_viewed{surface}` → `gogopass_purchase_started` → `gogopass_purchase_result{outcome, error_code}`; server `gogopass_state_changed` (planned) is the revenue and churn truth |
 
 ## Consent matrix
 

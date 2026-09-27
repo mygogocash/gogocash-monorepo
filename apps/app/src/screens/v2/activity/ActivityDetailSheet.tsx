@@ -29,6 +29,7 @@ import { ToastProvider } from "@mobile/components/Toast";
 import { ListRowV2 } from "@mobile/components/v2/ListRowV2";
 import { StatusChip } from "@mobile/components/v2/StatusChip";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
+import { SupportChatEntryCardV2 } from "@mobile/components/v2/chat/SupportChatEntryV2";
 import { webContactSupport } from "@mobile/design/webDesignParity";
 import { ORDER_ID_CLAIM_MENU_LABEL } from "@mobile/features/orderIdClaim";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -73,6 +74,12 @@ type ActivityDetailSheetProps = {
   readonly onMissingOrders?: () => void;
   /** Present only when this withdrawal has an on-page bank-details correction. */
   readonly onUpdateBankDetails?: () => void;
+  /**
+   * Present only for a withdrawal while in-app support chat is on: the help
+   * card becomes "Need a hand? Chat with us", opening the thread with this
+   * withdrawal attached (in-app support chat plan §10.1) instead of LINE.
+   */
+  readonly onChatWithUs?: () => void;
 };
 
 /*
@@ -88,6 +95,7 @@ type ActivityDetailSheetProps = {
  */
 export function ActivityDetailSheet({
   locale,
+  onChatWithUs,
   onClose,
   onContactSupport,
   onMissingOrders,
@@ -266,29 +274,40 @@ export function ActivityDetailSheet({
                 </SurfaceCard>
               ) : null}
 
-              <SurfaceCard style={styles.card}>
-                <Text accessibilityRole="header" style={[styles.cardTitle, { color: surfaces.inkStrong }]}>
-                  {tc("Need help with this transaction?")}
-                </Text>
-                {showMissingOrders && onMissingOrders ? (
-                  <ListRowV2
-                    icon={FileSearch}
-                    onPress={onMissingOrders}
-                    subtitle={tc("Report a purchase that never showed up")}
-                    testID="activity-detail-missing-orders"
-                    title={tc(ORDER_ID_CLAIM_MENU_LABEL)}
-                    tone="shop"
-                  />
-                ) : null}
-                <ListRowV2
-                  icon={MessageCircle}
-                  onPress={onContactSupport}
-                  subtitle={tc(webContactSupport.subtitle)}
-                  testID="activity-detail-support"
-                  title={tc(webContactSupport.title)}
-                  tone="travel"
+              {onChatWithUs ? (
+                <SupportChatEntryCardV2
+                  accessibilityLabel={tc("Chat with us about this withdrawal")}
+                  actionLabel={tc("Chat with us")}
+                  body={tc("Ask GoGoCash Support about this withdrawal.")}
+                  onPress={onChatWithUs}
+                  testID="activity-detail-support-chat"
+                  title={tc("Need a hand?")}
                 />
-              </SurfaceCard>
+              ) : (
+                <SurfaceCard style={styles.card}>
+                  <Text accessibilityRole="header" style={[styles.cardTitle, { color: surfaces.inkStrong }]}>
+                    {tc("Need help with this transaction?")}
+                  </Text>
+                  {showMissingOrders && onMissingOrders ? (
+                    <ListRowV2
+                      icon={FileSearch}
+                      onPress={onMissingOrders}
+                      subtitle={tc("Report a purchase that never showed up")}
+                      testID="activity-detail-missing-orders"
+                      title={tc(ORDER_ID_CLAIM_MENU_LABEL)}
+                      tone="shop"
+                    />
+                  ) : null}
+                  <ListRowV2
+                    icon={MessageCircle}
+                    onPress={onContactSupport}
+                    subtitle={tc(webContactSupport.subtitle)}
+                    testID="activity-detail-support"
+                    title={tc(webContactSupport.title)}
+                    tone="travel"
+                  />
+                </SurfaceCard>
+              )}
             </ScrollView>
           </Animated.View>
         </View>

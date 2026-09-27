@@ -11,6 +11,10 @@ import {
 import { Types } from 'mongoose';
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { buildConversionMaxCapExpression } from '../withdraw/conversion-offer-identity.util';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { AdminService } from './admin.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -168,6 +172,8 @@ describe('AdminService', () => {
       distinct: jest.fn().mockResolvedValue([]),
     };
     withdrawFeeCouponModel = {
+      // D6 restore check: no other active Daily Rewards coupon by default.
+      findOne: jest.fn().mockReturnValue(makeQuery(null)),
       updateOne: jest
         .fn()
         .mockReturnValue(
@@ -1858,6 +1864,291 @@ describe('AdminService', () => {
       );
     });
 
+    // D6: a Daily Rewards coupon restored by a reject keeps its expiry, but is
+    // extended to the Bangkok end of day seven days after the restore when
+    // less than that remains.
+    it('given a rejected withdraw that redeemed a Daily Rewards coupon > restores it and extends a short expiry', async () => {
+      // Freeze the wall clock only; timers and microtasks stay real so the
+      // mocked transaction resolves normally.
+      jest.useFakeTimers({
+        now: new Date('2026-10-01T03:00:00.000Z'),
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({ _id: id, user_id: ownerId, coupon_id: couponId }),
+        ),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            status: 'rejected',
+            coupon_code: 'FREEWD0123456789',
+          }),
+        ),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD0123456789',
+        }),
+      );
+      withdrawFeeCouponModel.findOne
+        .mockReturnValueOnce(
+          makeQuery({ _id: couponId, assigned_user_id: ownerId }),
+        )
+        .mockReturnValueOnce(makeQuery(null));
+
+      try {
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Reason recorded for the audit trail.',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+
+      const floor = new Date('2026-10-08T16:59:59.999Z');
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenNthCalledWith(
+        1,
+        { _id: couponId, quantity_used: { $gt: 0 } },
+        { $inc: { quantity_used: -1 } },
+        { session },
+      );
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenNthCalledWith(
+        2,
+        { _id: couponId, source: 'daily_checkin', end_at: { $lt: floor } },
+        { $set: { end_at: floor } },
+        { session },
+      );
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(2);
+      // D6 is checked before the restore: the member's OTHER active coupons.
+      expect(withdrawFeeCouponModel.findOne).toHaveBeenNthCalledWith(1, {
+        _id: couponId,
+        source: 'daily_checkin',
+      });
+      expect(withdrawFeeCouponModel.findOne).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          assigned_user_id: ownerId,
+          source: 'daily_checkin',
+          disabled: { $ne: true },
+          _id: { $ne: couponId },
+        }),
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restored',
+          summary: 'Restored a Daily Rewards fee coupon after withdraw reject',
+          metadata: expect.objectContaining({
+            coupon_id: String(couponId),
+            source: 'daily_checkin',
+          }),
+        }),
+        session,
+      );
+      // The restored code is a live bearer secret again: it stays out of
+      // every activity row, the status change included.
+      expect(
+        JSON.stringify(adminActivity.appendRequired.mock.calls),
+      ).not.toContain('FREEWD0123456789');
+    });
+
+    // D6 "at most 1 unused": the issuer does not count a coupon reserved by a
+    // pending withdrawal, so the member can earn a newer one before the admin
+    // rejects. Restoring the old one too would leave two waivers.
+    it('given the member already holds a newer Daily Rewards coupon > releases the redemption but restores nothing and records why', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      const heldCouponId = new Types.ObjectId();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({ _id: id, user_id: ownerId, coupon_id: couponId }),
+        ),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            status: 'rejected',
+            coupon_code: 'FREEWD0123456789',
+          }),
+        ),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD0123456789',
+        }),
+      );
+      withdrawFeeCouponModel.findOne
+        .mockReturnValueOnce(
+          makeQuery({ _id: couponId, assigned_user_id: ownerId }),
+        )
+        .mockReturnValueOnce(makeQuery({ _id: heldCouponId }));
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(
+        withdrawFeeCouponRedemptionModel.findOneAndDelete,
+      ).toHaveBeenCalledTimes(1);
+      expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restore_skipped',
+          entity_type: 'withdraw',
+          entity_id: id,
+          metadata: expect.objectContaining({
+            coupon_id: String(couponId),
+            held_coupon_id: String(heldCouponId),
+            reason: 'already_holding',
+            source: 'daily_checkin',
+          }),
+        }),
+        session,
+      );
+      expect(adminActivity.appendRequired).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'withdraw.fee_coupon.restored' }),
+        expect.anything(),
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'withdraw.status_changed' }),
+        session,
+      );
+      expect(
+        JSON.stringify(adminActivity.appendRequired.mock.calls),
+      ).not.toContain('FREEWD0123456789');
+    });
+
+    it('given an admin-authored coupon that shares the system code shape > restores it without the D6 holding check', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, coupon_id: couponId })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD0123456789',
+        }),
+      );
+      // The source-scoped read finds no Daily Rewards coupon with this id.
+      withdrawFeeCouponModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(withdrawFeeCouponModel.findOne).toHaveBeenCalledTimes(1);
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledWith(
+        { _id: couponId, quantity_used: { $gt: 0 } },
+        { $inc: { quantity_used: -1 } },
+        { session },
+      );
+      // Not labelled Daily Rewards; the code is still withheld because it
+      // looks like a bearer code, which can only ever hide more.
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restored',
+          summary: 'Restored fee coupon after withdraw reject',
+          metadata: expect.not.objectContaining({ source: 'daily_checkin' }),
+        }),
+        session,
+      );
+    });
+
+    it('given a rejected withdraw that redeemed an admin-authored coupon > restores inventory only, with no expiry write', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, coupon_id: couponId })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD12',
+        }),
+      );
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledWith(
+        { _id: couponId, quantity_used: { $gt: 0 } },
+        { $inc: { quantity_used: -1 } },
+        { session },
+      );
+      // No D6 read for admin-authored coupons, and their audit row is as before.
+      expect(withdrawFeeCouponModel.findOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restored',
+          summary: 'Restored fee coupon FREEWD12 after withdraw reject',
+          metadata: expect.objectContaining({ code: 'FREEWD12' }),
+        }),
+        session,
+      );
+    });
+
     it('updateRequestWithdraw > given reject without coupon > then does not touch redemptions', async () => {
       const id = new Types.ObjectId().toString();
       const ownerId = new Types.ObjectId();
@@ -2867,20 +3158,89 @@ describe('AdminService', () => {
       const capFields = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.max_cap,
       ).$addFields;
-      expect(capFields.max_cap).toEqual({
-        $cond: [
-          {
-            $or: [
-              { $eq: ['$catalog_offer_source', 'manual'] },
-              { $eq: ['$attribution_source', 'shop_detail_manual'] },
-            ],
-          },
-          { $ifNull: ['$catalog_max_cap', null] },
-          { $ifNull: ['$offer.max_cap', 100] },
-        ],
-      });
+      // The admin list caps with the same shared rule as the wallet.
+      expect(capFields.max_cap).toEqual(buildConversionMaxCapExpression(100));
       expect(capFields.catalog_policy_resolved).toEqual(
         expect.objectContaining({ $cond: expect.any(Array) }),
+      );
+    });
+
+    // #2848 / #998: the admin list must apply the same Max cap cutoff as the
+    // wallet, so a pre-cutoff purchase shows the fee-only net here too.
+    it('getConversionAll > payoutNew skips the Max cap before the enforcement cutoff', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      const capLet = payoutNew.$cond[2].$let;
+      expect(capLet.vars.conversionAt).toEqual({
+        $ifNull: ['$datetime_conversion', new Date(0)],
+      });
+      expect(capLet.in.$cond[0]).toEqual({
+        $lt: [
+          '$$conversionAt',
+          resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+        ],
+      });
+      expect(capLet.in.$cond[1]).toBe('$$payoutAfterFee');
+    });
+
+    // #2848: referral bonuses and quest-synthetic rewards are paid in full by
+    // the wallet. The admin list used to exempt only quest rewards, so support
+    // saw a referral bonus with the fee and Max cap taken off it.
+    it('getConversionAll > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      expect(payoutNew.$cond[0]).toEqual({
+        $or: [
+          { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+          { $eq: ['$quest_synthetic_reward', true] },
+        ],
+      });
+      expect(payoutNew.$cond[1]).toBe('$payout');
+    });
+
+    // #2848: not a lookalike of the wallet's rule — the same builder, so the
+    // admin list cannot drift from what the wallet pays again.
+    it("getConversionAll > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const capIndex = pipeline.findIndex(
+        (s: any) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      expect(pipeline.slice(capIndex, capIndex + 2)).toStrictEqual(
+        buildConversionPayoutStages({
+          feeSystemPercent: 10,
+          feeMaxCap: 100,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
       );
     });
   });
@@ -4067,7 +4427,79 @@ describe('AdminService', () => {
       });
     });
 
-    it('updateOffer > given omitted booleans and zero economics > then it preserves flags and persists zeros', async () => {
+    describe('updateOffer > Max cap switch (#2837)', () => {
+      const runOn = (path: 'legacy' | 'enforced') => {
+        if (path === 'legacy') {
+          categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+            legacy(),
+          );
+        }
+      };
+      const savedSet = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
+          string,
+          unknown
+        >;
+      const loadOffer = (fields: Record<string, unknown>) => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, ...fields }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      };
+
+      for (const path of ['legacy', 'enforced'] as const) {
+        it(`${path} > given a save that does not send max_cap > then the cap is left as it is, never set to 0`, async () => {
+          runOn(path);
+          loadOffer({ offer_name_display: 'HomePro' });
+
+          await service.updateOffer(offerId, {
+            offer_name_display: 'Home Pro',
+          });
+
+          expect(savedSet()).not.toHaveProperty('max_cap');
+        });
+
+        it(`${path} > given max_cap null (switch Off) > then it stores no cap`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: 500 });
+
+          await service.updateOffer(offerId, { max_cap: null });
+
+          expect(savedSet().max_cap).toBeNull();
+        });
+
+        it(`${path} > given max_cap 0 > then it stores no cap, because 0 means Off`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: 500 });
+
+          await service.updateOffer(offerId, { max_cap: 0 });
+
+          expect(savedSet().max_cap).toBeNull();
+        });
+
+        it(`${path} > given a positive max_cap (switch On) > then it stores that amount`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: null });
+
+          await service.updateOffer(offerId, { max_cap: 50 });
+
+          expect(savedSet().max_cap).toBe(50);
+        });
+      }
+
+      it('given a negative max_cap > then the save is refused', async () => {
+        loadOffer({ max_cap: 500 });
+
+        await expect(
+          service.updateOffer(offerId, { max_cap: -5 }),
+        ).rejects.toThrow(BadRequestException);
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+    });
+
+    it('updateOffer > given omitted booleans and zero economics > then it preserves flags, keeps a 0% rate and stores a 0 cap as Off', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
@@ -4089,7 +4521,7 @@ describe('AdminService', () => {
       expect(persisted.disabled).toBe(true);
       expect(persisted.extra_store).toBe(true);
       expect(persisted.commission_store).toBe(0);
-      expect(persisted.max_cap).toBe(0);
+      expect(persisted.max_cap).toBeNull();
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan

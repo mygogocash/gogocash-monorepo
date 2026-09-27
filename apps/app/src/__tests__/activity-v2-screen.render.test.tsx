@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   authed: true,
   missingOrder: "live" as "live" | "hidden",
+  supportChat: "hidden" as "live" | "hidden",
   post: vi.fn(),
   push: vi.fn(),
   dismissTo: vi.fn(),
@@ -46,7 +47,9 @@ vi.mock("@mobile/i18n/LocaleProvider", () => ({
   useRegion: () => ({ region: "TH", regionSource: "default", setRegion: () => {} }),
 }));
 vi.mock("@mobile/navigation/appChrome", () => ({
-  useSessionAppChrome: () => ({ features: { missing_order: state.missingOrder } }),
+  useSessionAppChrome: () => ({
+    features: { missing_order: state.missingOrder, support_chat: state.supportChat },
+  }),
 }));
 vi.mock("@mobile/lib/clipboard", () => ({
   copyToClipboard: (value: string) => state.copy(value),
@@ -161,6 +164,7 @@ beforeEach(() => {
   resetSessionEntrances();
   state.authed = true;
   state.missingOrder = "live";
+  state.supportChat = "hidden";
   state.post.mockReset();
   state.push.mockReset();
   state.dismissTo.mockReset();
@@ -172,6 +176,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("Activity v2 — money states", () => {
@@ -468,5 +473,59 @@ describe("/wallet route branch", () => {
     );
     expect(screen.getByTestId("legacy-wallet-screen")).toBeTruthy();
     expect(screen.queryByTestId("activity-v2-screen")).toBeNull();
+  });
+});
+
+describe("Activity v2 — support chat entry on a withdrawal (S13)", () => {
+  const WITHDRAWAL = "7a12a1b2c3d4e5f6a7b8c9d1";
+  const history = () => {
+    const base = fullHistory();
+    return { ...base, withdrawList: [{ ...base.withdrawList[0], _id: WITHDRAWAL }] };
+  };
+
+  it("support chat on: the withdrawal's help card opens the thread with it attached, not LINE", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_SUPPORT_CHAT", "1");
+    state.supportChat = "live";
+    serve({ history: history() });
+    mount();
+    fireEvent.click(await screen.findByTestId(`activity-row-wd-${WITHDRAWAL}`));
+    const sheet = await screen.findByTestId("activity-detail-sheet");
+    const card = within(sheet).getByTestId("activity-detail-support-chat");
+    expect(within(card).getByText("Need a hand?")).toBeTruthy();
+    expect(within(sheet).queryByTestId("activity-detail-support")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Chat with us about this withdrawal" }));
+    expect(state.push).toHaveBeenCalledWith(
+      `/wallet/support?src=withdraw_detail&context=withdrawal:${WITHDRAWAL}`,
+    );
+    expect(screen.queryByTestId("activity-detail-sheet")).toBeNull();
+    expect(state.openUrl).not.toHaveBeenCalled();
+  });
+
+  it("flag off or market slot hidden: the LINE help row stays, no chat card", async () => {
+    for (const [flag, slot] of [
+      ["0", "live"],
+      ["1", "hidden"],
+    ] as const) {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_SUPPORT_CHAT", flag);
+      state.supportChat = slot;
+      serve({ history: history() });
+      const view = mount();
+      fireEvent.click(await screen.findByTestId(`activity-row-wd-${WITHDRAWAL}`));
+      const sheet = await screen.findByTestId("activity-detail-sheet");
+      expect(within(sheet).queryByTestId("activity-detail-support-chat")).toBeNull();
+      expect(within(sheet).getByTestId("activity-detail-support")).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it("a cashback row keeps its own help card even with support chat on", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_SUPPORT_CHAT", "1");
+    state.supportChat = "live";
+    serve({ history: history() });
+    mount();
+    fireEvent.click(await screen.findByTestId("activity-row-conv-771733281"));
+    const sheet = await screen.findByTestId("activity-detail-sheet");
+    expect(within(sheet).queryByTestId("activity-detail-support-chat")).toBeNull();
+    expect(within(sheet).getByTestId("activity-detail-support")).toBeTruthy();
   });
 });

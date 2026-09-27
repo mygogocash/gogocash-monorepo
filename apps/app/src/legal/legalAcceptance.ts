@@ -223,12 +223,17 @@ function readTermsAcceptanceStatus(value: unknown): TermsAcceptanceStatus {
 export async function fetchTermsAcceptanceStatus(
   api: LegalAcceptanceApi,
   expectedSessionIdentity?: MobileSessionIdentity,
+  signal?: AbortSignal,
 ): Promise<TermsAcceptanceStatus> {
+  const requestOptions: MobileApiRequestOptions | undefined =
+    expectedSessionIdentity || signal
+      ? {
+          ...(expectedSessionIdentity ? { expectedSessionIdentity } : {}),
+          ...(signal ? { signal } : {}),
+        }
+      : undefined;
   return parseTermsAcceptanceStatus(
-    await api.get(
-      "/legal-documents/terms/acceptance-status",
-      expectedSessionIdentity ? { expectedSessionIdentity } : undefined,
-    ),
+    await api.get("/legal-documents/terms/acceptance-status", requestOptions),
   );
 }
 

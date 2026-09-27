@@ -255,12 +255,12 @@ const gogopass_purchase_started = {
 
 const gogopass_purchase_result = {
   outcome: "pending",
-  code: "payment_pending",
+  error_code: "payment_pending",
 } satisfies EventPayloadMap["gogopass_purchase_result"];
 
 const gogopass_restore_result = {
   outcome: "not_found",
-  code: "entitlement_pending",
+  error_code: "entitlement_pending",
 } satisfies EventPayloadMap["gogopass_restore_result"];
 
 const gogopass_manage_opened = {

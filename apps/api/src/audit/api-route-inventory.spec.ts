@@ -512,15 +512,88 @@ describe('API route inventory', () => {
     // users:view, HQ scope only, every list read written to the admin access
     // log. There is no write route: RevenueCat rows change only at the
     // provider and the ledger is immutable.
+    // 2026-09-26: brand-country pages add BrandPagesController at
+    // /admin/brand-pages: GET list, GET /{brandId}/{country}, PATCH
+    // /{brandId}/{country} and PUT /{brandId}/{country}/main-link (+1
+    // controller, +3 paths, +4 total, +4 role_gated). Reads are `viewer`;
+    // writes are `superadmin` with no catalog permission, the same bar as the
+    // offer update they save through. Admin only; nothing customer-facing.
+    // 2026-09-27: v2 Home engagement adds 13 routes on 10 paths (+6
+    // controllers, +10 paths, +13 total, +4 public, +2 authenticated,
+    // +7 role_gated), each named with its guards in the test below. Every
+    // public one is display data behind a fail-closed switch read per request:
+    //   DailyCheckinController (+1 controller; mounted by AppModule and by
+    //     RewardedAdsModule for the ad boost), Terms-classified
+    //     `current_required` (owner 2026-09-27: claiming needs the latest
+    //     Terms, 428 otherwise).
+    //     DailyCheckinEnabledGuard runs first on all three, so each answers
+    //     404 DAILY_CHECKIN_DISABLED while DAILY_CHECKIN_ENABLED is off, before
+    //     any auth. GET /rewards/daily-checkin and POST .../claim then run
+    //     FirebaseAuthGuard + TermsAcceptanceGuard + RateLimitGuard, the member
+    //     from the token (+2 authenticated); GET .../schedule, the guest
+    //     preview, is rate limited 60/min (+1 public).
+    //   HomeFeedController (+1 controller, on OfferModule ahead of
+    //     OfferController) — GET /offer/home-feed, rate limited 60/min; 200
+    //     `{items:[],nextCursor:null,snapshotAt:null}` while HOME_FEED_ENABLED
+    //     is off (+1 public).
+    //   FlashSaleController (+1 controller) — GET /flash-sale/current, rate
+    //     limited 60/min; 200 `{status:'none',serverNow,campaign:null}` while
+    //     FLASH_SALE_ENABLED is off (+1 public).
+    //   FlashSaleAdminController (+1 controller) — GET /admin/flash-sales at
+    //     `viewer` + banner:view; POST, PUT /{id} and DELETE /{id} at `support`
+    //     + banner:manage (+2 paths, +4 role_gated). Reachable while the switch
+    //     is off, so preview can seed a campaign first.
+    //   FloatingWidgetController (+1 controller) — GET /floating-widget, rate
+    //     limited 60/min; 200 `{widget:null}` while FLOATING_WIDGET_ENABLED is
+    //     off (+1 public).
+    //   FloatingWidgetAdminController (+1 controller) — GET /{market} at
+    //     `viewer` + banner:view; PUT /{market} and POST /media at `support` +
+    //     banner:manage (+2 paths, +3 role_gated).
+    // 2026-09-27: in-app support chat plan, Wave 1 (S2 + S3) adds 7 routes
+    // on 7 paths (+2 controllers, +7 paths, +7 total, +4 authenticated,
+    // +3 role_gated), each named in the test below:
+    //   CampaignUpdatesController (+1 controller) — the member's own
+    //     "GoGoCash updates" feed. GET /notifications/updates, GET .../summary,
+    //     GET .../{campaignId} and POST .../read: FirebaseAuthGuard +
+    //     TermsAcceptanceGuard + RateLimitGuard, the subject from the token and
+    //     never a user id in the route (+4 authenticated).
+    //   AdminChannelUsageController (+1 controller) — GET /admin/channel-usage,
+    //     `viewer` + `inbox:view`, aggregate counts only (+1 role_gated).
+    //   POST /admin/notification-campaigns/{id}/approve — `approver` +
+    //     `notification:approve`; the second-admin sign-off (+1 role_gated).
+    //   POST /admin/notification-campaigns/{id}/retract — `support` +
+    //     `notification:manage`, like cancel beside it (+1 role_gated).
+    // 2026-09-27: in-app support chat S10 adds 6 routes on 5 paths
+    // (+1 controller, +5 paths, +6 total, +4 authenticated, +2 role_gated),
+    // each named in the test below:
+    //   SupportChatController (+1 controller) — the member's own in-app
+    //     support thread. GET /support/chat, GET and POST
+    //     /support/chat/messages (one path) and POST /support/chat/read:
+    //     FirebaseAuthGuard + TermsAcceptanceGuard + RateLimitGuard, keyed on
+    //     the token's user and never a thread or user id in the route
+    //     (+3 paths, +4 authenticated).
+    //   POST /admin/customer-inbox/{threadId}/close and .../read — `support` +
+    //     `inbox:manage`, like send beside them (+2 paths, +2 role_gated).
+    // 2026-09-27: in-app support chat S14 adds POST
+    //   /admin/customer-inbox/{threadId}/mute (+1 path, +1 total,
+    //   +1 role_gated) — `support` + `inbox:manage` like send: pauses the
+    //   member's in-app sends for at most 30 days (403 SUPPORT_CHAT_PAUSED),
+    //   market-scoped and audited with ids only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 560,
-      controllers: 84,
-      paths: 485,
-      public: 92,
-      authenticated: 126,
-      role_gated: 335,
+      // Merge of main (in-app support chat: 571/87/494/92/133/339) and the
+      // v2 Home engagement delta above (+13 total, +6 controllers, +10 paths,
+      // +4 public, +2 authenticated, +7 role_gated).
+      // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
+      // (value preview + admin console: +7 total, +1 controller, +7 paths,
+      // +0 public, +1 authenticated, +6 role_gated).
+      total: 591,
+      controllers: 94,
+      paths: 511,
+      public: 96,
+      authenticated: 136,
+      role_gated: 352,
       partner_scoped: 1,
       internal: 6,
     });
@@ -540,6 +613,143 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // 2026-09-27 v2 Home engagement: the thirteen routes counted above, with the
+  // guards and roles they must keep. The public reads carry only the rate
+  // limiter; the member routes resolve the subject from the token; the admin
+  // writes sit above `viewer`.
+  it('classifies the Daily Rewards, More feed, Flash Sale and floating widget routes', () => {
+    const member = [
+      'DailyCheckinEnabledGuard',
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ];
+    for (const [method, path] of [
+      ['GET', '/rewards/daily-checkin'],
+      ['POST', '/rewards/daily-checkin/claim'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: member,
+        roles: [],
+      });
+    }
+    expect(
+      findRoute(inventory, 'GET', '/rewards/daily-checkin/schedule'),
+    ).toMatchObject({
+      classification: 'public',
+      guards: ['DailyCheckinEnabledGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    for (const path of [
+      '/offer/home-feed',
+      '/flash-sale/current',
+      '/floating-widget',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'public',
+        guards: ['RateLimitGuard'],
+        roles: [],
+      });
+    }
+    const admin = ['AuthAdminGuard', 'RolesGuard'];
+    for (const [method, path, role] of [
+      ['GET', '/admin/flash-sales', 'viewer'],
+      ['POST', '/admin/flash-sales', 'support'],
+      ['PUT', '/admin/flash-sales/{id}', 'support'],
+      ['DELETE', '/admin/flash-sales/{id}', 'support'],
+      ['GET', '/admin/floating-widget/{market}', 'viewer'],
+      ['PUT', '/admin/floating-widget/{market}', 'support'],
+      ['POST', '/admin/floating-widget/media', 'support'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: admin,
+        roles: [role],
+      });
+    }
+    // The feed must not be swallowed by OfferController's `GET /offer/{id}`:
+    // both exist, and the literal path is its own route.
+    expect(findRoute(inventory, 'GET', '/offer/{id}')).toBeDefined();
+  });
+
+  // 2026-09-27 in-app support chat plan, Wave 1: the seven routes counted
+  // above, with the guards and roles they must keep.
+  it('classifies the in-app updates, campaign approve/retract and channel-usage routes', () => {
+    const member = [
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ];
+    for (const [method, path] of [
+      ['GET', '/notifications/updates'],
+      ['GET', '/notifications/updates/summary'],
+      ['GET', '/notifications/updates/{campaignId}'],
+      ['POST', '/notifications/updates/read'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: member,
+        roles: [],
+      });
+    }
+    expect(findRoute(inventory, 'GET', '/admin/channel-usage')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/notification-campaigns/{id}/approve',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['approver'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/admin/notification-campaigns/{id}/retract',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['support'],
+    });
+  });
+
+  // 2026-09-27 in-app support chat S10 (six routes) and S14 (mute), counted above.
+  it('classifies the in-app support chat member and admin close/read/mute routes', () => {
+    for (const [method, path] of [
+      ['GET', '/support/chat'],
+      ['GET', '/support/chat/messages'],
+      ['POST', '/support/chat/messages'],
+      ['POST', '/support/chat/read'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+        roles: [],
+      });
+    }
+    for (const path of [
+      '/admin/customer-inbox/{threadId}/close',
+      '/admin/customer-inbox/{threadId}/read',
+      // S14 staff mute.
+      '/admin/customer-inbox/{threadId}/mute',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard'],
+        roles: ['support'],
+      });
+    }
   });
 
   it('classifies AdminEmails GET members/catalog/ops-routing as role-gated', () => {

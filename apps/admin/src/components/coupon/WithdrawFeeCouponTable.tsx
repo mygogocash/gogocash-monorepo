@@ -2,6 +2,7 @@
 import DatePicker from "@/components/form/date-picker";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import Link from "next/link";
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import client from "@/lib/axios/client";
@@ -12,6 +13,25 @@ import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatDate } from "@/lib/dateFormat";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { ControlButton, ControlSelect } from "@/components/ui/control/Control";
+import {
+  WITHDRAW_FEE_COUPON_SOURCE_VIEW_OPTIONS,
+  bulkDisableWithdrawFeeCoupons,
+  dailyRewardsCouponRedemption,
+  distinctBulkDisableFailureReasons,
+  formatBangkokDate,
+  isSystemIssuedWithdrawFeeCoupon,
+  mayToggleSystemIssuedWithdrawFeeCoupons,
+  memberSearchHref,
+  parseWithdrawFeeCouponSourceView,
+  selectableForBulkDisable,
+  withdrawFeeCouponListParams,
+  withdrawFeeCouponPageSize,
+  type BulkDisableResult,
+  type DailyRewardsCouponRedemption,
+  type WithdrawFeeCouponSourceView,
+} from "@/lib/withdrawFeeCouponSourceFilter";
 
 type DiscountMode = "fixed" | "percent" | "waive";
 
@@ -29,6 +49,10 @@ export type WithdrawFeeCoupon = {
   quantity_used: number;
   unlimited_quantity: boolean;
   usage_per_user: number;
+  /** Daily Rewards: the only member who may redeem this coupon. */
+  assigned_user_id?: string | null;
+  /** `daily_checkin` for system-issued coupons; absent when team-authored. */
+  source?: string | null;
 };
 
 export type WithdrawFeeCouponStatus =
@@ -62,6 +86,153 @@ const STATUS_CLASSES: Record<WithdrawFeeCouponStatus, string> = {
   Scheduled:
     "bg-blue-light-50 text-blue-light-700 dark:bg-blue-light-500/15 dark:text-blue-light-400",
 };
+
+/**
+ * Redemption badges reuse the lifecycle palette: a redeemed single-use coupon
+ * is the system-issued twin of "Exhausted".
+ */
+const REDEMPTION_CLASSES: Record<DailyRewardsCouponRedemption, string> = {
+  Unused: STATUS_CLASSES.Active,
+  Redeemed: STATUS_CLASSES.Exhausted,
+  Expired: STATUS_CLASSES.Expired,
+  Disabled: STATUS_CLASSES.Disabled,
+};
+
+function couponCount(n: number): string {
+  return `${n} ${n === 1 ? "coupon" : "coupons"}`;
+}
+
+type SystemIssuedCouponTableProps = {
+  rows: WithdrawFeeCoupon[];
+  /** Superadmin with coupon:manage; everyone else sees the rows read-only. */
+  canToggle: boolean;
+  selectableIds: ReadonlySet<string>;
+  selectedIds: readonly string[];
+  onToggleSelected: (id: string) => void;
+  onToggleAll: () => void;
+  onToggleDisabled: (row: WithdrawFeeCoupon) => void;
+  toggleBusy: boolean;
+};
+
+/**
+ * The "System-issued (Daily Rewards)" view. Each coupon's terms are fixed at
+ * issue (one waiver, one member, D6 expiry), so the only control is enable or
+ * disable; the API refuses any other edit, and only a superadmin may make
+ * that one.
+ */
+function SystemIssuedCouponTable({
+  rows,
+  canToggle,
+  selectableIds,
+  selectedIds,
+  onToggleSelected,
+  onToggleAll,
+  onToggleDisabled,
+  toggleBusy,
+}: SystemIssuedCouponTableProps) {
+  const selected = new Set(selectedIds);
+  const allSelected =
+    selectableIds.size > 0 && selectedIds.length === selectableIds.size;
+  const someSelected = selectedIds.length > 0 && !allSelected;
+  return (
+    <div
+      className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-800`}
+    >
+      <table className="text-head-sm min-w-full text-left">
+        <thead className="bg-gray-50 text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">
+          <tr>
+            {canToggle ? (
+              <th className="px-3 py-2 font-medium">
+                <input
+                  type="checkbox"
+                  aria-label="Select all enabled coupons on this page"
+                  checked={allSelected}
+                  disabled={selectableIds.size === 0}
+                  ref={(node) => {
+                    if (node) node.indeterminate = someSelected;
+                  }}
+                  onChange={onToggleAll}
+                />
+              </th>
+            ) : null}
+            <th className="px-3 py-2 font-medium">Code</th>
+            <th className="px-3 py-2 font-medium">Member</th>
+            <th className="px-3 py-2 font-medium">Issued (Bangkok)</th>
+            <th className="px-3 py-2 font-medium">Expires (Bangkok)</th>
+            <th className="px-3 py-2 font-medium">Redemption</th>
+            {canToggle ? (
+              <th className="px-3 py-2 font-medium">Actions</th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const memberHref = memberSearchHref(row.assigned_user_id);
+            const redemption = dailyRewardsCouponRedemption(row);
+            return (
+              <tr
+                key={row._id}
+                className="border-t border-gray-100 dark:border-gray-800"
+              >
+                {canToggle ? (
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select coupon ${row.code}`}
+                      checked={selected.has(row._id)}
+                      disabled={!selectableIds.has(row._id)}
+                      onChange={() => onToggleSelected(row._id)}
+                    />
+                  </td>
+                ) : null}
+                <td className="px-3 py-2 font-mono text-gray-800 dark:text-white/90">
+                  {row.code}
+                </td>
+                <td className="px-3 py-2 text-gray-800 dark:text-gray-300">
+                  {memberHref ? (
+                    <Link
+                      className="text-brand-500 font-mono underline"
+                      href={memberHref}
+                    >
+                      {row.assigned_user_id}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="px-3 py-2 text-gray-800 dark:text-gray-300">
+                  {formatBangkokDate(row.start_at)}
+                </td>
+                <td className="px-3 py-2 text-gray-800 dark:text-gray-300">
+                  {formatBangkokDate(row.end_at)}
+                </td>
+                <td className="px-3 py-2">
+                  <span
+                    className={`${STATUS_BADGE_BASE} ${REDEMPTION_CLASSES[redemption]}`}
+                  >
+                    {redemption}
+                  </span>
+                </td>
+                {canToggle ? (
+                  <td className="px-3 py-2">
+                    <button
+                      type="button"
+                      className="text-brand-500 text-head-sm underline"
+                      disabled={toggleBusy}
+                      onClick={() => onToggleDisabled(row)}
+                    >
+                      {row.disabled ? "Enable" : "Disable"}
+                    </button>
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 type ListResponse = {
   data: WithdrawFeeCoupon[];
@@ -146,6 +317,8 @@ function formatDiscount(row: WithdrawFeeCoupon): string {
 export default function WithdrawFeeCouponTable() {
   const permissions = usePermissions();
   const canManage = permissions.ready && permissions.can("coupon:manage");
+  const canToggleSystemIssued =
+    canManage && mayToggleSystemIssuedWithdrawFeeCoupons(permissions.apiRole);
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -156,7 +329,18 @@ export default function WithdrawFeeCouponTable() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const limit = 25;
+  const [sourceView, setSourceView] =
+    useState<WithdrawFeeCouponSourceView>("admin");
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkDisableResult | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const systemView = sourceView === "daily_checkin";
+  const limit = withdrawFeeCouponPageSize(sourceView);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -167,15 +351,22 @@ export default function WithdrawFeeCouponTable() {
   }, [search]);
 
   const { data, isLoading, isError, error } = useQuery<ListResponse>({
-    queryKey: ["withdraw-fee-coupons", page, limit, debouncedSearch],
+    queryKey: [
+      "withdraw-fee-coupons",
+      sourceView,
+      page,
+      limit,
+      debouncedSearch,
+    ],
     queryFn: ({ signal }) =>
       client
         .get("/admin/withdraw-fee-coupons", {
-          params: {
+          params: withdrawFeeCouponListParams({
             limit,
             page,
-            search: debouncedSearch || undefined,
-          },
+            search: debouncedSearch,
+            source: sourceView,
+          }),
           signal,
         })
         .then((res) => res.data),
@@ -250,7 +441,88 @@ export default function WithdrawFeeCouponTable() {
     },
   });
 
+  const bulkDisableMutation = useMutation({
+    mutationFn: async (ids: readonly string[]) =>
+      bulkDisableWithdrawFeeCoupons(
+        ids,
+        (id) =>
+          client.patch(`/admin/withdraw-fee-coupons/${id}`, {
+            disabled: true,
+          }),
+        {
+          describeError: (err) =>
+            getApiErrorMessage(err, "Could not disable this coupon."),
+          onProgress: (done, total) => setBulkProgress({ done, total }),
+        },
+      ),
+    onMutate: (ids) => {
+      setBulkResult(null);
+      setBulkError(null);
+      setBulkProgress({ done: 0, total: ids.length });
+    },
+    onSuccess: async (result) => {
+      setBulkResult(result);
+      // Keep only the rows that failed selected, so a retry is one click.
+      setSelectedIds(result.failed.map((failure) => failure.id));
+      await queryClient.invalidateQueries({
+        queryKey: ["withdraw-fee-coupons"],
+      });
+    },
+    onError: (err) => {
+      setBulkError(getApiErrorMessage(err, "Could not disable the coupons."));
+    },
+    onSettled: () => {
+      setBulkProgress(null);
+    },
+  });
+
   const rows = data?.data ?? [];
+  // The system view never shows or acts on a team coupon, even if a list
+  // (for example mock mode) returned one.
+  const visibleRows = systemView
+    ? rows.filter(isSystemIssuedWithdrawFeeCoupon)
+    : rows;
+  const selectableIds: ReadonlySet<string> = new Set(
+    systemView && canToggleSystemIssued
+      ? selectableForBulkDisable(visibleRows).map((row) => row._id)
+      : [],
+  );
+  // Selection is derived against the rows on screen, so an id that left the
+  // page (or was disabled by a refetch) can never be acted on.
+  const effectiveSelectedIds = selectedIds.filter((id) =>
+    selectableIds.has(id),
+  );
+  const bulkFailureReasons = bulkResult
+    ? distinctBulkDisableFailureReasons(bulkResult.failed)
+    : [];
+
+  const changeSourceView = (next: WithdrawFeeCouponSourceView) => {
+    setSourceView(next);
+    setPage(1);
+    setSelectedIds([]);
+    setBulkResult(null);
+    setBulkError(null);
+    setToggleError(null);
+    setFormOpen(false);
+    setEditingId(null);
+  };
+  const changePage = (next: number) => {
+    setPage(next);
+    setSelectedIds([]);
+  };
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+  const toggleAllSelected = () => {
+    setSelectedIds(
+      effectiveSelectedIds.length === selectableIds.size
+        ? []
+        : [...selectableIds],
+    );
+  };
+
   const loadError = useMemo(
     () =>
       isError
@@ -265,12 +537,35 @@ export default function WithdrawFeeCouponTable() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-2xl text-sm text-gray-500 dark:text-gray-400">
-          GoGoCash team codes for the bank-transfer withdrawal fee. Shop
-          merchant codes stay on Coupon History. Full fee waiver plus 12 uses
-          per user is twelve free withdrawals.
-        </p>
-        {canManage ? (
+        {systemView ? (
+          <div className="max-w-2xl space-y-2">
+            <p className="text-head-sm text-gray-600 dark:text-gray-400">
+              Free-withdrawal coupons that Daily Rewards issues when a member
+              completes a 7-day cycle. Each one belongs to one member and waives
+              one bank-transfer fee. Terms are fixed at issue, so they can only
+              be enabled or disabled.
+              {canToggleSystemIssued
+                ? " To revoke coupons during an incident, select them and disable."
+                : null}
+            </p>
+            {canToggleSystemIssued ? null : (
+              <p
+                className="text-head-sm text-gray-800 dark:text-gray-300"
+                role="note"
+              >
+                Only a superadmin can enable or disable these coupons. Ask a
+                superadmin to revoke them during an incident.
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="max-w-2xl text-sm text-gray-500 dark:text-gray-400">
+            GoGoCash team codes for the bank-transfer withdrawal fee. Shop
+            merchant codes stay on Coupon History. Full fee waiver plus 12 uses
+            per user is twelve free withdrawals.
+          </p>
+        )}
+        {canManage && !systemView ? (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -302,20 +597,81 @@ export default function WithdrawFeeCouponTable() {
         ) : null}
       </div>
 
-      <label className="block max-w-sm text-sm">
-        <span className="mb-1 block text-gray-600 dark:text-gray-400">
-          Search
-        </span>
-        <input
-          aria-label="Search fee coupons"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Code or coupon name"
-          role="searchbox"
-          type="search"
-          value={search}
-        />
-      </label>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="block max-w-sm text-sm">
+          <span className="mb-1 block text-gray-600 dark:text-gray-400">
+            Search
+          </span>
+          <input
+            aria-label="Search fee coupons"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={systemView ? "Coupon code" : "Code or coupon name"}
+            role="searchbox"
+            type="search"
+            value={search}
+          />
+        </label>
+        <label className="text-head-sm block max-w-xs">
+          <span className="mb-1 block text-gray-600 dark:text-gray-400">
+            Source
+          </span>
+          <ControlSelect
+            aria-label="Coupon source"
+            onChange={(event) =>
+              changeSourceView(
+                parseWithdrawFeeCouponSourceView(event.target.value),
+              )
+            }
+            value={sourceView}
+          >
+            {WITHDRAW_FEE_COUPON_SOURCE_VIEW_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </ControlSelect>
+        </label>
+      </div>
+
+      {systemView && canToggleSystemIssued ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <ControlButton
+            disabled={
+              effectiveSelectedIds.length === 0 || bulkDisableMutation.isPending
+            }
+            onClick={() => setBulkConfirmOpen(true)}
+            role="danger"
+            size="S"
+          >
+            {bulkProgress
+              ? `Disabling… ${bulkProgress.done} of ${bulkProgress.total}`
+              : `Disable selected (${effectiveSelectedIds.length})`}
+          </ControlButton>
+          {bulkResult ? (
+            <p
+              className="text-head-sm text-gray-800 dark:text-gray-300"
+              role="status"
+            >
+              Disabled {bulkResult.disabled.length} of{" "}
+              {couponCount(bulkResult.total)}.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {bulkResult && bulkResult.failed.length > 0 ? (
+        <p className="text-head-sm text-red-500" role="alert">
+          {couponCount(bulkResult.failed.length)} could not be disabled:{" "}
+          {bulkFailureReasons.join(" · ")}
+        </p>
+      ) : null}
+
+      {bulkError ? (
+        <p className="text-head-sm text-red-500" role="alert">
+          {bulkError}
+        </p>
+      ) : null}
 
       {loadError ? <p className="text-error-500 text-sm">{loadError}</p> : null}
 
@@ -566,8 +922,19 @@ export default function WithdrawFeeCouponTable() {
 
       {isLoading ? (
         <p className="text-sm text-gray-500">Loading…</p>
-      ) : loadError ? null : rows.length === 0 ? (
+      ) : loadError ? null : visibleRows.length === 0 ? (
         <NoData />
+      ) : systemView ? (
+        <SystemIssuedCouponTable
+          canToggle={canToggleSystemIssued}
+          onToggleAll={toggleAllSelected}
+          onToggleDisabled={(row) => toggleMutation.mutate(row)}
+          onToggleSelected={toggleSelected}
+          rows={visibleRows}
+          selectableIds={selectableIds}
+          selectedIds={effectiveSelectedIds}
+          toggleBusy={toggleMutation.isPending}
+        />
       ) : (
         <div
           className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-800`}
@@ -588,7 +955,7 @@ export default function WithdrawFeeCouponTable() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visibleRows.map((row) => (
                 <tr
                   key={row._id}
                   className="border-t border-gray-100 dark:border-gray-800"
@@ -629,27 +996,35 @@ export default function WithdrawFeeCouponTable() {
                   {canManage ? (
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap gap-3">
-                        <button
-                          type="button"
-                          className="text-brand-500 text-sm underline"
-                          onClick={() => {
-                            setEditingId(row._id);
-                            setCodeMode("custom");
-                            setForm(rowToForm(row));
-                            setFormOpen(true);
-                            setFormError(null);
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="text-brand-500 text-sm underline"
-                          disabled={toggleMutation.isPending}
-                          onClick={() => toggleMutation.mutate(row)}
-                        >
-                          {row.disabled ? "Enable" : "Disable"}
-                        </button>
+                        {/* A system-issued coupon's terms are fixed; the API
+                            accepts only enable/disable for it, and only from
+                            a superadmin. */}
+                        {isSystemIssuedWithdrawFeeCoupon(row) ? null : (
+                          <button
+                            type="button"
+                            className="text-brand-500 text-sm underline"
+                            onClick={() => {
+                              setEditingId(row._id);
+                              setCodeMode("custom");
+                              setForm(rowToForm(row));
+                              setFormOpen(true);
+                              setFormError(null);
+                            }}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        {isSystemIssuedWithdrawFeeCoupon(row) &&
+                        !canToggleSystemIssued ? null : (
+                          <button
+                            type="button"
+                            className="text-brand-500 text-sm underline"
+                            disabled={toggleMutation.isPending}
+                            onClick={() => toggleMutation.mutate(row)}
+                          >
+                            {row.disabled ? "Enable" : "Disable"}
+                          </button>
+                        )}
                       </div>
                     </td>
                   ) : null}
@@ -663,12 +1038,25 @@ export default function WithdrawFeeCouponTable() {
       {(data?.total ?? 0) > 0 ? (
         <AdminPaginationBar
           limit={limit}
-          onPageChange={setPage}
+          onPageChange={changePage}
           page={page}
           total={data?.total ?? 0}
           totalPages={Math.max(1, Math.ceil((data?.total ?? 0) / limit))}
         />
       ) : null}
+
+      <ConfirmDialog
+        busy={bulkDisableMutation.isPending}
+        confirmLabel={`Disable ${couponCount(effectiveSelectedIds.length)}`}
+        description="Members can't use a disabled coupon. Each one is disabled as its own audited change, and you can enable any of them again later."
+        isOpen={bulkConfirmOpen}
+        onCancel={() => setBulkConfirmOpen(false)}
+        onConfirm={() => {
+          setBulkConfirmOpen(false);
+          bulkDisableMutation.mutate([...effectiveSelectedIds]);
+        }}
+        title={`Disable ${effectiveSelectedIds.length} Daily Rewards ${effectiveSelectedIds.length === 1 ? "coupon" : "coupons"}?`}
+      />
     </div>
   );
 }

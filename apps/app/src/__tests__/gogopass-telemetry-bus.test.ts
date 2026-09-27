@@ -93,7 +93,7 @@ describe("GoGoPass events through the real analytics bus", () => {
     expect(
       posthog.map(({ event, props }) => [
         event,
-        own(props, ["surface", "trial_eligible", "value_card_shown", "period", "trial", "outcome", "code", "store", "from", "to"]),
+        own(props, ["surface", "trial_eligible", "value_card_shown", "period", "trial", "outcome", "error_code", "store", "from", "to"]),
       ]),
     ).toEqual([
       ["gogopass_entry_viewed", { surface: "withdraw_fee" }],
@@ -101,7 +101,7 @@ describe("GoGoPass events through the real analytics bus", () => {
       ["gogopass_paywall_viewed", { surface: "me_card", trial_eligible: true, value_card_shown: false }],
       ["gogopass_period_toggled", { period: "annual" }],
       ["gogopass_purchase_started", { period: "annual", trial: false }],
-      ["gogopass_purchase_result", { code: "payment_pending", outcome: "pending" }],
+      ["gogopass_purchase_result", { error_code: "payment_pending", outcome: "pending" }],
       ["gogopass_restore_result", { outcome: "restored" }],
       ["gogopass_manage_opened", { store: "play_store" }],
       ["gogopass_plan_change_result", { from: "annual", outcome: "scheduled", to: "monthly" }],

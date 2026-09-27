@@ -109,14 +109,23 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
      * mount, an effect, or a poll. `/membership` is outside the gate's path
      * allowlist, so the request reaches a mounted gate.
      *
+     * The v2 Daily Rewards card (owner decision 2026-09-27: claiming needs the
+     * latest Terms) belongs here for the same reason. `useDailyCheckin`'s
+     * `reviewTerms` is bound only to the card's "Review Terms now" button, which
+     * the card shows after a 428 on the status read or on a claim; the 428 sets
+     * a flag that swaps the card's action, and the member decides whether to
+     * press it. It never fires from the 428, a mount, an effect, or a poll, and
+     * it renders on Home, where the gate already answers this channel.
+     *
      * The set stays exact. A caller added without a member tap behind it is
-     * still the failure this test exists to catch, and six entries make that
+     * still the failure this test exists to catch, and seven entries make that
      * easier to slip past than one — so the justification above has to be
      * extended, not the list quietly appended to.
      */
     expect(callers).toEqual([
       "account/CustomerAccountResourceState.tsx",
       "hooks/useProfileAvatarUpload.ts",
+      "rewards/dailyCheckin/useDailyCheckin.ts",
       "screens/CustomerGoLinkScreen.tsx",
       "screens/CustomerHomeScreen.tsx",
       "screens/CustomerShopDetailScreen.tsx",

@@ -194,4 +194,47 @@ describe('AdminAppChromeController contract', () => {
 
     expect(errors.length).toBeGreaterThan(0);
   });
+
+  it('accepts a Welcome 2.0 switch and a shell choice', async () => {
+    const dto = plainToInstance(UpdateAppChromeDto, {
+      market: 'TH',
+      features: { welcome_v2: 'live' },
+      feature_badges: { welcome_v2: 'none' },
+      customer_shell: 'v2',
+    });
+
+    await expect(
+      validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).resolves.toEqual([]);
+  });
+
+  it('rejects a Welcome 2.0 state that is not On/Off', async () => {
+    const dto = plainToInstance(UpdateAppChromeDto, {
+      market: 'TH',
+      features: { welcome_v2: 'coming_soon' },
+    });
+
+    const errors = await validate(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    expect(errors.map((error) => error.property)).toContain('features');
+  });
+
+  it('rejects a shell this build does not know', async () => {
+    for (const customer_shell of ['v3', 'live', 'V2']) {
+      const dto = plainToInstance(UpdateAppChromeDto, {
+        market: 'TH',
+        customer_shell,
+      });
+
+      const errors = await validate(dto, {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+
+      expect(errors.map((error) => error.property)).toContain('customer_shell');
+    }
+  });
 });

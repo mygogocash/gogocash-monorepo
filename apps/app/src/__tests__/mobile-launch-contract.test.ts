@@ -26,6 +26,7 @@ const expectedRouteIds = [
   "category",
   "categoryDetail",
   "coupons",
+  "flashSale",
   "shops",
   "shopDetail",
   "quest",
@@ -51,6 +52,8 @@ const expectedRouteIds = [
   "profileOffers",
   "wallet",
   "walletCoupons",
+  "walletUpdates",
+  "walletSupport",
   "activity",
   "withdraw",
   "withdrawMycashback",
@@ -74,6 +77,7 @@ const expectedRouteIds = [
   "questHistory",
   "gototrack",
   "onboarding",
+  "welcome",
   "gototrackOnboarding",
   "gototrackPermissions",
   "gototrackSettings",
@@ -110,8 +114,11 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    // 59 includes the public v2 service directory; legacy routes remain canonical.
-    expect(mobileParityRoutes).toHaveLength(59);
+    // 63 includes the public v2 service directory, the public Flash Sale page
+    // (plan 2026-09-27-v2-engagement), "You're in" (/welcome, Welcome & Get
+    // started), the v2 updates feed and the v2 support thread; legacy routes
+    // remain canonical.
+    expect(mobileParityRoutes).toHaveLength(63);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -132,6 +139,8 @@ describe("GoGoCash mobile launch contract", () => {
       "profileOffers",
       "wallet",
       "walletCoupons",
+      "walletUpdates",
+      "walletSupport",
       "activity",
       "withdraw",
       "withdrawMycashback",

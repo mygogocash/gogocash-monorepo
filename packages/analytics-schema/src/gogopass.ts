@@ -10,8 +10,10 @@
  *  - No price or amount. Prices belong to the store; revenue and churn come
  *    from the server events, which are the source of truth. Value amounts
  *    are bucketed (`amount_bucket`), never exact baht.
- *  - `code` is a closed client error code (for example `payment_pending`),
- *    never a store or API message.
+ *  - `error_code` is a closed client error code (for example
+ *    `payment_pending`), never a store or API message. It is not named `code`:
+ *    `code` is a forbidden key (coupon codes are bearer secrets), so the
+ *    projection would strip it.
  */
 
 import type { EventName } from "./index.ts";
@@ -77,14 +79,14 @@ export type GoGoPassPurchaseResultOutcome =
 
 export interface GoGoPassPurchaseResultProps {
   outcome: GoGoPassPurchaseResultOutcome;
-  code?: string;
+  error_code?: string;
 }
 
 export type GoGoPassRestoreResultOutcome = "restored" | "not_found" | "error";
 
 export interface GoGoPassRestoreResultProps {
   outcome: GoGoPassRestoreResultOutcome;
-  code?: string;
+  error_code?: string;
 }
 
 export interface GoGoPassManageOpenedProps {
@@ -103,7 +105,7 @@ export interface GoGoPassPlanChangeResultProps {
   from: GoGoPassAnalyticsPeriod;
   to: GoGoPassAnalyticsPeriod;
   outcome: GoGoPassPlanChangeResultOutcome;
-  code?: string;
+  error_code?: string;
 }
 
 export interface GoGoPassPrecancelChoiceProps {

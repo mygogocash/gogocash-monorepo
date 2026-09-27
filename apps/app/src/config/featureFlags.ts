@@ -280,6 +280,23 @@ export function isBiometricUnlockEnabled(): boolean {
   return process.env.EXPO_PUBLIC_ENABLE_BIOMETRIC_UNLOCK === "1";
 }
 
+// ── Launch V2 (first-run intro + member launch overlay) ──────────────────────
+// Fail-closed, owner decision 4 (2026-09-27): ONLY the literal "1" mounts the
+// launch overlay, the same inverted contract as biometric unlock above. A new
+// launch is the first thing every user sees, so an omitted Docker ARG or EAS
+// env entry must never put it in front of production. eas.json turns it on for
+// `development` and `preview` and pins "0" on every store profile. Web is off
+// regardless in v1 (the overlay checks the platform). EXPO_PUBLIC_* is inlined
+// at bundle time: flipping it needs a new OTA publish, not a runtime toggle —
+// the PostHog `launch-v2` flag is the runtime kill switch for returning users.
+export function resolveLaunchV2Enabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isLaunchV2Enabled(): boolean {
+  return resolveLaunchV2Enabled(process.env.EXPO_PUBLIC_ENABLE_LAUNCH_V2);
+}
+
 /**
  * GoGoCompare shop cards (not the retired `/compare` page). Fail-open like Spend:
  * only the literal `"0"` hides the JS. Country chrome and admin product-access
@@ -362,6 +379,29 @@ export function isPushNotificationsEnabled(): boolean {
   );
 }
 
+// ── In-app chat: Activity tab Messages segment + support thread ────────────
+// Fail-closed like push above (in-app support chat plan, D-16): ONLY the
+// literal "1" turns a surface on, and unset means off, so a build that omits
+// the var ships today's Activity tab.
+//
+// `EXPO_PUBLIC_ENABLE_CHAT_HUB` gates the Activity | Messages segments, the
+// "GoGoCash updates" feed (`/wallet/updates`) and the Activity-tab unread
+// badge. `EXPO_PUBLIC_ENABLE_SUPPORT_CHAT` gates the support thread row and its
+// entries. Each also needs its per-market chrome slot (`feature.chat` /
+// `feature.support_chat`) and the API flag, so the build flag is a ceiling,
+// never the only switch.
+export function resolveChatFlagEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isChatHubEnabled(): boolean {
+  return resolveChatFlagEnabled(process.env.EXPO_PUBLIC_ENABLE_CHAT_HUB);
+}
+
+export function isSupportChatEnabled(): boolean {
+  return resolveChatFlagEnabled(process.env.EXPO_PUBLIC_ENABLE_SUPPORT_CHAT);
+}
+
 // ── iOS Live Activity (click-out session card) ──────────────────────────────
 // Fail-closed like push notifications above, INVERTING this file's default-ON
 // contract, for three compounding reasons:
@@ -416,6 +456,66 @@ export function resolveRewardedAdsEnabled(value: string | undefined): boolean {
 
 export function isRewardedAdsEnabled(): boolean {
   return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS);
+}
+
+// ── v2 Home engagement (docs/superpowers/plans/2026-09-27-v2-engagement.md) ──
+// Daily Rewards, More from GoGoCash, Flash Sale and the Floating widget. All
+// four are fail-CLOSED, INVERTING this file's default-ON contract: ONLY the
+// literal "1" enables a surface, and unset means off. The default-ON rule
+// protects surfaces that already shipped; these have not. An omitted EAS env
+// entry or Docker ARG must never put an unlaunched points or fee-coupon surface
+// in front of members (the beta GoGoPass leak, in reverse).
+//
+// These are the BUILD-TIME ceiling only. EXPO_PUBLIC_* values are inlined when
+// the bundle is built, so flipping one needs a new bundle (OTA is enough; no
+// native change). The runtime brakes are the per-request server kill switches
+// (DAILY_CHECKIN_ENABLED, HOME_FEED_ENABLED, FLASH_SALE_ENABLED,
+// FLOATING_WIDGET_ENABLED), so rollback never depends on a client build.
+// Every flag is pinned "0" in eas.json and declared `ARG …=0` in both web
+// Dockerfiles so Metro can see it at all.
+
+/** Daily Rewards 7-day check-in card in the v2 `quest_promo` slot. */
+export function resolveDailyCheckinEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isDailyCheckinEnabled(): boolean {
+  return resolveDailyCheckinEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_DAILY_CHECKIN,
+  );
+}
+
+/** "More from GoGoCash" two-column promotion feed at the bottom of v2 Home. */
+export function resolveHomeMoreFeedEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isHomeMoreFeedEnabled(): boolean {
+  return resolveHomeMoreFeedEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED,
+  );
+}
+
+/** Flash Sale bar pinned above the v2 tab bar, and the `/flash-sale` page. */
+export function resolveFlashSaleEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isFlashSaleEnabled(): boolean {
+  return resolveFlashSaleEnabled(process.env.EXPO_PUBLIC_ENABLE_FLASH_SALE);
+}
+
+/** Admin-configured draggable Floating widget on v2 Home. */
+export function resolveFloatingWidgetEnabled(
+  value: string | undefined,
+): boolean {
+  return value === "1";
+}
+
+export function isFloatingWidgetEnabled(): boolean {
+  return resolveFloatingWidgetEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_FLOATING_WIDGET,
+  );
 }
 
 // Which profile menu hrefs are hidden by which flag. Shared by ALL

@@ -25,6 +25,9 @@ export const ADMIN_READ_ACTIONS = [
   'gogopass.ledger_viewed',
   'gogopass.inbox_failures_viewed',
   'gogopass.redemptions_viewed',
+  // Customer Inbox (S14): which members' support threads staff opened.
+  'support_inbox.thread_list_viewed',
+  'support_inbox.thread_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

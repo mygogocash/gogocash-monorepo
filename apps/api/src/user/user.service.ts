@@ -87,6 +87,8 @@ import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.servi
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
+import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
+import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -385,6 +387,20 @@ export class UserService {
      */
     @Optional()
     private readonly playIntegrityData?: PlayIntegrityMemberDataService,
+    /**
+     * Daily Rewards check-ins and unused member-assigned coupons, erased with
+     * the account. Optional like the rest; the module graph always supplies it
+     * (UserModule imports DailyCheckinModule, pinned by app.module.spec.ts).
+     */
+    @Optional()
+    private readonly dailyCheckinData?: DailyCheckinMemberDataService,
+    /**
+     * "GoGoCash updates" feed items and read cursor, erased with the account.
+     * Optional like the rest; the module graph always supplies it (pinned by
+     * campaign-inbox-member-data.service.spec.ts).
+     */
+    @Optional()
+    private readonly campaignInboxData?: CampaignInboxMemberDataService,
   ) {}
 
   /**
@@ -2296,6 +2312,45 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Play Integrity purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // Daily Rewards: every check-in row, and every UNUSED coupon assigned to
+      // this member (a standing authorisation a deleted account has no use
+      // for). A redeemed coupon stays, because the retained withdraw history
+      // references it. Same retry rule as every step above.
+      try {
+        const wiped = await this.dailyCheckinData?.purgeForUser(user._id);
+        const count = (wiped?.checkins ?? 0) + (wiped?.coupons ?? 0);
+        if (count > 0) {
+          this.deletionLogger.log(
+            `Purged ${count} Daily Rewards record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Daily Rewards purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // In-app "GoGoCash updates": which updates reached this member and how
+      // far they read the feed. `campaign_recipients` stays as campaign
+      // send evidence (plan §14). Same retry rule as every step above.
+      try {
+        const wiped = await this.campaignInboxData?.purgeForUser(user._id);
+        const count = (wiped?.items ?? 0) + (wiped?.cursors ?? 0);
+        if (count > 0) {
+          this.deletionLogger.log(
+            `Purged ${count} GoGoCash updates record(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `GoGoCash updates purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

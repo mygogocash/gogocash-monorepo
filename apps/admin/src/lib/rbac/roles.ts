@@ -69,6 +69,17 @@ export function fromApiRole(apiRole: unknown): string {
 }
 
 /**
+ * True for the API's top role, as the API id or its UI twin. Some routes are
+ * `@Roles('superadmin')` on the API whatever the permission matrix grants
+ * (brand-page info and main-link saves, `PATCH /admin/update-offer/:id`), so
+ * their controls gate on this rather than on a permission; anyone else would
+ * only get a 403.
+ */
+export function isSuperadminApiRole(apiRole: unknown): boolean {
+  return apiRole === "superadmin" || apiRole === "super_admin";
+}
+
+/**
  * Coerce an unknown value (token/db field) into a Role, falling back safely.
  * API ranks are mapped first so `approver` is admin, not a silent viewer.
  */

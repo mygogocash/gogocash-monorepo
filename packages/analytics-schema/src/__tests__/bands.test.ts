@@ -5,6 +5,10 @@ import {
   pointsBand,
   queryLengthBand,
   referrerCohortBand,
+  SUPPORT_MESSAGE_LENGTH_BANDS,
+  supportMessageLengthBand,
+  UNREAD_COUNT_BANDS,
+  unreadCountBand,
 } from "../bands";
 
 describe("amountBand", () => {
@@ -99,5 +103,57 @@ describe("queryLengthBand", () => {
     expect(queryLengthBand(null)).toBe("unknown");
     expect(queryLengthBand(Number.NaN)).toBe("unknown");
     expect(queryLengthBand(-1)).toBe("unknown");
+  });
+});
+
+describe("unreadCountBand (chat hub / updates feed, §15)", () => {
+  it("buckets unread counts into 0 / 1 / 2-5 / 6+ instead of the exact count", () => {
+    expect(unreadCountBand(0)).toBe("0");
+    expect(unreadCountBand(1)).toBe("1");
+    expect(unreadCountBand(2)).toBe("2-5");
+    expect(unreadCountBand(5)).toBe("2-5");
+    expect(unreadCountBand(6)).toBe("6+");
+    expect(unreadCountBand(99)).toBe("6+");
+  });
+
+  it('returns "unknown" for non-finite / missing / negative counts (never leaks a raw value)', () => {
+    expect(unreadCountBand(undefined)).toBe("unknown");
+    expect(unreadCountBand(null)).toBe("unknown");
+    expect(unreadCountBand(Number.NaN)).toBe("unknown");
+    expect(unreadCountBand(Number.POSITIVE_INFINITY)).toBe("unknown");
+    expect(unreadCountBand(-1)).toBe("unknown");
+  });
+
+  it("only ever returns a declared band", () => {
+    for (const n of [undefined, -1, 0, 1, 3, 6, 1000]) {
+      expect(UNREAD_COUNT_BANDS).toContain(unreadCountBand(n));
+    }
+  });
+});
+
+describe("supportMessageLengthBand (support_message_sent, §15)", () => {
+  it("buckets message length into 1-20 / 21-100 / 101-500 / 500+ instead of the text", () => {
+    expect(supportMessageLengthBand(1)).toBe("1-20");
+    expect(supportMessageLengthBand(20)).toBe("1-20");
+    expect(supportMessageLengthBand(21)).toBe("21-100");
+    expect(supportMessageLengthBand(100)).toBe("21-100");
+    expect(supportMessageLengthBand(101)).toBe("101-500");
+    expect(supportMessageLengthBand(500)).toBe("101-500");
+    expect(supportMessageLengthBand(501)).toBe("500+");
+    expect(supportMessageLengthBand(2000)).toBe("500+");
+  });
+
+  it('returns "unknown" for an empty, non-finite, missing or negative length', () => {
+    expect(supportMessageLengthBand(0)).toBe("unknown");
+    expect(supportMessageLengthBand(undefined)).toBe("unknown");
+    expect(supportMessageLengthBand(null)).toBe("unknown");
+    expect(supportMessageLengthBand(Number.NaN)).toBe("unknown");
+    expect(supportMessageLengthBand(-3)).toBe("unknown");
+  });
+
+  it("only ever returns a declared band", () => {
+    for (const n of [undefined, 0, 1, 50, 300, 1999]) {
+      expect(SUPPORT_MESSAGE_LENGTH_BANDS).toContain(supportMessageLengthBand(n));
+    }
   });
 });

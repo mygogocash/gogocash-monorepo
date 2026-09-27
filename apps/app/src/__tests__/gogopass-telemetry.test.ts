@@ -109,11 +109,11 @@ describe("paywall events", () => {
 describe("purchase_result", () => {
   it.each([
     ["active", null, { outcome: "active" }],
-    ["already_active", null, { outcome: "active", code: "already_active" }],
+    ["already_active", null, { outcome: "active", error_code: "already_active" }],
     ["cancelled", "purchase_cancelled", { outcome: "cancelled" }],
-    ["error", "payment_pending", { outcome: "pending", code: "payment_pending" }],
-    ["error", "entitlement_pending", { outcome: "pending", code: "entitlement_pending" }],
-    ["error", "purchase_failed", { outcome: "error", code: "purchase_failed" }],
+    ["error", "payment_pending", { outcome: "pending", error_code: "payment_pending" }],
+    ["error", "entitlement_pending", { outcome: "pending", error_code: "entitlement_pending" }],
+    ["error", "purchase_failed", { outcome: "error", error_code: "purchase_failed" }],
     ["error", null, { outcome: "error" }],
   ] as const)("given %s / %s > then %j", (outcome, code, expected) => {
     trackGoGoPassPurchaseResult(outcome, code);
@@ -124,8 +124,8 @@ describe("purchase_result", () => {
 describe("restore_result", () => {
   it.each([
     [true, null, { outcome: "restored" }],
-    [false, "entitlement_pending", { outcome: "not_found", code: "entitlement_pending" }],
-    [false, "restore_unavailable", { outcome: "error", code: "restore_unavailable" }],
+    [false, "entitlement_pending", { outcome: "not_found", error_code: "entitlement_pending" }],
+    [false, "restore_unavailable", { outcome: "error", error_code: "restore_unavailable" }],
     [false, null, { outcome: "error" }],
   ] as const)("given restored=%s / %s > then %j", (restored, code, expected) => {
     trackGoGoPassRestoreResult(restored, code);
@@ -143,13 +143,13 @@ describe("plan_change_result", () => {
       "annual",
       "error",
       "payment_pending",
-      { from: "monthly", to: "annual", outcome: "pending", code: "payment_pending" },
+      { from: "monthly", to: "annual", outcome: "pending", error_code: "payment_pending" },
     ],
     [
       "monthly",
       "error",
       "plan_change_elsewhere",
-      { from: "annual", to: "monthly", outcome: "error", code: "plan_change_elsewhere" },
+      { from: "annual", to: "monthly", outcome: "error", error_code: "plan_change_elsewhere" },
     ],
   ] as const)("given to=%s / %s / %s > then %j", (to, outcome, code, expected) => {
     trackGoGoPassPlanChangeResult({ code, outcome, to });

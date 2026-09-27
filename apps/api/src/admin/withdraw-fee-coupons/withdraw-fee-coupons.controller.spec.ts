@@ -59,6 +59,29 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
     expect(rolesOf('list')).toEqual(['viewer']);
   });
 
+  it('forwards the source filter to the service list', () => {
+    const list = jest.fn();
+    const controller = new WithdrawFeeCouponsController({
+      list,
+    } as unknown as WithdrawFeeCouponsService);
+
+    controller.list('2', '50', 'FREE', 'daily_checkin');
+    controller.list();
+
+    expect(list).toHaveBeenNthCalledWith(1, {
+      page: 2,
+      limit: 50,
+      search: 'FREE',
+      source: 'daily_checkin',
+    });
+    expect(list).toHaveBeenNthCalledWith(2, {
+      page: undefined,
+      limit: undefined,
+      search: undefined,
+      source: undefined,
+    });
+  });
+
   it('passes the guard-populated role to the service and ignores a body role', async () => {
     const create = jest.fn();
     const controller = new WithdrawFeeCouponsController({

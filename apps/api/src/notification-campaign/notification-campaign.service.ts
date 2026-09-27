@@ -1,23 +1,31 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  CAMPAIGN_RETRACT_REASON_MAX,
   NOTIFICATION_CAMPAIGN_BATCH_SIZE,
   NOTIFICATION_CAMPAIGN_STATUSES,
+  type CampaignCategory,
   type NotificationCampaign,
   type NotificationCampaignAudience,
+  type NotificationCampaignAudienceAudit,
   type NotificationCampaignAudiencePreview,
   type NotificationCampaignChannel,
   type NotificationCampaignCopyByLocale,
   type NotificationCampaignEmailRow,
+  type NotificationCampaignErrorCode,
   type NotificationCampaignListResponse,
+  type NotificationCampaignScheduleReviewReason,
   type NotificationCampaignStatus,
 } from '@gogocash/contracts';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -33,10 +41,26 @@ import { CountriesService } from 'src/countries/countries.service';
 import { User } from 'src/user/schemas/user.schema';
 import { requireAdminCmsMarket } from 'src/utils/strict-cms-market';
 
+import {
+  arePromoUpdatesEnabled,
+  isCampaignInboxEnabled,
+  promoUpdatesConsentMode,
+} from './campaign-inbox-enabled';
+import {
+  campaignApprovalHash,
+  campaignRequiresApproval,
+  campaignUpdateFieldsError,
+  hasValidApproval,
+} from './campaign-inbox-rules';
+import { CampaignUpdatesService } from './campaign-updates.service';
 import type {
   SaveNotificationCampaignDto,
   SendNotificationCampaignDto,
 } from './dto/notification-campaign.dto';
+import {
+  auditNotificationCampaignAudience,
+  type NotificationCampaignAudienceAuditDatabase,
+} from './notification-campaign-audience-audit';
 import {
   buildCampaignAudienceFilter,
   campaignPushPayload,
@@ -78,6 +102,23 @@ const SCHEDULE_LEASE_MS = 60_000;
 const SCHEDULES_PER_TICK = 5;
 const SCHEDULE_MAX_ATTEMPTS = 3;
 
+/**
+ * Filter fragment for a send transition that needs a second-admin approval:
+ * the SAME approver and content hash must still be on the document when the
+ * transition lands. `update()` unsets both, so an edit racing the send makes
+ * the transition miss (409 `CAMPAIGN_CHANGED`) even when it lands in the same
+ * millisecond as the read, which an `updatedAt` pin alone cannot see.
+ */
+function approvalPin(row: {
+  approved_by?: string;
+  approved_content_hash?: string;
+}): Record<string, string> {
+  return {
+    approved_by: String(row.approved_by ?? ''),
+    approved_content_hash: String(row.approved_content_hash ?? ''),
+  };
+}
+
 type CampaignRow = {
   _id: Types.ObjectId;
   name?: string;
@@ -95,9 +136,43 @@ type CampaignRow = {
   sent_at?: Date | null;
   recipient_count?: number;
   dispatched_count?: number;
+  category?: string;
+  expires_at?: Date | null;
+  approved_by?: string;
+  approved_at?: Date | null;
+  approved_content_hash?: string;
+  retracted_at?: Date | null;
+  retracted_by?: string;
+  retract_reason?: string;
+  created_by?: string;
+  updated_by?: string;
+  sent_by?: string;
+  audience_audit?: Omit<NotificationCampaignAudienceAudit, 'audited_at'> & {
+    audited_at?: Date | string;
+  };
   createdAt?: Date;
   updatedAt?: Date;
 };
+
+/** A send-time gate that failed, as both an HTTP error and a review reason. */
+type CampaignGateFailure = {
+  status: 400 | 409 | 503;
+  code: NotificationCampaignErrorCode;
+  message: string;
+  review: NotificationCampaignScheduleReviewReason;
+};
+
+function campaignHttpError(
+  status: 400 | 403 | 409 | 503,
+  code: NotificationCampaignErrorCode,
+  message: string,
+): HttpException {
+  const body = { statusCode: status, code, message };
+  if (status === 400) return new BadRequestException(body);
+  if (status === 403) return new ForbiddenException(body);
+  if (status === 409) return new ConflictException(body);
+  return new ServiceUnavailableException(body);
+}
 
 function iso(value: Date | null | undefined): string | null {
   return value instanceof Date ? value.toISOString() : null;
@@ -133,6 +208,36 @@ function toContract(row: CampaignRow): NotificationCampaign {
             row.schedule_review_reason as NotificationCampaign['schedule_review_reason'],
         }
       : {}),
+    ...(row.category === 'service' || row.category === 'promotional'
+      ? { category: row.category as CampaignCategory }
+      : {}),
+    ...(row.expires_at !== undefined
+      ? { expires_at: iso(row.expires_at) }
+      : {}),
+    approval_required: campaignRequiresApproval({
+      channels: normalizeCampaignChannels(row.channels),
+      category: row.category,
+      copy: row.copy,
+    }),
+    ...(row.approved_by ? { approved_by: row.approved_by } : {}),
+    ...(row.approved_at ? { approved_at: iso(row.approved_at) } : {}),
+    ...(row.retracted_at ? { retracted_at: iso(row.retracted_at) } : {}),
+    ...(row.retracted_by ? { retracted_by: row.retracted_by } : {}),
+    ...(row.retract_reason ? { retract_reason: row.retract_reason } : {}),
+    ...(row.created_by ? { created_by: row.created_by } : {}),
+    ...(row.updated_by ? { updated_by: row.updated_by } : {}),
+    ...(row.sent_by ? { sent_by: row.sent_by } : {}),
+    ...(row.audience_audit
+      ? {
+          audience_audit: {
+            ...row.audience_audit,
+            audited_at:
+              row.audience_audit.audited_at instanceof Date
+                ? row.audience_audit.audited_at.toISOString()
+                : String(row.audience_audit.audited_at ?? ''),
+          },
+        }
+      : {}),
     ...(row.createdAt ? { created_at: row.createdAt.toISOString() } : {}),
     ...(row.updatedAt ? { updated_at: row.updatedAt.toISOString() } : {}),
   };
@@ -163,6 +268,9 @@ export class NotificationCampaignService {
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly countries: CountriesService,
+    // Needed only to build the inbox indexes before an inbox send starts. A
+    // send that includes `inbox` refuses (503) when it is absent.
+    @Optional() private readonly updates?: CampaignUpdatesService,
   ) {}
 
   /**
@@ -199,7 +307,11 @@ export class NotificationCampaignService {
       .sort({ createdAt: -1 })
       .limit(200)
       .lean()) as unknown as CampaignRow[];
-    return { campaigns: (rows ?? []).map(toContract) };
+    return {
+      campaigns: (rows ?? []).map(toContract),
+      inbox_enabled: isCampaignInboxEnabled(),
+      promo_updates_enabled: arePromoUpdatesEnabled(),
+    };
   }
 
   async get(id: string, market?: string): Promise<NotificationCampaign> {
@@ -211,6 +323,7 @@ export class NotificationCampaignService {
     dto: SaveNotificationCampaignDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actorId?: string,
   ): Promise<NotificationCampaign> {
     assertCanMutateGlobal(access);
     const { scope, audience } = await this.resolveScopedAudience(
@@ -218,15 +331,21 @@ export class NotificationCampaignService {
       dto.audience,
     );
     const scheduledRecipientCount = this.scheduledApproval(dto);
+    const copy = this.toStoredCopy(dto);
+    const channels = normalizeCampaignChannels(dto.channels);
+    this.assertUpdateFields(dto, channels, copy);
 
     const created = await this.campaignModel.create({
       name: dto.name.trim(),
       market: scope,
       status: dto.scheduled_at ? 'scheduled' : 'draft',
-      copy: this.toStoredCopy(dto),
+      copy,
       audience,
-      channels: normalizeCampaignChannels(dto.channels),
+      channels,
       ...(dto.path?.trim() ? { path: dto.path.trim() } : {}),
+      ...(dto.category ? { category: dto.category } : {}),
+      ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
+      ...(actorId ? { created_by: actorId, updated_by: actorId } : {}),
       scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
       ...(scheduledRecipientCount === undefined
         ? {}
@@ -249,6 +368,7 @@ export class NotificationCampaignService {
     dto: SaveNotificationCampaignDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
+    actorId?: string,
   ): Promise<NotificationCampaign> {
     assertCanMutateGlobal(access);
     const { scope, audience } = await this.resolveScopedAudience(
@@ -257,6 +377,9 @@ export class NotificationCampaignService {
     );
     const scheduledRecipientCount = this.scheduledApproval(dto);
     const campaignId = this.toObjectId(id);
+    const copy = this.toStoredCopy(dto);
+    const channels = normalizeCampaignChannels(dto.channels);
+    this.assertUpdateFields(dto, channels, copy);
 
     const updated = (await this.campaignModel
       .findOneAndUpdate(
@@ -268,21 +391,33 @@ export class NotificationCampaignService {
         {
           $set: {
             name: dto.name.trim(),
-            copy: this.toStoredCopy(dto),
+            copy,
             audience,
-            channels: normalizeCampaignChannels(dto.channels),
+            channels,
             path: dto.path?.trim() ?? '',
             status: dto.scheduled_at ? 'scheduled' : 'draft',
             scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : null,
             ...(scheduledRecipientCount === undefined
               ? {}
               : { scheduled_recipient_count: scheduledRecipientCount }),
+            ...(dto.category ? { category: dto.category } : {}),
+            ...(dto.expires_at ? { expires_at: new Date(dto.expires_at) } : {}),
+            ...(actorId ? { updated_by: actorId } : {}),
             schedule_attempts: 0,
           },
           $unset: {
             ...(scheduledRecipientCount === undefined
               ? { scheduled_recipient_count: 1 }
               : {}),
+            ...(dto.category ? {} : { category: 1 }),
+            ...(dto.expires_at ? {} : { expires_at: 1 }),
+            // Any edit voids a second-admin approval: it signed off on the
+            // copy as it was, not as it is now. Clearing the approver and the
+            // content hash is also what makes a send racing this edit miss
+            // its conditional transition (see `approvalPin`).
+            approved_by: 1,
+            approved_at: 1,
+            approved_content_hash: 1,
             schedule_actual_recipient_count: 1,
             schedule_review_reason: 1,
             schedule_lease_token: 1,
@@ -319,7 +454,11 @@ export class NotificationCampaignService {
   async previewAudience(
     audience: NotificationCampaignAudience,
     market?: string,
-    options: { listEmails?: boolean; emailsCursor?: string } = {},
+    options: {
+      listEmails?: boolean;
+      emailsCursor?: string;
+      category?: string;
+    } = {},
   ): Promise<NotificationCampaignAudiencePreview> {
     const { scope, audience: scoped } = await this.resolveScopedAudience(
       market,
@@ -327,14 +466,17 @@ export class NotificationCampaignService {
     );
     const filter = buildCampaignAudienceFilter(scope, scoped);
     const recipientCount = await this.userModel.countDocuments(filter);
+    const promotional = options.category === 'promotional';
     const reachable =
       recipientCount === 0
-        ? { push: 0, email: 0 }
-        : await this.countReachable(filter);
+        ? { push: 0, email: 0, inbox: 0 }
+        : await this.countReachable(filter, recipientCount, promotional);
     const preview: NotificationCampaignAudiencePreview = {
       recipient_count: recipientCount,
       reachable_count: reachable.push,
       email_reachable_count: reachable.email,
+      // Service updates reach the whole audience with no opt-in.
+      inbox_reachable_count: reachable.inbox,
     };
     if (!options.listEmails) return preview;
     const listed = await this.listDeliverableEmails(
@@ -351,12 +493,18 @@ export class NotificationCampaignService {
   /**
    * Start a send. Seeds the FIRST batch and nothing else.
    *
-   * Four fences, in order, before a single push can leave:
+   * Five fences, in order, before a single push can leave:
    *  1. the fail-closed `NOTIFICATION_CAMPAIGNS_ENABLED` flag;
-   *  2. the unique indexes that make a replay safe;
-   *  3. the operator's confirmed recipient count still matching reality;
-   *  4. an atomic `draft|scheduled -> sending` transition, which is also what
-   *     makes a double-click a 409 rather than a second fan-out.
+   *  2. the "GoGoCash updates" gates (`inboxGate`): the inbox flag, the update
+   *     fields, the promotional lock and the second-admin approval;
+   *  3. the unique indexes that make a replay safe (plus the inbox ones);
+   *  4. the operator's confirmed recipient count still matching reality;
+   *  5. an atomic `draft|scheduled -> sending` transition, which is also what
+   *     makes a double-click a 409 rather than a second fan-out. When the
+   *     gates in (2) applied, the transition is also pinned to the version
+   *     they checked, so an edit landing in between cannot ride an approval.
+   *
+   * `adminId` is the verified admin (`requireAdminActor`), stored as `sent_by`.
    */
   async send(
     id: string,
@@ -394,8 +542,23 @@ export class NotificationCampaignService {
       );
     }
 
+    const gate = this.inboxGate(existing, new Date());
+    if (gate) throw campaignHttpError(gate.status, gate.code, gate.message);
+    const channels = normalizeCampaignChannels(existing.channels);
+    const wantsInbox = channels.includes('inbox');
+    const needsApproval = campaignRequiresApproval({
+      channels,
+      category: existing.category,
+      copy: existing.copy,
+    });
+    const pinVersion = wantsInbox || needsApproval;
+
     try {
       await this.ensureIndexes();
+      if (wantsInbox) {
+        if (!this.updates) throw new Error('CampaignUpdatesService missing');
+        await this.updates.ensureIndexes();
+      }
     } catch (error) {
       // Without the unique recipient claim a replayed batch can notify a member
       // twice, so refusing the send is the only safe answer.
@@ -417,6 +580,8 @@ export class NotificationCampaignService {
       );
     }
 
+    const audit = await this.captureAudienceAudit(campaignId);
+
     const sendToken = randomUUID();
     const claimed = (await this.campaignModel
       .findOneAndUpdate(
@@ -424,6 +589,10 @@ export class NotificationCampaignService {
           _id: campaignId,
           market: scope,
           status: { $in: [...EDITABLE_STATUSES] },
+          ...(pinVersion && existing.updatedAt instanceof Date
+            ? { updatedAt: existing.updatedAt }
+            : {}),
+          ...(needsApproval ? approvalPin(existing) : {}),
         },
         {
           $set: {
@@ -435,6 +604,7 @@ export class NotificationCampaignService {
             sent_at: recipientCount === 0 ? new Date() : null,
             cancelled_at: null,
             ...(adminId ? { sent_by: adminId } : {}),
+            ...(audit ? { audience_audit: audit } : {}),
           },
         },
         { returnDocument: 'after' },
@@ -442,6 +612,13 @@ export class NotificationCampaignService {
       .lean()) as unknown as CampaignRow | null;
 
     if (!claimed) {
+      if (pinVersion) {
+        throw campaignHttpError(
+          409,
+          'CAMPAIGN_CHANGED',
+          'This campaign changed or is already sending. Reload it and try again.',
+        );
+      }
       // Another request won the transition — a double-click, or two operators.
       throw new ConflictException('This campaign is already sending.');
     }
@@ -552,6 +729,38 @@ export class NotificationCampaignService {
       return true;
     }
 
+    // A schedule may not slip past a check an explicit send would refuse.
+    const gate = this.inboxGate(campaign, now);
+    if (gate) {
+      await this.markScheduleReview(
+        campaign,
+        leaseToken,
+        gate.review,
+        freshCount,
+      );
+      return true;
+    }
+    if (normalizeCampaignChannels(campaign.channels).includes('inbox')) {
+      try {
+        if (!this.updates) throw new Error('CampaignUpdatesService missing');
+        await this.updates.ensureIndexes();
+      } catch (error) {
+        this.logger.error(
+          `Scheduled campaign ${String(campaign._id)} parked: inbox index setup failed (${
+            error instanceof Error ? error.name : 'unknown error'
+          }).`,
+        );
+        await this.markScheduleReview(
+          campaign,
+          leaseToken,
+          'scheduler_error',
+          freshCount,
+        );
+        return true;
+      }
+    }
+
+    const audit = await this.captureAudienceAudit(campaign._id);
     const sendToken = randomUUID();
     const claimed = (await this.campaignModel
       .findOneAndUpdate(
@@ -559,6 +768,13 @@ export class NotificationCampaignService {
           _id: campaign._id,
           status: 'scheduled',
           schedule_lease_token: leaseToken,
+          ...(campaignRequiresApproval({
+            channels: normalizeCampaignChannels(campaign.channels),
+            category: campaign.category,
+            copy: campaign.copy,
+          })
+            ? approvalPin(campaign)
+            : {}),
         },
         {
           $set: {
@@ -568,6 +784,7 @@ export class NotificationCampaignService {
             recipient_count: freshCount,
             dispatched_count: 0,
             sent_at: freshCount === 0 ? now : null,
+            ...(audit ? { audience_audit: audit } : {}),
           },
           $unset: {
             schedule_lease_token: 1,
@@ -687,6 +904,180 @@ export class NotificationCampaignService {
   }
 
   /**
+   * Second-admin approval of the campaign's CURRENT copy.
+   *
+   * The author and the last editor may not approve (403
+   * `SELF_APPROVAL_FORBIDDEN`). The write is pinned to the version the approver
+   * loaded, so an edit landing in between gets 409 `CAMPAIGN_CHANGED` instead
+   * of an approval for copy nobody reviewed, and it stores
+   * `approved_content_hash` of that version: if an edit still slips in, the
+   * hash no longer matches the document and send refuses with
+   * `APPROVAL_REQUIRED`. Any later edit clears it. Legacy campaigns saved
+   * before authorship was recorded have no author to exclude.
+   *
+   * `expectedUpdatedAt` is the `updated_at` of the copy on the approver's
+   * screen. This request loads the campaign itself, so without it a stale
+   * screen would approve whatever the author saved last. When it is sent and
+   * the stored version differs (or the row records none), the approval is
+   * refused with 409 `CAMPAIGN_CHANGED` before anything is written.
+   */
+  async approve(
+    id: string,
+    actorId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
+    expectedUpdatedAt?: string,
+  ): Promise<{ campaign: NotificationCampaign; changed: boolean }> {
+    assertCanMutateGlobal(access);
+    const shownVersion =
+      expectedUpdatedAt === undefined ? undefined : new Date(expectedUpdatedAt);
+    if (shownVersion && Number.isNaN(shownVersion.getTime())) {
+      throw new BadRequestException(
+        'expected_updated_at must be an ISO-8601 timestamp.',
+      );
+    }
+    const scope = await this.resolveMarket(market);
+    const campaignId = this.toObjectId(id);
+    const existing = await this.requireCampaign(id, scope);
+
+    if (!EDITABLE_STATUSES.includes(existing.status as never)) {
+      throw campaignHttpError(
+        409,
+        'APPROVAL_NOT_ALLOWED',
+        `A campaign that is ${existing.status ?? 'unknown'} cannot be approved.`,
+      );
+    }
+    const approver = String(actorId ?? '').trim();
+    if (approver === existing.created_by || approver === existing.updated_by) {
+      throw campaignHttpError(
+        403,
+        'SELF_APPROVAL_FORBIDDEN',
+        'You wrote or last edited this campaign, so another admin must approve it.',
+      );
+    }
+    if (existing.approved_by === approver) {
+      // Any edit clears the approval, so the stored copy is still the copy this
+      // admin approved: a retry is a no-op, not an approval of something new.
+      return { campaign: toContract(existing), changed: false };
+    }
+    if (
+      shownVersion &&
+      !(
+        existing.updatedAt instanceof Date &&
+        existing.updatedAt.getTime() === shownVersion.getTime()
+      )
+    ) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        'This campaign changed while you were reviewing it. Reload it and approve again.',
+      );
+    }
+
+    const approved = (await this.campaignModel
+      .findOneAndUpdate(
+        {
+          _id: campaignId,
+          market: scope,
+          status: { $in: [...EDITABLE_STATUSES] },
+          // The version the approver was shown (equal to the one loaded, as
+          // checked above), else the one this request loaded.
+          ...(shownVersion
+            ? { updatedAt: shownVersion }
+            : existing.updatedAt instanceof Date
+              ? { updatedAt: existing.updatedAt }
+              : {}),
+        },
+        {
+          $set: {
+            approved_by: approver,
+            approved_at: new Date(),
+            // Pins the approval to exactly the content this admin loaded;
+            // send re-derives the hash and refuses anything else.
+            approved_content_hash: campaignApprovalHash(existing),
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()) as unknown as CampaignRow | null;
+    if (!approved) {
+      throw campaignHttpError(
+        409,
+        'CAMPAIGN_CHANGED',
+        'This campaign changed while you were reviewing it. Reload it and approve again.',
+      );
+    }
+    return { campaign: toContract(approved), changed: true };
+  }
+
+  /**
+   * Take a sent update down from every member's feed at once.
+   *
+   * Only `sent` campaigns: a campaign still `sending` is stopped and hidden by
+   * cancel, which also stops the push. Idempotent — retracting twice keeps the
+   * first record and reports `changed: false`.
+   */
+  async retract(
+    id: string,
+    reason: string,
+    actorId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
+  ): Promise<{ campaign: NotificationCampaign; changed: boolean }> {
+    assertCanMutateGlobal(access);
+    const trimmed = String(reason ?? '').trim();
+    if (!trimmed || trimmed.length > CAMPAIGN_RETRACT_REASON_MAX) {
+      throw campaignHttpError(
+        400,
+        'RETRACT_REASON_REQUIRED',
+        `Give a reason of 1 to ${CAMPAIGN_RETRACT_REASON_MAX} characters.`,
+      );
+    }
+    const scope = await this.resolveMarket(market);
+    const campaignId = this.toObjectId(id);
+    const existing = await this.requireCampaign(id, scope);
+    if (existing.retracted_at) {
+      return { campaign: toContract(existing), changed: false };
+    }
+    if (existing.status !== 'sent') {
+      throw campaignHttpError(
+        409,
+        'RETRACT_NOT_ALLOWED',
+        existing.status === 'sending'
+          ? 'This campaign is still sending. Cancel it instead; cancelling also hides it from members.'
+          : `Only a sent campaign can be retracted; this one is ${existing.status ?? 'unknown'}.`,
+      );
+    }
+
+    const retracted = (await this.campaignModel
+      .findOneAndUpdate(
+        { _id: campaignId, market: scope, status: 'sent', retracted_at: null },
+        {
+          $set: {
+            retracted_at: new Date(),
+            retracted_by: actorId,
+            retract_reason: trimmed,
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .lean()) as unknown as CampaignRow | null;
+    if (!retracted) {
+      // Lost a race with another retract: report the winner's record.
+      const current = await this.requireCampaign(id, scope);
+      if (current.retracted_at) {
+        return { campaign: toContract(current), changed: false };
+      }
+      throw campaignHttpError(
+        409,
+        'RETRACT_NOT_ALLOWED',
+        'This campaign could not be retracted. Reload it and try again.',
+      );
+    }
+    return { campaign: toContract(retracted), changed: true };
+  }
+
+  /**
    * Insert one batch job, treating a duplicate as already-queued.
    *
    * Shared by the send path (first batch) and the consumer (chained batches) so
@@ -724,10 +1115,17 @@ export class NotificationCampaignService {
   /* Internals                                                              */
   /* ---------------------------------------------------------------------- */
 
-  /** Members matching the shared audience who opted in and have a device. */
+  /**
+   * Members matching the shared audience who opted in and have a device, plus
+   * the inbox reach: the whole audience for service updates, or the members
+   * the promotional consent mode admits.
+   */
   private async countReachable(
     filter: Record<string, unknown>,
-  ): Promise<{ push: number; email: number }> {
+    recipientCount: number,
+    promotional: boolean,
+  ): Promise<{ push: number; email: number; inbox: number }> {
+    const optOut = promoUpdatesConsentMode() === 'opt_out';
     const preferenceLookup = (
       enabledField: 'push_enabled' | 'email_enabled',
     ) => ({
@@ -754,6 +1152,7 @@ export class NotificationCampaignService {
     const [facet] = await this.userModel.aggregate<{
       push?: Array<{ count?: number }>;
       email?: Array<{ count?: number }>;
+      inbox_promo?: Array<{ count?: number }>;
     }>([
       { $match: filter },
       {
@@ -781,13 +1180,158 @@ export class NotificationCampaignService {
             { $match: { 'pref.0': { $exists: true } } },
             { $count: 'count' },
           ],
+          ...(promotional
+            ? {
+                // opt_in: members who said yes. opt_out: members who said no.
+                inbox_promo: [
+                  {
+                    $lookup: {
+                      from: 'notificationpreferences',
+                      let: { userId: '$_id' },
+                      pipeline: [
+                        {
+                          $match: {
+                            $expr: {
+                              $and: [
+                                { $eq: ['$user_id', '$$userId'] },
+                                {
+                                  $eq: ['$marketing_in_app_enabled', !optOut],
+                                },
+                              ],
+                            },
+                          },
+                        },
+                        { $limit: 1 },
+                      ],
+                      as: 'promoPref',
+                    },
+                  },
+                  { $match: { 'promoPref.0': { $exists: true } } },
+                  { $count: 'count' },
+                ],
+              }
+            : {}),
         },
       },
     ]);
+    const promoMatched = Number(facet?.inbox_promo?.[0]?.count ?? 0);
     return {
       push: Number(facet?.push?.[0]?.count ?? 0),
       email: Number(facet?.email?.[0]?.count ?? 0),
+      inbox: !promotional
+        ? recipientCount
+        : optOut
+          ? Math.max(0, recipientCount - promoMatched)
+          : promoMatched,
     };
+  }
+
+  /**
+   * The "GoGoCash updates" gates, shared by an explicit send and a due
+   * schedule. Null when the campaign may go. Push-only and email-only
+   * campaigns without a category pass unchanged.
+   */
+  private inboxGate(row: CampaignRow, now: Date): CampaignGateFailure | null {
+    const channels = normalizeCampaignChannels(row.channels);
+    if (channels.includes('inbox') && !isCampaignInboxEnabled()) {
+      return {
+        status: 503,
+        code: 'CAMPAIGN_INBOX_DISABLED',
+        message: 'In-app updates are switched off on this environment.',
+        review: 'inbox_disabled',
+      };
+    }
+    const fieldError = campaignUpdateFieldsError(
+      {
+        channels,
+        category: row.category,
+        expires_at: row.expires_at,
+        path: row.path,
+        copy: row.copy,
+      },
+      now,
+    );
+    if (fieldError) {
+      return { status: 400, ...fieldError, review: 'update_invalid' };
+    }
+    if (row.category === 'promotional' && !arePromoUpdatesEnabled()) {
+      return {
+        status: 409,
+        code: 'PROMO_UPDATES_LOCKED',
+        message:
+          'Promotional updates are locked until the legal review is complete.',
+        review: 'promo_locked',
+      };
+    }
+    if (
+      campaignRequiresApproval({
+        channels,
+        category: row.category,
+        copy: row.copy,
+      }) &&
+      !hasValidApproval(row)
+    ) {
+      return {
+        status: 409,
+        code: 'APPROVAL_REQUIRED',
+        message:
+          'This campaign makes a claim or is promotional, so a second admin must approve it before it is sent.',
+        review: 'approval_required',
+      };
+    }
+    return null;
+  }
+
+  /** Save-time version of the update field rules: 400 with a stable code. */
+  private assertUpdateFields(
+    dto: SaveNotificationCampaignDto,
+    channels: readonly NotificationCampaignChannel[],
+    copy: NotificationCampaignCopyByLocale,
+  ): void {
+    const error = campaignUpdateFieldsError(
+      {
+        channels,
+        category: dto.category,
+        expires_at: dto.expires_at,
+        scheduled_at: dto.scheduled_at,
+        path: dto.path,
+        copy,
+      },
+      new Date(),
+    );
+    if (error) throw campaignHttpError(400, error.code, error.message);
+  }
+
+  /**
+   * Counts-only audience receipt stored on the campaign when its send starts
+   * (`auditNotificationCampaignAudience`). Best effort: the send's own
+   * recipient-count fence is the gate, so a failed audit is logged and the
+   * send continues without it.
+   */
+  private async captureAudienceAudit(campaignId: Types.ObjectId): Promise<
+    | (Omit<NotificationCampaignAudienceAudit, 'audited_at'> & {
+        audited_at: Date;
+      })
+    | null
+  > {
+    const database = (
+      this.campaignModel as unknown as { db?: { db?: unknown } }
+    ).db?.db;
+    if (!database) return null;
+    try {
+      const report = await auditNotificationCampaignAudience(
+        database as NotificationCampaignAudienceAuditDatabase,
+        String(campaignId),
+      );
+      return { ...report, audited_at: new Date() };
+    } catch (error) {
+      this.logger.warn(
+        `Campaign ${String(campaignId)} audience audit skipped (${
+          error instanceof Error ? error.name : 'unknown error'
+        }).`,
+      );
+      return null;
+    }
   }
 
   private async listDeliverableEmails(
@@ -858,10 +1402,19 @@ export class NotificationCampaignService {
   private toStoredCopy(
     dto: SaveNotificationCampaignDto,
   ): NotificationCampaignCopyByLocale {
-    const entry = (value?: { title: string; body: string }) =>
-      value
-        ? { title: value.title.trim(), body: value.body.trim() }
-        : undefined;
+    const entry = (value?: {
+      title: string;
+      body: string;
+      cta_label?: string;
+    }) => {
+      if (!value) return undefined;
+      const label = String(value.cta_label ?? '').trim();
+      return {
+        title: value.title.trim(),
+        body: value.body.trim(),
+        ...(label ? { cta_label: label } : {}),
+      };
+    };
     const th = entry(dto.copy.th);
     const vi = entry(dto.copy.vi);
     return {

@@ -1,5 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LAUNCH_INTRO_HARD_CAP_MS } from "@mobile/launch/launchContract";
+import {
+  claimLaunchOverlay,
+  markLaunchDone,
+  resetLaunchStoreForTests,
+  waitForLaunchOverlayDone,
+} from "@mobile/launch/launchStore";
 import {
   applyOtaUpdateIfAvailable,
   type OtaUpdateDeps,
@@ -90,5 +100,102 @@ describe("applyOtaUpdateIfAvailable", () => {
 
     await expect(applyOtaUpdateIfAvailable(deps)).resolves.toBe("skipped");
     expect(deps.fetchUpdateAsync).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * Launch V2, owner decision 8: a fresh store install often finds an OTA on its
+ * very first launch — mid-intro. `reloadAsync()` would cut the intro and replay
+ * the launch, so the reload is held until the overlay has gone, bounded by the
+ * intro's 2.2 s hard cap. The update itself is never dropped.
+ */
+describe("applyOtaUpdateIfAvailable > reload hold (Launch V2)", () => {
+  afterEach(() => {
+    resetLaunchStoreForTests();
+    vi.useRealTimers();
+  });
+
+  function pendingUpdate(overrides: Partial<OtaUpdateDeps> = {}) {
+    return createDeps({
+      checkForUpdateAsync: vi.fn(
+        async () => updateAvailable,
+      ) as OtaUpdateDeps["checkForUpdateAsync"],
+      ...overrides,
+    });
+  }
+
+  it("given a hold > then the update is fetched at once but reloadAsync waits for it", async () => {
+    let release!: () => void;
+    const deps = pendingUpdate({
+      waitBeforeReload: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    });
+
+    const result = applyOtaUpdateIfAvailable(deps);
+    await vi.waitFor(() => expect(deps.fetchUpdateAsync).toHaveBeenCalledOnce());
+    expect(deps.reloadAsync).not.toHaveBeenCalled();
+
+    release();
+    await expect(result).resolves.toBe("reloaded");
+    expect(deps.reloadAsync).toHaveBeenCalledOnce();
+  });
+
+  it("given a hold that fails > then it reloads anyway — never lose the update", async () => {
+    const deps = pendingUpdate({
+      waitBeforeReload: async () => {
+        throw new Error("store gone");
+      },
+    });
+    await expect(applyOtaUpdateIfAvailable(deps)).resolves.toBe("reloaded");
+    expect(deps.reloadAsync).toHaveBeenCalledOnce();
+  });
+
+  it("given no update > then the hold is never consulted", async () => {
+    const waitBeforeReload = vi.fn(async () => {});
+    await applyOtaUpdateIfAvailable(createDeps({ waitBeforeReload }));
+    expect(waitBeforeReload).not.toHaveBeenCalled();
+  });
+
+  it("with the launch store > reloads the moment the overlay is done", async () => {
+    vi.useFakeTimers();
+    claimLaunchOverlay();
+    const deps = pendingUpdate({
+      waitBeforeReload: async () => {
+        await waitForLaunchOverlayDone(LAUNCH_INTRO_HARD_CAP_MS);
+      },
+    });
+    const result = applyOtaUpdateIfAvailable(deps);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(deps.reloadAsync).not.toHaveBeenCalled();
+    markLaunchDone();
+    await expect(result).resolves.toBe("reloaded");
+  });
+
+  it("with the launch store > reloads at the 2.2 s bound if the overlay is still up", async () => {
+    vi.useFakeTimers();
+    claimLaunchOverlay();
+    const deps = pendingUpdate({
+      waitBeforeReload: async () => {
+        await waitForLaunchOverlayDone(LAUNCH_INTRO_HARD_CAP_MS);
+      },
+    });
+    const result = applyOtaUpdateIfAvailable(deps);
+    await vi.advanceTimersByTimeAsync(LAUNCH_INTRO_HARD_CAP_MS - 1);
+    expect(deps.reloadAsync).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toBe("reloaded");
+  });
+
+  it("useOtaUpdateOnLaunch wires the hold to the launch overlay", () => {
+    const source = fs.readFileSync(
+      path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../updates/useOtaUpdateOnLaunch.ts",
+      ),
+      "utf8",
+    );
+    expect(source).toContain("waitForLaunchOverlayDone(LAUNCH_INTRO_HARD_CAP_MS)");
   });
 });

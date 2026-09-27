@@ -5,7 +5,12 @@ const LAST_NIGHT = new Date('2026-09-19T18:00:00.000Z');
 const LONG_AGO = new Date('2026-09-01T00:00:00.000Z');
 
 function service(
-  over: { docs?: unknown[]; fee?: unknown; finished?: number } = {},
+  over: {
+    docs?: unknown[];
+    fee?: unknown;
+    finished?: number;
+    offers?: unknown[];
+  } = {},
 ) {
   const docs = over.docs ?? [];
   const conversionModel = {
@@ -18,9 +23,13 @@ function service(
         Promise.resolve(over.fee ?? { system: 0, referral_bonus_percent: 15 }),
     }),
   };
+  const offerModel = {
+    find: jest.fn(() => ({ lean: () => Promise.resolve(over.offers ?? []) })),
+  };
   return new ReferralDebtReportService(
     conversionModel as never,
     feeRateModel as never,
+    offerModel as never,
   );
 }
 
@@ -86,6 +95,30 @@ describe('ReferralDebtReportService', () => {
       verdict: 'not_marking',
       trustworthy: false,
     });
+  });
+
+  it("given an unpaid bonus on a partner shop with a Max cap > then it is valued on the friend's capped cashback (#2847)", async () => {
+    /*
+     * The report must value a debt the way the payment pays it. At a partner
+     * shop the friend is capped at the shop's live Max cap: 2,000 raw, 30%
+     * fee -> 1,400, capped at 50. 15% of 50 is 7.50, not 15% of 1,400.
+     */
+    const summary = await service({
+      fee: { system: 30, max_cap: 100000, referral_bonus_percent: 15 },
+      offers: [{ offer_id: 9001, source: 'involve', max_cap: 50 }],
+      docs: [
+        {
+          referral_bonus_dispatch_status: 'exhausted',
+          offer_id: 9001,
+          source: 'involve',
+          payout: 2000,
+          datetime_conversion: new Date('2026-09-01T00:00:00.000Z'),
+          updatedAt: LAST_NIGHT,
+        },
+      ],
+    }).report(NOW);
+
+    expect(summary?.owedSatang).toBe(750);
   });
 
   it('given no database at all > then it reports nothing rather than throwing', async () => {

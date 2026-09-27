@@ -6,6 +6,7 @@ export type MobileRouteId =
   | "category"
   | "categoryDetail"
   | "coupons"
+  | "flashSale"
   | "shops"
   | "shopDetail"
   | "quest"
@@ -31,6 +32,8 @@ export type MobileRouteId =
   | "profileOffers"
   | "wallet"
   | "walletCoupons"
+  | "walletUpdates"
+  | "walletSupport"
   | "activity"
   | "withdraw"
   | "withdrawMycashback"
@@ -55,6 +58,7 @@ export type MobileRouteId =
   | "gototrack"
   | "gototrackOnboarding"
   | "onboarding"
+  | "welcome"
   | "gototrackPermissions"
   | "gototrackSettings"
   | "gototrackMerchant";
@@ -139,6 +143,17 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/coupons",
     nativePath: "/coupons",
     title: "Coupons",
+    featureGroup: "discovery",
+    requiresAuth: false,
+  },
+  // The page behind v2 Home's pinned Flash Sale bar (plan
+  // 2026-09-27-v2-engagement, owner decision D10). Public like the rest of
+  // discovery; with the build flag off the route redirects to /coupons.
+  {
+    id: "flashSale",
+    webPath: "/flash-sale",
+    nativePath: "/flash-sale",
+    title: "Flash Sale",
     featureGroup: "discovery",
     requiresAuth: false,
   },
@@ -342,6 +357,27 @@ export const mobileParityRoutes: MobileRoute[] = [
     featureGroup: "wallet",
     requiresAuth: true,
   },
+  // "GoGoCash updates" feed in the Activity tab's Messages segment (in-app
+  // support chat plan §10.3). Each item is delivered to this member only, and
+  // the route self-guards like `/wallet`.
+  {
+    id: "walletUpdates",
+    webPath: "/wallet/updates",
+    nativePath: "/wallet/updates",
+    title: "GoGoCash updates",
+    featureGroup: "wallet",
+    requiresAuth: true,
+  },
+  // The member's own support thread (plan §10.4, S12): one per member, keyed
+  // server-side on the signed-in subject; self-guards like `/wallet`.
+  {
+    id: "walletSupport",
+    webPath: "/wallet/support",
+    nativePath: "/wallet/support",
+    title: "GoGoCash Support",
+    featureGroup: "wallet",
+    requiresAuth: true,
+  },
   {
     id: "activity",
     webPath: "/activity",
@@ -537,6 +573,17 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/onboarding",
     nativePath: "/onboarding",
     title: "Welcome",
+    featureGroup: "auth",
+    requiresAuth: false,
+  },
+  {
+    // "You're in" after sign-up (Welcome & Get started, D6). Public in the
+    // catalog on purpose: the route self-guards and sends a signed-out visitor
+    // to Home, never to /login?callbackUrl=/welcome.
+    id: "welcome",
+    webPath: "/welcome",
+    nativePath: "/welcome",
+    title: "You're in",
     featureGroup: "auth",
     requiresAuth: false,
   },

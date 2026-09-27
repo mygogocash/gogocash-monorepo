@@ -444,7 +444,7 @@ describe("network loss", () => {
     expect(hook.result.current.errorCode).toBe("entitlement_pending");
     expect(postsTo("/customer-billing/gogopass/permit/release")).toBe(0);
     expect(eventsNamed("gogopass_purchase_result")).toEqual([
-      { code: "entitlement_pending", outcome: "pending" },
+      { error_code: "entitlement_pending", outcome: "pending" },
     ]);
 
     syncResponse = async () => activeStatus();
@@ -488,7 +488,7 @@ describe("cancelled, failed and pending store answers", () => {
     expect(hook.result.current.canPurchase).toBe(false);
     expect(postsTo("/customer-billing/gogopass/permit/release")).toBe(0);
     expect(eventsNamed("gogopass_purchase_result")).toEqual([
-      { code: "payment_pending", outcome: "pending" },
+      { error_code: "payment_pending", outcome: "pending" },
     ]);
 
     // The server now holds the started permit; the status check must not

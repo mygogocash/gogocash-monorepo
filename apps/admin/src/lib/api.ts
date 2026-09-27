@@ -1,9 +1,16 @@
 import type {
+  BrandPageInfoInput,
+  BrandPagesQuery,
+  BrandPagesResponse,
+  BrandPageView,
+} from "@/types/brandPages";
+import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
   AppChromeMatrix,
   BottomNav4Destination,
+  CustomerShell,
   GolinkFeatureState,
   CountryRecord,
   HomeLayoutModule,
@@ -71,41 +78,25 @@ import {
   withAccessToken,
 } from "@/lib/adminSession";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
+import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
-
-export type CustomerInboxThread = {
-  id: string;
-  channel: "line_oa" | "messenger";
-  channelUserId: string;
-  gogocashUserId: string | null;
-  linked: boolean;
-  linkedHow: string | null;
-  status: string;
-  lastInboundAt: string;
-  messagingWindowEndsAt: string | null;
-};
-
-export type CustomerInboxSnapshot = {
-  linked: boolean;
-  country: string | null;
-  lastConversion: { status: string; at: string | null } | null;
-  openMissingOrders: number;
-};
-
-export type CustomerInboxMessage = {
-  id: string;
-  direction: "inbound" | "outbound";
-  body: string;
-  createdAt: string;
-  sentByAdminId: string | null;
-};
-
-export type CustomerInboxThreadDetail = {
-  thread: CustomerInboxThread;
-  messages: CustomerInboxMessage[];
-  snapshot: CustomerInboxSnapshot;
-};
+import type {
+  CustomerInboxThreadDetail,
+  CustomerInboxListQuery,
+  CustomerInboxThreadPage,
+  CustomerInboxSendResult,
+} from "@/lib/customerInboxTypes";
+export type {
+  CustomerInboxThread,
+  CustomerInboxSnapshot,
+  CustomerInboxContextSnapshot,
+  CustomerInboxMessage,
+  CustomerInboxThreadDetail,
+  CustomerInboxListQuery,
+  CustomerInboxThreadPage,
+  CustomerInboxSendResult,
+} from "@/lib/customerInboxTypes";
 
 /** One market's recorded row, with the provenance the panel displays. */
 export type MarketAvailabilityRecord = {
@@ -1445,23 +1436,42 @@ class ApiClient {
     });
   }
 
-  async listCustomerInbox(token?: string): Promise<CustomerInboxThread[]> {
+  /**
+   * `GET /admin/customer-inbox?paged=1` — keyset-paged thread list, newest
+   * activity first. The legacy array response (no `paged`) is no longer read
+   * by admin, so the API can drop it (plan §5.5 contract step).
+   */
+  async listCustomerInboxThreads(
+    query: CustomerInboxListQuery = {},
+    token?: string,
+  ): Promise<CustomerInboxThreadPage> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request<CustomerInboxThread[]>("/admin/customer-inbox", {
-      method: "GET",
-      headers,
-    });
+    const params = new URLSearchParams({ paged: "1" });
+    if (query.channel) params.set("channel", query.channel);
+    if (query.status) params.set("status", query.status);
+    if (query.unanswered) params.set("unanswered", "1");
+    if (query.cursor) params.set("cursor", query.cursor);
+    if (query.limit) params.set("limit", String(query.limit));
+    return this.request<CustomerInboxThreadPage>(
+      `/admin/customer-inbox?${params.toString()}`,
+      { method: "GET", headers },
+    );
   }
 
+  /** `GET /admin/customer-inbox/:id?paged=1` — newest messages, then older via `before`. */
   async getCustomerInboxThread(
     threadId: string,
+    page: { before?: string; limit?: number } = {},
     token?: string,
   ): Promise<CustomerInboxThreadDetail> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
+    const params = new URLSearchParams({ paged: "1" });
+    if (page.before) params.set("before", page.before);
+    if (page.limit) params.set("limit", String(page.limit));
     return this.request<CustomerInboxThreadDetail>(
-      `/admin/customer-inbox/${threadId}`,
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}?${params.toString()}`,
       { method: "GET", headers },
     );
   }
@@ -1474,7 +1484,7 @@ class ApiClient {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<CustomerInboxThreadDetail>(
-      `/admin/customer-inbox/${threadId}/link`,
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/link`,
       {
         method: "POST",
         headers,
@@ -1483,18 +1493,56 @@ class ApiClient {
     );
   }
 
+  /**
+   * Staff reply. `clientRequestId` is generated once per compose and reused on
+   * retry, so a retried request never sends the reply twice (plan §5.5, T9).
+   */
   async sendCustomerInboxReply(
     threadId: string,
     body: string,
+    clientRequestId?: string,
     token?: string,
-  ): Promise<{ ok: true; providerMessageId: string }> {
+  ): Promise<CustomerInboxSendResult> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request(`/admin/customer-inbox/${threadId}/send`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ body }),
-    });
+    return this.request<CustomerInboxSendResult>(
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/send`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          clientRequestId
+            ? { body, client_request_id: clientRequestId }
+            : { body },
+        ),
+      },
+    );
+  }
+
+  /** `POST …/:id/close` — idempotent; the member's next message re-opens it. */
+  async closeCustomerInboxThread(
+    threadId: string,
+    token?: string,
+  ): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    await this.request<unknown>(
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/close`,
+      { method: "POST", headers, body: JSON.stringify({}) },
+    );
+  }
+
+  /** `POST …/:id/read` — sets `staff_last_read_at = now` (idempotent). */
+  async markCustomerInboxThreadRead(
+    threadId: string,
+    token?: string,
+  ): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    await this.request<unknown>(
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/read`,
+      { method: "POST", headers, body: JSON.stringify({}) },
+    );
   }
 
   async getProductAccess(token?: string): Promise<ProductAccessView> {
@@ -1571,9 +1619,9 @@ class ApiClient {
   }
 
   /**
-   * Change one market's features, 4th tab, and/or default density. One
-   * market per request so two operators editing VN and PH cannot clobber
-   * each other.
+   * Change one market's features, 4th tab, default density, and/or app
+   * shell. One market per request so two operators editing VN and PH cannot
+   * clobber each other.
    */
   async updateAppChrome(
     input: {
@@ -1590,6 +1638,9 @@ class ApiClient {
         spend?: "hidden" | "live";
         compare?: "hidden" | "live";
         onboarding?: "hidden" | "live";
+        welcome_v2?: "hidden" | "live";
+        chat?: "hidden" | "live";
+        support_chat?: "hidden" | "live";
       };
       feature_badges?: {
         golink?: "none" | "beta";
@@ -1602,8 +1653,10 @@ class ApiClient {
         spend?: "none" | "beta";
         compare?: "none" | "beta";
         onboarding?: "none" | "beta";
+        welcome_v2?: "none" | "beta";
       };
       mobile_density?: MobileNavDensity;
+      customer_shell?: CustomerShell;
     },
     token?: string,
   ): Promise<AppChromeView> {
@@ -1849,6 +1902,132 @@ class ApiClient {
         body: JSON.stringify(input),
       },
     );
+  }
+
+  // Brand-country pages (Brands › country › brand › programmes).
+  async getBrandPages(query: BrandPagesQuery): Promise<BrandPagesResponse> {
+    const params = new URLSearchParams({ country: query.country });
+    if (query.search) params.append("search", query.search);
+    if (query.multi) params.append("multi", query.multi);
+    if (query.status) params.append("status", query.status);
+    if (query.page) params.append("page", String(query.page));
+    if (query.limit) params.append("limit", String(query.limit));
+    return this.request<BrandPagesResponse>(
+      `/admin/brand-pages?${params.toString()}`,
+      { method: "GET" },
+    );
+  }
+
+  async getBrandPage(brandId: string, country: string): Promise<BrandPageView> {
+    return this.request<BrandPageView>(
+      `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}`,
+      { method: "GET" },
+    );
+  }
+
+  async updateBrandPageInfo(
+    brandId: string,
+    country: string,
+    input: BrandPageInfoInput,
+  ): Promise<BrandPageView> {
+    return this.request<BrandPageView>(
+      `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
+  async setBrandMainLink(
+    brandId: string,
+    country: string,
+    offerId: string,
+  ): Promise<BrandPageView> {
+    return this.request<BrandPageView>(
+      `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}/main-link`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offer_id: offerId }),
+      },
+    );
+  }
+
+  /**
+   * One logo and/or cover for the whole brand (`POST /brand/:id/media`); the
+   * app shows it on every link of the brand.
+   */
+  async uploadBrandMedia(
+    brandId: string,
+    files: { logo: File | null; banner: File | null },
+  ): Promise<void> {
+    if (typeof window !== "undefined" && isStaticHostingClient()) {
+      throw {
+        message:
+          "Saving a logo or cover needs a connected GoGoCash API; static demo mode cannot upload media.",
+        status: 503,
+      } satisfies ApiError;
+    }
+    const formData = new FormData();
+    if (files.logo) formData.append("logo", files.logo);
+    if (files.banner) formData.append("banner", files.banner);
+    const axios = await import("axios");
+    try {
+      await axios.default.post(
+        `${this.getBaseURL()}/brand/${encodeURIComponent(brandId)}/media`,
+        formData,
+        multipartPostConfig({ headers: { Accept: "application/json" } }),
+      );
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as { message?: string } | undefined;
+        throw {
+          message:
+            data?.message ||
+            (err.response
+              ? friendlyStatusMessage(err.response.status)
+              : "Couldn't reach the server. Check your connection and try again."),
+          status: err.response?.status ?? 0,
+        } satisfies ApiError;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Logo and/or cover of one link (`PATCH /admin/update-offer/:id`), the same
+   * save as the link's Logos & media section.
+   */
+  async uploadOfferMedia(
+    offerId: string,
+    files: { logo: File | null; banner: File | null },
+  ): Promise<void> {
+    const formData = new FormData();
+    if (files.logo) formData.append("logo_desktop", files.logo);
+    if (files.banner) formData.append("banner", files.banner);
+    const axios = await import("axios");
+    try {
+      await axios.default.patch(
+        `${this.getBaseURL()}/admin/update-offer/${encodeURIComponent(offerId)}`,
+        formData,
+        multipartPostConfig({ headers: { Accept: "application/json" } }),
+      );
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as { message?: string } | undefined;
+        throw {
+          message:
+            data?.message ||
+            (err.response
+              ? friendlyStatusMessage(err.response.status)
+              : "Couldn't reach the server. Check your connection and try again."),
+          status: err.response?.status ?? 0,
+        } satisfies ApiError;
+      }
+      throw err;
+    }
   }
 
   async getTopBrands(market?: string): Promise<TopBrandsAdminResponse> {

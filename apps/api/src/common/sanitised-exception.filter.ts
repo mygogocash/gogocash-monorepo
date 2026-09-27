@@ -1,4 +1,8 @@
 import {
+  NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SUPPORT_CHAT_ERROR_CODES,
+} from '@gogocash/contracts';
+import {
   ArgumentsHost,
   Catch,
   ExceptionFilter,
@@ -77,6 +81,28 @@ const PLAY_INTEGRITY_ERROR_CODES = new Set<string>([
   PLAY_INTEGRITY_UNAVAILABLE,
 ]);
 
+/**
+ * v2 Home engagement (Daily Rewards, ad boost, More feed). The app branches on
+ * each code, and each carries nothing but the code and a fixed message:
+ * - `DAILY_CHECKIN_DISABLED` (404) unmounts the card; `_MISCONFIGURED` (503)
+ *   shows the unavailable state; `_BOOST_UNAVAILABLE` (403) hides the boost;
+ *   `_SUPERSEDED` (409) re-reads the status like a replay. These are
+ *   `DAILY_CHECKIN_ERROR_CODES` in `@gogocash/contracts`.
+ * - `REWARDED_ADS_PERMIT_BUSY` (409): another rewarded-ad permit is still
+ *   outstanding, so the app retries later instead of showing a failure.
+ * - `HOME_FEED_CURSOR_INVALID` (400): the app resets the feed to page 1.
+ * Flash Sale and the floating widget answer flag-off with a 200 body and use
+ * no codes.
+ */
+const ENGAGEMENT_ERROR_CODES = new Set<string>([
+  'DAILY_CHECKIN_DISABLED',
+  'DAILY_CHECKIN_MISCONFIGURED',
+  'DAILY_CHECKIN_BOOST_UNAVAILABLE',
+  'DAILY_CHECKIN_SUPERSEDED',
+  'REWARDED_ADS_PERMIT_BUSY',
+  'HOME_FEED_CURSOR_INVALID',
+]);
+
 /** App-authored error codes whose `code` may reach the client. */
 const ALLOWED_ERROR_CODES = new Set<string>([
   'GOGOPASS_PERMIT_CONFLICT',
@@ -87,6 +113,14 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   ...RATE_LIMIT_ERROR_CODES,
   ...SLIP_READ_ERROR_CODES,
   ...PLAY_INTEGRITY_ERROR_CODES,
+  ...ENGAGEMENT_ERROR_CODES,
+  // Support chat + admin Customer Inbox, and the campaign admin + "GoGoCash
+  // updates" routes: the shared contract lists are the codes those clients
+  // map to copy. Without them a coded 404 (CONTEXT_NOT_FOUND,
+  // ATTACHMENTS_DISABLED) reached the app as a bare 404, which it reads as
+  // "support chat is switched off". Only the code passes, never extra fields.
+  ...SUPPORT_CHAT_ERROR_CODES,
+  ...NOTIFICATION_CAMPAIGN_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -137,6 +171,81 @@ function safeRateLimitBucket(value: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * Client text for a middleware 4xx, fixed per status. body-parser's own
+ * message quotes the start of the request body (`Unexpected token 's',
+ * "secret-tok"... is not valid JSON`), so it is never sent back, and never
+ * logged either (see `clientErrorLogLine`).
+ */
+function clientErrorText(status: number): string {
+  switch (status) {
+    case 400:
+      return 'Malformed request body.';
+    case 413:
+      return 'Request body too large.';
+    case 415:
+      return 'Unsupported request body encoding.';
+    default:
+      return 'Request rejected.';
+  }
+}
+
+/**
+ * body-parser's `type` labels (`entity.parse.failed`, `entity.too.large`,
+ * `charset.unsupported`, ...): dotted lowercase words. Anything else is not
+ * logged, so the field cannot carry request text into the log.
+ */
+const HTTP_ERRORS_TYPE = /^[a-z]{1,32}(\.[a-z]{1,32}){0,4}$/;
+
+/**
+ * A 4xx that Express middleware raised with `http-errors` before any route
+ * ran — body-parser's oversized (413), malformed (400) or wrong-charset (415)
+ * body. `expose: true` is http-errors' own marker of a client error. Without
+ * this a bad request body answered 500 and paged as a server fault. Anything
+ * else (5xx, unexposed, non-numeric) stays a 500.
+ */
+function exposedClientError(
+  exception: unknown,
+): { status: number; message: string; type: string } | null {
+  if (exception instanceof HttpException) return null;
+  if (typeof exception !== 'object' || exception === null) return null;
+  const { status, expose, type } = exception as {
+    status?: unknown;
+    expose?: unknown;
+    type?: unknown;
+  };
+  if (
+    typeof status !== 'number' ||
+    !Number.isInteger(status) ||
+    status < 400 ||
+    status > 499 ||
+    expose !== true
+  ) {
+    return null;
+  }
+  return {
+    status,
+    message: clientErrorText(status),
+    type:
+      typeof type === 'string' && HTTP_ERRORS_TYPE.test(type)
+        ? type
+        : 'untyped',
+  };
+}
+
+/**
+ * The log line for a middleware 4xx: method, safe URL, status and the
+ * http-errors `type` only. Its message and stack are left out because both
+ * quote the request body (`"secret-token" is not valid JSON`).
+ */
+function clientErrorLogLine(
+  method: string,
+  safeUrl: string,
+  clientError: { status: number; type: string },
+): string {
+  return `${method} ${safeUrl} → ${clientError.status} (${clientError.type})`;
+}
+
 @Catch()
 export class SanitisedExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SanitisedExceptionFilter.name);
@@ -147,15 +256,17 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
     const safeUrl = sanitiseLogUrl(request.url);
 
+    const clientError = exposedClientError(exception);
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : (clientError?.status ?? HttpStatus.INTERNAL_SERVER_ERROR);
 
     // Preserve HttpException messages (these are intentional, e.g. "Invalid
     // OTP", "Missing token") but never leak generic Error.message — those
     // come from upstream SDKs and may include internals.
     const safeMessage = (() => {
+      if (clientError) return clientError.message;
       if (exception instanceof HttpException) {
         const body = exception.getResponse();
         if (typeof body === 'string') return body;
@@ -209,12 +320,18 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
       };
     })();
 
-    this.logger.error(
-      `${request.method} ${safeUrl} → ${status}: ${
-        exception instanceof Error ? exception.message : String(exception)
-      }`,
-      exception instanceof Error ? exception.stack : undefined,
-    );
+    if (clientError) {
+      this.logger.error(
+        clientErrorLogLine(request.method, safeUrl, clientError),
+      );
+    } else {
+      this.logger.error(
+        `${request.method} ${safeUrl} → ${status}: ${
+          exception instanceof Error ? exception.message : String(exception)
+        }`,
+        exception instanceof Error ? exception.stack : undefined,
+      );
+    }
 
     response.status(status).json({
       statusCode: status,

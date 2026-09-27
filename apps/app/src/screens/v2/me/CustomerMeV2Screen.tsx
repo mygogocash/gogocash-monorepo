@@ -31,6 +31,7 @@ import { isReferralPointList } from "@mobile/api/referralTypes";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useGoGoPassChromeAnswer } from "@mobile/billing/useGoGoPassChromeAnswer";
+import { resolveSupportChatEntryEnabled } from "@mobile/chat/supportChatLinks";
 import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
@@ -40,7 +41,11 @@ import { LineMiniAppSignInSetupCard } from "@mobile/components/LineMiniAppSignIn
 import { LogoutConfirmCard } from "@mobile/components/LogoutConfirmCard";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
-import { filterHiddenProfileMenuItems, isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import {
+  filterHiddenProfileMenuItems,
+  isGoGoPassEnabled,
+  isSupportChatEnabled,
+} from "@mobile/config/featureFlags";
 import {
   getToastBottomClearance,
   profileHubSubNavItems,
@@ -59,6 +64,10 @@ import {
 } from "@mobile/navigation/bottomNavHost";
 import { withoutGoGoPassInLineMiniApp } from "@mobile/navigation/customerServiceRegistry";
 import { useProductAccessMe } from "@mobile/productAccess";
+import {
+  HowYouEarnSheet,
+  trackHowCashbackWorksReplay,
+} from "@mobile/screens/v2/home/GuestWelcomeCards";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2HeroGradient, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
@@ -122,6 +131,10 @@ export function CustomerMeV2Screen() {
   const legalMenuItems = useLegalProfileMenuItems();
   const { logout, pending: logoutPending } = useMobileLogout();
   const [logoutOpen, setLogoutOpen] = useState(false);
+  // Welcome 2.0: Home's dismissible "How cashback works" card stays reachable
+  // here, in Help & privacy (brief §4.2).
+  const howCashbackWorksLive = chrome.features.welcome_v2 === "live";
+  const [howCashbackWorksOpen, setHowCashbackWorksOpen] = useState(false);
   // Web and the LINE browser can leave Me with Back while the dialog is open,
   // and the tab navigator keeps Me mounted. Close it on blur so the dock
   // suppression, which every tab shares, is always released.
@@ -207,7 +220,18 @@ export function CustomerMeV2Screen() {
   });
   const gogopassTarget = resolveMeGoGoPassTarget(gogopassView);
   const membershipCardNavigable = isMeGoGoPassCardNavigable(gogopassView);
-  const menu = resolveMeV2Menu({ subNavItems, menuItems, membershipCardNavigable });
+  // "Help & chat" (in-app support chat, S13): this page is the v2 shell's own.
+  const supportChatEnabled = resolveSupportChatEntryEnabled({
+    shellVariant: "v2",
+    flagEnabled: isSupportChatEnabled(),
+    feature: chrome.features.support_chat,
+  });
+  const menu = resolveMeV2Menu({
+    subNavItems,
+    menuItems,
+    membershipCardNavigable,
+    supportChatEnabled,
+  });
 
   // Pull-to-refresh and active-tab reselect share one in-flight guard. The
   // latest refetchers live in a ref so the tab handler registers once.
@@ -390,6 +414,14 @@ export function CustomerMeV2Screen() {
           isBeta={isBeta}
           languageLabel={ME_LOCALE_ENDONYMS[locale] ?? ""}
           onOpen={openRow}
+          onOpenHowCashbackWorks={
+            howCashbackWorksLive
+              ? () => {
+                  trackHowCashbackWorksReplay();
+                  setHowCashbackWorksOpen(true);
+                }
+              : undefined
+          }
           wrap={(index, node) =>
             index < 2 ? (
               <Rise id={`group-${index}`} index={4 + index}>
@@ -420,6 +452,10 @@ export function CustomerMeV2Screen() {
           pending={logoutPending}
         />
       ) : null}
+      <HowYouEarnSheet
+        onClose={() => setHowCashbackWorksOpen(false)}
+        visible={howCashbackWorksOpen}
+      />
     </View>
   );
 }

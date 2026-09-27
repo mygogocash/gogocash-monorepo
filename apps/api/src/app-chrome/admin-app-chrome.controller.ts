@@ -37,7 +37,8 @@ export class AdminAppChromeController {
   }
 
   /**
-   * Change one market's features, 4th tab, and/or default phone-bar density.
+   * Change one market's features, 4th tab, default phone-bar density, and/or
+   * customer app shell (legacy or v2).
    *
    * `superadmin` because this decides which destination a released binary
    * leads with. It is not a money path, but it is the same blast radius as

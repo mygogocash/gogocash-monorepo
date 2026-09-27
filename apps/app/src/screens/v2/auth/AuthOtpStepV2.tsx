@@ -62,6 +62,11 @@ export type AuthOtpStepV2Props = {
   busy: boolean;
   onSubmit(): void;
   autoFocus: boolean;
+  /**
+   * Welcome v2: "Try another method" back to the phone step, where the
+   * providers are. Absent keeps today's step.
+   */
+  onTryAnotherMethod?: () => void;
 };
 
 export function AuthOtpStepV2({
@@ -83,6 +88,7 @@ export function AuthOtpStepV2({
   busy,
   onSubmit,
   autoFocus,
+  onTryAnotherMethod,
 }: AuthOtpStepV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
@@ -186,6 +192,15 @@ export function AuthOtpStepV2({
         label={submitLabel}
         onPress={onSubmit}
       />
+
+      {onTryAnotherMethod ? (
+        <AuthTextButtonV2
+          disabled={disabled}
+          label={tc("Try another method")}
+          onPress={onTryAnotherMethod}
+          testID="auth-v2-otp-try-another"
+        />
+      ) : null}
     </View>
   );
 }

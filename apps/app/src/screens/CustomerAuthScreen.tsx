@@ -33,7 +33,7 @@ import {
   trackLoginFailed,
   trackSignupStarted,
 } from "@mobile/analytics/events";
-import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useLocale, useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";
@@ -103,9 +103,16 @@ import {
   setPendingPrivacyAcceptance,
 } from "@mobile/auth/pendingAgeAttestation";
 import {
+  captureReferralId,
   consumePendingReferralId,
   peekPendingReferralId,
 } from "@mobile/auth/pendingReferral";
+import {
+  isCompleteInviteCode,
+  lookUpInviter,
+  normalizeInviteCode,
+  type InviterCard,
+} from "@mobile/auth/inviterLookup";
 import {
   AUTH_SOCIAL_TOAST_DURATION_MS,
   consumePendingLineAuthError,
@@ -136,7 +143,7 @@ import {
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 import { isNativeLineSignInEnabled } from "@mobile/auth/nativeLineAuth";
-import type { PlatformProviderAvailability } from "@gogocash/contracts";
+import { COMPILED_COUNTRY_CODES, type PlatformProviderAvailability } from "@gogocash/contracts";
 import {
   fetchAuthProviderAvailability,
   resolveAvailabilityPlatform,
@@ -188,6 +195,16 @@ import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvi
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 import { CustomerAuthV2View } from "@mobile/screens/v2/auth/CustomerAuthV2View";
 import type { CustomerAuthV2ViewModel } from "@mobile/screens/v2/auth/authV2ViewModel";
+import {
+  orderCountriesLaunchFirst,
+  resolveAuthCountryForRegion,
+  resolveAuthIntent,
+  splitWelcomeProviders,
+  welcomeLanguageChipLabel,
+} from "@mobile/screens/v2/auth/authWelcomeModel";
+import { noteSignInLanding } from "@mobile/screens/v2/auth/youreInLatch";
+import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
+import { resolveHomeGreetingName } from "@mobile/screens/home/homeGreeting";
 
 // Premium polish for the consent checkbox checked state (web-only transform smoothing).
 const webConsentCheckboxMotionStyle = {
@@ -324,7 +341,7 @@ function createPhoneOtpAttemptSnapshot(
   };
 }
 
-export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "login" | "register"; presentation?: "legacy" | "v2" }) {
+export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = false }: { mode: "login" | "register"; presentation?: "legacy" | "v2"; welcomeV2?: boolean }) {
   // Sign-in and phone one-time code entry: Android window protection
   // (obscured touches, overlays) while this route is focused.
   useSecureWindow();
@@ -332,6 +349,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
   // Launch market for NEW accounts: the region the user sees (picked or
   // geo-detected), not the phone dial-code dropdown below.
   const { region: marketRegion } = useRegion();
+  const { locale } = useLocale();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -346,15 +364,34 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
     nativeReturn: nativeReturnParam,
     nativeState: nativeStateParam,
     provider: providerParam,
+    source: sourceParam,
   } = useLocalSearchParams<{
     callbackUrl?: string | string[];
     codeChallenge?: string | string[];
     nativeReturn?: string | string[];
     nativeState?: string | string[];
     provider?: string | string[];
+    source?: string | string[];
   }>();
-  const postLoginPathForSession = (session: MobileSession) =>
-    resolvePostLoginPath(callbackUrlParam, session.is_new_user === true);
+  const postLoginPathForSession = (session: MobileSession) => {
+    const isNewUser = session.is_new_user === true;
+    const path = resolvePostLoginPath(callbackUrlParam, isNewUser, welcomeV2);
+    // You're in opens only for the account this sign-in just created: a
+    // one-shot latch /welcome spends, so a link there greets no one else.
+    noteSignInLanding(path, isNewUser);
+    return path;
+  };
+  // Welcome & Get started: what the member was doing when sign-in was asked
+  // for. Names signup_started.source_section in every build; with welcomeV2 it
+  // also picks the intent header and the post-sign-in toast. The callback is
+  // sanitised here, never in the v2 view.
+  const authIntent = resolveAuthIntent({
+    callbackPath: sanitizeCallbackPath(
+      Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam,
+    ),
+    mode,
+    source: normalizeSearchParam(sourceParam),
+  });
   const nativeState = useMemo(
     () => normalizeSearchParam(nativeStateParam),
     [nativeStateParam],
@@ -468,6 +505,19 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
     }
   }, [mode]);
   const [selectedCountry, setSelectedCountry] = useState<AuthCountry>(webAuthPage.countries[0]);
+  // Welcome v2: the chip starts on the member's detected (or picked) region
+  // until they choose a country themselves. Off: Thailand, exactly as before.
+  const countryPickedRef = useRef(false);
+  useEffect(() => {
+    if (!welcomeV2 || countryPickedRef.current) {
+      return;
+    }
+    setSelectedCountry(resolveAuthCountryForRegion(webAuthPage.countries, marketRegion));
+  }, [marketRegion, welcomeV2]);
+  // Welcome v2 invite: the inviter lookup lifted out of the field so the
+  // "{name} invited you" banner can sit at the top. Inert while welcomeV2 is
+  // off (the legacy InviteCodeField keeps doing its own).
+  const welcomeInvite = useWelcomeInviteCode(welcomeV2);
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [socialBusyProviderId, setSocialBusyProviderId] = useState<string | null>(null);
   const countryWrapRef = useRef<View>(null);
@@ -898,6 +948,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
     if (isAuthOperationInFlight()) {
       return;
     }
+    countryPickedRef.current = true;
     setSelectedCountry(country);
     setCountryMenuOpen(false);
   };
@@ -1026,6 +1077,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
             attemptSnapshot.phoneE164
           );
           installPhoneOtpAttempt({ ...attemptSnapshot, confirmation });
+          emitSignupStarted("phone", authIntent.sourceSection);
           clearVerifiedPhoneAttempt();
           setAuthPhase("otp");
           setOtpInput("");
@@ -1063,6 +1115,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
     }
 
     installPhoneOtpAttempt({ ...attemptSnapshot, confirmation: null });
+    emitSignupStarted("phone", authIntent.sourceSection);
     setAuthPhase("otp");
     setOtpInput("");
     setOtpFailure(null);
@@ -1194,6 +1247,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
         trackRegistrationIfNewUser(session);
         clearVerifiedPhoneAttempt();
         haptics.success();
+        announceSignIn(session);
         router.replace(postLoginPathForSession(session) as never);
       } catch (error) {
         // No session is written, no navigation happens. Record the failing
@@ -1274,6 +1328,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
             mobile: `${selectedCountry.dialCode}${phoneDigits}`,
           });
           await persistMobileSession(session, transitionLease);
+          announceSignIn(session);
           router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
@@ -1370,6 +1425,39 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
     });
   };
 
+  // Welcome & Get started (welcomeV2 only). A returning member is greeted by
+  // first name; a new member going back to an intent is told so. A new member
+  // with no intent lands on You're in, which says it itself. Never before OTP:
+  // this runs only once a session exists, so it reveals no account existence.
+  const announceSignIn = (session: MobileSession) => {
+    if (!welcomeV2) {
+      return;
+    }
+    if (session.is_new_user === true) {
+      if (authIntent.resumes) {
+        toastCtx?.show(
+          tc(authIntent.kind === "shop" ? "You're in. Opening the shop for you." : "You're in"),
+        );
+      }
+      return;
+    }
+    const firstName = resolveHomeGreetingName(
+      typeof session.username === "string" ? session.username : undefined,
+    );
+    toastCtx?.show(
+      firstName ? tc("Welcome back, {name}", { name: firstName }) : tc("Welcome back"),
+    );
+  };
+
+  // Welcome v2 Close: back to wherever sign-in was asked from, else guest Home.
+  const handleCloseAuth = () => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/" as never);
+  };
+
   const persistSessionForIntent = async (
     session: MobileSession,
     intentGeneration: number,
@@ -1393,6 +1481,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
       setMockSignInBusy(true);
       try {
         await persistSessionForIntent(session, beginMobileAuthIntent());
+        announceSignIn(session);
         router.replace(postLoginPathForSession(session) as never);
       } finally {
         setMockSignInBusy(false);
@@ -1408,6 +1497,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
     haptics.success();
     consumePendingPrivacyAcceptance();
     trackRegistrationIfNewUser(session);
+    announceSignIn(session);
     router.replace(postLoginPathForSession(session) as never);
   };
 
@@ -1626,6 +1716,10 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
       toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
       return;
     }
+
+    // A legally permitted attempt with a real provider: /login is where accounts
+    // are created, so this is a sign-up start (the server decides new or not).
+    emitSignupStarted(provider.id, authIntent.sourceSection);
 
     if (provider.id === "line") {
       if (Platform.OS !== "web" && !nativeLineEnabled) {
@@ -2494,9 +2588,11 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
         },
       },
       phone: {
-        label: tc(webAuthPage.phoneLabelByMode[mode]),
+        label: welcomeV2 ? tc("Phone number") : tc(webAuthPage.phoneLabelByMode[mode]),
         country: selectedCountry,
-        countries: webAuthPage.countries,
+        countries: welcomeV2
+          ? orderCountriesLaunchFirst(webAuthPage.countries, COMPILED_COUNTRY_CODES)
+          : webAuthPage.countries,
         countryMenuOpen,
         onCountryPress: handleCountryMenuToggle,
         onCountrySelect: handleCountrySelect,
@@ -2515,9 +2611,10 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
           !sendError && sendCooldownSeconds <= 0 && showLocalPhoneValidationError
             ? tc(sendErrorCopy["invalid-phone"])
             : null,
-        inviteSlot: <InviteCodeField />,
+        inviteSlot: welcomeV2 ? null : <InviteCodeField />,
         consent,
-        submitLabel: title,
+        layout: welcomeV2 ? "merged" : "classic",
+        submitLabel: welcomeV2 ? tc("Continue") : title,
         canSubmit: canSubmitPhone,
         busy: otpSendBusy,
         emailLinkLabel: tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email"),
@@ -2565,7 +2662,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
         authSocialProviders.length > 0
           ? {
               list: authSocialProviders,
-              dividerText: tc(dividerText),
+              dividerText: welcomeV2 ? tc("or") : tc(dividerText),
               onPress: handleSocialSignIn,
               blocked: socialConsentMissing,
               blockedHint: consentBlockedHint,
@@ -2574,6 +2671,33 @@ export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "l
               renderIcon: (provider) => <SocialProviderIcon provider={provider} />,
             }
           : null,
+      welcome: welcomeV2
+        ? {
+            header:
+              authIntent.kind === "shop"
+                ? // The intent carries only a shop id today; a brand name
+                  // needs the Shop now caller to hand it over.
+                  { kind: "shop", brandName: null }
+                : { kind: "generic" },
+            inviterName: welcomeInvite.inviterName,
+            onClose: handleCloseAuth,
+            language: {
+              label: welcomeLanguageChipLabel(locale),
+              renderSheet: (onClose) => <CustomerLocaleRegionSheet onClose={onClose} />,
+            },
+            ...splitWelcomeProviderGroups(authSocialProviders),
+            invite: {
+              open: welcomeInvite.open,
+              onToggle: welcomeInvite.toggle,
+              value: welcomeInvite.typed,
+              onChangeText: welcomeInvite.onChangeText,
+              checking: welcomeInvite.checking,
+              found: welcomeInvite.inviterName !== null,
+              missed: welcomeInvite.missed,
+            },
+            onTryAnotherMethod: handleChangePhone,
+          }
+        : null,
       shell: {
         showLegacyBottomNav: isMobileShell && !bottomNavHosted,
         bottomInset: insets.bottom,
@@ -4569,15 +4693,25 @@ function createAuthScreenStyles(colors: ThemeColors) {
 function resolvePostLoginPath(
   callbackUrlParam: string | string[] | undefined,
   isNewUser: boolean,
+  welcomeV2: boolean,
 ): string {
   const raw = Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam;
   const sanitized = sanitizeCallbackPath(raw);
 
   // Returning users → home (intro modal + popup + browse). New users → funnel
-  // (#957: claim-dark builds skip the dead-end link intro).
+  // (#957: claim-dark builds skip the dead-end link intro), or You're in when
+  // Welcome v2 is live. A callback (the member's own intent) always wins.
   return sanitized === "/"
-    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser)
+    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser, { welcomeV2 })
     : sanitized;
+}
+
+/** The D11 split under the view model's names (`providers.list` stays whole). */
+function splitWelcomeProviderGroups<T extends { id: string }>(
+  list: readonly T[],
+): { primaryProviders: T[]; moreProviders: T[] } {
+  const { primary, more } = splitWelcomeProviders(list);
+  return { primaryProviders: primary, moreProviders: more };
 }
 
 function normalizeSearchParam(value: string | string[] | undefined): string {
@@ -4585,4 +4719,94 @@ function normalizeSearchParam(value: string | string[] | undefined): string {
     return value[0]?.trim() ?? "";
   }
   return value?.trim() ?? "";
+}
+
+/** Long enough that a six-character code is typed, short enough to feel live. */
+const WELCOME_INVITE_LOOKUP_DEBOUNCE_MS = 400;
+
+/*
+ * Welcome v2 invite state: the same rules as the legacy InviteCodeField, lifted
+ * to the screen so the "{name} invited you" banner can sit at the top of the
+ * form while the code field waits, collapsed, further down.
+ *
+ * - An invite link opens the field with its code already in it, and the lookup
+ *   runs exactly as for a typed code (one path, not two).
+ * - A found code is written into the SAME store the link writes to, so every
+ *   sign-in method picks it up.
+ * - It never blocks signing up: a wrong code, a slow network or no answer and
+ *   the member carries on.
+ *
+ * Inert (no reads, no lookups) while `enabled` is false.
+ */
+function useWelcomeInviteCode(enabled: boolean) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [inviter, setInviter] = useState<InviterCard | null>(null);
+  const [missed, setMissed] = useState(false);
+  // Guards a late answer from overwriting a newer one (a typo fix fires a
+  // second lookup while the first is still in flight).
+  const requestRef = useRef(0);
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let alive = true;
+    void peekPendingReferralId().then((pending) => {
+      const code = normalizeInviteCode(pending ?? "");
+      if (!alive || !isCompleteInviteCode(code)) {
+        return;
+      }
+      setTyped(code);
+      setOpen(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [enabled]);
+
+  const code = normalizeInviteCode(typed);
+  const ready = isCompleteInviteCode(code);
+
+  useEffect(() => {
+    if (!enabled || !open) {
+      return;
+    }
+    if (!ready) {
+      setChecking(false);
+      setInviter(null);
+      setMissed(false);
+      return;
+    }
+    const ticket = ++requestRef.current;
+    setChecking(true);
+    setMissed(false);
+    const timer = setTimeout(() => {
+      void lookUpInviter({ apiUrl: getMobileEnv().apiUrl, code }).then((found) => {
+        if (ticket !== requestRef.current) {
+          return;
+        }
+        setChecking(false);
+        setInviter(found);
+        setMissed(!found);
+        if (found) {
+          captureReferralId(code);
+        }
+      });
+    }, WELCOME_INVITE_LOOKUP_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [code, enabled, open, ready]);
+
+  const toggle = useCallback(() => setOpen((was) => !was), []);
+
+  return {
+    open,
+    toggle,
+    typed,
+    onChangeText: setTyped,
+    checking,
+    inviterName: inviter?.username ?? null,
+    missed,
+  };
 }

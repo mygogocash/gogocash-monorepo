@@ -49,11 +49,15 @@ export class WithdrawFeeCouponsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('search') search?: string,
+    // `daily_checkin` opts in to system-issued coupons; validated in the
+    // service, which hides them by default.
+    @Query('source') source?: string,
   ) {
     return this.service.list({
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
       search,
+      source,
     });
   }
 

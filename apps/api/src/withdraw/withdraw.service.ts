@@ -94,12 +94,17 @@ import {
   applyWithdrawFeeCouponDiscount,
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
+  isWithdrawFeeCouponOwnedBy,
   normalizeWithdrawAmount,
   normalizeWithdrawFeeCouponCode,
   remainingWithdrawFeeCouponUses,
   resolveWithdrawFeePreview,
   type WithdrawFeeCouponLike,
 } from './resolve-withdraw-fee';
+import {
+  auditableCouponCode,
+  DAILY_CHECKIN_COUPON_SOURCE,
+} from './daily-checkin-coupon-issuer';
 import { ethers, keccak256, solidityPacked } from 'ethers';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
@@ -161,6 +166,7 @@ import {
   buildConversionOfferLookupVariables,
   buildConversionPolicyResolvedExpression,
 } from './conversion-offer-identity.util';
+import { buildConversionPayoutStages } from './conversion-payout-stages';
 import {
   cappedConversionNet,
   effectiveMaxCap,
@@ -199,10 +205,7 @@ import {
 } from './withdraw-chain';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
-import {
-  isFeeExemptConversion,
-  SYNTHETIC_PAYOUT_OFFER_NAMES,
-} from './synthetic-payout-conversion';
+import { isFeeExemptConversion } from './synthetic-payout-conversion';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -790,11 +793,38 @@ export class WithdrawService {
       usage_per_user: doc.usage_per_user,
       applies_to: doc.applies_to,
       min_withdraw_amount: doc.min_withdraw_amount,
+      assigned_user_id: doc.assigned_user_id
+        ? String(doc.assigned_user_id)
+        : undefined,
     };
+  }
+
+  /**
+   * Daily Rewards (D6/D7): a member-assigned coupon exists only for its owner.
+   * Everyone else gets the exact "Coupon code not found." an unknown code gets,
+   * raised at the same point and before any redemption count, so neither the
+   * body nor the query pattern reveals that the code is real.
+   */
+  private assertWithdrawFeeCouponVisibleTo(
+    found: WithdrawFeeCouponDocument | null,
+    userId: string,
+  ): asserts found is WithdrawFeeCouponDocument {
+    if (
+      !found ||
+      !isWithdrawFeeCouponOwnedBy(
+        { assigned_user_id: found.assigned_user_id },
+        userId ? String(userId) : undefined,
+      )
+    ) {
+      throw new HttpException({ message: 'Coupon code not found.' }, 400);
+    }
   }
 
   private previewFailureMessage(reason: string): string {
     switch (reason) {
+      // Internal only: indistinguishable from a code that does not exist.
+      case 'coupon_not_owned':
+        return 'Coupon code not found.';
       case 'below_minimum':
         return 'Amount is below the minimum withdrawal.';
       case 'insufficient_balance':
@@ -973,9 +1003,7 @@ export class WithdrawService {
       throw new HttpException({ message: 'Coupon code not found.' }, 400);
     }
     const found = await this.withdrawFeeCouponModel.findOne({ code }).exec();
-    if (!found) {
-      throw new HttpException({ message: 'Coupon code not found.' }, 400);
-    }
+    this.assertWithdrawFeeCouponVisibleTo(found, userId);
     const coupon = this.toCouponLike(found);
     const userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
       .countDocuments({
@@ -989,6 +1017,7 @@ export class WithdrawService {
       method: 'bank_transfer',
       coupon,
       userRedemptionCount,
+      userId,
     });
     if (applied.ok === false) {
       throw new HttpException(
@@ -1044,9 +1073,7 @@ export class WithdrawService {
     if (dto.coupon_code?.trim()) {
       const code = normalizeWithdrawFeeCouponCode(dto.coupon_code);
       const found = await this.withdrawFeeCouponModel.findOne({ code }).exec();
-      if (!found) {
-        throw new HttpException({ message: 'Coupon code not found.' }, 400);
-      }
+      this.assertWithdrawFeeCouponVisibleTo(found, userId);
       coupon = this.toCouponLike(found);
       userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
         .countDocuments({
@@ -1066,6 +1093,7 @@ export class WithdrawService {
       countries: await this.payoutRailCountries(),
       coupon,
       userRedemptionCount,
+      userId,
     });
 
     if (preview.ok === false) {
@@ -2361,64 +2389,13 @@ export class WithdrawService {
           },
         },
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        {
-          $addFields: {
-            max_cap: buildConversionMaxCapExpression(fee.max_cap),
-            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                // Must mirror isFeeExemptConversion, or the number a member
-                // reads differs from the balance they can actually withdraw.
-                {
-                  $or: [
-                    { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
-                    { $eq: ['$quest_synthetic_reward', true] },
-                  ],
-                },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', fee.system] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                      // #998: missing datetime → epoch → pre-cutoff (fee only).
-                      conversionAt: {
-                        $ifNull: ['$datetime_conversion', new Date(0)],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        // Pre-disclosure: FeeRate.system only — no Max cap.
-                        { $lt: ['$$conversionAt', maxCapEnforceFrom] },
-                        '$$payoutAfterFee',
-                        {
-                          $cond: [
-                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                            '$max_cap',
-                            '$$payoutAfterFee',
-                          ],
-                        },
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
+        // #2848: the one payoutNew rule, shared with the admin conversion list
+        // and the customer purchase list so the three cannot drift.
+        ...buildConversionPayoutStages({
+          feeSystemPercent: fee.system,
+          feeMaxCap: fee.max_cap,
+          maxCapEnforceFrom,
+        }),
         {
           $project: {
             conversion_id: 1,
@@ -5358,9 +5335,7 @@ export class WithdrawService {
             .findOne({ code: couponCode })
             .session(session)
             .exec();
-          if (!couponDoc) {
-            throw new HttpException({ message: 'Coupon code not found.' }, 400);
-          }
+          this.assertWithdrawFeeCouponVisibleTo(couponDoc, id);
           userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
             .countDocuments({
               coupon_id: couponDoc._id,
@@ -5380,6 +5355,7 @@ export class WithdrawService {
           countries: await this.payoutRailCountries(),
           coupon: couponDoc ? this.toCouponLike(couponDoc) : null,
           userRedemptionCount,
+          userId: id,
         });
         if (preview.ok === false) {
           if (
@@ -5599,8 +5575,13 @@ export class WithdrawService {
               amount_net: amountNet,
               currency,
               method: 'bank_transfer',
+              // A Daily Rewards code is a bearer secret (live again if an
+              // admin rejects this withdrawal): never in the activity trail.
               coupon_code: couponCodeRaw
-                ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
+                ? auditableCouponCode(
+                    normalizeWithdrawFeeCouponCode(couponCodeRaw),
+                    couponDoc?.source,
+                  )
                 : undefined,
               withdraw_fee_final: record.withdraw_fee_final,
             },
@@ -5608,6 +5589,10 @@ export class WithdrawService {
           session,
         );
         if (couponDoc) {
+          const auditCode = auditableCouponCode(
+            normalizeWithdrawFeeCouponCode(couponDoc.code),
+            couponDoc.source,
+          );
           await this.adminActivity.appendRequired(
             {
               actor_type: 'customer',
@@ -5616,7 +5601,14 @@ export class WithdrawService {
               action: 'withdraw.fee_coupon.redeemed',
               entity_type: 'withdraw_fee_coupon',
               entity_id: String(couponDoc._id),
-              summary: `Redeemed fee coupon ${normalizeWithdrawFeeCouponCode(couponDoc.code)}`,
+              // The label follows the coupon's own source, never the code
+              // shape (an admin may author a system-shaped code).
+              summary:
+                couponDoc.source === DAILY_CHECKIN_COUPON_SOURCE
+                  ? 'Redeemed a Daily Rewards fee coupon'
+                  : auditCode !== undefined
+                    ? `Redeemed fee coupon ${auditCode}`
+                    : 'Redeemed fee coupon',
               metadata: {
                 withdraw_id: String(record._id),
                 discount: record.withdraw_fee_discount,

@@ -93,6 +93,9 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
         onboarding: 'hidden',
+        welcome_v2: 'hidden',
+        chat: 'hidden',
+        support_chat: 'hidden',
       },
       feature_badges: {
         golink: 'none',
@@ -105,10 +108,14 @@ describe('AppChromeService', () => {
         spend: 'none',
         compare: 'none',
         onboarding: 'none',
+        welcome_v2: 'none',
+        chat: 'none',
+        support_chat: 'none',
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
       mobile: { density: 5 },
+      customer: { shell: 'legacy' },
     });
   });
 
@@ -131,6 +138,8 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
         onboarding: 'hidden',
+        chat: 'hidden',
+        support_chat: 'hidden',
       },
       profile_quest_history: true,
     });
@@ -353,6 +362,122 @@ describe('AppChromeService', () => {
     );
     expect(view.chrome.TH.mobile.density).toBe(3);
     expect(view.chrome.TH.bottom_nav_4).toBe('quest');
+  });
+
+  it('getPublicChrome > given TH recorded Welcome 2.0 live and shell v2 > then serves both to the signed-out client', async () => {
+    storedEntries([
+      { market: 'TH', slot: 'feature.welcome_v2', destination: 'live' },
+      { market: 'TH', slot: 'customer.shell', destination: 'v2' },
+    ]);
+
+    await expect(service.getPublicChrome('TH')).resolves.toMatchObject({
+      market: 'TH',
+      features: { welcome_v2: 'live', onboarding: 'hidden' },
+      customer: { shell: 'v2' },
+    });
+    await expect(service.getPublicChrome('VN')).resolves.toMatchObject({
+      features: { welcome_v2: 'hidden' },
+      customer: { shell: 'legacy' },
+    });
+  });
+
+  it('applyPatch > given Welcome 2.0 live > then writes that cell and audits it from Off', async () => {
+    await service.applyPatch(
+      { market: 'TH', features: { welcome_v2: 'live' } },
+      ACTOR,
+    );
+
+    expect(entryModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'TH', slot: 'feature.welcome_v2' },
+      {
+        $set: expect.objectContaining({
+          slot: 'feature.welcome_v2',
+          destination: 'live',
+          badge: 'none',
+        }),
+      },
+      { upsert: true },
+    );
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_id: 'TH.feature.welcome_v2',
+        summary: 'TH Welcome 2.0 is now live',
+        metadata: {
+          market: 'TH',
+          slot: 'feature.welcome_v2',
+          from: 'hidden',
+          to: 'live',
+          badge: 'none',
+        },
+      }),
+    );
+  });
+
+  it('applyPatch > given shell v2 > then writes the customer.shell cell only and audits it from legacy', async () => {
+    storedEntries([]);
+    entryModel.updateOne.mockImplementation(async () => {
+      storedEntries([
+        {
+          market: 'TH',
+          slot: 'customer.shell',
+          destination: 'v2',
+          updated_at: new Date(),
+          updated_by: ACTOR.id,
+        },
+      ]);
+      return {};
+    });
+
+    const view = await service.applyPatch(
+      { market: 'TH', customer_shell: 'v2' },
+      ACTOR,
+    );
+
+    expect(entryModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'TH', slot: 'customer.shell' },
+      {
+        $set: expect.objectContaining({
+          market: 'TH',
+          slot: 'customer.shell',
+          destination: 'v2',
+          badge: 'none',
+          updated_by: ACTOR.id,
+        }),
+      },
+      { upsert: true },
+    );
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'app_chrome.updated',
+        entity_id: 'TH.customer.shell',
+        summary: 'TH customer app shell is now v2',
+        metadata: {
+          market: 'TH',
+          slot: 'customer.shell',
+          from: 'legacy',
+          to: 'v2',
+          badge: 'none',
+        },
+      }),
+    );
+    expect(view.chrome.TH.customer.shell).toBe('v2');
+    expect(view.chrome.VN.customer.shell).toBe('legacy');
+    expect(view.recorded).toEqual([
+      expect.objectContaining({
+        market: 'TH',
+        slot: 'customer.shell',
+        destination: 'v2',
+      }),
+    ]);
+  });
+
+  it('applyPatch > given an empty edit > then 400 names customer_shell among the accepted fields', async () => {
+    await expect(service.applyPatch({ market: 'TH' }, ACTOR)).rejects.toThrow(
+      /customer_shell/,
+    );
+    expect(entryModel.updateOne).not.toHaveBeenCalled();
   });
 
   it('seedLaunchFavorites > given an empty collection > then inserts VN and PH Favorites without overwriting later', async () => {

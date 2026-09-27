@@ -1,0 +1,121 @@
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import { getConnectionToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import { EmailService } from '../email/email.service';
+import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
+import { NotificationModule } from '../notification/notification.module';
+import { NotificationPreferenceService } from '../notification/notification-preference.service';
+import { PushDispatcherService } from '../notification/push-dispatcher.service';
+
+import { SupportChatContextService } from './support-chat-context.service';
+import { SupportChatController } from './support-chat.controller';
+import { SupportChatService } from './support-chat.service';
+import { SupportInboxModule } from './support-inbox.module';
+import { SupportInboxService } from './support-inbox.service';
+import { SupportRetentionCron } from './support-retention.cron';
+import { SupportRetentionService } from './support-retention.service';
+import { SupportWakePushService } from './support-wake-push';
+
+/**
+ * S10 boot guard: the in-app chat wiring must resolve in Nest, and the new
+ * NotificationModule import must not create a module cycle (a cycle would
+ * need forwardRef and fails bootstrap with an undefined import otherwise).
+ */
+
+const importsOf = (mod: unknown): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
+const providersOf = (mod: unknown): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as unknown[]) ?? [];
+const exportsOf = (mod: unknown): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.EXPORTS, mod) as unknown[]) ?? [];
+
+/** Every static module class reachable through `imports` (dynamic modules unwrapped). */
+function reachable(from: unknown): Set<unknown> {
+  const seen = new Set<unknown>();
+  const stack = [...importsOf(from)];
+  while (stack.length) {
+    let next = stack.pop() as
+      { module?: unknown; forwardRef?: () => unknown } | undefined;
+    if (!next) continue;
+    if (typeof next === 'object' && typeof next.forwardRef === 'function') {
+      next = next.forwardRef() as typeof next;
+    }
+    const mod =
+      typeof next === 'object' && next && 'module' in next ? next.module : next;
+    if (!mod || seen.has(mod)) continue;
+    seen.add(mod);
+    stack.push(...importsOf(mod));
+  }
+  return seen;
+}
+
+describe('SupportInboxModule wiring (S10)', () => {
+  it('imports NotificationModule for the wake push, and NotificationModule exports the preference service', () => {
+    expect(importsOf(SupportInboxModule)).toContain(NotificationModule);
+    expect(exportsOf(NotificationModule)).toEqual(
+      expect.arrayContaining([
+        NotificationPreferenceService,
+        PushDispatcherService,
+      ]),
+    );
+  });
+
+  it('registers the member controller and the chat providers', () => {
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, SupportInboxModule),
+    ).toContain(SupportChatController);
+    expect(providersOf(SupportInboxModule)).toEqual(
+      expect.arrayContaining([
+        SupportChatService,
+        SupportChatContextService,
+        SupportWakePushService,
+      ]),
+    );
+  });
+
+  it('has no circular import: nothing it imports leads back to it', () => {
+    expect(reachable(SupportInboxModule).has(SupportInboxModule)).toBe(false);
+    expect(reachable(NotificationModule).has(SupportInboxModule)).toBe(false);
+  });
+
+  it('resolves every provider with Mongo and mail stubbed', async () => {
+    const fakeModel = {};
+    const connection = {
+      model: () => fakeModel,
+      models: {} as Record<string, unknown>,
+      modelNames: () => [],
+    };
+    const moduleRef = await Test.createTestingModule({
+      imports: [SupportInboxModule],
+    })
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue({ canActivate: () => true })
+      .overrideProvider(EmailService)
+      .useValue({ sendEmail: jest.fn() })
+      .useMocker((token) =>
+        token === getConnectionToken() ? connection : undefined,
+      )
+      .compile();
+
+    expect(moduleRef.get(SupportChatService)).toBeInstanceOf(
+      SupportChatService,
+    );
+    expect(moduleRef.get(SupportWakePushService)).toBeInstanceOf(
+      SupportWakePushService,
+    );
+    // The inbox service receives the wake push (optional dependency wired).
+    const inbox = moduleRef.get(SupportInboxService) as unknown as {
+      wakePush?: unknown;
+    };
+    expect(inbox.wakePush).toBeInstanceOf(SupportWakePushService);
+    // S14: the retention sweep and its (flag-gated) cron resolve too.
+    expect(moduleRef.get(SupportRetentionService)).toBeInstanceOf(
+      SupportRetentionService,
+    );
+    expect(moduleRef.get(SupportRetentionCron)).toBeInstanceOf(
+      SupportRetentionCron,
+    );
+    await moduleRef.close();
+  });
+});

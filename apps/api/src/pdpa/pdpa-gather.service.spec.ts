@@ -27,6 +27,8 @@ function makeService(options?: {
   userOverrides?: Record<string, unknown>;
   myCashbackRows?: Record<string, unknown>[];
   playIntegrity?: { gatherForUser: jest.Mock };
+  dailyCheckin?: { gatherForUser: jest.Mock };
+  campaignInbox?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -294,6 +296,8 @@ function makeService(options?: {
     commerceOrderModel as never,
     undefined,
     options?.playIntegrity as never,
+    options?.dailyCheckin as never,
+    options?.campaignInbox as never,
   );
 
   return {
@@ -762,5 +766,100 @@ describe('PdpaGatherService > Play Integrity records', () => {
 
     expect(bundle.playIntegrityChallenges).toEqual([]);
     expect(bundle.playIntegrityVerdicts).toEqual([]);
+  });
+});
+
+/**
+ * Daily Rewards — check-in rows and the coupons Daily Rewards assigned to the
+ * member are keyed to them, so an access (PDPA s.30) or portability (s.31)
+ * request must include both. The owning module allowlists the rows (no coupon
+ * code, ledger key or source key) before they reach this bundle.
+ */
+describe('PdpaGatherService > Daily Rewards records', () => {
+  it('gatherForUser > given Daily Rewards rows > then the bundle carries both sections', async () => {
+    const dailyCheckin = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        dailyCheckins: [
+          { dayKey: '2026-09-01', cycleDay: 1, streakLength: 1, points: 5 },
+        ],
+        dailyCheckinCoupons: [
+          { discountMode: 'waive', currency: 'THB', used: false },
+        ],
+      }),
+    };
+    const { service } = makeService({ dailyCheckin });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(dailyCheckin.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.dailyCheckins).toEqual([
+      { dayKey: '2026-09-01', cycleDay: 1, streakLength: 1, points: 5 },
+    ]);
+    expect(bundle.dailyCheckinCoupons).toEqual([
+      { discountMode: 'waive', currency: 'THB', used: false },
+    ]);
+  });
+
+  it('gatherForUser > given the module is not wired > then empty sections, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.dailyCheckins).toEqual([]);
+    expect(bundle.dailyCheckinCoupons).toEqual([]);
+  });
+});
+
+/**
+ * "GoGoCash updates" — which in-app updates the member received and how far
+ * they read the feed are keyed to them (`campaign_inbox_items`,
+ * `campaign_inbox_cursors`), so an access (PDPA s.30) or portability (s.31)
+ * request must include them. The owning module allowlists the fields.
+ */
+describe('PdpaGatherService > GoGoCash updates', () => {
+  it('gatherForUser > given updates rows > then the bundle carries them in the member locale', async () => {
+    const campaignInbox = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        campaignUpdates: [
+          {
+            campaignId: '65f000000000000000000001',
+            category: 'service',
+            title: 'ร้านใหม่',
+            deliveredAt: new Date('2026-09-20T03:00:00Z'),
+          },
+        ],
+        campaignUpdatesReadState: {
+          readThroughAt: new Date('2026-09-21T00:00:00Z'),
+        },
+      }),
+    };
+    const { service } = makeService({
+      userOverrides: { locale: 'th' },
+      campaignInbox,
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(campaignInbox.gatherForUser).toHaveBeenCalledWith(USER_ID, 'th');
+    expect(bundle.campaignUpdates).toEqual([
+      {
+        campaignId: '65f000000000000000000001',
+        category: 'service',
+        title: 'ร้านใหม่',
+        deliveredAt: new Date('2026-09-20T03:00:00Z'),
+      },
+    ]);
+    expect(bundle.campaignUpdatesReadState).toEqual({
+      readThroughAt: new Date('2026-09-21T00:00:00Z'),
+    });
+  });
+
+  it('gatherForUser > given the module is not wired > then empty sections, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.campaignUpdates).toEqual([]);
+    expect(bundle.campaignUpdatesReadState).toBeNull();
   });
 });

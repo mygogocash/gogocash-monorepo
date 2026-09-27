@@ -194,7 +194,7 @@ describe("purchase_result", () => {
       await hook.result.current.purchaseWithOutcome("annual");
     });
     expect(eventsNamed("gogopass_purchase_result")).toEqual([
-      { code: "purchase_failed", outcome: "error" },
+      { error_code: "purchase_failed", outcome: "error" },
     ]);
     expect(JSON.stringify(harness.trackClientEvent.mock.calls)).not.toContain("receipt");
   });
@@ -216,7 +216,7 @@ describe("restore_result", () => {
       await hook.result.current.restore();
     });
     expect(eventsNamed("gogopass_restore_result")).toEqual([
-      { code: "entitlement_pending", outcome: "not_found" },
+      { error_code: "entitlement_pending", outcome: "not_found" },
     ]);
   });
 });
@@ -275,7 +275,7 @@ describe("plan_change_result", () => {
       await hook.result.current.changePlanWithOutcome("annual");
     });
     expect(eventsNamed("gogopass_plan_change_result")).toEqual([
-      { code: "payment_pending", from: "monthly", outcome: "pending", to: "annual" },
+      { error_code: "payment_pending", from: "monthly", outcome: "pending", to: "annual" },
     ]);
   });
 });

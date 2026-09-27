@@ -10,6 +10,7 @@ import {
   type NativeSyntheticEvent,
   type ScrollView,
 } from "react-native";
+import type { ImageLoadEventData } from "expo-image";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
@@ -18,6 +19,7 @@ import {
   resolveHomeHeroBanners,
 } from "@mobile/account/homeBannerResource";
 import { CarouselDots } from "@mobile/components/CarouselDots";
+import { ShimmerBlock } from "@mobile/components/v2/ShimmerBlock";
 import { webHomeHeroBanners } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -44,6 +46,22 @@ const isWeb = Platform.OS === "web";
 const DOT_SIZE = 6;
 const DOT_ACTIVE_WIDTH = 16;
 const NO_BANNERS: readonly HomeHeroBanner[] = [];
+const NO_IMAGES: ReadonlySet<string> = new Set();
+
+/** A slide's image identity: a re-upload (new URL) gets a fresh chance. */
+function slideImageKey(banner: HomeHeroBanner): string {
+  return `${banner.id}\u0000${banner.imageUri ?? banner.asset ?? ""}`;
+}
+
+/** The file decoded, but to nothing (an empty upload): it would paint an empty card. */
+function isEmptyImage(event: ImageLoadEventData | undefined): boolean {
+  const width = event?.source?.width;
+  const height = event?.source?.height;
+  return (
+    (typeof width === "number" && width <= 0) ||
+    (typeof height === "number" && height <= 0)
+  );
+}
 
 /**
  * The CMS main banners for the v2 ads carousel, from the same resource and
@@ -90,6 +108,11 @@ export function useHomeV2PromoBanners(enabled: boolean): {
  * native driver, and a slow autoplay that stops while Home is not focused,
  * while the member is dragging, and entirely under Reduce Motion. Nothing is
  * rendered when the CMS returns no banners — never stock art.
+ *
+ * Each slide shows a shimmer until its image decodes, and leaves the carousel
+ * (with its dot) when the image fails or decodes to zero size, so a broken or
+ * empty CMS upload never shows as a blank card (iOS pass 2026-09-27: a 9.6 MB
+ * 6000x3375 PNG). A slow image keeps its shimmer and never holds up the rest.
  */
 export function HomeV2HeroCarousel({
   aspectRatio,
@@ -109,13 +132,34 @@ export function HomeV2HeroCarousel({
   const autoplayScrollUntilRef = useRef(0);
   const webScrollEndRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollX = useMemo(() => new Animated.Value(0), []);
-  const count = banners.length;
+  const [loadedImages, setLoadedImages] = useState(NO_IMAGES);
+  const [failedImages, setFailedImages] = useState(NO_IMAGES);
+  const slides = useMemo(
+    () => banners.filter((banner) => !failedImages.has(slideImageKey(banner))),
+    [banners, failedImages],
+  );
+  const count = slides.length;
   const single = count === 1;
   const slideWidth = Math.max(
     0,
     frameWidth - (single ? v2Space.gutter * 2 : SLIDE_PEEK_INSET),
   );
+  const slideHeight = aspectRatio > 0 ? slideWidth / aspectRatio : 0;
   const pitch = slideWidth + SLIDE_GAP;
+
+  const markImage = useCallback((key: string, outcome: "loaded" | "failed") => {
+    const update = outcome === "loaded" ? setLoadedImages : setFailedImages;
+    update((current) => (current.has(key) ? current : new Set(current).add(key)));
+  }, []);
+
+  // A dropped slide can leave the pager past the end: settle on the last one.
+  useEffect(() => {
+    if (count === 0 || activeRef.current < count) return;
+    const last = count - 1;
+    activeRef.current = last;
+    setActiveIndex(last);
+    scrollRef.current?.scrollTo({ animated: false, x: last * pitch });
+  }, [count, pitch]);
 
   const settle = (offsetX: number) => {
     if (pitch <= 0) return;
@@ -207,23 +251,42 @@ export function HomeV2HeroCarousel({
           snapToInterval={single ? undefined : pitch}
           style={isWeb && !single ? webSnapTrack : undefined}
         >
-          {banners.map((banner) => (
-            <HeroBannerLink
-              banner={banner}
-              key={banner.id}
-              style={[
-                styles.slide,
-                isWeb && !single ? webSnapSlide : null,
-                {
-                  aspectRatio,
-                  backgroundColor: colors.fieldMuted,
-                  width: slideWidth,
-                },
-              ]}
-            >
-              <HeroBannerImage banner={banner} style={styles.image} />
-            </HeroBannerLink>
-          ))}
+          {slides.map((banner) => {
+            const imageKey = slideImageKey(banner);
+            return (
+              <HeroBannerLink
+                banner={banner}
+                key={banner.id}
+                style={[
+                  styles.slide,
+                  isWeb && !single ? webSnapSlide : null,
+                  {
+                    aspectRatio,
+                    backgroundColor: colors.fieldMuted,
+                    width: slideWidth,
+                  },
+                ]}
+              >
+                {/* Under the image until it decodes; decorative (the link is the slide). */}
+                {loadedImages.has(imageKey) ? null : (
+                  <ShimmerBlock
+                    height={slideHeight}
+                    radius={0}
+                    style={styles.slideShimmer}
+                    testID={`home-v2-hero-slide-loading:${banner.id}`}
+                  />
+                )}
+                <HeroBannerImage
+                  banner={banner}
+                  onError={() => markImage(imageKey, "failed")}
+                  onLoad={(event) =>
+                    markImage(imageKey, isEmptyImage(event) ? "failed" : "loaded")
+                  }
+                  style={styles.image}
+                />
+              </HeroBannerLink>
+            );
+          })}
         </Animated.ScrollView>
       ) : (
         // Reserve the slide's height before layout so the page does not jump.
@@ -325,6 +388,11 @@ const styles = StyleSheet.create({
   image: {
     height: "100%",
     width: "100%",
+  },
+  slideShimmer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
   },
   placeholder: {
     marginHorizontal: v2Space.gutter,

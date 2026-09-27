@@ -96,9 +96,13 @@ describe("FormOffer — Cashback tracking period section", () => {
 
   it("edit mode uses the shared editor so two_step exposes only the combined controls", () => {
     expect(formSource).toContain("<TrackingPeriodManualEditor");
-    // Per-window props: a day input is only offered for a pinned window.
-    expect(formSource).toContain("trackingMode={form.tracking_mode}");
-    expect(formSource).toContain("confirmMode={form.confirm_mode}");
+    // One Auto/Manual setting drives both windows (owner, 27 Sep 2026).
+    expect(formSource).toContain(
+      'trackingMode={windowsManual ? "manual" : "auto"}',
+    );
+    expect(formSource).toContain(
+      'confirmMode={windowsManual ? "manual" : "auto"}',
+    );
     expect(formSource).toContain("flowType={form.flow_type}");
     expect(formSource).toContain("confirmDays={form.confirm_days}");
   });

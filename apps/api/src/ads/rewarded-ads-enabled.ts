@@ -1,9 +1,37 @@
+import {
+  DAILY_CHECKIN_BOOST_PLACEMENT_ID,
+  DAILY_CHECKIN_DAILY_POINT_CAP,
+  type DailyCheckinPointAction,
+} from '@gogocash/contracts';
+
 export const REWARDED_ADS_ENABLED_ENV = 'REWARDED_ADS_ENABLED';
 export const REWARDED_ADS_POINTS_ENV = 'REWARDED_ADS_POINTS';
 export const REWARDED_ADS_DAILY_CAP_ENV = 'REWARDED_ADS_DAILY_CAP';
 
 export const AD_REWARD_ACTION = 'ad_reward';
 export const AD_REWARD_PLACEMENT_DAILY_BONUS = 'daily_bonus';
+/**
+ * Daily Rewards ad boost (plan 2026-09-27-v2-engagement, D4). A permit for it
+ * is issued only after today's check-in, snapshots `day_key` and
+ * `boost_points`, and mints through the same SSV callback.
+ */
+export const AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST =
+  DAILY_CHECKIN_BOOST_PLACEMENT_ID;
+export const REWARDED_AD_PLACEMENTS = [
+  AD_REWARD_PLACEMENT_DAILY_BONUS,
+  AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+] as const;
+export type RewardedAdPlacementId = (typeof REWARDED_AD_PLACEMENTS)[number];
+/** Point ledger action for a boost mint; `conversion_id: 0`, key `ssv:{txn}`. */
+export const DAILY_CHECKIN_BOOST_ACTION: DailyCheckinPointAction =
+  'daily_checkin_boost';
+/**
+ * A boost is `min(base, cap − base)`, so it can never exceed half the daily
+ * cap (25 of 50). A stored snapshot outside 1..25 is corrupt and never mints.
+ */
+export const MAX_DAILY_CHECKIN_BOOST_POINTS = Math.floor(
+  DAILY_CHECKIN_DAILY_POINT_CAP / 2,
+);
 const AD_REWARD_IDEMPOTENCY_PREFIX = 'ssv:';
 export const AD_REWARD_CONVERSION_ID = 0;
 export const AD_REWARD_PERMIT_TTL_MS = 15 * 60 * 1000;
@@ -52,4 +80,14 @@ export function parseRewardedAdsDailyCap(
 
 export function adRewardIdempotencyKey(transactionId: string): string {
   return `${AD_REWARD_IDEMPOTENCY_PREFIX}${transactionId}`;
+}
+
+/** True for a boost snapshot a mint may pay: an integer in 1..25. */
+export function isValidBoostSnapshot(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_DAILY_CHECKIN_BOOST_POINTS
+  );
 }

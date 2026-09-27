@@ -49,12 +49,16 @@ function buildService(overrides?: {
       point: 1,
     }),
   };
+  const dailyCheckin = {
+    todayBoostQuote: jest.fn().mockResolvedValue(null),
+  };
   const service = new RewardedAdsService(
     permitModel as never,
     pointService as never,
     {
       verify: overrides?.verify ?? jest.fn(),
     } as never,
+    dailyCheckin as never,
   );
   return { service, permitModel, pointService };
 }
@@ -192,6 +196,7 @@ describe('RewardedAdsService', () => {
       0,
       AD_REWARD_ACTION,
       'ssv:18fa792de1bca816048293fc71035638',
+      'ad_reward',
     );
     expect(permitModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -239,6 +244,7 @@ describe('RewardedAdsService', () => {
       0,
       AD_REWARD_ACTION,
       'ssv:tx-1',
+      'ad_reward',
     );
   });
 
@@ -329,6 +335,7 @@ describe('RewardedAdsService', () => {
       0,
       AD_REWARD_ACTION,
       'ssv:tx-1',
+      'ad_reward',
     );
   });
 

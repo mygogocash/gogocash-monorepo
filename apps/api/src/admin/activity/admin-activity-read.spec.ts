@@ -184,7 +184,12 @@ describe('admin-activity-read', () => {
   it('isAdminReadAction > accepts the closed list and rejects mutation actions', () => {
     expect(isAdminReadAction('user.list_viewed')).toBe(true);
     expect(isAdminReadAction('notification.email_list_viewed')).toBe(true);
+    expect(isAdminReadAction('support_inbox.thread_list_viewed')).toBe(true);
+    expect(isAdminReadAction('support_inbox.thread_viewed')).toBe(true);
     expect(isAdminReadAction('wallet.frozen')).toBe(false);
+    // Inbox writes stay mutation rows (append), never read events.
+    expect(isAdminReadAction('support_inbox.reply_sent')).toBe(false);
+    expect(isAdminReadAction('support_inbox.thread_muted')).toBe(false);
   });
 
   it('isAdminReadAction > registers every GoGoPass console list read', () => {

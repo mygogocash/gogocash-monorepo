@@ -7,24 +7,56 @@ appId: co.gogocash.app
 # Tracking Transparency. The binary has no WebView and sets no cookies; only the
 # wording was wrong.
 #
-# This flow is the on-device receipt for that fix: it asserts the running app
-# shows the corrected prompt and the word "cookie" appears nowhere on it, then
-# follows the prompt's own settings link and asserts the same of the Privacy
-# Center — the screen that used to say "advertising measurement cookies" one tap
-# behind the prompt.
+# Since 2026-09-27 (owner decision) the native first-run prompt is the OS alert
+# raised from Home once it has loaded: "Allow analytics" / "Essential only" /
+# "Privacy Notice". This flow is the on-device receipt that it carries no cookie
+# language and no tracking denial (both binaries ship AdMob), that "Privacy
+# Notice" records nothing and the alert comes back on Home, and that the Privacy
+# Center still hides the rows that used to say "advertising measurement
+# cookies".
+#
+# Platform-neutral: iOS and Android. It returns from the Privacy Notice through
+# the screen's own back control (accessibility label "Back: <section>"), not
+# Maestro's `back`, which only exists on Android. Run it in English.
+#
+# The Privacy Center is opened by deep link because a signed-out member has no
+# in-app route to it (the only row that links it is in the signed-in profile
+# menu). That is also why the alert does not point anyone to it.
+#
+# Button text is matched case-insensitively: Android's AlertDialog may draw its
+# buttons in all caps.
 #
 # Run this against a fresh install (clearState) — the prompt shows once per
 # install, and a dismissed one would make every assertion below vacuous.
+#
+# A fresh install in a market with the first-run intro on opens the Welcome
+# screens before Home, and the alert never stacks on them, so the flow leaves
+# the intro first (a no-op when there is none).
 - launchApp:
     clearState: true
+- runFlow: ../subflows/leave-first-run-intro.yaml
 - extendedWaitUntil:
-    visible: "Allow analytics"
+    visible: "(?i)allow analytics"
     timeout: 30000
 - assertVisible: "We use in-app analytics to improve GoGoCash."
-- assertVisible: "Essential only"
-- assertVisible: "Privacy settings"
+- assertVisible: "Analytics stays off unless you allow it.*"
+- assertVisible: "(?i)essential only"
+- assertVisible: "(?i)privacy notice"
 - assertNotVisible: ".*[Cc]ookie.*"
-- tapOn: "Privacy settings"
+- assertNotVisible: ".*(does not track|advertisers|Consent Preferences).*"
+# Reading the Privacy Notice is not a decision: the alert returns on Home.
+- tapOn: "(?i)privacy notice"
+- extendedWaitUntil:
+    visible:
+      id: "privacy-notice-article"
+    timeout: 30000
+- tapOn: "Back: .*"
+- extendedWaitUntil:
+    visible: "(?i)allow analytics"
+    timeout: 30000
+- assertNotVisible: ".*[Cc]ookie.*"
+- tapOn: "(?i)essential only"
+- openLink: gogocash://privacy-center
 - extendedWaitUntil:
     visible: "Consent preferences"
     timeout: 30000

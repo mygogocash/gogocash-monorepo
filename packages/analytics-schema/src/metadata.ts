@@ -144,6 +144,51 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   // The planned GoGoPass events (GOGOPASS_PLANNED_EVENTS) stay out until
   // their producers land.
   ...GOGOPASS_CLIENT_EVENTS,
+  // v2 Home engagement (docs/superpowers/plans/2026-09-27-v2-engagement.md).
+  // Producers land in the same stacked PR, each behind a default-off flag:
+  //  - server: apps/api/src/daily-checkin/daily-checkin.service.ts
+  //    (streak_*, withdraw_fee_coupon_issued; see SERVER_EMITTER_COVERAGE)
+  //  - client: apps/app/src/rewards/dailyCheckin + screens/home/HomeV2DailyRewardsCard (daily_reward_*)
+  //  - client: apps/app/src/screens/home/moreFeed (home_rail_viewed, home_feed_*)
+  //  - client: apps/app/src/screens/home/flashSale + screens/v2/flashSale (flash_sale_*)
+  //  - client: apps/app/src/screens/home/floatingWidget (floating_widget_*)
+  "streak_continued",
+  "streak_broken",
+  "withdraw_fee_coupon_issued",
+  "daily_reward_viewed",
+  "daily_reward_claim_tapped",
+  "daily_reward_boost_tapped",
+  "daily_reward_coupon_use_tapped",
+  "home_rail_viewed",
+  "home_feed_item_clicked",
+  "home_feed_end_reached",
+  "flash_sale_viewed",
+  "flash_sale_item_clicked",
+  "floating_widget_viewed",
+  "floating_widget_clicked",
+  "floating_widget_dismissed",
+  // apps/app/src/onboarding/** — Welcome & Get started v2 (brief §9). Consent
+  // still gates delivery: bus.ts drops these before the member answers.
+  "onboarding_started",
+  "onboarding_step_viewed",
+  "onboarding_completed",
+  "onboarding_abandoned",
+  // apps/app/src/launch/LaunchOverlay.tsx via events.ts — Launch V2 (splash
+  // brief §12). Consent-gated like the rest; the intro's mostly drop, by design.
+  "launch_variant_shown",
+  "launch_variant_skipped",
+  "launch_variant_completed",
+  // apps/app/src/chat/chatTelemetry.ts (in-app support chat plan §15, slice S8:
+  // Activity tab Messages segment + "GoGoCash updates" feed)
+  "chat_hub_opened",
+  "updates_feed_opened",
+  "update_viewed",
+  "update_cta_tapped",
+  // apps/app/src/push/pushOpenedTelemetry.ts (trackPushOpened), called once per
+  // tap from PushNotificationBridge.native.tsx (plan §15, slice S9). Carries
+  // notification_type and the opaque campaign_id only. push_received has no
+  // producer yet and stays planned.
+  "push_opened",
 ]);
 
 /** conversion_, withdraw_, points_ — the money-path events (D1.1 volume/retention/idempotency rules). */
@@ -249,6 +294,27 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "Onboarding exited early",
+  },
+  launch_variant_shown: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "First-run launch intro decided and started",
+  },
+  launch_variant_skipped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "First-run launch intro skipped by tap or back",
+  },
+  launch_variant_completed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Launch overlay finished (intro or minimal)",
   },
   signup_started: {
     source: "client",
@@ -724,14 +790,16 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     destinations: ["PH"],
     pii: "none",
     owner: "gamification",
-    description: "Daily streak maintained",
+    description:
+      "Daily streak maintained: a Daily Rewards claim landed on the Bangkok day after the previous claim",
   },
   streak_broken: {
     source: "server",
     destinations: ["PH"],
     pii: "none",
     owner: "gamification",
-    description: "Daily streak lost",
+    description:
+      "Daily streak lost: a Daily Rewards claim after a missed Bangkok day restarted the cycle at Day 1",
   },
 
   wallet_viewed: {
@@ -1114,6 +1182,82 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     description: "App restored to foreground",
   },
 
+  // Support chat & "GoGoCash updates" (in-app support chat plan §15). S8 made
+  // chat_hub_opened and the three updates events active; the support_* events
+  // stay planned until S9/S12/S13/S16 land their producers and add them to
+  // ACTIVE_EVENTS.
+  chat_hub_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description:
+      "Activity tab Messages segment shown (the in-app chat hub; unread counts banded)",
+  },
+  support_chat_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "In-app support thread opened",
+  },
+  support_message_sent: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member sent an in-app support message (kind and length band only, never text)",
+  },
+  support_message_failed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "In-app support message failed to send (stable error code only)",
+  },
+  support_topic_selected: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member picked a support topic chip",
+  },
+  support_self_serve_outcome: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Self-serve answer marked helped or need_help",
+  },
+  support_csat_submitted: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member rated a closed support thread",
+  },
+  updates_feed_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash updates feed opened (unread count banded)",
+  },
+  update_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash update card viewed",
+  },
+  update_cta_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash update CTA tapped (campaign id and state only, never the path)",
+  },
+
   $rageclick: {
     source: "client",
     destinations: ["PH"],
@@ -1247,6 +1391,96 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "cms",
     description: "Payload CMS article published",
+  },
+
+  // v2 Home engagement (docs/superpowers/plans/2026-09-27-v2-engagement.md)
+  daily_reward_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description:
+      "Daily Rewards card first shown this session, with its state and server cycle day",
+  },
+  daily_reward_claim_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Daily Rewards claim button tapped",
+  },
+  daily_reward_boost_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Daily Rewards optional ad boost tapped after a claim",
+  },
+  daily_reward_coupon_use_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description:
+      "Day-7 free-withdrawal coupon Use tapped (no code; redemption stays on withdraw_requested)",
+  },
+  withdraw_fee_coupon_issued: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "finance",
+    description:
+      "System-issued withdraw fee coupon created (Daily Rewards Day 7); the only cash-cost engagement grant",
+  },
+  home_feed_item_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "product",
+    description: "More from GoGoCash feed card tapped",
+  },
+  home_feed_end_reached: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "product",
+    description:
+      "More from GoGoCash feed reached its end (server exhausted or 60-item cap)",
+  },
+  flash_sale_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Flash Sale bar first shown this session for a campaign",
+  },
+  flash_sale_item_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Flash Sale page item tapped",
+  },
+  floating_widget_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Floating Home widget first shown this session",
+  },
+  floating_widget_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Floating Home widget tapped (app or external destination)",
+  },
+  floating_widget_dismissed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "marketing",
+    description: "Floating Home widget dismissed until the next Bangkok day",
   },
 };
 
