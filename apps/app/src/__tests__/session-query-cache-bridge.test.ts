@@ -113,6 +113,34 @@ describe("createSessionQueryCacheBridge", () => {
     ).toBe(0);
   });
 
+  it("given in-app chat caches > when the session changes > then updates and support data are removed (T13)", async () => {
+    const { campaignUpdatesFeedQueryKey, campaignUpdatesSummaryQueryKey, supportChatSummaryQueryKey } =
+      await import("../chat/chatQueryKeys");
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(campaignUpdatesSummaryQueryKey("user-a", "https://api", "th"), {
+      unread_count: 2,
+    });
+    queryClient.setQueryData(campaignUpdatesFeedQueryKey("user-a", "https://api", "th"), {
+      pages: [],
+    });
+    queryClient.setQueryData(supportChatSummaryQueryKey("user-a", "https://api"), {
+      thread: null,
+    });
+    let listener: (() => void) | undefined;
+    createSessionQueryCacheBridge({
+      queryClient,
+      subscribe: (fn) => {
+        listener = fn;
+        return () => {};
+      },
+    });
+
+    listener?.();
+
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["campaign-updates"] })).toHaveLength(0);
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["support-chat"] })).toHaveLength(0);
+  });
+
   it("given the bridge is torn down > then the session subscription is released", () => {
     const queryClient = new QueryClient();
     const unsubscribe = vi.fn();

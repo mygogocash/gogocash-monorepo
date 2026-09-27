@@ -84,6 +84,39 @@ describe("i18n screen copy coverage — LINE mini-app store launch", () => {
   });
 });
 
+describe("i18n screen copy coverage — Activity Messages + GoGoCash updates (v2)", () => {
+  it("translates the Messages segment and updates feed prose to Thai", () => {
+    expectAllTranslatedToThai([
+      "Messages",
+      "Activity sections",
+      "GoGoCash updates",
+      "GoGoCash Support",
+      "Ask about missing cashback, withdrawals or coupons",
+      "Our team will reply here",
+      "GoGoCash Support replied",
+      "Conversation closed",
+      "Couldn't load messages",
+      "You're offline",
+      "Loading messages",
+      "{count} unread",
+      "Offer",
+      "Ends {date}",
+      "Ends in {count}h",
+      "Ends in under 1h",
+      "Messages, {count} unread",
+      "This offer has ended",
+      "Read more",
+      "Updates from GoGoCash will appear here",
+      "New shops, cashback boosts and important account news.",
+      "Can't load updates",
+      "Loading updates",
+      "Unread",
+      "Couldn't load more updates",
+      "Loading more updates",
+    ]);
+  });
+});
+
 describe("i18n screen copy coverage — CustomerWalletScreen", () => {
   it("translates all wallet prose copy to Thai", () => {
     expectAllTranslatedToThai([

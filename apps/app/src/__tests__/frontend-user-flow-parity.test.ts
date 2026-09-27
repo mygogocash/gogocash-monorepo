@@ -465,6 +465,26 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer checks a GoGoCash withdrawal coupon without spending a use and continues to withdraw with the code.",
   },
   {
+    appFile: "app/wallet/updates.tsx",
+    // Flag, market slot or legacy shell off → back to the Activity tab; Back
+    // with no history returns to the Messages segment.
+    expectedLinks: ["/wallet", "/wallet?tab=messages"],
+    landmarks: [
+      "GoGoCash updates",
+      "This offer has ended",
+      "Updates from GoGoCash will appear here",
+      "Can't load updates",
+    ],
+    routeId: "walletUpdates",
+    routeMarkers: ["UpdatesFeedScreenV2", "buildProtectedLoginRedirect"],
+    screenFiles: [
+      "src/screens/v2/activity/messages/UpdatesFeedScreenV2.tsx",
+      "src/screens/v2/activity/messages/UpdateCardV2.tsx",
+    ],
+    userFlow:
+      "Customer reads the GoGoCash updates delivered to them, follows an allowed in-app button, and sees ended offers without one.",
+  },
+  {
     appFile: "app/withdraw/index.tsx",
     expectedLinks: ["/method/create", "/wallet"],
     landmarks: ['mode === "withdraw"', "Withdraw", "0.00"],

@@ -35,8 +35,12 @@ import { SpringPressable } from "@mobile/components/SpringPressable";
 import { ListRowV2 } from "@mobile/components/v2/ListRowV2";
 import { PillTabs } from "@mobile/components/v2/PillTabs";
 import { SectionHeaderV2 } from "@mobile/components/v2/SectionHeaderV2";
+import { ShimmerBlock } from "@mobile/components/v2/ShimmerBlock";
 import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
-import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
+import {
+  filterHiddenProfileMenuItems,
+  isChatHubEnabled,
+} from "@mobile/config/featureFlags";
 import {
   getToastBottomClearance,
   webContactSupport,
@@ -84,6 +88,17 @@ import {
   type ActivityWalletState,
 } from "@mobile/screens/v2/activity/activityModel";
 import { useActivityWallet } from "@mobile/screens/v2/activity/useActivityWallet";
+import { ActivityMessagesSegmentV2 } from "@mobile/screens/v2/activity/messages/ActivityMessagesSegmentV2";
+import {
+  ACTIVITY_HUB_SEGMENTS,
+  formatUnreadCount,
+  messagesUnreadTotal,
+  type ActivityHubSegment,
+} from "@mobile/screens/v2/activity/messages/activityMessagesModel";
+import {
+  useActivityHub,
+  type ActivityHub,
+} from "@mobile/screens/v2/activity/messages/useActivityHub";
 
 const TAB_LABELS: Record<ActivityTabId, string> = {
   all: "All",
@@ -91,12 +106,31 @@ const TAB_LABELS: Record<ActivityTabId, string> = {
   withdraw: "Withdrawals",
 };
 
+const HUB_SEGMENT_LABELS: Record<ActivityHubSegment, string> = {
+  activity: "Activity",
+  messages: "Messages",
+};
+
 /*
  * Activity — the v2 (Gojek-pattern) /wallet tab root. No back chevron: it is a
  * dock destination. Data, money mapping, filters and the Withdraw gate are the
  * legacy wallet's own (see activityModel); only the presentation is new.
+ *
+ * With `EXPO_PUBLIC_ENABLE_CHAT_HUB` at "1" the tab is also the chat hub
+ * (owner decision 2026-09-27): an Activity | Messages control above today's
+ * screen. The flag is read once here, so a build without it renders exactly
+ * today's screen and mounts none of the hub.
  */
 export function CustomerActivityV2Screen() {
+  return isChatHubEnabled() ? <ActivityHubScreenV2 /> : <ActivityScreenV2 />;
+}
+
+function ActivityHubScreenV2() {
+  const hub = useActivityHub();
+  return <ActivityScreenV2 hub={hub} />;
+}
+
+function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
   const tc = useCopy();
   const locale = useActiveLocale();
   const router = useRouter();
@@ -112,20 +146,24 @@ export function CustomerActivityV2Screen() {
   const correctionYRef = useRef<number | null>(null);
   const refreshInFlightRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
+  const segment = hub?.view.segment ?? "activity";
+  const refreshHub = hub?.refresh;
 
   const onRefresh = useCallback(async () => {
     if (refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
     setRefreshing(true);
     try {
-      await retry();
+      // Pull-to-refresh follows the segment on screen.
+      if (segment !== "activity" && refreshHub) await refreshHub();
+      else await retry();
     } catch {
       // The resource state renders its own retry; never leak a rejection.
     } finally {
       refreshInFlightRef.current = false;
       setRefreshing(false);
     }
-  }, [retry]);
+  }, [refreshHub, retry, segment]);
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
@@ -153,11 +191,63 @@ export function CustomerActivityV2Screen() {
   );
   useHostedActiveTabPress(onActiveTabPress, "wallet");
 
+  // With the hub, the Activity body sits in a wrapper, so child layout y is
+  // relative to it; add the wrapper's own offset back.
+  const segmentOffsetRef = useRef(0);
   const scrollToCorrection = useCallback(() => {
     const y = correctionYRef.current;
     if (y == null) return;
-    scrollRef.current?.scrollTo({ animated: !reducedMotion, y: Math.max(0, y - v2Space.md) });
-  }, [reducedMotion]);
+    const offset = hub ? segmentOffsetRef.current : 0;
+    scrollRef.current?.scrollTo({
+      animated: !reducedMotion,
+      y: Math.max(0, y + offset - v2Space.md),
+    });
+  }, [hub, reducedMotion]);
+
+  const activityBody =
+    state.kind === "loading" ? (
+      <View
+        accessibilityLabel={tc("Loading your activity")}
+        accessibilityRole="progressbar"
+        style={styles.stack}
+        testID="activity-loading"
+      >
+        <ActivityBalanceSkeleton />
+        <ActivityListSkeleton />
+      </View>
+    ) : state.kind === "unavailable" ? (
+      <SurfaceCard style={styles.unavailable} testID="activity-unavailable">
+        <Text style={[styles.unavailableTitle, { color: surfaces.inkStrong }]}>
+          {tc("We couldn't load your activity")}
+        </Text>
+        <Text style={[styles.unavailableBody, { color: colors.muted }]}>
+          {tc("Check your connection and try again.")}
+        </Text>
+        <SpringPressable
+          accessibilityLabel={tc("Try again")}
+          accessibilityRole="button"
+          contentStyle={[styles.primaryPill, { backgroundColor: colors.primary }]}
+          onPress={() => void retry()}
+        >
+          <Text style={[styles.primaryPillText, { color: colors.onPrimary }]}>
+            {tc("Try again")}
+          </Text>
+        </SpringPressable>
+      </SurfaceCard>
+    ) : (
+      <ActivityReady
+        locale={locale}
+        myCashbackLinked={wallet.myCashbackLinked}
+        onCorrectionLayout={(y) => {
+          correctionYRef.current = y;
+        }}
+        onScrollToCorrection={scrollToCorrection}
+        router={router}
+        state={state}
+        transactionsPayload={wallet.transactionsPayload}
+        visible={segment === "activity"}
+      />
+    );
 
   return (
     <View style={[styles.root, { backgroundColor: surfaces.page }]} testID="activity-v2-screen">
@@ -187,50 +277,76 @@ export function CustomerActivityV2Screen() {
         <Text accessibilityRole="header" style={[styles.title, { color: surfaces.inkStrong }]}>
           {tc("Activity")}
         </Text>
-        {state.kind === "loading" ? (
+        {hub?.view.showControl ? <ActivityHubControl hub={hub} /> : null}
+        {segment === "messages" && hub ? (
+          <ActivityMessagesSegmentV2
+            onRetry={() => void hub.refresh()}
+            support={hub.support}
+            updates={hub.updates}
+          />
+        ) : segment === "pending" ? (
           <View
-            accessibilityLabel={tc("Loading your activity")}
+            accessibilityLabel={tc("Loading messages")}
             accessibilityRole="progressbar"
             style={styles.stack}
-            testID="activity-loading"
+            testID="activity-messages-pending"
           >
-            <ActivityBalanceSkeleton />
-            <ActivityListSkeleton />
+            <ShimmerBlock height={72} radius={v2Shape.card} />
+            <ShimmerBlock height={72} radius={v2Shape.card} />
           </View>
-        ) : state.kind === "unavailable" ? (
-          <SurfaceCard style={styles.unavailable} testID="activity-unavailable">
-            <Text style={[styles.unavailableTitle, { color: surfaces.inkStrong }]}>
-              {tc("We couldn't load your activity")}
-            </Text>
-            <Text style={[styles.unavailableBody, { color: colors.muted }]}>
-              {tc("Check your connection and try again.")}
-            </Text>
-            <SpringPressable
-              accessibilityLabel={tc("Try again")}
-              accessibilityRole="button"
-              contentStyle={[styles.primaryPill, { backgroundColor: colors.primary }]}
-              onPress={() => void retry()}
-            >
-              <Text style={[styles.primaryPillText, { color: colors.onPrimary }]}>
-                {tc("Try again")}
-              </Text>
-            </SpringPressable>
-          </SurfaceCard>
-        ) : (
-          <ActivityReady
-            locale={locale}
-            myCashbackLinked={wallet.myCashbackLinked}
-            onCorrectionLayout={(y) => {
-              correctionYRef.current = y;
+        ) : null}
+        {hub ? (
+          // Kept mounted while Messages shows, so filters, scroll anchors and
+          // the once-per-mount wallet_viewed survive a segment switch.
+          <View
+            onLayout={(event: LayoutChangeEvent) => {
+              segmentOffsetRef.current = event.nativeEvent.layout.y;
             }}
-            onScrollToCorrection={scrollToCorrection}
-            router={router}
-            state={state}
-            transactionsPayload={wallet.transactionsPayload}
-          />
+            style={[styles.segmentBody, segment !== "activity" && styles.hiddenSegment]}
+            testID="activity-segment"
+          >
+            {activityBody}
+          </View>
+        ) : (
+          activityBody
         )}
       </ScrollView>
     </View>
+  );
+}
+
+/**
+ * The top-level Activity | Messages control. The Messages label carries the
+ * server's unread total ("Messages 3", spoken "Messages, 3 unread"); no count
+ * when the server has not answered. Switching is instant: menu-root content
+ * never slides.
+ */
+function ActivityHubControl({ hub }: { readonly hub: ActivityHub }) {
+  const tc = useCopy();
+  const total = messagesUnreadTotal(hub.updates, hub.support);
+  const unread =
+    total && (total.count > 0 || total.hasMore)
+      ? formatUnreadCount(total.count, total.hasMore)
+      : null;
+  const messagesLabel = unread
+    ? `${tc(HUB_SEGMENT_LABELS.messages)} ${unread}`
+    : tc(HUB_SEGMENT_LABELS.messages);
+  return (
+    <PillTabs
+      accessibilityLabel={tc("Activity sections")}
+      onChange={hub.selectSegment}
+      options={ACTIVITY_HUB_SEGMENTS.map((id) => ({
+        id,
+        label: id === "messages" ? messagesLabel : tc(HUB_SEGMENT_LABELS[id]),
+        // Colour and a bare number are never the only cue (plan §10.8).
+        accessibilityLabel:
+          id === "messages" && unread
+            ? tc("Messages, {count} unread", { count: unread })
+            : undefined,
+      }))}
+      testID="activity-hub-tabs"
+      value={hub.view.segment === "messages" ? "messages" : "activity"}
+    />
   );
 }
 
@@ -244,6 +360,7 @@ function ActivityReady({
   router,
   state,
   transactionsPayload,
+  visible,
 }: {
   readonly locale: string;
   readonly myCashbackLinked: boolean | null;
@@ -252,6 +369,8 @@ function ActivityReady({
   readonly router: ReturnType<typeof useRouter>;
   readonly state: ReadyState;
   readonly transactionsPayload: unknown;
+  /** False while the hub shows Messages over this (still mounted) body. */
+  readonly visible: boolean;
 }) {
   const tc = useCopy();
   const { colors } = useTheme();
@@ -274,16 +393,17 @@ function ActivityReady({
   const withdrawAllowed = canOfferWithdraw(balance.available);
   const goWithdraw = useCallback(() => router.push("/withdraw"), [router]);
 
-  // wallet_viewed (PH-2.4), once per mount after live metrics resolve — banded
-  // amounts only, the same payload the legacy wallet sends.
+  // wallet_viewed (PH-2.4), once per mount after live metrics resolve and the
+  // member can see them — banded amounts only, the same payload the legacy
+  // wallet sends. A hub opened on Messages reports nothing until Activity shows.
   const viewedRef = useRef(false);
   const approvedTHB = state.extras.approvedAmountTHB ?? 0;
   const pendingTHB = state.extras.pendingAmountTHB ?? 0;
   useEffect(() => {
-    if (viewedRef.current) return;
+    if (viewedRef.current || !visible) return;
     viewedRef.current = true;
     trackWalletViewed(null, { balanceTHB: approvedTHB, pendingTHB });
-  }, [approvedTHB, pendingTHB]);
+  }, [approvedTHB, pendingTHB, visible]);
 
   const visibleBrand = useCallback((row: WalletTxRow) => formatWalletTxBrand(row, tc), [tc]);
   const filtered = useMemo(
@@ -703,5 +823,11 @@ const styles = StyleSheet.create({
   },
   helpCard: {
     paddingHorizontal: v2Space.md,
+  },
+  segmentBody: {
+    gap: v2Space.md,
+  },
+  hiddenSegment: {
+    display: "none",
   },
 });

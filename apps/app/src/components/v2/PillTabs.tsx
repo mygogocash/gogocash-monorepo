@@ -23,6 +23,8 @@ import { v2Shape } from "@mobile/theme/v2Tokens";
 export type PillTabOption<T extends string> = {
   readonly id: T;
   readonly label: string;
+  /** Spoken name when the visible label alone is ambiguous (e.g. a bare count). Defaults to `label`. */
+  readonly accessibilityLabel?: string;
 };
 
 /*
@@ -88,6 +90,7 @@ export function PillTabs<T extends string>({
         return (
           <Pressable
             key={option.id}
+            accessibilityLabel={option.accessibilityLabel}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             // react-native-web ignores accessibilityState.selected.

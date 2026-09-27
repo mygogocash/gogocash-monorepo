@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import type { MobileApiRequestOptions } from "@mobile/api/client";
@@ -12,6 +12,10 @@ import {
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
+import {
+  liveResumeRefetchAllowed,
+  useRefetchOnLiveResume,
+} from "@mobile/hooks/useRefetchOnLiveResume";
 import {
   webQuestLeaderboardRows,
   webQuestMyRank,
@@ -77,16 +81,7 @@ export function questLiveResumeRefetchAllowed(
   now: number,
   minimumAgeMs = QUEST_LIVE_RESUME_MIN_AGE_MS,
 ): boolean {
-  if (lastResumeAttemptAt === 0) {
-    return Number.isFinite(now) && now >= 0;
-  }
-  return (
-    Number.isFinite(lastResumeAttemptAt) &&
-    lastResumeAttemptAt > 0 &&
-    Number.isFinite(now) &&
-    now >= lastResumeAttemptAt &&
-    now - lastResumeAttemptAt >= minimumAgeMs
-  );
+  return liveResumeRefetchAllowed(lastResumeAttemptAt, now, minimumAgeMs);
 }
 
 type QuestBaseClient = {
@@ -717,39 +712,4 @@ function refreshState(query: QueryRefreshShape): QuestRefreshState {
     },
     updateDelayed: query.data !== undefined && query.isError,
   };
-}
-
-/**
- * A focused Quest query already fetches on first mount. On a later hidden →
- * visible transition, refresh immediately even when the cached value is fresh
- * or the previous request failed. The cooldown applies only between
- * resume-triggered attempts, so focus thrashing cannot create an unbounded
- * request loop. Toggling active also resets React Query's interval from the
- * resume point.
- */
-function useRefetchOnLiveResume(
-  query: QueryRefreshShape,
-  live: boolean,
-  minimumAgeMs = 1_000,
-): void {
-  const wasLiveRef = useRef(false);
-  const lastResumeAttemptAtRef = useRef(0);
-
-  useEffect(() => {
-    const resumed = live && !wasLiveRef.current;
-    wasLiveRef.current = live;
-    const now = Date.now();
-    if (
-      resumed &&
-      questLiveResumeRefetchAllowed(
-        lastResumeAttemptAtRef.current,
-        now,
-        minimumAgeMs,
-      ) &&
-      !query.isFetching
-    ) {
-      lastResumeAttemptAtRef.current = now;
-      void query.refetch();
-    }
-  }, [live, minimumAgeMs, query.isFetching, query.refetch]);
 }
