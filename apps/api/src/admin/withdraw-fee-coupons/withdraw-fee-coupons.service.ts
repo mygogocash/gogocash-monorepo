@@ -13,6 +13,10 @@ import {
 } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { normalizeWithdrawFeeCouponCode } from 'src/withdraw/resolve-withdraw-fee';
 import {
+  auditableCouponCode,
+  DAILY_CHECKIN_COUPON_SOURCE,
+} from 'src/withdraw/daily-checkin-coupon-issuer';
+import {
   CreateWithdrawFeeCouponDto,
   UpdateWithdrawFeeCouponDto,
 } from './dto/withdraw-fee-coupon.dto';
@@ -20,6 +24,38 @@ import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { roleHasAccess } from '../user-admin/schemas/user-admin.schema';
+
+/**
+ * Admin list views. `admin` (the default) hides system-issued Daily Rewards
+ * coupons so the operator list reads exactly as it did before they existed;
+ * `daily_checkin` is the opt-in "System-issued (Daily Rewards)" view.
+ */
+const WITHDRAW_FEE_COUPON_LIST_SOURCES = ['admin', 'daily_checkin'] as const;
+type WithdrawFeeCouponListSource =
+  (typeof WITHDRAW_FEE_COUPON_LIST_SOURCES)[number];
+
+function parseListSource(raw: unknown): WithdrawFeeCouponListSource {
+  if (raw === undefined || raw === null || raw === '') {
+    return 'admin';
+  }
+  if (
+    typeof raw === 'string' &&
+    (WITHDRAW_FEE_COUPON_LIST_SOURCES as readonly string[]).includes(raw)
+  ) {
+    return raw as WithdrawFeeCouponListSource;
+  }
+  throw new BadRequestException(
+    `source must be one of: ${WITHDRAW_FEE_COUPON_LIST_SOURCES.join(', ')}`,
+  );
+}
+
+/**
+ * A system-issued coupon's terms are fixed at issue (one use, one member,
+ * lane currency, D6 expiry) and back the reconciliation invariant "coupons
+ * issued = completed cycles, redemptions <= issued". Operators may only
+ * disable or re-enable one — the incident revoke path.
+ */
+const SYSTEM_COUPON_EDITABLE_FIELDS = new Set(['disabled']);
 
 type CouponPrivilegeShape = {
   discount_mode: WithdrawFeeDiscountMode;
@@ -37,11 +73,22 @@ export class WithdrawFeeCouponsService {
     private readonly connection: Connection,
   ) {}
 
-  async list(params: { page?: number; limit?: number; search?: string }) {
+  async list(params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    source?: string;
+  }) {
+    const source = parseListSource(params.source);
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params.limit) || 20));
     const skip = (page - 1) * limit;
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = {
+      source:
+        source === 'daily_checkin'
+          ? DAILY_CHECKIN_COUPON_SOURCE
+          : { $ne: DAILY_CHECKIN_COUPON_SOURCE },
+    };
     if (params.search?.trim()) {
       const q = escapeRegexLiteral(params.search.trim().slice(0, 100));
       filter.$or = [
@@ -159,6 +206,7 @@ export class WithdrawFeeCouponsService {
         if (!existing) {
           throw new NotFoundException('Coupon not found');
         }
+        this.assertSystemCouponEdit(existing.source, dto, actor);
 
         const discountMode = dto.discount_mode ?? existing.discount_mode;
         const discountValue =
@@ -225,6 +273,12 @@ export class WithdrawFeeCouponsService {
 
         await existing.save({ session });
         updated = existing.toObject() as unknown as Record<string, unknown>;
+        // A system-issued code is a bearer secret the issuer never writes to
+        // the activity trail; the row names the coupon by entity_id instead.
+        // The Daily Rewards label follows the coupon's own source: an admin
+        // may author a code with the system shape, which only hides the code.
+        const systemIssued = existing.source === DAILY_CHECKIN_COUPON_SOURCE;
+        const auditCode = auditableCouponCode(existing.code, existing.source);
         await this.adminActivity.appendRequired(
           {
             actor_type: 'admin',
@@ -233,9 +287,14 @@ export class WithdrawFeeCouponsService {
             action: 'fee_coupon.updated',
             entity_type: 'withdraw_fee_coupon',
             entity_id: String(existing._id),
-            summary: `Updated fee coupon ${existing.code}`,
+            summary: systemIssued
+              ? 'Updated a Daily Rewards fee coupon'
+              : auditCode !== undefined
+                ? `Updated fee coupon ${auditCode}`
+                : 'Updated fee coupon',
             metadata: {
-              code: existing.code,
+              ...(auditCode !== undefined ? { code: auditCode } : {}),
+              ...(systemIssued ? { source: DAILY_CHECKIN_COUPON_SOURCE } : {}),
               disabled: existing.disabled,
               discount_mode: existing.discount_mode,
             },
@@ -246,6 +305,34 @@ export class WithdrawFeeCouponsService {
       return updated!;
     } finally {
       await session?.endSession();
+    }
+  }
+
+  /**
+   * Only a superadmin may enable or disable a system-issued Daily Rewards
+   * coupon (owner 2026-09-27). The rule follows the coupon's source, so it
+   * holds even if a future issuer writes a shape that is not elevated.
+   */
+  private assertSystemCouponEdit(
+    source: string | undefined,
+    dto: UpdateWithdrawFeeCouponDto,
+    actor: AdminActor,
+  ): void {
+    if (source !== DAILY_CHECKIN_COUPON_SOURCE) {
+      return;
+    }
+    if (!roleHasAccess(actor.role, 'superadmin')) {
+      throw new ForbiddenException(
+        'Only a superadmin can enable or disable system-issued Daily Rewards coupons.',
+      );
+    }
+    const changed = Object.entries(dto)
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key);
+    if (changed.some((key) => !SYSTEM_COUPON_EDITABLE_FIELDS.has(key))) {
+      throw new BadRequestException(
+        'System-issued Daily Rewards coupons can only be enabled or disabled.',
+      );
     }
   }
 

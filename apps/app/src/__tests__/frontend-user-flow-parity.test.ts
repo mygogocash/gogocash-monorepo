@@ -101,6 +101,21 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer browses every live brand coupon in one list, soonest to expire first, and opens the brand behind one to redeem it.",
   },
   {
+    appFile: "app/flash-sale.tsx",
+    expectedLinks: ['"/coupons"'],
+    landmarks: [
+      "useFlashSale",
+      "FlashSaleCountdown",
+      "BrandDetailLink",
+      "FLASH_SALE_PROMOTIONS_HREF",
+    ],
+    routeId: "flashSale",
+    routeMarkers: ["FlashSaleScreenV2", "isFlashSaleEnabled()"],
+    screenFiles: ["src/screens/v2/flashSale/FlashSaleScreenV2.tsx"],
+    userFlow:
+      "Customer opens the live Flash Sale from the Home bar, follows its server-clock countdown, and opens a deal's brand page.",
+  },
+  {
     appFile: "app/category/[name].tsx",
     expectedLinks: [
       "encodeURIComponent(category)",

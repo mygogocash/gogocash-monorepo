@@ -252,6 +252,8 @@ export class PdpaExportService {
       ['commerceOrders', bundle.commerceOrders.length],
       ['playIntegrityChallenges', bundle.playIntegrityChallenges.length],
       ['playIntegrityVerdicts', bundle.playIntegrityVerdicts.length],
+      ['dailyCheckins', bundle.dailyCheckins.length],
+      ['dailyCheckinCoupons', bundle.dailyCheckinCoupons.length],
       ['campaignUpdates', bundle.campaignUpdates.length],
       ['campaignUpdatesReadState', bundle.campaignUpdatesReadState ? 1 : 0],
     ] as const;

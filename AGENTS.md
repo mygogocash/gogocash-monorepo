@@ -41,6 +41,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
+- **Daily Rewards check-in** — A 7-day Bangkok-day check-in pays at most 50 non-withdrawable points a day that never count toward prize rank. Day 7 can issue one member-bound THB fee-waiver coupon, which has its own brake. `knowledge/rewards/daily-checkin.md`
 - **Missing GoGoQuest reward** — CS intake then admin audit for a claimed-missing quest reward. No ad-hoc ledger writes. `knowledge/rewards/missing-quest-reward.md`
 - **Referral cash bonus** — An inviter earns 15% of their invited friend's cashback; promote only as a share of the friend's cashback, never of spend. `knowledge/rewards/referral-cash-bonus.md`
 - **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
@@ -181,6 +182,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## rewards
 
+- **Daily Rewards check-in** — A 7-day Bangkok-day check-in pays at most 50 non-withdrawable points a day that never count toward prize rank. Day 7 can issue one member-bound THB fee-waiver coupon, which has its own brake. `knowledge/rewards/daily-checkin.md`
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`
 - **Missing GoGoQuest reward** — CS intake then admin audit for a claimed-missing quest reward. No ad-hoc ledger writes. `knowledge/rewards/missing-quest-reward.md`
 - **Quest media** — Quest hero and how-to art follows admin uploads, never bundled PNGs. `knowledge/rewards/quest-media.md`
@@ -196,6 +198,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Foldable dual-pane customer UI** — Customer-app plan for Galaxy Z Fold / Flip and future Apple foldables — hinge-aware dual-pane, not width-only tablet chrome. `knowledge/surfaces/foldable-dual-pane.md`
 - **Theme scope** — Dark mode is customer-app only. Admin stays single-theme. Control outlines vs decorative hairlines. `knowledge/surfaces/theme-scope.md`
 - **v2 design system** — Gojek-pattern v2 shell — per-service hues, v2 tokens and primitives, colour never on money, motion rationing. `knowledge/surfaces/v2-design-system.md`
+- **v2 Home engagement surfaces** — Operator notes for Flash Sale and the floating widget on v2 Home. Real values only, one live campaign or widget per market, and server flags as the runtime brake. `knowledge/surfaces/v2-home-engagement.md`
 
 ## testing
 

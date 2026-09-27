@@ -421,8 +421,12 @@ describe('PointService', () => {
         ),
       ).resolves.toBe(durable);
 
+      // Typed so the partial `uniq_point_idempotency_key` index serves it: a
+      // bare equality is a COLLSCAN of the whole points ledger.
       expect(pointModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { idempotency_key: durable.idempotency_key },
+        {
+          idempotency_key: { $eq: durable.idempotency_key, $type: 'string' },
+        },
         {
           $setOnInsert: {
             user_id: new Types.ObjectId(userId),
@@ -515,7 +519,9 @@ describe('PointService', () => {
       await expect(
         service.addPointsToUser(userId, 75, 991, 'quest_task_v2', key),
       ).resolves.toBe(winner);
-      expect(pointModel.findOne).toHaveBeenCalledWith({ idempotency_key: key });
+      expect(pointModel.findOne).toHaveBeenCalledWith({
+        idempotency_key: { $eq: key, $type: 'string' },
+      });
       expect(constructedPointDocs).toHaveLength(0);
     });
 
@@ -591,8 +597,13 @@ describe('PointService', () => {
 
     it('given an idempotency key > writes a remove-type ledger row', async () => {
       const captured: Record<string, unknown>[] = [];
+      const filters: unknown[] = [];
       const service = buildPointService({
-        findOneAndUpdate: (_f: unknown, update: Record<string, unknown>) => {
+        findOneAndUpdate: (
+          filter: unknown,
+          update: Record<string, unknown>,
+        ) => {
+          filters.push(filter);
           const doc = (update as { $setOnInsert: Record<string, unknown> })
             .$setOnInsert;
           captured.push(doc);
@@ -616,6 +627,10 @@ describe('PointService', () => {
       expect(captured[0].type).toBe('remove');
       expect(captured[0].point).toBe(250);
       expect(captured[0].idempotency_key).toBe('k1');
+      // Index-served upsert; $setOnInsert still seeds the key on insert.
+      expect(filters).toEqual([
+        { idempotency_key: { $eq: 'k1', $type: 'string' } },
+      ]);
     });
 
     it('given a fresh insert > emits points_clawed_back with the real action', async () => {
@@ -749,6 +764,7 @@ describe('PointService', () => {
     });
 
     it('given a concurrent duplicate-key race > returns the winning row instead of throwing', async () => {
+      const winnerFilters: unknown[] = [];
       const winner = {
         user_id: new Types.ObjectId(USER),
         point: 250,
@@ -762,11 +778,17 @@ describe('PointService', () => {
           exec: () =>
             Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
         }),
-        findOne: () => ({ exec: () => Promise.resolve(winner) }),
+        findOne: (filter: unknown) => {
+          winnerFilters.push(filter);
+          return { exec: () => Promise.resolve(winner) };
+        },
       });
       await expect(
         service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1'),
       ).resolves.toMatchObject({ idempotency_key: 'k1', type: 'remove' });
+      expect(winnerFilters).toEqual([
+        { idempotency_key: { $eq: 'k1', $type: 'string' } },
+      ]);
     });
 
     it('given an empty idempotency key > rejects', async () => {

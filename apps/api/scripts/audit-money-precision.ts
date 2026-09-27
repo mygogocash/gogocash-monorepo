@@ -257,6 +257,22 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     note: 'Point ledger delta; writers require safe integers.',
   },
 
+  // ── Daily Rewards (points snapshots beside the ledger) ───────────────────
+  {
+    collection: 'daily_checkins',
+    field: 'points',
+    assetScale: POINTS,
+    source: 'src/daily-checkin/schemas/daily-checkin.schema.ts:43',
+    note: 'Base points one check-in granted (schema min 1, max 50); must equal the points row keyed point_idempotency_key.',
+  },
+  {
+    collection: 'rewarded_ad_permits',
+    field: 'boost_points',
+    assetScale: POINTS,
+    source: 'src/ads/schemas/rewarded-ad-permit.schema.ts:69',
+    note: 'Daily Rewards ad boost snapshotted at permit issue; the SSV callback mints exactly this value (schema validator: integer).',
+  },
+
   // ── usermycashbacks (legacy MyCashback wallet) ───────────────────────────
   {
     collection: 'usermycashbacks',
@@ -376,14 +392,14 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'withdraw_fee_coupons',
     field: 'discount_value',
     assetScale: byCurrency('currency', WITHDRAW_SCALES),
-    source: `${FEE_COUPON}:39`,
+    source: `${FEE_COUPON}:47`,
     note: 'Amount when discount_mode is an amount; a percentage otherwise (then the scale check is conservative).',
   },
   {
     collection: 'withdraw_fee_coupons',
     field: 'min_withdraw_amount',
     assetScale: byCurrency('currency', WITHDRAW_SCALES),
-    source: `${FEE_COUPON}:93`,
+    source: `${FEE_COUPON}:101`,
     note: 'Minimum withdrawal for the coupon to apply.',
   },
   ...(

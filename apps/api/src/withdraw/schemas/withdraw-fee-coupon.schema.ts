@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 export type WithdrawFeeCouponDocument = HydratedDocument<WithdrawFeeCoupon>;
 
@@ -10,6 +10,14 @@ export const WITHDRAW_FEE_DISCOUNT_MODES = [
 ] as const;
 export type WithdrawFeeDiscountMode =
   (typeof WITHDRAW_FEE_DISCOUNT_MODES)[number];
+
+/**
+ * Who minted a coupon. Absent means admin-authored (every row that existed
+ * before Daily Rewards). Expand-only: add values, never rename or remove.
+ */
+export const WITHDRAW_FEE_COUPON_SOURCES = ['daily_checkin'] as const;
+export type WithdrawFeeCouponSource =
+  (typeof WITHDRAW_FEE_COUPON_SOURCES)[number];
 
 @Schema({ collection: 'withdraw_fee_coupons', timestamps: true })
 export class WithdrawFeeCoupon {
@@ -91,9 +99,51 @@ export class WithdrawFeeCoupon {
 
   @Prop({ type: Number, required: false, min: 0 })
   min_withdraw_amount?: number;
+
+  /**
+   * Daily Rewards (D6/D7): the only member who may look up, preview or redeem
+   * this coupon. Absent on admin-authored coupons, which stay redeemable by
+   * any member exactly as before.
+   */
+  @Prop({ type: Types.ObjectId, ref: 'User', required: false })
+  assigned_user_id?: Types.ObjectId;
+
+  @Prop({ type: String, required: false, enum: WITHDRAW_FEE_COUPON_SOURCES })
+  source?: WithdrawFeeCouponSource;
+
+  /**
+   * Issuance idempotency key, `daily_checkin:{userId}:{cycleId}`. Unique where
+   * present, so one completed cycle can never mint a second coupon.
+   */
+  @Prop({ type: String, required: false })
+  source_key?: string;
 }
 
 export const WithdrawFeeCouponSchema =
   SchemaFactory.createForClass(WithdrawFeeCoupon);
 
 WithdrawFeeCouponSchema.index({ disabled: 1, start_at: 1, end_at: 1 });
+
+// Expand-only indexes for Daily Rewards. No pre-existing document carries
+// either field, so neither build can conflict; attest both with listIndexes
+// before DAILY_CHECKIN_COUPON_ENABLED turns on.
+WithdrawFeeCouponSchema.index(
+  { assigned_user_id: 1 },
+  { name: 'withdraw_fee_coupon_assigned_user_id', sparse: true },
+);
+WithdrawFeeCouponSchema.index(
+  { source_key: 1 },
+  {
+    name: 'uniq_withdraw_fee_coupon_source_key',
+    unique: true,
+    partialFilterExpression: { source_key: { $type: 'string' } },
+  },
+);
+// D8 budget alert: after each issued coupon the claim counts one Bangkok day's
+// `{ source: 'daily_checkin', createdAt: { $gte, $lt } }`. Neither unique nor
+// partial, so the build cannot fail on existing rows and the planner never has
+// to prove a subset; admin-authored rows index under `source: null`.
+WithdrawFeeCouponSchema.index(
+  { source: 1, createdAt: 1 },
+  { name: 'withdraw_fee_coupon_source_created_at' },
+);

@@ -13,11 +13,16 @@ describe('quest-task-v2-leaderboard', () => {
     expect(questTaskV2LedgerKeyPrefix(questId)).toBe(`quest:${questId}:task:`);
   });
 
-  it('questTaskV2LedgerKeyPrefixRange > given quest id > then emits index-usable gte/lt bounds', () => {
+  it('questTaskV2LedgerKeyPrefixRange > given quest id > then emits index-usable gte/lt bounds typed as string', () => {
     const prefix = `quest:${questId}:task:`;
-    expect(questTaskV2LedgerKeyPrefixRange(questId)).toEqual({
+    // `$type: 'string'` is load-bearing: `uniq_point_idempotency_key` is
+    // partial on `{ $type: 'string', $gt: '' }` and the planner only uses a
+    // partial index when the query implies its filter. Without it the
+    // leaderboard $match is a COLLSCAN (see point-ledger-keyed-writes e2e).
+    expect(questTaskV2LedgerKeyPrefixRange(questId)).toStrictEqual({
       $gte: prefix,
       $lt: `${prefix}\uffff`,
+      $type: 'string',
     });
     // Award and compensation keys stay inside the closed-open range.
     const award = `${prefix}user:u1:epoch:0`;
@@ -49,9 +54,14 @@ describe('quest-task-v2-leaderboard', () => {
   it('buildTaskV2QuestRankPipeline > given optional userId > then scopes match and drops non-positive nets', () => {
     const userId = new Types.ObjectId().toHexString();
     const pipeline = buildTaskV2QuestRankPipeline(questId, userId);
-    expect(pipeline[0]).toEqual({
+    const prefix = `quest:${questId}:task:`;
+    expect(pipeline[0]).toStrictEqual({
       $match: {
-        idempotency_key: questTaskV2LedgerKeyPrefixRange(questId),
+        idempotency_key: {
+          $gte: prefix,
+          $lt: `${prefix}￿`,
+          $type: 'string',
+        },
         type: { $in: ['add', 'remove'] },
         user_id: new Types.ObjectId(userId),
       },

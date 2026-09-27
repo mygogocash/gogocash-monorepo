@@ -26,6 +26,7 @@ const expectedRouteIds = [
   "category",
   "categoryDetail",
   "coupons",
+  "flashSale",
   "shops",
   "shopDetail",
   "quest",
@@ -113,10 +114,11 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    // 62 includes the public v2 service directory, "You're in" (/welcome,
-    // Welcome & Get started), the v2 updates feed and the v2 support thread;
-    // legacy routes remain canonical.
-    expect(mobileParityRoutes).toHaveLength(62);
+    // 63 includes the public v2 service directory, the public Flash Sale page
+    // (plan 2026-09-27-v2-engagement), "You're in" (/welcome, Welcome & Get
+    // started), the v2 updates feed and the v2 support thread; legacy routes
+    // remain canonical.
+    expect(mobileParityRoutes).toHaveLength(63);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);

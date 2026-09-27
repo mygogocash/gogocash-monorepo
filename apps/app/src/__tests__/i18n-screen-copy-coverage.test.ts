@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { translateCopy } from "@mobile/i18n/messages";
+import { EN_VALUE_TO_KEY, MESSAGES, translateCopy } from "@mobile/i18n/messages";
+import {
+  DAILY_REWARDS_COPY,
+  DAILY_REWARDS_SHARED_COPY,
+} from "@mobile/rewards/dailyCheckin/dailyCheckinCopy";
+import { FLASH_SALE_COPY_STRINGS } from "@mobile/screens/home/flashSale/flashSaleCopy";
+import { FLOATING_WIDGET_COPY } from "@mobile/screens/home/floatingWidget/floatingWidgetCopy";
+import { MORE_FEED_COPY_KEYS } from "@mobile/screens/home/moreFeed/moreFeedCopy";
 import {
   formatWalletPageSummary,
   WALLET_TX_PAGE_SUMMARY_TEMPLATE,
@@ -878,6 +885,71 @@ describe("i18n screen copy coverage — referral invite and email sign-up codes"
       "Joined",
       "Opening Safari to finish with {provider}",
     ]);
+  });
+});
+
+/**
+ * v2 Home engagement surfaces (plan 2026-09-27-v2-engagement, I-i18n). Each
+ * surface keeps its strings in one copy module, so these cases walk the whole
+ * module rather than a hand-picked list: a string added to a module without a
+ * Thai and a Vietnamese line fails here instead of rendering English.
+ *
+ * A translation must also keep every `{placeholder}` from the English, or
+ * `formatCopyValues` has nowhere to put the server's number or time.
+ */
+const LOCALE_INVARIANT_COPY: ReadonlySet<string> = new Set([
+  // A bare points figure reads the same in every locale. It still needs a
+  // catalog entry, so the lookup is asserted by key instead of by change.
+  "+{points}",
+]);
+
+function copyPlaceholders(text: string): string[] {
+  return (text.match(/\{[a-zA-Z0-9_]+\}/g) ?? []).sort();
+}
+
+function expectEngagementCopyTranslated(strings: readonly string[]): void {
+  for (const locale of ["th", "vi"] as const) {
+    const englishFallback = strings.filter((english) => {
+      if (!LOCALE_INVARIANT_COPY.has(english)) {
+        return translateCopy(english, locale) === english;
+      }
+      const key = EN_VALUE_TO_KEY.get(english);
+      return key === undefined || MESSAGES[locale][key] !== english;
+    });
+    expect(englishFallback, `${locale} falls back to English`).toEqual([]);
+    const lostPlaceholders = strings.filter(
+      (english) =>
+        copyPlaceholders(translateCopy(english, locale)).join() !==
+        copyPlaceholders(english).join(),
+    );
+    expect(lostPlaceholders, `${locale} drops a placeholder`).toEqual([]);
+  }
+}
+
+describe("i18n screen copy coverage — v2 Home engagement", () => {
+  it("translates every Daily Rewards card and rules-sheet string to Thai and Vietnamese", () => {
+    expectEngagementCopyTranslated([
+      ...Object.values(DAILY_REWARDS_COPY),
+      ...Object.values(DAILY_REWARDS_SHARED_COPY),
+    ]);
+  });
+
+  it("translates every More from GoGoCash feed string to Thai and Vietnamese", () => {
+    // "Back to top" is the pill that appears with the feed.
+    expectEngagementCopyTranslated([...MORE_FEED_COPY_KEYS, "Back to top"]);
+  });
+
+  it("translates every Flash Sale bar and page string to Thai and Vietnamese", () => {
+    expectEngagementCopyTranslated(FLASH_SALE_COPY_STRINGS);
+  });
+
+  it("translates every floating widget string to Thai and Vietnamese", () => {
+    expectEngagementCopyTranslated(Object.values(FLOATING_WIDGET_COPY));
+  });
+
+  it("uses one Thai spelling for the See all promotions button on both surfaces", () => {
+    expect(translateCopy("See all promotions", "th")).toBe("ดูโปรโมชันทั้งหมด");
+    expect(translateCopy("See all promotions", "vi")).toBe("Xem tất cả khuyến mãi");
   });
 });
 

@@ -6,6 +6,7 @@ export type MobileRouteId =
   | "category"
   | "categoryDetail"
   | "coupons"
+  | "flashSale"
   | "shops"
   | "shopDetail"
   | "quest"
@@ -142,6 +143,17 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/coupons",
     nativePath: "/coupons",
     title: "Coupons",
+    featureGroup: "discovery",
+    requiresAuth: false,
+  },
+  // The page behind v2 Home's pinned Flash Sale bar (plan
+  // 2026-09-27-v2-engagement, owner decision D10). Public like the rest of
+  // discovery; with the build flag off the route redirects to /coupons.
+  {
+    id: "flashSale",
+    webPath: "/flash-sale",
+    nativePath: "/flash-sale",
+    title: "Flash Sale",
     featureGroup: "discovery",
     requiresAuth: false,
   },

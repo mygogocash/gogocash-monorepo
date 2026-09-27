@@ -979,3 +979,53 @@ describe('ops.account.erasure_incomplete', () => {
     expect(rendered.subject).not.toContain('0 ');
   });
 });
+
+/**
+ * D8 (owner decision 2026-09-27): more Daily Rewards free-withdrawal coupons
+ * in one Bangkok day than the limit. Each redeemed coupon is a withdrawal fee
+ * GoGoCash pays, so the reader needs the numbers, the time, and the two brakes
+ * — and never a coupon code or a member, which are not needed to act.
+ */
+describe('ops.rewards.daily_checkin_coupon_budget', () => {
+  it('given the day went past the limit > then it says how many, the limit, when, and both brakes', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.rewards.daily_checkin_coupon_budget',
+      {
+        count: '51',
+        threshold: '50',
+        occurredAt: '2026-10-02T05:00:00.000Z',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Daily Rewards — 51 free-withdrawal coupons issued today, over the daily limit of 50',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Issued today (Bangkok)', value: '51' },
+      { label: 'Daily limit', value: '50' },
+      { label: 'Went over at', value: '02-10-2026 (12:00)' },
+    ]);
+    // Brake one: stop new coupons. Brake two: cancel issued ones.
+    expect(rendered.text).toContain('DAILY_CHECKIN_COUPON_ENABLED');
+    expect(rendered.text).toContain('Points keep working');
+    expect(rendered.text).toMatch(/super admin/i);
+    expect(rendered.cta).toEqual({
+      label: 'Open coupons',
+      href: expect.stringMatching(/\/coupon\/withdraw-fee$/),
+    });
+    // Counts only: no coupon code shape, no member reference.
+    expect(rendered.text).not.toMatch(/FREEWD|member ref|user id/i);
+  });
+
+  it('given no numbers > then the headline still reads as a sentence', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.rewards.daily_checkin_coupon_budget',
+      {},
+    );
+
+    expect(rendered.subject).toBe(
+      'Daily Rewards — free-withdrawal coupons issued today are over the daily limit',
+    );
+    expect(rendered.rows).toBeUndefined();
+  });
+});

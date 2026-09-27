@@ -112,6 +112,11 @@ vi.mock("@mobile/account/invalidateCustomerWalletQueries", () => ({
 import { ApiError } from "@mobile/api/client";
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
 import { withdrawCommandStorageKey } from "@mobile/withdraw/withdrawCommandStorage";
+import {
+  handOffWithdrawCoupon,
+  takeWithdrawCouponHandoff,
+  WITHDRAW_COUPON_HANDOFF_TTL_MS,
+} from "@mobile/withdraw/withdrawCouponHandoff";
 
 function renderWithdrawScreen() {
   const queryClient = new QueryClient({
@@ -170,6 +175,7 @@ function enterValidWithdrawal() {
 describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
   beforeEach(() => {
     searchParams.current = {};
+    takeWithdrawCouponHandoff();
     backend.post.mockReset();
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
@@ -694,6 +700,29 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     expect(
       (screen.getByTestId("withdraw-coupon-input") as HTMLInputElement).value,
     ).toBe("FREEWD12");
+  });
+
+  it("prefills the coupon field from the in-memory handoff, with no code in the URL", () => {
+    // Daily Rewards hands a member-bound code off in memory and opens plain
+    // /withdraw, so the bearer code never reaches window.location.
+    handOffWithdrawCoupon("FREEWD-ABCD2345");
+    renderWithdrawScreen();
+    expect(
+      (screen.getByTestId("withdraw-coupon-input") as HTMLInputElement).value,
+    ).toBe("FREEWD-ABCD2345");
+    // One-shot: a later visit to /withdraw starts empty.
+    expect(takeWithdrawCouponHandoff()).toBeNull();
+  });
+
+  it("does not let an expired handoff prefill a later visit", () => {
+    handOffWithdrawCoupon(
+      "FREEWD-ABCD2345",
+      Date.now() - WITHDRAW_COUPON_HANDOFF_TTL_MS - 1,
+    );
+    renderWithdrawScreen();
+    expect(
+      (screen.getByTestId("withdraw-coupon-input") as HTMLInputElement).value,
+    ).toBe("");
   });
 
   it("surfaces the coupon 400 reason from Apply", async () => {

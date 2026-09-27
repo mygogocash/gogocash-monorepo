@@ -1,0 +1,34 @@
+import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import type { BreadcrumbItem } from "@/components/common/PageBreadCrumb";
+import BannerSubNav from "@/components/banner/BannerSubNav";
+import FlashSaleManager from "@/components/flash-sale/FlashSaleManager";
+import type { Metadata } from "next";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
+
+export const metadata: Metadata = {
+  title: "Flash Sale | GoGoCash Admin",
+  description:
+    "Schedule time-boxed Flash Sale campaigns of existing coupons and brands for v2 Home.",
+};
+
+const items: BreadcrumbItem[] = [
+  { label: "Home", href: "/" },
+  { label: "Home Page Banner", href: "/banner" },
+  { label: "Flash Sale" },
+];
+
+export default async function BannerFlashSalePage(props: DefaultAppPageProps) {
+  await awaitPageDynamicProps(props);
+  return (
+    <div>
+      <PageBreadcrumb pageTitle="Flash Sale" items={items} />
+      <div className="space-y-6">
+        <BannerSubNav />
+        <FlashSaleManager />
+      </div>
+    </div>
+  );
+}

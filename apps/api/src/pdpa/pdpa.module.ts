@@ -84,6 +84,7 @@ import {
 } from 'src/catalog/schemas/order.schema';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
+import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
 import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 
 @Module({
@@ -94,6 +95,9 @@ import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbo
     // The member's Play Integrity verdicts belong in their export. That module
     // imports nothing from here, so this adds no cycle.
     PlayIntegrityModule,
+    // The member's Daily Rewards check-ins and assigned coupons belong in their
+    // export. DailyCheckinModule imports nothing from here, so no cycle.
+    DailyCheckinModule,
     // The "GoGoCash updates" the member received. Registers only its own
     // schemas, so this adds no cycle.
     CampaignInboxDataModule,

@@ -44,6 +44,9 @@ import { SpendModule } from './spend/spend.module';
 import { SupportInboxModule } from './support-inbox/support-inbox.module';
 import { ChannelUsageModule } from './channel-usage/channel-usage.module';
 import { PlayIntegrityModule } from './play-integrity/play-integrity.module';
+import { DailyCheckinModule } from './daily-checkin/daily-checkin.module';
+import { FlashSaleModule } from './flash-sale/flash-sale.module';
+import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
 @Module({
@@ -92,6 +95,15 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     // Default OFF (PLAY_INTEGRITY_MODE). Also imported by WithdrawModule for
     // its guard; listed here so the challenge route's owner is explicit.
     PlayIntegrityModule,
+    // v2 Home engagement. Every server switch is fail-closed and read per
+    // request (DAILY_CHECKIN_ENABLED, FLASH_SALE_ENABLED,
+    // FLOATING_WIDGET_ENABLED), so these boot dark. RewardedAdsModule also
+    // imports DailyCheckinModule for the ad boost; listing it here keeps the
+    // Daily Rewards routes' owner explicit. The More feed (HOME_FEED_ENABLED)
+    // rides on OfferModule.
+    DailyCheckinModule,
+    FlashSaleModule,
+    FloatingWidgetModule,
     GoogleDriveModule,
     PointModule,
     // Poller ownership is separate from token presence: the web service keeps

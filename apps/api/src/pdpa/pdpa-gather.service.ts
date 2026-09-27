@@ -30,6 +30,7 @@ import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
 import { CommerceOrder } from 'src/catalog/schemas/order.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
+import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
@@ -132,6 +133,10 @@ export type PdpaDataBundle = {
   playIntegrityChallenges: Record<string, unknown>[];
   /** Device-check outcomes on money actions: labels and reasons only. */
   playIntegrityVerdicts: Record<string, unknown>[];
+  /** Daily Rewards check-ins: day, streak and points granted. */
+  dailyCheckins: Record<string, unknown>[];
+  /** Coupons issued to this member by Daily Rewards (never the code). */
+  dailyCheckinCoupons: Record<string, unknown>[];
   /** In-app "GoGoCash updates" received: campaign id, category, title, when. */
   campaignUpdates: Record<string, unknown>[];
   /** How far the member read that feed, or null when never opened. */
@@ -181,6 +186,8 @@ export class PdpaGatherService {
     @Optional()
     private readonly playIntegrityData?: PlayIntegrityMemberDataService,
     @Optional()
+    private readonly dailyCheckinData?: DailyCheckinMemberDataService,
+    @Optional()
     private readonly campaignInboxData?: CampaignInboxMemberDataService,
   ) {}
 
@@ -226,6 +233,7 @@ export class PdpaGatherService {
       commerceOrders,
       supportBundle,
       playIntegrityBundle,
+      dailyCheckinBundle,
       campaignInboxBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
@@ -262,6 +270,8 @@ export class PdpaGatherService {
           playIntegrityChallenges: [],
           playIntegrityVerdicts: [],
         }),
+      this.dailyCheckinData?.gatherForUser(userId) ??
+        Promise.resolve({ dailyCheckins: [], dailyCheckinCoupons: [] }),
       // Titles in the member's own locale, like the feed they read.
       this.campaignInboxData?.gatherForUser(
         userId,
@@ -328,6 +338,10 @@ export class PdpaGatherService {
       // Already allowlisted by the owning module.
       playIntegrityChallenges: playIntegrityBundle.playIntegrityChallenges,
       playIntegrityVerdicts: playIntegrityBundle.playIntegrityVerdicts,
+      // Already allowlisted by the owning module: no coupon code, ledger key
+      // or source key.
+      dailyCheckins: dailyCheckinBundle.dailyCheckins,
+      dailyCheckinCoupons: dailyCheckinBundle.dailyCheckinCoupons,
       campaignUpdates: campaignInboxBundle.campaignUpdates,
       campaignUpdatesReadState: campaignInboxBundle.campaignUpdatesReadState,
     };

@@ -22,3 +22,4 @@ Crediting itself runs through the point pipeline — see
 - [membership](./membership.md) — GoGoPass tiers and badge gating
 - [referral-cash-bonus](./referral-cash-bonus.md) — inviter earns 15% of the friend's cashback (raw split 70 / 19.5 / 10.5); promote only as a share of the friend's cashback, never of spend
 - [rewarded-ads](./rewarded-ads.md) — AdMob SSV mints `ad_reward` points; not withdrawable GGC
+- [daily-checkin](./daily-checkin.md) — v2 Daily Rewards: at most 50 points per Bangkok day, never counted toward prize rank; the Day-7 THB fee-waiver coupon has its own brake and stays off until the owner turns it on

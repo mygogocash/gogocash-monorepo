@@ -392,7 +392,16 @@ export class WithdrawController {
     );
   }
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  // Daily Rewards coupons are bearer codes bound to one member, and this route
+  // echoes coupon validity, so it is metered per member like coupons/lookup.
+  // The per-client ceiling keeps members behind one NAT from sharing a budget.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 30,
+    key: 'withdraw:preview-fee',
+    authenticatedPrincipal: { maxPerClient: 120 },
+  })
   @ApiBody({ type: PreviewWithdrawFeeDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()

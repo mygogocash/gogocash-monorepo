@@ -44,6 +44,11 @@ export const FORBIDDEN_PII_KEYS: ReadonlySet<string> = new Set([
   "href",
   "deeplink",
   "tracking_link",
+  // Coupon codes are bearer secrets (v2 Daily Rewards free-withdrawal
+  // coupon). No event declares these keys; listing them keeps a future
+  // schema edit from shipping one.
+  "code",
+  "coupon_code",
   // In-app support chat + updates (plan §13 T11 / §15): message text, push
   // copy, attachment names and links, and in-app routes must never ride a
   // spread into PostHog. `path` is safe to forbid: no catalogued event
@@ -294,6 +299,19 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   admin_export_downloaded: ["export_type", "row_count"],
   admin_search_performed: ["search_scope", "result_count"],
   cms_content_published: ["collection", "locale", "time_to_publish_h"],
+  // v2 Home engagement
+  daily_reward_viewed: ["state", "cycle_day"],
+  daily_reward_claim_tapped: ["cycle_day"],
+  daily_reward_boost_tapped: ["cycle_day"],
+  daily_reward_coupon_use_tapped: [],
+  withdraw_fee_coupon_issued: ["source", "discount_mode"],
+  home_feed_item_clicked: ["item_kind", "position", "page_index"],
+  home_feed_end_reached: ["items_seen", "pages", "reason"],
+  flash_sale_viewed: ["campaign_id", "status"],
+  flash_sale_item_clicked: ["campaign_id", "item_kind", "position"],
+  floating_widget_viewed: ["widget_id"],
+  floating_widget_clicked: ["widget_id", "destination_kind"],
+  floating_widget_dismissed: ["widget_id"],
 };
 
 function truncateValue(value: unknown): unknown {
