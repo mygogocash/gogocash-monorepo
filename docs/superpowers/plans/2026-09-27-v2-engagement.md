@@ -9,7 +9,7 @@ Inputs: four read-only feature scouts. Their surprising claims were checked agai
 ## TL;DR
 
 - **What ships:** four v2-only Home surfaces, each behind a fail-closed client flag and a fail-closed server kill switch. With every flag off, the app behaves exactly as it does today.
-  1. **Daily Rewards.** A Gojek-style 7-day check-in track that replaces the v2 Daily Bonus card. It pays GoGoQuest Points, at most 50 per Bangkok day. Completing Day 7 also issues one free-withdrawal (fee-waiver) coupon, bound to the member and used through the existing `/withdraw?coupon=` prefill. Ads are an optional **boost** and never **gate** the check-in.
+  1. **Daily Rewards.** A Gojek-style 7-day check-in track that replaces the v2 Daily Bonus card. It pays GoGoQuest Points, at most 50 per Bangkok day. Completing Day 7 also issues one free-withdrawal (fee-waiver) coupon, bound to the member. The card's "Use" hands the code to the withdraw screen through a one-shot in-memory handoff and opens plain `/withdraw`, so the code never goes in a URL. Ads are an optional **boost** and never **gate** the check-in.
   2. **More from GoGoCash.** A two-column promotion feed at the bottom of Home. It loads 20 items per page from one new server-composed endpoint and stops at 60 items with a "See all promotions" link.
   3. **Flash Sale.** An admin-curated, time-boxed strip directly under the service grid. It shows a real countdown and real server values only, with no invented prices, "sold" counts, or boosted rates.
   4. **Floating widget.** An admin-configured, animated bubble on v2 Home. It can be dragged anywhere, snaps to the nearest side edge, and opens a closed in-app destination or an allow-listed https link.
@@ -32,7 +32,7 @@ Every one of these has a recommended default. Slices marked as blocked wait for 
 | D3 | What counts as the daily action | **Opening the app and tapping Claim.** Server-authenticated, one claim per Bangkok day. Affiliate clicks, Shop Now, GoGoTrack mints and GoGoLink are **not** rewarded. | Paying for affiliate clicks is incentivised traffic, which breaks network terms and pollutes attribution (see the gogocash-activation skill). The Day-7 coupon only has value to members who hold real withdrawable cashback, so it already pulls them toward shopping. | none |
 | D4 | Role of rewarded ads | **Boost, not gate.** After claiming, a member can watch one ad per day for `boost = min(base, 50 − base)` extra points: +5/+10/+15/+20/+25/+15/0, so day totals are 10/20/30/40/50/50/50 and never exceed 50. **Retire the standalone 5-a-day Daily Bonus in v2.** The legacy shell is unchanged. | Web has no ad SDK (`supportsRewardedAd:false`) and iOS ATT limits ads, so gating would lock out web, LINE and iOS members. The SSV mint is already the only trusted mint. The boost ships dark while `REWARDED_ADS_ENABLED` stays off. | S12, boost UI in A1 |
 | D5 | Do check-in points count toward the monthly GoGoQuest prize rank? | **No, not in v1.** Rows use action `daily_checkin`, `conversion_id: 0`, and a non-quest key, which excludes them from all three leaderboard paths by construction. The rules sheet discloses this. The label stays "GoGoQuest Points". | Prize rank pays out withdrawable cash. Up to about 1,075 points a month from taps and ads would shift the prize distribution. Revisit after 30 days of claim data, for example through a capped `quest_task_v2` daily task. | S11 key/action |
-| D6 | Free-withdrawal coupon terms | **One `waive` coupon per completed cycle. It is valid for 30 Bangkok days, with at most 1 unused at a time.** A Day 7 claimed while the member already holds an active coupon grants points only, and the card says so. **THB bank transfer only in v1**: in non-TH lanes Day 7 grants points only and the card explains why. A coupon restored after an admin reject keeps its expiry, extended to 7 days from the restore if less than that remains. GoGoPass interplay is handled with rules-sheet copy only. | This bounds liability to one outstanding waiver per member. The USD manual/stablecoin lane does not apply coupons (withdraw.service.ts bank-transfer lane only). A coupon and a GoGoPass waiver cannot both apply to the same withdrawal. Either way the member pays no fee, so v1 needs copy, not new withdraw UX. | S10, S11 coupon branch, D3-admin |
+| D6 | Free-withdrawal coupon terms | **One `waive` coupon per completed cycle. It is valid for 30 Bangkok days, with at most 1 unused at a time.** A Day 7 claimed while the member already holds an active coupon grants points only, and the card says so. **THB bank transfer only in v1**: in non-TH lanes Day 7 grants points only and the card explains why. A coupon restored after an admin reject keeps its expiry, extended to 7 days from the restore if less than that remains. It is not restored when the member already holds another active Daily Rewards coupon (`restore_skipped`). GoGoPass interplay is handled with rules-sheet copy only. | This bounds liability to one outstanding waiver per member. The USD manual/stablecoin lane does not apply coupons (withdraw.service.ts bank-transfer lane only). A coupon and a GoGoPass waiver cannot both apply to the same withdrawal. Either way the member pays no fee, so v1 needs copy, not new withdraw UX. | S10, S11 coupon branch, D3-admin |
 | D7 | Who can receive the coupon | **A verified phone (`verified_phone_e164`, unique index `uniq_user_verified_phone_e164`) and no scheduled deletion.** Points stay open to every signed-in member who has accepted terms. | This blunts multi-account farming at the cheapest point in the flow. The card shows the reason a member is ineligible and links to the existing profile phone verification. | S11 |
 | D8 | Cost ceiling before the coupon flag turns on | **You set a monthly issuance budget and an alert threshold.** Suggested alert: more than 50 coupons issued per Bangkok day, or more than 1,000 THB of redeemed waivers per month, whichever comes first. | The waiver cost is `FeeRate.fee_withdraw_thb` for each redemption. The live value is admin-configured and has not been verified (test fixtures use 20 to 30 THB). The natural cap is about 4.3 coupons per member per month. The production user base was about 800 accounts on 2026-08-16. | coupon flag only |
 | D9 | Data source for More from GoGoCash | **New public `GET /offer/home-feed`, composed on the server** with an opaque cursor, market scoping, and a 5-minute snapshot. This is a public contract change, so it is Gate 1. | The alternative, composing on the client, inherits three problems: public `GET /offer` has no sort (offer.service.ts ~1063-1072), so pages repeat or skip rows; its payloads are heavy; and `public-coupons` has no market scoping, so VN and PH sessions would see Thai coupons. | S13 (A2 falls back to client-compose if rejected) |
@@ -61,10 +61,10 @@ overlays (siblings of HomeScrollFrame inside phoneFrame):
   HomeV2FloatingWidget (draggable, edge-snapped, clamped to overlay bounds)
 ```
 
-**Bottom-inset rule.** One helper, owned by I-home: `overlayBottom = tabBarHeight + insets.bottom + 12 + (flashBarVisible ? FLASH_BAR_HEIGHT + 8 : 0)`. The Flash Sale bar itself sits at `tabBarHeight + insets.bottom + 8`, and Home's scroll content gets matching bottom padding while the bar shows, so it never hides the last row.
+**Bottom-inset rule.** One helper, owned by I-home: `overlayBottom = tabBarHeight + insets.bottom + 12 + (flashBarVisible ? overlayHeight + 8 : 0)`. `flashBarVisible` and `overlayHeight` are the two arguments of `HomeV2FlashSaleBar`'s `onVisibilityChange(visible, overlayHeight)`. `overlayHeight` is the room the docked bar takes above its `bottom`: the plate plus the room above it for the × badge. It is measured once the bar is laid out, grows with larger text, and before the first layout equals `flashSaleBarOverlayEstimate(fontScale)`. The bar reports `(false, 0)` when hidden or unmounted and calls again whenever the value changes. `FLASH_BAR_HEIGHT` is only the plate's minimum height, so never lift by it. The Flash Sale bar itself sits at `tabBarHeight + insets.bottom + 8`, and Home's scroll content gets bottom padding sized from the same `overlayHeight` while the bar shows, so it never hides the last row.
 
 - BackToTopPill sits at `overlayBottom`, centred.
-- The widget's y position is clamped to `[headerBottom + 8, screenH − overlayBottom − 64]`.
+- The widget's y position is clamped to `[headerBottom + 22, screenH − overlayBottom − 64]`. The top gap is 22dp, not 8dp: the × badge's 44dp hit box is centred on the bubble's corner, so it reaches 22dp above the bubble and would otherwise sit under the pinned header, which takes its taps.
 - The widget snaps to the left or right edge (16dp inset), so it never collides with the centred pill.
 - Flash Sale is the pinned bar. The pill and the widget sit above it while it shows.
 
@@ -108,7 +108,7 @@ All surfaces share these rules:
 | unclaimed | — | "Claim today's +{points}" |
 | claimed | "Come back tomorrow for +{next}" | Secondary "Watch a video for +{boost}" only if the ads flag is on, `supportsRewardedAd` is true, and `boost.available` |
 | boost pending | "We're confirming your bonus" | Reuses the DailyBonus pending semantics |
-| Day-7 coupon active | "Free withdrawal ready · Use by {date}" | "Use" → `router.push('/withdraw?coupon=CODE')` |
+| Day-7 coupon active | "Free withdrawal ready · Use by {date}" | "Use" → `handOffWithdrawCoupon(code)`, then `router.push` to plain `/withdraw`. The withdraw screen takes the code once on mount to prefill the coupon field. No `?coupon=` and no code in any URL |
 | coupon ineligible | "Verify your phone to receive your free withdrawal" (or the lane or holding reason) | Link to `profileVerifyPhone` |
 | coupon redeemed or expired | Quiet caption | — |
 
@@ -120,7 +120,7 @@ All surfaces share these rules:
 - server 404 `DAILY_CHECKIN_DISABLED`: the card unmounts and the slot collapses
 - claim in flight: spinner, and retries reuse the same `Idempotency-Key`
 - replay (`replayed:true`): treated as success, then refetch
-- terms not accepted: the existing TermsAcceptance flow
+- terms not accepted: the existing TermsAcceptance flow. Claiming needs the latest Terms, so stale Terms answer `428 TERMS_REACCEPTANCE_REQUIRED` and the card shows "Accept the latest Terms to claim"
 - day rollover while the card is open: refetch on focus, on AppState `active`, and at `next_reset_at`
 
 **Motion**
@@ -249,7 +249,7 @@ The member is always taken from `req.user.sub` and never from the body or params
 
 | Route | Guards | Response / notes |
 |---|---|---|
-| `GET /rewards/daily-checkin` | `FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard` (30/min), `@TermsAccess('essential')` | `{ day_key, timezone:'Asia/Bangkok', next_reset_at, daily_point_cap:50, schedule_version, cycle:{ current_day, claimed_today, streak_length, days:[{day, points, reward:'points'\|'points_and_withdraw_fee_waiver', state:'claimed'\|'today'\|'upcoming'}] }, boost:{available, points, claimed}\|null, coupon:{ status:'none'\|'active'\|'redeemed'\|'expired', code?, expires_at?, currency?, eligible, ineligible_reason?:'phone_unverified'\|'lane_unsupported'\|'deletion_scheduled'\|'already_holding' } }`. `404 {code:'DAILY_CHECKIN_DISABLED'}` when off. `503 {code:'DAILY_CHECKIN_MISCONFIGURED'}` on a bad schedule or TTL. |
+| `GET /rewards/daily-checkin` | `FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard` (30/min), `@TermsAccess('current_required')` (owner 2026-09-27: claiming needs the latest Terms; stale Terms answer `428 TERMS_REACCEPTANCE_REQUIRED`) | `{ day_key, timezone:'Asia/Bangkok', next_reset_at, daily_point_cap:50, schedule_version, cycle:{ current_day, claimed_today, streak_length, days:[{day, points, reward:'points'\|'points_and_withdraw_fee_waiver', state:'claimed'\|'today'\|'upcoming'}] }, boost:{available, points, claimed}\|null, coupon:{ status:'none'\|'active'\|'redeemed'\|'expired', code?, expires_at?, currency?, eligible, ineligible_reason?:'phone_unverified'\|'lane_unsupported'\|'deletion_scheduled'\|'already_holding' } }`. `404 {code:'DAILY_CHECKIN_DISABLED'}` when off. `503 {code:'DAILY_CHECKIN_MISCONFIGURED'}` on a bad schedule or TTL. |
 | `GET /rewards/daily-checkin/schedule` | public, RateLimit | `{ days:[{day, points, reward}], daily_point_cap }` for the guest preview. 404 when off. |
 | `POST /rewards/daily-checkin/claim` | same as GET, RateLimit 10/min/user, `Idempotency-Key` header required, body `{}` | `200 { ...status, granted:{points, cycle_day, streak_length, coupon_issued}, replayed }`. A second claim on the same day returns the original grant with `replayed:true` (200, not 409). |
 | `POST /ads/rewarded/permit` `{placementId:'daily_checkin_boost'}` | existing guards | `403 DAILY_CHECKIN_BOOST_UNAVAILABLE` unless today is claimed and the boost is unclaimed. The permit snapshots `day_key` and `boost_points`. The SSV mint uses action `daily_checkin_boost` and key `ssv:{txn}`. |
@@ -337,7 +337,7 @@ Redemption stays on the existing `withdraw_requested` funnel. No per-impression 
   - Motion preset picker with an in-browser preview (CSS keyframes that match the presets).
   - Destination picker: a closed key dropdown plus a param field, or an https URL.
   - Schedule, priority, and an enabled toggle.
-- **Withdraw-fee coupons:** the list hides `source='daily_checkin'` by default. An opt-in filter, "System-issued (Daily Rewards)", shows the assigned member, expiry, and redemption status. Bulk-disable of that filter is the fastest way to revoke issued coupons during an incident.
+- **Withdraw-fee coupons:** the list hides `source='daily_checkin'` by default. An opt-in filter, "System-issued (Daily Rewards)", shows the assigned member, expiry, and redemption status. Bulk-disable of that filter is the fastest way to revoke issued coupons during an incident. Only a superadmin may enable or disable a system-issued Daily Rewards coupon (owner 2026-09-27). The API enforces this from the coupon's `source`, not its shape: any other role gets 403, and even a superadmin can change nothing on those rows except enabled/disabled. The admin UI hides the Enable, Disable and bulk-disable controls on system-issued rows from other roles and shows them a note that a superadmin must act.
 - **Deferred to later:** a read-only Daily Rewards panel (schedule_version, claims today, coupons issued vs redeemed), and moving `DAILY_CHECKIN_SCHEDULE` from env into an audited admin document.
 
 ---
@@ -364,9 +364,12 @@ Security review is **required** before any Daily Rewards server flag turns on ou
 - **Coupon as a bearer secret.**
   - The coupon is bound to `assigned_user_id` and checked in lookup, preview and create. Anyone else gets the same generic `"Coupon code not found."`, so ownership cannot be probed.
   - Codes carry at least 40 random bits.
-  - The code is never logged and never sent in analytics, push payloads, or URLs that analytics can see. The `/withdraw?coupon=` deep link is in-app only.
+  - The code is never logged and never sent in analytics, push payloads, or any URL. On web the router writes query params into `window.location`, and analytics attach the page URL to every event, so "Use" never builds `/withdraw?coupon=`. It stores the code in a one-shot in-memory handoff (`apps/app/src/withdraw/withdrawCouponHandoff.ts`: never persisted, cleared on the first read, expired after 60 seconds) and opens plain `/withdraw`, which takes the code once on mount.
 - **Fee-waiver redemption ledger.** Redemption runs inside the existing serialized, Idempotency-Key-replayed withdraw transaction (`runSerializedWithdraw`, which guards `$inc quantity_used`, writes `withdraw_fee_coupon_redemptions` unique on `coupon_id + user_id + withdraw_id`, and writes an admin activity row).
-  - An admin reject restores the coupon through the existing claim-by-delete path (`admin.service.ts` ~972-1028, `restore-withdraw-fee-coupon.ts`), which reopens the member's own coupon.
+  - An admin reject restores the coupon through the existing claim-by-delete path (`admin.service.ts`, `restore-withdraw-fee-coupon.ts`), which reopens the member's own coupon. Only a move to `rejected` from a non-rejected status restores, and only the transaction whose `findOneAndDelete` removes the redemption row may give back the unit.
+    - A restored Daily Rewards coupon keeps its expiry, raised to the Bangkok end of day 7 days after the restore if it was earlier. Activity `withdraw.fee_coupon.restored` names it by `coupon_id` only, never the code.
+    - **D6 exception.** If the member already holds another active Daily Rewards coupon (a newer one issued while this withdrawal was pending, because a reserved coupon does not count as held), the redemption row is still deleted but the coupon is not restored: it stays `quantity_used: 1` with no redemption row. The reject writes activity `withdraw.fee_coupon.restore_skipped` with `reason: 'already_holding'`, `coupon_id` and `held_coupon_id`. Reconciliation must expect these rows.
+    - A disabled (revoked) coupon stays disabled after a restore. Admin-authored coupons are restored as before, with no expiry change.
   - Every issue writes a system-actor admin activity row. Reconciliation invariant: **coupons issued = completed eligible cycles**, and **redemptions ≤ issued**.
   - The coupon only waives a fee and never creates balance.
 - **Device and account farming.**
@@ -407,7 +410,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
 6. **Rollback.**
    - Set a server flag to `0`. It is read per request.
    - Effects: the Daily card unmounts (404), the feed returns `[]` and hides, Flash Sale returns `none` and hides, the widget returns `null` and hides.
-   - Issued coupons remain ordinary fee coupons. Revoke them with the admin bulk-disable on the system-issued filter if needed.
+   - Issued coupons remain ordinary fee coupons. Revoke them with the admin bulk-disable on the system-issued filter if needed; that needs a superadmin.
    - Points rows stay. The schema is expand-only, so no down-migration is needed.
    - Client flags are only a build-time ceiling and are not needed for rollback.
 
@@ -522,7 +525,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
   - An assigned coupon redeems only for its owner. Everyone else gets `"Coupon code not found."` from lookup, preview and create, and `coupon_not_owned` stays internal.
   - The issuer takes a session and creates a waive coupon with quantity 1, `usage_per_user` 1, lane currency, `applies_to:['bank_transfer']`, and `end_at` at the Bangkok end of day of issue + TTL. It is idempotent on `source_key`.
   - The issuer refuses when the member already holds an active coupon, returning `already_holding`.
-  - Admin reject restores the owner's coupon, extended to 7 days from the restore if less remains (D6).
+  - Admin reject restores the owner's coupon, extended to 7 days from the restore if less remains (D6). When the member already holds another active Daily Rewards coupon, the reject skips the restore and writes `withdraw.fee_coupon.restore_skipped` (`reason: 'already_holding'`).
   - preview-fee is rate-limited.
   - The admin list hides `source='daily_checkin'` unless the filter is on.
 - **Tests:** additions to `resolve-withdraw-fee.spec`, ownership cases in `withdraw.service.spec`, the admin reject restore spec, the admin list filter spec, and the issuer concurrency case.
@@ -599,7 +602,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
   - Refetch on focus, on AppState active, and at `next_reset_at`.
   - Every state in the UX spec renders, including the flag-off and 404 unmount.
   - Boost shows only when the ads flag, `supportsRewardedAd` and `boost.available` are all true.
-  - "Use" pushes `/withdraw?coupon=CODE`, and the code appears in no analytics call.
+  - "Use" hands the code off in memory (`handOffWithdrawCoupon`) and pushes plain `/withdraw`. The code appears in no URL and no analytics call.
   - Reduce Motion, per-token labels, the claim announcement, and 44dp targets.
 - **Tests:** model vitest and a render test for each state.
 - **Depends:** S00, S01, S02
@@ -630,7 +633,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
   - At 0 it refetches once, then collapses.
   - The `none`, `upcoming` and `live` states match the spec, on both the bar and the page.
   - × hides the bar for that campaign id only, and the choice survives a restart. A new campaign shows again.
-  - The bar exposes its height (`FLASH_BAR_HEIGHT`) and a `visible` signal so I-home can lift the overlays.
+  - The bar reports `onVisibilityChange(visible, overlayHeight)` so I-home can lift the overlays by `overlayHeight + 8` and pad the scroll to match. `FLASH_BAR_HEIGHT` is only the plate's minimum height, not the room the bar takes.
   - The claimed bar appears only when `claimedPct` is present.
   - The accessibility label updates each minute.
   - Cards open `/shop/{id}` with `flash_sale`.
@@ -683,7 +686,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
   - `apps/admin/src/components/coupon/WithdrawFeeCouponTable.tsx` (+test)
   - `apps/admin/src/app/(admin)/(others-pages)/coupon/withdraw-fee/page.tsx`
   - new `apps/admin/src/lib/withdrawFeeCouponSourceFilter.ts`
-- **Accept:** system-issued coupons are hidden by default. The filter shows the member, expiry and redemption status, and supports bulk-disable.
+- **Accept:** system-issued coupons are hidden by default. The filter shows the member, expiry and redemption status, and supports bulk-disable. Disable and bulk-disable of system-issued Daily Rewards coupons show only to superadmins; other roles see those rows read-only with a note that a superadmin must disable them (owner 2026-09-27).
 - **Tests:** admin vitest.
 - **Depends:** S10
 
@@ -743,7 +746,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
   - The composition matches the diagram.
   - With every flag off, v2 Home is byte-identical in behaviour: legacy `DailyBonusSection`, and no feed, strip or widget.
   - `isNearScrollEnd` drives `loadMore`.
-  - The overlay bounds helper is passed to A4 and lifts above the Flash Sale bar while the bar shows. BackToTopPill shows after 3 viewports only when the feed is on.
+  - The overlay bounds helper is passed to A4 and lifts above the Flash Sale bar by the bar's reported `overlayHeight + 8` while the bar shows (see the Bottom-inset rule). BackToTopPill shows after 3 viewports only when the feed is on.
   - The Flash Sale bar is mounted as an overlay above the tab bar, with matching scroll bottom padding. `routes.ts` gains the public `flash-sale` entry.
   - Pull-to-refresh refetches the four new keys.
   - Desktop and the legacy shell are untouched, and `floating-overlay-contract` stays green.
@@ -772,7 +775,7 @@ Security review is **required** before any Daily Rewards server flag turns on ou
 4. `security-review` on S10, S11 and S12. A fresh-context `code-review` of the full diff. All Critical and High findings resolved.
 5. Device evidence on Android and iOS against preview, with flags on in the dogfood build:
    - claim, replay, and the day-rollover edge
-   - Day-7 coupon → `/withdraw?coupon=` prefill
+   - Day-7 coupon → in-memory handoff → plain `/withdraw` prefill, with no code in the URL
    - feed paging to the cap
    - Flash Sale countdown to zero
    - widget drag, snap, tap, dismiss, and Reduce Motion
