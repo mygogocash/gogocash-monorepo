@@ -34,9 +34,8 @@ describe("Protected route state parity", () => {
   it("startup_loading__given_runtime_fonts_are_pending__then_expo_renders_loading_not_blank", () => {
     const providersFile = readMobileFile("src/providers/AppProviders.tsx");
 
-    expect(providersFile).toContain("CustomerRouteState");
-    expect(providersFile).toContain('variant="loading"');
-    expect(providersFile).toContain("Loading GoGoCash");
+    expect(providersFile).toContain("AppLaunchScreen");
+    expect(providersFile).toContain("fallback={<AppLaunchScreen />}");
     expect(providersFile).not.toContain("return null;");
   });
 

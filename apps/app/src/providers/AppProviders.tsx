@@ -1,7 +1,11 @@
+import { CustomerShellProvider } from "@mobile/navigation/CustomerShellProvider";
 import { useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PropsWithChildren, useEffect, useMemo } from "react";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  initialWindowMetrics,
+} from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
@@ -23,7 +27,7 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
-import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { AppLaunchScreen } from "@mobile/components/AppLaunchScreen";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import {
@@ -156,28 +160,24 @@ export function AppProviders({ children }: PropsWithChildren) {
       </ToastProvider>
     </>
   ) : (
-    <CustomerRouteState
-      body="Preparing your GoGoCash experience."
-      title="Loading GoGoCash"
-      variant="loading"
-    />
+    <AppLaunchScreen />
   );
 
   const appTree = (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <NavDensityProvider>
-          <LocaleProvider>
-            {appReady ? (
-              <SafeAreaProvider>
+          <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+            <LocaleProvider fallback={<AppLaunchScreen />}>
+              {appReady ? (
                 <PrivacyScreenGuard>
                   <LegalReacceptanceGate>{routedContent}</LegalReacceptanceGate>
                 </PrivacyScreenGuard>
-              </SafeAreaProvider>
-            ) : (
-              routedContent
-            )}
-          </LocaleProvider>
+              ) : (
+                routedContent
+              )}
+            </LocaleProvider>
+          </SafeAreaProvider>
         </NavDensityProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -188,11 +188,13 @@ export function AppProviders({ children }: PropsWithChildren) {
   // createPostHogClient is still called on both so the bus adapter is registered
   // when consent + key are present (web → posthog-js, native → posthog-react-native).
   return (
-    <PostHogRoot
-      client={posthogClient}
-      configured={Boolean(posthogConfig?.posthogKey)}
-    >
-      {appTree}
-    </PostHogRoot>
+    <CustomerShellProvider ready={appReady}>
+      <PostHogRoot
+        client={posthogClient}
+        configured={Boolean(posthogConfig?.posthogKey)}
+      >
+        {appTree}
+      </PostHogRoot>
+    </CustomerShellProvider>
   );
 }

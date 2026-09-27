@@ -1,4 +1,17 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
+import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
+import { HomeServiceLauncher, HomeMembershipStrip } from "./home/HomeServiceLauncher";
+import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
+import { HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
+import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from "./home/HomeV2HeroBand";
+import { HomeV2AdsBanner, useHomeV2PromoBanners } from "./home/HomeV2HeroCarousel";
+import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
+import { HOME_V2_GREETING_OVERLAP, HomeV2GreetingBand } from "./home/HomeV2GreetingBand";
+import { HomeV2PromotionsGrid } from "./home/HomeV2PromotionsGrid";
+import { HomeV2TopBrandsRail } from "./home/HomeV2TopBrandsRail";
+import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useObserve } from "expo-observe";
 import {
@@ -111,9 +124,11 @@ import {
   scrollHomeTopBrandsIntoView,
 } from "./home/homeSectionFocus";
 
-export function CustomerHomeScreen() {
+// Navigation updates its scene wrappers on every menu switch. Retain Home's
+// content tree when its own session, locale, theme and resource inputs did not change.
+export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   const { colors, resolved } = useTheme();
-  const surfaces = getThemeSurfaces(colors, resolved);
+  const surfaces = useMemo(() => getThemeSurfaces(colors, resolved), [colors, resolved]);
   const styles = useThemedStyles((palette) => createHomeScreenStyles(palette, surfaces));
   const homeTheme = useMemo(
     () => ({ styles, colors, surfaces }),
@@ -136,6 +151,9 @@ export function CustomerHomeScreen() {
   ).current;
   const desktopScrollRef = useRef<ScrollView>(null);
   const mobileScrollRef = useRef<ScrollView>(null);
+  // v2 only: the same page ScrollView, also readable on the UI thread (hero parallax).
+  const homeV2Scroll = useHomeV2ScrollLink(mobileScrollRef);
+  const [homeV2RegionSheetOpen, setHomeV2RegionSheetOpen] = useState(false);
   const mobileScrollOffsetRef = useRef(0);
   const topBrandsAnchorRef = useRef<View>(null);
   const tc = useCopy();
@@ -170,6 +188,7 @@ export function CustomerHomeScreen() {
   // it MUST carry the live resolution wiring too (regression: unwired, it fell
   // back to the fixtures demo product in backend mode).
   const { isAuthed } = useAuthGuardSession();
+  const shellVariant = useCustomerShellVariant();
   const {
     live: liveGoLink,
     match: goLinkMatch,
@@ -197,6 +216,15 @@ export function CustomerHomeScreen() {
   const goLinkMode = useMarketGoLinkMode();
   const homeComposer = useSessionHomeComposer();
   const liveHomeModules = liveHomeLayoutModuleIds(homeComposer);
+  // v2: CMS ad banners sit directly under the pinned search header. With none
+  // (and nothing loading) the hero band takes the slot so Home is never bare.
+  const homeV2BannersLive =
+    shellVariant === "v2" &&
+    webHomeSectionOrder.includes("banner") &&
+    liveHomeModules.includes("hero_banners");
+  const homeV2Promo = useHomeV2PromoBanners(homeV2BannersLive);
+  const homeV2ShowsAds =
+    homeV2BannersLive && (homeV2Promo.banners.length > 0 || homeV2Promo.loading);
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",
@@ -231,7 +259,7 @@ export function CustomerHomeScreen() {
     catalogInteractiveMarkedRef.current = true;
     markInteractive({ params: { catalogStatus: brandCatalogStatus } });
   }, [brandCatalogStatus, markInteractive]);
-  const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh();
+  const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh({ includeWallet: shellVariant === "v2" && isAuthed });
   const handleMobileScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
@@ -255,9 +283,11 @@ export function CustomerHomeScreen() {
       void onPullToRefresh();
     }
   }, [onPullToRefresh, reducedMotion, refreshing]);
+  const homeV2HeaderOffset = homeV2HeaderHeight(insets.top);
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
+      progressViewOffset={shellVariant === "v2" ? HOME_V2_HEADER_TUCK : undefined}
       refreshing={refreshing}
       tintColor={colors.primaryDark}
     />
@@ -379,7 +409,7 @@ export function CustomerHomeScreen() {
   const bottomNavHosted = useBottomNavHosted();
   // The dock lives in the (tabs) layout now; hand it this screen's
   // scroll-to-top / pull-to-refresh behaviour.
-  useHostedActiveTabPress(handleActiveTabPress);
+  useHostedActiveTabPress(handleActiveTabPress, "home");
 
   /**
    * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's
@@ -456,7 +486,7 @@ export function CustomerHomeScreen() {
   }, [homeSectionParam, scrollToTopBrands]);
 
   const heroBanners = webHomeSectionOrder.includes("banner") ? (
-    <HomeHeroBanners homeLayout={homeLayout} />
+    <HomeHeroBanners homeLayout={homeLayout} primaryOnly={shellVariant === "v2"} />
   ) : null;
   const desktopGoLinkBanner =
     homeLayout.isDesktop && goLinkMode !== "hidden" ? (
@@ -640,24 +670,33 @@ export function CustomerHomeScreen() {
     <HomeScreenThemeProvider value={homeTheme}>
       <View style={styles.viewport}>
         <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
+          {/* v2 pinned header: absolute + zIndex above the page, but first in
+              reading and tab order, where a header belongs. */}
+          {shellVariant === "v2" ? (
+            <HomeV2Header onSearch={openMobileSearch} />
+          ) : null}
+          <HomeScrollFrame offsetTop={shellVariant === "v2" ? homeV2HeaderOffset - HOME_V2_HEADER_TUCK : null}>
           <ScrollView
             alwaysBounceVertical
             onScroll={handleMobileScroll}
             scrollEventThrottle={bottomNavScrollProps.scrollEventThrottle}
-            style={styles.mobileTabletPageScroll}
+            // v2: the scroll frame (HomeScrollFrame) starts under the pinned header's
+            // rounded corners (content shows through them) and the pull-to-refresh
+            // spinner stays visible.
+            style={shellVariant === "v2" ? [styles.mobileTabletPageScroll, { backgroundColor: v2Surfaces(colors).page }] : styles.mobileTabletPageScroll}
             contentContainerStyle={styles.mobileTabletPageScrollContent}
-            ref={mobileScrollRef}
+            ref={shellVariant === "v2" ? homeV2Scroll.attach : mobileScrollRef}
             refreshControl={homeRefreshControl}
             showsVerticalScrollIndicator={false}
           >
-            <MobileTabletHomeHeader
+            {shellVariant === "v2" ? homeV2ShowsAds ? <><HomeV2GreetingBand greetingName={mobileTabletGreetingName} /><View style={{ marginTop: -HOME_V2_GREETING_OVERLAP }}><HomeV2AdsBanner aspectRatio={homeLayout.mainBannerAspectRatio} banners={homeV2Promo.banners} loading={homeV2Promo.loading} onRegionChange={() => setHomeV2RegionSheetOpen(true)} /></View></> : <HomeV2HeroBand greetingName={mobileTabletGreetingName} onRegionChange={() => setHomeV2RegionSheetOpen(true)} scrollRef={homeV2Scroll.animatedRef} /> : <MobileTabletHomeHeader
               greetingName={mobileTabletGreetingName}
               homeLayout={homeLayout}
               isGoLinkCovered={mobileTabletGoLinkCovered}
               onGoLinkResultHref={setDesktopGoLinkResultHref}
               onOpenGoLinkGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
               onOpenSearchPopover={openMobileSearch}
-            />
+            />}
             <View
               style={[
                 styles.stickySearch,
@@ -701,9 +740,22 @@ export function CustomerHomeScreen() {
                   paddingHorizontal: 24,
                   paddingTop: 24,
                 },
+                // v2: a flat white page, not the legacy rounded sheet. Sections
+                // own their gutters so the carousel and rails can run edge to edge.
+                shellVariant === "v2"
+                  ? {
+                      backgroundColor: v2Surfaces(colors).page,
+                      borderTopLeftRadius: 0,
+                      borderTopRightRadius: 0,
+                      gap: v2Space.module,
+                      marginTop: 0,
+                      paddingHorizontal: 0,
+                      paddingTop: 0,
+                    }
+                  : null,
               ]}
             >
-              {goLinkMode !== "hidden" ? (
+              {shellVariant === "legacy" && goLinkMode !== "hidden" ? (
                 <MotionPressable
                   accessibilityLabel={tc(
                     mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
@@ -719,9 +771,29 @@ export function CustomerHomeScreen() {
                   </Animated.View>
                 </MotionPressable>
               ) : null}
-              {homeSections}
+              {shellVariant === "v2" ? <>
+                <HomeServices showsAds={homeV2ShowsAds} />
+                {/* The CMS carousel lives at the top (under the search header); the rest keep server order. */}
+                {liveHomeModules.map((moduleId) => {
+                  if (moduleId === "hero_banners") return null;
+                  if (moduleId === "quest_promo") return <View key={moduleId} style={homeV2LegacyModuleGutter}><DailyBonusSection /></View>;
+                  if (!catalogReady) return null;
+                  if (moduleId === "top_brands") return <View collapsable={false} key={moduleId} ref={topBrandsAnchorRef}><HomeV2TopBrandsRail brandCatalogData={brandCatalogResource.data} /></View>;
+                  // Owner 2026-09-27: v2 swaps the four category shortcut tiles for Grab-style promotion cards.
+                  if (moduleId === "categories") return <HomeV2PromotionsGrid key={moduleId} />;
+                  if (moduleId === "landing_rails") return landingRails.length > 0 ? <View key={moduleId} style={homeV2LegacyModuleGutter}>{landingRails}</View> : null;
+                  return null;
+                })}
+                {catalogReady ? null : <View style={homeV2LegacyModuleGutter}><CustomerAccountResourceState embedded resource={brandCatalogResource} resourceLabel="catalog" emptyBody={tc("No partner brands are available right now.")} emptyTitle={tc("Nothing to explore yet")} /></View>}
+              </> : homeSections}
             </View>
           </ScrollView>
+          </HomeScrollFrame>
+          {/* v2: the header's globe gave way to the profile button; the region
+              notice's "Change" still opens the language & region sheet here. */}
+          {shellVariant === "v2" && homeV2RegionSheetOpen ? (
+            <CustomerLocaleRegionSheet onClose={() => setHomeV2RegionSheetOpen(false)} />
+          ) : null}
 
           {homeLayout.showBottomNav && !bottomNavHosted ? (
             <CustomerMobileBottomNav
@@ -764,4 +836,44 @@ export function CustomerHomeScreen() {
       </View>
     </HomeScreenThemeProvider>
   );
+});
+
+// v2 legacy modules (categories, landing rails, quest promo) size themselves
+// for the 24dp sheet inset; keep it until they get v2 treatments of their own.
+const homeV2LegacyModuleGutter = { gap: v2Space.module, paddingHorizontal: 24 } as const;
+
+// v2: cashback card (over the fallback band, or clear below the ads carousel),
+// the service grid, then the GoGoPass strip — one registry read, so Invite and
+// GoGoPass follow the same gates as Profile. Home keeps exactly one filled
+// primary, the locked shop-pick CTA: inside the band when it shows, otherwise
+// full width right under the grid (knowledge/cashback/homepage-cta.md).
+/*
+ * v2 offsets the Home scroll frame below the pinned header. The offset lives on
+ * this wrapper, not on the ScrollView: react-native-web wraps a ScrollView that
+ * has a refreshControl and copies its `style` onto the wrapper too, so a margin
+ * on the ScrollView landed twice on web (a 52dp gap above the ads). Legacy
+ * passes null and keeps its exact tree.
+ */
+function HomeScrollFrame({ children, offsetTop }: { children: ReactNode; offsetTop: number | null }) {
+  if (offsetTop == null) return <>{children}</>;
+  return <View style={{ flex: 1, marginTop: offsetTop, width: "100%" }}>{children}</View>;
+}
+
+function HomeServices({ showsAds }: { showsAds: boolean }) {
+  const services = useCustomerServices();
+  return <>
+    <View style={{ marginTop: homeV2CashbackCardOffset(!showsAds), paddingHorizontal: v2Space.gutter }}>
+      <HomeCashbackSummary referral={services.find((service) => service.id === "referral")} />
+    </View>
+    <View style={{ marginTop: -v2Space.xs, paddingHorizontal: v2Space.gridGutter }}>
+      <HomeServiceLauncher entranceKey="home-v2:services" services={resolveHomeCustomerServices(services)} />
+    </View>
+    {/* Owner 2026-09-27: v2 Home drops the "Pick a shop, then tap Shop Now" CTA
+        (the Shop tile and promotions carry that job); desktop keeps it. */}
+    {services.some((service) => service.id === "membership" && service.state === "available") ? (
+      <View style={{ paddingHorizontal: v2Space.gutter }}>
+        <HomeMembershipStrip service={services.find((service) => service.id === "membership")} />
+      </View>
+    ) : null}
+  </>;
 }

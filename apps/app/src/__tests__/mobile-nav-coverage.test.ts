@@ -11,7 +11,7 @@ describe("mobile bottom-nav coverage", () => {
     // screen must keep the bar.
     const source = read("screens/CustomerAuthScreen.tsx");
     expect(source).toContain("CustomerMobileBottomNav");
-    expect(source).toMatch(/isMobileShell\s*\?\s*\(?\s*<CustomerMobileBottomNav/);
+    expect(source).toMatch(/isMobileShell\s*&&\s*!bottomNavHosted\s*\?\s*\(?\s*<CustomerMobileBottomNav/);
   });
 
   it("the auth secondary links are centered", () => {
