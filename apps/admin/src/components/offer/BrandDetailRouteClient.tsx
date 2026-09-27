@@ -2,12 +2,17 @@
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import FormOffer from "@/components/offer/FormOffer";
-import TrackingLivenessPanel from "@/components/offer/TrackingLivenessPanel";
+import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
+import ProgrammeBrandHeader from "@/components/brand/ProgrammeBrandHeader";
+import SingleLinkHeader from "@/components/brand/SingleLinkHeader";
+import { apiClient } from "@/lib/api";
+import { countryNameToLaunchCode } from "@/lib/rbac/geoScope";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import type { Offer } from "@/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useState } from "react";
 
 type BrandDetailRouteClientProps = {
@@ -18,6 +23,8 @@ export default function BrandDetailRouteClient({
   offerId,
 }: BrandDetailRouteClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { countrySet, isHq, can } = usePermissions();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyOfferRequestForm);
   const [isLoading, setIsLoading] = useState(false);
@@ -37,6 +44,23 @@ export default function BrandDetailRouteClient({
     enabled: Boolean(offerId),
   });
 
+  // A link in a brand with several links is a programme: it shows which brand
+  // it belongs to, and the brand-level fields are edited on the brand page. A
+  // brand with one link keeps today's page, with its logo and cover on top.
+  const brandId = offer?.brand_id ?? null;
+  const brandCountry = offer
+    ? brandViewFor(offer, searchParams?.get("country"), countrySet, isHq)
+    : "";
+  const { data: brandPage, isPending: brandPending } = useQuery({
+    queryKey: ["brand-pages", "page", brandId, brandCountry],
+    queryFn: () => apiClient.getBrandPage(brandId as string, brandCountry),
+    enabled: Boolean(brandId && brandCountry),
+  });
+
+  // Until we know whether the link is a programme of a multi-link brand, the
+  // form waits, so brand-level sections never flash on a programme page.
+  const brandLoading = Boolean(brandId && brandCountry) && brandPending;
+
   if (offer && offer._id !== loadedOfferId) {
     setLoadedOfferId(offer._id);
     setForm(offerToEditForm(offer));
@@ -47,9 +71,10 @@ export default function BrandDetailRouteClient({
       queryKey: ["getOffersDetailData", offerId],
     });
     void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
+    void queryClient.invalidateQueries({ queryKey: ["brand-pages"] });
   };
 
-  if (isPending) {
+  if (isPending || brandLoading) {
     return (
       <div className="space-y-6">
         <div className="h-8 w-64 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.02]" />
@@ -88,19 +113,51 @@ export default function BrandDetailRouteClient({
 
   const title =
     offer.offer_name_display?.trim() || offer.offer_name || offer._id;
+  const inBrand = Boolean(brandPage && brandPage.link_total > 1);
+  const brandHref = brandPage
+    ? `/brands/brand/${brandPage.brand._id}/${brandPage.view}`
+    : "";
 
   return (
     <div className="space-y-6">
       <PageBreadcrumb
         pageTitle={title}
-        items={[
-          { label: "Home", href: "/" },
-          { label: "Brands Management", href: "/brands" },
-          { label: title },
-        ]}
+        items={
+          inBrand && brandPage
+            ? [
+                { label: "Home", href: "/" },
+                { label: "Brands Management", href: "/brands" },
+                { label: brandPage.brand.name, href: brandHref },
+                { label: title },
+              ]
+            : [
+                { label: "Home", href: "/" },
+                { label: "Brands Management", href: "/brands" },
+                { label: title },
+              ]
+        }
       />
-      {offer.source === "involve" ? (
-        <TrackingLivenessPanel offer={offer} />
+      <OffersManagementTabs />
+      {inBrand && brandPage ? (
+        <ProgrammeBrandHeader
+          page={brandPage}
+          offerId={offer._id}
+          fallbackName={offer.offer_name || title}
+        />
+      ) : !brandId || brandPage ? (
+        <SingleLinkHeader
+          offer={offer}
+          brand={brandPage}
+          canEdit={can("brands:manage")}
+          onSaveMedia={async (files) => {
+            if (brandPage) {
+              await apiClient.uploadBrandMedia(brandPage.brand._id, files);
+            } else {
+              await apiClient.uploadOfferMedia(offer._id, files);
+            }
+            invalidateOffer();
+          }}
+        />
       ) : null}
       <FormOffer
         fetchOffers={invalidateOffer}
@@ -114,7 +171,46 @@ export default function BrandDetailRouteClient({
         setForm={setForm}
         isLoading={isLoading}
         setIsLoading={setIsLoading}
+        pageLayout
+        brandContext={
+          inBrand && brandPage
+            ? {
+                brandName: brandPage.brand.name,
+                country: brandPage.view,
+                href: brandHref,
+              }
+            : undefined
+        }
       />
     </div>
   );
+}
+
+const WORLDWIDE = ["GLOBAL", "INTERNATIONAL"];
+
+/**
+ * Which tab of the brand page this programme is seen from: the country it was
+ * opened from, else its own first country (All for a worldwide link) — always
+ * one the admin may see.
+ */
+function brandViewFor(
+  offer: Offer,
+  requested: string | null | undefined,
+  countrySet: "all" | readonly string[],
+  isHq: boolean,
+): string {
+  const allowed = (code: string) =>
+    isHq ||
+    (code !== "ALL" && countrySet !== "all" && countrySet.includes(code));
+  const asked = (requested ?? "").trim().toUpperCase();
+  if (asked && allowed(asked)) return asked;
+  const tokens = (offer.countries_iso ?? []).map((c) => c.toUpperCase());
+  const worldwide =
+    offer.is_global || tokens.some((c) => WORLDWIDE.includes(c));
+  const codes = tokens.length
+    ? tokens.filter((c) => /^[A-Z]{2}$/.test(c))
+    : [countryNameToLaunchCode(offer.countries) ?? ""].filter(Boolean);
+  if (isHq) return worldwide ? "ALL" : (codes[0] ?? "").toUpperCase();
+  if (worldwide) return countrySet === "all" ? "ALL" : (countrySet[0] ?? "");
+  return codes.find((c) => allowed(c)) ?? "";
 }

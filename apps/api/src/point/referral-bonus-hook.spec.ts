@@ -690,6 +690,15 @@ describe('the bonus is a share of what the friend actually receives', () => {
     expect(paidBonus(result)).toBe(15);
   });
 
+  it("given the offer's cap is 0 (switch Off) > then the friend's net uses the safety limit, not 0 (#2837)", async () => {
+    // 200 raw, 30% fee -> 140, under the fee-wide 1000 limit -> 15% of 140.
+    const result = await pay(
+      { referral_bonus_percent: 15, system: 30, max_cap: 1000 },
+      { sourceMaxCap: 0 },
+    );
+    expect(paidBonus(result)).toBe(21);
+  });
+
   it('matches the wallet formula itself, not a copy of its answer', async () => {
     /*
      * The guard that survives a change to the cap rules. If cappedConversionNet

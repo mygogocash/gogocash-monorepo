@@ -863,13 +863,19 @@ async function readJsonLines(filePath) {
   }
 }
 
-function publicClassification(classification) {
+/** The customer app renders an initials tile and no cover for this offer. */
+function hasMissingMedia(offer) {
+  return !trimUrl(offer.logo) || !trimUrl(offer.banner);
+}
+
+export function publicClassification(classification) {
   const simplify = (entry) => ({
     offerId: String(entry.offer._id),
     offerName: entry.offer.offer_name_display || entry.offer.offer_name,
     ...(entry.asset ? { assetSlug: entry.asset.slug } : {}),
     ...(entry.candidateSlugs ? { candidateSlugs: entry.candidateSlugs } : {}),
     ...(entry.reason ? { reason: entry.reason } : {}),
+    ...(hasMissingMedia(entry.offer) ? { missingMedia: true } : {}),
   });
   return Object.fromEntries(
     Object.entries(classification).map(([key, entries]) => [
@@ -908,7 +914,7 @@ async function probeImage(url, fetchImpl = fetch) {
   await response.body?.cancel();
 }
 
-function assertMirroredMedia(offer) {
+export function assertMirroredMedia(offer) {
   const logo = trimUrl(offer.logo_desktop);
   const banner = trimUrl(offer.banner);
   if (!managedMediaUrl(logo) || !managedMediaUrl(banner)) {
@@ -916,15 +922,15 @@ function assertMirroredMedia(offer) {
       `Offer ${offer._id} did not return managed HTTPS media URLs`,
     );
   }
-  for (const field of ["logo", "logo_mobile"]) {
+  // Admin uploads and the Brand-projected /offer contract both mirror the
+  // square logo into logo_circle; only banner_mobile carries the cover.
+  for (const field of ["logo", "logo_mobile", "logo_circle"]) {
     if (trimUrl(offer[field]) !== logo) {
       throw new Error(`Offer ${offer._id} did not mirror ${field}`);
     }
   }
-  for (const field of ["banner_mobile", "logo_circle"]) {
-    if (trimUrl(offer[field]) !== banner) {
-      throw new Error(`Offer ${offer._id} did not mirror ${field}`);
-    }
+  if (trimUrl(offer.banner_mobile) !== banner) {
+    throw new Error(`Offer ${offer._id} did not mirror banner_mobile`);
   }
   return { logo, banner };
 }
@@ -1179,6 +1185,12 @@ function printSummary({ args, classification, runDir, targets, result }) {
       protected: classification.protected.length,
       unmatched: classification.unmatched.length,
       ambiguous: classification.ambiguous.length,
+      missingMedia: Object.values(classification)
+        .flat()
+        .filter((entry) => hasMissingMedia(entry.offer)).length,
+      missingMediaNoAsset: classification.unmatched.filter((entry) =>
+        hasMissingMedia(entry.offer),
+      ).length,
       selected: targets.length,
     });
   }
