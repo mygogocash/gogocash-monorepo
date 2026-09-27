@@ -95,8 +95,7 @@ export function UpdateCardV2({
     >
       {focused ? (
         <Animated.View
-          pointerEvents="none"
-          style={[styles.flash, { backgroundColor: colors.primarySoft }, flashStyle]}
+          style={[styles.flash, { backgroundColor: colors.primarySoft, pointerEvents: "none" }, flashStyle]}
           testID={`update-card-${item.id}-focus`}
         />
       ) : null}

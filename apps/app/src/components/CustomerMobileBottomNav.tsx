@@ -724,6 +724,10 @@ export function CustomerMobileBottomNav({
               item.href === "/golink" && goLinkMode === "comingSoon";
             const label = tc(item.label);
             const unread = item.icon === "activity" ? activityUnread : null;
+            // The Activity tab speaks its unread count ("Activity, 3 unread
+            // messages"); every other tab, and Activity with nothing unread,
+            // speaks the translated label as before.
+            const spokenLabel = unread ? activityTabAccessibilityLabel(tc, unread) : label;
             const webSelectedProps =
               Platform.OS === "web"
                 ? ({ "aria-selected": active } as const)
@@ -731,9 +735,7 @@ export function CustomerMobileBottomNav({
 
             return (
               <MotionPressable
-                accessibilityLabel={
-                  unread ? activityTabAccessibilityLabel(tc, unread) : label
-                }
+                accessibilityLabel={spokenLabel}
                 accessibilityRole="button"
                 accessibilityState={{
                   disabled: comingSoon || undefined,
