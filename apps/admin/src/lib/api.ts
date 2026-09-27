@@ -74,10 +74,6 @@ import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
 import type {
-  CustomerInboxThread,
-  CustomerInboxSnapshot,
-  CustomerInboxContextSnapshot,
-  CustomerInboxMessage,
   CustomerInboxThreadDetail,
   CustomerInboxListQuery,
   CustomerInboxThreadPage,
