@@ -1007,7 +1007,9 @@ export async function getReferralReceipt(
 }
 
 /* Missing orders */
-export async function getMissingOrderStats() {
+export async function getMissingOrderStats(
+  params: { from?: string; to?: string } = {},
+) {
   const { data } = await client.get<{
     /** Claim counts per status; `pending` is New (not sent to the partner). */
     byStatus?: Record<string, number>;
@@ -1015,7 +1017,21 @@ export async function getMissingOrderStats() {
     approvedWeek: number;
     rejectedWeek: number;
     avgResolutionHours: number;
-  }>("/admin/missing-orders/stats");
+    /**
+     * Average hours from the customer filing a claim to admin pressing Submit,
+     * over the submitted claims filed inside `from`/`to`; null when none.
+     */
+    avgHoursToSubmit?: number | null;
+    /**
+     * Of the claims admin submitted to the partner (filed inside `from`/`to`):
+     * how many the partner approved or rejected on its own conversion.
+     */
+    partnerOutcome?: {
+      submitted: number;
+      approved: number;
+      rejected: number;
+    } | null;
+  }>("/admin/missing-orders/stats", { params });
   return data;
 }
 

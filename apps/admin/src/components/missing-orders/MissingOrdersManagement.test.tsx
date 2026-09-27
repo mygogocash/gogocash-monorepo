@@ -371,6 +371,86 @@ describe("MissingOrdersManagement real API states", () => {
     expect(screen.queryByText("Pending review")).not.toBeInTheDocument();
   });
 
+  it("stats > shows Approved and Rejected as a share of the claims submitted to the partner", async () => {
+    api.getMissingOrderStats.mockResolvedValue({
+      byStatus: { pending: 1 },
+      pendingReview: 1,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: null,
+      partnerOutcome: { submitted: 4, approved: 2, rejected: 1 },
+    });
+    renderManagement();
+
+    expect(await screen.findByText("50%")).toBeInTheDocument();
+    expect(screen.getByText("Approved").parentElement).toHaveTextContent("50%");
+    expect(screen.getByText("Rejected").parentElement).toHaveTextContent("25%");
+    expect(screen.queryByText("Approved (week)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rejected (week)")).not.toBeInTheDocument();
+  });
+
+  it("stats > given nothing submitted in the dates picked > shows a dash, not 0%", async () => {
+    api.getMissingOrderStats.mockResolvedValue({
+      byStatus: {},
+      pendingReview: 0,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: null,
+      avgHoursToSubmit: null,
+      partnerOutcome: { submitted: 0, approved: 0, rejected: 0 },
+    });
+    renderManagement();
+
+    await screen.findByText("ORDER-9");
+    expect(screen.getByText("Approved").parentElement).toHaveTextContent("—");
+    expect(screen.getByText("Rejected").parentElement).toHaveTextContent("—");
+    expect(
+      screen.getByText("Avg time to submit (h)").parentElement,
+    ).toHaveTextContent("—");
+  });
+
+  it("stats > shows the average hours from filing a claim to Submit, not the old resolution time", async () => {
+    api.getMissingOrderStats.mockResolvedValue({
+      byStatus: { pending: 1 },
+      pendingReview: 1,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: 99,
+      avgHoursToSubmit: 3.5,
+      partnerOutcome: { submitted: 2, approved: 1, rejected: 0 },
+    });
+    renderManagement();
+
+    expect(
+      await screen.findByText("Avg time to submit (h)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Avg time to submit (h)").parentElement,
+    ).toHaveTextContent("3.5");
+    expect(screen.queryByText("Avg resolution (h)")).not.toBeInTheDocument();
+    expect(screen.queryByText("99")).not.toBeInTheDocument();
+  });
+
+  it("stats > follows the page's date buttons, like the list", async () => {
+    renderManagement();
+    await screen.findByText("ORDER-9");
+    expect(api.getMissingOrderStats).toHaveBeenLastCalledWith({
+      from: undefined,
+      to: undefined,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "30d" }));
+
+    await waitFor(() => {
+      const listCall = api.getMissingOrders.mock.lastCall?.[0];
+      expect(listCall?.from).toEqual(expect.any(String));
+      expect(api.getMissingOrderStats).toHaveBeenLastCalledWith({
+        from: listCall?.from,
+        to: listCall?.to,
+      });
+    });
+  });
+
   it("list > names the partner and programme for every claim, tap or no tap", async () => {
     api.getMissingOrders.mockResolvedValue({
       data: [

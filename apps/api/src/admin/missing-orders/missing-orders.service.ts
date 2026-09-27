@@ -15,6 +15,7 @@ import {
   requireOneOf,
 } from 'src/common/mongo-query';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import {
@@ -31,6 +32,54 @@ import {
 } from './dto/missing-order.response.dto';
 import { normalizeMissionOrderStatus } from './missing-order-status';
 import { MissingOrderPartnerTracer } from './missing-order-partner-tracer.service';
+import {
+  PARTNER_ORDER_FIELDS,
+  orderNumberLookupValues,
+  partnerOutcomeCounts,
+  type OutcomeClaim,
+  type OutcomeConversion,
+} from './missing-order-partner-outcome';
+import {
+  averageHoursToSubmit,
+  type SubmitTimeClaim,
+} from './missing-order-submit-time';
+
+/** Of the claims admin submitted: how many the partner approved or rejected. */
+type PartnerOutcome = { submitted: number; approved: number; rejected: number };
+
+type SubmittedClaim = OutcomeClaim & SubmitTimeClaim;
+
+/**
+ * The claim-list date filter: when the customer filed the claim. Calendar
+ * filters use an explicit UTC convention; a date-only upper bound includes
+ * that whole day instead of stopping at midnight.
+ */
+function claimDateRange(
+  from?: string,
+  to?: string,
+): Record<string, Date> | undefined {
+  if (!from && !to) return undefined;
+  const range: Record<string, Date> = {};
+  for (const [operator, value] of [
+    ['$gte', from],
+    ['$lte', to],
+  ] as const) {
+    if (!value) continue;
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const date = new Date(
+      dateOnly
+        ? `${value}T${operator === '$gte' ? '00:00:00.000' : '23:59:59.999'}Z`
+        : value,
+    );
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException(
+        `The ${operator === '$gte' ? 'from' : 'to'} date is not valid.`,
+      );
+    }
+    range[operator] = date;
+  }
+  return range;
+}
 
 @Injectable()
 export class MissingOrdersService {
@@ -44,6 +93,9 @@ export class MissingOrdersService {
     private readonly userModel?: Model<User>,
     @Optional()
     private readonly partnerTracer?: MissingOrderPartnerTracer,
+    @Optional()
+    @InjectModel(Conversion.name)
+    private readonly conversionModel?: Model<Conversion>,
   ) {}
 
   private async userIdsInScope(
@@ -87,7 +139,57 @@ export class MissingOrdersService {
       approvedWeek: 0,
       rejectedWeek: 0,
       avgResolutionHours: null as number | null,
+      avgHoursToSubmit: null as number | null,
+      partnerOutcome: null as PartnerOutcome | null,
     };
+  }
+
+  /** Claims admin sent to the partner, filed inside the page's date range. */
+  private async submittedClaims(
+    userMatch: Record<string, unknown>,
+    filedAt: Record<string, Date> | undefined,
+  ): Promise<SubmittedClaim[]> {
+    return (await this.missingOrderModel
+      .find(
+        {
+          ...userMatch,
+          partner_submitted_at: { $ne: null },
+          ...(filedAt ? { createdAt: filedAt } : {}),
+        },
+        { order_id: 1, orderId: 1, createdAt: 1, partner_submitted_at: 1 },
+      )
+      .lean()
+      .exec()) as SubmittedClaim[];
+  }
+
+  /**
+   * What the partner answered for the submitted claims. The answer lands on
+   * the partner's own conversion for the order, so claims are matched to
+   * conversions by order number.
+   */
+  private async partnerOutcome(
+    claims: readonly OutcomeClaim[],
+  ): Promise<PartnerOutcome | null> {
+    if (!this.conversionModel) return null;
+    const lookupValues = orderNumberLookupValues(claims);
+    if (lookupValues.length === 0) return partnerOutcomeCounts(claims, []);
+    const conversions = (await this.conversionModel
+      .find(
+        {
+          $or: PARTNER_ORDER_FIELDS.map((field) => ({
+            [field]: { $in: lookupValues },
+          })),
+        },
+        {
+          conversion_status: 1,
+          ...Object.fromEntries(
+            PARTNER_ORDER_FIELDS.map((field) => [field, 1]),
+          ),
+        },
+      )
+      .lean()
+      .exec()) as OutcomeConversion[];
+    return partnerOutcomeCounts(claims, conversions);
   }
 
   /**
@@ -134,14 +236,18 @@ export class MissingOrdersService {
     });
   }
 
-  async getStats(access: AdminGeoAccess = HQ_ACCESS) {
+  async getStats(
+    access: AdminGeoAccess = HQ_ACCESS,
+    range: { from?: string; to?: string } = {},
+  ) {
+    const filedAt = claimDateRange(range.from, range.to);
     const userIds = await this.userIdsInScope(access);
     if (userIds && userIds.length === 0) {
       return this.emptyStats();
     }
     const userMatch = userIds === null ? {} : { user_id: { $in: userIds } };
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const [statusCounts, avgResolution, approvedWeek, rejectedWeek] =
+    const [statusCounts, avgResolution, approvedWeek, rejectedWeek, submitted] =
       await Promise.all([
         this.missingOrderModel.aggregate([
           ...(Object.keys(userMatch).length ? [{ $match: userMatch }] : []),
@@ -180,6 +286,7 @@ export class MissingOrdersService {
             resolved_at: { $gte: oneWeekAgo },
           })
           .exec(),
+        this.submittedClaims(userMatch, filedAt),
       ]);
 
     const byStatus: Record<string, number> = {};
@@ -198,6 +305,8 @@ export class MissingOrdersService {
       approvedWeek,
       rejectedWeek,
       avgResolutionHours: avgResolution[0]?.avgHours ?? null,
+      avgHoursToSubmit: averageHoursToSubmit(submitted),
+      partnerOutcome: await this.partnerOutcome(submitted),
     };
   }
 
@@ -250,30 +359,8 @@ export class MissingOrdersService {
         { 'offer_snapshot.name': pattern },
       ];
     }
-    if (query.from || query.to) {
-      const submittedAt: Record<string, Date> = {};
-      for (const [operator, value] of [
-        ['$gte', query.from],
-        ['$lte', query.to],
-      ] as const) {
-        if (!value) continue;
-        // Calendar filters use an explicit UTC convention. A date-only upper
-        // bound includes that whole day instead of stopping at midnight.
-        const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
-        const date = new Date(
-          dateOnly
-            ? `${value}T${operator === '$gte' ? '00:00:00.000' : '23:59:59.999'}Z`
-            : value,
-        );
-        if (Number.isNaN(date.getTime())) {
-          throw new BadRequestException(
-            `The ${operator === '$gte' ? 'from' : 'to'} date is not valid.`,
-          );
-        }
-        submittedAt[operator] = date;
-      }
-      filter.createdAt = submittedAt;
-    }
+    const submittedAt = claimDateRange(query.from, query.to);
+    if (submittedAt) filter.createdAt = submittedAt;
 
     const [data, total] = await Promise.all([
       this.missingOrderModel
