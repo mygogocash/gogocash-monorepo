@@ -932,7 +932,7 @@ export class AdminController {
       competitor_rates: parseCompetitorRatesField(
         updateAdminDto.competitor_rates,
       ),
-      max_cap: coerceOptionalNumber(updateAdminDto.max_cap),
+      max_cap: coerceOptionalNullableNumber(updateAdminDto.max_cap),
       extra_store: coerceOptionalBoolean(updateAdminDto.extra_store),
       is_platform: coerceOptionalBoolean(updateAdminDto.is_platform),
       tracking_link:

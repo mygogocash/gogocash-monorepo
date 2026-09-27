@@ -360,6 +360,8 @@ describe('bonusDebtRowFrom', () => {
         payout: 1000,
         referral_bonus_dispatch_status: 'exhausted',
       },
+      // A partner row whose shop has no Max cap of its own.
+      new Map(),
     );
 
     expect(row.netCashback).toBe(800);

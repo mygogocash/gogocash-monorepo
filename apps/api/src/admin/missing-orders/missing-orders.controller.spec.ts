@@ -12,6 +12,25 @@ function makeController() {
   return { controller, service };
 }
 
+describe('MissingOrdersController stats', () => {
+  it('stats > given the page date range > then passes it to the service', async () => {
+    const service = {
+      getStats: jest.fn().mockResolvedValue({ partnerOutcome: null }),
+    };
+    const controller = new MissingOrdersController(service as never);
+
+    await controller.getStats(
+      { from: '2026-09-01', to: '2026-09-30' },
+      {} as never,
+    );
+
+    expect(service.getStats).toHaveBeenCalledWith(HQ_ACCESS, {
+      from: '2026-09-01',
+      to: '2026-09-30',
+    });
+  });
+});
+
 describe('MissingOrdersController partner submission', () => {
   it('submit > given a signed-in admin > then records that admin as the submitter', async () => {
     const { controller, service } = makeController();

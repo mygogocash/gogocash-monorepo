@@ -5842,9 +5842,11 @@ async function handleMockPATCH(
         // Ignore invalid JSON so a mock save cannot store garbage.
       }
     }
-    if (b.max_cap != null && b.max_cap !== "") {
+    // #2837: "" is the Max cap switch Off; 0 or below is Off too.
+    if (b.max_cap != null) {
       const n = Number(b.max_cap);
-      if (Number.isFinite(n)) offer.max_cap = n;
+      if (b.max_cap === "") offer.max_cap = null;
+      else if (Number.isFinite(n)) offer.max_cap = n > 0 ? n : null;
     }
     if (b.extra_store != null) {
       offer.extra_store = b.extra_store === "true";

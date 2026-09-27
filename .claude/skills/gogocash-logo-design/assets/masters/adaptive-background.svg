@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- adaptive-background.svg: Android adaptive icon background.
+       Tile only. Launchers show the central 72dp (683px), so the glow sits inside it.
+       <use href="#go-mark"> resolves after scripts/render-icons.mjs inlines assets/go-mark.svg
+       at the @go-mark marker; preview the rendered-*.svg copy it writes. -->
+  <defs>
+    <!-- @go-mark -->
+    <linearGradient id="tile" x1="0.2" y1="0" x2="0.62" y2="1">
+      <stop offset="0" stop-color="#26E6B0"/>
+      <stop offset="0.5" stop-color="#00CC99"/>
+      <stop offset="1" stop-color="#00A386"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.38" cy="0.24" r="0.85">
+      <stop offset="0" stop-color="#8BFFDD" stop-opacity="0.6"/>
+      <stop offset="0.5" stop-color="#3FF0C0" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#00CC99" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.38" r="0.8">
+      <stop offset="0.55" stop-color="#003A2B" stop-opacity="0"/>
+      <stop offset="1" stop-color="#003A2B" stop-opacity="0.28"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <rect width="1024" height="1024" fill="url(#vignette)"/>
+</svg>

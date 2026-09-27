@@ -152,6 +152,7 @@ import {
   buildConversionOfferLookupVariables,
   buildConversionPolicyResolvedExpression,
 } from './conversion-offer-identity.util';
+import { buildConversionPayoutStages } from './conversion-payout-stages';
 import {
   cappedConversionNet,
   effectiveMaxCap,
@@ -190,10 +191,7 @@ import {
 } from './withdraw-chain';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
-import {
-  isFeeExemptConversion,
-  SYNTHETIC_PAYOUT_OFFER_NAMES,
-} from './synthetic-payout-conversion';
+import { isFeeExemptConversion } from './synthetic-payout-conversion';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -2307,64 +2305,13 @@ export class WithdrawService {
           },
         },
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        {
-          $addFields: {
-            max_cap: buildConversionMaxCapExpression(fee.max_cap),
-            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                // Must mirror isFeeExemptConversion, or the number a member
-                // reads differs from the balance they can actually withdraw.
-                {
-                  $or: [
-                    { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
-                    { $eq: ['$quest_synthetic_reward', true] },
-                  ],
-                },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', fee.system] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                      // #998: missing datetime → epoch → pre-cutoff (fee only).
-                      conversionAt: {
-                        $ifNull: ['$datetime_conversion', new Date(0)],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        // Pre-disclosure: FeeRate.system only — no Max cap.
-                        { $lt: ['$$conversionAt', maxCapEnforceFrom] },
-                        '$$payoutAfterFee',
-                        {
-                          $cond: [
-                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                            '$max_cap',
-                            '$$payoutAfterFee',
-                          ],
-                        },
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
+        // #2848: the one payoutNew rule, shared with the admin conversion list
+        // and the customer purchase list so the three cannot drift.
+        ...buildConversionPayoutStages({
+          feeSystemPercent: fee.system,
+          feeMaxCap: fee.max_cap,
+          maxCapEnforceFrom,
+        }),
         {
           $project: {
             conversion_id: 1,

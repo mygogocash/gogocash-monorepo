@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { COUNTRY_PAYOUT_RAILS } from "@gogocash/contracts";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
   HOW_IT_WORKS_STEPS,
@@ -424,6 +425,31 @@ describe("onboarding copy", () => {
       expect(read(file), file).not.toMatch(/payout-[\w-]+\.webp|LINE Pay|MetaMask/);
     }
   });
+
+  /*
+   * From #2863: the payouts copy is a promise about money, so it may name only
+   * the rails the country registry can settle (TH bank + PromptPay + crypto,
+   * VN/PH/LA crypto), and no line in any locale may promise LINE Pay.
+   */
+  it("names only the country registry's payout rails", () => {
+    // A rail added to or dropped from the registry must revisit PAYOUT_RAIL_LINES.
+    expect([...COUNTRY_PAYOUT_RAILS]).toEqual(["bank", "promptpay", "crypto"]);
+    for (const { rails } of PAYOUT_RAIL_LINES) {
+      for (const rail of rails) expect(COUNTRY_PAYOUT_RAILS).toContain(rail);
+    }
+  });
+
+  it.each(["en", "th", "vi"] as const)(
+    "given a %s member > then no onboarding line promises LINE Pay",
+    (locale) => {
+      const lines = ONBOARDING_COPY.map((line) =>
+        locale === "en" ? line : translateCopy(line, locale),
+      );
+      for (const line of lines) {
+        expect(line).not.toMatch(/line\s*pay|ไลน์\s*เพย์/i);
+      }
+    },
+  );
 });
 
 describe("onboarding route wiring", () => {

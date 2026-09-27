@@ -115,3 +115,33 @@ describe("OffersTable list layout", () => {
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 });
+
+describe("OffersTable > Max Cap column (#2837)", () => {
+  const rowWith = (fields: Partial<Offer>) =>
+    mocks.fetchOffersList.mockResolvedValue({
+      data: [{ ...testOffer, ...fields }],
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+    });
+
+  it("given a shop at Max cap 0 > then the column reads None, the same as its edit card", async () => {
+    setViewport(1280);
+    rowWith({ max_cap: 0, currency: "THB" } as Partial<Offer>);
+    renderTable();
+
+    expect(await screen.findByText("None")).toBeInTheDocument();
+    expect(screen.queryByText("0")).toBeNull();
+  });
+
+  it("given a cap on a shop paying in SGD > then it shows the amount in USD, the money the cap is applied in", async () => {
+    setViewport(1280);
+    rowWith({ max_cap: 5, currency: "SGD" } as Partial<Offer>);
+    renderTable();
+
+    expect(await screen.findByText("5")).toBeInTheDocument();
+    expect(screen.getByText("USD")).toBeInTheDocument();
+    expect(screen.queryByText("SGD")).toBeNull();
+  });
+});
