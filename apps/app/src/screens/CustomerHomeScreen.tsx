@@ -1,7 +1,7 @@
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { useCustomerServices } from "@mobile/navigation/useCustomerServices";
 import { resolveHomeCustomerServices } from "@mobile/navigation/customerServiceRegistry";
-import { HomeServiceLauncher, HomeMembershipStrip } from "./home/HomeServiceLauncher";
+import { HomeServiceLauncher } from "./home/HomeServiceLauncher";
 import { HomeCashbackSummary } from "./home/HomeCashbackSummary";
 import { HOME_V2_GREETING_ROW, HOME_V2_HEADER_TUCK, HomeV2Header, homeV2HeaderHeight } from "./home/HomeV2Header";
 import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from "./home/HomeV2HeroBand";
@@ -875,10 +875,7 @@ function HomeServices({ showsAds }: { showsAds: boolean }) {
     </View>
     {/* Owner 2026-09-27: v2 Home drops the "Pick a shop, then tap Shop Now" CTA
         (the Shop tile and promotions carry that job); desktop keeps it. */}
-    {services.some((service) => service.id === "membership" && service.state === "available") ? (
-      <View style={{ paddingHorizontal: v2Space.gutter }}>
-        <HomeMembershipStrip service={services.find((service) => service.id === "membership")} />
-      </View>
-    ) : null}
+    {/* Owner 2026-09-27: the "Explore GoGoPass" strip is gone from v2 Home;
+        GoGoPass stays reachable from More and Me. */}
   </>;
 }

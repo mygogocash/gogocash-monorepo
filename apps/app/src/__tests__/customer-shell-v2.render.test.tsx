@@ -36,7 +36,6 @@ import {
 } from "@mobile/navigation/CustomerShellProvider";
 import {
   HomeServiceLauncher,
-  HomeMembershipStrip,
 } from "@mobile/screens/home/HomeServiceLauncher";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
@@ -290,24 +289,4 @@ describe("shell bootstrap lifetime", () => {
     view.rerender(tree(true));
     expect(screen.getByText("v2")).toBeTruthy();
   });
-});
-
-it("shows the membership strip only for an eligible registry entry and preserves login intent", () => {
-  const view = render(<HomeMembershipStrip />);
-  expect(screen.queryByText("Explore GoGoPass")).toBeNull();
-  view.rerender(
-    <HomeMembershipStrip
-      service={{
-        id: "membership",
-        href: "/membership",
-        label: "GoGoPass",
-        requiresAuth: true,
-        state: "available",
-      }}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Explore GoGoPass" }));
-  expect(state.push).toHaveBeenLastCalledWith(
-    "/login?callbackUrl=%2Fmembership",
-  );
 });
