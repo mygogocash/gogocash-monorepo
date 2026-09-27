@@ -56,6 +56,7 @@ import {
 } from 'src/quest-task-engine/conversion-provider-identity';
 import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
+import { tryLoadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
 
 @Injectable()
 export class TasksService {
@@ -306,6 +307,14 @@ export class TasksService {
     const rate = await rateCurrencyUSD();
     const referralBonus = this.buildReferralBonusHook();
     const notify = buildCashbackConfirmedNotifyHook(this.notifications);
+    // One offers read for the whole batch (#2847): the inviter's share is
+    // taken from what the wallet pays the friend, capped at the shop's live
+    // Max cap.
+    const offerMaxCaps = await tryLoadOfferMaxCapIndex(
+      this.offerModel as never,
+      conversions,
+      (message) => console.warn(`[TasksService] ${message}`),
+    );
     for (const conversion of conversions) {
       await awardReconciledPurchaseConversion(conversion, {
         conversionModel: this.conversionModel as never,
@@ -313,6 +322,7 @@ export class TasksService {
         thbPerUsd: rate['THB'],
         referralBonus,
         referralBonusPercent: this.referralBonusPercent(),
+        offerMaxCaps,
         notify,
       });
     }
