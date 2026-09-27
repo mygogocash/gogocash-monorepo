@@ -1066,6 +1066,11 @@ export class OfferService implements OnApplicationBootstrap {
         offer_name_display: 1,
         offer_name: 1,
       });
+    } else {
+      // #2841 — without a sort, each page was an arbitrary slice of natural
+      // order, so paging skipped or repeated offers. `_id` keeps the insertion
+      // order that the "All" sort shows (#437) and is unique, so pages are stable.
+      listQuery = listQuery.sort({ _id: 1 });
     }
     const data = await listQuery
       .skip((page - 1) * limit)
