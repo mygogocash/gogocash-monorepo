@@ -58,8 +58,14 @@ export function effectiveMaxCap(args: {
   if (!Number.isFinite(whenMs) || whenMs < args.cutoff.getTime()) {
     return Number.POSITIVE_INFINITY;
   }
+  // #2837: only a positive cap is a cap. 0, a negative number or no value
+  // means the Max cap switch is Off, and the global safety limit applies.
   const offerCap = args.offerMaxCap;
-  if (typeof offerCap === 'number' && Number.isFinite(offerCap)) {
+  if (
+    typeof offerCap === 'number' &&
+    Number.isFinite(offerCap) &&
+    offerCap > 0
+  ) {
     return offerCap;
   }
   return args.feeMaxCap;

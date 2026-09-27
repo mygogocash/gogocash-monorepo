@@ -863,6 +863,8 @@ export interface Offer {
   commissions: Array<string | Record<string, string>>;
   countries: string;
   countries_iso?: string[];
+  /** Set when this offer (programme) is grouped under a Brand. */
+  brand_id?: string | null;
   currency: string;
   datetime_created: Date;
   datetime_updated: Date;
