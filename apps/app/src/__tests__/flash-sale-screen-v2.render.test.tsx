@@ -13,6 +13,27 @@ const state = vi.hoisted(() => ({
   override: null as UseFlashSaleResult | null,
   /** The OS text multiplier (`useWindowDimensions().fontScale`); 1 = default. */
   fontScale: 1,
+  /** The OS Reduce Motion setting. */
+  reducedMotion: false,
+}));
+
+// Shared values persist across renders here, as they do on a device: the
+// stub's fresh box per render would forget the scroll offset. Styles still
+// paint the value at render time, so a test re-renders after a scroll frame.
+vi.mock("react-native-reanimated", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const React = await import("react");
+  return {
+    ...actual,
+    // The stub has no layout-animation builders; the Home bar (imported via
+    // the lightning glyph) reads these optionally, as it does off the stub.
+    SlideInDown: undefined,
+    SlideOutDown: undefined,
+    useSharedValue: <T,>(initial: T) => React.useState(() => ({ value: initial }))[0],
+  };
+});
+vi.mock("@mobile/hooks/useReducedMotion", () => ({
+  useReducedMotion: () => state.reducedMotion,
 }));
 
 // happy-dom reports a 0dp window and no OS text size: a 390dp phone, at the
@@ -86,6 +107,7 @@ import {
   resolveFlashSaleView,
 } from "@mobile/screens/home/flashSale/flashSaleModel";
 import { FlashSaleScreenV2 } from "@mobile/screens/v2/flashSale/FlashSaleScreenV2";
+import { resolveFlashSaleBarTitleRange } from "@mobile/screens/v2/flashSale/flashSaleTopBarModel";
 
 const SERVER_NOW = "2026-09-27T10:00:00.000Z";
 const SERVER_NOW_MS = Date.parse(SERVER_NOW);
@@ -157,11 +179,33 @@ function respondWith(...bodies: Array<unknown>) {
   });
 }
 
+/**
+ * One real scroll frame through the page's ScrollView (react-native-web reads
+ * the offset off the element), then a re-render so the bar paints it. Waiting
+ * out the web scroll-end timer lets the next frame emit without the throttle.
+ */
+async function scrollPageTo(y: number, repaint: () => void) {
+  const scroll = screen.getByTestId("flash-sale-v2-scroll");
+  scroll.scrollTop = y;
+  fireEvent.scroll(scroll);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  });
+  act(repaint);
+}
+
+/** The bar title's painted opacity; no opacity style is the CSS default, fully shown. */
+function barTitleOpacity(): number {
+  const raw = getComputedStyle(screen.getByTestId("flash-sale-v2-bar-title")).opacity;
+  return raw === "" ? 1 : Number(raw);
+}
+
 describe("FlashSaleScreenV2", () => {
   beforeEach(() => {
     state.flag = true;
     state.override = null;
     state.fontScale = 1;
+    state.reducedMotion = false;
     state.openLink.mockClear();
     state.track.mockClear();
     state.brandNav.mockClear();
@@ -324,6 +368,57 @@ describe("FlashSaleScreenV2", () => {
     expect(bar.textContent).toContain("Flash Sale");
     // The countdown stays in the hero, which scrolls.
     expect(scroll.contains(screen.getByTestId("flash-sale-v2-countdown"))).toBe(true);
+  });
+
+  it("owner 2026-09-27: the bar's page name hides while the hero title shows, comes in once it scrolls under the bar, and hides again on the way back", async () => {
+    respondWith(livePayload());
+    const view = render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    const repaint = () => view.rerender(<FlashSaleScreenV2 />);
+    const barTitle = screen.getByTestId("flash-sale-v2-bar-title");
+    const [, end] = resolveFlashSaleBarTitleRange(null);
+
+    // At rest the hero title is the only page name on screen, and the only header.
+    expect(barTitle.textContent).toBe("Flash Sale");
+    expect(barTitleOpacity()).toBe(0);
+    expect(screen.getAllByRole("heading").map((node) => node.textContent)).toEqual([
+      "Payday Flash Sale",
+    ]);
+
+    // Past the hero title: the bar names the page; the back button never moved.
+    await scrollPageTo(end + 200, repaint);
+    expect(barTitleOpacity()).toBe(1);
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    // The hero stays the one header: the bar's copy never joins the tree.
+    expect(screen.getByTestId("flash-sale-v2-bar-title").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getAllByRole("heading")).toHaveLength(1);
+
+    await scrollPageTo(0, repaint);
+    expect(barTitleOpacity()).toBe(0);
+  });
+
+  it("the bar's page name fades in over the last stretch of the hero title; Reduce Motion switches it at the threshold instead", async () => {
+    const [start, end] = resolveFlashSaleBarTitleRange(null);
+    const mid = (start + end) / 2;
+    respondWith(livePayload());
+
+    const animated = render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    await scrollPageTo(mid, () => animated.rerender(<FlashSaleScreenV2 />));
+    expect(barTitleOpacity()).toBeGreaterThan(0);
+    expect(barTitleOpacity()).toBeLessThan(1);
+    animated.unmount();
+
+    state.reducedMotion = true;
+    const reduced = render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    const repaint = () => reduced.rerender(<FlashSaleScreenV2 />);
+    await scrollPageTo(mid, repaint);
+    expect(barTitleOpacity()).toBe(0);
+    await scrollPageTo(end, repaint);
+    expect(barTitleOpacity()).toBe(1);
+    await scrollPageTo(start, repaint);
+    expect(barTitleOpacity()).toBe(0);
   });
 
   it("none: an honest empty state that points to all promotions", async () => {

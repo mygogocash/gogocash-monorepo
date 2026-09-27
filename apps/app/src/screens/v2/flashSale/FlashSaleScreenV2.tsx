@@ -3,14 +3,19 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useState } from "react";
 import {
+  Platform,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
 } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, {
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { FlashSaleItem } from "@gogocash/contracts";
 
@@ -35,6 +40,7 @@ import {
   ShopSkeletonGroup,
 } from "@mobile/components/v2/shops/ShopListStates";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useOpenCustomerV2Link } from "@mobile/navigation/useOpenCustomerV2Link";
@@ -62,6 +68,11 @@ import { getServiceTone, mixHex } from "@mobile/theme/serviceColors";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
 
+import {
+  flashSaleBarTitleProgress,
+  resolveFlashSaleBarTitleRange,
+} from "./flashSaleTopBarModel";
+
 /** Where "See all promotions" and a missing sale send the member. */
 export const FLASH_SALE_PROMOTIONS_HREF = "/coupons";
 const BACK_FALLBACK = "/";
@@ -69,6 +80,8 @@ const CONTENT_MAX_WIDTH = 720;
 const LOGO = 56;
 /** The pinned top bar under the status bar: a 40dp kit circle (44dp with its slop) plus air. */
 const TOP_BAR_HEIGHT = 56;
+/** How far the bar's page name rises into place as it fades in (the v2 collapsing-title rise). */
+const BAR_TITLE_RISE = 6;
 
 /*
  * /flash-sale (plan D10, owner reference IMG_2203): the page the Home bar
@@ -78,8 +91,10 @@ const TOP_BAR_HEIGHT = 56;
  * nothing here opens a tracking URL. Brand items are Home's Top Brands card
  * (the shared BrandCard "L", owner 2026-09-27); coupons keep a coupon card.
  *
- * The back button and page name sit in a top bar pinned under the status bar;
- * the hero (countdown included) and the grid scroll beneath it.
+ * The back button sits in a top bar pinned under the status bar; the hero
+ * (countdown included) and the grid scroll beneath it. The bar's page name
+ * stays hidden while the hero title shows and comes in as that title scrolls
+ * under the bar (owner 2026-09-27: no duplicate "Flash Sale" title).
  *
  * Product truth: values, the window and the optional claimed share are the
  * server's. `none` is an honest empty state with no teaser; a sale that ends
@@ -94,6 +109,23 @@ export function FlashSaleScreenV2() {
   const surfaces = v2Surfaces(colors);
   const sale = useFlashSale();
   const [pulling, setPulling] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.value = event.contentOffset.y;
+    },
+  });
+  // The hero title's bottom edge in the scroll content, once laid out. The
+  // hero is the content's first child and its body starts at the hero's top,
+  // so the title row's frame in the body is its frame in the content.
+  const [heroTitleBottom, setHeroTitleBottom] = useState<number | null>(null);
+  const onHeroTitleLayout = useCallback((event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    if (!(height > 0)) return;
+    const bottom = y + height;
+    setHeroTitleBottom((current) => (current === bottom ? current : bottom));
+  }, []);
 
   const onBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -111,20 +143,28 @@ export function FlashSaleScreenV2() {
 
   return (
     <View style={[styles.screen, { backgroundColor: surfaces.page }]} testID="flash-sale-v2-screen">
-      <FlashSaleTopBar insetTop={insets.top} onBack={onBack} />
-      <ScrollView
+      <FlashSaleTopBar
+        insetTop={insets.top}
+        onBack={onBack}
+        reducedMotion={reducedMotion}
+        scrollY={scrollY}
+        titleRange={resolveFlashSaleBarTitleRange(heroTitleBottom)}
+      />
+      <Animated.ScrollView
         contentContainerStyle={{ paddingBottom: insets.bottom + v2Space.module }}
+        onScroll={onScroll}
         refreshControl={<RefreshControl onRefresh={onPull} refreshing={pulling} />}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
         testID="flash-sale-v2-scroll"
       >
-        <FlashSaleHero sale={sale} />
+        <FlashSaleHero onTitleLayout={onHeroTitleLayout} sale={sale} />
         <View style={styles.column}>
           {sale.stale ? <StaleNotice /> : null}
           <FlashSaleBody sale={sale} />
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }
@@ -137,16 +177,37 @@ function heroTopColor(colors: ThemeColors): string {
   return colors.isDark ? deals.tint : mixHex(deals.tint, deals.gradient[0], 0.32);
 }
 
+/*
+ * The back button is always there. The page name repeats the hero title, so
+ * it stays hidden until that title scrolls under the bar, then fades and rises
+ * in on the UI thread from the page's scroll offset; scrolling back hides it
+ * again. Reduce Motion switches it at the threshold. The hero title stays the
+ * page's one header: the bar's copy never joins the accessibility tree.
+ */
 function FlashSaleTopBar({
   insetTop,
   onBack,
+  reducedMotion,
+  scrollY,
+  titleRange,
 }: {
   readonly insetTop: number;
   readonly onBack: () => void;
+  readonly reducedMotion: boolean;
+  readonly scrollY: SharedValue<number>;
+  readonly titleRange: readonly [start: number, end: number];
 }) {
   const tc = useCopy();
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
+  const [titleStart, titleEnd] = titleRange;
+  const titleStyle = useAnimatedStyle(
+    () => {
+      const shown = flashSaleBarTitleProgress(scrollY.value, titleStart, titleEnd, reducedMotion);
+      return { opacity: shown, transform: [{ translateY: (1 - shown) * BAR_TITLE_RISE }] };
+    },
+    Platform.OS === "web" ? [reducedMotion, titleStart, titleEnd] : undefined,
+  );
   return (
     <View
       style={[styles.topBar, { paddingTop: insetTop, backgroundColor: heroTopColor(colors) }]}
@@ -162,16 +223,17 @@ function FlashSaleTopBar({
           testID="flash-sale-v2-back"
         />
         {/* The hero title is the page header; this repeats the page name. */}
-        <View
+        <Animated.View
           accessibilityElementsHidden
           aria-hidden
           importantForAccessibility="no-hide-descendants"
-          style={styles.topBarTitleBox}
+          style={[styles.topBarTitleBox, titleStyle]}
+          testID="flash-sale-v2-bar-title"
         >
           <Text numberOfLines={1} style={[styles.topBarTitle, { color: surfaces.inkStrong }]}>
             {tc(FLASH_SALE_COPY.barTitle)}
           </Text>
-        </View>
+        </Animated.View>
       </View>
     </View>
   );
@@ -179,7 +241,14 @@ function FlashSaleTopBar({
 
 /* ------------------------------------------------------------------ hero */
 
-function FlashSaleHero({ sale }: { readonly sale: UseFlashSaleResult }) {
+function FlashSaleHero({
+  sale,
+  onTitleLayout,
+}: {
+  readonly sale: UseFlashSaleResult;
+  /** Reports the title row's frame, which sets when the bar's page name comes in. */
+  readonly onTitleLayout: (event: LayoutChangeEvent) => void;
+}) {
   const tc = useCopy();
   const { locale } = useLocale();
   const { colors } = useTheme();
@@ -227,7 +296,7 @@ function FlashSaleHero({ sale }: { readonly sale: UseFlashSaleResult }) {
         {size ? <LinearGradientFill direction="toBottom" size={size} stops={stops} /> : null}
       </View>
       <View style={[styles.column, styles.heroBody]}>
-        <View style={styles.heroTitleRow}>
+        <View onLayout={onTitleLayout} style={styles.heroTitleRow}>
           <View
             accessibilityElementsHidden
             aria-hidden
