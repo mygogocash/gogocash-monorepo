@@ -80,8 +80,7 @@ function sentBody(): FormData | undefined {
     FormData | undefined;
 }
 
-const OFF_COPY =
-  "Off — no shop cap. A platform-wide safety cap still applies.";
+const OFF_COPY = "Off — no shop cap. A platform-wide safety cap still applies.";
 
 // #2849: the Create brand form uses the same Max cap switch as the edit card.
 describe("CreateBrandForm > Max cap switch (#2849)", () => {
