@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 import {
+  POLICY_QA_FAILURE_INJECTION_ENVIRONMENT,
   POLICY_QA_FAILURE_POINT,
   PolicyQaFailureInjectionDisarmDto,
   PolicyQaFailureInjectionDto,
@@ -16,7 +17,7 @@ const POLICY_QA_FAILURE_INJECTION_CLOCK = Symbol(
 );
 
 type ArmedFailureInjection = {
-  environment: 'dev' | 'staging';
+  environment: typeof POLICY_QA_FAILURE_INJECTION_ENVIRONMENT;
   candidate_sha: string;
   marker: string;
   request_key: string;

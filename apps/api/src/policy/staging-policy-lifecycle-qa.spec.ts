@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -8,14 +15,43 @@ const script = resolve(
   '../../scripts/staging-policy-lifecycle-qa.sh',
 );
 
+const PREVIEW_API_URL = 'https://api-preview.gogocash.co';
+
 describe('hosted policy after-Put failure QA harness', () => {
   let sandbox: string;
+  let fakeBin: string;
+  let networkLog: string;
 
   beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), 'policy-failure-qa-'));
+    fakeBin = join(sandbox, 'bin');
+    networkLog = join(sandbox, 'network.log');
+    mkdirSync(fakeBin);
+    // Any curl call is recorded, so a refusal can prove it made no request.
+    writeFileSync(
+      join(fakeBin, 'curl'),
+      `#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$NETWORK_LOG"
+exit 99
+`,
+      { mode: 0o700 },
+    );
   });
 
   afterEach(() => rmSync(sandbox, { force: true, recursive: true }));
+
+  // A minimal environment, so an operator's exported ENVIRONMENT or API_URL
+  // can never leak into a refusal test.
+  const execute = (extraEnv: NodeJS.ProcessEnv = {}) =>
+    spawnSync('bash', [script], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+        NETWORK_LOG: networkLog,
+        EXECUTE: '1',
+        ...extraEnv,
+      },
+    });
 
   it('is inert by default and refuses an incompletely gated execution', () => {
     const evidence = join(sandbox, 'evidence.json');
@@ -27,12 +63,78 @@ describe('hosted policy after-Put failure QA harness', () => {
     expect(dryRun.stdout).toContain('NO NETWORK; NO WRITES');
     expect(existsSync(evidence)).toBe(false);
 
-    const execute = spawnSync('bash', [script], {
-      encoding: 'utf8',
-      env: { ...process.env, EXECUTE: '1' },
+    const unset = execute();
+    expect(unset.status).toBe(64);
+    expect(unset.stderr).toContain('ENVIRONMENT must be preview');
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it('refuses an unknown environment with the generic preview-only message', () => {
+    const result = execute({
+      ENVIRONMENT: 'production',
+      API_URL: 'https://api.gogocash.co',
     });
-    expect(execute.status).toBe(64);
-    expect(execute.stderr).toContain('ENVIRONMENT must be dev or staging');
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain('ENVIRONMENT must be preview');
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it.each(['dev', 'staging'])(
+    'refuses the retired %s environment with an actionable message before any network work',
+    (retired) => {
+      const result = execute({
+        ENVIRONMENT: retired,
+        API_URL: 'https://api-staging.gogocash.co',
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(
+        `REFUSED: ENVIRONMENT=${retired} is retired: Railway has no dev or staging lane; use ENVIRONMENT=preview with API_URL=${PREVIEW_API_URL}`,
+      );
+      expect(existsSync(networkLog)).toBe(false);
+    },
+  );
+
+  it('pins preview to the exact preview API URL', () => {
+    for (const apiUrl of [
+      'https://api-staging.gogocash.co',
+      'https://api.gogocash.co',
+      `${PREVIEW_API_URL}/`,
+      'https://api-beta.gogocash.co',
+    ]) {
+      const result = execute({ ENVIRONMENT: 'preview', API_URL: apiUrl });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(
+        `API_URL must exactly equal ${PREVIEW_API_URL}`,
+      );
+    }
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it('refuses a marker owned by a retired environment', () => {
+    for (const marker of [
+      'policy-qa-staging-owner1',
+      'policy-qa-dev-owner1',
+      'policy-qa-production-owner1',
+    ]) {
+      const result = execute({
+        ENVIRONMENT: 'preview',
+        API_URL: PREVIEW_API_URL,
+        CANDIDATE_SHA: 'a'.repeat(40),
+        FAILURE_MARKER: marker,
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(
+        'FAILURE_MARKER is not owned by the declared environment',
+      );
+    }
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it('names only the preview API and no retired host', () => {
+    const source = readFileSync(script, 'utf8');
+    expect(source).toContain(`EXPECTED_API_URL='${PREVIEW_API_URL}'`);
+    expect(source).not.toContain('api-staging.gogocash.co');
+    expect(source).not.toContain('ENVIRONMENT must be dev or staging');
   });
 
   it('arms the exact one-shot endpoint, submits multipart after arming, and always disarms', () => {
@@ -89,8 +191,8 @@ describe('hosted policy after-Put failure QA harness', () => {
   it('keeps production, URL, SHA, role token, marker, and operator confirmation gates fail closed', () => {
     const source = readFileSync(script, 'utf8');
     for (const token of [
-      'https://api-staging.gogocash.co',
-      'https://api-staging.gogocash.co',
+      PREVIEW_API_URL,
+      'legacy production alias (*-beta) is forbidden',
       'production API is forbidden',
       'CANDIDATE_SHA must be an exact lowercase 40-character Git SHA',
       'ADMIN_JWT with support-or-higher access is required',
