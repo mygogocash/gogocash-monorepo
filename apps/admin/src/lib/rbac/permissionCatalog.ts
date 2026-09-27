@@ -574,6 +574,20 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     routes: ["/notifications"],
     implies: [viewOf("notification")],
   }),
+  "notification:approve": entry({
+    id: "notification:approve",
+    label: "Approve notification campaigns",
+    description:
+      'Sign off another admin\'s promotional or claim-making campaign (numbers, %, THB, "up to") so it can be sent.',
+    includes: ["Approve a campaign written or last edited by someone else"],
+    // The second pair of eyes on a claim that reaches every member at once and
+    // cannot be recalled; the author and the last editor can never approve.
+    risk: "high",
+    category: "engagement",
+    resource: "notification",
+    routes: ["/notifications"],
+    implies: [viewOf("notification")],
+  }),
   "quest:view": entry({
     id: "quest:view",
     label: "View quests",
