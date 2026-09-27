@@ -141,6 +141,9 @@ export const SUPPORT_CHAT_ERROR_CODES = [
   "KIND_FIELDS_MISMATCH",
   "CONTEXT_NOT_FOUND",
   "IDEMPOTENCY_KEY_REUSED",
+  // 409 on a send whose thread was erased mid-write; the row is removed, so
+  // a retry with the same `client_message_id` is safe.
+  "SUPPORT_THREAD_GONE",
   "SUPPORT_CHAT_PAUSED",
   "RATE_LIMITED",
   "THREAD_NOT_CLOSED",
@@ -153,6 +156,9 @@ export const SUPPORT_CHAT_ERROR_CODES = [
   "IN_APP_DISABLED",
   "THREAD_LINK_FORBIDDEN",
   "THREAD_ALREADY_LINKED",
+  // S14 staff mute (`POST /admin/customer-inbox/:threadId/mute`).
+  "THREAD_MUTE_FORBIDDEN",
+  "INVALID_MUTE_UNTIL",
 ] as const;
 export type SupportChatErrorCode = (typeof SUPPORT_CHAT_ERROR_CODES)[number];
 
