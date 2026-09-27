@@ -38,7 +38,7 @@ export function HomeV2BrandRail({
 }) {
   const tc = useCopy();
   const router = useRouter();
-  const { width: windowWidth } = useWindowDimensions();
+  const { fontScale, width: windowWidth } = useWindowDimensions();
   // Measured grid width (tablets / split view); the phone width until layout.
   const [frameWidth, setFrameWidth] = useState(() =>
     Math.max(0, windowWidth - v2Space.gutter * 2),
@@ -53,9 +53,14 @@ export function HomeV2BrandRail({
     });
     return {
       cardWidth: fitted.cardWidth,
-      cardHeight: getBrandCardLargeHeight(fitted.cardWidth, PHONE_CARD_SCALE),
+      // Large OS text grows the card instead of cutting its rate in half
+      // (200% device pass 2026-09-27); the rows below are plain flex rows.
+      cardHeight: getBrandCardLargeHeight(fitted.cardWidth, {
+        ...PHONE_CARD_SCALE,
+        fontScale,
+      }),
     };
-  }, [frameWidth]);
+  }, [fontScale, frameWidth]);
   // The previous card always prints its figure, so a brand without a real
   // rate (blank, "0%") is left out rather than shown with "0%" or nothing.
   const shown = brands

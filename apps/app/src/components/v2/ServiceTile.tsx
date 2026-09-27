@@ -19,7 +19,11 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { motion } from "@mobile/theme/motion";
 import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
 import { getServiceTone } from "@mobile/theme/serviceColors";
-import { v2Shape } from "@mobile/theme/v2Tokens";
+import {
+  v2ChromeLabelLines,
+  v2ChromeLabelMaxFontScale,
+  v2Shape,
+} from "@mobile/theme/v2Tokens";
 
 type ServiceTileProps = {
   readonly id: string;
@@ -118,8 +122,16 @@ export function ServiceTile({
           </View>
         ) : null}
       </Animated.View>
+      {/* A quarter-width cell: at 200% text "GoGoTrack" was split mid-word
+          and cut ("GoGoTr"). A Latin word gets one line; a phrase ("Invite
+          Friends") and any Thai label ("ร้านค้าที่ชื่นชอบ") get two, capped
+          and shrink-to-fit on native; the tile's accessibilityLabel keeps
+          the full name. */}
       <Text
-        numberOfLines={2}
+        adjustsFontSizeToFit
+        ellipsizeMode="tail"
+        maxFontSizeMultiplier={v2ChromeLabelMaxFontScale}
+        numberOfLines={v2ChromeLabelLines(label)}
         style={[styles.label, { color: disabled ? colors.muted : colors.ink }]}
       >
         {label}
