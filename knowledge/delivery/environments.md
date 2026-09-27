@@ -109,12 +109,18 @@ already call the preview API: `app-staging.gogocash.co/env-manifest.json` names
 (`.depot/workflows/staging-smoke.yml`), `scripts/staging-money-contract-qa.sh`,
 `scripts/staging-policy-qa.sh`, and `scripts/setup-local-staging.mjs`.
 
-Three write-path QA scripts still name `api-staging` **and** require
-`/offer/deployment-proof` to report `environment` `dev` or `staging`:
-`staging-coupon-qa.sh`, `staging-policy-lifecycle-qa.sh`, and
-`policy-category-integrity-qa.sh`. The preview API reports `preview`, so they
-cannot run until their environment identity is redesigned. Changing the URL
-alone is not enough.
+The three write-path QA scripts — `staging-coupon-qa.sh`,
+`staging-policy-lifecycle-qa.sh`, and `policy-category-integrity-qa.sh` — use
+the environment name the API attests on `/offer/deployment-proof`, which is
+`preview`. They accept only `QA_ENV`/`ENVIRONMENT=preview`, pin `API_URL` to
+`https://api-preview.gogocash.co` (and the category script's `ADMIN_URL` to
+`https://admin-staging.gogocash.co`), and refuse `dev`/`staging` as retired
+before any network, database or file work. The policy failure-injection guard
+arms only when `RAILWAY_ENVIRONMENT_NAME` is `preview`. Runbooks:
+[staging coupon QA](../../docs/staging-coupon-qa.md) and
+[policy category integrity](../../docs/policy-category-integrity-rollout.md),
+which lists the two open blockers (30-day purge on the same SHA; Cloudflare
+Access in front of the Admin UI phase).
 
 ## Dev
 

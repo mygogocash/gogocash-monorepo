@@ -22,11 +22,11 @@ import {
 
 const revision = 'a'.repeat(40);
 const secret = 's'.repeat(32);
-const marker = 'policy-qa-dev-failure-owner';
+const marker = 'policy-qa-preview-failure-owner';
 const requestKey = `${marker}-after-media-put`;
 
 const armBody = {
-  environment: 'dev' as const,
+  environment: 'preview' as const,
   candidate_sha: revision,
   marker,
   request_key: requestKey,
@@ -34,6 +34,33 @@ const armBody = {
   ttl_seconds: 30,
   one_shot: true as const,
 };
+
+const disarmBody = {
+  environment: 'preview' as const,
+  candidate_sha: revision,
+  marker,
+  request_key: requestKey,
+};
+
+function runtime(environmentName: string | undefined) {
+  return {
+    RAILWAY_ENVIRONMENT_NAME: environmentName,
+    RAILWAY_GIT_COMMIT_SHA: revision,
+    POLICY_QA_FAILURE_INJECTION_ENABLED: POLICY_QA_FAILURE_INJECTION_SENTINEL,
+    POLICY_QA_FAILURE_INJECTION_SECRET: secret,
+  };
+}
+
+/** A body that is internally consistent for `environmentName`, as its own operator would sign it. */
+function armBodyFor(environmentName: string) {
+  const ownMarker = `policy-qa-${environmentName}-failure-owner`;
+  return {
+    ...armBody,
+    environment: environmentName,
+    marker: ownMarker,
+    request_key: `${ownMarker}-after-media-put`,
+  };
+}
 
 function context(
   body: Record<string, unknown>,
@@ -68,6 +95,13 @@ describe('Policy QA failure injection contract', () => {
       { ttl_seconds: 61 },
       { candidate_sha: 'ABC' },
       { environment: 'production' },
+      { environment: 'dev' },
+      { environment: 'staging' },
+      { environment: 'Preview' },
+      { environment: 'preview-beta' },
+      { marker: 'policy-qa-dev-failure-owner' },
+      { marker: 'policy-qa-staging-failure-owner' },
+      { marker: 'policy-qa-production-failure-owner' },
     ]) {
       const errors = await validate(
         plainToInstance(PolicyQaFailureInjectionDto, {
@@ -75,18 +109,34 @@ describe('Policy QA failure injection contract', () => {
           ...patch,
         }),
       );
-      expect(errors.length).toBeGreaterThan(0);
+      expect({ patch, rejected: errors.length > 0 }).toEqual({
+        patch,
+        rejected: true,
+      });
     }
   });
 
   it('accepts a narrowly bound disarm DTO without a failpoint or TTL', async () => {
-    const dto = plainToInstance(PolicyQaFailureInjectionDisarmDto, {
-      environment: 'dev',
-      candidate_sha: revision,
-      marker,
-      request_key: requestKey,
-    });
+    const dto = plainToInstance(PolicyQaFailureInjectionDisarmDto, disarmBody);
     await expect(validate(dto)).resolves.toEqual([]);
+
+    for (const patch of [
+      { environment: 'dev' },
+      { environment: 'staging' },
+      { environment: 'production' },
+      { marker: 'policy-qa-staging-failure-owner' },
+    ]) {
+      const errors = await validate(
+        plainToInstance(PolicyQaFailureInjectionDisarmDto, {
+          ...disarmBody,
+          ...patch,
+        }),
+      );
+      expect({ patch, rejected: errors.length > 0 }).toEqual({
+        patch,
+        rejected: true,
+      });
+    }
   });
 
   it('fails closed by default and in production', () => {
@@ -94,29 +144,66 @@ describe('Policy QA failure injection contract', () => {
       new PolicyQaFailureInjectionGuard({}).canActivate(context(armBody)),
     ).toThrow(ForbiddenException);
     expect(() =>
-      new PolicyQaFailureInjectionGuard({
-        RAILWAY_ENVIRONMENT_NAME: 'production',
-        RAILWAY_GIT_COMMIT_SHA: revision,
-        POLICY_QA_FAILURE_INJECTION_ENABLED:
-          POLICY_QA_FAILURE_INJECTION_SENTINEL,
-        POLICY_QA_FAILURE_INJECTION_SECRET: secret,
-      }).canActivate(context(armBody)),
+      new PolicyQaFailureInjectionGuard(runtime('production')).canActivate(
+        context(armBody),
+      ),
     ).toThrow(ForbiddenException);
+    // Even a production body that is fully self-consistent and correctly
+    // signed for the production runtime is refused.
+    for (const method of ['POST', 'DELETE']) {
+      const productionBody =
+        method === 'POST'
+          ? armBodyFor('production')
+          : {
+              environment: 'production',
+              candidate_sha: revision,
+              marker: 'policy-qa-production-failure-owner',
+              request_key: 'policy-qa-production-failure-owner-after-media-put',
+            };
+      expect(() =>
+        new PolicyQaFailureInjectionGuard(runtime('production')).canActivate(
+          context(productionBody, method),
+        ),
+      ).toThrow(ForbiddenException);
+    }
+  });
+
+  it('fails closed in the retired dev and staging runtimes and in any other non-preview name', () => {
+    for (const environmentName of [
+      'dev',
+      'staging',
+      'production-beta',
+      'preview-beta',
+      'Preview',
+      'pr-123',
+    ]) {
+      const guard = new PolicyQaFailureInjectionGuard(runtime(environmentName));
+      expect(() =>
+        guard.canActivate(context(armBodyFor(environmentName))),
+      ).toThrow(ForbiddenException);
+      expect(() => guard.canActivate(context(armBody))).toThrow(
+        ForbiddenException,
+      );
+    }
   });
 
   it('requires exact env/SHA/marker/request binding, sentinel, secret, and timing-safe HMAC', () => {
-    const guard = new PolicyQaFailureInjectionGuard({
-      RAILWAY_ENVIRONMENT_NAME: 'dev',
-      RAILWAY_GIT_COMMIT_SHA: revision,
-      POLICY_QA_FAILURE_INJECTION_ENABLED: POLICY_QA_FAILURE_INJECTION_SENTINEL,
-      POLICY_QA_FAILURE_INJECTION_SECRET: secret,
-    });
+    const guard = new PolicyQaFailureInjectionGuard(runtime('preview'));
     expect(guard.canActivate(context(armBody))).toBe(true);
+    expect(guard.canActivate(context(disarmBody, 'DELETE'))).toBe(true);
 
     for (const badBody of [
       { ...armBody, environment: 'staging' },
+      { ...armBody, environment: 'dev' },
+      { ...armBody, environment: 'production' },
       { ...armBody, candidate_sha: 'b'.repeat(40) },
       { ...armBody, marker: 'policy-qa-staging-failure-owner' },
+      // A marker owned by another environment is refused even when the
+      // request key is consistently owned by that foreign marker.
+      { ...armBodyFor('dev'), environment: 'preview' },
+      { ...armBodyFor('staging'), environment: 'preview' },
+      { ...armBodyFor('production'), environment: 'preview' },
+      armBodyFor('staging'),
       { ...armBody, request_key: 'unowned-request' },
       { ...armBody, one_shot: false },
     ]) {
@@ -129,14 +216,40 @@ describe('Policy QA failure injection contract', () => {
       guard.canActivate(context(armBody, 'POST', '0'.repeat(64))),
     ).toThrow(ForbiddenException);
     expect(() =>
+      guard.canActivate(
+        context(
+          armBody,
+          'POST',
+          policyQaFailureInjectionCanonicalConfirmation(
+            'DELETE',
+            armBody,
+            secret,
+          ),
+        ),
+      ),
+    ).toThrow(ForbiddenException);
+    expect(() =>
       new PolicyQaFailureInjectionGuard({
-        RAILWAY_ENVIRONMENT_NAME: 'dev',
-        RAILWAY_GIT_COMMIT_SHA: revision,
-        POLICY_QA_FAILURE_INJECTION_ENABLED:
-          POLICY_QA_FAILURE_INJECTION_SENTINEL,
+        ...runtime('preview'),
         POLICY_QA_FAILURE_INJECTION_SECRET: 'short',
       }).canActivate(context(armBody)),
     ).toThrow(ForbiddenException);
+
+    for (const override of [
+      { POLICY_QA_FAILURE_INJECTION_ENABLED: undefined },
+      { POLICY_QA_FAILURE_INJECTION_ENABLED: 'true' },
+      { POLICY_QA_FAILURE_INJECTION_SECRET: undefined },
+      { RAILWAY_GIT_COMMIT_SHA: undefined },
+      { RAILWAY_GIT_COMMIT_SHA: 'A'.repeat(40) },
+      { RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(39) },
+    ]) {
+      expect(() =>
+        new PolicyQaFailureInjectionGuard({
+          ...runtime('preview'),
+          ...override,
+        }).canActivate(context(armBody)),
+      ).toThrow(ForbiddenException);
+    }
   });
 
   it('uses an action-bound HMAC rather than accepting the raw secret', () => {
@@ -171,6 +284,7 @@ describe('Policy QA failure injection contract', () => {
     expect(armed).toMatchObject({
       armed: true,
       one_shot: true,
+      environment: 'preview',
       failure_point: 'after-media-put-before-db-commit',
       request_key: requestKey,
     });
@@ -195,6 +309,25 @@ describe('Policy QA failure injection contract', () => {
     ).toBe(false);
   });
 
+  it('never consumes a preview arm from a runtime reporting another environment or revision', () => {
+    const hook = new PolicyQaFailureInjectionHook(() => 1_000);
+    hook.armOneShot(armBody);
+
+    for (const environmentName of ['production', 'staging', 'dev']) {
+      expect(
+        hook.consumeOnce({
+          ...armBody,
+          environment: environmentName as never,
+        }),
+      ).toBe(false);
+    }
+    expect(
+      hook.consumeOnce({ ...armBody, candidate_sha: 'b'.repeat(40) }),
+    ).toBe(false);
+    // The mismatched attempts did not burn the one-shot arm.
+    expect(hook.consumeOnce(armBody)).toBe(true);
+  });
+
   it('controller is support-protected and returns no secret material', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
@@ -215,7 +348,7 @@ describe('Policy QA failure injection contract', () => {
     expect(response).toMatchObject({
       armed: true,
       one_shot: true,
-      environment: 'dev',
+      environment: 'preview',
       candidate_sha: revision,
       marker,
       request_key: requestKey,

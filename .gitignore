@@ -91,3 +91,6 @@ test-results/
 # before use. Left untracked AND unignored, "gogocash_3d_png_set copy/" was one
 # `git add .` away from landing several MB of unusable source art in a PR.
 gogocash_3d_png_set*/
+
+# Signed coupon QA receipts (#339) stay local; never commit them.
+evidence/issue-339/

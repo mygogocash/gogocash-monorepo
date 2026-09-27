@@ -92,24 +92,29 @@ test.describe("hosted policy category integrity Admin UI", () => {
     const email = required("POLICY_QA_ADMIN_EMAIL");
     const password = required("POLICY_QA_ADMIN_PASSWORD");
 
-    expect(["dev", "staging"]).toContain(environment);
-    expect(adminUrl).toBe(
-      environment === "dev"
-        ? "https://admin-staging.gogocash.co"
-        : "https://admin-staging.gogocash.co",
-    );
+    // Preview is the only Railway lane the guarded script accepts. The admin
+    // origin is admin-staging, a live alias of the preview Admin service; the
+    // proxy deployment proof below binds it to the preview API and exact SHA.
+    expect(environment).toBe("preview");
+    expect(adminUrl).toBe("https://admin-staging.gogocash.co");
     expect(candidateSha).toMatch(/^[a-f0-9]{40}$/);
     expect(categoryId).toMatch(/^[a-f0-9]{24}$/);
 
     const adminOrigin = new URL(adminUrl).origin;
     const proxyUrl = (path: string) => new URL(path, adminOrigin).href;
+    // Every browser call must go through the same-origin Admin proxy. Record
+    // any direct call to an API host: preview, the retired staging alias, and
+    // the production hosts a mis-built Admin bundle could inline.
+    const directApiHosts = new Set([
+      "api-preview.gogocash.co",
+      "api-staging.gogocash.co",
+      "api.gogocash.co",
+      "api-beta.gogocash.co",
+    ]);
     const directApiRequests: string[] = [];
     page.on("request", (request) => {
       const hostname = new URL(request.url()).hostname;
-      if (
-        hostname === "api-staging.gogocash.co" ||
-        hostname === "api-staging.gogocash.co"
-      ) {
+      if (directApiHosts.has(hostname)) {
         directApiRequests.push(request.url());
       }
     });

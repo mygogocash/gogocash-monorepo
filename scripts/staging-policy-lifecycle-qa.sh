@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guarded dev/staging proof for the after-Put/before-commit policy failure path.
+# Guarded preview-lane proof for the after-Put/before-commit policy failure path.
 
 set -Eeuo pipefail
 
@@ -39,10 +39,16 @@ FAILURE_TTL_SECONDS="${FAILURE_TTL_SECONDS:-60}"
 CLEANUP_POLL_ATTEMPTS="${CLEANUP_POLL_ATTEMPTS:-72}"
 CLEANUP_POLL_INTERVAL="${CLEANUP_POLL_INTERVAL:-10}"
 
+# The declared environment must be exactly the name Railway attests on
+# /offer/deployment-proof. Railway runs only preview and production, so preview
+# is the one accepted lane; dev and staging are retired names and are refused
+# here, before any network, database or file work.
 case "$ENVIRONMENT" in
-  dev) EXPECTED_API_URL='https://api-staging.gogocash.co' ;;
-  staging) EXPECTED_API_URL='https://api-staging.gogocash.co' ;;
-  *) refuse 'ENVIRONMENT must be dev or staging' ;;
+  preview) EXPECTED_API_URL='https://api-preview.gogocash.co' ;;
+  dev | staging)
+    refuse "ENVIRONMENT=$ENVIRONMENT is retired: Railway has no dev or staging lane; use ENVIRONMENT=preview with API_URL=https://api-preview.gogocash.co"
+    ;;
+  *) refuse 'ENVIRONMENT must be preview' ;;
 esac
 
 [[ "$API_URL" == "$EXPECTED_API_URL" ]] ||
