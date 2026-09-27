@@ -46,7 +46,6 @@ describe("Home v2 translated copy", () => {
     "Withdraw",
     "History",
     "Soon",
-    "Explore GoGoPass",
     "Top Brands",
     "View all",
     "Up to {rate}",
