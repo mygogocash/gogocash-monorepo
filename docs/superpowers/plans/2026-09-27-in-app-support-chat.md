@@ -435,6 +435,24 @@ refused.
   catalogs (API `BUILT_IN_ADMIN_ROLES`, admin `ROLE_PERMISSIONS` and
   `PERMISSION_CATALOG`) and both lock tests. Self-approval gives 403
   `SELF_APPROVAL_FORBIDDEN`. It is audited.
+  - **Body (review fix, 2026-09-27):** optional
+    `{ expected_updated_at: ISO-8601 }` (`ApproveNotificationCampaignDto`),
+    the `updated_at` of the campaign version the approver reviewed. The admin
+    composer sends it. When it no longer matches the stored `updatedAt` (or
+    the row records none), the approval is refused with 409
+    `CAMPAIGN_CHANGED` before anything is written, so a stale screen cannot
+    approve copy the author saved after it loaded. Without it (an older admin
+    build posting `{}`), the write is pinned to the version this request
+    loaded, as before. A non-ISO value gives 400.
+  - **Same-approver retry:** when `approved_by` already equals the caller,
+    the call is a no-op 200 that returns the campaign (`changed: false`
+    internally) and writes no second audit row. Any edit clears the approval,
+    so the stored copy is still the one this admin approved. The check runs
+    before the `expected_updated_at` comparison on purpose: the approval
+    write itself bumps `updated_at`, so a retry from the same screen would
+    otherwise get a false 409.
+  - A campaign that is not in an editable status gives 409
+    `APPROVAL_NOT_ALLOWED`.
 - **`POST /admin/notification-campaigns/:id/retract`**: `{ reason: 1..200 }`,
   permission `notification:manage`. Sets
   `retracted_at/retracted_by/retract_reason`. Idempotent and audited. It hides
@@ -716,8 +734,9 @@ a paid LINE message to advertise the app.
 `notificationResponsePath` → `safeNotificationPath` in
 `src/push/pushLifecycle.ts`) accepts any absolute path that starts with a
 single `/` and has no backslash, then calls `router.push(path)`. It does not
-check that the route exists. The app has **no `app/+not-found.tsx`**, so on a
-build without `/wallet/updates` or `/wallet/support` a tap renders
+check that the route exists. Builds before S9 have **no
+`app/+not-found.tsx`**, so a tap on `/wallet/updates` or `/wallet/support`
+on such a build that lacks the route renders
 expo-router's built-in "Unmatched Route" screen: no crash, and Back returns,
 but it is a dead end. Today production builds pin
 `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS="0"` (`apps/app/eas.json`), so only
@@ -1138,7 +1157,7 @@ Consent gating is unchanged.
 | `updates_feed_opened` | `entry_point`, `unread_band` |
 | `update_viewed` | `campaign_id`, `category` |
 | `update_cta_tapped` | `campaign_id`, `category`, `state` (active/expired) |
-| `push_received` / `push_opened` (existing, never emitted) | `campaign_id?`, `notification_type` (support_reply/campaign), `hours_since_sent` |
+| `push_received` / `push_opened` (existing; S9 made `push_opened` active and emits it once per tap, `push_received` stays planned with no producer) | `campaign_id?`, `notification_type` (support_reply/campaign/transactional), `hours_since_sent?` (omitted: pushes carry no sent time) |
 
 `entry_point` ∈ `activity_tab, me_row, faqs_footer, missing_order_detail,
 withdraw_detail, push, line_rich_menu, line_greeting, line_profile, line_ack,
