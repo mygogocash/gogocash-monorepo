@@ -206,7 +206,7 @@ cost. Any other missing input gives no amount. Documented in the
 | D-9 | Updates have two categories. `service` can ship. `promotional` sends are refused until `PROMO_UPDATES_ENABLED=1`. | Consent basis is open (Q2). | Flip the flag once legal agrees. |
 | D-10 | A campaign cancelled mid-send is hidden. Retract hides immediately. Expired items show dimmed with no CTA for 7 days, then disappear. | Truthfulness (T6). | Change the read filter. |
 | D-11 | Support-reply push honours `PUSH_ENABLED_MARKETS` / `PUSH_INTERNAL_USER_IDS` as well as `PUSH_ENABLED` and `push_enabled`. | That list is the transactional rollout gate (G8). | Drop the check. |
-| D-12 | Built-in viewer keeps inbox read access in v1. Every inbox read is audited (`recordAdminRead`) and market-scoped (S14). | Changing role grants is an auth-model change. Audit + scope closes most of T3. | The owner can remove `inbox:view` from viewer later (as for `legal`/`sponsor`). |
+| D-12 | Built-in viewer keeps inbox read access in v1. Inbox reads are audited (`recordAdminRead`) and market-scoped (S14). **Owner-pending (wave 4 review):** as built, repeat reads are coalesced: at most one access-log row per admin, read action, thread and set of members every 5 minutes, per API process and in memory (it resets on restart). A read that shows a member not in the last logged set is logged at once (`support-inbox-read-audit.ts`). So "every read" means "every distinct view within 5 minutes", not every poll. | Changing role grants is an auth-model change. Audit + scope closes most of T3. The admin polls the list every 15s and the open thread every 5s (D-19); logging each poll would write thousands of identical rows per staff member per day, each kept for a year. | The owner can remove `inbox:view` from viewer later (as for `legal`/`sponsor`). Coalescing: the owner confirms the 5-minute window, or asks to log every read (delete the `readAudit.isDue` check in `AdminSupportInboxController.auditRead`) as the other `ADMIN_READ_ACTIONS` routes do. |
 | D-13 | `retain_until` (last activity + 730 days, per draft privacy notice row 5) is computed from S4 onward. The **retention sweep is built but off.** | A sweep deletes production LINE/Messenger rows (T5/D4). | Legal approval, then dry-run, then enable. |
 | D-14 | Member text: 1–2000 characters after NFC + control/bidi stripping. Too long gives 400 (no silent clip). Staff cap stays 5000. | T7. | DTO constant. |
 | D-15 | LINE auto-ack is flag-off and plain CS copy with no promo. It is sent only on a new (non-duplicate) message, at most once per thread per 12h. An app link in the ack waits for Q3. | Cost + `phase-1-channels.md`. | Flag / copy table. |
@@ -231,7 +231,8 @@ cost. Any other missing input gives no amount. Documented in the
 **Later decisions (not launch blockers):** remove chat-body access from the
 viewer role (T3/D1); MFA for `support` and `notification:manage` (T3/D2);
 enable the 2-year retention sweep including existing LINE/Messenger rows
-(T5/D4); turn on images (D-8); the real support hours (D-7).
+(T5/D4); turn on images (D-8); the real support hours (D-7); confirm or
+drop the 5-minute coalescing of inbox read audit rows (D-12, T3).
 
 ---
 
@@ -314,7 +315,7 @@ returns 404 `SUPPORT_CHAT_DISABLED`.
 | --- | --- | --- | --- | --- |
 | `GET /support/chat` | – (`If-None-Match` optional) | 200 `{ thread: SupportChatThreadSummary \| null, topics, support_hours: {open_now, next_open_at} \| null, attachments_enabled }`, `ETag`, `Cache-Control: private, no-cache`; 304 when unchanged. **Does not create a thread.** | 404 disabled | 120/min principal, 300/min client |
 | `GET /support/chat/messages` | `before?` or `after?` (opaque cursor ≤64 chars), `limit` 1–50 (default 30) | 200 `{ items: SupportChatMemberMessage[], next_before: string\|null, latest: string\|null }`; no thread gives `items: []` | 400 `CURSOR_CONFLICT` (both given), 400 `INVALID_CURSOR` | 120/min |
-| `POST /support/chat/messages` | `SendMemberSupportMessageDto { client_message_id: UUIDv4; kind: 'text'\|'topic'\|'context'\|'self_serve_outcome'; body?: string; topic?: SupportTopic; context?: {type, ref_id: MongoId}; outcome?: 'helped'\|'need_help'; attachment_ids?: string[≤3] }` | 201 `{ message, thread }` on first write (creates the thread with `$setOnInsert`); **200 with the same body on replay** | 400 `MESSAGE_EMPTY` / `MESSAGE_TOO_LONG` / `KIND_FIELDS_MISMATCH`; 404 `CONTEXT_NOT_FOUND` (not owned: 404, never 403); 409 `IDEMPOTENCY_KEY_REUSED` (same key, different payload); 403 `SUPPORT_CHAT_PAUSED {until}` (staff mute); 429 `RATE_LIMITED` | 10/min principal (`maxPerClient` 30) + 200/day per thread (service check on the `{thread_id, createdAt}` index) |
+| `POST /support/chat/messages` | `SendMemberSupportMessageDto { client_message_id: UUIDv4; kind: 'text'\|'topic'\|'context'\|'self_serve_outcome'; body?: string; topic?: SupportTopic; context?: {type, ref_id: MongoId}; outcome?: 'helped'\|'need_help'; attachment_ids?: string[≤3] }` | 201 `{ message, thread }` on first write (creates the thread with `$setOnInsert`); **200 with the same body on replay** | 400 `MESSAGE_EMPTY` / `MESSAGE_TOO_LONG` / `KIND_FIELDS_MISMATCH`; 404 `CONTEXT_NOT_FOUND` (not owned: 404, never 403); 409 `IDEMPOTENCY_KEY_REUSED` (same key, different payload); 409 `SUPPORT_THREAD_GONE` (thread erased during the send; row removed, safe to retry); 403 `SUPPORT_CHAT_PAUSED {until}` (staff mute); 429 `RATE_LIMITED` | 10/min principal (`maxPerClient` 30) + 200/day per thread (service check on the `{thread_id, createdAt}` index) |
 | `POST /support/chat/read` | `{ through: cursor }` | 204 (idempotent; `member_last_read_at = max(existing, cursor time)`) | 400 `INVALID_CURSOR` | 60/min |
 | `POST /support/chat/csat` (S16) | `{ score: 'helpful'\|'not_helpful'; reason?: 'not_solved'\|'too_slow'\|'unclear' }` | 204 | 409 `THREAD_NOT_CLOSED` / `CSAT_ALREADY_SUBMITTED` | 10/min |
 | `POST /support/chat/attachments` (S15, flag) | multipart `files[]` ≤3, ≤5MB, jpeg/png/webp (magic bytes) | 201 `{ attachments: [{id, width, height}] }` (unattached for 30 min) | 404 `ATTACHMENTS_DISABLED`, 400 `UNSUPPORTED_IMAGE` / `IMAGE_TOO_LARGE` / `TOO_MANY_FILES` | 5/h, 20/day |
@@ -334,7 +335,8 @@ returns 404 `SUPPORT_CHAT_DISABLED`.
 **Member serializer** (`support-chat-serializer.ts`):
 `{ id, author: 'me'|'support'|'system', kind, body?, topic?, context?, outcome?, attachments?: [{id,width,height}], created_at, delivery: 'sent'|'seen' }`.
 - System and auto-reply bodies are rendered in the viewer's locale from
-  `system_code` + `system_vars`.
+  `system_code` + `system_vars`, in English or Thai only (owner decision
+  2026-09-27, §7); any other locale, including `vi`, reads English.
 - It **never** returns `sent_by_admin_id`, `provider_message_id`,
   `channel_user_id`, the member snapshot, staff names, attachment keys or
   hashes.
@@ -639,6 +641,14 @@ approved. Rules then:
 All of these are in-app, so no LINE message is spent. There is no LLM and
 every answer is deterministic.
 
+**Owner decision 2026-09-27 (support languages):** support is English and
+Thai only for now, and text only. Every server-written support message (the
+in-app ack, status answers, the coupon card, the closed line, the hours label,
+the wake push and the LINE reply-ack) is English or Thai; a member in any other
+locale, including `vi`, reads English. The copy tables stay keyed by locale
+(`support-copy-locale.ts`), so Vietnamese can come back after a native review.
+The app's own UI translations (en/th/vi) are not affected.
+
 1. **Instant acknowledgement.**
    - When a member's `text` message moves the thread to `open` and there has
      been no auto-ack for this thread in 12h, the server inserts
@@ -693,8 +703,10 @@ every answer is deterministic.
   `delivery_kind:'line_reply'`, `provider_message_id:"ack:"+inboundMessageId`
   (idempotent), `sent_by_admin_id:null` and `kind:'auto_reply'`, and sets
   `last_auto_ack_at`. Admins see it in the thread.
-- Copy table (en/th/vi, `support-line-auto-ack.ts`): the ack plus hours when
-  configured. **No app link until Q3.** After Q3 it adds
+- Copy table (en/th only, owner decision 2026-09-27,
+  `support-line-auto-ack.ts`): the ack plus hours when configured; a linked
+  member in any other locale, including `vi`, gets English, and an unlinked
+  sender gets Thai. **No app link until Q3.** After Q3 it adds
   `https://app.gogocash.co/wallet/support?src=line_ack`.
 - Human replies stay Push (paid). They almost always come after the ~60s
   token window, and tokens are single-use.
@@ -723,7 +735,7 @@ a paid LINE message to advertise the app.
 | --- | --- | --- |
 | Trigger | A staff reply on an `in_app` thread only. Never for auto-replies or system messages. | A campaign that includes `push` |
 | Gates | `PUSH_ENABLED=1`, `push_enabled` pref, `isPushRolloutAllowed(user.market)` (D-11), device present | Existing campaign gates (push opt-in; bypasses the rollout lists as documented) |
-| Title / body | Generic from a server copy table: en "GoGoCash Support" / "You have a new reply". th/vi go through the i18n workflow with native review. | Campaign copy (≤120 / ≤400), which passes the truthfulness rules below |
+| Title / body | Generic from a server copy table: en "GoGoCash Support" / "You have a new reply". English and Thai only (owner decision 2026-09-27): th goes through the i18n workflow with native review, and any other locale, including `vi`, gets English. | Campaign copy (≤120 / ≤400), which passes the truthfulness rules below |
 | Payload | `data:{tag:'support_reply', path:'/wallet/support'}` | `data:{campaign_id, path}`. When `inbox` is also chosen, `path` is `/wallet/updates?focus=<id>` (`updatesFocusPath` in `campaign-inbox-rules.ts`), so an expired offer lands on the dimmed card, not the destination. |
 | Never | Message text, amounts, order ids, shop names, staff names, email | Member-specific data |
 | Dedupe / coalesce | `dedupeKey support:reply:<messageId>`. At most 1 per member per 5 min (`last_member_push_at`). | Existing `campaign:<id>:<uid>` |
@@ -1074,7 +1086,7 @@ its row. Rows are append-only, and the integrator resolves append conflicts
 | --- | --- | --- | --- |
 | T1 cross-member read | No id in member routes. Lookup on `channel_user_id=sub` + `gogocash_user_id==sub`. `in_app` threads only. Attachment 404. Updates need a recipient row. Serializer allowlist. | S10, S2, S15 | `support-chat.controller.spec` (a), `support-chat.service.spec` IDOR (b), `campaign-updates.controller.spec` |
 | T2 in_app reply sent to Messenger | Exhaustive `switch` + `never` in `SupportChannelRouter`. `in_app` refused until S10, then DB-first with no external call. | S4, S10 | router spec (c): `sendMessengerText`/`pushLineText` never called for `in_app` |
-| T3 staff misuse | `@RequirePermission`. `recordAdminRead` (3 new `ADMIN_READ_ACTIONS`). `append` on send/link/close/mute/redact/retract/approve with ids and lengths only. `AdminScopeService` market scope (unlinked LINE/Messenger threads are HQ-only). Paging. Link allowlist warning. Native send stays refused. | S4, S14, S11 | admin controller spec (i) |
+| T3 staff misuse | `@RequirePermission`. `recordAdminRead` (3 new `ADMIN_READ_ACTIONS`; repeat reads coalesced to one row per 5 minutes, owner-pending, see D-12). `append` on send/link/close/mute/redact/retract/approve with ids and lengths only. `AdminScopeService` market scope (unlinked LINE/Messenger threads are HQ-only). Paging. Link allowlist warning. Native send stays refused. | S4, S14, S11 | admin controller spec (i) |
 | T4 attachments | Magic bytes, `neutralizeEvidenceImage` + `limitInputPixels ≈40e6` + resize ≤2048, ≤3×5MB via Multer limits, private folder `SUPPORT_CHAT`, key `support/<threadId>/<uuid>.webp`, sha256, ownership-checked endpoint, redact action, separate flag. Never reuse `/admin/stored-media/stream`. | S15 | attachment spec (g) |
 | T5 PDPA | `@TermsAccess('essential')` on chat. `retain_until` + sweep (off). `deleteForUser` deletes R2 before rows and covers `in_app` by `channel_user_id` too. Export adds attachment metadata + updates received. Notice update (Q2). | S14 | pdpa specs (j), sweep spec (k) |
 | T6 untrue updates | category, expiry, retract, approver ≠ author, `sent_by` fix, CTA allowlist, audience audit stored | S2, S6 | campaign specs (l) |
