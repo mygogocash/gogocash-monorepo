@@ -55,6 +55,12 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
   consent_revoked: "apps/api/src/pdpa/pdpa-consent.service.ts",
   data_export_requested: "apps/api/src/pdpa/pdpa-export.service.ts",
   data_deletion_requested: "apps/api/src/user/user.service.ts",
+  // v2 Daily Rewards claim (S11). points_granted from the claim is emitted
+  // there too, but that key already names point.service.ts above.
+  streak_continued: "apps/api/src/daily-checkin/daily-checkin.service.ts",
+  streak_broken: "apps/api/src/daily-checkin/daily-checkin.service.ts",
+  withdraw_fee_coupon_issued:
+    "apps/api/src/daily-checkin/daily-checkin.service.ts",
 };
 
 describe("@gogocash/analytics-schema contract rules", () => {
