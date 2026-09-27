@@ -3,6 +3,8 @@
  * Measurement id comes from EXPO_PUBLIC_GA4_MEASUREMENT_ID (build-time).
  */
 
+import { redactChatLinkText } from "../redactChatLinkParams";
+
 declare global {
   interface Window {
     gtag?: (...args: unknown[]) => void;
@@ -29,6 +31,26 @@ export const GTAG_PRIVACY_CONFIG = {
   allow_google_signals: false,
   send_page_view: false,
 } as const;
+
+/**
+ * The page fields for a GA4 hit. gtag.js otherwise reads `location.href` (and
+ * `document.referrer`) itself, and a chat link's `?context=<kind>:<record id>`
+ * or raw `?src=` (in-app support chat plan §15) would reach Google as written.
+ * `page_location` is always named (the address at the time of the call, minus
+ * those params); `page_referrer` only when it carried one of them, so session
+ * attribution is otherwise gtag's own.
+ */
+export function gtagPageFields(): { page_location?: string; page_referrer?: string } {
+  const fields: { page_location?: string; page_referrer?: string } = {};
+  const href = typeof window !== "undefined" ? window.location?.href : undefined;
+  if (typeof href === "string" && href) fields.page_location = redactChatLinkText(href);
+  const referrer = typeof document !== "undefined" ? document.referrer : undefined;
+  if (typeof referrer === "string" && referrer) {
+    const redacted = redactChatLinkText(referrer);
+    if (redacted !== referrer) fields.page_referrer = redacted;
+  }
+  return fields;
+}
 
 export function isGtagLoaded(): boolean {
   return loadedMeasurementId !== null;
@@ -136,6 +158,8 @@ export function configureGtagMeasurement(measurementId: string): boolean {
   // RouteAnalyticsTracker's landing event runs before this parent effect, while
   // the GA adapter is still unregistered. Emit exactly one vendor page view
   // here; later route changes continue through the typed analytics bus.
-  window.gtag("event", "page_view");
+  const page = gtagPageFields();
+  if (Object.keys(page).length > 0) window.gtag("event", "page_view", page);
+  else window.gtag("event", "page_view");
   return true;
 }

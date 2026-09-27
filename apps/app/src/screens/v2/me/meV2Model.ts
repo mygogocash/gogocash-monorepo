@@ -1,4 +1,5 @@
 import type { GoGoPassSubscriptionStatusResponse } from "@mobile/api/billingTypes";
+import { supportChatHref } from "@mobile/chat/supportChatLinks";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import type { ServiceToneId } from "@mobile/theme/serviceColors";
 
@@ -26,6 +27,7 @@ export type MeV2GroupId = "shopping" | "money" | "account" | "help";
 export type MeV2IconId =
   | "activity"
   | "ageVerification"
+  | "chat"
   | "connect"
   | "faq"
   | "gototrack"
@@ -82,6 +84,15 @@ type Placement = {
   readonly icon: MeV2IconId;
 };
 
+/**
+ * "Help & chat" (in-app support chat plan §10.1, S13): the member's support
+ * thread, first in Help & privacy. Only added while support chat is on.
+ */
+export const ME_V2_SUPPORT_CHAT_ITEM: MeV2MenuItem = {
+  href: supportChatHref({ src: "me_row" }),
+  label: "Help & chat",
+};
+
 /*
  * Category hues (research me.json "category hue system") mapped onto the
  * contrast-tested serviceColors seeds: tracking = gototrack teal, rewards =
@@ -101,6 +112,7 @@ const PLACEMENTS: ReadonlyArray<readonly [href: string, placement: Placement]> =
   ["/language", { group: "account", tone: "travel", icon: "settings" }],
   ["/activity", { group: "account", tone: "travel", icon: "activity" }],
   ["/age-verification", { group: "account", tone: "golink", icon: "ageVerification" }],
+  [ME_V2_SUPPORT_CHAT_ITEM.href, { group: "help", tone: "travel", icon: "chat" }],
   ["/faqs", { group: "help", tone: "more", icon: "faq" }],
   ["/legal-terms", { group: "help", tone: "golink", icon: "legal" }],
 ];
@@ -134,6 +146,23 @@ function isExternal(item: MeV2MenuItem): boolean {
   return item.external === true;
 }
 
+/**
+ * While support chat is on, "Help Center" (the LINE OA link) points to the
+ * in-app thread instead, so it folds into the one "Help & chat" row: help is
+ * free on our own channel and never two rows to the same place. Off, the
+ * lists pass through untouched.
+ */
+function withSupportChatEntry(
+  items: readonly MeV2MenuItem[],
+  enabled: boolean,
+): readonly MeV2MenuItem[] {
+  if (!enabled) return items;
+  return [
+    ME_V2_SUPPORT_CHAT_ITEM,
+    ...items.filter((item) => !(isExternal(item) && item.label === "Help Center")),
+  ];
+}
+
 function toRow(item: MeV2MenuItem, placement: Placement): MeV2Row {
   return {
     key: `${item.href}|${item.label}`,
@@ -153,11 +182,15 @@ function toRow(item: MeV2MenuItem, placement: Placement): MeV2Row {
  * `membershipCardNavigable`: the GoGoPass card on the page opens /membership
  * (active or promo, or holding its place while it loads). When it does not,
  * the GoGoPass row stays in the Money group so the destination never vanishes.
+ *
+ * `supportChatEnabled`: in-app support chat is on for this member (flag and
+ * market slot); adds "Help & chat" and retargets Help Center to it.
  */
 export function resolveMeV2Menu(input: {
   readonly subNavItems: readonly MeV2MenuItem[];
   readonly menuItems: readonly MeV2MenuItem[];
   readonly membershipCardNavigable: boolean;
+  readonly supportChatEnabled?: boolean;
 }): MeV2Menu {
   let invite: MeV2Row | null = null;
   let favorite: MeV2Row | null = null;
@@ -166,7 +199,10 @@ export function resolveMeV2Menu(input: {
     ME_V2_GROUP_ORDER.map((id) => [id, []]),
   );
 
-  const items = [...input.subNavItems, ...input.menuItems];
+  const items = [
+    ...input.subNavItems,
+    ...withSupportChatEntry(input.menuItems, input.supportChatEnabled === true),
+  ];
   for (let inputIndex = 0; inputIndex < items.length; inputIndex += 1) {
     const item = items[inputIndex];
     if (seen.has(item.href)) continue;

@@ -34,6 +34,8 @@ const LIVE_FEATURES = {
   compare: 'hidden' as const,
   onboarding: 'hidden' as const,
   welcome_v2: 'hidden' as const,
+  chat: 'hidden' as const,
+  support_chat: 'hidden' as const,
 };
 
 const NONE_BADGES = {
@@ -48,6 +50,8 @@ const NONE_BADGES = {
   compare: 'none' as const,
   onboarding: 'none' as const,
   welcome_v2: 'none' as const,
+  chat: 'none' as const,
+  support_chat: 'none' as const,
 };
 
 const VN_SEEDED = {
@@ -458,5 +462,42 @@ describe('customer shell slot', () => {
 
   it('is a declared slot, so the admin PATCH can persist it', () => {
     expect(APP_CHROME_SLOTS).toContain('customer.shell');
+  });
+});
+
+describe('in-app chat slots (feature.chat / feature.support_chat)', () => {
+  /*
+   * In-app support chat plan D-16: a per-market runtime hide for the Activity
+   * tab's Messages segment and the support thread, with no rebuild. Absent
+   * rows mean Off, like onboarding: a market turns chat on only once the build
+   * and the API flags are ready.
+   */
+  it('given no recorded row > then every market resolves both Off', () => {
+    for (const market of ['TH', 'VN', 'PH', 'LA']) {
+      const chrome = resolveAppChrome([], market);
+      expect(chrome.features.chat).toBe('hidden');
+      expect(chrome.features.support_chat).toBe('hidden');
+      expect(chrome.feature_badges.chat).toBe('none');
+    }
+  });
+
+  it('given TH turned updates on > then only TH chat is live and support stays Off', () => {
+    const rows = [{ market: 'TH', slot: 'feature.chat', destination: 'live' }];
+    expect(resolveAppChrome(rows, 'TH').features.chat).toBe('live');
+    expect(resolveAppChrome(rows, 'TH').features.support_chat).toBe('hidden');
+    expect(resolveAppChrome(rows, 'VN').features.chat).toBe('hidden');
+  });
+
+  it('accepts only the binary states', () => {
+    for (const slot of ['feature.chat', 'feature.support_chat']) {
+      expect(isKnownChromeDestination(slot, 'live')).toBe(true);
+      expect(isKnownChromeDestination(slot, 'hidden')).toBe(true);
+      expect(isKnownChromeDestination(slot, 'coming_soon')).toBe(false);
+    }
+  });
+
+  it('are declared slots, so the admin PATCH can persist them', () => {
+    expect(APP_CHROME_SLOTS).toContain('feature.chat');
+    expect(APP_CHROME_SLOTS).toContain('feature.support_chat');
   });
 });

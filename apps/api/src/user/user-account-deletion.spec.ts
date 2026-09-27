@@ -19,6 +19,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
 import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
+import { CampaignInboxMemberDataService } from 'src/notification-campaign/campaign-inbox-member-data.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -63,6 +64,7 @@ describe('UserService account deletion', () => {
   let opsAlerts: { dispatch: jest.Mock };
   let playIntegrityData: { purgeForUser: jest.Mock };
   let dailyCheckinData: { purgeForUser: jest.Mock };
+  let campaignInboxData: { purgeForUser: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -108,6 +110,9 @@ describe('UserService account deletion', () => {
     };
     dailyCheckinData = {
       purgeForUser: jest.fn().mockResolvedValue({ checkins: 0, coupons: 0 }),
+    };
+    campaignInboxData = {
+      purgeForUser: jest.fn().mockResolvedValue({ items: 0, cursors: 0 }),
     };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
@@ -178,6 +183,10 @@ describe('UserService account deletion', () => {
         {
           provide: DailyCheckinMemberDataService,
           useValue: dailyCheckinData,
+        },
+        {
+          provide: CampaignInboxMemberDataService,
+          useValue: campaignInboxData,
         },
         ...extra,
       ],
@@ -420,6 +429,44 @@ describe('UserService account deletion', () => {
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
     dailyCheckinData.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // In-app "GoGoCash updates": which updates reached the member and how far
+  // they read the feed are keyed to them and must not outlive the account.
+  it('purgeDueAccountDeletions > given due accounts > then erases their GoGoCash updates items and read cursor', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-updates',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(campaignInboxData.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(
+      campaignInboxData.purgeForUser.mock.invocationCallOrder[0],
+    ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the GoGoCash updates purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-updates-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    campaignInboxData.purgeForUser.mockRejectedValue(
       new Error('mongo unreachable'),
     );
 

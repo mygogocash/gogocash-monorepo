@@ -12,6 +12,11 @@ import {
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import {
+  NOTIFICATION_CAMPAIGN_ERROR_CODES,
+  SUPPORT_CHAT_ERROR_CODES,
+} from '@gogocash/contracts';
+
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 
 function invoke(exception: unknown, url = '/policy/category/abc/retire') {
@@ -376,6 +381,134 @@ describe('SanitisedExceptionFilter', () => {
       );
       expect(body.code).toBe(code);
       expect((body as Record<string, unknown>).remediation).toBeUndefined();
+    },
+  );
+
+  // Support chat + "GoGoCash updates": the app and the admin inbox pick their
+  // copy (and whether support chat is switched off) from `code`. Stripping it
+  // turned every coded 404 — CONTEXT_NOT_FOUND, ATTACHMENTS_DISABLED — into
+  // the bare 404 the app reads as "support chat is off".
+  it.each([...SUPPORT_CHAT_ERROR_CODES, ...NOTIFICATION_CAMPAIGN_ERROR_CODES])(
+    'given the contract error code %s > then surfaces the code and nothing else extra',
+    (code) => {
+      const { body } = invoke(
+        new ForbiddenException({
+          statusCode: 403,
+          code,
+          message: 'Refused.',
+          until: '2026-10-01T00:00:00.000Z',
+          thread_id: 'must-not-leak',
+        }),
+        '/support/chat/messages',
+      );
+      expect(body.code).toBe(code);
+      expect(Object.keys(body).sort()).toEqual(
+        ['code', 'message', 'path', 'statusCode', 'timestamp'].sort(),
+      );
+    },
+  );
+
+  // Stress finding: body-parser rejects an oversized or malformed body with an
+  // http-errors object (not an HttpException) before any route runs, and this
+  // catch-all turned it into a 500 — a client error paged as a server fault.
+  // body-parser's own message quotes the start of the request body
+  // (`Unexpected token 's', "secret-tok"... is not valid JSON`), so the client
+  // gets fixed text per status; only the server log keeps the original.
+  it.each([
+    [
+      413,
+      'entity.too.large',
+      'request entity too large',
+      'Request body too large.',
+    ],
+    [
+      400,
+      'entity.parse.failed',
+      'Unexpected token \'s\', "secret-tok"... is not valid JSON',
+      'Malformed request body.',
+    ],
+    [
+      415,
+      'charset.unsupported',
+      'unsupported charset "SECRET-7"',
+      'Unsupported request body encoding.',
+    ],
+    [
+      403,
+      'entity.verify.failed',
+      'secret-token failed verification',
+      'Request rejected.',
+    ],
+  ])(
+    'given a body-parser %i (%s) > then keeps the client status with fixed text, never its message',
+    (status, type, message, fixed) => {
+      const error = Object.assign(new Error(message), {
+        status,
+        statusCode: status,
+        expose: true,
+        type,
+        body: '{"secret":"must-not-leak"}',
+      });
+      const errorLog = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        const { status: sent, body } = invoke(error, '/support/chat/messages');
+        expect(sent).toBe(status);
+        expect(body).toEqual({
+          statusCode: status,
+          message: fixed,
+          timestamp: expect.any(String),
+          path: '/support/chat/messages',
+        });
+        expect(JSON.stringify(body).toLowerCase()).not.toContain('secret');
+        // The log gets status, the http-errors type and the safe URL only:
+        // the message (and the stack, which repeats it) quotes the body.
+        expect(errorLog).toHaveBeenCalledTimes(1);
+        expect(errorLog.mock.calls[0]).toEqual([
+          `POST /support/chat/messages → ${status} (${type})`,
+        ]);
+        expect(JSON.stringify(errorLog.mock.calls)).not.toContain(message);
+        expect(JSON.stringify(errorLog.mock.calls).toLowerCase()).not.toContain(
+          'secret',
+        );
+      } finally {
+        errorLog.mockRestore();
+      }
+    },
+  );
+
+  it('given an exposed 4xx whose type is not a plain http-errors label > then logs no type', () => {
+    const errorLog = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      invoke(
+        Object.assign(new Error('bad'), {
+          status: 400,
+          expose: true,
+          type: 'secret-token "x" is not valid JSON',
+        }),
+        '/json',
+      );
+      expect(errorLog.mock.calls[0]).toEqual(['POST /json → 400 (untyped)']);
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it.each([
+    ['an unexposed 4xx', { status: 400, statusCode: 400, expose: false }],
+    ['an exposed 5xx', { status: 503, statusCode: 503, expose: true }],
+    ['a non-numeric status', { status: '413', expose: true }],
+  ])(
+    'given %s from a library > then it is still a sanitised 500',
+    (_l, extra) => {
+      const { status, body } = invoke(
+        Object.assign(new Error('mongodb://user:pass@host leaked'), extra),
+      );
+      expect(status).toBe(500);
+      expect(body.message).toBe('Internal server error');
     },
   );
 

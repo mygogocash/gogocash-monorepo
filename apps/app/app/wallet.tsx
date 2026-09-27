@@ -1,8 +1,9 @@
-import { Redirect } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 import { ObserveInteractiveMarker } from "expo-observe";
 
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { chatReturnPath } from "@mobile/chat/supportChatLinks";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
 import { CustomerActivityV2Screen } from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
@@ -22,6 +23,9 @@ function WalletContent() {
   // nothing else: the auth guard, loading state and redirect below are shared.
   const variant = useCustomerShellVariant();
   const { isAuthed, ready } = useAuthGuardSession();
+  // `?tab=messages` and a mapped `?src=` survive the login round trip (in-app
+  // support chat plan §8.2); anything else in the link is dropped.
+  const params = useLocalSearchParams<{ tab?: string | string[]; src?: string | string[] }>();
 
   // `/wallet` self-guards like the profile tab: keep the route in the root stack
   // for unauthenticated users so `<Redirect>` can land on `/login?callbackUrl=/wallet`
@@ -35,7 +39,7 @@ function WalletContent() {
   if (!isAuthed) {
     return (
       <Redirect
-        href={(buildProtectedLoginRedirect("/wallet") ?? "/login") as never}
+        href={(buildProtectedLoginRedirect(chatReturnPath("/wallet", params)) ?? "/login") as never}
       />
     );
   }

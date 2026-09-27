@@ -20,6 +20,13 @@ import { User } from 'src/user/schemas/user.schema';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
 import {
+  arePromoUpdatesEnabled,
+  isCampaignInboxEnabled,
+  promoUpdatesConsentMode,
+} from './campaign-inbox-enabled';
+import { updatesFocusPath } from './campaign-inbox-rules';
+import { CampaignUpdatesService } from './campaign-updates.service';
+import {
   buildCampaignAudienceFilter,
   campaignEmailCopy,
   campaignPushPayload,
@@ -72,6 +79,7 @@ type CampaignSendState = {
   audience?: NotificationCampaignAudience;
   channels?: string[];
   path?: string;
+  category?: string;
 };
 
 /**
@@ -96,6 +104,18 @@ type CampaignSendState = {
  * `PUSH_ENABLED` is per-channel after lease: a push-only batch parks, an
  * email-only batch still sends. Silently claiming push recipients while the
  * kill switch is off would burn the audience.
+ *
+ * THE INBOX CHANNEL ("GoGoCash updates")
+ *  - `CAMPAIGN_INBOX_ENABLED` off parks EVERY batch of a campaign that includes
+ *    `inbox`, whatever else it includes, so push and email never run ahead of
+ *    a feed an operator has switched off. Resumable when turned back on.
+ *  - `PROMO_UPDATES_ENABLED` off parks every batch of a promotional campaign.
+ *  - Push being off does NOT park an inbox campaign; the feed item is free and
+ *    is the point.
+ *  - Items are written per chunk by an idempotent upsert on the unique
+ *    `(campaign_id, user_id)` index, including for members whose claim an
+ *    earlier attempt already took — that heals a crash between a claim and its
+ *    inbox write without ever creating a second item.
  */
 @Injectable()
 export class CampaignOutboxConsumerService {
@@ -116,6 +136,7 @@ export class CampaignOutboxConsumerService {
     private readonly preferenceModel: Model<NotificationPreference>,
     private readonly dispatcher: PushDispatcherService,
     private readonly campaigns: NotificationCampaignService,
+    private readonly updates: CampaignUpdatesService,
     @Optional() private readonly emailService?: EmailService,
     @Optional() private readonly branded?: BrandedEmailRenderer,
   ) {}
@@ -207,7 +228,16 @@ export class CampaignOutboxConsumerService {
     const channels = normalizeCampaignChannels(campaign.channels);
     const wantsPush = campaignWantsChannel(channels, 'push');
     const wantsEmail = campaignWantsChannel(channels, 'email');
-    if (wantsPush && !isPushEnabled() && !wantsEmail) {
+    const wantsInbox = campaignWantsChannel(channels, 'inbox');
+    const promotional = campaign.category === 'promotional';
+    if (
+      (wantsInbox && !isCampaignInboxEnabled()) ||
+      (promotional && !arePromoUpdatesEnabled())
+    ) {
+      await this.parkForKillSwitch(leased._id, leaseToken, now);
+      return true;
+    }
+    if (wantsPush && !isPushEnabled() && !wantsEmail && !wantsInbox) {
       await this.parkForKillSwitch(leased._id, leaseToken, now);
       return true;
     }
@@ -215,7 +245,7 @@ export class CampaignOutboxConsumerService {
     const payload = campaignPushPayload({
       campaignId: String(campaignId),
       copy: campaign.copy,
-      path: campaign.path,
+      path: wantsInbox ? updatesFocusPath(String(campaignId)) : campaign.path,
     });
     if (!payload) {
       // Save-time validation requires English copy, so this can only mean a
@@ -239,6 +269,8 @@ export class CampaignOutboxConsumerService {
       copy: campaign.copy,
       wantsPush: wantsPush && isPushEnabled(),
       wantsEmail,
+      wantsInbox,
+      promotional,
     });
 
     if (dispatched === null) {
@@ -337,6 +369,9 @@ export class CampaignOutboxConsumerService {
    *  - Opted-out members are deliberately NOT claimed, so a member who opts in
    *    later is simply not in this campaign rather than permanently marked as
    *    delivered.
+   *  - Inbox items for the chunk are written BEFORE the claims, as one
+   *    idempotent bulk upsert. A service update goes to every member; a
+   *    promotional one only to members the consent mode admits.
    */
   private async dispatchPage(args: {
     campaignId: Types.ObjectId;
@@ -346,6 +381,8 @@ export class CampaignOutboxConsumerService {
     copy: NotificationCampaignCopyByLocale | undefined;
     wantsPush: boolean;
     wantsEmail: boolean;
+    wantsInbox?: boolean;
+    promotional?: boolean;
   }): Promise<number | null> {
     let dispatched = 0;
 
@@ -365,18 +402,35 @@ export class CampaignOutboxConsumerService {
       const emailEligible = args.wantsEmail
         ? await this.emailEligibleById(chunk)
         : new Map<string, { email: string; locale?: string }>();
+      const inboxEligible = args.wantsInbox
+        ? await this.inboxEligibleIds(chunk, args.promotional === true)
+        : new Set<string>();
+      if (inboxEligible.size > 0) {
+        // Throws when the unique index is missing or the write fails; the drain
+        // catches it and the leased batch is retried, sending nothing twice.
+        await this.updates.deliver(
+          args.campaignId,
+          chunk.filter((userId) => inboxEligible.has(String(userId))),
+        );
+      }
 
       for (const userId of chunk) {
         const id = String(userId);
         const doPush = args.wantsPush && pushOptedIn.has(id);
         const email = emailEligible.get(id);
         const doEmail = args.wantsEmail && Boolean(email);
-        if (!doPush && !doEmail) continue;
+        const doInbox = inboxEligible.has(id);
+        if (!doPush && !doEmail && !doInbox) continue;
         if (!(await this.claim(args.campaignId, userId, args.sendToken))) {
           continue;
         }
 
-        let status = 'skipped';
+        // `dispatch_status` keeps its transport meaning: the push outcome, or
+        // 'sent' once an email went out. A feed item alone is 'in_app', never
+        // 'sent' — the channel usage ledger (S3) must not count it as a push,
+        // and it counts `push_status` only.
+        let status = doInbox ? 'in_app' : 'skipped';
+        let pushStatus: string | undefined;
         if (doPush) {
           const summary = await this.dispatcher.dispatchToUser({
             userId: id,
@@ -384,6 +438,7 @@ export class CampaignOutboxConsumerService {
             payload: args.payload,
           });
           status = summary.status;
+          pushStatus = summary.status;
         }
         if (doEmail && email) {
           const emailStatus = await this.dispatchCampaignEmail({
@@ -400,7 +455,12 @@ export class CampaignOutboxConsumerService {
         try {
           await this.recipientModel.updateOne(
             { campaign_id: args.campaignId, user_id: userId },
-            { $set: { dispatch_status: status } },
+            {
+              $set: {
+                dispatch_status: status,
+                ...(pushStatus ? { push_status: pushStatus } : {}),
+              },
+            },
           );
         } catch (error) {
           this.logger.warn(
@@ -413,6 +473,35 @@ export class CampaignOutboxConsumerService {
     }
 
     return dispatched;
+  }
+
+  /**
+   * Members in the chunk who may receive this campaign's inbox item.
+   *
+   * Service updates: everyone in the audience (contract / legitimate interest,
+   * no opt-in). Promotional: `marketing_in_app_enabled === true` in `opt_in`
+   * mode (the default); everyone except `=== false` in `opt_out` mode.
+   *
+   * Read through the native collection on purpose: the field is not declared
+   * on the preference schema, and a Mongoose strict query would drop an
+   * undeclared path from the filter — turning "consented members" into "all
+   * members".
+   */
+  private async inboxEligibleIds(
+    chunk: readonly Types.ObjectId[],
+    promotional: boolean,
+  ): Promise<Set<string>> {
+    const all = new Set(chunk.map((id) => String(id)));
+    if (!promotional) return all;
+
+    const optOut = promoUpdatesConsentMode() === 'opt_out';
+    const ids = (await this.preferenceModel.collection.distinct('user_id', {
+      user_id: { $in: [...chunk] },
+      marketing_in_app_enabled: optOut ? false : true,
+    })) as unknown as Types.ObjectId[];
+    const matched = new Set((ids ?? []).map((id) => String(id)));
+    if (!optOut) return matched;
+    return new Set([...all].filter((id) => !matched.has(id)));
   }
 
   private async channelOptedInIds(
@@ -544,6 +633,7 @@ export class CampaignOutboxConsumerService {
         audience: 1,
         channels: 1,
         path: 1,
+        category: 1,
       })
       .lean()) as unknown as CampaignSendState | null;
     return row ?? ({ _id: campaignId } as CampaignSendState);

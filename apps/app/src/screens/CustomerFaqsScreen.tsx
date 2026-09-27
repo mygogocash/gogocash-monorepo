@@ -18,6 +18,8 @@ import {
 } from "@mobile/navigation/profileSectionNav";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
+import { SupportChatEntryV2 } from "@mobile/components/v2/chat/SupportChatEntryV2";
+import { supportChatHref } from "@mobile/chat/supportChatLinks";
 import { customerFaqGroups } from "@mobile/design/faqCatalog";
 import {
   resolveMarketLiveFeature,
@@ -115,6 +117,19 @@ export function CustomerFaqsScreen() {
           <CustomerFaqAccordion items={group.items} />
         </View>
       ))}
+      {/*
+       * "Still need help? Chat with us" (in-app support chat plan §10.1): the
+       * free in-app thread, straight after the answers. Renders nothing unless
+       * support chat is on for this member (v2 shell, flag and market slot), so
+       * legacy keeps exactly the page below.
+       */}
+      <SupportChatEntryV2
+        actionLabel={tc("Chat with us")}
+        body={tc("Ask GoGoCash Support here in the app.")}
+        href={supportChatHref({ src: "faqs_footer" })}
+        testID="faqs-support-chat"
+        title={tc("Still need help?")}
+      />
       {/*
        * Somewhere to go when an answer was not enough (owner call 2026-08-17). LINE
        * leads, because it is the fallback for "none of this helped"; the four app

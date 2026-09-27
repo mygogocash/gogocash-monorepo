@@ -28,6 +28,7 @@ function makeService(options?: {
   myCashbackRows?: Record<string, unknown>[];
   playIntegrity?: { gatherForUser: jest.Mock };
   dailyCheckin?: { gatherForUser: jest.Mock };
+  campaignInbox?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -296,6 +297,7 @@ function makeService(options?: {
     undefined,
     options?.playIntegrity as never,
     options?.dailyCheckin as never,
+    options?.campaignInbox as never,
   );
 
   return {
@@ -805,5 +807,59 @@ describe('PdpaGatherService > Daily Rewards records', () => {
 
     expect(bundle.dailyCheckins).toEqual([]);
     expect(bundle.dailyCheckinCoupons).toEqual([]);
+  });
+});
+
+/**
+ * "GoGoCash updates" — which in-app updates the member received and how far
+ * they read the feed are keyed to them (`campaign_inbox_items`,
+ * `campaign_inbox_cursors`), so an access (PDPA s.30) or portability (s.31)
+ * request must include them. The owning module allowlists the fields.
+ */
+describe('PdpaGatherService > GoGoCash updates', () => {
+  it('gatherForUser > given updates rows > then the bundle carries them in the member locale', async () => {
+    const campaignInbox = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        campaignUpdates: [
+          {
+            campaignId: '65f000000000000000000001',
+            category: 'service',
+            title: 'ร้านใหม่',
+            deliveredAt: new Date('2026-09-20T03:00:00Z'),
+          },
+        ],
+        campaignUpdatesReadState: {
+          readThroughAt: new Date('2026-09-21T00:00:00Z'),
+        },
+      }),
+    };
+    const { service } = makeService({
+      userOverrides: { locale: 'th' },
+      campaignInbox,
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(campaignInbox.gatherForUser).toHaveBeenCalledWith(USER_ID, 'th');
+    expect(bundle.campaignUpdates).toEqual([
+      {
+        campaignId: '65f000000000000000000001',
+        category: 'service',
+        title: 'ร้านใหม่',
+        deliveredAt: new Date('2026-09-20T03:00:00Z'),
+      },
+    ]);
+    expect(bundle.campaignUpdatesReadState).toEqual({
+      readThroughAt: new Date('2026-09-21T00:00:00Z'),
+    });
+  });
+
+  it('gatherForUser > given the module is not wired > then empty sections, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.campaignUpdates).toEqual([]);
+    expect(bundle.campaignUpdatesReadState).toBeNull();
   });
 });

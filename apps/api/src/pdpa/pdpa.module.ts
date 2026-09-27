@@ -85,6 +85,7 @@ import {
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
 import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
+import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 
 @Module({
   imports: [
@@ -97,6 +98,9 @@ import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
     // The member's Daily Rewards check-ins and assigned coupons belong in their
     // export. DailyCheckinModule imports nothing from here, so no cycle.
     DailyCheckinModule,
+    // The "GoGoCash updates" the member received. Registers only its own
+    // schemas, so this adds no cycle.
+    CampaignInboxDataModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },

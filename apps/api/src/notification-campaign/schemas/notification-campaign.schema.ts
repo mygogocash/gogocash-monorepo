@@ -1,4 +1,5 @@
 import {
+  CAMPAIGN_CATEGORIES,
   NOTIFICATION_CAMPAIGN_CHANNELS,
   NOTIFICATION_CAMPAIGN_STATUSES,
 } from '@gogocash/contracts';
@@ -56,7 +57,7 @@ export class NotificationCampaignDoc {
    * is impossible.
    */
   @Prop({ type: MongooseSchema.Types.Mixed, required: true, default: {} })
-  copy: Record<string, { title: string; body: string }>;
+  copy: Record<string, { title: string; body: string; cta_label?: string }>;
 
   /** Persisted targeting only: markets, countries, membership tiers. */
   @Prop({ type: MongooseSchema.Types.Mixed, required: true, default: {} })
@@ -92,7 +93,15 @@ export class NotificationCampaignDoc {
   @Prop({
     type: String,
     required: false,
-    enum: ['audience_drift', 'missing_approval', 'scheduler_error'],
+    enum: [
+      'audience_drift',
+      'missing_approval',
+      'scheduler_error',
+      'inbox_disabled',
+      'promo_locked',
+      'approval_required',
+      'update_invalid',
+    ],
   })
   schedule_review_reason?: string;
 
@@ -129,6 +138,54 @@ export class NotificationCampaignDoc {
   /** Admin id that started the send. Audit only. */
   @Prop({ type: String, required: false })
   sent_by?: string;
+
+  /* -------------------------------------------------------------------- */
+  /* "GoGoCash updates" (inbox channel). All optional: expand-only.        */
+  /* -------------------------------------------------------------------- */
+
+  /** `service` | `promotional`. Required by the service when `inbox` is chosen. */
+  @Prop({ type: String, required: false, enum: [...CAMPAIGN_CATEGORIES] })
+  category?: string;
+
+  /** End of an in-app update. Required for promotional. */
+  @Prop({ type: Date, required: false })
+  expires_at?: Date | null;
+
+  /** Set once by retract; hides the update from every member at once. */
+  @Prop({ type: Date, required: false })
+  retracted_at?: Date | null;
+
+  @Prop({ type: String, required: false })
+  retracted_by?: string;
+
+  /** Staff-only text, at most 200 characters. Never shown to members. */
+  @Prop({ type: String, required: false, trim: true })
+  retract_reason?: string;
+
+  /** Admin ids. `updated_by` is the last editor; neither may approve. */
+  @Prop({ type: String, required: false })
+  created_by?: string;
+
+  @Prop({ type: String, required: false })
+  updated_by?: string;
+
+  /** Second admin who approved the current copy. Cleared by any edit. */
+  @Prop({ type: String, required: false })
+  approved_by?: string;
+
+  @Prop({ type: Date, required: false })
+  approved_at?: Date | null;
+
+  /**
+   * SHA-256 of the content the approver signed off (`campaignApprovalHash`).
+   * Send refuses unless it still matches the document; cleared by any edit.
+   */
+  @Prop({ type: String, required: false })
+  approved_content_hash?: string;
+
+  /** `auditNotificationCampaignAudience` counts, stored when the send starts. */
+  @Prop({ type: MongooseSchema.Types.Mixed, required: false })
+  audience_audit?: Record<string, unknown>;
 }
 
 export const NotificationCampaignSchema = SchemaFactory.createForClass(

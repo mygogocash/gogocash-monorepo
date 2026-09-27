@@ -439,6 +439,11 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
+# In-app chat (BUILD-TIME, fail-closed): the Activity tab Messages segment and
+# the support thread. ONLY the literal "1" shows them; pin 0 until a market is
+# ready (plan docs/superpowers/plans/2026-09-27-in-app-support-chat.md §12).
+railway variables --set 'EXPO_PUBLIC_ENABLE_CHAT_HUB=0' --service app-web
+railway variables --set 'EXPO_PUBLIC_ENABLE_SUPPORT_CHAT=0' --service app-web
 # iOS Live Activity click-out card (BUILD-TIME, fail-closed). ONLY the literal
 # "1" starts an activity; unset and every other value are off, and the resolver
 # also refuses any platform except iOS. There is no web surface at all — the

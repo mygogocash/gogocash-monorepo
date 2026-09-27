@@ -2,7 +2,13 @@ import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvide
 import { resolveCustomerV2PrimaryItems } from "@mobile/navigation/customerShellVariant";
 import { resolveCustomerV2NavigationAction } from "@mobile/navigation/customerV2Navigation";
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   Animated,
   type LayoutChangeEvent,
@@ -40,6 +46,13 @@ import { Text } from "@mobile/theme/AppText";
 import { v2ChromeLabelLines, v2ChromeLabelMaxFontScale } from "@mobile/theme/v2Tokens";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
+import { ActivityTabBadgeV2 } from "@mobile/components/v2/ActivityTabBadgeV2";
+import {
+  activityTabAccessibilityLabel,
+  type ActivityTabUnread,
+} from "@mobile/chat/activityTabUnread";
+import { ActivityTabUnreadSource } from "@mobile/chat/ActivityTabUnreadSource";
+import { isChatHubEnabled } from "@mobile/config/featureFlags";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import * as Haptics from "expo-haptics";
 
@@ -387,6 +400,15 @@ export function CustomerMobileBottomNav({
     densityOverride,
   );
   const shellVariant = useCustomerShellVariant();
+  /*
+   * v2 Activity tab unread badge (in-app support chat plan §10.1). The source
+   * mounts only in the v2 shell with EXPO_PUBLIC_ENABLE_CHAT_HUB at "1"; it
+   * reports the server total, and anything else leaves the tab without one.
+   */
+  const activityBadgeEnabled = shellVariant === "v2" && isChatHubEnabled();
+  const [activityUnreadReport, setActivityUnreadReport] =
+    useState<ActivityTabUnread | null>(null);
+  const activityUnread = activityBadgeEnabled ? activityUnreadReport : null;
   const visibleNavItems =
     shellVariant === "v2"
       ? resolveCustomerV2PrimaryItems()
@@ -603,6 +625,9 @@ export function CustomerMobileBottomNav({
 
   return (
     <>
+      {activityBadgeEnabled ? (
+        <ActivityTabUnreadSource onChange={setActivityUnreadReport} />
+      ) : null}
       <View
         style={[
           styles.bottomNavWrap,
@@ -699,6 +724,11 @@ export function CustomerMobileBottomNav({
             const comingSoon =
               item.href === "/golink" && goLinkMode === "comingSoon";
             const label = tc(item.label);
+            const unread = item.icon === "activity" ? activityUnread : null;
+            // The Activity tab speaks its unread count ("Activity, 3 unread
+            // messages"); every other tab, and Activity with nothing unread,
+            // speaks the translated label as before.
+            const spokenLabel = unread ? activityTabAccessibilityLabel(tc, unread) : label;
             const webSelectedProps =
               Platform.OS === "web"
                 ? ({ "aria-selected": active } as const)
@@ -706,7 +736,7 @@ export function CustomerMobileBottomNav({
 
             return (
               <MotionPressable
-                accessibilityLabel={label}
+                accessibilityLabel={spokenLabel}
                 accessibilityRole="button"
                 accessibilityState={{
                   disabled: comingSoon || undefined,
@@ -737,6 +767,9 @@ export function CustomerMobileBottomNav({
                   ({ pressed }: PressableStateCallbackType) => (
                     <BottomNavBarVisual
                       active={active}
+                      badge={
+                        unread ? <ActivityTabBadgeV2 unread={unread} /> : null
+                      }
                       avatarUrl={
                         typeof session?.avatar_url === "string"
                           ? session.avatar_url.trim() || null
@@ -869,6 +902,7 @@ function BottomNavBarIndicator({
 function BottomNavBarVisual({
   active,
   avatarUrl,
+  badge,
   initials,
   label,
   name,
@@ -878,6 +912,8 @@ function BottomNavBarVisual({
   styles,
   walletFabRef,
 }: BottomNavIconProps & {
+  /** v2 Activity unread badge, pinned to the glyph's top-right. */
+  badge?: ReactNode;
   label: string;
   pressed: boolean;
   reducedMotion: boolean;
@@ -958,6 +994,7 @@ function BottomNavBarVisual({
             flat
           />
         </Animated.View>
+        {badge}
       </Reanimated.View>
       {/* 200% text (device pass 2026-09-27): a one-word Latin label stays on
           one line — five cells cannot fit "Home" at 2x, and Android split it

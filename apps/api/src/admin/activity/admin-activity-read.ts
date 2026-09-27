@@ -18,6 +18,9 @@ export const ADMIN_READ_ACTIONS = [
   'withdraw.list_viewed',
   'withdraw.user_summary_viewed',
   'notification.email_list_viewed',
+  // Customer Inbox (S14): which members' support threads staff opened.
+  'support_inbox.thread_list_viewed',
+  'support_inbox.thread_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

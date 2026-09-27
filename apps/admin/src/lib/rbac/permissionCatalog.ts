@@ -207,7 +207,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "inbox:view",
     label: "View customer inbox",
     description:
-      "Read LINE Official Account and Facebook Messenger support threads.",
+      "Read LINE Official Account, Facebook Messenger and in-app support threads.",
     risk: "medium",
     category: "customers",
     resource: "inbox",
@@ -217,8 +217,11 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "inbox:manage",
     label: "Reply in customer inbox",
     description:
-      "Send replies on LINE OA and Messenger after reviewing the draft.",
-    includes: ["Send a reply the customer will see in chat"],
+      "Send replies on LINE OA, Messenger and in-app chat after reviewing the draft.",
+    includes: [
+      "Send a reply the customer will see in chat",
+      "Close threads and mark them read",
+    ],
     risk: "high",
     category: "customers",
     resource: "inbox",
@@ -568,6 +571,20 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     ],
     // The only surface that can notify the whole member base at once, and a
     // wrong send cannot be recalled — the same tier as sending a customer reply.
+    risk: "high",
+    category: "engagement",
+    resource: "notification",
+    routes: ["/notifications"],
+    implies: [viewOf("notification")],
+  }),
+  "notification:approve": entry({
+    id: "notification:approve",
+    label: "Approve notification campaigns",
+    description:
+      'Sign off another admin\'s promotional or claim-making campaign (numbers, %, THB, "up to") so it can be sent.',
+    includes: ["Approve a campaign written or last edited by someone else"],
+    // The second pair of eyes on a claim that reaches every member at once and
+    // cannot be recalled; the author and the last editor can never approve.
     risk: "high",
     category: "engagement",
     resource: "notification",
