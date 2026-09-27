@@ -894,6 +894,68 @@ describe('OfferService', () => {
         name: { $regex: 'food\\+', $options: 'i' },
       });
     });
+
+    it('getCategoryList > given stored media assets > then only public asset fields are returned', async () => {
+      const uploadedAt = new Date('2026-01-01T00:00:00Z');
+      const storedAsset = (url: string) => ({
+        provider: 'r2',
+        ownership: 'command-owned',
+        owner_key: 'owner-key',
+        owner_attempt_token: 'attempt-token',
+        url,
+        bucket: 'gogocash-catalog-production',
+        object_key: 'categories/cover.webp',
+        sha256: 'abc123',
+        original_name: 'cover.png',
+        content_type: 'image/webp',
+        uploaded_at: uploadedAt,
+      });
+      categoryModel.find.mockReturnValueOnce(
+        makeQuery([
+          {
+            _id: 'category-1',
+            name: 'Shopping Platform',
+            image: 'https://media.gogocash.co/categories/icon.webp',
+            image_asset: storedAsset(
+              'https://media.gogocash.co/categories/icon.webp',
+            ),
+            banner: 'https://media-staging.gogocash.co/categories/cover.webp',
+            banner_asset: storedAsset(
+              'https://media-staging.gogocash.co/categories/cover.webp',
+            ),
+          },
+          { _id: 'category-2', name: 'No media' },
+        ]),
+      );
+
+      const result = await service.getCategoryList('');
+
+      expect(result[0].image_asset).toEqual({
+        url: 'https://media.gogocash.co/categories/icon.webp',
+        content_type: 'image/webp',
+        uploaded_at: uploadedAt,
+      });
+      expect(result[0].banner_asset).toEqual({
+        url: 'https://media-staging.gogocash.co/categories/cover.webp',
+        content_type: 'image/webp',
+        uploaded_at: uploadedAt,
+      });
+      expect(result[1].image_asset).toBeUndefined();
+      expect(result[1].banner_asset).toBeUndefined();
+      const body = JSON.stringify(result);
+      for (const field of [
+        'owner_key',
+        'owner_attempt_token',
+        'bucket',
+        'object_key',
+        'sha256',
+        'original_name',
+        'provider',
+        'ownership',
+      ]) {
+        expect(body).not.toContain(`"${field}"`);
+      }
+    });
   });
 
   describe('getCoupon', () => {
