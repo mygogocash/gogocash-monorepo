@@ -1009,6 +1009,80 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     description: "App restored to foreground",
   },
 
+  // Support chat & "GoGoCash updates" (in-app support chat plan §15). Planned
+  // until S8/S9/S12/S13/S16 land their producers and add them to ACTIVE_EVENTS.
+  chat_hub_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description:
+      "Activity tab Messages segment shown (the in-app chat hub; unread counts banded)",
+  },
+  support_chat_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "In-app support thread opened",
+  },
+  support_message_sent: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member sent an in-app support message (kind and length band only, never text)",
+  },
+  support_message_failed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "In-app support message failed to send (stable error code only)",
+  },
+  support_topic_selected: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member picked a support topic chip",
+  },
+  support_self_serve_outcome: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Self-serve answer marked helped or need_help",
+  },
+  support_csat_submitted: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "support",
+    description: "Member rated a closed support thread",
+  },
+  updates_feed_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash updates feed opened (unread count banded)",
+  },
+  update_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash update card viewed",
+  },
+  update_cta_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCash update CTA tapped (campaign id and state only, never the path)",
+  },
+
   $rageclick: {
     source: "client",
     destinations: ["PH"],

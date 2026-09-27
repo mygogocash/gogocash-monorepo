@@ -16,12 +16,17 @@ export {
   normalizeConsentPurpose,
   purposeCodeAliases,
 } from "./consent.ts";
+export type { SupportMessageLengthBand, UnreadCountBand } from "./bands.ts";
 export {
   amountBand,
   ltvBand,
   pointsBand,
   queryLengthBand,
   referrerCohortBand,
+  SUPPORT_MESSAGE_LENGTH_BANDS,
+  supportMessageLengthBand,
+  UNREAD_COUNT_BANDS,
+  unreadCountBand,
 } from "./bands.ts";
 export type { ProjectionSide, ProjectEventPayloadOptions } from "./project.ts";
 export {
@@ -51,6 +56,7 @@ export {
 } from "./activation-detail.ts";
 
 import type { ConsentPurpose } from "./consent.ts";
+import type { SupportMessageLengthBand, UnreadCountBand } from "./bands.ts";
 
 export type PlatformType = "web" | "ios" | "android" | "api" | "admin" | "cms";
 
@@ -903,9 +909,26 @@ export interface SystemPermissionOutcomeProps {
   open_settings_method?: string;
 }
 
+/**
+ * Which kind of push was received or tapped. Taken from the push `data`, never
+ * from its title, body or `path` (all three are copy or routes, and
+ * `FORBIDDEN_PII_KEYS` strips `body` / `path` / `text` anyway).
+ * `transactional` covers the existing account notifications
+ * (`NotificationService.dispatchPush`), so a tap on one is not mislabelled.
+ */
+export const PUSH_NOTIFICATION_TYPES = [
+  "support_reply",
+  "campaign",
+  "transactional",
+] as const;
+
+export type PushNotificationType = (typeof PUSH_NOTIFICATION_TYPES)[number];
+
 export interface PushEventProps {
+  /** Opaque campaign ObjectId from push `data.campaign_id`; campaign pushes only. */
   campaign_id?: string;
-  notification_type?: string;
+  notification_type: PushNotificationType;
+  /** Absent rather than guessed when the push carries no sent time. */
   hours_since_sent?: number;
 }
 
@@ -958,6 +981,198 @@ export interface SubscriptionProps {
 export interface AppAppStateProps {
   session_duration_s?: number;
   screens_viewed?: number;
+}
+
+// Support chat & "GoGoCash updates"
+// (docs/superpowers/plans/2026-09-27-in-app-support-chat.md §15). No message
+// text, campaign copy, URLs or paths: only enums, bands, booleans and the
+// opaque campaign id. The vocabularies below mirror the API contract in
+// `@gogocash/contracts` (support-chat.ts / notification-campaign.ts); this
+// package does not depend on contracts, so keep the two in step by hand.
+
+/**
+ * How the member reached a chat surface. `line_*` come from the free LINE
+ * surfaces' `?src=` value, mapped by the app — never the raw `src` string
+ * (use `isChatEntryPoint`).
+ *
+ * Owner decision 2026-09-27 ("for chat and activity feature please combine
+ * together"): chat lives in the Activity tab (`/wallet`), so there is no Home
+ * header icon and no `/chat` hub. `activity_tab` is the member opening the
+ * Messages segment from the Activity tab themselves (reported on
+ * `chat_hub_opened`, which now means "Messages segment shown");
+ * `activity_messages` is a row inside that segment (the updates feed or the
+ * support thread opened from it).
+ */
+export const CHAT_ENTRY_POINTS = [
+  "activity_tab",
+  "me_row",
+  "faqs_footer",
+  "missing_order_detail",
+  "withdraw_detail",
+  "push",
+  "line_rich_menu",
+  "line_greeting",
+  "line_profile",
+  "line_ack",
+  "deep_link",
+  "activity_messages",
+] as const;
+
+export type ChatEntryPoint = (typeof CHAT_ENTRY_POINTS)[number];
+
+const CHAT_ENTRY_POINT_SET: ReadonlySet<string> = new Set(CHAT_ENTRY_POINTS);
+
+export function isChatEntryPoint(value: unknown): value is ChatEntryPoint {
+  return typeof value === "string" && CHAT_ENTRY_POINT_SET.has(value);
+}
+
+/** The kinds a member can send (`SendMemberSupportMessageDto.kind`, §5.3). */
+export const SUPPORT_MESSAGE_SENT_KINDS = [
+  "text",
+  "topic",
+  "context",
+  "self_serve_outcome",
+] as const;
+
+export type SupportMessageSentKind =
+  (typeof SUPPORT_MESSAGE_SENT_KINDS)[number];
+
+/** Mirrors `SUPPORT_TOPICS` in `@gogocash/contracts`. */
+export const SUPPORT_CHAT_TOPICS = [
+  "missing_cashback",
+  "withdrawal",
+  "coupon",
+  "account",
+  "other",
+] as const;
+
+export type SupportChatTopic = (typeof SUPPORT_CHAT_TOPICS)[number];
+
+export const SUPPORT_SELF_SERVE_OUTCOMES = ["helped", "need_help"] as const;
+
+export type SupportSelfServeOutcome =
+  (typeof SUPPORT_SELF_SERVE_OUTCOMES)[number];
+
+/** `POST /support/chat/csat` `score` (§5.3). */
+export const SUPPORT_CSAT_SCORES = ["helpful", "not_helpful"] as const;
+
+export type SupportCsatScore = (typeof SUPPORT_CSAT_SCORES)[number];
+
+/** `POST /support/chat/csat` `reason` (§5.3). */
+export const SUPPORT_CSAT_REASON_CODES = [
+  "not_solved",
+  "too_slow",
+  "unclear",
+] as const;
+
+export type SupportCsatReasonCode = (typeof SUPPORT_CSAT_REASON_CODES)[number];
+
+/**
+ * Why a support message (or its attachment upload) failed. The server codes
+ * are the send/upload codes of §5.3; the last three are client-side:
+ * `NETWORK_ERROR` (offline / timeout / no response), `SERVER_ERROR` (5xx
+ * without a code) and `UNKNOWN_ERROR` (anything else). Always pass a raw
+ * value through `toSupportMessageFailureCode`, never the error `message`.
+ */
+export const SUPPORT_MESSAGE_FAILURE_CODES = [
+  "SUPPORT_CHAT_DISABLED",
+  "MESSAGE_EMPTY",
+  "MESSAGE_TOO_LONG",
+  "KIND_FIELDS_MISMATCH",
+  "CONTEXT_NOT_FOUND",
+  "IDEMPOTENCY_KEY_REUSED",
+  "SUPPORT_CHAT_PAUSED",
+  "RATE_LIMITED",
+  "ATTACHMENTS_DISABLED",
+  "UNSUPPORTED_IMAGE",
+  "IMAGE_TOO_LARGE",
+  "TOO_MANY_FILES",
+  "NETWORK_ERROR",
+  "SERVER_ERROR",
+  "UNKNOWN_ERROR",
+] as const;
+
+export type SupportMessageFailureCode =
+  (typeof SUPPORT_MESSAGE_FAILURE_CODES)[number];
+
+const SUPPORT_MESSAGE_FAILURE_CODE_SET: ReadonlySet<string> = new Set(
+  SUPPORT_MESSAGE_FAILURE_CODES,
+);
+
+/** Exact-match a raw error code onto the enum; anything else is `UNKNOWN_ERROR`. */
+export function toSupportMessageFailureCode(
+  raw: unknown,
+): SupportMessageFailureCode {
+  return typeof raw === "string" && SUPPORT_MESSAGE_FAILURE_CODE_SET.has(raw)
+    ? (raw as SupportMessageFailureCode)
+    : "UNKNOWN_ERROR";
+}
+
+/** Mirrors `CAMPAIGN_CATEGORIES` in `@gogocash/contracts`. */
+export const UPDATE_CATEGORIES = ["service", "promotional"] as const;
+
+export type UpdateCategory = (typeof UPDATE_CATEGORIES)[number];
+
+/** `CampaignUpdateItem.state` (§5.4). */
+export const UPDATE_CTA_STATES = ["active", "expired"] as const;
+
+export type UpdateCtaState = (typeof UPDATE_CTA_STATES)[number];
+
+export interface ChatHubOpenedProps {
+  entry_point: ChatEntryPoint;
+  support_unread_band: UnreadCountBand;
+  updates_unread_band: UnreadCountBand;
+}
+
+export interface SupportChatOpenedProps {
+  entry_point: ChatEntryPoint;
+  /** True when the thread opened with a missing-order / withdrawal context card. */
+  has_context: boolean;
+}
+
+export interface SupportMessageSentProps {
+  kind: SupportMessageSentKind;
+  /** `supportMessageLengthBand(body.length)`; only for a message with a body (`kind: "text"`). */
+  length_band?: SupportMessageLengthBand;
+  has_attachment: boolean;
+  /** True when the send reuses an earlier `client_message_id`. */
+  is_retry: boolean;
+}
+
+export interface SupportMessageFailedProps {
+  error_code: SupportMessageFailureCode;
+}
+
+export interface SupportTopicSelectedProps {
+  topic: SupportChatTopic;
+}
+
+export interface SupportSelfServeOutcomeProps {
+  topic: SupportChatTopic;
+  outcome: SupportSelfServeOutcome;
+}
+
+export interface SupportCsatSubmittedProps {
+  score: SupportCsatScore;
+  reason_code?: SupportCsatReasonCode;
+}
+
+export interface UpdatesFeedOpenedProps {
+  entry_point: ChatEntryPoint;
+  unread_band: UnreadCountBand;
+}
+
+export interface UpdateViewedProps {
+  /** Opaque campaign ObjectId; never the title, body or CTA path. */
+  campaign_id: string;
+  category: UpdateCategory;
+}
+
+export interface UpdateCtaTappedProps {
+  /** Opaque campaign ObjectId; never the CTA label or path. */
+  campaign_id: string;
+  category: UpdateCategory;
+  state: UpdateCtaState;
 }
 
 // Friction & Errors
@@ -1207,6 +1422,18 @@ export interface EventPayloadMap {
   app_backgrounded: AppAppStateProps;
   app_foregrounded: AppAppStateProps;
 
+  // Support chat & "GoGoCash updates"
+  chat_hub_opened: ChatHubOpenedProps;
+  support_chat_opened: SupportChatOpenedProps;
+  support_message_sent: SupportMessageSentProps;
+  support_message_failed: SupportMessageFailedProps;
+  support_topic_selected: SupportTopicSelectedProps;
+  support_self_serve_outcome: SupportSelfServeOutcomeProps;
+  support_csat_submitted: SupportCsatSubmittedProps;
+  updates_feed_opened: UpdatesFeedOpenedProps;
+  update_viewed: UpdateViewedProps;
+  update_cta_tapped: UpdateCtaTappedProps;
+
   // Friction & Errors
   $rageclick: Record<string, unknown>;
   dead_click: Record<string, unknown>;
@@ -1378,6 +1605,19 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   subscription_cancelled: ["PH", "GA", "Ads"],
   app_backgrounded: ["PH"],
   app_foregrounded: ["PH"],
+
+  // PostHog only: support and in-app updates carry no conversion value and
+  // must never feed ad targeting.
+  chat_hub_opened: ["PH"],
+  support_chat_opened: ["PH"],
+  support_message_sent: ["PH"],
+  support_message_failed: ["PH"],
+  support_topic_selected: ["PH"],
+  support_self_serve_outcome: ["PH"],
+  support_csat_submitted: ["PH"],
+  updates_feed_opened: ["PH"],
+  update_viewed: ["PH"],
+  update_cta_tapped: ["PH"],
 
   $rageclick: ["PH"],
   dead_click: ["PH"],
