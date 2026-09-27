@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Issue #339 coupon contract QA. Default: plan only, no file/network/DB writes.
 # The database sentinel is provisioned separately; this script never creates it.
+# Single stage: Railway has one non-production lane, `preview`, which is exactly
+# the environment name /offer/deployment-proof reports. A passing apply run
+# signs preview evidence only after exact-ID cleanup proves fixture absence.
 
 set -Eeuo pipefail
 
 MODE="${MODE:-dry-run}"
-QA_ENV="${QA_ENV:-dev}"
-API_URL="${API_URL:-https://api-staging.gogocash.co}"
+QA_ENV="${QA_ENV:-preview}"
+API_URL="${API_URL:-https://api-preview.gogocash.co}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-evidence/issue-339}"
 CONFIRM_NONPROD_WRITE="${CONFIRM_NONPROD_WRITE:-}"
-DEV_EVIDENCE_FILE="${DEV_EVIDENCE_FILE:-}"
 QA_EVIDENCE_HMAC_KEY="${QA_EVIDENCE_HMAC_KEY:-}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
 MAX_TIME="${MAX_TIME:-30}"
@@ -32,7 +34,11 @@ if [[ "$API_URL" == "https://api.gogocash.co" ]] ||
 fi
 
 case "$QA_ENV:$API_URL" in
-  dev:https://api-staging.gogocash.co|staging:https://api-staging.gogocash.co) ;;
+  preview:https://api-preview.gogocash.co) ;;
+  dev:*|staging:*)
+    printf '[FAIL] QA_ENV=%s is retired: Railway has no dev or staging lane. Use QA_ENV=preview with API_URL=https://api-preview.gogocash.co.\n' "$QA_ENV" >&2
+    exit 6
+    ;;
   *)
     printf '[FAIL] API_URL is not permitted for QA_ENV.\n' >&2
     exit 6
@@ -44,7 +50,7 @@ if [[ "$MODE" == "dry-run" ]]; then
   printf 'Target: %s (%s)\n' "$API_URL" "$QA_ENV"
   printf 'Apply requires confirmation, MONGO_URI, and a separately provisioned matching DB sentinel.\n'
   printf 'Apply also requires a secret QA_EVIDENCE_HMAC_KEY and an exact deployed Git revision match.\n'
-  printf 'Staging additionally requires fresh signed DEV_EVIDENCE_FILE from the same revision.\n'
+  printf 'Apply signs preview evidence only after exact-ID cleanup proves absence.\n'
   exit 0
 fi
 
@@ -52,19 +58,13 @@ if [[ "$MODE" != "apply" ]]; then
   printf '[FAIL] MODE must be dry-run or apply.\n' >&2
   exit 3
 fi
-if [[ "$CONFIRM_NONPROD_WRITE" != "issue-339" ]]; then
-  printf '[FAIL] Apply requires CONFIRM_NONPROD_WRITE=issue-339.\n' >&2
+if [[ "$CONFIRM_NONPROD_WRITE" != "issue-339:${QA_ENV}" ]]; then
+  printf '[FAIL] Apply requires CONFIRM_NONPROD_WRITE=issue-339:%s.\n' "$QA_ENV" >&2
   exit 3
 fi
 if [[ -z "${MONGO_URI:-}" ]]; then
   printf '[FAIL] Missing required variable: MONGO_URI.\n' >&2
   exit 2
-fi
-if [[ "$QA_ENV" == "staging" ]]; then
-  if [[ -z "$DEV_EVIDENCE_FILE" ]] || [[ ! -f "$DEV_EVIDENCE_FILE" ]]; then
-    printf '[FAIL] Staging requires DEV_EVIDENCE_FILE containing signed evidence from a passing dev run.\n' >&2
-    exit 3
-  fi
 fi
 if [[ ${#QA_EVIDENCE_HMAC_KEY} -lt 32 ]]; then
   printf '[FAIL] Apply requires QA_EVIDENCE_HMAC_KEY with at least 32 characters.\n' >&2
@@ -95,10 +95,16 @@ done
 export EXPECTED_REVISION QA_SCRIPT_PATH
 export QA_MONGO_HELPER_PATH="$MONGO_HELPER"
 export QA_EVIDENCE_HELPER_PATH="$EVIDENCE_HELPER"
-export DEV_EVIDENCE_FILE QA_EVIDENCE_HMAC_KEY
-if [[ "$QA_ENV" == "staging" ]]; then
-  node "$EVIDENCE_HELPER" verify
+export QA_EVIDENCE_HMAC_KEY
+
+# A failed run must never leave an older receipt that looks current, so clear
+# it before any DB contact. A symlink here could redirect the signed write.
+PREVIEW_EVIDENCE_OUTPUT="$EVIDENCE_DIR/preview-evidence.json"
+if [[ -L "$PREVIEW_EVIDENCE_OUTPUT" ]]; then
+  printf '[FAIL] %s is a symlink; refusing to write QA evidence through it.\n' "$PREVIEW_EVIDENCE_OUTPUT" >&2
+  exit 3
 fi
+rm -f "$PREVIEW_EVIDENCE_OUTPUT"
 
 # Check the persisted environment identity before even creating local temp
 # files. prepare and cleanup repeat this check immediately before DB writes.
@@ -131,9 +137,9 @@ cleanup() {
   if [[ $original_status -eq 0 ]]; then
     if [[ "$PUBLIC_CONTRACT_VERIFIED" != "1" ]]; then
       evidence_status=1
-    elif [[ "$QA_ENV" == "dev" ]]; then
+    else
       mkdir -p "$EVIDENCE_DIR"
-      export QA_EVIDENCE_OUTPUT_FILE="$EVIDENCE_DIR/dev-evidence.json"
+      export QA_EVIDENCE_OUTPUT_FILE="$PREVIEW_EVIDENCE_OUTPUT"
       node "$EVIDENCE_HELPER" create
       evidence_status=$?
     fi

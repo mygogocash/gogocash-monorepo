@@ -66,6 +66,37 @@ function gitInRepo(repo: string, args: readonly string[]): string {
   });
 }
 
+/** Commit every file in a fixture repo and return its exact HEAD SHA. */
+function commitFixture(repo: string, message: string): string {
+  gitInRepo(repo, ['init', '-q']);
+  gitInRepo(repo, ['add', '.']);
+  gitInRepo(repo, [
+    '-c',
+    'user.name=Policy QA',
+    '-c',
+    'user.email=policy-qa@example.invalid',
+    'commit',
+    '-qm',
+    message,
+  ]);
+  return gitInRepo(repo, ['rev-parse', 'HEAD']).trim();
+}
+
+const PREVIEW_API_URL = 'https://api-preview.gogocash.co';
+const PREVIEW_ADMIN_URL = 'https://admin-staging.gogocash.co';
+const FIXTURE_MONGO_URI = 'mongodb://localhost:27017/gogocash-dev';
+const fixtureFingerprint = createHash('sha256')
+  .update('localhost:27017/gogocash-dev')
+  .digest('hex')
+  .slice(0, 16);
+
+const deploymentProof = (environment: string, revision: string) =>
+  JSON.stringify({
+    schema: 'gogocash.deployment-revision.v1',
+    environment,
+    revision,
+  });
+
 describe('policy category integrity hosted QA gate', () => {
   let sandbox: string;
   let fakeBin: string;
@@ -102,6 +133,128 @@ exit 99
         ...extraEnv,
       },
     });
+
+  /**
+   * A committed copy of the three tracked QA artifacts plus a reviewed removal
+   * hook, so the category script passes its SHA, tracked-file and hook gates.
+   */
+  const buildCategoryFixture = () => {
+    const repo = join(sandbox, 'repo');
+    const copiedScript = join(repo, 'scripts/policy-category-integrity-qa.sh');
+    const copiedFailureQaScript = join(
+      repo,
+      'scripts/staging-policy-lifecycle-qa.sh',
+    );
+    const copiedSpec = join(
+      repo,
+      'e2e/cross-system/policy-category-integrity-ui.spec.ts',
+    );
+    const removalHook = join(repo, 'scripts/policy-qa-remove-hook.sh');
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    mkdirSync(join(repo, 'e2e/cross-system'), { recursive: true });
+    copyFileSync(script, copiedScript);
+    copyFileSync(failureQaScript, copiedFailureQaScript);
+    copyFileSync(uiSpec, copiedSpec);
+    writeFileSync(removalHook, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    chmodSync(copiedScript, 0o755);
+    chmodSync(copiedFailureQaScript, 0o755);
+    const candidateSha = commitFixture(repo, 'qa fixture');
+    const backup = join(sandbox, 'backup-evidence.txt');
+    writeFileSync(backup, `${candidateSha}\n${fixtureFingerprint}\nverified\n`);
+    const removalHookHash = createHash('sha256')
+      .update(readFileSync(removalHook))
+      .digest('hex');
+    return { copiedScript, candidateSha, backup, removalHookHash };
+  };
+
+  /** Every prepare-retire gate for `environment`, exactly as an operator sets it. */
+  const gatedPrepareEnv = (input: {
+    environment: string;
+    marker: string;
+    candidateSha: string;
+    backup: string;
+    removalHookHash: string;
+    proof: string;
+  }): NodeJS.ProcessEnv => {
+    const { environment, marker, candidateSha, removalHookHash } = input;
+    const fingerprint = fixtureFingerprint;
+    return {
+      // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
+      // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
+      ...gitSafeEnv(),
+      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+      NETWORK_LOG: networkLog,
+      DEPLOYMENT_PROOF_RESPONSE: input.proof,
+      EXECUTE: '1',
+      PHASE: 'prepare-retire',
+      ENVIRONMENT: environment,
+      API_URL: PREVIEW_API_URL,
+      ADMIN_URL: PREVIEW_ADMIN_URL,
+      CANDIDATE_SHA: candidateSha,
+      QA_OWNER: 'owner',
+      QA_MARKER: marker,
+      MONGO_URI: FIXTURE_MONGO_URI,
+      MONGO_TARGET_FINGERPRINT: fingerprint,
+      BACKUP_EVIDENCE_FILE: input.backup,
+      WRITER_DRAIN_CONFIRM: `drained-old-writers:${environment}:${candidateSha}:${fingerprint}`,
+      QA_EVIDENCE_HMAC_KEY: 'h'.repeat(32),
+      ADMIN_JWT: 'redacted-test-token',
+      ADMIN_UI_EMAIL: 'admin@example.invalid',
+      ADMIN_UI_PASSWORD: 'redacted-test-password',
+      INVOLVE_QA_OFFER_ID: '123456',
+      INVOLVE_SYNC_CONFIRM: `sync-involve-qa:${environment}:${marker}:123456`,
+      INVOLVE_REMOVE_HOOK: 'scripts/policy-qa-remove-hook.sh',
+      INVOLVE_REMOVE_HOOK_SHA256: removalHookHash,
+      INVOLVE_REMOVE_CONFIRM: `remove-involve-qa:${environment}:${candidateSha}:${marker}:123456:${removalHookHash}`,
+      POLICY_QA_FAILURE_INJECTION_SECRET: 's'.repeat(32),
+      POLICY_QA_FAILURE_CONFIRM: `run-policy-failure-injection:${environment}:${candidateSha}:${marker}-failure:${marker}-failure-after-put:${fingerprint}`,
+      QA_CONFIRM: `run-policy-category-integrity-qa:${environment}:${candidateSha}:${marker}:${fingerprint}`,
+    };
+  };
+
+  /** A committed copy of the lifecycle (after-Put failure) script alone. */
+  const buildFailureRunnerFixture = () => {
+    const repo = join(sandbox, 'failure-runner-repo');
+    const copiedFailureQaScript = join(
+      repo,
+      'scripts/staging-policy-lifecycle-qa.sh',
+    );
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    copyFileSync(failureQaScript, copiedFailureQaScript);
+    chmodSync(copiedFailureQaScript, 0o755);
+    const candidateSha = commitFixture(repo, 'failure runner fixture');
+    return { copiedFailureQaScript, candidateSha };
+  };
+
+  /** Every lifecycle gate for the preview lane, exactly as an operator sets it. */
+  const gatedFailureEnv = (input: {
+    marker: string;
+    candidateSha: string;
+    evidenceFile: string;
+    proof: string;
+  }): NodeJS.ProcessEnv => {
+    const { marker, candidateSha } = input;
+    const requestKey = `${marker}-after-put`;
+    return {
+      ...gitSafeEnv(),
+      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+      NETWORK_LOG: networkLog,
+      DEPLOYMENT_PROOF_RESPONSE: input.proof,
+      EXECUTE: '1',
+      ENVIRONMENT: 'preview',
+      API_URL: PREVIEW_API_URL,
+      CANDIDATE_SHA: candidateSha,
+      FAILURE_MARKER: marker,
+      FAILURE_REQUEST_KEY: requestKey,
+      POLICY_QA_FAILURE_INJECTION_SECRET: 's'.repeat(32),
+      POLICY_QA_FAILURE_CONFIRM: `run-policy-failure-injection:preview:${candidateSha}:${marker}:${requestKey}:${fixtureFingerprint}`,
+      MONGO_URI: FIXTURE_MONGO_URI,
+      MONGO_TARGET_FINGERPRINT: fixtureFingerprint,
+      ADMIN_JWT: 'redacted-test-token',
+      QA_EVIDENCE_HMAC_KEY: 'h'.repeat(32),
+      FAILURE_EVIDENCE_FILE: input.evidenceFile,
+    };
+  };
 
   // Regression guard. The fixtures below only worked by accident: in a normal
   // clone the inherited GIT_DIR is the relative ".git", which resolves inside
@@ -210,126 +363,276 @@ exit 99
     );
   });
 
-  it('dynamically refuses a Railway revision mismatch before a hosted mutation', () => {
-    const repo = join(sandbox, 'repo');
-    const copiedScript = join(repo, 'scripts/policy-category-integrity-qa.sh');
-    const copiedFailureQaScript = join(
-      repo,
-      'scripts/staging-policy-lifecycle-qa.sh',
-    );
-    const copiedSpec = join(
-      repo,
-      'e2e/cross-system/policy-category-integrity-ui.spec.ts',
-    );
-    const removalHook = join(repo, 'scripts/policy-qa-remove-hook.sh');
-    mkdirSync(join(repo, 'scripts'), { recursive: true });
-    mkdirSync(join(repo, 'e2e/cross-system'), { recursive: true });
-    copyFileSync(script, copiedScript);
-    copyFileSync(failureQaScript, copiedFailureQaScript);
-    copyFileSync(uiSpec, copiedSpec);
-    writeFileSync(removalHook, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-    chmodSync(copiedScript, 0o755);
-    chmodSync(copiedFailureQaScript, 0o755);
-    gitInRepo(repo, ['init', '-q']);
-    gitInRepo(repo, ['add', '.']);
-    gitInRepo(repo, [
-      '-c',
-      'user.name=Policy QA',
-      '-c',
-      'user.email=policy-qa@example.invalid',
-      'commit',
-      '-qm',
-      'qa fixture',
-    ]);
-    const candidateSha = gitInRepo(repo, ['rev-parse', 'HEAD']).trim();
-    const fingerprint = createHash('sha256')
-      .update('localhost:27017/gogocash-dev')
-      .digest('hex')
-      .slice(0, 16);
-    const backup = join(sandbox, 'backup-evidence.txt');
-    writeFileSync(backup, `${candidateSha}\n${fingerprint}\nverified\n`);
-    const marker = 'policy-qa-dev-revision-owner';
-    const removalHookHash = createHash('sha256')
-      .update(readFileSync(removalHook))
-      .digest('hex');
-    const result = spawnSync('bash', [copiedScript], {
-      encoding: 'utf8',
-      env: {
-        // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
-        // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
-        ...gitSafeEnv(),
-        PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-        NETWORK_LOG: networkLog,
-        DEPLOYMENT_PROOF_RESPONSE: JSON.stringify({
-          schema: 'gogocash.deployment-revision.v1',
-          environment: 'dev',
-          revision: 'f'.repeat(40),
-        }),
+  it.each(['dev', 'staging'])(
+    'refuses the retired %s environment with an actionable message before network access',
+    (retired) => {
+      const result = run({
         EXECUTE: '1',
         PHASE: 'prepare-retire',
-        ENVIRONMENT: 'dev',
+        ENVIRONMENT: retired,
         API_URL: 'https://api-staging.gogocash.co',
-        ADMIN_URL: 'https://admin-staging.gogocash.co',
-        CANDIDATE_SHA: candidateSha,
+        ADMIN_URL: PREVIEW_ADMIN_URL,
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(
+        `REFUSED: ENVIRONMENT=${retired} is retired: Railway has no dev or staging lane; use ENVIRONMENT=preview with API_URL=${PREVIEW_API_URL}`,
+      );
+      expect(existsSync(networkLog)).toBe(false);
+    },
+  );
+
+  it('refuses an unknown environment with the generic preview-only message', () => {
+    for (const environment of ['', 'production', 'Preview']) {
+      const result = run({
+        EXECUTE: '1',
+        PHASE: 'purge',
+        ENVIRONMENT: environment,
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain('ENVIRONMENT must be preview');
+    }
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it('pins the preview API and Admin URL pair', () => {
+    const wrongApi = run({
+      EXECUTE: '1',
+      PHASE: 'prepare-retire',
+      ENVIRONMENT: 'preview',
+      API_URL: 'https://api-staging.gogocash.co',
+      ADMIN_URL: PREVIEW_ADMIN_URL,
+    });
+    expect(wrongApi.status).toBe(64);
+    expect(wrongApi.stderr).toContain(
+      `API_URL must exactly equal ${PREVIEW_API_URL}`,
+    );
+
+    const wrongAdmin = run({
+      EXECUTE: '1',
+      PHASE: 'prepare-retire',
+      ENVIRONMENT: 'preview',
+      API_URL: PREVIEW_API_URL,
+      ADMIN_URL: 'https://admin-preview.gogocash.co',
+    });
+    expect(wrongAdmin.status).toBe(64);
+    expect(wrongAdmin.stderr).toContain(
+      `ADMIN_URL must exactly equal ${PREVIEW_ADMIN_URL}`,
+    );
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it('refuses a marker owned by a retired environment', () => {
+    for (const marker of [
+      'policy-qa-dev-x-owner',
+      'policy-qa-staging-x-owner',
+      'policy-qa-production-x-owner',
+    ]) {
+      const result = run({
+        EXECUTE: '1',
+        PHASE: 'prepare-retire',
+        ENVIRONMENT: 'preview',
+        API_URL: PREVIEW_API_URL,
+        ADMIN_URL: PREVIEW_ADMIN_URL,
+        CANDIDATE_SHA: 'a'.repeat(40),
         QA_OWNER: 'owner',
         QA_MARKER: marker,
-        MONGO_URI: 'mongodb://localhost:27017/gogocash-dev',
-        MONGO_TARGET_FINGERPRINT: fingerprint,
-        BACKUP_EVIDENCE_FILE: backup,
-        WRITER_DRAIN_CONFIRM: `drained-old-writers:dev:${candidateSha}:${fingerprint}`,
-        QA_EVIDENCE_HMAC_KEY: 'h'.repeat(32),
-        ADMIN_JWT: 'redacted-test-token',
-        ADMIN_UI_EMAIL: 'admin@example.invalid',
-        ADMIN_UI_PASSWORD: 'redacted-test-password',
-        INVOLVE_QA_OFFER_ID: '123456',
-        INVOLVE_SYNC_CONFIRM: `sync-involve-qa:dev:${marker}:123456`,
-        INVOLVE_REMOVE_HOOK: 'scripts/policy-qa-remove-hook.sh',
-        INVOLVE_REMOVE_HOOK_SHA256: removalHookHash,
-        INVOLVE_REMOVE_CONFIRM: `remove-involve-qa:dev:${candidateSha}:${marker}:123456:${removalHookHash}`,
-        POLICY_QA_FAILURE_INJECTION_SECRET: 's'.repeat(32),
-        POLICY_QA_FAILURE_CONFIRM: `run-policy-failure-injection:dev:${candidateSha}:${marker}-failure:${marker}-failure-after-put:${fingerprint}`,
-        QA_CONFIRM: `run-policy-category-integrity-qa:dev:${candidateSha}:${marker}:${fingerprint}`,
-      },
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(
+        'QA_MARKER is not owned by the declared environment and owner',
+      );
+    }
+    expect(existsSync(networkLog)).toBe(false);
+  });
+
+  it('dynamically refuses a Railway revision mismatch before a hosted mutation', () => {
+    const fixture = buildCategoryFixture();
+    const marker = 'policy-qa-preview-revision-owner';
+    const result = spawnSync('bash', [fixture.copiedScript], {
+      encoding: 'utf8',
+      env: gatedPrepareEnv({
+        ...fixture,
+        environment: 'preview',
+        marker,
+        proof: deploymentProof('preview', 'f'.repeat(40)),
+      }),
     });
     expect(result.status).toBe(64);
     expect(result.stderr).toContain(
       'deployed revision does not match CANDIDATE_SHA',
     );
     const calls = readFileSync(networkLog, 'utf8');
-    expect(calls).toContain('/offer/deployment-proof');
+    expect(calls).toContain(`${PREVIEW_API_URL}/offer/deployment-proof`);
     expect(calls).not.toContain('/policy/aggregate-capability');
     expect(calls).not.toContain('/policy/aggregate');
   });
 
-  it('disarms from the exit trap when the arm request succeeded but its response is invalid', () => {
-    const repo = join(sandbox, 'failure-runner-repo');
-    const copiedFailureQaScript = join(
-      repo,
-      'scripts/staging-policy-lifecycle-qa.sh',
+  it('dynamically refuses a Railway environment mismatch before a hosted mutation', () => {
+    const fixture = buildCategoryFixture();
+    const marker = 'policy-qa-preview-environment-owner';
+    for (const attested of ['staging', 'dev', 'production']) {
+      rmSync(networkLog, { force: true });
+      const result = spawnSync('bash', [fixture.copiedScript], {
+        encoding: 'utf8',
+        env: gatedPrepareEnv({
+          ...fixture,
+          environment: 'preview',
+          marker,
+          proof: deploymentProof(attested, fixture.candidateSha),
+        }),
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(
+        'deployed environment does not match ENVIRONMENT',
+      );
+      const calls = readFileSync(networkLog, 'utf8');
+      expect(calls).toContain(`${PREVIEW_API_URL}/offer/deployment-proof`);
+      expect(calls).not.toContain('/policy/aggregate-capability');
+      expect(calls).not.toContain('/policy/qa/failure-injection');
+    }
+  });
+
+  it('lifecycle refuses a staging-attested proof under ENVIRONMENT=preview before arming', () => {
+    const fixture = buildFailureRunnerFixture();
+    const evidenceFile = join(sandbox, 'failure-evidence.json');
+    const result = spawnSync('bash', [fixture.copiedFailureQaScript], {
+      encoding: 'utf8',
+      env: gatedFailureEnv({
+        marker: 'policy-qa-preview-proof-owner',
+        candidateSha: fixture.candidateSha,
+        evidenceFile,
+        proof: deploymentProof('staging', fixture.candidateSha),
+      }),
+    });
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain(
+      'deployed environment or revision does not match the requested target',
     );
-    mkdirSync(join(repo, 'scripts'), { recursive: true });
-    copyFileSync(failureQaScript, copiedFailureQaScript);
-    chmodSync(copiedFailureQaScript, 0o755);
-    gitInRepo(repo, ['init', '-q']);
-    gitInRepo(repo, ['add', '.']);
-    gitInRepo(repo, [
-      '-c',
-      'user.name=Policy QA',
-      '-c',
-      'user.email=policy-qa@example.invalid',
-      'commit',
-      '-qm',
-      'failure runner fixture',
-    ]);
-    const candidateSha = gitInRepo(repo, ['rev-parse', 'HEAD']).trim();
-    const fingerprint = createHash('sha256')
-      .update('localhost:27017/gogocash-dev')
-      .digest('hex')
-      .slice(0, 16);
-    const marker = 'policy-qa-dev-trap-owner';
-    const requestKey = `${marker}-after-put`;
+    const calls = readFileSync(networkLog, 'utf8');
+    expect(calls).toContain(`${PREVIEW_API_URL}/offer/deployment-proof`);
+    expect(calls).not.toContain('/policy/qa/failure-injection');
+    expect(existsSync(evidenceFile)).toBe(false);
+  });
+
+  it.each([
+    [
+      'redirects to Cloudflare Access',
+      '302 https://gogocash.cloudflareaccess.com/cdn-cgi/access/login/admin-staging.gogocash.co',
+      'Admin UI is behind Cloudflare Access',
+    ],
+    ['returns HTTP 503', '503 ', 'Admin sign-in page returned HTTP 503'],
+  ])(
+    'given the Admin sign-in page %s > then prepare-retire refuses before any hosted write',
+    (_label, probeResponse, message) => {
+      const fixture = buildCategoryFixture();
+      const marker = 'policy-qa-preview-admin-probe-owner';
+      writeFileSync(
+        join(fakeBin, 'curl'),
+        `#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$NETWORK_LOG"
+if [[ "$*" == *'/offer/deployment-proof'* ]]; then
+  printf '%s\n' "\${DEPLOYMENT_PROOF_RESPONSE}"
+elif [[ "$*" == *'${PREVIEW_ADMIN_URL}/signin'* ]]; then
+  printf '%s' "$ADMIN_PROBE_RESPONSE"
+else
+  printf '{"unexpected":true}\n599\n'
+fi
+`,
+        { mode: 0o700 },
+      );
+      const result = spawnSync('bash', [fixture.copiedScript], {
+        encoding: 'utf8',
+        env: {
+          ...gatedPrepareEnv({
+            ...fixture,
+            environment: 'preview',
+            marker,
+            proof: deploymentProof('preview', fixture.candidateSha),
+          }),
+          ADMIN_PROBE_RESPONSE: probeResponse,
+        },
+      });
+      expect(result.status).toBe(64);
+      expect(result.stderr).toContain(message);
+      const calls = readFileSync(networkLog, 'utf8');
+      expect(calls).toContain(`${PREVIEW_ADMIN_URL}/signin`);
+      // Read-only calls only: no capability check, arm, or write followed.
+      expect(calls).not.toContain('/policy/aggregate-capability');
+      expect(calls).not.toMatch(/-X (POST|PUT|PATCH|DELETE)/);
+    },
+  );
+
+  it('passes ENVIRONMENT=preview through to the lifecycle proof, which re-attests before arming', () => {
+    const fixture = buildCategoryFixture();
+    const marker = 'policy-qa-preview-passthrough-owner';
+    // Capability passes; the arm is denied, so the lifecycle script fails at
+    // arm and its exit trap must still disarm. No aggregate write may follow.
+    writeFileSync(
+      join(fakeBin, 'curl'),
+      `#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$NETWORK_LOG"
+if [[ "$*" == *'/offer/deployment-proof'* ]]; then
+  printf '%s\n' "\${DEPLOYMENT_PROOF_RESPONSE}"
+elif [[ "$*" == *'${PREVIEW_ADMIN_URL}/signin'* ]]; then
+  printf '200 '
+elif [[ "$*" == *'/policy/aggregate-capability'* ]]; then
+  printf '{"supported":true,"topology":"replica-set"}\n200\n'
+elif [[ "$*" == *'/policy/qa/failure-injection'* && "$*" == *'-X POST'* ]]; then
+  printf '{"message":"Forbidden"}\n403\n'
+elif [[ "$*" == *'/policy/qa/failure-injection'* && "$*" == *'-X DELETE'* ]]; then
+  printf '{"environment":"%s","candidate_sha":"%s","marker":"%s","request_key":"%s","disarmed":false}\n200\n' \
+    "$ENVIRONMENT" "$CANDIDATE_SHA" "$FAILURE_MARKER" "$FAILURE_REQUEST_KEY"
+else
+  printf '{"unexpected":true}\n599\n'
+fi
+`,
+      { mode: 0o700 },
+    );
+    const result = spawnSync('bash', [fixture.copiedScript], {
+      encoding: 'utf8',
+      env: gatedPrepareEnv({
+        ...fixture,
+        environment: 'preview',
+        marker,
+        proof: deploymentProof('preview', fixture.candidateSha),
+      }),
+    });
+    expect(result.status).toBe(64);
+    // The lifecycle script accepted ENVIRONMENT=preview and reached the arm.
+    expect(result.stderr).not.toContain('ENVIRONMENT must be preview');
+    expect(result.stderr).not.toContain('is retired');
+    expect(result.stderr).toContain('failure injection arm returned HTTP 403');
+    expect(result.stderr).toContain('hosted after-Put failure proof failed');
+    // Logged argv can span lines (curl -w carries a newline), so order the
+    // calls by string offset rather than by line.
+    const calls = readFileSync(networkLog, 'utf8');
+    const proofUrl = `${PREVIEW_API_URL}/offer/deployment-proof`;
+    const categoryProof = calls.indexOf(proofUrl);
+    const capability = calls.indexOf('/policy/aggregate-capability');
+    const lifecycleProof = calls.indexOf(proofUrl, capability);
+    const arm = calls.indexOf('-X POST', lifecycleProof);
+    const armUrl = calls.indexOf(
+      `${PREVIEW_API_URL}/policy/qa/failure-injection`,
+      arm,
+    );
+    const disarm = calls.indexOf('-X DELETE', armUrl);
+    // The category script's own proof is the very first network call.
+    expect(calls.split('\n')[0]).toContain(proofUrl);
+    expect(capability).toBeGreaterThan(categoryProof);
+    expect(lifecycleProof).toBeGreaterThan(capability);
+    expect(arm).toBeGreaterThan(lifecycleProof);
+    expect(armUrl).toBeGreaterThan(arm);
+    expect(disarm).toBeGreaterThan(armUrl);
+    expect(calls).not.toContain('-X PUT');
+  });
+
+  it('disarms from the exit trap when the arm request succeeded but its response is invalid', () => {
+    const fixture = buildFailureRunnerFixture();
+    const marker = 'policy-qa-preview-trap-owner';
     const evidenceFile = join(sandbox, 'failure-evidence.json');
 
+    // The arm response deliberately reports "staging": a response for another
+    // environment is the invalid-response trigger that must still disarm.
     writeFileSync(
       join(fakeBin, 'curl'),
       `#!/usr/bin/env bash
@@ -349,33 +652,14 @@ fi
       { mode: 0o700 },
     );
 
-    const result = spawnSync('bash', [copiedFailureQaScript], {
+    const result = spawnSync('bash', [fixture.copiedFailureQaScript], {
       encoding: 'utf8',
-      env: {
-        // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
-        // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
-        ...gitSafeEnv(),
-        PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-        NETWORK_LOG: networkLog,
-        DEPLOYMENT_PROOF_RESPONSE: JSON.stringify({
-          schema: 'gogocash.deployment-revision.v1',
-          environment: 'dev',
-          revision: candidateSha,
-        }),
-        EXECUTE: '1',
-        ENVIRONMENT: 'dev',
-        API_URL: 'https://api-staging.gogocash.co',
-        CANDIDATE_SHA: candidateSha,
-        FAILURE_MARKER: marker,
-        FAILURE_REQUEST_KEY: requestKey,
-        POLICY_QA_FAILURE_INJECTION_SECRET: 's'.repeat(32),
-        POLICY_QA_FAILURE_CONFIRM: `run-policy-failure-injection:dev:${candidateSha}:${marker}:${requestKey}:${fingerprint}`,
-        MONGO_URI: 'mongodb://localhost:27017/gogocash-dev',
-        MONGO_TARGET_FINGERPRINT: fingerprint,
-        ADMIN_JWT: 'redacted-test-token',
-        QA_EVIDENCE_HMAC_KEY: 'h'.repeat(32),
-        FAILURE_EVIDENCE_FILE: evidenceFile,
-      },
+      env: gatedFailureEnv({
+        marker,
+        candidateSha: fixture.candidateSha,
+        evidenceFile,
+        proof: deploymentProof('preview', fixture.candidateSha),
+      }),
     });
     expect(result.status).toBe(64);
     expect(result.stderr).toContain(
@@ -386,24 +670,53 @@ fi
     const disarm = calls.indexOf('-X DELETE');
     expect(post).toBeGreaterThan(-1);
     expect(disarm).toBeGreaterThan(post);
+    expect(calls).toContain(`${PREVIEW_API_URL}/policy/qa/failure-injection`);
     expect(existsSync(evidenceFile)).toBe(false);
   });
 
-  it('defines fail-closed dev-first, target, backup, writer-drain, and signed evidence gates', () => {
+  it('defines fail-closed single-stage preview, target, backup, writer-drain, and signed evidence gates', () => {
     const source = readFileSync(script, 'utf8');
     for (const token of [
       'MONGO_TARGET_FINGERPRINT',
       'BACKUP_EVIDENCE_FILE',
       'WRITER_DRAIN_CONFIRM',
       'QA_EVIDENCE_HMAC_KEY',
-      'DEV_EVIDENCE_FILE',
       'PREPARE_EVIDENCE_FILE',
       'SUPERADMIN_JWT',
+      `EXPECTED_API_URL='${PREVIEW_API_URL}'`,
+      `EXPECTED_ADMIN_URL='${PREVIEW_ADMIN_URL}'`,
     ]) {
       expect(source).toContain(token);
     }
     expect(source).not.toContain('FORCE_API_URL');
     expect(source).not.toContain('api.gogocash.co/policy');
+    // The dev -> staging gate has no second lane to gate.
+    expect(source).not.toContain('DEV_EVIDENCE_FILE');
+    expect(source).not.toContain('api-staging.gogocash.co');
+    expect(source).not.toContain('ENVIRONMENT must be dev or staging');
+    // With no cross-target evidence left, no verification may skip the
+    // marker or Mongo target binding.
+    const verifier = source.slice(
+      source.indexOf('verify_evidence() {'),
+      source.indexOf('if [[ "$PHASE" == \'purge\' ]]; then'),
+    );
+    expect(verifier).toContain(
+      'if (!process.env.EXPECTED_TARGET || !process.env.EXPECTED_MARKER) process.exit(3);',
+    );
+    expect(verifier).not.toContain('(process.env.EXPECTED_TARGET &&');
+    expect(verifier).not.toContain('(process.env.EXPECTED_MARKER &&');
+    expect(source).not.toMatch(/verify_evidence "[^"]+" [a-z-]+ [^\n]*''/);
+  });
+
+  it('describes a single-stage preview run in the dry-run plan', () => {
+    const result = run();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('ENVIRONMENT=preview');
+    expect(result.stdout).toContain('dev and staging are retired');
+    expect(result.stdout).not.toContain('dev-first');
+    expect(result.stdout).not.toContain('two-stage');
+    expect(result.stdout).not.toContain('dev/staging URLs');
+    expect(existsSync(networkLog)).toBe(false);
   });
 
   it('covers the complete prepare-retire evidence contract', () => {
@@ -572,6 +885,33 @@ fi
     expect(source).not.toContain('${apiUrl}/policy');
     expect(source).not.toContain('page.route(');
     expect(source).not.toContain('route.fulfill');
+    // Preview is the only accepted lane, pinned to its exact Admin origin.
+    expect(source).toContain('expect(environment).toBe("preview")');
+    expect(source).toContain(
+      'expect(adminUrl).toBe("https://admin-staging.gogocash.co")',
+    );
+    expect(source).not.toContain('["dev", "staging"]');
+    expect(source).not.toContain('environment === "dev"');
+  });
+
+  it('flags direct browser calls to the preview API host, not only the retired one', () => {
+    const source = readFileSync(uiSpec, 'utf8');
+    const detector = source.slice(
+      source.indexOf('const directApiHosts'),
+      source.indexOf('await page.goto(`${adminUrl}/signin`)'),
+    );
+    expect(detector).toContain('"api-preview.gogocash.co"');
+    expect(detector).toContain('"api-staging.gogocash.co"');
+    // A mis-built Admin bundle could inline a production API host instead.
+    expect(detector).toContain('"api.gogocash.co"');
+    expect(detector).toContain('"api-beta.gogocash.co"');
+    expect(detector).toContain('directApiHosts.has(hostname)');
+    expect(detector).toContain('directApiRequests.push(request.url())');
+    // The detector is installed before sign-in and asserted empty at the end.
+    expect(source.indexOf('page.on("request"')).toBeLessThan(
+      source.indexOf('await page.goto(`${adminUrl}/signin`)'),
+    );
+    expect(source).toContain('expect(directApiRequests).toEqual([])');
   });
 
   it('requires signed immediate upstream removal and exact post-grace local cleanup', () => {
@@ -599,7 +939,7 @@ fi
     );
   });
 
-  it('documents executable dev-first promotion, backup, drain, rollback, and delayed purge gates', () => {
+  it('documents executable preview promotion, backup, drain, rollback, and delayed purge gates', () => {
     const rollout = readFileSync(rolloutDoc, 'utf8');
     for (const token of [
       'Wave 2B',
@@ -608,17 +948,42 @@ fi
       'PHASE=purge',
       'BACKUP_EVIDENCE_FILE',
       'WRITER_DRAIN_CONFIRM',
-      'DEV_EVIDENCE_FILE',
       'PREPARE_EVIDENCE_FILE',
       'deployment-proof',
       'Default banner',
       'controlled upstream Involve fixture',
       '30-day',
       'Rollback',
+      'export ENVIRONMENT=preview',
+      `export API_URL=${PREVIEW_API_URL}`,
+      `export ADMIN_URL=${PREVIEW_ADMIN_URL}`,
+      'policy-qa-preview-',
     ]) {
       expect(rollout).toContain(token);
     }
     expect(rollout).not.toContain('That future harness');
+    for (const retired of [
+      'export ENVIRONMENT=staging',
+      'export ENVIRONMENT=dev',
+      'export API_URL=https://api-staging.gogocash.co',
+      'DEV_EVIDENCE_FILE',
+      'Promote the same SHA to staging',
+    ]) {
+      expect(rollout).not.toContain(retired);
+    }
+  });
+
+  it('documents the two unresolved preview blockers as fail-closed', () => {
+    const rollout = readFileSync(rolloutDoc, 'utf8');
+    const blockers = rollout.slice(rollout.indexOf('## Known blockers'));
+    expect(blockers.length).toBeGreaterThan('## Known blockers'.length);
+    // Purge is bound to the prepare SHA, but preview auto-promotes from main.
+    expect(blockers).toContain('same-SHA');
+    expect(blockers).toContain('purge');
+    // The Playwright Admin phase cannot sign in through Cloudflare Access.
+    expect(blockers).toContain('Cloudflare Access');
+    expect(blockers).toContain('CLEANUP REQUIRED');
+    expect(blockers).toContain('founder decision');
   });
 
   it('parses as shell and keeps the hosted UI spec type-safe at source level', () => {

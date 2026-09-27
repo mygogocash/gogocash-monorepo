@@ -36,6 +36,8 @@ type ShopCouponDealsProps = {
   coupons: readonly ShopCoupon[];
   emptySubtitle: string;
   emptyTitle: string;
+  compactEmpty?: boolean;
+  emptyAction?: { label: string; onPress: () => void };
   onRetry: () => void;
   onUseCoupon: (coupon: ShopCoupon) => void;
   status: CustomerAccountResourceStatus;
@@ -116,6 +118,8 @@ export function ShopCouponDeals({
   coupons,
   emptySubtitle,
   emptyTitle,
+  compactEmpty = false,
+  emptyAction,
   onRetry,
   onUseCoupon,
   status,
@@ -126,7 +130,7 @@ export function ShopCouponDeals({
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{tc(title)}</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{tc(title)}</Text>
       {status === "loading" ? <DealsLoadingState title={title} /> : null}
       {status === "error" || status === "offline" || status === "disabled" ? (
         <DealsErrorState onRetry={onRetry} />
@@ -135,6 +139,8 @@ export function ShopCouponDeals({
         <DealsEmptyState
           emptySubtitle={emptySubtitle}
           emptyTitle={emptyTitle}
+          compact={compactEmpty}
+          action={emptyAction}
         />
       ) : null}
       {coupons.length > 0 ? (
@@ -210,9 +216,13 @@ function DealsErrorState({ onRetry }: { onRetry: () => void }) {
 function DealsEmptyState({
   emptySubtitle,
   emptyTitle,
+  compact,
+  action,
 }: {
   emptySubtitle: string;
   emptyTitle: string;
+  compact: boolean;
+  action?: { label: string; onPress: () => void };
 }) {
   const styles = useThemedStyles(createStyles);
   const tc = useCopy();
@@ -223,10 +233,19 @@ function DealsEmptyState({
         alt="No deals available"
         resizeMode="contain"
         source={walletNoDataImage}
-        style={styles.emptyImage}
+        style={[styles.emptyImage, compact ? styles.emptyImageCompact : null]}
       />
       <Text style={styles.emptyTitle}>{tc(emptyTitle)}</Text>
       <Text style={styles.emptySubtitle}>{tc(emptySubtitle)}</Text>
+      {action ? (
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={action.onPress}
+          style={[styles.useButton, styles.emptyAction]}
+        >
+          <Text style={styles.useButtonText}>{action.label}</Text>
+        </MotionPressable>
+      ) : null}
     </View>
   );
 }
@@ -738,6 +757,8 @@ function createStyles(colors: ThemeColors) {
       height: 220,
       width: 220,
     },
+    emptyImageCompact: { height: 144, width: 144 },
+    emptyAction: { alignSelf: "center", marginTop: spacing.md },
     emptyTitle: {
       color: colors.primary,
       fontFamily: typography.family,

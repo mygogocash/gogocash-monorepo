@@ -14,6 +14,7 @@ import {
   type PostHogClientSurface,
   type PostHogPropertyValue,
 } from "./posthogContract";
+import { redactAutocaptureUrls } from "./redactAutocaptureUrls";
 
 export {
   noOpPostHogClient,
@@ -215,7 +216,9 @@ export function createPostHogClient(
         disable_surveys: false,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
-        before_send: suppressVendorOptInEvent,
+        // Autocaptured element text never carries a link (destination URLs
+        // stay out of analytics — e.g. the v2 GoGoLink field shows the paste).
+        before_send: (event) => redactAutocaptureUrls(suppressVendorOptInEvent(event)),
         logs: {
           serviceName: "gogocash-app",
           environment:

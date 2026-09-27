@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { COUNTRY_PAYOUT_RAILS } from "@gogocash/contracts";
 import { translateCopy } from "@mobile/i18n/messages";
 import { ONBOARDING_CARD_COPY } from "@mobile/onboarding/onboardingCopy";
 import {
@@ -34,6 +35,13 @@ import {
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 function read(rel: string): string {
   return readFileSync(resolve(appRoot, rel), "utf8");
+}
+
+/** Every v2 (Gojek story-intro) onboarding component, as repo-relative paths. */
+function onboardingV2Files(): string[] {
+  return readdirSync(resolve(appRoot, "src/onboarding/v2"))
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => `src/onboarding/v2/${name}`);
 }
 
 function fakeStore(): OnboardingSeenStore & { map: Map<string, string> } {
@@ -243,6 +251,31 @@ describe("onboarding copy", () => {
     }
   });
 
+  it("pins every tc() literal the v2 story intro renders to the same catalogue", () => {
+    /*
+     * The v2 screen reuses the legacy copy word for word. A new literal there
+     * would reach tc() without ever entering ONBOARDING_COPY, so the th/vi
+     * check below could not see it and a Thai member would read English.
+     */
+    const files = onboardingV2Files();
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "src/onboarding/v2/OnboardingV2Screen.tsx",
+        "src/onboarding/v2/OnboardingSlideArt.tsx",
+      ]),
+    );
+    const rendered = files.flatMap((file) =>
+      [...read(file).matchAll(/tc\(\s*"((?:[^"\\]|\\.)*)"/g)].map(
+        (match) => `${file}: ${match[1]}`,
+      ),
+    );
+    expect(rendered.length).toBeGreaterThan(0);
+    for (const entry of rendered) {
+      const line = entry.slice(entry.indexOf(": ") + 2);
+      expect([...ONBOARDING_COPY], entry).toContain(line);
+    }
+  });
+
   it("covers all three cards, title and body", () => {
     // Catches the reverse drift: a card added to the array but its copy never
     // reaching the catalogue, which would ship English to a Thai member.
@@ -276,12 +309,90 @@ describe("onboarding copy", () => {
         /require\("\.\.\/\.\.\/assets\/onboarding\/([\w-]+\.webp)"\)/g,
       ),
     ].map((match) => match[1]);
-    expect(requires.length).toBeGreaterThanOrEqual(14);
     for (const file of requires) {
       expect(existsSync(resolve(appRoot, "assets/onboarding", file))).toBe(
         true,
       );
     }
+    // The reverse: a logo dropped from the cards takes its asset with it, so
+    // the bundle never carries a mark nothing draws.
+    const bundled = readdirSync(resolve(appRoot, "assets/onboarding")).filter(
+      (name) => name.endsWith(".webp"),
+    );
+    expect([...requires].sort()).toEqual([...bundled].sort());
+  });
+});
+
+/*
+ * The payouts card is a promise about money, so it may name only the rails the
+ * country registry can settle (packages/contracts country-registry.ts):
+ * TH bank + PromptPay + crypto, VN/PH/LA crypto only, crypto being a USDT/USDC
+ * send to an EVM address. LINE Pay was never a rail in any market, and Base,
+ * World and Telegram were never payout networks.
+ */
+describe("onboarding payouts card", () => {
+  const PAYOUTS_BODY =
+    "Withdraw by bank transfer, PromptPay or a crypto wallet, depending on your country.";
+
+  function payoutTiles(): { ids: string[]; labels: string[]; assets: string[] } {
+    const cards = read("src/onboarding/onboardingCards.ts");
+    const block = cards.slice(
+      cards.indexOf("const PAYOUT_LOGOS"),
+      cards.indexOf("const ART_BY_CARD"),
+    );
+    expect(block.length).toBeGreaterThan(0);
+    const all = (pattern: RegExp) =>
+      [...block.matchAll(pattern)].map((match) => match[1]);
+    return {
+      ids: all(/id:\s*"([\w-]+)"/g),
+      labels: all(/label:\s*"([^"]+)"/g),
+      assets: all(/require\("\.\.\/\.\.\/assets\/onboarding\/([\w-]+\.webp)"\)/g),
+    };
+  }
+
+  it("given the payouts card > then its body names the registry's rails and hedges by country", () => {
+    const payouts = ONBOARDING_CARD_COPY.find((card) => card.id === "payouts");
+    expect(payouts?.body).toBe(PAYOUTS_BODY);
+    // A rail added to or dropped from the registry must revisit this line.
+    expect([...COUNTRY_PAYOUT_RAILS]).toEqual(["bank", "promptpay", "crypto"]);
+  });
+
+  it.each([
+    [
+      "th",
+      "ถอนเงินผ่านบัญชีธนาคาร พร้อมเพย์ หรือกระเป๋าคริปโต ตามที่ประเทศของคุณรองรับ",
+    ],
+    [
+      "vi",
+      "Rút tiền qua chuyển khoản ngân hàng, PromptPay hoặc ví crypto, tùy theo quốc gia của bạn.",
+    ],
+  ] as const)(
+    "given a %s member > then the payouts body is the reviewed translation",
+    (locale, expected) => {
+      expect(translateCopy(PAYOUTS_BODY, locale)).toBe(expected);
+    },
+  );
+
+  it.each(["en", "th", "vi"] as const)(
+    "given a %s member > then no onboarding line promises LINE Pay",
+    (locale) => {
+      const lines = ONBOARDING_COPY.map((line) =>
+        locale === "en" ? line : translateCopy(line, locale),
+      );
+      for (const line of lines) {
+        expect(line).not.toMatch(/line\s*pay|ไลน์\s*เพย์/i);
+      }
+    },
+  );
+
+  it("given the payout tiles > then only a wallet that receives on a payout chain is drawn", () => {
+    // MetaMask holds a plain EVM address on Polygon, BNB Chain and Celo — the
+    // chains withdraw-chain.ts settles on. LINE Pay, Base, World and Telegram
+    // are not payout destinations.
+    const tiles = payoutTiles();
+    expect(tiles.ids).toEqual(["metamask"]);
+    expect(tiles.labels).toEqual(["MetaMask"]);
+    expect(tiles.assets).toEqual(["payout-metamask.webp"]);
   });
 });
 
@@ -433,6 +544,19 @@ describe("onboarding route wiring", () => {
       "src/onboarding/OnboardingBackdrop.tsx",
     ]) {
       expect(read(file)).not.toMatch(/^\s+if \([^)]*\.value ===/m);
+    }
+  });
+
+  it("keeps the v2 story intro on the same rule: no render-phase `.value ===` guard", () => {
+    /*
+     * The v2 screen, its progress bars and its slide art all drive shared
+     * values (entrance, fill, crossfade). The same device-caught defect would
+     * return the moment one of them guarded a write with a render-time read.
+     */
+    const files = onboardingV2Files();
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    for (const file of files) {
+      expect(read(file), file).not.toMatch(/^\s+if \([^)]*\.value ===/m);
     }
   });
 });

@@ -1,9 +1,11 @@
 import type { BottomNav4Destination } from "@gogocash/contracts";
 import { normalizePathname, sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import { isProfileSectionPath } from "@mobile/navigation/profileSectionNav";
+import type { CustomerShellVariant } from "./customerShellVariant";
 
 export type BottomNavRouteId =
   | "home"
+  | "coupons"
   | "golink"
   | "wallet"
   | "quest"
@@ -15,7 +17,34 @@ export function bottomNavRouteIdFromHref(href: string): BottomNavRouteId {
   if (href === "/") {
     return "home";
   }
-  return href.replace(/^\//, "") as BottomNavRouteId;
+  switch (href) {
+    case "/coupons": return "coupons";
+    case "/golink": return "golink";
+    case "/wallet": return "wallet";
+    case "/quest": return "quest";
+    case "/favorite": return "favorite";
+    case "/profile": return "profile";
+    default: return "home";
+  }
+}
+
+/**
+ * The v2 bar is Home / Promos / Activity. Quest and GoLink are Home services,
+ * so they keep Home selected. Me is not on the bar (Profile opens from Home's
+ * avatar), so Me's area — /profile, its section pages and Favorites — selects
+ * no tab, like any other route outside the bar.
+ */
+function toV2RouteId(
+  routeId: BottomNavRouteId | undefined,
+): BottomNavRouteId | undefined {
+  switch (routeId) {
+    // GoGoLink and Quest are their own v2 tabs (owner 2026-09-27).
+    case "favorite":
+    case "profile":
+      return undefined;
+    default:
+      return routeId;
+  }
 }
 
 /**
@@ -28,8 +57,14 @@ export function bottomNavRouteIdFromHref(href: string): BottomNavRouteId {
 export function bottomNavRouteIdFromPathname(
   pathname: string | null | undefined,
   bottomNav4: BottomNav4Destination = "quest",
+  shellVariant: CustomerShellVariant = "legacy",
 ): BottomNavRouteId | undefined {
   const path = normalizePathname(pathname ?? "");
+  if (shellVariant === "v2") {
+    if (path === "/coupons" || path.startsWith("/coupons/")) return "coupons";
+    if (["/quest", "/golink", "/services", "/shops", "/category"].some((href) => path === href || path.startsWith(`${href}/`))) return "home";
+    return toV2RouteId(bottomNavRouteIdFromPathname(path, bottomNav4));
+  }
   if (path === "/" || path === "") {
     return "home";
   }
@@ -78,9 +113,12 @@ export function resolveBottomNavActiveRouteId(options: {
   pathname?: string | null;
   callbackUrl?: string | string[] | null;
   bottomNav4?: BottomNav4Destination | null;
+  shellVariant?: CustomerShellVariant;
 }): BottomNavRouteId | undefined {
   if (options.activeRouteId) {
-    return options.activeRouteId;
+    return options.shellVariant === "v2"
+      ? toV2RouteId(options.activeRouteId)
+      : options.activeRouteId;
   }
 
   const path = normalizePathname(options.pathname ?? "");
@@ -92,8 +130,9 @@ export function resolveBottomNavActiveRouteId(options: {
     return bottomNavRouteIdFromPathname(
       sanitizeCallbackPath(raw),
       options.bottomNav4 ?? "quest",
+      options.shellVariant,
     );
   }
 
-  return bottomNavRouteIdFromPathname(path, options.bottomNav4 ?? "quest");
+  return bottomNavRouteIdFromPathname(path, options.bottomNav4 ?? "quest", options.shellVariant);
 }

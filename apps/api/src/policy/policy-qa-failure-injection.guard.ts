@@ -8,7 +8,10 @@ import {
 } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { POLICY_QA_FAILURE_POINT } from './dto/policy-qa-failure-injection.dto';
+import {
+  POLICY_QA_FAILURE_INJECTION_ENVIRONMENT,
+  POLICY_QA_FAILURE_POINT,
+} from './dto/policy-qa-failure-injection.dto';
 
 export const POLICY_QA_FAILURE_INJECTION_SENTINEL =
   'policy-qa-failure-injection-v1' as const;
@@ -95,7 +98,7 @@ export class PolicyQaFailureInjectionGuard implements CanActivate {
     const enabled = this.environment.POLICY_QA_FAILURE_INJECTION_ENABLED;
     const secret = this.environment.POLICY_QA_FAILURE_INJECTION_SECRET;
     if (
-      (deployedEnvironment !== 'dev' && deployedEnvironment !== 'staging') ||
+      deployedEnvironment !== POLICY_QA_FAILURE_INJECTION_ENVIRONMENT ||
       !/^[a-f0-9]{40}$/.test(deployedRevision ?? '') ||
       enabled !== POLICY_QA_FAILURE_INJECTION_SENTINEL ||
       typeof secret !== 'string' ||

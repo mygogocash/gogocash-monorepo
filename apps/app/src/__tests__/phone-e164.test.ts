@@ -1,8 +1,36 @@
+import {
+  getCountryCallingCode,
+  isSupportedCountry,
+  type CountryCode,
+} from "libphonenumber-js/min";
 import { describe, expect, it } from "vitest";
 import {
   toPhoneE164,
   toValidPhoneE164,
 } from "../auth/phoneE164";
+import { webAuthPage } from "../design/webDesignParity";
+
+describe("phone sign-in country list", () => {
+  it("given Laos, a launch market > then it can sign in with +856", () => {
+    expect(webAuthPage.countries).toContainEqual({
+      code: "LA",
+      dialCode: "+856",
+      flag: "🇱🇦",
+      label: "Laos",
+    });
+  });
+
+  it("given every listed country > then its dial code is the calling code its numbering plan uses", () => {
+    // toValidPhoneE164 validates against `code`, and the OTP is sent to
+    // `dialCode` + digits: a mismatch would validate one country and text another.
+    for (const country of webAuthPage.countries) {
+      expect(isSupportedCountry(country.code), country.code).toBe(true);
+      expect(country.dialCode, country.code).toBe(
+        `+${getCountryCallingCode(country.code as CountryCode)}`,
+      );
+    }
+  });
+});
 
 describe("toPhoneE164", () => {
   it("given Thai local number with leading 0 > strips it", () => {
@@ -37,6 +65,13 @@ describe("toValidPhoneE164", () => {
     expect(toValidPhoneE164("SG", "8123 4567")).toBe("+6581234567");
     expect(toValidPhoneE164("CN", "138 1234 5678")).toBe("+8613812345678");
     expect(toValidPhoneE164("SG", "0812346789")).toBeNull();
+  });
+
+  it("toValidPhoneE164 > given a Lao 020 mobile > then normalizes it to +856", () => {
+    expect(toValidPhoneE164("LA", "020 2345 6789")).toBe("+8562023456789");
+    expect(toValidPhoneE164("LA", "2023456789")).toBe("+8562023456789");
+    expect(toValidPhoneE164("LA", "2012345")).toBeNull();
+    expect(toValidPhoneE164("LA", "+66812346789")).toBeNull();
   });
 
   it("rejects empty, malformed, and impossible values", () => {

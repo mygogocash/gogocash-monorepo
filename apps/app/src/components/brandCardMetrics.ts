@@ -91,7 +91,31 @@ export type BrandCardSize = keyof typeof BRAND_CARD_MIN_WIDTH;
  */
 export type BrandCardScaleOptions = {
   readonly growPastCanonical?: boolean;
+  /**
+   * The OS text multiplier the surface renders at (`useWindowDimensions()
+   * .fontScale`). The L card's name and cashback line boxes grow with it, up to
+   * BRAND_CARD_MAX_FONT_SCALE, and so does the height reserved for them. Only
+   * the reserved height reads it; the card caps its own text at the same value.
+   * Omitted means 1: today's exact card.
+   */
+  readonly fontScale?: number;
 };
+
+/**
+ * OS text-size cap for the L card's name, caption and cashback rate (200%
+ * device pass, 2026-09-27). The rate still grows by half, and the card grows
+ * with it when the surface passes `fontScale`; uncapped, 2x type cannot sit
+ * beside the caption in a two-up card at all.
+ */
+export const BRAND_CARD_MAX_FONT_SCALE = 1.5;
+
+/** The multiplier the L card's text renders at: the OS scale within [1, cap]. */
+function brandCardTextScale(fontScale: number | undefined): number {
+  if (typeof fontScale !== "number" || !Number.isFinite(fontScale)) {
+    return 1;
+  }
+  return Math.min(BRAND_CARD_MAX_FONT_SCALE, Math.max(1, fontScale));
+}
 
 /**
  * The single opt-in every PHONE surface passes — to the metrics AND to the row
@@ -248,6 +272,17 @@ export function getScaledLargeBrandCardMetrics(
   const metaSpacing = roundPx(L_CANONICAL.metaSpacing * scale);
   const chrome = (padding + border) * 2;
   const logoSquare = innerContentWidth(cardWidth, chrome);
+  // Large OS text: the platform multiplies both line boxes by the text scale,
+  // so the card reserves the difference. Rounded up so a fraction can never
+  // clip the rate; toFixed first so float noise cannot add a whole point.
+  const textGrowth = Math.ceil(
+    Number(
+      (
+        (titleLineHeight + cashbackRowHeight) *
+        (brandCardTextScale(options?.fontScale) - 1)
+      ).toFixed(2),
+    ),
+  );
 
   return {
     scale,
@@ -278,7 +313,8 @@ export function getScaledLargeBrandCardMetrics(
       metaSpacing +
       titleLineHeight +
       metaSpacing +
-      cashbackRowHeight,
+      cashbackRowHeight +
+      textGrowth,
   };
 }
 

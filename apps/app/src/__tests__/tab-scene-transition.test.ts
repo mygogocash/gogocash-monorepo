@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { shouldRenderHostedBottomNav } from "@mobile/navigation/bottomNavHost";
+import { resolveCustomerV2PrimaryItems } from "@mobile/navigation/customerShellVariant";
 import { motion } from "@mobile/theme/motion";
 
 /*
@@ -41,7 +42,7 @@ function read(rel: string): string {
 describe("tab scene transition", () => {
   const layout = read("app/(tabs)/_layout.tsx");
 
-  it("given a tab switch > then the scene shifts, because the dock no longer rides it", () => {
+  it("v2 switches pages immediately while legacy retains its shift without reduced motion", () => {
     /*
      * Option 5 landed, and it is what made this affordable. `shift` and `fade`
      * were both tried while every screen rendered its OWN dock: the dock sat
@@ -53,12 +54,141 @@ describe("tab scene transition", () => {
      * It is hoisted now — one dock, rendered by the layout outside <Tabs> — so
      * the scene can carry a directional cue without dragging the chrome.
      */
-    expect(layout).toMatch(/^\s*animation: "shift",$/m);
+    expect(layout).toMatch(
+      /animation:\s*shellVariant === "v2" \|\| reducedMotion \? "none" : "shift"/,
+    );
     // Match the configured line, not the word: the comment above it names the
     // presets that were tried and rejected, and a blunter regex would forbid
     // explaining the decision it is guarding.
     expect(layout).not.toMatch(/^\s*animation: "none",$/m);
     expect(layout).not.toMatch(/^\s*animation: "fade",$/m);
+  });
+
+  it("given v2 secondary tabs reached from Home content > then they crossfade, while bar destinations stay instant", () => {
+    // Home's "Start shopping" lands on /shops; a hard cut there read as a glitch.
+    expect(layout).toMatch(
+      /const secondaryTabMotion =\s*shellVariant === "v2" && !reducedMotion\s*\? \(\{ animation: "fade" \} as const\)\s*: null;/,
+    );
+    for (const name of ["discover", "shops", "quest"]) {
+      expect(layout, name).toMatch(
+        new RegExp(`name="${name}"\\s*options=\\{\\{ title: "[A-Za-z]+", \\.\\.\\.secondaryTabMotion \\}\\}`),
+      );
+    }
+    // The bar's own tab destinations never take the crossfade.
+    expect(layout).toMatch(/<Tabs\.Screen name="index" options=\{\{ title: "Home" \}\} \/>/);
+    expect(layout).toMatch(/<Tabs\.Screen name="profile" options=\{\{ title: "Profile" \}\} \/>/);
+  });
+
+  describe("root stack transitions", () => {
+    /*
+     * v2 menu switches stay instant — the bottom bar's sliding marker carries
+     * the motion, and a page animation on top would spend the 500ms switch
+     * budget — but depth still reads as depth: every NON-menu stack route
+     * (shop detail, category, withdraw, legal, services…) gets the platform
+     * push back. Reduce Motion removes both. Legacy resolves both values to
+     * the same preset, so it is unchanged.
+     */
+    const root = read("app/_layout.tsx");
+    const code = root
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    const MENU_ROOT_OPTIONS =
+      /const menuRootScreenOptions = \{\s*animation: shellVariant === "v2" \|\| reducedMotion \? "none" : "default",\s*\} as const;/;
+
+    function menuRootScreens(): string[] {
+      return [
+        ...code.matchAll(
+          /<Stack\.Screen\s+name="([^"]+)"\s+options=\{menuRootScreenOptions\}\s*\/>/g,
+        ),
+      ]
+        .map((match) => match[1])
+        .sort();
+    }
+
+    it("given the stack default > then every screen pushes unless Reduce Motion is on", () => {
+      expect(code).toMatch(
+        /const stackAnimation = reducedMotion \? "none" : "default";/,
+      );
+      const screenOptions =
+        /<Stack\s+screenOptions=\{\{([\s\S]*?)\}\}\s*>/.exec(code)?.[1] ?? "";
+      expect(screenOptions).toMatch(/animation: stackAnimation,/);
+      // The shell variant must not reach the default: that is what used to
+      // strip the push from every non-menu route under v2.
+      expect(screenOptions).not.toMatch(/shellVariant/);
+    });
+
+    it("given a v2 menu root > then it swaps instantly via its own screen options", () => {
+      expect(code).toMatch(MENU_ROOT_OPTIONS);
+      // Exactly the stack entries behind the v2 menu: (tabs) hosts Home and
+      // Profile (opened from Home's avatar), and Promos, Activity and guest
+      // sign-in are root-stack screens.
+      expect(menuRootScreens()).toEqual(["(tabs)", "coupons", "login", "wallet"]);
+    });
+
+    it("given the v2 bar's destinations > then each lands on an instant menu root", () => {
+      const tabs = read("app/(tabs)/_layout.tsx");
+      const menu = new Set(menuRootScreens());
+      // Profile left the bar for Home's avatar but is still a menu root: the
+      // avatar tap must swap as instantly as a bar tap.
+      // GoGoLink is the paste-a-link SHEET (a transparentModal over the current
+      // page), not a page swap — asserted separately below.
+      for (const href of [
+        ...resolveCustomerV2PrimaryItems()
+          .map((item) => item.href)
+          .filter((href) => href !== "/golink"),
+        "/profile",
+        "/login",
+      ]) {
+        const tabName = href === "/" ? "index" : href.slice(1);
+        // The layout may wrap a screen's props over several lines.
+        if (new RegExp(`<Tabs\\.Screen\\s+name="${tabName}"`).test(tabs)) {
+          // A tab: instant through (tabs) AND through the tab navigator.
+          expect(menu.has("(tabs)"), href).toBe(true);
+        } else {
+          expect(menu.has(href.slice(1)), href).toBe(true);
+        }
+      }
+    });
+
+
+    it("given the v2 bar's GoGoLink tab > then it opens the paste-a-link sheet over the current page", () => {
+      expect(code).toMatch(
+        /<Stack\.Screen\s+name="golink"\s+options=\{\{[\s\S]*?presentation: "transparentModal",[\s\S]*?\}\}\s*\/>/,
+      );
+      expect(resolveCustomerV2PrimaryItems().some((item) => item.href === "/golink")).toBe(true);
+    });
+    it("given a non-menu stack route > then it inherits the push, never an override", () => {
+      for (const route of [
+        "app/shop",
+        "app/category",
+        "app/withdraw",
+        "app/legal",
+        "app/services.tsx",
+      ]) {
+        expect(existsSync(resolve(appRoot, route)), route).toBe(true);
+      }
+      // The only animation settings on the root stack: the default, the menu
+      // roots and GoGoLink's sheet fade. Anything else would be a per-route
+      // override that silently drops (or adds) a transition.
+      expect(
+        [...code.matchAll(/animation:\s*([^,\n]+)/g)].map((match) =>
+          match[1].trim(),
+        ),
+      ).toEqual([
+        'shellVariant === "v2" || reducedMotion ? "none" : "default"',
+        "stackAnimation",
+        '"fade"',
+      ]);
+      for (const name of ["register", "favorite", "onboarding"]) {
+        expect(code, name).toMatch(new RegExp(`<Stack\\.Screen name="${name}" />`));
+      }
+    });
+
+    it("given the 120Hz contract > then the stack motion is a native preset, not JS", () => {
+      expect(root).not.toMatch(/motion\.easing/);
+      expect(root).not.toMatch(/Animated\./);
+    });
   });
 
   it("given the hoist > then the layout renders exactly one dock, outside <Tabs>", () => {
@@ -93,8 +223,8 @@ describe("tab scene transition", () => {
         viewportWidth: 1440,
       }),
     ).toBe(false);
-    expect(layout).toMatch(/shouldRenderHostedBottomNav\(/);
-    expect(layout).toMatch(/useWindowDimensions\(\)/);
+    expect(read("src/navigation/HostedBottomNav.tsx")).toMatch(/shouldRenderHostedBottomNav\(/);
+    expect(read("src/navigation/HostedBottomNav.tsx")).toMatch(/useWindowDimensions\(\)/);
   });
 
   it("given a phone or tablet viewport > then the hosted dock still renders", () => {
@@ -158,8 +288,8 @@ describe("tab scene transition", () => {
      * dock is a later sibling of <Tabs> in a different stacking context, so it
      * painted straight over the Essential only / Allow analytics buttons.
      */
-    expect(layout).toMatch(/useHostedBottomNavSuppressed\(\)/);
-    expect(layout).toMatch(
+    expect(read("src/navigation/HostedBottomNav.tsx")).toMatch(/useHostedBottomNavSuppressed\(\)/);
+    expect(read("src/navigation/HostedBottomNav.tsx")).toMatch(
       /if \(!shouldRenderHostedBottomNav\(\{ suppressed, viewportWidth: width \}\)\)/,
     );
     expect(read("src/components/CustomerCookieConsentBanner.tsx")).toMatch(
@@ -175,13 +305,15 @@ describe("tab scene transition", () => {
      * unmount, so a torn-down screen can never be scrolled.
      */
     const host = read("src/navigation/bottomNavHost.tsx");
-    expect(host).toMatch(/registerActiveTabPress\(null\)/);
-    expect(layout).toMatch(/useHostedActiveTabPressDispatch\(\)/);
+    expect(host).toMatch(/return registerActiveTabPress\(routeId, handler\)/);
+    expect(host).toMatch(/handlersRef\.current\.get\(routeId\) === handler/);
+    expect(host).toMatch(/handlersRef\.current\.delete\(routeId\)/);
+    expect(read("src/navigation/HostedBottomNav.tsx")).toMatch(/useHostedActiveTabPressDispatch\(\)/);
     expect(read("src/screens/CustomerHomeScreen.tsx")).toMatch(
-      /useHostedActiveTabPress\(handleActiveTabPress\)/,
+      /useHostedActiveTabPress\(handleActiveTabPress, "home"\)/,
     );
     expect(read("src/components/AccountPageShell.tsx")).toMatch(
-      /useHostedActiveTabPress\(handleActiveTabPress\)/,
+      /useHostedActiveTabPress\(handleActiveTabPress, activeRouteId\)/,
     );
   });
 

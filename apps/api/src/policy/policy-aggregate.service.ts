@@ -327,8 +327,7 @@ export class PolicyAggregateService {
       if (
         uploadedAsset &&
         this.qaFailureInjection.consumeOnce({
-          environment: process.env.RAILWAY_ENVIRONMENT_NAME as
-            'dev' | 'staging',
+          environment: process.env.RAILWAY_ENVIRONMENT_NAME as 'preview',
           candidate_sha: process.env.RAILWAY_GIT_COMMIT_SHA ?? '',
           request_key: commandDto.request_key,
           failure_point: 'after-media-put-before-db-commit',

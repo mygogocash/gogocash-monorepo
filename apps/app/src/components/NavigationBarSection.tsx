@@ -1,3 +1,4 @@
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -38,11 +39,19 @@ function optionToOverride(
 }
 
 export function NavigationBarSection() {
+  const variant = useCustomerShellVariant();
   const tc = useCopy();
   const { colors } = useTheme();
   const { override, setOverride } = useNavDensityPreference();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const copy = webAccountSettingsPage.navigation;
+
+  if (variant === "v2") return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{tc(copy.title)}</Text>
+      <Text style={styles.helper}>{tc("Your navigation is Home, Deals, Activity and Me. Your previous layout preference is saved.")}</Text>
+    </View>
+  );
 
   return (
     <View style={styles.section}>

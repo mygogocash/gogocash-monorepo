@@ -17,7 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  API_URL: https://api-staging.gogocash.co
+  # api-staging.gogocash.co has no bound Railway service (edge 404 since
+  # 2026-09-07). The staging fronts call the preview API, so the smoke does too.
+  API_URL: https://api-preview.gogocash.co
   ADMIN_URL: https://admin-staging.gogocash.co
   APP_WEB_URL: https://app-staging.gogocash.co
 
