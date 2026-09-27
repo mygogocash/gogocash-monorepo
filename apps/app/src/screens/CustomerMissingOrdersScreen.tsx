@@ -73,6 +73,11 @@ import { getMobileEnv } from "@mobile/config/env";
 import { earliestClaimablePurchaseDate } from "@mobile/lib/missingOrdersClaimWindow";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
+import {
+  SupportChatEntryScopeV2,
+  SupportChatEntryV2,
+} from "@mobile/components/v2/chat/SupportChatEntryV2";
+import { supportChatHref, supportContextFor } from "@mobile/chat/supportChatLinks";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { MISSING_ORDER_EVIDENCE_MAX_FILES } from "@gogocash/contracts";
@@ -1642,9 +1647,12 @@ function MissingOrdersClaimHistory() {
         />
       ) : (
         <View style={styles.claimHistoryList}>
-          {claims.map((claim) => (
-            <MissingOrderClaimCard claim={claim} key={claim.id} />
-          ))}
+          {/* One support-chat gate for the whole page of claims (v2 only; S13). */}
+          <SupportChatEntryScopeV2>
+            {claims.map((claim) => (
+              <MissingOrderClaimCard claim={claim} key={claim.id} />
+            ))}
+          </SupportChatEntryScopeV2>
         </View>
       )}
       {/* Hidden for a single page: a "Page 1 of 1" toolbar is pure noise, and the empty
@@ -1690,6 +1698,7 @@ function MissingOrderClaimCard({
   const { colors } = useTheme();
   const tc = useCopy();
   const toast = useToast();
+  const supportContext = supportContextFor("missing_order", claim.id);
 
   /*
    * The order ID is what a member has to quote to support, so it is copyable (founder call
@@ -1750,6 +1759,21 @@ function MissingOrderClaimCard({
           {claim.currency}
         </Text>
       </View>
+      {/*
+       * "Need a hand? Chat with us" about THIS claim (in-app support chat plan
+       * §10.1): opens the thread with the claim attached, which the API checks
+       * is the member's own. Renders nothing outside v2 support chat.
+       */}
+      {supportContext ? (
+        <SupportChatEntryV2
+          accessibilityLabel={tc("Chat with us about this claim")}
+          actionLabel={tc("Chat with us")}
+          href={supportChatHref({ src: "missing_order_detail", context: supportContext })}
+          layout="inline"
+          testID={`missing-order-claim-support-${claim.id}`}
+          title={tc("Need a hand?")}
+        />
+      ) : null}
     </View>
   );
 }

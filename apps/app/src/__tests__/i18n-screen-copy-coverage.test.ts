@@ -84,6 +84,105 @@ describe("i18n screen copy coverage — LINE mini-app store launch", () => {
   });
 });
 
+describe("i18n screen copy coverage — Activity Messages + GoGoCash updates (v2)", () => {
+  it("translates the Messages segment and updates feed prose to Thai", () => {
+    expectAllTranslatedToThai([
+      "Messages",
+      "Activity sections",
+      "GoGoCash updates",
+      "GoGoCash Support",
+      "Ask about missing cashback, withdrawals or coupons",
+      "Our team will reply here",
+      "GoGoCash Support replied",
+      "Conversation closed",
+      "Couldn't load messages",
+      "You're offline",
+      "Loading messages",
+      "{count} unread",
+      "Offer",
+      "Ends {date}",
+      "Ends in {count}h",
+      "Ends in under 1h",
+      "Messages, {count} unread",
+      "This offer has ended",
+      "Read more",
+      "Updates from GoGoCash will appear here",
+      "New shops, cashback boosts and important account news.",
+      "Can't load updates",
+      "Loading updates",
+      "Unread",
+      "Couldn't load more updates",
+      "Loading more updates",
+    ]);
+  });
+});
+
+describe("i18n screen copy coverage — support thread /wallet/support (v2)", () => {
+  it("translates the support thread, composer, chips and pickers to Thai", () => {
+    expectAllTranslatedToThai([
+      "GoGoCash Support",
+      "Support hours: {hours}",
+      "Offline now",
+      "Today",
+      "Yesterday",
+      "You",
+      "{sender}, {time}: {message}",
+      "Sending",
+      "Sent",
+      "Seen",
+      "Not sent",
+      "Not sent · Tap to retry",
+      "Message not sent",
+      "Retry",
+      "Delete",
+      "Cancel",
+      "Unread messages below",
+      "You're offline — messages will send when you're back",
+      "Scroll to latest messages",
+      "{count} new messages",
+      "1 new message",
+      "Message GoGoCash Support",
+      "Type a message…",
+      "Send message",
+      "Loading chat",
+      "Can't load chat",
+      "Ask about missing cashback, withdrawals or coupons",
+      "Missing cashback",
+      "Withdrawals",
+      "Coupons",
+      "My account",
+      "Something else",
+      "That answers it",
+      "I still need help",
+      "Choose a claim",
+      "Choose a withdrawal",
+      "Cashback claim",
+      "Withdrawal",
+      "View",
+      "Pending",
+      "Approved",
+      "Rejected",
+      "Paid",
+      "Payout completed",
+      "Payout details needed",
+      "Status unavailable",
+      "No cashback claims yet",
+      "No withdrawals yet",
+      "Couldn't load your claims",
+      "Couldn't load your withdrawals",
+      "Not listed? Type a message instead",
+      "Coupon FAQs",
+      "My coupons",
+      "Open {domain}",
+      "Loading",
+      "Messages can be up to {count} characters.",
+      "You're sending messages too fast. Try again in a moment.",
+      "Support chat is paused for this account.",
+      "We couldn't find that item.",
+    ]);
+  });
+});
+
 describe("i18n screen copy coverage — CustomerWalletScreen", () => {
   it("translates all wallet prose copy to Thai", () => {
     expectAllTranslatedToThai([
@@ -778,6 +877,31 @@ describe("i18n screen copy coverage — referral invite and email sign-up codes"
       "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
       "Joined",
       "Opening Safari to finish with {provider}",
+    ]);
+  });
+});
+
+describe("i18n screen copy coverage — in-app support chat entries (S13)", () => {
+  it("translates the Me row, the FAQs footer and the claim / withdrawal entries", () => {
+    expectAllTranslatedToThaiAndVietnamese([
+      "Help & chat",
+      "Still need help?",
+      "Ask GoGoCash Support here in the app.",
+      "Chat with us",
+      "Need a hand?",
+      "Ask GoGoCash Support about this withdrawal.",
+      "Chat with us about this claim",
+      "Chat with us about this withdrawal",
+    ]);
+  });
+});
+
+describe("i18n screen copy coverage — support thread welcome header (v2)", () => {
+  it("translates the new-conversation welcome to Thai and Vietnamese", () => {
+    expectAllTranslatedToThaiAndVietnamese([
+      "How can we help?",
+      "Pick a topic or type your question. We reply right here.",
+      "Support hours: {hours}",
     ]);
   });
 });

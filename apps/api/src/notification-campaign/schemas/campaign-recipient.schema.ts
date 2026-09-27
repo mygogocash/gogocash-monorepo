@@ -43,9 +43,25 @@ export class CampaignRecipient {
   @Prop({ type: Date, required: true, default: () => new Date() })
   claimed_at: Date;
 
-  /** `PushDispatchSummary.status` for this member. Data, not an error. */
+  /**
+   * Transport outcome for this member. Data, not an error.
+   *  - `PushDispatchSummary.status` when a push was attempted;
+   *  - `'sent'` once a campaign email went out (overrides the push value);
+   *  - `'in_app'` when the "GoGoCash updates" feed item was the only
+   *    delivery — never `'sent'`, because a feed item is not a push;
+   *  - `'skipped'` otherwise.
+   */
   @Prop({ type: String, required: false })
   dispatch_status?: string;
+
+  /**
+   * `PushDispatchSummary.status`, set only when a push was attempted. The
+   * channel usage ledger counts `updates.push_sent` from this field alone
+   * (`sent` / `partial`), so email and feed deliveries never read as pushes.
+   * Expand-only: rows written before it existed have no value.
+   */
+  @Prop({ type: String, required: false })
+  push_status?: string;
 }
 
 export const CampaignRecipientSchema =

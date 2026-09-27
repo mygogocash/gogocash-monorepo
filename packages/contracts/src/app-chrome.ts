@@ -37,6 +37,8 @@ export const APP_CHROME_SLOTS = [
   "feature.compare",
   "feature.onboarding",
   "feature.welcome_v2",
+  "feature.chat",
+  "feature.support_chat",
   "mobile.density",
   "customer.shell",
 ] as const;
@@ -125,6 +127,17 @@ export const COMPILED_DEFAULT_WELCOME_V2: HiddenLiveFeatureState = "hidden";
  * member onto a shell nobody chose for their market.
  */
 export const COMPILED_DEFAULT_CUSTOMER_SHELL: CustomerShell = "legacy";
+/**
+ * In-app chat surfaces (in-app support chat plan, D-16): absent rows mean Off.
+ *
+ * `feature.chat` shows the Messages segment of the Activity tab (the
+ * "GoGoCash updates" feed) and its unread badge; `feature.support_chat` shows
+ * the support thread row and its entries. Both sit under a fail-closed app
+ * flag (`EXPO_PUBLIC_ENABLE_CHAT_HUB` / `EXPO_PUBLIC_ENABLE_SUPPORT_CHAT`) and
+ * the API flags, so a market turns them on only after the build and the
+ * server are ready. Off is today's app.
+ */
+const COMPILED_DEFAULT_CHAT: HiddenLiveFeatureState = "hidden";
 export const COMPILED_DEFAULT_MOBILE_DENSITY: MobileNavDensity = 5;
 
 export const QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE =
@@ -142,6 +155,8 @@ export type AppChromeFeatures = {
   compare: HiddenLiveFeatureState;
   onboarding: HiddenLiveFeatureState;
   welcome_v2: HiddenLiveFeatureState;
+  chat: HiddenLiveFeatureState;
+  support_chat: HiddenLiveFeatureState;
 };
 
 export type AppChromeFeatureKey = keyof AppChromeFeatures;
@@ -175,6 +190,8 @@ export const COMPILED_DEFAULT_FEATURE_BADGES: AppChromeFeatureBadges = {
   compare: COMPILED_DEFAULT_FEATURE_BADGE,
   onboarding: COMPILED_DEFAULT_FEATURE_BADGE,
   welcome_v2: COMPILED_DEFAULT_FEATURE_BADGE,
+  chat: COMPILED_DEFAULT_FEATURE_BADGE,
+  support_chat: COMPILED_DEFAULT_FEATURE_BADGE,
 };
 
 export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
@@ -191,6 +208,8 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
     compare: COMPILED_DEFAULT_COMPARE,
     onboarding: COMPILED_DEFAULT_ONBOARDING,
     welcome_v2: COMPILED_DEFAULT_WELCOME_V2,
+    chat: COMPILED_DEFAULT_CHAT,
+    support_chat: COMPILED_DEFAULT_CHAT,
   },
   feature_badges: COMPILED_DEFAULT_FEATURE_BADGES,
   desktop: { quest_pill: true },
@@ -351,7 +370,9 @@ export function isKnownChromeDestination(
     slot === "feature.spend" ||
     slot === "feature.compare" ||
     slot === "feature.onboarding" ||
-    slot === "feature.welcome_v2"
+    slot === "feature.welcome_v2" ||
+    slot === "feature.chat" ||
+    slot === "feature.support_chat"
   ) {
     return isHiddenLiveFeatureState(destination);
   }
@@ -538,6 +559,14 @@ export function resolveAppChrome(
       "feature.welcome_v2",
       COMPILED_DEFAULT_WELCOME_V2,
     ),
+    // Same load-bearing 4th argument: absent means Off for chat.
+    chat: recordedHiddenLive(rows, code, "feature.chat", COMPILED_DEFAULT_CHAT),
+    support_chat: recordedHiddenLive(
+      rows,
+      code,
+      "feature.support_chat",
+      COMPILED_DEFAULT_CHAT,
+    ),
   };
 
   const feature_badges: AppChromeFeatureBadges = {
@@ -591,6 +620,13 @@ export function resolveAppChrome(
       code,
       "feature.welcome_v2",
       features.welcome_v2,
+    ),
+    chat: recordedFeatureBadge(rows, code, "feature.chat", features.chat),
+    support_chat: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.support_chat",
+      features.support_chat,
     ),
   };
 

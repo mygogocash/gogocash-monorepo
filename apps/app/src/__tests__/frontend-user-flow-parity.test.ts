@@ -465,6 +465,52 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer checks a GoGoCash withdrawal coupon without spending a use and continues to withdraw with the code.",
   },
   {
+    appFile: "app/wallet/updates.tsx",
+    // Flag, market slot or legacy shell off → back to the Activity tab; Back
+    // with no history returns to the Messages segment.
+    expectedLinks: ["/wallet", "/wallet?tab=messages"],
+    landmarks: [
+      "GoGoCash updates",
+      "This offer has ended",
+      "Updates from GoGoCash will appear here",
+      "Can't load updates",
+    ],
+    routeId: "walletUpdates",
+    routeMarkers: ["UpdatesFeedScreenV2", "buildProtectedLoginRedirect"],
+    screenFiles: [
+      "src/screens/v2/activity/messages/UpdatesFeedScreenV2.tsx",
+      "src/screens/v2/activity/messages/UpdateCardV2.tsx",
+    ],
+    userFlow:
+      "Customer reads the GoGoCash updates delivered to them, follows an allowed in-app button, and sees ended offers without one.",
+  },
+  {
+    appFile: "app/wallet/support.tsx",
+    // Flag, market slot, legacy shell or the API's 404 → back to the Activity
+    // tab; Back with no history returns to the Messages segment.
+    expectedLinks: ["/wallet"],
+    landmarks: [
+      "GoGoCash Support",
+      "Type a message…",
+      "Can't load chat",
+      "You're offline — messages will send when you're back",
+      "Not sent · Tap to retry",
+      "Unread messages below",
+      "shouldAttachLinkedContext",
+    ],
+    routeId: "walletSupport",
+    // S13: a LINE or contextual link keeps its allowlisted `?src=` / `?context=`
+    // through sign-in (`chatReturnPath`), and a linked claim or withdrawal is
+    // attached once the thread loads.
+    routeMarkers: ["SupportThreadScreenV2", "buildProtectedLoginRedirect", "chatReturnPath"],
+    screenFiles: [
+      "src/screens/v2/activity/support/SupportThreadScreenV2.tsx",
+      "src/components/v2/chat/MessageBubbleV2.tsx",
+    ],
+    userFlow:
+      "Customer asks GoGoCash Support in the app, picks a topic or their own claim or withdrawal for a status answer, and sees replies, delivery and retry states without any LINE message. A LINE link or a contextual entry lands on the thread (through sign-in when needed) with its claim or withdrawal attached.",
+  },
+  {
     appFile: "app/withdraw/index.tsx",
     expectedLinks: ["/method/create", "/wallet"],
     landmarks: ['mode === "withdraw"', "Withdraw", "0.00"],
@@ -637,17 +683,19 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/missing-orders.tsx",
-    expectedLinks: ["/profile"],
+    // `missing_order_detail`: the in-app support chat entry on each claim (S13, v2 only).
+    expectedLinks: ["/profile", "missing_order_detail"],
     landmarks: [
       "webMissingOrdersPage",
       "MissingOrdersFormPanel",
       "MissingOrdersQuickCards",
+      "SupportChatEntryV2",
     ],
     routeId: "missingOrders",
     routeMarkers: ["CustomerMissingOrdersScreen"],
     screenFiles: ["src/screens/CustomerMissingOrdersScreen.tsx"],
     userFlow:
-      "Customer reviews missing-order guidance, disabled submit state, and claim examples.",
+      "Customer reviews missing-order guidance, disabled submit state, and claim examples, and (with in-app support chat on) asks GoGoCash Support about one of their claims.",
   },
   {
     appFile: "app/activity.tsx",
@@ -734,14 +782,15 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/faqs.tsx",
     // Back is a handler, not a Link — the page is opened from more than one place, so
-    // it returns to wherever the member came from.
-    expectedLinks: [],
-    landmarks: ["customerFaqGroups", "CustomerFaqAccordion", "FAQs"],
+    // it returns to wherever the member came from. `faqs_footer`: the in-app support
+    // chat footer (S13, v2 only).
+    expectedLinks: ["faqs_footer"],
+    landmarks: ["customerFaqGroups", "CustomerFaqAccordion", "FAQs", "Still need help?"],
     routeId: "faqs",
     routeMarkers: ["CustomerFaqsScreen"],
     screenFiles: ["src/screens/CustomerFaqsScreen.tsx"],
     userFlow:
-      "Customer opens FAQs from the profile menu and reads the cashback, referral, and GoGoPass answers in one place.",
+      "Customer opens FAQs from the profile menu and reads the cashback, referral, and GoGoPass answers in one place, then chats with GoGoCash Support when an answer was not enough.",
   },
   {
     appFile: "app/language.tsx",

@@ -68,7 +68,13 @@ import {
   // `PushDeviceService` joins it so the dispatcher can read a member's devices
   // without a second model registration; `PushDispatcherService` is exported for
   // the campaign fan-out, which sends to one member at a time from its own
-  // leased outbox job.
-  exports: [NotificationService, PushDeviceService, PushDispatcherService],
+  // leased outbox job. `NotificationPreferenceService` is exported for the
+  // support-chat wake push, which must honour the member's push opt-in.
+  exports: [
+    NotificationService,
+    NotificationPreferenceService,
+    PushDeviceService,
+    PushDispatcherService,
+  ],
 })
 export class NotificationModule {}

@@ -68,6 +68,7 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
+import { CampaignInboxDataModule } from 'src/notification-campaign/campaign-inbox-data.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -129,6 +130,9 @@ import {
     // Account erasure also deletes Play Integrity records. PlayIntegrityModule
     // imports nothing from here, so this adds no cycle.
     PlayIntegrityModule,
+    // ...and the member's "GoGoCash updates" rows. CampaignInboxDataModule
+    // registers only its own schemas, so this adds no cycle either.
+    CampaignInboxDataModule,
   ],
   controllers: [UserController],
   providers: [

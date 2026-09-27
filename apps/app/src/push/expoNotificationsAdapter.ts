@@ -60,15 +60,39 @@ export function createExpoNotificationsAdapter(): NativePushAdapter {
   };
 }
 
-export function configureForegroundNotificationHandler(): void {
+/**
+ * `suppress` sees the notification's `data` and decides whether it stays
+ * silent in the foreground (its own screen is open and refetches instead).
+ * The policy lives in `pushLifecycle.ts`; this adapter only applies it, and a
+ * throwing policy fails open to today's banner.
+ */
+export function configureForegroundNotificationHandler(
+  suppress: (data: unknown) => boolean = () => false,
+): void {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: false,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      let silent = false;
+      try {
+        silent = suppress(notification?.request?.content?.data ?? null);
+      } catch {
+        silent = false;
+      }
+      return {
+        shouldShowBanner: !silent,
+        shouldShowList: !silent,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      };
+    },
   });
+}
+
+/** A notification delivered while the app is in the foreground. */
+export function addNotificationReceivedListener(
+  listener: (notification: unknown) => void,
+): () => void {
+  const subscription = Notifications.addNotificationReceivedListener(listener);
+  return () => subscription.remove();
 }
 
 export function addNotificationResponseListener(

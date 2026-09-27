@@ -42,6 +42,7 @@ import { MarketAvailabilityModule } from './market-availability/market-availabil
 import { ProductAccessModule } from './product-access/product-access.module';
 import { SpendModule } from './spend/spend.module';
 import { SupportInboxModule } from './support-inbox/support-inbox.module';
+import { ChannelUsageModule } from './channel-usage/channel-usage.module';
 import { PlayIntegrityModule } from './play-integrity/play-integrity.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
@@ -60,6 +61,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     ProductAccessModule,
     SpendModule,
     SupportInboxModule,
+    ChannelUsageModule,
     CompareModule,
     RewardedAdsModule,
     GolinkModule,

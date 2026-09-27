@@ -313,6 +313,8 @@ export function parsePublicAppChrome(
       compare?: unknown;
       onboarding?: unknown;
       welcome_v2?: unknown;
+      chat?: unknown;
+      support_chat?: unknown;
     };
     mobile?: { density?: unknown };
     customer?: { shell?: unknown };
@@ -336,6 +338,8 @@ export function parsePublicAppChrome(
       | "feature.compare"
       | "feature.onboarding"
       | "feature.welcome_v2"
+      | "feature.chat"
+      | "feature.support_chat"
       | "mobile.density"
       | "customer.shell";
     destination: string;
@@ -371,6 +375,8 @@ export function parsePublicAppChrome(
     ["compare", "feature.compare"],
     ["onboarding", "feature.onboarding"],
     ["welcome_v2", "feature.welcome_v2"],
+    ["chat", "feature.chat"],
+    ["support_chat", "feature.support_chat"],
   ] as const;
   for (const [key, slot] of liveFeatures) {
     const value = body.features?.[key];

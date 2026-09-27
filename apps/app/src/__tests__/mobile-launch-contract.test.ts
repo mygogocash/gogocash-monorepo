@@ -51,6 +51,8 @@ const expectedRouteIds = [
   "profileOffers",
   "wallet",
   "walletCoupons",
+  "walletUpdates",
+  "walletSupport",
   "activity",
   "withdraw",
   "withdrawMycashback",
@@ -111,9 +113,10 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    // 60 includes the public v2 service directory and "You're in" (/welcome,
-    // Welcome & Get started); legacy routes remain canonical.
-    expect(mobileParityRoutes).toHaveLength(60);
+    // 62 includes the public v2 service directory, "You're in" (/welcome,
+    // Welcome & Get started), the v2 updates feed and the v2 support thread;
+    // legacy routes remain canonical.
+    expect(mobileParityRoutes).toHaveLength(62);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -134,6 +137,8 @@ describe("GoGoCash mobile launch contract", () => {
       "profileOffers",
       "wallet",
       "walletCoupons",
+      "walletUpdates",
+      "walletSupport",
       "activity",
       "withdraw",
       "withdrawMycashback",

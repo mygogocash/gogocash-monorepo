@@ -44,7 +44,12 @@ export type Permission =
   | "withdraw:approve"
   | "payments:refund"
   | "partner:credentials"
-  | "legal:publish";
+  | "legal:publish"
+  // Second-admin sign-off on promotional or claim-making campaign copy before
+  // it can send (API `POST /admin/notification-campaigns/:id/approve`). Held
+  // by admin and super_admin only; editors can compose (`notification:manage`)
+  // but never approve their own claims.
+  | "notification:approve";
 
 // sponsor:view is support+ (editor) — not viewer. Matches API @Roles('support').
 const allView = RESOURCES.filter((r) => r !== "legal" && r !== "sponsor").map(
@@ -59,6 +64,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "payments:refund",
   "partner:credentials",
   "legal:publish",
+  "notification:approve",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
@@ -71,6 +77,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "partner:credentials",
     "legal:view",
     "legal:publish",
+    "notification:approve",
   ],
   // Full operational access, but cannot manage other admins / their roles.
   admin: [
@@ -81,6 +88,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "payments:refund",
     "partner:credentials",
     "legal:view",
+    "notification:approve",
   ],
   // Content operations only; read everything else.
   editor: [

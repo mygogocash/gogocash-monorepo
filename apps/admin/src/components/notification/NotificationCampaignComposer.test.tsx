@@ -6,12 +6,19 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { NotificationCampaign } from "@gogocash/contracts";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import toast from "react-hot-toast";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import NotificationCampaignComposer from "./NotificationCampaignComposer";
 
-const state = vi.hoisted(() => ({ mayManage: true, market: "TH" }));
+const state = vi.hoisted(() => ({
+  mayManage: true,
+  mayApprove: false,
+  market: "TH",
+  adminId: "admin-a",
+}));
 
 const api = vi.hoisted(() => ({
   fetchAdminNotificationCampaigns: vi.fn(),
@@ -20,14 +27,36 @@ const api = vi.hoisted(() => ({
   updateNotificationCampaign: vi.fn(),
   sendNotificationCampaign: vi.fn(),
   cancelNotificationCampaign: vi.fn(),
+  approveNotificationCampaign: vi.fn(),
+  retractNotificationCampaign: vi.fn(),
 }));
 
-vi.mock("@/lib/notificationCampaignApi", () => api);
+vi.mock("@/lib/notificationCampaignApi", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/notificationCampaignApi")>();
+  // The transport is stubbed; the pure error reader is the real one, so these
+  // tests exercise the same code path as a real API rejection.
+  return {
+    ...api,
+    readNotificationCampaignError: actual.readNotificationCampaignError,
+  };
+});
+
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({
+    data: { user: { id: state.adminId } },
+    status: "authenticated",
+  }),
+}));
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) =>
-      permission === "notification:manage" ? state.mayManage : true,
+      permission === "notification:manage"
+        ? state.mayManage
+        : permission === "notification:approve"
+          ? state.mayApprove
+          : true,
     canAny: () => true,
     ready: true,
     role: state.mayManage ? "editor" : "viewer",
@@ -49,10 +78,10 @@ vi.mock("react-hot-toast", () => ({
   default: { success: vi.fn(), error: vi.fn() },
 }));
 
-const DRAFT = {
+const DRAFT: NotificationCampaign = {
   id: "c1",
   name: "Songkran",
-  status: "draft" as const,
+  status: "draft",
   copy: { en: { title: "Hi", body: "There" } },
   audience: {},
   scheduled_at: null,
@@ -60,12 +89,27 @@ const DRAFT = {
   recipient_count: 0,
 };
 
+type Row = NotificationCampaign;
+
+function listOf(
+  campaigns: Row[],
+  flags: { inbox_enabled?: boolean; promo_updates_enabled?: boolean } = {},
+) {
+  return {
+    campaigns,
+    inboxEnabled: flags.inbox_enabled === true,
+    promoUpdatesEnabled: flags.promo_updates_enabled === true,
+  };
+}
+
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
   state.mayManage = true;
+  state.mayApprove = false;
   state.market = "TH";
-  api.fetchAdminNotificationCampaigns.mockResolvedValue([DRAFT]);
+  state.adminId = "admin-a";
+  api.fetchAdminNotificationCampaigns.mockResolvedValue(listOf([DRAFT]));
   api.previewNotificationCampaignAudience.mockResolvedValue({
     recipient_count: 1420,
     reachable_count: 300,
@@ -82,6 +126,8 @@ beforeEach(() => {
   });
   api.createNotificationCampaign.mockResolvedValue(DRAFT);
   api.updateNotificationCampaign.mockResolvedValue(DRAFT);
+  api.approveNotificationCampaign.mockResolvedValue(DRAFT);
+  api.retractNotificationCampaign.mockResolvedValue(DRAFT);
 });
 
 async function selectDraft() {
@@ -103,7 +149,8 @@ describe("NotificationCampaignComposer", () => {
 
   it("lets the operator pick email, push, or both before a send", async () => {
     const user = await selectDraft();
-    await user.click(screen.getByRole("radio", { name: "Email only" }));
+    await user.click(screen.getByRole("checkbox", { name: "Push" }));
+    await user.click(screen.getByRole("checkbox", { name: "Email" }));
     await user.click(
       screen.getByRole("button", { name: "Save draft without sending" }),
     );
@@ -118,7 +165,8 @@ describe("NotificationCampaignComposer", () => {
 
   it("names the email channel in the send confirmation", async () => {
     const user = await selectDraft();
-    await user.click(screen.getByRole("radio", { name: "Email only" }));
+    await user.click(screen.getByRole("checkbox", { name: "Push" }));
+    await user.click(screen.getByRole("checkbox", { name: "Email" }));
     api.updateNotificationCampaign.mockResolvedValue({
       ...DRAFT,
       channels: ["email"],
@@ -204,9 +252,9 @@ describe("NotificationCampaignComposer", () => {
   });
 
   it("offers cancel while a fan-out is in progress", async () => {
-    api.fetchAdminNotificationCampaigns.mockResolvedValue([
-      { ...DRAFT, status: "sending", recipient_count: 1420 },
-    ]);
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([{ ...DRAFT, status: "sending", recipient_count: 1420 }]),
+    );
     const user = await selectDraft();
 
     await user.click(screen.getByRole("button", { name: "Cancel this send" }));
@@ -227,9 +275,9 @@ describe("NotificationCampaignComposer", () => {
   });
 
   it("locks a sent campaign — it is the record of what members received", async () => {
-    api.fetchAdminNotificationCampaigns.mockResolvedValue([
-      { ...DRAFT, status: "sent", recipient_count: 1420 },
-    ]);
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([{ ...DRAFT, status: "sent", recipient_count: 1420 }]),
+    );
     await selectDraft();
 
     expect(screen.getByText(/cannot be sent again/i)).toBeTruthy();
@@ -297,16 +345,18 @@ describe("NotificationCampaignComposer", () => {
   });
 
   it("shows a drift-blocked schedule as editable and requiring review", async () => {
-    api.fetchAdminNotificationCampaigns.mockResolvedValue([
-      {
-        ...DRAFT,
-        status: "review_required",
-        scheduled_at: "2026-09-01T02:00:00.000Z",
-        scheduled_recipient_count: 100,
-        schedule_actual_recipient_count: 120,
-        schedule_review_reason: "audience_drift",
-      },
-    ]);
+    api.fetchAdminNotificationCampaigns.mockResolvedValue(
+      listOf([
+        {
+          ...DRAFT,
+          status: "review_required",
+          scheduled_at: "2026-09-01T02:00:00.000Z",
+          scheduled_recipient_count: 100,
+          schedule_actual_recipient_count: 120,
+          schedule_review_reason: "audience_drift",
+        },
+      ]),
+    );
     await selectDraft();
 
     expect(screen.getByText("Review required")).toBeTruthy();
@@ -420,8 +470,8 @@ describe("NotificationCampaignComposer", () => {
   });
 
   it("ignores a stale TH list response after the VN market wins the race", async () => {
-    let resolveTh: ((value: (typeof DRAFT)[]) => void) | undefined;
-    let resolveVn: ((value: (typeof DRAFT)[]) => void) | undefined;
+    let resolveTh: ((value: ReturnType<typeof listOf>) => void) | undefined;
+    let resolveVn: ((value: ReturnType<typeof listOf>) => void) | undefined;
     api.fetchAdminNotificationCampaigns.mockImplementation(
       (market: string) =>
         new Promise((resolve) => {
@@ -435,9 +485,9 @@ describe("NotificationCampaignComposer", () => {
     view.rerender(<NotificationCampaignComposer />);
     await waitFor(() => expect(resolveVn).toBeDefined());
 
-    resolveVn?.([{ ...DRAFT, id: "vn1", name: "Tet" }]);
+    resolveVn?.(listOf([{ ...DRAFT, id: "vn1", name: "Tet" }]));
     expect(await screen.findByRole("button", { name: "Tet" })).toBeTruthy();
-    resolveTh?.([DRAFT]);
+    resolveTh?.(listOf([DRAFT]));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Songkran" })).toBeNull(),
     );
@@ -458,7 +508,7 @@ describe("NotificationCampaignComposer", () => {
   it("shows load failure with Retry instead of an empty campaign state", async () => {
     api.fetchAdminNotificationCampaigns
       .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce([DRAFT]);
+      .mockResolvedValueOnce(listOf([DRAFT]));
     const user = userEvent.setup();
     render(<NotificationCampaignComposer />);
 
@@ -495,5 +545,735 @@ describe("NotificationCampaignComposer", () => {
     );
     expect(screen.queryByText(/1420 member\(s\) match/)).toBeNull();
     expect(screen.getByText(/Check the recipient count above/i)).toBeTruthy();
+  });
+
+  it("pauses scheduling and sending while the editor shows an older version than the list", async () => {
+    /*
+     * A send refused with 409 CAMPAIGN_CHANGED reloads to re-open the
+     * campaign; that load fails, and Retry brings in another admin's newer
+     * save (v2) without re-opening it. The editor still shows v1: scheduling
+     * would write v1 over v2, and sending would deliver v2 copy nobody on this
+     * screen has seen.
+     */
+    const v1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const v2: Row = {
+      ...v1,
+      copy: { en: { title: "Hi", body: "Newer body" } },
+      updated_at: "2026-09-27T02:05:00.000Z",
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([v1]))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(listOf([v2]));
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: "x" },
+    });
+    const user = await selectDraft();
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Send to 1420 member/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Retry loading campaigns" }),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+
+    // The editor still shows v1 while the list now holds v2.
+    expect(screen.getByDisplayValue("There")).toBeTruthy();
+    expect(
+      screen.getByText(/newer version of this campaign was saved/i),
+    ).toHaveTextContent(/scheduling and sending are paused/i);
+
+    // A fresh count of the copy on screen unlocks neither action.
+    const scheduleField = screen.getByLabelText(/Schedule/);
+    fireEvent.change(scheduleField, { target: { value: "2026-09-01T09:00" } });
+    fireEvent.blur(scheduleField);
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await screen.findByText(/1420 member\(s\) match/);
+    expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+    expect(
+      screen.getByText(/Reload the latest version above.*before sending/i),
+    ).toBeTruthy();
+    const schedule = screen.getByRole("button", { name: "Review schedule" });
+    expect(schedule).toHaveProperty("disabled", true);
+    await user.click(schedule);
+    expect(
+      screen.queryByRole("button", { name: "Yes, schedule campaign" }),
+    ).toBeNull();
+    expect(api.updateNotificationCampaign).not.toHaveBeenCalled();
+    expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
+
+    // Reloading shows v2; a fresh count then offers the send again.
+    await user.click(
+      screen.getByRole("button", { name: "Reload the latest version" }),
+    );
+    expect(await screen.findByDisplayValue("Newer body")).toBeTruthy();
+    expect(screen.queryByText(/newer version of this campaign/i)).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /Send to 1420 member/ }),
+    ).toBeTruthy();
+  });
+
+  it("closes an open send confirmation when a newer version arrives", async () => {
+    const v1: Row = { ...DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const v2: Row = {
+      ...v1,
+      copy: { en: { title: "Hi", body: "Newer body" } },
+      updated_at: "2026-09-27T02:05:00.000Z",
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([v1]))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(listOf([v2]));
+    api.sendNotificationCampaign.mockRejectedValueOnce({
+      status: 409,
+      data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: "x" },
+    });
+    const user = await selectDraft();
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    const retry = await screen.findByRole("button", {
+      name: "Retry loading campaigns",
+    });
+
+    // The list still holds v1, so a fresh count reopens the confirmation...
+    await reachConfirmation(user);
+    // ...until Retry brings in v2 underneath it.
+    await user.click(retry);
+    await screen.findByRole("button", { name: "Songkran" });
+
+    expect(screen.queryByRole("button", { name: "Yes, send now" })).toBeNull();
+    expect(api.sendNotificationCampaign).toHaveBeenCalledTimes(1);
+  });
+});
+
+const INBOX_DRAFT: Row = {
+  ...DRAFT,
+  channels: ["inbox"],
+  category: "service",
+  created_by: "admin-a",
+  updated_by: "admin-a",
+  approval_required: false,
+};
+
+const CLAIM_DRAFT: Row = {
+  ...INBOX_DRAFT,
+  copy: { en: { title: "Hi", body: "Earn 5% back" } },
+  approval_required: true,
+};
+
+async function openCampaign(
+  row: Row,
+  flags: { inbox_enabled?: boolean; promo_updates_enabled?: boolean } = {},
+) {
+  api.fetchAdminNotificationCampaigns.mockResolvedValue(listOf([row], flags));
+  return selectDraft();
+}
+
+async function reachConfirmation(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole("button", { name: "Check recipient count" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: /Send to 1420 member/ }),
+  );
+}
+
+describe("NotificationCampaignComposer — GoGoCash updates (in-app)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("offers In-app as a third channel and saves its category", async () => {
+    const user = await openCampaign(DRAFT, { inbox_enabled: true });
+    await user.click(
+      screen.getByRole("checkbox", { name: "In-app (GoGoCash updates)" }),
+    );
+    await user.click(screen.getByRole("radio", { name: "Service" }));
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    await waitFor(() =>
+      expect(api.updateNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({
+          channels: ["push", "inbox"],
+          category: "service",
+        }),
+        "TH",
+      ),
+    );
+  });
+
+  it("locks In-app when the API reports it switched off", async () => {
+    await openCampaign(DRAFT);
+    const inApp = screen.getByRole("checkbox", {
+      name: "In-app (GoGoCash updates)",
+    });
+    expect(inApp).toHaveProperty("disabled", true);
+    expect(
+      screen.getByText(/In-app updates are switched off on this environment/),
+    ).toBeTruthy();
+  });
+
+  it("keeps Promotional locked until the API reports promotional updates on", async () => {
+    const user = await openCampaign(DRAFT, { inbox_enabled: true });
+    await user.click(
+      screen.getByRole("checkbox", { name: "In-app (GoGoCash updates)" }),
+    );
+    expect(screen.getByRole("radio", { name: /Promotional/ })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getByText("Locked — legal review")).toBeTruthy();
+  });
+
+  it("lets Promotional be chosen once the API unlocks it", async () => {
+    const user = await openCampaign(DRAFT, {
+      inbox_enabled: true,
+      promo_updates_enabled: true,
+    });
+    await user.click(
+      screen.getByRole("checkbox", { name: "In-app (GoGoCash updates)" }),
+    );
+    const promotional = screen.getByRole("radio", { name: /Promotional/ });
+    expect(promotional).toHaveProperty("disabled", false);
+    expect(screen.queryByText("Locked — legal review")).toBeNull();
+  });
+
+  it("will not save with no channel, because the API would default to push", async () => {
+    const user = await selectDraft();
+    await user.click(screen.getByRole("checkbox", { name: "Push" }));
+    expect(screen.getByText("Pick at least one channel.")).toBeTruthy();
+    const save = screen.getByRole("button", {
+      name: "Save draft without sending",
+    });
+    expect(save).toHaveProperty("disabled", true);
+    await user.click(save);
+    expect(api.updateNotificationCampaign).not.toHaveBeenCalled();
+  });
+
+  it("requires an end date for promotional and sends it as ICT", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-27T00:00:00.000Z"));
+    const user = await openCampaign(DRAFT, {
+      inbox_enabled: true,
+      promo_updates_enabled: true,
+    });
+    await user.click(screen.getByRole("checkbox", { name: "Push" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "In-app (GoGoCash updates)" }),
+    );
+    await user.click(screen.getByRole("radio", { name: /Promotional/ }));
+
+    expect(
+      screen.getByText("A promotional update needs an end date."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    ).toHaveProperty("disabled", true);
+
+    const endDate = screen.getByLabelText("End date (ICT)");
+    fireEvent.change(endDate, { target: { value: "2026-10-01T09:00" } });
+    fireEvent.blur(endDate);
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    await waitFor(() =>
+      expect(api.updateNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({
+          channels: ["inbox"],
+          category: "promotional",
+          expires_at: "2026-10-01T02:00:00.000Z",
+        }),
+        "TH",
+      ),
+    );
+  });
+
+  it("limits the button destination to the allowlist and needs a label", async () => {
+    const user = await openCampaign(INBOX_DRAFT, { inbox_enabled: true });
+    const destination = screen.getByRole("combobox", {
+      name: "Button destination",
+    });
+    const values = Array.from(
+      destination.querySelectorAll("option"),
+      (option) => option.getAttribute("value"),
+    );
+    expect(values).toEqual([
+      "",
+      "/shop/",
+      "/brand",
+      "/quest",
+      "/coupons",
+      "/wallet",
+      "/missing-orders",
+    ]);
+    // The free-text push path is replaced by the picker for in-app.
+    expect(screen.queryByLabelText("In-app path")).toBeNull();
+
+    await user.selectOptions(destination, "/shop/");
+    await user.type(screen.getByLabelText("Rest of the path"), "lazada");
+    expect(
+      screen.getByText(
+        "Add a button label in every language the update is written in.",
+      ),
+    ).toBeTruthy();
+    await user.type(screen.getByLabelText("English button label"), "Shop now");
+    await user.click(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    );
+    await waitFor(() =>
+      expect(api.updateNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({
+          path: "/shop/lazada",
+          copy: {
+            en: { title: "Hi", body: "There", cta_label: "Shop now" },
+          },
+        }),
+        "TH",
+      ),
+    );
+  });
+
+  it("flags a saved path that in-app updates may not open", async () => {
+    await openCampaign(
+      { ...INBOX_DRAFT, path: "/account" },
+      { inbox_enabled: true },
+    );
+    expect(
+      screen.getByText(/\/account is not an allowed in-app destination/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("shows a live preview of the in-app card", async () => {
+    const user = await openCampaign(
+      {
+        ...INBOX_DRAFT,
+        path: "/wallet/updates",
+        copy: { en: { title: "Hi", body: "There", cta_label: "Open" } },
+      },
+      { inbox_enabled: true },
+    );
+    const preview = screen.getByRole("region", {
+      name: "In-app card preview",
+    });
+    expect(preview).toHaveTextContent("Hi");
+    expect(preview).toHaveTextContent("There");
+    expect(preview).toHaveTextContent("Open");
+
+    await user.clear(screen.getByLabelText("English (required) title"));
+    await user.type(screen.getByLabelText("English (required) title"), "Fresh");
+    expect(preview).toHaveTextContent("Fresh");
+  });
+
+  it("reports reach per channel and names in-app in the confirmation", async () => {
+    api.previewNotificationCampaignAudience.mockResolvedValue({
+      recipient_count: 1420,
+      reachable_count: 300,
+      email_reachable_count: 12,
+      inbox_reachable_count: 1420,
+      emails: [],
+    });
+    const user = await openCampaign(
+      { ...INBOX_DRAFT, channels: ["push", "inbox"] },
+      { inbox_enabled: true },
+    );
+    await reachConfirmation(user);
+
+    expect(api.previewNotificationCampaignAudience).toHaveBeenCalledWith(
+      { countries: [], membership_tiers: [] },
+      "TH",
+      expect.objectContaining({ category: "service" }),
+    );
+    expect(screen.getByText(/1420 would get the in-app update/)).toBeTruthy();
+    expect(screen.getByText(/via push and in-app update/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "In-app posts reach all 1420 members in the audience — no opt-in needed. Members see them in the app under Activity › Messages.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("holds the send until a second admin approves claim copy", async () => {
+    const user = await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await screen.findByText(/1420 member\(s\) match/);
+    expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+    expect(
+      screen.getAllByText(/must approve (it|this campaign) before it/i).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("lets a different admin approve after confirming", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    api.approveNotificationCampaign.mockResolvedValue({
+      ...CLAIM_DRAFT,
+      approved_by: "admin-b",
+      approved_at: "2026-09-27T03:00:00.000Z",
+    });
+    const user = await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    expect(api.approveNotificationCampaign).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("alertdialog", { name: /Confirm approving Songkran/ }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() =>
+      expect(api.approveNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        undefined,
+        "TH",
+      ),
+    );
+  });
+
+  it("pins the approval to the version on the approver's screen", async () => {
+    /*
+     * The approver's screen can be stale: the author may have saved new copy
+     * since it loaded. Sending the version that was shown lets the API refuse
+     * (409 CAMPAIGN_CHANGED) instead of approving copy nobody reviewed.
+     */
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const user = await openCampaign(
+      { ...CLAIM_DRAFT, updated_at: "2026-09-27T02:00:00.000Z" },
+      { inbox_enabled: true },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() =>
+      expect(api.approveNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        "2026-09-27T02:00:00.000Z",
+        "TH",
+      ),
+    );
+  });
+
+  it("does not let the author approve their own campaign", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-a";
+    await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    expect(
+      screen.getByRole("button", { name: "Approve campaign" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByText(
+        "You wrote or last edited this campaign, so another admin must approve it.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("tells an admin without approval rights who can approve", async () => {
+    await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    expect(
+      screen.queryByRole("button", { name: "Approve campaign" }),
+    ).toBeNull();
+    expect(screen.getByText(/an admin with approval rights/i)).toBeTruthy();
+  });
+
+  it("shows the API's reason when an approval is refused", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    api.approveNotificationCampaign.mockRejectedValue({
+      status: 403,
+      data: {
+        statusCode: 403,
+        code: "SELF_APPROVAL_FORBIDDEN",
+        message: "server text",
+      },
+    });
+    const user = await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You wrote or last edited this campaign, so another admin must approve it.",
+    );
+  });
+
+  it("reloads the campaign when an approval races an edit", async () => {
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    api.approveNotificationCampaign.mockRejectedValue({
+      status: 409,
+      data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: "x" },
+    });
+    const user = await openCampaign(CLAIM_DRAFT, { inbox_enabled: true });
+    expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /changed since you opened it/,
+    );
+  });
+
+  it("blocks approval when a list retry brings in a newer version than the copy on screen", async () => {
+    /*
+     * 409 CAMPAIGN_CHANGED, the reselecting reload fails, then Retry returns
+     * the author's newer save (v2). The editor still shows v1, so approving
+     * now would sign off copy the approver never saw.
+     */
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const v1: Row = { ...CLAIM_DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const v2: Row = {
+      ...v1,
+      copy: { en: { title: "Hi", body: "Earn 50% back" } },
+      updated_at: "2026-09-27T02:05:00.000Z",
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([v1], { inbox_enabled: true }))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(listOf([v2], { inbox_enabled: true }));
+    api.approveNotificationCampaign
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, code: "CAMPAIGN_CHANGED", message: "x" },
+      })
+      .mockResolvedValueOnce({ ...v2, approved_by: "admin-b" });
+    const user = await selectDraft();
+    expect(screen.getByDisplayValue("Earn 5% back")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Retry loading campaigns" }),
+    );
+    await screen.findByRole("button", { name: "Songkran" });
+
+    // The editor still shows v1 while the list now holds v2.
+    expect(screen.getByDisplayValue("Earn 5% back")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Approve campaign" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByText(/newer version of this campaign was saved/i),
+    ).toBeTruthy();
+    expect(api.approveNotificationCampaign).toHaveBeenCalledTimes(1);
+
+    // Reloading shows v2; approving then pins v2, the copy now on screen.
+    await user.click(
+      screen.getByRole("button", { name: "Reload the latest version" }),
+    );
+    expect(await screen.findByDisplayValue("Earn 50% back")).toBeTruthy();
+    expect(screen.queryByText(/newer version of this campaign/i)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() =>
+      expect(api.approveNotificationCampaign).toHaveBeenLastCalledWith(
+        "c1",
+        v2.updated_at,
+        "TH",
+      ),
+    );
+  });
+
+  it("does not mistake its own approval for a newer version", async () => {
+    // Approving writes the campaign, so the reloaded row has a later
+    // updated_at even though its copy is the one on screen.
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const v1: Row = { ...CLAIM_DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const approved: Row = {
+      ...v1,
+      approved_by: "admin-b",
+      approved_at: "2026-09-27T02:10:00.000Z",
+      updated_at: "2026-09-27T02:10:00.000Z",
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([v1], { inbox_enabled: true }))
+      .mockResolvedValue(listOf([approved], { inbox_enabled: true }));
+    api.approveNotificationCampaign.mockResolvedValue(approved);
+    const user = await selectDraft();
+
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+
+    expect(await screen.findByText(/You approved/)).toBeTruthy();
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+    expect(screen.queryByText(/newer version of this campaign/i)).toBeNull();
+  });
+
+  it("keeps the view stale when an approval comes back holding newer copy", async () => {
+    /*
+     * This admin already approved the author's newer save in another tab, so
+     * the API treats this click as a retry and returns the stored row as is.
+     * That row is not the copy on screen, so its version must not be adopted
+     * as the one shown — or the stale guard would stop firing.
+     */
+    state.mayApprove = true;
+    state.adminId = "admin-b";
+    const v1: Row = { ...CLAIM_DRAFT, updated_at: "2026-09-27T02:00:00.000Z" };
+    const approvedV2: Row = {
+      ...v1,
+      copy: { en: { title: "Hi", body: "Earn 50% back" } },
+      approved_by: "admin-b",
+      approved_at: "2026-09-27T02:10:00.000Z",
+      updated_at: "2026-09-27T02:10:00.000Z",
+    };
+    api.fetchAdminNotificationCampaigns
+      .mockResolvedValueOnce(listOf([v1], { inbox_enabled: true }))
+      .mockResolvedValue(listOf([approvedV2], { inbox_enabled: true }));
+    api.approveNotificationCampaign.mockResolvedValue(approvedV2);
+    const user = await selectDraft();
+
+    await user.click(screen.getByRole("button", { name: "Approve campaign" }));
+    await user.click(screen.getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() =>
+      expect(api.fetchAdminNotificationCampaigns).toHaveBeenCalledTimes(2),
+    );
+
+    expect(screen.getByDisplayValue("Earn 5% back")).toBeTruthy();
+    expect(
+      await screen.findByText(/newer version of this campaign was saved/i),
+    ).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalledWith(
+      expect.stringMatching(/can now be sent/),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await screen.findByText(/1420 member\(s\) match/);
+    expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+  });
+
+  it("explains a promotional-lock refusal and locks Promotional", async () => {
+    api.sendNotificationCampaign.mockRejectedValue({
+      status: 409,
+      data: { statusCode: 409, code: "PROMO_UPDATES_LOCKED", message: "x" },
+    });
+    const user = await openCampaign(
+      {
+        ...INBOX_DRAFT,
+        category: "promotional",
+        expires_at: "2026-10-20T02:00:00.000Z",
+        approval_required: true,
+        approved_by: "admin-b",
+        approved_at: "2026-09-27T03:00:00.000Z",
+      },
+      { inbox_enabled: true, promo_updates_enabled: true },
+    );
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Promotional updates are locked until the legal review is complete/,
+    );
+    expect(screen.queryByText(/1420 member\(s\) match/)).toBeNull();
+    expect(screen.getByText("Locked — legal review")).toBeTruthy();
+  });
+
+  it("explains an in-app switched-off refusal on send", async () => {
+    api.sendNotificationCampaign.mockRejectedValue({
+      status: 503,
+      data: { statusCode: 503, code: "CAMPAIGN_INBOX_DISABLED", message: "x" },
+    });
+    const user = await openCampaign(INBOX_DRAFT, { inbox_enabled: true });
+    await reachConfirmation(user);
+    await user.click(screen.getByRole("button", { name: "Yes, send now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /In-app updates are switched off on this environment/,
+    );
+  });
+
+  it("will not offer a send for an in-app campaign while In-app is off", async () => {
+    const user = await openCampaign(INBOX_DRAFT);
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+    await screen.findByText(/1420 member\(s\) match/);
+    expect(screen.queryByRole("button", { name: /^Send to/ })).toBeNull();
+  });
+
+  it("retracts a sent update only with a reason and a confirmation", async () => {
+    const user = await openCampaign(
+      { ...INBOX_DRAFT, status: "sent", recipient_count: 1420 },
+      { inbox_enabled: true },
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Retract from members' feeds…" }),
+    );
+    const confirm = screen.getByRole("button", { name: "Yes, retract update" });
+    expect(confirm).toHaveProperty("disabled", true);
+    await user.type(screen.getByLabelText("Retract reason"), "Wrong shop list");
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(api.retractNotificationCampaign).toHaveBeenCalledWith(
+        "c1",
+        "Wrong shop list",
+        "TH",
+      ),
+    );
+  });
+
+  it("shows the record of a retracted update instead of the action", async () => {
+    await openCampaign(
+      {
+        ...INBOX_DRAFT,
+        status: "sent",
+        recipient_count: 1420,
+        retracted_at: "2026-09-27T05:00:00.000Z",
+        retract_reason: "Wrong shop list",
+      },
+      { inbox_enabled: true },
+    );
+    expect(
+      screen.getByText(
+        /Retracted from members' feeds on 27\/09\/2026, 12:00 ICT/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/Wrong shop list/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Retract from members' feeds…" }),
+    ).toBeNull();
+  });
+
+  it("does not offer retract to a read-only admin", async () => {
+    state.mayManage = false;
+    await openCampaign(
+      { ...INBOX_DRAFT, status: "sent", recipient_count: 1420 },
+      { inbox_enabled: true },
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retract from members' feeds…" }),
+    ).toBeNull();
+  });
+
+  it("explains a schedule held because promotional updates are locked", async () => {
+    await openCampaign(
+      {
+        ...INBOX_DRAFT,
+        status: "review_required",
+        schedule_review_reason: "promo_locked",
+      },
+      { inbox_enabled: true },
+    );
+    expect(screen.getByText(/Promotional updates are locked/)).toBeTruthy();
   });
 });

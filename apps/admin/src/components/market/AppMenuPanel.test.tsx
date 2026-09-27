@@ -227,6 +227,66 @@ describe("AppMenuPanel", () => {
     expect(screen.getAllByRole("button", { name: "Save" })[0]).toBeDisabled();
   });
 
+  it("Messages and Support chat start Off and save as per-market switches", async () => {
+    /*
+     * `feature.chat` / `feature.support_chat` are the runtime per-market hide
+     * for the in-app chat surfaces (plan §12, D-16). Absent rows resolve to
+     * Off, so a market nobody has touched shows neither.
+     */
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    const messages = within(
+      screen.getByRole("radiogroup", { name: "Messages" }),
+    );
+    const support = within(
+      screen.getByRole("radiogroup", { name: "Support chat" }),
+    );
+    expect(messages.getByRole("radio", { name: /^Off/ })).toBeChecked();
+    expect(support.getByRole("radio", { name: /^Off/ })).toBeChecked();
+
+    await userEvent.click(messages.getByRole("radio", { name: /^On/ }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          features: expect.objectContaining({
+            chat: "live",
+            support_chat: "hidden",
+          }),
+        }),
+      );
+    });
+  });
+
+  it("Support chat alone makes the menu dirty and saves", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    const [save] = screen.getAllByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    await userEvent.click(
+      within(
+        screen.getByRole("radiogroup", { name: "Support chat" }),
+      ).getByRole("radio", { name: /^On/ }),
+    );
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          features: expect.objectContaining({
+            chat: "hidden",
+            support_chat: "live",
+          }),
+        }),
+      );
+    });
+  });
+
   it("Save writes features and the 4th tab for one market", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
@@ -249,6 +309,8 @@ describe("AppMenuPanel", () => {
           compare: "hidden",
           onboarding: "hidden",
           welcome_v2: "hidden",
+          chat: "hidden",
+          support_chat: "hidden",
         },
         feature_badges: {
           golink: "none",
@@ -297,6 +359,8 @@ describe("AppMenuPanel", () => {
           compare: "hidden",
           onboarding: "hidden",
           welcome_v2: "hidden",
+          chat: "hidden",
+          support_chat: "hidden",
         },
         feature_badges: {
           golink: "none",
@@ -360,6 +424,8 @@ describe("AppMenuPanel", () => {
           compare: "hidden",
           onboarding: "hidden",
           welcome_v2: "hidden",
+          chat: "hidden",
+          support_chat: "hidden",
         },
         feature_badges: {
           golink: "none",
