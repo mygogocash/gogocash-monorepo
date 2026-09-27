@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   formProps: [] as Array<Record<string, unknown>>,
   searchParams: new URLSearchParams(),
   countrySet: "all" as "all" | string[],
+  apiRole: "superadmin" as string | undefined,
 }));
 
 vi.mock("@/lib/axios/client", () => ({ fetcher: mocks.fetcher }));
@@ -27,6 +28,7 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: mocks.countrySet,
     isHq: mocks.countrySet === "all",
+    apiRole: mocks.apiRole,
     can: (permission: string) => permission === "brands:manage",
   }),
 }));
@@ -124,6 +126,7 @@ describe("BrandDetailRouteClient > programme of a brand", () => {
     mocks.getBrandPage.mockReset().mockResolvedValue(PAGE);
     mocks.searchParams = new URLSearchParams();
     mocks.countrySet = "all";
+    mocks.apiRole = "superadmin";
   });
 
   afterEach(() => cleanup());
@@ -281,6 +284,40 @@ describe("BrandDetailRouteClient > programme of a brand", () => {
       }),
     );
     expect(mocks.uploadBrandMedia).not.toHaveBeenCalled();
+  });
+
+  // #2850 follow-up: a loose link's logo and cover save through
+  // `PATCH /admin/update-offer/:id`, which is `@Roles('superadmin')`.
+  it("given an approver who manages brands and a link that is not in a brand > then the header has no Edit, since that save is superadmin-only", async () => {
+    mocks.apiRole = "approver";
+    mocks.fetcher.mockResolvedValue({ ...PROGRAMME, brand_id: null });
+    renderRoute();
+
+    expect(await screen.findByText(/One tracking link/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit logo and cover" }),
+    ).toBeNull();
+  });
+
+  it("given a super_admin and a link that is not in a brand > then the header has Edit", async () => {
+    mocks.apiRole = "super_admin";
+    mocks.fetcher.mockResolvedValue({ ...PROGRAMME, brand_id: null });
+    renderRoute();
+
+    expect(
+      await screen.findByRole("button", { name: "Edit logo and cover" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given an approver who manages brands and a brand with one link > then the header keeps Edit, because brand media follows brands:manage", async () => {
+    mocks.apiRole = "approver";
+    mocks.fetcher.mockResolvedValue(PROGRAMME);
+    mocks.getBrandPage.mockResolvedValue({ ...PAGE, link_total: 1 });
+    renderRoute();
+
+    expect(
+      await screen.findByRole("button", { name: "Edit logo and cover" }),
+    ).toBeInTheDocument();
   });
 
   it("given a brand with one link > then Edit on the header saves to the brand, which the app shows first", async () => {

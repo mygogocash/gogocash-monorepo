@@ -86,7 +86,14 @@ import {
   productTypeEntryToDraft,
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
-import { formatMaxCap, isMaxCapOn, maxCapCurrency } from "@/lib/offerMaxCap";
+import {
+  formatMaxCap,
+  isMaxCapDraft,
+  isMaxCapOn,
+  MAX_CAP_OFF_COPY,
+  MAX_CAP_REQUIRED_MESSAGE,
+  maxCapCurrency,
+} from "@/lib/offerMaxCap";
 import {
   SHOPBACK_CAVEAT_LABELS,
   shopbackRateFromList,
@@ -1633,7 +1640,7 @@ const FormOffer = ({
       }
     }
     if (maxCapOn && !isMaxCapOn(form.max_cap)) {
-      setCashbackSaveError("Enter a Max cap above 0, or switch Max cap Off.");
+      setCashbackSaveError(MAX_CAP_REQUIRED_MESSAGE);
       return;
     }
     const savedMaxCap = maxCapOn ? form.max_cap : null;
@@ -3112,7 +3119,7 @@ const FormOffer = ({
                                     onChange={(e) => {
                                       const v = e.target.value.trim();
                                       // Digits and one dot, up to 2 decimals.
-                                      if (!/^\d*\.?\d{0,2}$/.test(v)) return;
+                                      if (!isMaxCapDraft(v)) return;
                                       const n = Number(v);
                                       setMaxCapText(v);
                                       setCashbackSaveError(null);
@@ -3139,8 +3146,7 @@ const FormOffer = ({
                             </>
                           ) : (
                             <p className="text-head-sm mt-2 text-gray-600 dark:text-gray-400">
-                              Off — no maximum. Customers earn the full
-                              cashback.
+                              {MAX_CAP_OFF_COPY}
                             </p>
                           )}
                         </div>

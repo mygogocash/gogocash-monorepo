@@ -207,11 +207,13 @@ describe("FormOffer > Max cap switch (#2837)", () => {
     await userEvent.click(cashback().getByRole("button", { name: "Edit" }));
 
     await userEvent.click(cashback().getByRole("switch", { name: "Max cap" }));
+    // #2850 follow-up: Off is no SHOP cap; the platform-wide safety cap still applies.
     expect(
       cashback().getByText(
-        "Off — no maximum. Customers earn the full cashback.",
+        "Off — no shop cap. A platform-wide safety cap still applies.",
       ),
     ).toBeInTheDocument();
+    expect(cashback().queryByText(/full cashback/)).toBeNull();
     await userEvent.click(
       cashback().getByRole("button", { name: "Save changes" }),
     );

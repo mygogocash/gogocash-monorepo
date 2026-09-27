@@ -171,12 +171,29 @@ describe("OffersTable market filter", () => {
     });
   });
 
-  it("given an unparseable ?market=SEA > then it is stripped from the URL", async () => {
+  // #2850 follow-up: bare `/brands` is the brands view, so a URL write that
+  // leaves the list without its own filters keeps `view=links`.
+  it("given all markets is picked back > then the param is dropped and the list stays open", async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = new URLSearchParams("market=TH");
+    renderTable();
+
+    await waitFor(() => expect(mocks.fetchOffersList).toHaveBeenCalled());
+    await user.selectOptions(marketSelect(), "");
+
+    expect(mocks.replace).toHaveBeenCalledWith("/brands?view=links", {
+      scroll: false,
+    });
+  });
+
+  it("given an unparseable ?market=SEA > then it is stripped from the URL, and the list stays open", async () => {
     mocks.searchParams = new URLSearchParams("market=SEA");
     renderTable();
 
     await waitFor(() => {
-      expect(mocks.replace).toHaveBeenCalledWith("/brands", { scroll: false });
+      expect(mocks.replace).toHaveBeenCalledWith("/brands?view=links", {
+        scroll: false,
+      });
     });
     expect(marketSelect()).toHaveValue("");
   });
