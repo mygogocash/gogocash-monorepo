@@ -930,66 +930,75 @@ function fakeModel(
       store.splice(0, store.length, ...keep);
       return { deletedCount };
     },
-    aggregate: async (pipeline: Row[]) => {
-      let rows = store.map((row) => ({ ...row }));
-      for (const stage of pipeline) {
-        const [op] = Object.keys(stage);
-        const arg = stage[op] as Row;
-        switch (op) {
-          case '$match':
-            rows = rows.filter((row) => matches(row, arg));
-            break;
-          case '$lookup': {
-            const foreign = collections[arg.from as string] ?? [];
-            const inner = (arg.pipeline as Row[] | undefined) ?? [];
-            rows = rows.map((row) => {
-              const local = row[arg.localField as string];
-              let joined = foreign
-                .filter(
-                  (other) =>
-                    local !== null &&
-                    local !== undefined &&
-                    same(other[arg.foreignField as string], local),
-                )
-                .map((other) => ({ ...other }));
-              for (const innerStage of inner) {
-                if (innerStage.$project) {
-                  joined = joined.map((other) =>
-                    project(other, innerStage.$project as Row),
-                  );
-                } else {
-                  throw new Error('fake: unsupported $lookup stage');
-                }
-              }
-              return { ...row, [arg.as as string]: joined };
-            });
-            break;
-          }
-          case '$project':
-            rows = rows.map((row) => project(row, arg));
-            break;
-          case '$addFields':
-            rows = rows.map((row) => {
-              const next = { ...row };
-              for (const [key, expr] of Object.entries(arg)) {
-                next[key] = evalExpr(row, expr);
-              }
-              return next;
-            });
-            break;
-          case '$sort':
-            rows = sortRows(rows, arg as Record<string, 1 | -1>);
-            break;
-          case '$limit':
-            rows = rows.slice(0, stage.$limit as number);
-            break;
-          default:
-            throw new Error(`fake: unsupported stage ${op}`);
-        }
-      }
-      return rows;
-    },
+    aggregate: async (pipeline: Row[]) => runPipeline(pipeline),
   };
+
+  // `$unionWith` re-reads the same collection through its own pipeline.
+  function runPipeline(pipeline: Row[]): Row[] {
+    let rows = store.map((row) => ({ ...row }));
+    for (const stage of pipeline) {
+      const [op] = Object.keys(stage);
+      const arg = stage[op] as Row;
+      switch (op) {
+        case '$unionWith':
+          rows = [
+            ...rows,
+            ...runPipeline((arg.pipeline as Row[] | undefined) ?? []),
+          ];
+          break;
+        case '$match':
+          rows = rows.filter((row) => matches(row, arg));
+          break;
+        case '$lookup': {
+          const foreign = collections[arg.from as string] ?? [];
+          const inner = (arg.pipeline as Row[] | undefined) ?? [];
+          rows = rows.map((row) => {
+            const local = row[arg.localField as string];
+            let joined = foreign
+              .filter(
+                (other) =>
+                  local !== null &&
+                  local !== undefined &&
+                  same(other[arg.foreignField as string], local),
+              )
+              .map((other) => ({ ...other }));
+            for (const innerStage of inner) {
+              if (innerStage.$project) {
+                joined = joined.map((other) =>
+                  project(other, innerStage.$project as Row),
+                );
+              } else {
+                throw new Error('fake: unsupported $lookup stage');
+              }
+            }
+            return { ...row, [arg.as as string]: joined };
+          });
+          break;
+        }
+        case '$project':
+          rows = rows.map((row) => project(row, arg));
+          break;
+        case '$addFields':
+          rows = rows.map((row) => {
+            const next = { ...row };
+            for (const [key, expr] of Object.entries(arg)) {
+              next[key] = evalExpr(row, expr);
+            }
+            return next;
+          });
+          break;
+        case '$sort':
+          rows = sortRows(rows, arg as Record<string, 1 | -1>);
+          break;
+        case '$limit':
+          rows = rows.slice(0, stage.$limit as number);
+          break;
+        default:
+          throw new Error(`fake: unsupported stage ${op}`);
+      }
+    }
+    return rows;
+  }
 }
 
 function makeFakes() {

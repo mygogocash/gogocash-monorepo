@@ -57,6 +57,11 @@ import { secureRandomUUID } from "@mobile/security/secureRandomId";
  *   member to retry or delete; one that would refuse the next message too
  *   (429, 5xx, a paused account, an unknown refusal) also holds every message
  *   behind it until the member does, so a later poll never sends past it.
+ * - A send that gets no answer (React Native sets no socket timeouts, so a
+ *   half-open connection can hang for good) is aborted after
+ *   `SUPPORT_SEND_TIMEOUT_MS` and marked failed (`NETWORK_ERROR`, text kept,
+ *   Retry reuses its key); the queue moves on. A poll waits for a send in
+ *   flight at most `SUPPORT_POLL_FLUSH_WAIT_MS`, so replies keep arriving.
  */
 
 const SUPPORT_CHAT_HOME_ENDPOINT = "/support/chat";
@@ -67,6 +72,13 @@ const SUPPORT_CHAT_READ_ENDPOINT = "/support/chat/read";
 const SUPPORT_CHAT_HEAD_LIMIT = 30;
 /** One poll reads at most this many newer messages; a full page polls again at once. */
 const SUPPORT_CHAT_AFTER_LIMIT = 50;
+/** A send with no answer by then is aborted and offered for Retry. */
+const SUPPORT_SEND_TIMEOUT_MS = 20_000;
+/**
+ * A poll lets a send in flight answer first (so its own message does not show
+ * twice), but waits no longer than this: a hung send must not stop replies.
+ */
+const SUPPORT_POLL_FLUSH_WAIT_MS = 3_000;
 
 // ── Parsing ──────────────────────────────────────────────────────────────
 
@@ -229,7 +241,17 @@ export function supportChatPollIntervalMs(idleMs: number, live: boolean): number
 
 // ── Timeline ─────────────────────────────────────────────────────────────
 
-/** Oldest first, each server message once (a later copy replaces an earlier one). */
+/** Both copies came through `parseSupportChatMessage`, so equal content serializes equally. */
+function sameSupportMessage(a: SupportChatMemberMessage, b: SupportChatMemberMessage): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Oldest first, each server message once (a later copy replaces an earlier
+ * one). A copy identical to the one on screen keeps the existing object, and
+ * a page that changes nothing returns `existing` itself: `after` polls repeat
+ * the messages just behind their cursor, and a repeat must not re-render.
+ */
 export function mergeSupportMessages(
   existing: readonly SupportChatMemberMessage[],
   incoming: readonly SupportChatMemberMessage[],
@@ -237,7 +259,14 @@ export function mergeSupportMessages(
   if (incoming.length === 0) return existing as SupportChatMemberMessage[];
   const byId = new Map<string, SupportChatMemberMessage>();
   for (const message of existing) byId.set(message.id, message);
-  for (const message of incoming) byId.set(message.id, message);
+  let changed = false;
+  for (const message of incoming) {
+    const current = byId.get(message.id);
+    if (current && sameSupportMessage(current, message)) continue;
+    byId.set(message.id, message);
+    changed = true;
+  }
+  if (!changed) return existing as SupportChatMemberMessage[];
   return [...byId.values()].sort((a, b) => {
     const delta = Date.parse(a.created_at) - Date.parse(b.created_at);
     if (delta !== 0) return delta;
@@ -291,6 +320,25 @@ export function applySupportMessagesPage(
     items,
     latest: overlaps ? (page.latest ?? timeline.latest) : timeline.latest,
   };
+}
+
+/**
+ * After an `after` poll sent with `cursor`: true when the page held a full
+ * page of messages the timeline did not have and the cursor moved, so more
+ * are likely waiting. The API's repeats from just behind the cursor never
+ * count: 50+ messages inside that window would otherwise hold polling at the
+ * fastest rung for good.
+ */
+export function supportAfterPageFull(
+  timeline: SupportThreadTimeline,
+  page: SupportChatMessagesPage,
+  cursor: string | null,
+): boolean {
+  if (page.latest === null || page.latest === cursor) return false;
+  const known = new Set(timeline.items.map((message) => message.id));
+  let fresh = 0;
+  for (const message of page.items) if (!known.has(message.id)) fresh += 1;
+  return fresh >= SUPPORT_CHAT_AFTER_LIMIT;
 }
 
 /** Newest message not written by the member, or null. */
@@ -526,6 +574,56 @@ class MalformedSupportPayloadError extends Error {
   }
 }
 
+class SupportSendTimeoutError extends Error {
+  constructor() {
+    super("The send got no answer in time.");
+    this.name = "SupportSendTimeoutError";
+  }
+}
+
+/**
+ * Runs one send attempt with a deadline: after `ms` the request is aborted
+ * and this rejects with `SupportSendTimeoutError`, whether or not the
+ * transport honours the abort.
+ */
+async function withSendDeadline<T>(ms: number, attempt: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new SupportSendTimeoutError());
+    }, ms);
+  });
+  const work = attempt(controller.signal);
+  // Once the deadline wins, a late rejection (the abort itself) is expected.
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Resolves when `work` settles or after `ms`, whichever is first. Never rejects. */
+async function settledOrAfter(work: Promise<unknown> | null, ms: number): Promise<void> {
+  if (!work) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work.then(
+        () => undefined,
+        () => undefined,
+      ),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type SupportThreadStatus = "off" | "loading" | "disabled" | "offline" | "error" | "ready";
 
 export type SupportChatThread = {
@@ -622,8 +720,9 @@ export function useSupportChatThread({
   const pollQuery = useQuery<PollResult, Error>({
     enabled: active,
     queryFn: async () => {
-      // A poll never races a send: the POST's own answer lands first.
-      if (flushRef.current) await flushRef.current.catch(() => undefined);
+      // A send in flight answers first (its message must not show twice),
+      // but a send that hangs holds the poll back only briefly.
+      await settledOrAfter(flushRef.current, SUPPORT_POLL_FLUSH_WAIT_MS);
       const client = await requireChatClient(apiUrl);
       const before = timelineRef.current;
       const now = Date.now();
@@ -638,15 +737,17 @@ export function useSupportChatThread({
       const page = parseSupportChatMessagesPage(await client.get(path, { expectedSessionIdentity }));
       if (!page) throw new MalformedSupportPayloadError();
       if (mode === "head") lastHeadAtRef.current = now;
-      const incomingBefore = newestIncomingMessageId(timelineRef.current.items);
-      setTimeline(applySupportMessagesPage(timelineRef.current, page, mode));
+      const current = timelineRef.current;
+      const incomingBefore = newestIncomingMessageId(current.items);
+      const moreWaiting = mode === "after" && supportAfterPageFull(current, page, before.latest);
+      setTimeline(applySupportMessagesPage(current, page, mode));
       const incomingAfter = newestIncomingMessageId(timelineRef.current.items);
       if (before.loaded && incomingAfter !== incomingBefore) {
         lastActivityRef.current = Date.now();
         // A reply can move the thread (waiting for you, closed): re-read it.
         void queryClient.invalidateQueries({ queryKey: homeKey });
       }
-      if (mode === "after" && page.items.length >= SUPPORT_CHAT_AFTER_LIMIT) {
+      if (moreWaiting) {
         // More are waiting: read on at the fastest rung.
         lastActivityRef.current = Date.now();
       }
@@ -676,14 +777,14 @@ export function useSupportChatThread({
         const isRetry = entry.attempts > 0;
         dispatchOutbox({ type: "sending", clientMessageId: entry.clientMessageId });
         try {
-          const client = await requireChatClient(apiUrl);
           const result = parseSupportChatSendResult(
-            await client.post(
-              SUPPORT_CHAT_MESSAGES_ENDPOINT,
-              supportSendBody(entry),
-              undefined,
-              { expectedSessionIdentity },
-            ),
+            await withSendDeadline(SUPPORT_SEND_TIMEOUT_MS, async (signal) => {
+              const client = await requireChatClient(apiUrl);
+              return client.post(SUPPORT_CHAT_MESSAGES_ENDPOINT, supportSendBody(entry), undefined, {
+                expectedSessionIdentity,
+                signal,
+              });
+            }),
           );
           // A success we cannot read is retried with the same key (a replay).
           if (!result) throw new MalformedSupportPayloadError();
@@ -701,6 +802,17 @@ export function useSupportChatThread({
           );
           trackSupportMessageSent({ payload: entry.payload, isRetry });
         } catch (error) {
+          if (error instanceof SupportSendTimeoutError) {
+            // No answer: offered for Retry under the same key (a replay if it
+            // did land), and the rest of the queue goes on without it.
+            dispatchOutbox({
+              type: "failed",
+              clientMessageId: entry.clientMessageId,
+              code: "NETWORK_ERROR",
+            });
+            trackSupportMessageFailed("NETWORK_ERROR");
+            continue;
+          }
           const failure = classifySupportSendError(error);
           if (failure.kind === "offline") {
             dispatchOutbox({ type: "requeue", clientMessageId: entry.clientMessageId });

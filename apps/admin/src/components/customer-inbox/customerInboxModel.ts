@@ -25,6 +25,7 @@ import type {
   CustomerInboxMessage,
   CustomerInboxSendResult,
   CustomerInboxThread,
+  CustomerInboxThreadPage,
 } from "@/lib/api";
 import { formatMoney } from "@/lib/currencyFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -42,6 +43,9 @@ export const customerInboxKeys = {
   all: ["admin", "customer-inbox"] as const,
   list: (filter: InboxFilterId) =>
     ["admin", "customer-inbox", "list", filter] as const,
+  /** The first page on its own, which the 15s poll re-reads. */
+  listHead: (filter: InboxFilterId) =>
+    ["admin", "customer-inbox", "list-head", filter] as const,
   thread: (threadId: string) =>
     ["admin", "customer-inbox", "thread", threadId] as const,
 };
@@ -70,6 +74,48 @@ export type InboxFilterId = (typeof INBOX_FILTERS)[number]["id"];
 export function filterQuery(filter: InboxFilterId): CustomerInboxListQuery {
   const match = INBOX_FILTERS.find((entry) => entry.id === filter);
   return match ? { ...match.query } : {};
+}
+
+/** The API's list order: newest `lastMessageAt ?? lastInboundAt` first, then `id` descending. */
+function isOlderInList(
+  thread: CustomerInboxThread,
+  than: CustomerInboxThread,
+): boolean {
+  const at = Date.parse(thread.lastMessageAt ?? thread.lastInboundAt);
+  const thanAt = Date.parse(than.lastMessageAt ?? than.lastInboundAt);
+  if (at !== thanAt) return at < thanAt;
+  return thread.id < than.id;
+}
+
+/**
+ * The thread list as shown: the freshly polled first page (`head`), then the
+ * rest of the loaded pages, each thread once. Polling re-reads only the first
+ * page — an infinite query's refetch re-reads every loaded page, one call
+ * each — so the loaded rows are reconciled against it:
+ * - a thread in the head shows its fresh copy there (new activity moves a
+ *   thread up into the head);
+ * - a loaded thread older than the head's last row keeps its place (it may
+ *   just have been pushed down by newer threads);
+ * - a loaded thread that sorts inside the head but is missing from it no
+ *   longer matches the filter (answered, closed), so it is dropped. When the
+ *   head is the whole list (`next_cursor` null), nothing else remains.
+ * Rows further down refresh on the next full load (mount, focus, filter
+ * change, or a staff action here).
+ */
+export function mergeInboxHead(
+  head: CustomerInboxThreadPage | undefined,
+  pages: readonly CustomerInboxThreadPage[],
+): CustomerInboxThread[] {
+  const loaded = pages.flatMap((page) => page.items);
+  if (!head) return loaded;
+  if (head.next_cursor === null) return [...head.items];
+  const last = head.items[head.items.length - 1];
+  const inHead = new Set(head.items.map((thread) => thread.id));
+  const rest = loaded.filter(
+    (thread) =>
+      !inHead.has(thread.id) && (!last || isOlderInList(thread, last)),
+  );
+  return [...head.items, ...rest];
 }
 
 const THREAD_STATUS_LABELS: Record<SupportThreadStatus, string> = {

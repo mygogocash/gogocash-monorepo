@@ -25,7 +25,10 @@ export const SUPPORT_THREAD_INDEXES: readonly SupportIndexSpec[] = [
   { keys: { last_message_at: -1, _id: -1 } },
   { keys: { status: 1, last_message_at: -1 } },
   { keys: { gogocash_user_id: 1 } },
-  { keys: { retain_until: 1 } },
+  // The retention sweep pages on the `(retain_until, _id)` keyset: the
+  // compound key returns each page in order (no in-memory sort) and still
+  // serves every `retain_until`-only query as its prefix.
+  { keys: { retain_until: 1, _id: 1 } },
 ];
 
 export const SUPPORT_MESSAGE_INDEXES: readonly SupportIndexSpec[] = [

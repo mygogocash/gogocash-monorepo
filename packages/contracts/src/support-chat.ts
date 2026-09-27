@@ -268,7 +268,12 @@ export type SupportChatMessagesPage = {
   items: SupportChatMemberMessage[];
   /** Pass as `before` for the next older page; null when there is none. */
   next_before: string | null;
-  /** Pass as `after` to poll for newer messages; null before the first one. */
+  /**
+   * Pass as `after` to poll for newer messages; null before the first one.
+   * An `after` page also repeats the messages from the 2 seconds just behind
+   * the cursor (a write can become visible after a newer one was read), so
+   * clients merge pages by message `id`.
+   */
   latest: string | null;
 };
 

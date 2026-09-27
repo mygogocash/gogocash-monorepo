@@ -263,7 +263,12 @@ export type SupportTextLink = {
   readonly inAppPath: string | null;
 };
 
-const LINK_PATTERN = /https:\/\/[^\s<>"'()]+/gi;
+/**
+ * A link runs over URL characters only (RFC 3986, minus quotes and brackets):
+ * Thai has no spaces between words, so a particle written straight after an
+ * address ("…/couponsค่ะ") ends the link instead of breaking its path.
+ */
+const LINK_PATTERN = /https:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%]+/gi;
 const ALLOWED_HOST = /^(?:[a-z0-9-]+\.)*gogocash\.co$/i;
 const APP_HOST = "app.gogocash.co";
 const MAX_LINKS = 3;
@@ -514,6 +519,50 @@ export function buildSupportThreadRows({
     });
   }
   return rows;
+}
+
+/** Structural equality for the plain data a row holds (text, numbers, flags, arrays, plain objects). */
+function sameRowValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((value, index) => sameRowValue(value, b[index]));
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every(
+    (key) => Object.prototype.hasOwnProperty.call(right, key) && sameRowValue(left[key], right[key]),
+  );
+}
+
+/**
+ * `next` with the previous object kept for every row whose content did not
+ * change (and `previous` itself when nothing changed), so the memoized row
+ * component skips it: a new reply, a delivery mark or a poll that changed
+ * nothing re-renders only the rows that changed, never the whole visible
+ * thread again. Linear in the number of rows.
+ */
+export function reuseUnchangedRows(
+  previous: readonly SupportThreadRow[],
+  next: readonly SupportThreadRow[],
+): readonly SupportThreadRow[] {
+  if (previous.length === 0) return next;
+  const byKey = new Map<string, SupportThreadRow>();
+  for (const row of previous) byKey.set(row.key, row);
+  let unchanged = previous.length === next.length;
+  const merged = next.map((row, index) => {
+    const before = byKey.get(row.key);
+    if (before && sameRowValue(before, row)) {
+      if (previous[index] !== before) unchanged = false;
+      return before;
+    }
+    unchanged = false;
+    return row;
+  });
+  return unchanged ? previous : merged;
 }
 
 /**

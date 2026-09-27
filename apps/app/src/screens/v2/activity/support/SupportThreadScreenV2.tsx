@@ -5,7 +5,7 @@ import {
   type SupportTopic,
 } from "@gogocash/contracts";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Image,
@@ -71,6 +71,7 @@ import {
   formatSupportTime,
   pickerForTopic,
   resolveComposerState,
+  reuseUnchangedRows,
   supportActiveContext,
   supportContextViewHref,
   supportFailureReason,
@@ -212,18 +213,32 @@ export function SupportThreadScreenV2() {
     setUnreadBeforeId(unreadDividerMessageId(items, thread.unreadAtOpen));
   }, [items, thread.unreadAtOpen, unreadBeforeId]);
 
+  // Rows whose content did not change keep their object, so the memoized
+  // ThreadRow skips them: a new reply or a poll re-renders only what changed.
+  const committedRowsRef = useRef<readonly SupportThreadRow[]>([]);
   const rows = useMemo(
     () =>
-      buildSupportThreadRows({
-        items,
-        outbox,
-        unreadBeforeId: unreadBeforeId ?? null,
-        nowMs: Date.now(),
-        locale,
-      }),
+      reuseUnchangedRows(
+        committedRowsRef.current,
+        buildSupportThreadRows({
+          items,
+          outbox,
+          unreadBeforeId: unreadBeforeId ?? null,
+          nowMs: Date.now(),
+          locale,
+        }),
+      ),
     [items, locale, outbox, unreadBeforeId],
   );
+  useEffect(() => {
+    committedRowsRef.current = rows;
+  }, [rows]);
   const listData = useMemo(() => [...rows].reverse(), [rows]);
+  const failureCodes = useMemo(() => {
+    const codes = new Map<string, string>();
+    for (const entry of outbox) if (entry.errorCode) codes.set(entry.clientMessageId, entry.errorCode);
+    return codes;
+  }, [outbox]);
 
   // Rows already on screen when the thread opened do not animate; later ones do.
   const shownKeysRef = useRef<Set<string> | null>(null);
@@ -366,6 +381,26 @@ export function SupportThreadScreenV2() {
   // `navigate` returns to a screen already in the stack (e.g. `/wallet`) instead of stacking a copy.
   const openPath = useCallback((path: string) => router.navigate(path as never), [router]);
 
+  // One identity across keystrokes and polls: the list's cells re-render only when a row's own
+  // inputs change (its content, its failure code, the locale), never per parent render.
+  const renderRow = useCallback(
+    ({ item }: { readonly item: SupportThreadRow }) => (
+      <ThreadRow
+        appear={appears(item.key)}
+        failureCode={
+          (item.kind === "bubble" || item.kind === "context") && item.clientMessageId
+            ? (failureCodes.get(item.clientMessageId) ?? null)
+            : null
+        }
+        locale={locale}
+        onFailedPress={setFailedId}
+        onOpenPath={openPath}
+        row={item}
+      />
+    ),
+    [appears, failureCodes, locale, openPath],
+  );
+
   if (status === "disabled" || status === "off") {
     // Support chat was switched off (flag, market slot or the API's 404).
     return <Redirect href={"/wallet" as never} />;
@@ -418,8 +453,9 @@ export function SupportThreadScreenV2() {
             </View>
           </View>
           {hours ? (
+            // Wraps rather than clipping: the configured hours come last, and in Thai
+            // "Offline now" alone fills the line (and at 200% text, so does any label).
             <Text
-              numberOfLines={1}
               style={[styles.headerCaption, { color: v2StatusTone(colors, "neutral").fg }]}
               testID="support-thread-hours"
             >
@@ -484,20 +520,7 @@ export function SupportThreadScreenV2() {
             onEndReachedThreshold={0.3}
             onScroll={onScroll}
             ref={listRef}
-            renderItem={({ item }) => (
-              <ThreadRow
-                appear={appears(item.key)}
-                failureCode={
-                  item.kind === "bubble" || item.kind === "context"
-                    ? (outbox.find((entry) => entry.clientMessageId === item.clientMessageId)?.errorCode ?? null)
-                    : null
-                }
-                locale={locale}
-                onFailedPress={setFailedId}
-                onOpenPath={openPath}
-                row={item}
-              />
-            )}
+            renderItem={renderRow}
             scrollEventThrottle={64}
             testID="support-thread-list"
           />
@@ -582,7 +605,8 @@ export function SupportThreadScreenV2() {
   );
 }
 
-function ThreadRow({
+/** Memoized: rows keep their object while unchanged (`reuseUnchangedRows`), so a row renders only when it changed. */
+const ThreadRow = memo(function ThreadRow({
   appear,
   failureCode,
   locale,
@@ -675,7 +699,7 @@ function ThreadRow({
       ) : null}
     </MessageBubbleV2>
   );
-}
+});
 
 function ContextRow({
   appear,

@@ -96,3 +96,37 @@ describe("support context held across a login", () => {
     expect(() => clearHeldSupportContext()).not.toThrow();
   });
 });
+
+describe("support context handoff under hostile or repeated input", () => {
+  it("never holds an operator object, a non-ObjectId or an unknown kind from the link", async () => {
+    const { parseSupportContextParam } = await import("@mobile/chat/supportChatLinks");
+    for (const value of [
+      { $gt: "" },
+      ['{"$gt":""}'],
+      `missing_order:{"$gt":""}`,
+      `missing_order:${CLAIM}&context=withdrawal:${CLAIM}`,
+      `missing_order:${CLAIM}0`,
+      `missing_order:${"g".repeat(24)}`,
+      `coupon:${CLAIM}`,
+      `missing_order:${"a".repeat(10_000)}`,
+    ]) {
+      holdSupportContextForLogin(parseSupportContextParam(value), NOW);
+      expect(heldSupportContext(NOW), JSON.stringify(value).slice(0, 60)).toBeNull();
+    }
+  });
+
+  it("200 landings in a row hold only the last one, and a stored operator payload is ignored", async () => {
+    const storage = stubSessionStorage();
+    const ids = Array.from({ length: 200 }, (_, index) => index.toString(16).padStart(24, "0"));
+    for (const id of ids) holdSupportContextForLogin({ type: "withdrawal", ref_id: id }, NOW);
+    expect(heldSupportContext(NOW)).toEqual({ type: "withdrawal", ref_id: ids.at(-1) });
+    expect(storage.size).toBe(1);
+
+    vi.resetModules();
+    const fresh = await import("@mobile/chat/supportChatContextHandoff");
+    storage.set(KEY, JSON.stringify({ context: { $gt: "" }, expiresAt: NOW + 60_000 }));
+    expect(fresh.heldSupportContext(NOW)).toBeNull();
+    storage.set(KEY, JSON.stringify({ context: `missing_order:${CLAIM}`, expiresAt: null }));
+    expect(fresh.heldSupportContext(NOW)).toBeNull();
+  });
+});

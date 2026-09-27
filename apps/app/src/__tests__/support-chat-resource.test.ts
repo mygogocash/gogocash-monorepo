@@ -19,6 +19,7 @@ import {
   parseSupportChatSendResult,
   supportChatHomePath,
   supportChatMessagesPath,
+  supportAfterPageFull,
   supportChatPollIntervalMs,
   supportHeadRefreshDue,
   supportOutboxReducer,
@@ -178,6 +179,21 @@ describe("timeline", () => {
     expect(mergeSupportMessages([a, b], [a, b])).toHaveLength(2);
   });
 
+  it("a repeat of messages already on screen (the API's after-poll overlap) changes nothing", () => {
+    const a = parseSupportChatMessage(message({ id: "a", author: "me", created_at: iso(0) }))!;
+    const b = parseSupportChatMessage(message({ id: "b", created_at: iso(1000) }))!;
+    const existing = [a, b];
+    // A fresh parse of the same JSON: equal content, new objects.
+    const repeat = [parseSupportChatMessage(message({ id: "b", created_at: iso(1000) }))!];
+    expect(mergeSupportMessages(existing, repeat)).toBe(existing);
+    const timeline = { items: existing, nextBefore: null, latest: "L1", loaded: true };
+    const after = applySupportMessagesPage(timeline, { items: repeat, next_before: null, latest: "L1" }, "after");
+    expect(after.items).toBe(existing);
+    // A real change (a "Seen" mark) still replaces the copy.
+    const seenB = parseSupportChatMessage(message({ id: "b", created_at: iso(1000), delivery: "seen" }))!;
+    expect(mergeSupportMessages(existing, [seenB])[1]).toBe(seenB);
+  });
+
   it("the first head sets both cursors; after moves latest; before moves only the older cursor", () => {
     const head = applySupportMessagesPage(
       EMPTY_SUPPORT_TIMELINE,
@@ -223,6 +239,26 @@ describe("timeline", () => {
     expect(supportHeadRefreshDue(mine, 0, 30_000)).toBe(true);
     expect(supportHeadRefreshDue(mine, 10_000, 30_000)).toBe(false);
     expect(supportHeadRefreshDue(seen, 0, 30_000)).toBe(false);
+  });
+
+  it("an after page counts as full (more waiting) only for 50 unseen rows and a moved cursor, never for overlap repeats", () => {
+    const rows = (prefix: string, count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) => parseSupportChatMessage(message({ id: `${prefix}${index}`, created_at: iso(index) }))!,
+      );
+    const known = rows("k", 60);
+    const timeline = { items: known, nextBefore: null, latest: "L1", loaded: true };
+    const page = (items: ReturnType<typeof rows>, latest: string | null) => ({ items, next_before: null, latest });
+    // 60 repeats from just behind the cursor, nothing newer: the cursor stays.
+    expect(supportAfterPageFull(timeline, page(known, "L1"), "L1")).toBe(false);
+    // 60 repeats plus 10 new rows: the cursor moves, but only 10 were unseen.
+    expect(supportAfterPageFull(timeline, page([...known, ...rows("n", 10)], "L2"), "L1")).toBe(false);
+    // A full page of rows the screen did not have, cursor moved: read on.
+    expect(supportAfterPageFull(timeline, page([...known, ...rows("n", 50)], "L2"), "L1")).toBe(true);
+    // 50 unseen rows but the cursor did not move (or is unknown): not more waiting.
+    expect(supportAfterPageFull(timeline, page(rows("n", 50), "L1"), "L1")).toBe(false);
+    expect(supportAfterPageFull(timeline, page(rows("n", 50), null), "L1")).toBe(false);
   });
 
   it("finds the newest reply that is not the member's own", () => {

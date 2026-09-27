@@ -121,16 +121,18 @@ function supportRetainUntil(lastActivityAt: Date): Date {
   return new Date(lastActivityAt.getTime() + SUPPORT_RETENTION_MS);
 }
 
-function laterOf(current: Date | null | undefined, next: Date): Date {
-  return current instanceof Date && current.getTime() >= next.getTime()
-    ? current
-    : next;
-}
-
 /** Pre-S4 rows have no `last_message_at`; the inbox sorts them by `last_inbound_at`. */
 const THREAD_SORT_AT = {
   $ifNull: ['$last_message_at', '$last_inbound_at'],
 } as const;
+
+/** `@Schema({ collection })` of SupportThread; `$unionWith` names it. */
+const SUPPORT_THREADS_COLLECTION = 'support_threads';
+
+type UnionWithPipeline = Extract<
+  PipelineStage.UnionWith['$unionWith'],
+  { pipeline: unknown }
+>['pipeline'];
 
 /** Legacy thread view: only delivered rows, exactly as before claim-first sends. */
 const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
@@ -694,20 +696,48 @@ export class SupportInboxService {
     if (query.channel) match.channel = query.channel;
     const statuses = resolveStatusFilter(query.status, query.unanswered);
     if (statuses) match.status = { $in: statuses };
+    const cursor = query.cursor ? decodeSupportCursor(query.cursor) : null;
+    const scope = isHqCountrySet(access.countrySet)
+      ? []
+      : threadScopeStages(access.countrySet);
 
-    const pipeline: PipelineStage[] = [
-      { $match: match },
-      ...(isHqCountrySet(access.countrySet)
-        ? []
-        : threadScopeStages(access.countrySet)),
-      { $addFields: { sort_at: THREAD_SORT_AT } },
+    // The list is polled every 15s per staff member. Sorting on the computed
+    // `sort_at` cannot use an index (a collection scan and an in-memory sort
+    // of every thread per poll), so the two sources of `sort_at` are read as
+    // two index-ordered branches — rows with `last_message_at` on
+    // `(last_message_at, _id)`, rows the backfill has not reached on
+    // `last_message_at: null` then `last_inbound_at` — each cut to one page
+    // (after the market scope) before the union is merged. Same order, same
+    // cursor as sorting everything on `sort_at`.
+    const branch = (
+      field: 'last_message_at' | 'last_inbound_at',
+      source: Record<string, unknown>,
+    ): PipelineStage[] => [
+      {
+        $match: {
+          ...match,
+          ...source,
+          ...(cursor ? olderThanCursor(field, cursor) : {}),
+        },
+      },
+      { $sort: { [field]: -1, _id: -1 } },
+      ...scope,
+      { $limit: limit + 1 },
     ];
-    if (query.cursor) {
-      pipeline.push({
-        $match: olderThanCursor('sort_at', decodeSupportCursor(query.cursor)),
-      });
-    }
-    pipeline.push({ $sort: { sort_at: -1, _id: -1 } }, { $limit: limit + 1 });
+    const pipeline: PipelineStage[] = [
+      ...branch('last_message_at', { last_message_at: { $ne: null } }),
+      {
+        $unionWith: {
+          coll: SUPPORT_THREADS_COLLECTION,
+          pipeline: branch('last_inbound_at', {
+            last_message_at: null,
+          }) as UnionWithPipeline,
+        },
+      },
+      { $addFields: { sort_at: THREAD_SORT_AT } },
+      { $sort: { sort_at: -1, _id: -1 } },
+      { $limit: limit + 1 },
+    ];
 
     const rows = (await this.threads.aggregate(pipeline)) as Array<
       ThreadRow & { sort_at?: Date | null }
@@ -881,13 +911,41 @@ export class SupportInboxService {
     }
     // The provider accepted it: from here on nothing may turn this into an
     // error, or the admin retries and pays for a second message.
-    await this.markOutbound(claim.row._id, 'sent');
+    //
+    // An in-app claim is invisible to the member while `pending`, and the
+    // member app polls for messages after its newest (createdAt, _id). Kept
+    // at its claim time, a reply could become visible behind a member message
+    // written while it was pending — already polled — and never be read (the
+    // next mark-read would even count it read). So it takes the moment it
+    // becomes visible. LINE / Messenger rows keep their claim time.
+    await this.markOutbound(
+      claim.row._id,
+      'sent',
+      thread.channel === 'in_app' ? { stampVisibleNow: true } : undefined,
+    );
 
-    thread.status = 'waiting_customer';
-    thread.last_message_at = laterOf(thread.last_message_at, now);
-    thread.retain_until = laterOf(thread.retain_until, supportRetainUntil(now));
     try {
-      await thread.save();
+      await this.threads.updateOne(
+        { _id: thread._id },
+        {
+          $max: {
+            last_message_at: now,
+            retain_until: supportRetainUntil(now),
+          },
+        },
+      );
+      // The thread moves to `waiting_customer` only while nothing changed it
+      // since this reply read it. A member message that landed during the
+      // provider call (new `last_inbound_at`) or a concurrent close keeps its
+      // state: the member spoke last, so the thread stays in the queue.
+      await this.threads.updateOne(
+        {
+          _id: thread._id,
+          status: thread.status,
+          last_inbound_at: thread.last_inbound_at,
+        },
+        { $set: { status: 'waiting_customer' } },
+      );
     } catch (error) {
       this.logger.error(
         `support.thread_state_write_failed code=${
@@ -1493,11 +1551,23 @@ export class SupportInboxService {
   private async markOutbound(
     messageId: Types.ObjectId,
     state: 'sent' | 'failed',
+    options?: { stampVisibleNow?: boolean },
   ): Promise<void> {
     try {
+      // Taken as late as possible: right before the write that makes it
+      // visible.
+      const visibleAt = options?.stampVisibleNow ? new Date() : undefined;
       await this.messages.updateOne(
         { _id: messageId },
-        { $set: { delivery_state: state } },
+        {
+          $set: {
+            delivery_state: state,
+            ...(visibleAt ? { createdAt: visibleAt } : {}),
+          },
+        },
+        // `createdAt` is immutable under `timestamps`; a plain $set of it is
+        // silently dropped.
+        visibleAt ? { overwriteImmutable: true } : undefined,
       );
     } catch (error) {
       this.logger.error(
@@ -1749,6 +1819,17 @@ type LineInboundEvent = {
   replyToken: string | null;
 };
 
+/** Provider user / message ids are bounded opaque strings, never objects. */
+const PROVIDER_ID_MAX = 256;
+
+function isProviderId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= PROVIDER_ID_MAX
+  );
+}
+
 /** LINE reply tokens are short opaque strings; anything longer is not one. */
 const LINE_REPLY_TOKEN_MAX = 256;
 
@@ -1776,10 +1857,19 @@ function extractLineEvents(payload: unknown): LineInboundEvent[] {
     if (!event || typeof event !== 'object') continue;
     const rec = event as Record<string, unknown>;
     if (rec.type !== 'message') continue;
-    const source = rec.source as { userId?: string } | undefined;
+    const source = rec.source as { userId?: unknown } | undefined;
     const message = rec.message as
-      { id?: string; type?: string; text?: string } | undefined;
-    if (!source?.userId || message?.type !== 'text' || !message.id) continue;
+      { id?: unknown; type?: string; text?: string } | undefined;
+    // Ids reach the thread and message queries as values: anything but a
+    // non-empty string (an object would read as a query operator) is skipped,
+    // never thrown, so one bad event cannot fail the rest of the batch.
+    if (
+      !isProviderId(source?.userId) ||
+      message?.type !== 'text' ||
+      !isProviderId(message.id)
+    ) {
+      continue;
+    }
     const text = typeof message.text === 'string' ? message.text : '';
     const ts =
       typeof rec.timestamp === 'number' ? new Date(rec.timestamp) : new Date();
@@ -1819,14 +1909,19 @@ function extractMessengerEvents(payload: unknown): MessengerEvent[] {
       if (!item || typeof item !== 'object') continue;
       const rec = item as Record<string, unknown>;
       const message = rec.message as
-        | { mid?: string; text?: string; is_echo?: boolean; metadata?: unknown }
+        | {
+            mid?: unknown;
+            text?: string;
+            is_echo?: boolean;
+            metadata?: unknown;
+          }
         | undefined;
-      if (!message?.mid) continue;
+      if (!isProviderId(message?.mid)) continue;
       const isEcho = Boolean(message.is_echo);
-      const sender = rec.sender as { id?: string } | undefined;
-      const recipient = rec.recipient as { id?: string } | undefined;
+      const sender = rec.sender as { id?: unknown } | undefined;
+      const recipient = rec.recipient as { id?: unknown } | undefined;
       const userId = isEcho ? recipient?.id : sender?.id;
-      if (!userId) continue;
+      if (!isProviderId(userId)) continue;
       const ts =
         typeof rec.timestamp === 'number'
           ? new Date(rec.timestamp)

@@ -316,7 +316,7 @@ returns 404 `SUPPORT_CHAT_DISABLED`.
 | `GET /support/chat` | – (`If-None-Match` optional) | 200 `{ thread: SupportChatThreadSummary \| null, topics, support_hours: {open_now, next_open_at} \| null, attachments_enabled }`, `ETag`, `Cache-Control: private, no-cache`; 304 when unchanged. **Does not create a thread.** | 404 disabled | 120/min principal, 300/min client |
 | `GET /support/chat/messages` | `before?` or `after?` (opaque cursor ≤64 chars), `limit` 1–50 (default 30) | 200 `{ items: SupportChatMemberMessage[], next_before: string\|null, latest: string\|null }`; no thread gives `items: []` | 400 `CURSOR_CONFLICT` (both given), 400 `INVALID_CURSOR` | 120/min |
 | `POST /support/chat/messages` | `SendMemberSupportMessageDto { client_message_id: UUIDv4; kind: 'text'\|'topic'\|'context'\|'self_serve_outcome'; body?: string; topic?: SupportTopic; context?: {type, ref_id: MongoId}; outcome?: 'helped'\|'need_help'; attachment_ids?: string[≤3] }` | 201 `{ message, thread }` on first write (creates the thread with `$setOnInsert`); **200 with the same body on replay** | 400 `MESSAGE_EMPTY` / `MESSAGE_TOO_LONG` / `KIND_FIELDS_MISMATCH`; 404 `CONTEXT_NOT_FOUND` (not owned: 404, never 403); 409 `IDEMPOTENCY_KEY_REUSED` (same key, different payload); 409 `SUPPORT_THREAD_GONE` (thread erased during the send; row removed, safe to retry); 403 `SUPPORT_CHAT_PAUSED {until}` (staff mute); 429 `RATE_LIMITED` | 10/min principal (`maxPerClient` 30) + 200/day per thread (service check on the `{thread_id, createdAt}` index) |
-| `POST /support/chat/read` | `{ through: cursor }` | 204 (idempotent; `member_last_read_at = max(existing, cursor time)`) | 400 `INVALID_CURSOR` | 60/min |
+| `POST /support/chat/read` | `{ through: cursor }` | 204 (idempotent; the read position `(member_last_read_at, member_last_read_id)` = max(existing, cursor `(time, id)`), so a same-millisecond message after the cursor stays unread; a future cursor is clamped to now) | 400 `INVALID_CURSOR` | 60/min |
 | `POST /support/chat/csat` (S16) | `{ score: 'helpful'\|'not_helpful'; reason?: 'not_solved'\|'too_slow'\|'unclear' }` | 204 | 409 `THREAD_NOT_CLOSED` / `CSAT_ALREADY_SUBMITTED` | 10/min |
 | `POST /support/chat/attachments` (S15, flag) | multipart `files[]` ≤3, ≤5MB, jpeg/png/webp (magic bytes) | 201 `{ attachments: [{id, width, height}] }` (unattached for 30 min) | 404 `ATTACHMENTS_DISABLED`, 400 `UNSUPPORTED_IMAGE` / `IMAGE_TOO_LARGE` / `TOO_MANY_FILES` | 5/h, 20/day |
 | `GET /support/chat/attachments/:attachmentId` (S15) | – | 302 to a signed R2 URL, TTL ≤300s (or stream with `image/webp`, `nosniff`, `Content-Disposition: inline; filename="attachment.webp"`, `Cache-Control: private, no-store`) | 404 when the attachment's thread is not this member's | 120/min |
@@ -331,6 +331,10 @@ returns 404 `SUPPORT_CHAT_DISABLED`.
 
 **Cursor.** `base64url(createdAtMs + ":" + objectId)`, ordered by
 `(createdAt, _id)`. Decode, validate and reject anything else.
+An `after` page also repeats the messages from the 2 seconds just behind the
+cursor: `createdAt` is taken before the insert commits, so a write can become
+visible after a newer one was already polled. The app merges pages by id, and
+`latest` only moves forward (stress fix, 2026-09-28).
 
 **Member serializer** (`support-chat-serializer.ts`):
 `{ id, author: 'me'|'support'|'system', kind, body?, topic?, context?, outcome?, attachments?: [{id,width,height}], created_at, delivery: 'sent'|'seen' }`.
@@ -522,6 +526,8 @@ values are only added.
 - New fields:
   - `last_message_at`
   - `member_last_read_at`, `staff_last_read_at`
+  - `member_last_read_id` (the `_id` tie-break of the member read position;
+    null covers the whole millisecond, as rows marked before it read)
   - `last_member_push_at`, `last_auto_ack_at`
   - `closed_at`, `closed_by_admin_id`
   - `resolved_via: 'staff'|'self_serve'|null`
@@ -570,7 +576,7 @@ once-per-process `createIndexes` pattern from
   - `(last_message_at -1, _id -1)`
   - `(status, last_message_at -1)`
   - `(gogocash_user_id)`
-  - `(retain_until)`
+  - `(retain_until, _id)` (the sweep's keyset order, no in-memory sort)
 - `support_messages`:
   - unique `(channel, provider_message_id)`
   - `(thread_id, createdAt, _id)`
@@ -614,8 +620,9 @@ reports counts only. Until it runs, the paged list falls back to
 - ETags are weak and computed:
   `W/"<thread.updatedAt ms>-<unread>-<last_message_id>"`, and similarly for
   updates.
-- `after=` with no new rows is a single indexed query that returns
-  `items: []`.
+- `after=` is two indexed range reads (newer than the cursor, and the 2s
+  overlap behind it). With no new rows it returns only that overlap, usually
+  empty on an idle thread.
 - Estimate: 50 members with the thread open at 10s is about 5 req/s of
   indexed reads. This is `est`; measure p95 in S17.
 
@@ -1774,6 +1781,15 @@ S17 continuous (integrator)
 - **Existing gaps outside scope:** G6 purge/export for notification
   collections, the admin CSP, and `/admin/stored-media/stream` read audit.
   File them separately in the house issue style.
+- **Rolling 24h member cap (200) is count-then-insert.** A parallel burst of
+  service-level sends can overshoot it; over HTTP the 10/min per-member
+  limiter bounds the overshoot to about that budget. A strict fix needs an
+  atomic per-thread counter. Left as is (stress run 2026-09-28).
+- **Withdrawal picker gets 10 items, not 20** (outside chat):
+  `withdraw.controller.ts` `findAll` binds `@Param()` instead of `@Query()`,
+  so `page`/`limit`/`search` are ignored and the API default of 10 applies.
+  Fix: bind `@Query()` for `GetWithdrawTransactionsDTO`, then pass
+  `?limit=20` from the picker.
 
 ## Sources
 

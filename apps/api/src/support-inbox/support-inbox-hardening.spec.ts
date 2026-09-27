@@ -266,6 +266,148 @@ describe('SupportInboxService hardening (S4)', () => {
       expect(post).not.toHaveBeenCalled();
       expect(fake.messages).toEqual([]);
     });
+
+    // Stress finding: the reply wrote its state from the document it read
+    // before the provider call, so a member message that landed during the
+    // LINE push was overwritten to `waiting_customer` and fell out of the
+    // unanswered queue, and `last_message_at` could move backwards.
+    it('keeps the thread in the queue when the member writes again while the reply is in flight', async () => {
+      const fake = makeFakes();
+      const readAt = new Date(Date.now() - 60_000);
+      const thread = fake.seedThread({
+        channel: 'line_oa',
+        status: 'open',
+        last_inbound_at: readAt,
+        last_message_at: readAt,
+      });
+      const followUpAt = new Date(Date.now() + 5_000);
+      const pushLineText = jest.fn(async () => {
+        // The member's follow-up is stored while LINE is still answering.
+        Object.assign(fake.threads[0] as Row, {
+          status: 'open',
+          last_inbound_at: followUpAt,
+          last_message_at: followUpAt,
+        });
+      });
+
+      const sent = await fake.service.sendReply(
+        String(thread._id),
+        'we are on it',
+        { id: 'a' },
+        {
+          clientRequestId: randomUUID(),
+          providers: { pushLineText, sendMessengerText: jest.fn() },
+        },
+      );
+
+      expect(sent.deliveryState).toBe('sent');
+      expect(fake.threads[0]?.status).toBe('open');
+      expect(fake.threads[0]?.last_message_at).toEqual(followUpAt);
+    });
+
+    // Stress finding: an in-app claim is invisible while `pending`. If it
+    // keeps its claim time, a member message written meanwhile is polled
+    // first, the app's `after` cursor passes the claim, and the reply — once
+    // `sent` — sits behind the cursor and is never polled (and is counted
+    // read by the next mark-read).
+    it('stamps an in-app reply with the moment it becomes visible, after anything written while it was pending', async () => {
+      process.env.SUPPORT_CHAT_ENABLED = '1';
+      // Only Date is faked, so every await still runs.
+      jest.useFakeTimers({
+        doNotFake: [
+          'nextTick',
+          'setImmediate',
+          'setTimeout',
+          'setInterval',
+          'queueMicrotask',
+        ],
+      });
+      const claimAt = new Date('2026-09-27T03:00:00.000Z');
+      jest.setSystemTime(claimAt);
+      try {
+        const fake = makeFakes();
+        const member = new Types.ObjectId();
+        const thread = fake.seedThread({
+          channel: 'in_app',
+          channel_user_id: member.toHexString(),
+          gogocash_user_id: member,
+        });
+        let memberRow: Row | undefined;
+        fake.hooks.afterOutboundCreate = () => {
+          // The claim row exists (pending, invisible). The member writes and
+          // the app polls that message before the claim is marked sent.
+          jest.setSystemTime(claimAt.getTime() + 10);
+          memberRow = fake.seedMessage({
+            thread_id: thread._id,
+            channel: 'in_app',
+            provider_message_id: `in_app:${member.toHexString()}:${randomUUID()}`,
+            direction: 'inbound',
+            body: 'written while the reply was pending',
+            createdAt: new Date(),
+          });
+          jest.setSystemTime(claimAt.getTime() + 20);
+        };
+
+        await fake.service.sendReply(
+          String(thread._id),
+          'answer',
+          { id: 'a' },
+          {
+            clientRequestId: randomUUID(),
+          },
+        );
+
+        const reply = fake.messages.find((row) => row.body === 'answer') as Row;
+        expect(reply.delivery_state).toBe('sent');
+        // Newer than every message the member could already have polled.
+        const replyAt = reply.createdAt as Date;
+        const memberAt = (memberRow as Row).createdAt as Date;
+        expect(replyAt.getTime()).toBeGreaterThan(memberAt.getTime());
+      } finally {
+        jest.useRealTimers();
+        delete process.env.SUPPORT_CHAT_ENABLED;
+      }
+    });
+
+    it('keeps a LINE reply at its claim time (only in-app rows are polled by the member)', async () => {
+      const fake = makeFakes();
+      const thread = fake.seedThread({ channel: 'line_oa', status: 'open' });
+      let claimedAt: Date | undefined;
+      fake.hooks.afterOutboundCreate = () => {
+        claimedAt = fake.messages[fake.messages.length - 1]?.createdAt as Date;
+      };
+      const pushLineText = jest.fn(
+        () => new Promise<void>((resolve) => setTimeout(resolve, 15)),
+      );
+      await fake.service.sendReply(
+        String(thread._id),
+        'line answer',
+        { id: 'a' },
+        {
+          clientRequestId: randomUUID(),
+          providers: { pushLineText, sendMessengerText: jest.fn() },
+        },
+      );
+      const reply = fake.messages.find((row) => row.body === 'line answer');
+      expect(reply?.delivery_state).toBe('sent');
+      expect(claimedAt).toBeInstanceOf(Date);
+      expect(reply?.createdAt).toEqual(claimedAt);
+    });
+
+    it('still moves an untouched thread to waiting_customer after the reply', async () => {
+      const fake = makeFakes();
+      const thread = fake.seedThread({ channel: 'line_oa', status: 'open' });
+      await fake.service.sendReply(
+        String(thread._id),
+        'done',
+        { id: 'a' },
+        {
+          clientRequestId: randomUUID(),
+          providers: { pushLineText: jest.fn(), sendMessengerText: jest.fn() },
+        },
+      );
+      expect(fake.threads[0]?.status).toBe('waiting_customer');
+    });
   });
 
   describe('G3 — link guards', () => {
@@ -362,6 +504,57 @@ describe('SupportInboxService hardening (S4)', () => {
 
       expect(fake.threads[0]?.status).toBe('waiting_customer');
       expect(dateMs(fake.threads[0]?.last_inbound_at)).toBe(before.getTime());
+    });
+
+    // Stress finding: ids were only checked for truthiness, so an object id
+    // in a signed payload reached the thread/message queries as an operator —
+    // matching another sender's thread, or throwing a CastError that failed
+    // the whole batch (and every LINE redelivery of it).
+    it('skips LINE and Messenger events whose ids are not strings, and still stores the rest of the batch', async () => {
+      const fake = makeFakes();
+      const victim = fake.seedThread({
+        channel: 'line_oa',
+        channel_user_id: 'U-victim',
+      });
+      const good = lineMessage('U-good', 'm-good', Date.now()).events[0];
+      const result = await fake.ingestLine({
+        events: [
+          { ...good, source: { type: 'user', userId: { $gt: '' } } },
+          { ...good, message: { ...good.message, id: { $ne: null } } },
+          { ...good, source: { type: 'user', userId: 12345 } },
+          good,
+        ],
+      });
+      expect(result).toEqual({ accepted: 1 });
+      expect(fake.messages.filter((m) => m.thread_id === victim._id)).toEqual(
+        [],
+      );
+      expect(fake.threads.map((t) => t.channel_user_id).sort()).toEqual(
+        ['U-good', 'U-victim'].sort(),
+      );
+
+      const fb = await fake.ingestMessenger({
+        entry: [
+          {
+            messaging: [
+              {
+                sender: { id: { $gt: '' } },
+                timestamp: Date.now(),
+                message: { mid: 'mid-bad', text: 'x' },
+              },
+              {
+                sender: { id: 'PSID-good' },
+                timestamp: Date.now(),
+                message: { mid: { $ne: null }, text: 'x' },
+              },
+            ],
+          },
+        ],
+      });
+      expect(fb).toEqual({ accepted: 0 });
+      expect(fake.messages.filter((m) => m.channel === 'messenger')).toEqual(
+        [],
+      );
     });
   });
 
@@ -1027,6 +1220,41 @@ describe('SupportInboxService hardening (S4)', () => {
       const inApp = await fake.service.listThreadsPaged({ channel: 'in_app' });
       expect(inApp.items.every((row) => row.channel === 'in_app')).toBe(true);
       expect(inApp.items).toHaveLength(2);
+    });
+
+    // Stress finding: the list (polled every 15s per staff member) sorted on a
+    // computed `$ifNull(last_message_at, last_inbound_at)`, which no index can
+    // serve — a collection scan plus an in-memory sort of every thread per
+    // poll (explain: COLLSCAN). Each branch now sorts on a stored, indexed
+    // field before anything else runs.
+    it('sorts on an indexed field before any computed stage (index-backed scan)', async () => {
+      const fake = makeFakes();
+      fake.seedThread({ channel: 'line_oa', status: 'open' });
+      const seen: Row[][] = [];
+      const model = (
+        fake.service as unknown as {
+          threads: { aggregate: (p: Row[]) => Promise<Row[]> };
+        }
+      ).threads;
+      const original = model.aggregate;
+      model.aggregate = async (pipeline: Row[]) => {
+        seen.push(pipeline);
+        return original(pipeline);
+      };
+
+      await fake.service.listThreadsPaged({ limit: 5, unanswered: true });
+
+      const [pipeline] = seen;
+      expect(pipeline[0]).toHaveProperty('$match');
+      expect(pipeline[1]).toEqual({ $sort: { last_message_at: -1, _id: -1 } });
+      const union = pipeline.find((stage) => stage.$unionWith) as
+        { $unionWith: { pipeline: Row[] } } | undefined;
+      expect(union?.$unionWith.pipeline[1]).toEqual({
+        $sort: { last_inbound_at: -1, _id: -1 },
+      });
+      const firstComputed = pipeline.findIndex((stage) => stage.$addFields);
+      const firstSort = pipeline.findIndex((stage) => stage.$sort);
+      expect(firstSort).toBeLessThan(firstComputed);
     });
 
     it('rejects a tampered cursor with 400 INVALID_CURSOR', async () => {
@@ -1782,6 +2010,8 @@ function makeFakes(options?: {
     afterInboundCreate?: () => void;
     /** Runs once, just before the next outbound message insert. */
     beforeOutboundCreate?: () => void;
+    /** Runs once, just after the next outbound message insert. */
+    afterOutboundCreate?: () => void;
   } = {};
 
   const threadModel = {
@@ -1842,28 +2072,35 @@ function makeFakes(options?: {
       applyUpdate(row, update);
       return { matchedCount: 1, modifiedCount: 1 };
     },
-    aggregate: async (pipeline: Row[]) => {
-      let rows = threads.map((row) => ({ ...row }));
-      for (const stage of pipeline) {
-        if (stage.$match)
-          rows = rows.filter((row) => matches(row, stage.$match as Row));
-        if (stage.$addFields) {
-          rows = rows.map((row) => {
-            const next = { ...row };
-            for (const [key, expr] of Object.entries(stage.$addFields as Row)) {
-              next[key] = evalExpr(row, expr);
-            }
-            return next;
-          });
-        }
-        if (stage.$sort)
-          rows = sortRows(rows, stage.$sort as Record<string, 1 | -1>);
-        if (stage.$limit !== undefined)
-          rows = rows.slice(0, stage.$limit as number);
-      }
-      return rows;
-    },
+    aggregate: async (pipeline: Row[]) => runThreadPipeline(pipeline),
   };
+
+  // `$unionWith` re-reads the same collection through its own pipeline.
+  function runThreadPipeline(pipeline: Row[]): Row[] {
+    let rows = threads.map((row) => ({ ...row }));
+    for (const stage of pipeline) {
+      if (stage.$unionWith) {
+        const sub = (stage.$unionWith as { pipeline?: Row[] }).pipeline ?? [];
+        rows = [...rows, ...runThreadPipeline(sub)];
+      }
+      if (stage.$match)
+        rows = rows.filter((row) => matches(row, stage.$match as Row));
+      if (stage.$addFields) {
+        rows = rows.map((row) => {
+          const next = { ...row };
+          for (const [key, expr] of Object.entries(stage.$addFields as Row)) {
+            next[key] = evalExpr(row, expr);
+          }
+          return next;
+        });
+      }
+      if (stage.$sort)
+        rows = sortRows(rows, stage.$sort as Record<string, 1 | -1>);
+      if (stage.$limit !== undefined)
+        rows = rows.slice(0, stage.$limit as number);
+    }
+    return rows;
+  }
 
   const messageModel = {
     collection: {
@@ -1904,6 +2141,10 @@ function makeFakes(options?: {
       if (inbound) {
         const hook = hooks.afterInboundCreate;
         hooks.afterInboundCreate = undefined;
+        hook?.();
+      } else {
+        const hook = hooks.afterOutboundCreate;
+        hooks.afterOutboundCreate = undefined;
         hook?.();
       }
       return hydrate(messages, row);

@@ -86,6 +86,15 @@ export class SupportThread {
   @Prop({ type: Date, required: false, default: null })
   member_last_read_at: Date | null;
 
+  /**
+   * `_id` tie-break of the member's read position (with
+   * `member_last_read_at`, the `(createdAt, _id)` of the last message read).
+   * Null covers every message at that millisecond, which is how rows marked
+   * before this field existed read.
+   */
+  @Prop({ type: Types.ObjectId, required: false, default: null })
+  member_last_read_id: Types.ObjectId | null;
+
   @Prop({ type: Date, required: false, default: null })
   staff_last_read_at: Date | null;
 

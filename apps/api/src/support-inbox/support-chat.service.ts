@@ -78,6 +78,15 @@ const SUPPORT_CHAT_DAILY_CAP = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The unread badge counts to 99. */
 const UNREAD_CAP = 99;
+/**
+ * An `after` poll also repeats the messages from this long behind its cursor.
+ * `createdAt` is taken in the API before the insert commits, so two writes in
+ * flight together can become visible in the other order: a poll that already
+ * read the newer one would otherwise step past the older one for good. The
+ * window only has to outlast one write (insert round trip, a GC pause, clock
+ * skew between API instances); the app merges repeats by id.
+ */
+const AFTER_POLL_OVERLAP_MS = 2_000;
 
 /** Staff claims the member must never see: in flight or not delivered. */
 const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
@@ -114,6 +123,7 @@ type MemberThreadLean = {
   status?: string | null;
   last_message_at?: Date | null;
   member_last_read_at?: Date | null;
+  member_last_read_id?: Types.ObjectId | null;
   staff_last_read_at?: Date | null;
   support_blocked_until?: Date | null;
 };
@@ -188,6 +198,18 @@ function normalizeMemberText(raw: string): string {
   return out.trim();
 }
 
+/**
+ * Whitespace and default-ignorable characters (zero-width space/joiners, word
+ * joiner, soft hyphen, variation selectors, Hangul fillers) render as nothing.
+ * They stay inside real text — Thai word breaks, emoji ZWJ sequences — but a
+ * message made only of them is empty, not a blank bubble in the staff queue.
+ */
+const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u;
+
+function hasVisibleCharacter(text: string): boolean {
+  return VISIBLE_CHARACTER.test(text);
+}
+
 function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== '';
 }
@@ -219,7 +241,7 @@ function normalizeSend(dto: SendMemberSupportMessageDto): NormalizedSend {
         throw kindFieldsMismatch();
       }
       const text = normalizeMemberText(dto.body ?? '');
-      if (!text) {
+      if (!hasVisibleCharacter(text)) {
         throw new BadRequestException(
           codedError(400, 'MESSAGE_EMPTY', 'Type a message first.'),
         );
@@ -392,7 +414,9 @@ export class SupportChatService {
   /**
    * `GET /support/chat/messages`. Without a cursor: the newest `limit`
    * messages. `before`: the page older than it. `after`: messages newer than
-   * it, oldest first (the poll). Pages are always oldest-first.
+   * it, oldest first (the poll), preceded by the messages from the
+   * `AFTER_POLL_OVERLAP_MS` just behind it; `latest` only ever moves forward.
+   * Pages are always oldest-first.
    */
   async listMessages(
     userId: string,
@@ -417,12 +441,28 @@ export class SupportChatService {
     const view = { staffLastReadAt: thread.staff_last_read_at, locale };
 
     if (after) {
-      const rows = (await this.messages
-        .find({ ...base, ...newerThanCursor(after) })
-        .sort({ createdAt: 1, _id: 1 })
-        .limit(limit)
-        .lean()) as MessageLean[];
-      const newest = rows[rows.length - 1];
+      // Two reads, each with its own limit: the overlap can never crowd the
+      // newer rows out of the page, so every poll still makes progress.
+      const [newer, overlap] = await Promise.all([
+        this.messages
+          .find({ ...base, ...newerThanCursor(after) })
+          .sort({ createdAt: 1, _id: 1 })
+          .limit(limit)
+          .lean() as Promise<MessageLean[]>,
+        this.messages
+          .find({
+            ...base,
+            createdAt: {
+              $gte: new Date(after.at.getTime() - AFTER_POLL_OVERLAP_MS),
+            },
+            ...olderThanCursor('createdAt', after),
+          })
+          .sort({ createdAt: -1, _id: -1 })
+          .limit(limit)
+          .lean() as Promise<MessageLean[]>,
+      ]);
+      const rows = [...overlap.reverse(), ...newer];
+      const newest = newer[newer.length - 1];
       return {
         items: rows.map((row) => serializeMemberMessage(row, view)),
         next_before: null,
@@ -542,8 +582,14 @@ export class SupportChatService {
 
   /**
    * `POST /support/chat/read`: the member has seen everything up to the
-   * cursor. Monotonic (`$max`) and clamped to now, so it is idempotent and a
-   * future cursor cannot hide later replies.
+   * cursor's `(createdAt, _id)`, the same order the pages use, so a message
+   * written in the same millisecond as the cursor but after it stays unread.
+   * Monotonic and clamped to now, so it is idempotent and a future cursor
+   * cannot hide later replies.
+   *
+   * Stored as `member_last_read_at` + `member_last_read_id`. A null id (rows
+   * marked before the id existed, or a clamped cursor) covers every message
+   * at that millisecond, as the timestamp alone always did.
    */
   async markRead(
     userId: string,
@@ -554,11 +600,38 @@ export class SupportChatService {
     const thread = await this.findMemberThread(userId);
     if (!thread) return;
     const now = options.now ?? new Date();
-    const at = cursor.at.getTime() > now.getTime() ? now : cursor.at;
-    await this.threads.updateOne(
-      { _id: thread._id, channel: 'in_app', channel_user_id: userId },
-      { $max: { member_last_read_at: at } },
-    );
+    const clamped = cursor.at.getTime() > now.getTime();
+    const at = clamped ? now : cursor.at;
+    const id = clamped ? null : cursor.id;
+    const owner = {
+      _id: thread._id,
+      channel: 'in_app',
+      channel_user_id: userId,
+    };
+    // Two compare-and-set steps, each only ever moving the position forward,
+    // so concurrent marks settle on the furthest one: a later millisecond
+    // first, then a later id within the same millisecond.
+    const laterMillisecond: Record<string, unknown> = {
+      ...owner,
+      $or: [
+        { member_last_read_at: null },
+        { member_last_read_at: { $lt: at } },
+      ],
+    };
+    const moved = await this.threads.updateOne(laterMillisecond, {
+      $set: { member_last_read_at: at, member_last_read_id: id },
+    });
+    if (moved.matchedCount) return;
+    const laterIdSameMillisecond: Record<string, unknown> = {
+      ...owner,
+      member_last_read_at: at,
+      // `$lt` never matches a null id: that already covers the whole
+      // millisecond.
+      member_last_read_id: id ? { $lt: id } : { $ne: null },
+    };
+    await this.threads.updateOne(laterIdSameMillisecond, {
+      $set: { member_last_read_id: id },
+    });
   }
 
   /* ------------------------------------------------------------------------ */
@@ -598,8 +671,14 @@ export class SupportChatService {
       direction: 'outbound',
       ...VISIBLE_TO_MEMBER,
     };
-    if (thread.member_last_read_at instanceof Date) {
-      filter.createdAt = { $gt: thread.member_last_read_at };
+    const readAt = thread.member_last_read_at;
+    if (readAt instanceof Date) {
+      const readId = thread.member_last_read_id;
+      if (readId instanceof Types.ObjectId) {
+        Object.assign(filter, newerThanCursor({ at: readAt, id: readId }));
+      } else {
+        filter.createdAt = { $gt: readAt };
+      }
     }
     const count = await this.messages.countDocuments(filter, {
       limit: UNREAD_CAP,

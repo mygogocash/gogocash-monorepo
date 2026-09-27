@@ -358,6 +358,35 @@ describe('member support chat (SupportChatService)', () => {
       expect(fake.threads).toEqual([]);
     });
 
+    // Stress finding: zero-width and other default-ignorable characters are
+    // neither trimmed nor stripped, so a message of only those reached the
+    // staff queue as a blank bubble.
+    it.each([
+      ['zero-width spaces', '\u200b\u200b\u200b'],
+      ['word joiner + zero-width non-joiner', '\u2060 \u200c'],
+      ['Hangul fillers', '\u3164\u115f'],
+      ['soft hyphen + variation selector', '\u00ad\ufe0f'],
+    ])(
+      'refuses a message of only invisible %s (400 MESSAGE_EMPTY)',
+      async (_label, body) => {
+        const fake = makeFakes();
+        await expect(
+          fake.chat.send(String(oid()), textMsg(body)),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'MESSAGE_EMPTY' },
+        });
+        expect(fake.threads).toEqual([]);
+      },
+    );
+
+    it('keeps zero-width characters inside real text (Thai word breaks, emoji ZWJ)', async () => {
+      const fake = makeFakes();
+      const body = 'ยอด\u200bเงินคืน 👨\u200d👩\u200d👧';
+      const sent = await fake.chat.send(String(oid()), textMsg(body));
+      expect(sent.result.message.body).toBe(body);
+    });
+
     it.each([
       ['text with a topic', { kind: 'text', body: 'x', topic: 'coupon' }],
       ['topic without a topic', { kind: 'topic' }],
@@ -788,11 +817,16 @@ describe('member support chat (SupportChatService)', () => {
       expect(older.items.map((m) => m.body)).toEqual(['m1', 'm2']);
       expect(older.latest).toBeNull();
 
+      // Nothing newer: the poll repeats only the overlap (the 2s behind the
+      // cursor, here m2 and m3) and keeps the cursor where it was.
       const idle = await fake.chat.listMessages(member, {
         after: first.latest as string,
       });
       expect(idle).toEqual({
-        items: [],
+        items: [
+          expect.objectContaining({ body: 'm2' }),
+          expect.objectContaining({ body: 'm3' }),
+        ],
         next_before: null,
         latest: first.latest,
       });
@@ -810,8 +844,117 @@ describe('member support chat (SupportChatService)', () => {
       const polled = await fake.chat.listMessages(member, {
         after: first.latest as string,
       });
-      expect(polled.items.map((m) => m.body)).toEqual(['fresh']);
+      expect(polled.items.map((m) => m.body)).toEqual(['m2', 'm3', 'fresh']);
       expect(polled.latest).not.toBe(first.latest);
+      // Past the overlap, an idle poll is empty.
+      const quiet = await fake.chat.listMessages(member, {
+        after: polled.latest as string,
+      });
+      expect(quiet).toEqual({
+        items: [],
+        next_before: null,
+        latest: polled.latest,
+      });
+    });
+
+    it('an after-poll repeats the rows just behind its cursor, so a write that became visible late is not skipped', async () => {
+      const fake = makeFakes();
+      const { member, thread } = seedThreadWithMessages(fake, 3);
+      const first = await fake.chat.listMessages(member, {});
+      const cursorAt = Date.parse(first.items[2].created_at);
+      // A write whose createdAt was taken before m2's but that became visible
+      // only after the poll above read m2 (commit order ≠ createdAt order).
+      const late = fake.seedMessage({
+        thread_id: thread._id,
+        channel: 'in_app',
+        direction: 'outbound',
+        provider_message_id: 'm-late',
+        body: 'late reply',
+        kind: 'text',
+        sent_by_admin_id: 'admin',
+        createdAt: new Date(cursorAt - 1_500),
+      });
+      // Far behind the cursor: outside the overlap, never re-sent.
+      fake.seedMessage({
+        thread_id: thread._id,
+        channel: 'in_app',
+        direction: 'outbound',
+        provider_message_id: 'm-old',
+        body: 'old',
+        kind: 'text',
+        sent_by_admin_id: 'admin',
+        createdAt: new Date(cursorAt - 60_000),
+      });
+
+      const next = await fake.chat.listMessages(member, {
+        after: first.latest as string,
+      });
+      expect(next.items.map((m) => m.id)).toContain(String(late._id));
+      expect(next.items.map((m) => m.body)).not.toContain('old');
+      // Oldest first, and the cursor never moves back to the late row.
+      const times = next.items.map((m) => Date.parse(m.created_at));
+      expect([...times].sort((a, b) => a - b)).toEqual(times);
+      expect(next.latest).toBe(first.latest);
+    });
+
+    it('a burst of more than a page inside the overlap never stalls the poll', async () => {
+      const fake = makeFakes();
+      const { member, thread } = seedThreadWithMessages(fake, 0);
+      const base = Date.parse('2026-09-27T00:00:00Z');
+      for (let i = 0; i < 60; i += 1) {
+        fake.seedMessage({
+          thread_id: thread._id,
+          channel: 'in_app',
+          direction: 'outbound',
+          provider_message_id: `burst-${i}`,
+          body: `b${i}`,
+          kind: 'text',
+          sent_by_admin_id: 'admin',
+          // 60 rows in 600ms: all inside one overlap window.
+          createdAt: new Date(base + i * 10),
+        });
+      }
+      const head = await fake.chat.listMessages(member, { limit: '5' });
+      let latest = head.latest as string;
+      const seen = new Set(head.items.map((m) => m.body));
+      // Walk back to load everything, as the app would via "load older".
+      let before = head.next_before;
+      while (before) {
+        const page = await fake.chat.listMessages(member, {
+          before,
+          limit: '5',
+        });
+        page.items.forEach((m) => seen.add(m.body));
+        before = page.next_before;
+      }
+      expect(seen.size).toBe(60);
+      for (let i = 0; i < 10; i += 1) {
+        fake.seedMessage({
+          thread_id: thread._id,
+          channel: 'in_app',
+          direction: 'outbound',
+          provider_message_id: `after-${i}`,
+          body: `a${i}`,
+          kind: 'text',
+          sent_by_admin_id: 'admin',
+          createdAt: new Date(base + 600 + i * 10),
+        });
+      }
+      // Each poll still advances through the newer rows 5 at a time (the
+      // overlap repeats are merged by id, as the app does).
+      const newer = new Set<string>();
+      for (let poll = 0; poll < 2; poll += 1) {
+        const page = await fake.chat.listMessages(member, {
+          after: latest,
+          limit: '5',
+        });
+        page.items
+          .map((m) => m.body ?? '')
+          .filter((body) => body.startsWith('a'))
+          .forEach((body) => newer.add(body));
+        latest = page.latest as string;
+      }
+      expect([...newer]).toEqual(Array.from({ length: 10 }, (_, i) => `a${i}`));
     });
 
     it('hides staff claims that are pending or failed', async () => {
@@ -880,6 +1023,53 @@ describe('member support chat (SupportChatService)', () => {
       const now = new Date();
       await fake.chat.markRead(member, future, { now });
       expect(fake.threads[0].member_last_read_at).toEqual(now);
+    });
+
+    it('breaks a same-millisecond tie on _id, so the unread count is exact (and still monotonic)', async () => {
+      const fake = makeFakes();
+      const member = oid();
+      const thread = fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: String(member),
+        gogocash_user_id: member,
+      });
+      const at = new Date(Date.now() - 60_000);
+      const [low, high] = [oid(), oid()].sort((a, b) =>
+        String(a) < String(b) ? -1 : 1,
+      );
+      const outbound = (over: Row) =>
+        fake.seedMessage({
+          thread_id: thread._id,
+          channel: 'in_app',
+          direction: 'outbound',
+          kind: 'text',
+          body: 'reply',
+          delivery_state: 'sent',
+          ...over,
+        });
+      outbound({ _id: low, createdAt: at });
+      outbound({ _id: high, createdAt: at });
+      const later = outbound({ createdAt: new Date(at.getTime() + 1) });
+      const cursor = (ms: number, id: unknown) =>
+        Buffer.from(`${ms}:${String(id)}`).toString('base64url');
+      const unread = async () =>
+        (await fake.chat.home(String(member))).thread?.unread_count;
+
+      expect(await unread()).toBe(3);
+      // Read through the lower id of the tie: its twin is still unread.
+      await fake.chat.markRead(String(member), cursor(at.getTime(), low));
+      expect(await unread()).toBe(2);
+      await fake.chat.markRead(String(member), cursor(at.getTime(), high));
+      expect(await unread()).toBe(1);
+      // An older position at the same millisecond never moves it back.
+      await fake.chat.markRead(String(member), cursor(at.getTime(), low));
+      expect(await unread()).toBe(1);
+      expect(String(fake.threads[0].member_last_read_id)).toBe(String(high));
+      await fake.chat.markRead(
+        String(member),
+        cursor((later.createdAt as Date).getTime(), later._id),
+      );
+      expect(await unread()).toBe(0);
     });
 
     it('shows "seen" on the member message once staff read past it', async () => {
