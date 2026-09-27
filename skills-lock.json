@@ -7,6 +7,12 @@
       "skillPath": "plugins/expo/skills/add-app-clip/SKILL.md",
       "computedHash": "29ef48adaaa77de01e90380460991b8be1a63e3530e3e7cdafc792443439bf73"
     },
+    "app-store-screenshots": {
+      "source": "ParthJadhav/app-store-screenshots",
+      "sourceType": "github",
+      "skillPath": "skills/app-store-screenshots/SKILL.md",
+      "computedHash": "82a8b6ce9fde60dfe47e5951090b6e1d9bbc74b9a1734bfff04aa16b7530871f"
+    },
     "building-native-ui": {
       "source": "expo/skills",
       "sourceType": "github",
