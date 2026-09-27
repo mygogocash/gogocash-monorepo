@@ -36,6 +36,8 @@ const FAIL_CLOSED = new Set([
   "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E",
   // Kill activation is fail-closed (`=== "1"`); unset means not killed (#2466).
   "EXPO_PUBLIC_ENABLE_SPONSOR_KILL_ALL",
+  // Launch V2 overlay (owner decision 4, 2026-09-27): opt-in `=== "1"`.
+  "EXPO_PUBLIC_ENABLE_LAUNCH_V2",
 ]);
 
 const WEB_DOCKERFILES = [

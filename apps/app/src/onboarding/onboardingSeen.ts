@@ -1,3 +1,5 @@
+import type { HiddenLiveFeatureState } from "@gogocash/contracts";
+
 /**
  * First-launch onboarding: shown once per device, then never again.
  *
@@ -178,4 +180,31 @@ export function shouldShowOnboarding(
 function isHomePath(pathname: string): boolean {
   const trimmed = pathname.trim();
   return trimmed === "" || trimmed === "/" || trimmed === "/index";
+}
+
+/**
+ * Which intro a shown onboarding is.
+ *
+ * - `welcome_v2`: Welcome 2.0 (Welcome & Get started brief §4.1), when the
+ *   market's `feature.welcome_v2` chrome slot is live.
+ * - `story_v2`: today's v2 story intro (Next, Skip), in the v2 shell.
+ * - `legacy`: today's original intro.
+ *
+ * `feature.onboarding` stays the master switch (`shouldShowOnboarding`);
+ * this only picks the experience once the intro is showing. The shell is
+ * already final here: it is read once per launch before routes paint, from
+ * the market's app-chrome `customer.shell` (held briefly on a fresh install,
+ * see `resolveShellLaunchHold`). `welcomeV2` must be a real app-chrome answer,
+ * not the first-run seed — `useOnboardingExperience` waits for one, capped.
+ * Anything but a recorded "live" is today's intro (fail closed, like the
+ * slot's compiled default).
+ */
+export type OnboardingExperience = "welcome_v2" | "story_v2" | "legacy";
+
+export function resolveOnboardingExperience(input: {
+  welcomeV2: HiddenLiveFeatureState;
+  shell: "legacy" | "v2";
+}): OnboardingExperience {
+  if (input.welcomeV2 === "live") return "welcome_v2";
+  return input.shell === "v2" ? "story_v2" : "legacy";
 }

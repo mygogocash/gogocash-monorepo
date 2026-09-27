@@ -2,6 +2,7 @@ appId: co.gogocash.app
 ---
 - launchApp:
     clearState: true
+- runFlow: ../subflows/leave-first-run-intro.yaml
 - extendedWaitUntil:
     visible: "Hi!"
     timeout: 30000
@@ -13,6 +14,7 @@ appId: co.gogocash.app
 - assertVisible: "Sign in"
 - launchApp:
     clearState: true
+- runFlow: ../subflows/leave-first-run-intro.yaml
 - extendedWaitUntil:
     visible: "Hi!"
     timeout: 30000

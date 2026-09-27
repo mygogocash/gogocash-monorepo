@@ -838,6 +838,22 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer opens the app for the first time, swipes three cards covering brands, payouts and GoGoLink, and continues to Home.",
   },
   {
+    // Welcome & Get started (D6): the one screen after sign-up when there is
+    // no intent to resume. Payout setup is offered, not required.
+    appFile: "app/welcome.tsx",
+    expectedLinks: ["/method/create"],
+    landmarks: [
+      "You're ready to earn cashback.",
+      "Start shopping",
+      "Set up how you get paid",
+    ],
+    routeId: "welcome",
+    routeMarkers: ["WelcomeRoute", "YoureInV2View", "resolveHomeGreetingName"],
+    screenFiles: ["src/screens/v2/auth/YoureInV2View.tsx"],
+    userFlow:
+      "Customer finishes signing up, sees they are ready to earn cashback, and starts shopping or optionally sets up how they get paid.",
+  },
+  {
     appFile: "app/gototrack/onboarding.tsx",
     expectedLinks: ["/gototrack/permissions"],
     landmarks: [

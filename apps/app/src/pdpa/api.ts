@@ -68,25 +68,51 @@ export type RecordCookieConsentInput = {
 // banner dismissed (and silently losing consent) on a failed write. Previously
 // the banner POSTed to a non-existent web-relative `/api/pdpa/consent`, swallowed
 // the 404, and dismissed anyway.
+//
+// Bounded: React Native's Android networking has no default timeout (OkHttp is
+// built with 0 = infinite) and iOS waits 60 s. An unanswered POST used to leave
+// the caller waiting for the whole session — the native consent alert stuck in
+// "saving" with the member's choice neither saved nor offered again. After
+// RECORD_COOKIE_CONSENT_TIMEOUT_MS the request is aborted and reported as not
+// persisted, so the caller shows its failure path (Try again / Not now). The
+// race covers a transport that ignores the abort.
+export const RECORD_COOKIE_CONSENT_TIMEOUT_MS = 10_000;
+
 export async function recordCookieConsent(
   baseUrl: string,
   payload: RecordCookieConsentInput,
+  options: { timeoutMs?: number } = {},
 ): Promise<boolean> {
   if (!baseUrl) {
     return false;
   }
-  try {
-    const response = await fetch(
-      `${baseUrl.replace(/\/+$/, "")}/pdpa/consent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+  const controller =
+    typeof AbortController === "function" ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<boolean>((resolve) => {
+    timer = setTimeout(
+      () => {
+        controller?.abort();
+        resolve(false);
       },
+      Math.max(1, options.timeoutMs ?? RECORD_COOKIE_CONSENT_TIMEOUT_MS),
     );
-    return response.ok;
+  });
+  try {
+    const request = fetch(`${baseUrl.replace(/\/+$/, "")}/pdpa/consent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      ...(controller ? { signal: controller.signal } : {}),
+    }).then(
+      (response) => response.ok,
+      () => false,
+    );
+    return await Promise.race([request, timedOut]);
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 import type { MobileApiRequestOptions } from "@mobile/api/client";

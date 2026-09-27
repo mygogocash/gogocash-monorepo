@@ -4,6 +4,7 @@ import type {
   AdminNotificationUnreadCountResponse,
   AppChromeMatrix,
   BottomNav4Destination,
+  CustomerShell,
   GolinkFeatureState,
   CountryRecord,
   HomeLayoutModule,
@@ -1571,9 +1572,9 @@ class ApiClient {
   }
 
   /**
-   * Change one market's features, 4th tab, and/or default density. One
-   * market per request so two operators editing VN and PH cannot clobber
-   * each other.
+   * Change one market's features, 4th tab, default density, and/or app
+   * shell. One market per request so two operators editing VN and PH cannot
+   * clobber each other.
    */
   async updateAppChrome(
     input: {
@@ -1590,6 +1591,7 @@ class ApiClient {
         spend?: "hidden" | "live";
         compare?: "hidden" | "live";
         onboarding?: "hidden" | "live";
+        welcome_v2?: "hidden" | "live";
       };
       feature_badges?: {
         golink?: "none" | "beta";
@@ -1602,8 +1604,10 @@ class ApiClient {
         spend?: "none" | "beta";
         compare?: "none" | "beta";
         onboarding?: "none" | "beta";
+        welcome_v2?: "none" | "beta";
       };
       mobile_density?: MobileNavDensity;
+      customer_shell?: CustomerShell;
     },
     token?: string,
   ): Promise<AppChromeView> {

@@ -8,6 +8,7 @@ import {
 } from "react-native-reanimated";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { useLaunchRevealed } from "@mobile/launch/launchStore";
 import { motion } from "@mobile/theme/motion";
 import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
 
@@ -18,6 +19,10 @@ import { springConfig, timingConfig } from "@mobile/theme/reanimatedMotion";
  *
  * Opacity + transform only. The stagger is capped at `motion.staggerMaxItems`
  * so a long grid never keeps a member waiting. Reduce Motion: no entrance.
+ *
+ * Launch V2: an entrance never plays hidden under the launch overlay. It waits
+ * for `useLaunchRevealed()` — true at once when no overlay claimed the launch,
+ * otherwise at the overlay's reveal — and is not marked played until it starts.
  */
 const played = new Set<string>();
 
@@ -34,12 +39,13 @@ export function useSessionEntrance(
   kind: EntranceKind = "rise",
 ) {
   const reducedMotion = useReducedMotion();
+  const revealed = useLaunchRevealed();
   // Decided once at mount: a remount later in the session starts settled.
   const [animate] = useState(() => !played.has(key));
   const progress = useSharedValue(animate ? 0 : 1);
 
   useEffect(() => {
-    if (!animate) return;
+    if (!animate || !revealed) return;
     played.add(key);
     if (reducedMotion) {
       progress.value = 1;
@@ -53,7 +59,7 @@ export function useSessionEntrance(
         ? withSpring(1, springConfig("gentle"))
         : withTiming(1, timingConfig(motion.duration.base, "out")),
     );
-  }, [animate, index, key, kind, progress, reducedMotion]);
+  }, [animate, index, key, kind, progress, reducedMotion, revealed]);
 
   const style = useAnimatedStyle(() => {
     const p = progress.value;
@@ -64,6 +70,10 @@ export function useSessionEntrance(
           transform: [{ translateY: (1 - p) * motion.distance.enterY }],
         };
   });
-  /** `firstPlay`: this mount runs the entrance (false on later remounts). */
-  return { style, firstPlay: animate && !reducedMotion };
+  /**
+   * `firstPlay`: this mount runs the entrance (false on later remounts). False
+   * until the launch reveal, so follow-on moments keyed to it (ServiceTile's
+   * greeting tilt) wait for the entrance they follow.
+   */
+  return { style, firstPlay: animate && !reducedMotion && revealed };
 }

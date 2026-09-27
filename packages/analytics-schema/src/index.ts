@@ -198,15 +198,84 @@ export interface OnboardingStepViewedProps {
   total_steps: number;
 }
 
+/**
+ * How a member left the Welcome screens: Get started (guest Home) or
+ * I already have an account (sign-in). Welcome & Get started brief §9.
+ */
+export const ONBOARDING_EXIT_ACTIONS = ["get_started", "have_account"] as const;
+
+export type OnboardingExitAction = (typeof ONBOARDING_EXIT_ACTIONS)[number];
+
 export interface OnboardingCompletedProps {
   duration_s: number;
   steps_skipped?: number;
+  exit_action: OnboardingExitAction;
 }
 
 export interface OnboardingAbandonedProps {
   last_step_name: string;
   duration_s: number;
   abandon_reason?: string;
+}
+
+/*
+ * Launch V2 (splash brief §12): the first-run intro ("Coin Drop") and the
+ * member launch ("Sink In"). Timings are monotonic ms taken in the overlay.
+ * Consent-gated like any product event — the intro plays before a brand-new
+ * user has answered the consent prompt, so its events are mostly dropped, by
+ * design (owner decision 6, 2026-09-27). Never a legitimate-interest event.
+ */
+export const LAUNCH_VARIANT_NAMES = ["intro", "minimal"] as const;
+export type LaunchVariantName = (typeof LAUNCH_VARIANT_NAMES)[number];
+
+export const LAUNCH_REASONS = [
+  "first_run",
+  "signed_in",
+  "signed_out_returning",
+  "deep_link",
+  "slow_decision",
+] as const;
+export type LaunchReasonName = (typeof LAUNCH_REASONS)[number];
+
+export const LAUNCH_MOTIONS = ["full", "reduced", "lite"] as const;
+export type LaunchMotionName = (typeof LAUNCH_MOTIONS)[number];
+
+export const LAUNCH_INTRO_PHASES = [
+  "inhale",
+  "squeeze",
+  "flip",
+  "burst",
+  "zoom",
+  "hold",
+] as const;
+export type LaunchIntroPhaseName = (typeof LAUNCH_INTRO_PHASES)[number];
+
+/** Intro only — the minimal launch sends just `launch_variant_completed`. */
+export interface LaunchVariantShownProps {
+  variant: "intro";
+  reason: LaunchReasonName;
+  motion: LaunchMotionName;
+  /** Overlay first frame → variant decided. */
+  decision_ms: number;
+}
+
+export interface LaunchVariantSkippedProps {
+  variant: "intro";
+  phase: LaunchIntroPhaseName;
+  /** Intro start → the skip. */
+  at_ms: number;
+}
+
+export interface LaunchVariantCompletedProps {
+  variant: LaunchVariantName;
+  reason: LaunchReasonName;
+  motion: LaunchMotionName;
+  /** Overlay first frame → unmount. */
+  duration_ms: number;
+  /** Time held for a destination (intro) or for data (minimal). */
+  wait_ms: number;
+  capped: boolean;
+  skipped: boolean;
 }
 
 export interface SignupStartedProps {
@@ -1084,6 +1153,9 @@ export interface EventPayloadMap {
   onboarding_step_viewed: OnboardingStepViewedProps;
   onboarding_completed: OnboardingCompletedProps;
   onboarding_abandoned: OnboardingAbandonedProps;
+  launch_variant_shown: LaunchVariantShownProps;
+  launch_variant_skipped: LaunchVariantSkippedProps;
+  launch_variant_completed: LaunchVariantCompletedProps;
   signup_started: SignupStartedProps;
   complete_registration: CompleteRegistrationProps;
   user_login: UserLoginProps;
@@ -1260,6 +1332,9 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   onboarding_step_viewed: ["PH"],
   onboarding_completed: ["PH", "GA"],
   onboarding_abandoned: ["PH"],
+  launch_variant_shown: ["PH"],
+  launch_variant_skipped: ["PH"],
+  launch_variant_completed: ["PH"],
   signup_started: ["PH"],
   complete_registration: ["PH", "GA", "Ads"],
   user_login: ["PH"],

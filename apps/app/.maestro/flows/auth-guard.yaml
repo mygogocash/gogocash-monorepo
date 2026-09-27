@@ -2,6 +2,7 @@ appId: co.gogocash.app
 ---
 - launchApp:
     clearState: true
+- runFlow: ../subflows/leave-first-run-intro.yaml
 - runFlow: ../subflows/dismiss-cookie-banner.yaml
 - openLink: gogocash://wallet
 - extendedWaitUntil:

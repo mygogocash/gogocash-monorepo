@@ -7,19 +7,27 @@ import {
   SERVICE_ART_ACCENTS,
 } from "@mobile/theme/serviceColors";
 import { translateCopy } from "@mobile/i18n/messages";
-import { ONBOARDING_CARD_COPY } from "@mobile/onboarding/onboardingCopy";
+import {
+  ONBOARDING_PAYOUTS_SINGLE_RAIL_TITLE,
+  ONBOARDING_PAYOUTS_TITLE,
+  onboardingPayoutsTitle,
+  type OnboardingSlideId,
+} from "@mobile/onboarding/onboardingCopy";
 import {
   clearOnboardingV2Hero,
   ONBOARDING_V2_CARD,
+  ONBOARDING_V2_PRIMARY_CTA,
   ONBOARDING_V2_SLIDE_STATUS,
   ONBOARDING_V2_SPARKLES,
   ONBOARDING_V2_STACK,
   ONBOARDING_V2_TONE,
+  onboardingV2ArtScale,
   onboardingV2CardSize,
   onboardingV2ClusterLayout,
   onboardingV2HeroBox,
   onboardingV2Palette,
   onboardingV2StackLayout,
+  onboardingV2TimelineLayout,
   overlapsOnboardingV2Hero,
   progressSegmentFill,
   type OnboardingV2Box,
@@ -55,8 +63,12 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const CARD_IDS = ONBOARDING_CARD_COPY.map((card) => card.id);
+/** Today's story cards, in order (the last one carries Start earning). */
+const CARD_IDS: readonly OnboardingSlideId[] = ["brands", "payouts", "golink"];
 const LAST_ID = CARD_IDS[CARD_IDS.length - 1];
+/** Welcome 2.0's slides. */
+const WELCOME_IDS: readonly OnboardingSlideId[] = ["hook", "how_it_works", "golink"];
+const ALL_IDS: readonly OnboardingSlideId[] = [...new Set([...CARD_IDS, ...WELCOME_IDS])];
 
 describe("onboarding v2 slide palettes", () => {
   it("maps each card to its service tone and hero art, exactly", () => {
@@ -64,12 +76,35 @@ describe("onboarding v2 slide palettes", () => {
       brands: { toneId: "shop", heroArtId: "shop" },
       payouts: { toneId: "spend", heroArtId: "spend" },
       golink: { toneId: "golink", heroArtId: "golink" },
+      // Welcome 2.0 (brief §4.1): W1 in Shop, W2 in the GoGoTrack hue with
+      // the Spend art (tracked, then withdrawn), W3 shares GoLink.
+      hook: { toneId: "shop", heroArtId: "shop" },
+      how_it_works: { toneId: "gototrack", heroArtId: "spend" },
     });
     // Every rendered card has a tone: a new card without one would fall back
     // to nothing and paint an unmeasured colour.
-    for (const id of CARD_IDS) {
+    for (const id of ALL_IDS) {
       expect(ONBOARDING_V2_TONE[id]).toBeDefined();
     }
+  });
+
+  it.each(WELCOME_IDS)(
+    "given the Welcome %s slide > then white text (title, steps, I already have an account) clears 4.5:1 on both stops",
+    (id) => {
+      const palette = onboardingV2Palette(id, false);
+      expect(contrastRatio(palette.text, palette.top)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.text, palette.bottom)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it("given Welcome 2.0 > then Get started is the pale-mint primary on every slide, at the 7:1 target", () => {
+    expect(ONBOARDING_V2_PRIMARY_CTA).toEqual({
+      fill: lightColors.primarySoft,
+      label: lightColors.accent,
+    });
+    expect(
+      contrastRatio(ONBOARDING_V2_PRIMARY_CTA.label, ONBOARDING_V2_PRIMARY_CTA.fill),
+    ).toBeGreaterThanOrEqual(7);
   });
 
   it.each(CARD_IDS)(
@@ -131,6 +166,28 @@ describe("onboarding v2 slide palettes", () => {
   it("gives each slide its own colour, so a swipe visibly changes the story", () => {
     const tops = CARD_IDS.map((id) => onboardingV2Palette(id, false).top);
     expect(new Set(tops).size).toBe(CARD_IDS.length);
+    const welcomeTops = WELCOME_IDS.map((id) => onboardingV2Palette(id, false).top);
+    expect(new Set(welcomeTops).size).toBe(WELCOME_IDS.length);
+  });
+});
+
+describe("onboarding v2 art at large text sizes", () => {
+  it("given the default text size > then the art card is full size", () => {
+    expect(onboardingV2ArtScale(1)).toBe(1);
+    expect(onboardingV2ArtScale(0.85)).toBe(1);
+    expect(onboardingV2CardSize(390, 1)).toEqual(onboardingV2CardSize(390));
+  });
+
+  it("given larger text > then the art card shrinks first, never below 55%", () => {
+    expect(onboardingV2ArtScale(1.3)).toBeLessThan(1);
+    expect(onboardingV2ArtScale(2)).toBeLessThan(onboardingV2ArtScale(1.5));
+    expect(onboardingV2ArtScale(2)).toBeGreaterThanOrEqual(0.55);
+    expect(onboardingV2ArtScale(3.1)).toBe(0.55);
+    const full = onboardingV2CardSize(390);
+    const large = onboardingV2CardSize(390, 2);
+    expect(large.width).toBeLessThan(full.width);
+    // Same Gojek proportions, just smaller.
+    expect(large.height).toBe(Math.round(large.width * ONBOARDING_V2_CARD.aspect));
   });
 });
 
@@ -263,8 +320,68 @@ describe("onboarding v2 hero box", () => {
   );
 });
 
+describe("onboarding v2 payout rails and W2 journey art", () => {
+  it.each(PHONE_WIDTHS)(
+    "given a %ipt phone > then one or three rails stay on the card, clear of the hero, and never balloon",
+    (phone) => {
+      const card = onboardingV2CardSize(phone);
+      const hero = onboardingV2HeroBox(card.width);
+      for (const count of [1, 3]) {
+        const rails = onboardingV2StackLayout(count, card);
+        expect(rails).toHaveLength(count);
+        for (const rail of rails) {
+          expect(overlapsOnboardingV2Hero(rail, hero)).toBe(false);
+          expect(insideCard(rail, card)).toBe(true);
+          expect(rail.height).toBeLessThanOrEqual(ONBOARDING_V2_STACK.maxRailHeight);
+          expect(rail.width).toBeGreaterThan(0);
+        }
+      }
+    },
+  );
+
+  it.each(PHONE_WIDTHS)(
+    "given a %ipt phone > then the Shop and GoGoTrack art on W2 sit inside the card, clear of the Spend hero and of each other",
+    (phone) => {
+      const card = onboardingV2CardSize(phone);
+      const hero = onboardingV2HeroBox(card.width);
+      const { shop, gototrack } = onboardingV2TimelineLayout(card);
+      for (const box of [shop, gototrack]) {
+        expect(overlapsOnboardingV2Hero(box, hero)).toBe(false);
+        expect(insideCard(box, card)).toBe(true);
+        expect(box.width).toBeGreaterThan(0);
+      }
+      const apart =
+        shop.left + shop.width <= gototrack.left ||
+        gototrack.left + gototrack.width <= shop.left ||
+        shop.top + shop.height <= gototrack.top ||
+        gototrack.top + gototrack.height <= shop.top;
+      expect(apart).toBe(true);
+      // The journey rises left to right: shop low, track higher, spend top.
+      expect(shop.left).toBeLessThan(gototrack.left);
+      expect(gototrack.left).toBeLessThan(hero.left);
+    },
+  );
+
+  it.each(PHONE_WIDTHS)(
+    "given a %ipt phone > then no W2 sparkle lands on the journey art",
+    (phone) => {
+      const card = onboardingV2CardSize(phone);
+      const { shop, gototrack } = onboardingV2TimelineLayout(card);
+      for (const sparkle of ONBOARDING_V2_SPARKLES.how_it_works) {
+        const cx = sparkle.x * card.width;
+        const cy = sparkle.y * card.height;
+        for (const box of [shop, gototrack]) {
+          const inside =
+            cx > box.left && cx < box.left + box.width && cy > box.top && cy < box.top + box.height;
+          expect(inside, `${sparkle.x},${sparkle.y}`).toBe(false);
+        }
+      }
+    },
+  );
+});
+
 describe("onboarding v2 sparkles", () => {
-  it.each(CARD_IDS)(
+  it.each(ALL_IDS)(
     "given the %s slide > then it has 5 sparkles, 8-18dp, in the shared accents only",
     (id) => {
       const sparkles = ONBOARDING_V2_SPARKLES[id];
@@ -282,7 +399,7 @@ describe("onboarding v2 sparkles", () => {
     (phone) => {
       const card = onboardingV2CardSize(phone);
       const hero = onboardingV2HeroBox(card.width);
-      for (const id of CARD_IDS) {
+      for (const id of ALL_IDS) {
         for (const sparkle of ONBOARDING_V2_SPARKLES[id]) {
           const box = {
             left: sparkle.x * card.width - sparkle.size / 2,
@@ -332,4 +449,23 @@ describe("onboarding v2 story progress", () => {
       ],
     );
   });
+});
+
+describe("onboarding payouts title", () => {
+  it("given several rails > then it offers a choice; given one > then it does not", () => {
+    expect(onboardingPayoutsTitle(3)).toBe(ONBOARDING_PAYOUTS_TITLE);
+    expect(onboardingPayoutsTitle(2)).toBe(ONBOARDING_PAYOUTS_TITLE);
+    expect(onboardingPayoutsTitle(1)).toBe(ONBOARDING_PAYOUTS_SINGLE_RAIL_TITLE);
+    expect(ONBOARDING_PAYOUTS_SINGLE_RAIL_TITLE).not.toMatch(/your way|choose|choice/i);
+  });
+
+  it.each([
+    ["th", "ถอนเงินคืนที่ได้รับ"],
+    ["vi", "Rút hoàn tiền của bạn"],
+  ] as const)(
+    "given a %s member in a one-rail market > then the title is translated (draft, pending native review)",
+    (locale, expected) => {
+      expect(translateCopy(ONBOARDING_PAYOUTS_SINGLE_RAIL_TITLE, locale)).toBe(expected);
+    },
+  );
 });

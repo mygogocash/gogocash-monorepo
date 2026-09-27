@@ -1,9 +1,9 @@
 ---
 type: Policy
 title: Mobile system consent (OS permissions)
-description: Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate in-app layer; Usage Access store-stripped on Play.
+description: Phase 0 Option A lock — JIT primer + Open Settings for push and Spend media; ATT on Watch only; PDPA stays a separate layer (native OS alert, web banner); Usage Access store-stripped on Play.
 tags: [audience:internal, compliance, mobile]
-timestamp: 2026-09-12T00:00:00Z
+timestamp: 2026-09-27T00:00:00Z
 ---
 
 # Mobile system consent (OS permissions)
@@ -23,8 +23,11 @@ change belongs here.
 2. Show a short **primer** (why) before the system dialog when denial is costly.
 3. After deny / “don’t ask again,” offer **Open Settings** via shared
    `openAppSettings` (`apps/app/src/lib/openAppSettings.ts`).
-4. Keep **PDPA banner** and **OS permissions** as separate layers — never mix
-   copy or prompts. Native must **never** say “cookies” (App Review 5.1.2(i)).
+4. Keep the **PDPA consent prompt** and **OS permissions** as separate layers —
+   never mix copy or prompts. On native the PDPA prompt uses the OS alert
+   *style* (RN `Alert.alert`, owner decision 2026-09-27) but requests no OS
+   permission; it only records a PDPA decision. Native must **never** say
+   “cookies” (App Review 5.1.2(i)).
 
 ## Permission matrix (shipping)
 
@@ -39,7 +42,7 @@ change belongs here.
 | **AD_ID** (Android) | Install / Play | N/A | N/A |
 | **Face ID / biometrics** (`expo-secure-store` Face ID string; no LocalAuthentication) | Account Settings biometric unlock (flagged) | Settings section | **No** |
 | **Usage Access** (`PACKAGE_USAGE_STATS`, Android GoGoTrack) | Opens system Usage Access list | **Yes** — `/gototrack/permissions`, hub banner, education | **Yes** — native Usage Access settings |
-| **PDPA banner** | First install (in-app) | Is the primer | N/A — **not an OS dialog** |
+| **PDPA consent** | First Home load after install — native: OS alert (`useNativeConsentAlert`, RN `Alert.alert`); web: in-app banner | Is the primer | N/A — **not an OS permission**; records a PDPA decision only |
 
 Copy source of truth for push + Spend primers / denied recovery:
 `apps/app/src/consent/systemConsentCopy.ts` (EN keys + TH/VI overlays via `tc()`).
@@ -81,7 +84,9 @@ ban “cookies”; real ATT stays separate and tied to AdMob Watch only. See
 iOS requests ATT on rewarded-ad **configure / Watch**, not cold start.
 `EXPO_PUBLIC_ENABLE_REWARDED_ADS` can stay `"0"` while the native SDK ships.
 Denied ATT still loads non-personalised ads. Do not put ATT on first launch or
-inside the PDPA banner.
+inside the PDPA consent prompt (native alert or web banner). ATT denied means
+marketing off: on iOS `resolveNativeMarketingAllowed` requires ATT granted AND
+the marketing grant, and no native surface grants marketing today.
 
 ## GoGoTrack Usage Access — store vs internal
 

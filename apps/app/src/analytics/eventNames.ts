@@ -32,6 +32,10 @@ export const ANALYTICS_EVENTS = {
   appOpened: "app_opened",
   appBackgrounded: "app_backgrounded",
   appForegrounded: "app_foregrounded",
+  // Launch V2 overlay (splash brief §12): first-run intro + member launch.
+  launchVariantShown: "launch_variant_shown",
+  launchVariantSkipped: "launch_variant_skipped",
+  launchVariantCompleted: "launch_variant_completed",
   // #586 — Involve Commission Xtra shops surface (Explore Shops directory).
   // Coarse, PDPA-safe aggregate impression props only.
   xtraShopView: "shop_view",

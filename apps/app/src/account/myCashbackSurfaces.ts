@@ -91,13 +91,24 @@ export function isMyCashbackLinkFlowAvailable(
  *
  * Live new users skip the retired link intro and continue to payment setup.
  * Fixture-only demos retain the link intro.
+ *
+ * Welcome & Get started (D6): when the market's `feature.welcome_v2` is live,
+ * a new account lands on the single "You're in" screen instead. Payout setup
+ * is offered there as optional and is required at first withdrawal, so it no
+ * longer stands between a new member and their first shop. A callback (the
+ * member's own intent, e.g. a Shop now) is resolved by the caller and always
+ * wins over this default.
  */
 export function resolveDefaultPostLoginPath(
   accountDataSource: AccountDataSource,
   isNewUser: boolean = false,
-): "/" | "/link-mycashback" | "/method/create" {
+  options: { welcomeV2?: boolean } = {},
+): "/" | "/link-mycashback" | "/method/create" | "/welcome" {
   if (!isNewUser) {
     return "/";
+  }
+  if (options.welcomeV2 === true) {
+    return "/welcome";
   }
   return isMyCashbackLinkFlowAvailable(accountDataSource)
     ? "/link-mycashback"

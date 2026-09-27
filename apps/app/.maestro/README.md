@@ -25,6 +25,16 @@ npm run bug-hunt:maestro
 
 Set `appId` in flows matches `co.gogocash.app` (see `app.config.ts`).
 
+## Subflows
+
+- `subflows/leave-first-run-intro.yaml` — run it right after every
+  `launchApp: clearState: true` that expects Home. A fresh install in a market
+  with the first-run intro on opens the Welcome screens first, and the consent
+  alert waits for Home. It taps "Get started", "Skip" or "Start earning" (all
+  land on Home) and is a no-op when there is no intro.
+- `subflows/dismiss-cookie-banner.yaml` — answers the consent prompt ("Allow
+  analytics" native, "Accept all cookies" web) when it shows. Version-agnostic.
+
 ## CI
 
 Optional manual workflow: `.github/workflows/maestro-smoke.yml` — not a PR gate.

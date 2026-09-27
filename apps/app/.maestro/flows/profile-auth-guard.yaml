@@ -2,13 +2,16 @@ appId: co.gogocash.app
 ---
 - launchApp:
     clearState: true
+- runFlow: ../subflows/leave-first-run-intro.yaml
 # Native says "Allow analytics" since App Review 5.1.2(i); web still says
 # "Accept all cookies". Maestro treats `text` as a regex — match either so this
-# flow keeps working against older binaries.
+# flow keeps working against older binaries. Since 2026-09-27 native asks
+# through the OS alert once Home has loaded; `(?i)` because Android's
+# AlertDialog may draw its buttons in all caps.
 - extendedWaitUntil:
-    visible: "Allow analytics|Accept all cookies"
+    visible: "(?i)allow analytics|accept all cookies"
     timeout: 30000
-- tapOn: "Allow analytics|Accept all cookies"
+- tapOn: "(?i)allow analytics|accept all cookies"
 - openLink: gogocash://profile
 - extendedWaitUntil:
     visible: "Sign in"

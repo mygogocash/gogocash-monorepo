@@ -79,8 +79,10 @@ function importSpecifiers(source: string): string[] {
 describe("auth v2 seam (presentation only)", () => {
   it("CustomerAuthScreen > takes an optional presentation prop that defaults to legacy", () => {
     expect(component.length).toBeGreaterThan(0);
+    // Welcome & Get started adds `welcomeV2`, off unless the route turns it on
+    // (the market's feature.welcome_v2 on the v2 shell).
     expect(screenSource).toContain(
-      'export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "login" | "register"; presentation?: "legacy" | "v2" })',
+      'export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = false }: { mode: "login" | "register"; presentation?: "legacy" | "v2"; welcomeV2?: boolean })',
     );
   });
 
@@ -123,6 +125,12 @@ describe("auth v2 seam (presentation only)", () => {
     // The reCAPTCHA host and the legacy bottom-nav rule travel unchanged.
     expect(block).toContain("recaptchaModal: liveAuth ? recaptchaModal : null,");
     expect(block).toContain("showLegacyBottomNav: isMobileShell && !bottomNavHosted,");
+    // Welcome v2 is a view-model branch like the rest: null unless the route
+    // turned it on, and its handlers are the screen's own (Close and "Try
+    // another method" navigate in the screen, never in the view).
+    expect(block).toContain("welcome: welcomeV2");
+    expect(block).toContain("onClose: handleCloseAuth,");
+    expect(block).toContain("onTryAnotherMethod: handleChangePhone,");
   });
 
   it("routes > choose the presentation from the customer shell variant", () => {

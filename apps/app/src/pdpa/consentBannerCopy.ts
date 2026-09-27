@@ -54,6 +54,13 @@ export const webConsentBannerCopy: ConsentBannerCopy = webCookieConsentBanner;
  * build sets no cookies and its copy deliberately carries no cookie language
  * (App Review 5.1.2(i)), so the native link targets the Privacy Notice while
  * the web banner — which does set cookies — links to the Cookies Notice.
+ *
+ * WARNING (2026-09-27): `bodyPart1`'s denial is no longer true on Android
+ * either — since 1.0.6 the Android build sends the advertising ID to Google
+ * AdMob (store/play/DATA_SAFETY.md). It is not rendered anywhere today: the
+ * banner renders nothing on native, and the OS alert uses its own truthful body
+ * (NATIVE_CONSENT_ALERT_MESSAGE in nativeConsentAlert.ts). Reword it before any
+ * native surface shows it again.
  */
 export const nativeConsentBanner: ConsentBannerCopy = {
   title: "We use in-app analytics to improve GoGoCash.",
@@ -121,6 +128,38 @@ export function resolveBannerAcceptGrants(
     product_analytics: true,
     marketing_analytics: platformOS === "web",
   };
+}
+
+/**
+ * App Tracking Transparency status as the app can observe it without asking.
+ * `null` means "not read here" — the PDPA alert never reads or requests ATT.
+ */
+export type TrackingAuthorization =
+  | "granted"
+  | "denied"
+  | "undetermined"
+  | "unavailable"
+  | null;
+
+/**
+ * Owner decision 2026-09-27: on iOS, ATT denied means marketing is off.
+ *
+ * iOS may treat marketing as granted only when BOTH the PDPA marketing grant
+ * AND ATT authorization are present — a PDPA "yes" never outranks an ATT "no",
+ * and an unasked ATT is not a yes. Android and web have no ATT, so they follow
+ * the marketing grant alone.
+ *
+ * Today no native surface grants marketing at all (resolveBannerAcceptGrants),
+ * so this holds by construction; the guard keeps it holding if that changes.
+ */
+export function resolveNativeMarketingAllowed(input: {
+  os: string;
+  att: TrackingAuthorization;
+  marketing: boolean;
+}): boolean {
+  if (!input.marketing) return false;
+  if (input.os === "ios") return input.att === "granted";
+  return true;
 }
 
 type OptionalPurpose = (typeof webPrivacyCenterPage.optionalPurposes)[number];

@@ -56,6 +56,10 @@ import {
   useSuppressHostedBottomNav,
 } from "@mobile/navigation/bottomNavHost";
 import { useProductAccessMe } from "@mobile/productAccess";
+import {
+  HowYouEarnSheet,
+  trackHowCashbackWorksReplay,
+} from "@mobile/screens/v2/home/GuestWelcomeCards";
 import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2HeroGradient, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
@@ -117,6 +121,10 @@ export function CustomerMeV2Screen() {
   const legalMenuItems = useLegalProfileMenuItems();
   const { logout, pending: logoutPending } = useMobileLogout();
   const [logoutOpen, setLogoutOpen] = useState(false);
+  // Welcome 2.0: Home's dismissible "How cashback works" card stays reachable
+  // here, in Help & privacy (brief §4.2).
+  const howCashbackWorksLive = chrome.features.welcome_v2 === "live";
+  const [howCashbackWorksOpen, setHowCashbackWorksOpen] = useState(false);
   // Web and the LINE browser can leave Me with Back while the dialog is open,
   // and the tab navigator keeps Me mounted. Close it on blur so the dock
   // suppression, which every tab shares, is always released.
@@ -347,6 +355,14 @@ export function CustomerMeV2Screen() {
           isBeta={isBeta}
           languageLabel={ME_LOCALE_ENDONYMS[locale] ?? ""}
           onOpen={openRow}
+          onOpenHowCashbackWorks={
+            howCashbackWorksLive
+              ? () => {
+                  trackHowCashbackWorksReplay();
+                  setHowCashbackWorksOpen(true);
+                }
+              : undefined
+          }
           wrap={(index, node) =>
             index < 2 ? (
               <Rise id={`group-${index}`} index={4 + index}>
@@ -377,6 +393,10 @@ export function CustomerMeV2Screen() {
           pending={logoutPending}
         />
       ) : null}
+      <HowYouEarnSheet
+        onClose={() => setHowCashbackWorksOpen(false)}
+        visible={howCashbackWorksOpen}
+      />
     </View>
   );
 }

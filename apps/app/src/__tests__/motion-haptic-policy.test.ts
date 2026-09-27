@@ -26,6 +26,10 @@ describe("motion.haptic policy", () => {
     expect(motion.haptic.saveFailed).toBe("error");
   });
 
+  it("gives the first-run launch intro one Light tap — a brand moment, not a confirmation", () => {
+    expect(motion.haptic.launchIntro).toBe("light");
+  });
+
   it.each(["scroll", "navigate", "listPage"] as const)(
     "stays silent on %s",
     (moment) => {

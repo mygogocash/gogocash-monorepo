@@ -5,7 +5,17 @@ import {
 
 export type AccountDataSource = "backend" | "disabled" | "fixtures";
 
-const authRoutePaths = new Set(["/auth/callback", "/login", "/register"]);
+/**
+ * Never a post-login callback: the sign-in routes themselves, and You're in
+ * (`/welcome`), which greets the account a sign-in just created and would greet
+ * a returning member as new if a callbackUrl could send them there.
+ */
+const nonCallbackPaths = new Set([
+  "/auth/callback",
+  "/login",
+  "/register",
+  "/welcome",
+]);
 
 export function normalizePathname(pathname: string): string {
   const withoutHash = pathname.split("#")[0] ?? "/";
@@ -70,7 +80,7 @@ export function isAllowedInternalCallbackPath(
 
   const normalizedPathname = normalizePathname(value);
 
-  if (authRoutePaths.has(normalizedPathname)) {
+  if (nonCallbackPaths.has(normalizedPathname)) {
     return false;
   }
 

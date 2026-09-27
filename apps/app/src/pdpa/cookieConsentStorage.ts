@@ -462,6 +462,30 @@ export async function writeGranularConsent(
   updates: Partial<Omit<GranularConsent, "essential">>,
   options: WriteGranularConsentOptions = {},
 ): Promise<GranularConsent> {
+  const { consent } = await writeGranularConsentWithReceipt(updates, options);
+  return consent;
+}
+
+type GranularConsentWriteReceipt = {
+  consent: GranularConsent;
+  /**
+   * True only when this call's own audit POST was confirmed by the server.
+   * False when it failed, and false under `skipRemote` (the caller owns that
+   * POST and already knows its result).
+   */
+  recorded: boolean;
+};
+
+/**
+ * {@link writeGranularConsent} that also reports whether the server accepted
+ * the audit row. The local save never waits on it (fail-closed gating applies
+ * at once, so a withdrawal works offline); a caller that must only act on a
+ * persisted decision — prod-readiness F13 — reads `recorded`.
+ */
+export async function writeGranularConsentWithReceipt(
+  updates: Partial<Omit<GranularConsent, "essential">>,
+  options: WriteGranularConsentOptions = {},
+): Promise<GranularConsentWriteReceipt> {
   // A partial update merges onto the current decision, so the current decision has to
   // be real. On native `readGranularConsentSync` returns the deny-all default until
   // the cache is hydrated — merging onto that would silently erase purposes the
@@ -485,11 +509,12 @@ export async function writeGranularConsent(
 
   const method = options.method ?? "PRIVACY_CENTER";
 
+  let recorded = false;
   if (!options.skipRemote) {
     // Best-effort audit write — local fail-closed gating must not wait on the
     // network. Banner accept/deny POST first via recordConsentDecision and pass
     // skipRemote so dismissal stays server-gated without a double write.
-    await recordConsentDecision({
+    recorded = await recordConsentDecision({
       method,
       purposes: purposesFromGranularConsent(next, "granular consent update"),
     });
@@ -515,7 +540,7 @@ export async function writeGranularConsent(
   }
 
   notifyConsentListeners(next);
-  return next;
+  return { consent: next, recorded };
 }
 
 /** Product-analytics-only compatibility wrapper used by the cookie banner. */

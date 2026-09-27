@@ -32,6 +32,8 @@ vi.mock("@mobile/auth/useAuthGuardSession", () => ({
 }));
 vi.mock("@mobile/i18n/LocaleProvider", () => ({
   useLocale: () => ({ region: "TH" }),
+  // The guest slot reads the market's app chrome (Welcome 2.0 is off by default).
+  useRegion: () => ({ region: "TH" }),
 }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push: state.navigate, navigate: state.navigate }),
