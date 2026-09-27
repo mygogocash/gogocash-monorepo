@@ -76,6 +76,7 @@ const expectedRouteIds = [
   "questHistory",
   "gototrack",
   "onboarding",
+  "welcome",
   "gototrackOnboarding",
   "gototrackPermissions",
   "gototrackSettings",
@@ -112,8 +113,10 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    // 61 includes the public v2 service directory, the v2 updates feed and the v2 support thread; legacy routes remain canonical.
-    expect(mobileParityRoutes).toHaveLength(61);
+    // 62 includes the public v2 service directory, "You're in" (/welcome,
+    // Welcome & Get started), the v2 updates feed and the v2 support thread;
+    // legacy routes remain canonical.
+    expect(mobileParityRoutes).toHaveLength(62);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);

@@ -67,7 +67,10 @@ const PAID = {
   updatedAt: NOW,
 };
 
-function makeService(docs: Record<string, unknown>[]) {
+function makeService(
+  docs: Record<string, unknown>[],
+  over: { fee?: unknown; offers?: unknown[] } = {},
+) {
   const users = [
     { _id: FRIEND, username: 'Nopparat W.', referred_by: INVITER },
     { _id: INVITER, username: 'Kanya Sirithorn' },
@@ -89,8 +92,12 @@ function makeService(docs: Record<string, unknown>[]) {
     undefined,
     { find: jest.fn(() => chain(docs)) } as never,
     {
-      findOne: jest.fn(() => chain({ system: 0, referral_bonus_percent: 15 })),
+      findOne: jest.fn(() =>
+        chain(over.fee ?? { system: 0, referral_bonus_percent: 15 }),
+      ),
     } as never,
+    undefined,
+    { find: jest.fn(() => ({ lean: async () => over.offers ?? [] })) } as never,
   );
 }
 
@@ -114,6 +121,31 @@ describe('the unpaid referral ledger', () => {
       owed: 30,
       reason: 'gave_up',
     });
+  });
+
+  it("values a partner-shop bonus on the friend's capped cashback (#2847)", async () => {
+    /*
+     * Support must see what the payment would pay. At a partner shop with a
+     * Max cap of 50, a 2,000 raw purchase at a 30% fee leaves the friend 50,
+     * so the inviter is owed 7.50 — not 15% of the uncapped 1,400.
+     */
+    const result = await makeService(
+      [
+        {
+          ...GAVE_UP,
+          offer_id: 9001,
+          source: 'involve',
+          payout: 2000,
+          datetime_conversion: new Date('2026-09-01T00:00:00.000Z'),
+        },
+      ],
+      {
+        fee: { system: 30, max_cap: 100000, referral_bonus_percent: 15 },
+        offers: [{ offer_id: 9001, source: 'involve', max_cap: 50 }],
+      },
+    ).listUnpaid({}, HQ_ACCESS, NOW);
+
+    expect(result.data[0]).toMatchObject({ owed: 7.5, reason: 'gave_up' });
   });
 
   it('keeps the satang on a bonus the payment rounded away', async () => {

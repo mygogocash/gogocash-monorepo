@@ -6,6 +6,13 @@ export type OtaUpdateDeps = {
   reloadAsync: typeof Updates.reloadAsync;
   isEnabled: boolean;
   platformOs: string;
+  /**
+   * Resolves when it is safe to restart the JS bundle. Launch V2 passes the
+   * launch overlay's exit (bounded by its 2.2 s hard cap) so a reload never
+   * cuts the first-run intro. A rejection still reloads: the update is never
+   * dropped because the hold failed.
+   */
+  waitBeforeReload?: () => Promise<void>;
 };
 
 /**
@@ -26,6 +33,9 @@ export async function applyOtaUpdateIfAvailable(
       return "none";
     }
     await deps.fetchUpdateAsync();
+    if (deps.waitBeforeReload) {
+      await deps.waitBeforeReload().catch(() => {});
+    }
     await deps.reloadAsync();
     return "reloaded";
   } catch {

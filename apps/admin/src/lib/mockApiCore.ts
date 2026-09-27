@@ -5256,6 +5256,7 @@ async function handleMockPATCH(
       "spend",
       "compare",
       "onboarding",
+      "welcome_v2",
       "chat",
       "support_chat",
     ] as const) {
@@ -5283,6 +5284,7 @@ async function handleMockPATCH(
       "spend",
       "compare",
       "onboarding",
+      "welcome_v2",
     ] as const;
     for (const key of badgeKeys) {
       if (badges[key] === undefined) continue;
@@ -5316,10 +5318,19 @@ async function handleMockPATCH(
       }
       cells.push({ slot: "mobile.density", destination });
     }
+    if (b.customer_shell !== undefined) {
+      const destination = String(b.customer_shell);
+      if (!["legacy", "v2"].includes(destination)) {
+        return jsonErr(400, {
+          message: "customer_shell must be legacy or v2",
+        });
+      }
+      cells.push({ slot: "customer.shell", destination });
+    }
     if (cells.length === 0) {
       return jsonErr(400, {
         message:
-          "Name at least one of bottom_nav_4, features, feature_badges, or mobile_density.",
+          "Name at least one of bottom_nav_4, features, feature_badges, mobile_density, or customer_shell.",
       });
     }
     const resolved = resolveAppChromeMatrix(mockAppChromeRows)[market];
@@ -5775,9 +5786,11 @@ async function handleMockPATCH(
         // Ignore invalid JSON so a mock save cannot store garbage.
       }
     }
-    if (b.max_cap != null && b.max_cap !== "") {
+    // #2837: "" is the Max cap switch Off; 0 or below is Off too.
+    if (b.max_cap != null) {
       const n = Number(b.max_cap);
-      if (Number.isFinite(n)) offer.max_cap = n;
+      if (b.max_cap === "") offer.max_cap = null;
+      else if (Number.isFinite(n)) offer.max_cap = n > 0 ? n : null;
     }
     if (b.extra_store != null) {
       offer.extra_store = b.extra_store === "true";

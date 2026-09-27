@@ -60,6 +60,7 @@ interface Mocks {
     db: { collection: jest.Mock };
   };
   manifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
+  offerModel: { find: jest.Mock };
   pointModel: jest.Mock;
   involveService: { getConversionAll: jest.Mock };
   conversionIngestService: {
@@ -137,7 +138,10 @@ async function buildService(): Promise<{
       .fn()
       .mockResolvedValue({ modifiedCount: 1, matchedCount: 1 }),
   };
-  const offerModel = {};
+  const offerModel = {
+    // Partner shops' live Max cap for the inviter bonus (#2847); none capped.
+    find: jest.fn().mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+  };
   const manifestCollection = {
     findOne: jest.fn().mockResolvedValue(null),
     updateOne: jest
@@ -242,6 +246,7 @@ async function buildService(): Promise<{
       questConversionTransitionModel,
       questTaskTransactions,
       constructedPoints: constructed,
+      offerModel,
     },
   };
 }
@@ -561,6 +566,43 @@ describe('TasksService', () => {
           }),
         },
       );
+    });
+
+    // #2847: the inviter's share is taken from the friend's capped cashback,
+    // so the pass reads the partner shops' live Max cap — once per batch.
+    it('reads the partner shops in one offers query for the whole batch', async () => {
+      const { service, mocks } = await buildService();
+      const row = (id: string, offerId: number) => ({
+        _id: id,
+        conversion_id: 701,
+        provider_conversion_id: 'provider/701',
+        source: 'involve',
+        network_account: 'publisher-th',
+        offer_id: offerId,
+        user_id: new Types.ObjectId(),
+        currency: 'THB',
+        sale_amount: 250,
+        payout: 20,
+        legacy_point_reconciliation_status: 'ready',
+        legacy_point_reconciliation_version: 1,
+        legacy_point_payout_key:
+          'legacy:purchase:conversion:involve:publisher-th:provider%2F701',
+        legacy_point_amount: 250,
+      });
+      mocks.conversionModel.find.mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue([row('a', 11), row('b', 11), row('c', 12)]),
+      });
+
+      await service.awardApprovedConversionPoints(
+        new Date('2026-07-17T00:00:00.000Z'),
+      );
+
+      expect(mocks.offerModel.find).toHaveBeenCalledTimes(1);
+      expect(mocks.offerModel.find.mock.calls[0][0]).toEqual({
+        offer_id: { $in: [11, 12] },
+      });
     });
 
     it('does not mark add_point after a failed ledger write', async () => {

@@ -71,6 +71,33 @@ export function withSequence<T>(...animations: T[]): T {
 
 export function cancelAnimation(_value: unknown): void {}
 
+/*
+ * Reanimated's `useReducedMotion` is SYNCHRONOUS (read once at app start), unlike
+ * the app's async `src/hooks/useReducedMotion`. The launch overlay relies on
+ * that, so the stub keeps it synchronous and lets a test choose the answer.
+ */
+let reducedMotionForTests = false;
+
+export function setReducedMotionForTests(value: boolean): void {
+  reducedMotionForTests = value;
+}
+
+export function useReducedMotion(): boolean {
+  return reducedMotionForTests;
+}
+
+/** No UI thread in a test: the callback never runs; the handle is inert. */
+export function useFrameCallback(
+  _callback: (frameInfo: {
+    timestamp: number;
+    timeSincePreviousFrame: number | null;
+    timeSinceFirstFrame: number;
+  }) => void,
+  _autostart = true,
+): { setActive: (active: boolean) => void; isActive: boolean; callbackId: number } {
+  return { setActive: () => {}, isActive: false, callbackId: -1 };
+}
+
 export function runOnJS<A extends unknown[], R>(
   fn: (...args: A) => R,
 ): (...args: A) => R {

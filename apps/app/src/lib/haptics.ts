@@ -19,7 +19,7 @@ type ExpoHapticsModule = {
   impactAsync: (style?: unknown) => Promise<void>;
   selectionAsync: () => Promise<void>;
   NotificationFeedbackType: { Success: unknown; Error: unknown };
-  ImpactFeedbackStyle: { Medium: unknown };
+  ImpactFeedbackStyle: { Medium: unknown; Light: unknown };
 };
 
 export type HapticsCallOptions = {
@@ -78,6 +78,16 @@ export const haptics = {
   impact(options: HapticsCallOptions = {}): Promise<void> {
     return runHaptic(options, (mod) =>
       mod.impactAsync(mod.ImpactFeedbackStyle.Medium),
+    );
+  },
+  /**
+   * Light impact haptic. Rationed: today its only caller is the first-run launch
+   * intro's coin burst (`motion.haptic.launchIntro`), a one-time brand moment.
+   * `impact()` stays Medium for presses; this is deliberately softer.
+   */
+  light(options: HapticsCallOptions = {}): Promise<void> {
+    return runHaptic(options, (mod) =>
+      mod.impactAsync(mod.ImpactFeedbackStyle.Light),
     );
   },
   /** Selection-change haptic (e.g. switching primary navigation destinations). */

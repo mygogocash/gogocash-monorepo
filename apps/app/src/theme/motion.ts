@@ -191,6 +191,12 @@ export const motion = {
     toggle: "selection",
     pullRefresh: "none",
     tabSelect: "none",
+    /*
+     * Launch V2 first-run intro, at the coin burst. A one-time brand moment on
+     * a fresh install, in full motion only — never on a repeat launch, never
+     * for the member launch (launch is navigation, and navigation is "none").
+     */
+    launchIntro: "light",
   },
   scale: {
     hover: 1.01,

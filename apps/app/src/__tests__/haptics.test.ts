@@ -17,7 +17,7 @@ type HapticsModule = {
   impactAsync: (style?: unknown) => Promise<void>;
   selectionAsync: () => Promise<void>;
   NotificationFeedbackType: { Success: unknown; Error: unknown };
-  ImpactFeedbackStyle: { Medium: unknown };
+  ImpactFeedbackStyle: { Medium: unknown; Light: unknown };
 };
 
 function makeModule(overrides: Partial<HapticsModule> = {}): HapticsModule {
@@ -26,7 +26,7 @@ function makeModule(overrides: Partial<HapticsModule> = {}): HapticsModule {
     impactAsync: vi.fn(async () => {}),
     selectionAsync: vi.fn(async () => {}),
     NotificationFeedbackType: { Success: "success", Error: "error" },
-    ImpactFeedbackStyle: { Medium: "medium" },
+    ImpactFeedbackStyle: { Medium: "medium", Light: "light" },
     ...overrides,
   };
 }
@@ -97,6 +97,38 @@ describe("haptics web/native guard", () => {
     ).resolves.toBeUndefined();
     await expect(
       haptics.error({ platformOS: "ios", loadModule }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("light is a no-op on web and never loads the native module", async () => {
+    const loadModule = vi.fn(async () => makeModule());
+
+    await haptics.light({ platformOS: "web", loadModule });
+
+    expect(loadModule).not.toHaveBeenCalled();
+  });
+
+  it("light fires a Light impact on native, never the Medium one impact() uses", async () => {
+    const mod = makeModule();
+    const loadModule = vi.fn(async () => mod);
+
+    await haptics.light({ platformOS: "ios", loadModule });
+
+    expect(mod.impactAsync).toHaveBeenCalledTimes(1);
+    expect(mod.impactAsync).toHaveBeenCalledWith(mod.ImpactFeedbackStyle.Light);
+  });
+
+  it("light swallows a rejecting native module", async () => {
+    const loadModule = vi.fn(async () =>
+      makeModule({
+        impactAsync: vi.fn(async () => {
+          throw new Error("native haptics unavailable");
+        }),
+      }),
+    );
+
+    await expect(
+      haptics.light({ platformOS: "android", loadModule }),
     ).resolves.toBeUndefined();
   });
 

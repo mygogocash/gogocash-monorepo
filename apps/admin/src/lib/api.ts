@@ -1,9 +1,16 @@
 import type {
+  BrandPageInfoInput,
+  BrandPagesQuery,
+  BrandPagesResponse,
+  BrandPageView,
+} from "@/types/brandPages";
+import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
   AppChromeMatrix,
   BottomNav4Destination,
+  CustomerShell,
   GolinkFeatureState,
   CountryRecord,
   HomeLayoutModule,
@@ -71,6 +78,7 @@ import {
   withAccessToken,
 } from "@/lib/adminSession";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
+import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
 import type {
@@ -1611,9 +1619,9 @@ class ApiClient {
   }
 
   /**
-   * Change one market's features, 4th tab, and/or default density. One
-   * market per request so two operators editing VN and PH cannot clobber
-   * each other.
+   * Change one market's features, 4th tab, default density, and/or app
+   * shell. One market per request so two operators editing VN and PH cannot
+   * clobber each other.
    */
   async updateAppChrome(
     input: {
@@ -1630,6 +1638,7 @@ class ApiClient {
         spend?: "hidden" | "live";
         compare?: "hidden" | "live";
         onboarding?: "hidden" | "live";
+        welcome_v2?: "hidden" | "live";
         chat?: "hidden" | "live";
         support_chat?: "hidden" | "live";
       };
@@ -1644,8 +1653,10 @@ class ApiClient {
         spend?: "none" | "beta";
         compare?: "none" | "beta";
         onboarding?: "none" | "beta";
+        welcome_v2?: "none" | "beta";
       };
       mobile_density?: MobileNavDensity;
+      customer_shell?: CustomerShell;
     },
     token?: string,
   ): Promise<AppChromeView> {
@@ -1891,6 +1902,132 @@ class ApiClient {
         body: JSON.stringify(input),
       },
     );
+  }
+
+  // Brand-country pages (Brands › country › brand › programmes).
+  async getBrandPages(query: BrandPagesQuery): Promise<BrandPagesResponse> {
+    const params = new URLSearchParams({ country: query.country });
+    if (query.search) params.append("search", query.search);
+    if (query.multi) params.append("multi", query.multi);
+    if (query.status) params.append("status", query.status);
+    if (query.page) params.append("page", String(query.page));
+    if (query.limit) params.append("limit", String(query.limit));
+    return this.request<BrandPagesResponse>(
+      `/admin/brand-pages?${params.toString()}`,
+      { method: "GET" },
+    );
+  }
+
+  async getBrandPage(brandId: string, country: string): Promise<BrandPageView> {
+    return this.request<BrandPageView>(
+      `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}`,
+      { method: "GET" },
+    );
+  }
+
+  async updateBrandPageInfo(
+    brandId: string,
+    country: string,
+    input: BrandPageInfoInput,
+  ): Promise<BrandPageView> {
+    return this.request<BrandPageView>(
+      `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
+  async setBrandMainLink(
+    brandId: string,
+    country: string,
+    offerId: string,
+  ): Promise<BrandPageView> {
+    return this.request<BrandPageView>(
+      `/admin/brand-pages/${encodeURIComponent(brandId)}/${encodeURIComponent(country)}/main-link`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ offer_id: offerId }),
+      },
+    );
+  }
+
+  /**
+   * One logo and/or cover for the whole brand (`POST /brand/:id/media`); the
+   * app shows it on every link of the brand.
+   */
+  async uploadBrandMedia(
+    brandId: string,
+    files: { logo: File | null; banner: File | null },
+  ): Promise<void> {
+    if (typeof window !== "undefined" && isStaticHostingClient()) {
+      throw {
+        message:
+          "Saving a logo or cover needs a connected GoGoCash API; static demo mode cannot upload media.",
+        status: 503,
+      } satisfies ApiError;
+    }
+    const formData = new FormData();
+    if (files.logo) formData.append("logo", files.logo);
+    if (files.banner) formData.append("banner", files.banner);
+    const axios = await import("axios");
+    try {
+      await axios.default.post(
+        `${this.getBaseURL()}/brand/${encodeURIComponent(brandId)}/media`,
+        formData,
+        multipartPostConfig({ headers: { Accept: "application/json" } }),
+      );
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as { message?: string } | undefined;
+        throw {
+          message:
+            data?.message ||
+            (err.response
+              ? friendlyStatusMessage(err.response.status)
+              : "Couldn't reach the server. Check your connection and try again."),
+          status: err.response?.status ?? 0,
+        } satisfies ApiError;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Logo and/or cover of one link (`PATCH /admin/update-offer/:id`), the same
+   * save as the link's Logos & media section.
+   */
+  async uploadOfferMedia(
+    offerId: string,
+    files: { logo: File | null; banner: File | null },
+  ): Promise<void> {
+    const formData = new FormData();
+    if (files.logo) formData.append("logo_desktop", files.logo);
+    if (files.banner) formData.append("banner", files.banner);
+    const axios = await import("axios");
+    try {
+      await axios.default.patch(
+        `${this.getBaseURL()}/admin/update-offer/${encodeURIComponent(offerId)}`,
+        formData,
+        multipartPostConfig({ headers: { Accept: "application/json" } }),
+      );
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as { message?: string } | undefined;
+        throw {
+          message:
+            data?.message ||
+            (err.response
+              ? friendlyStatusMessage(err.response.status)
+              : "Couldn't reach the server. Check your connection and try again."),
+          status: err.response?.status ?? 0,
+        } satisfies ApiError;
+      }
+      throw err;
+    }
   }
 
   async getTopBrands(market?: string): Promise<TopBrandsAdminResponse> {

@@ -8,9 +8,11 @@ import {
   APP_CHROME_LAUNCH_SEED,
   COMPILED_DEFAULT_APP_CHROME,
   WITHDRAW_MARKETS,
+  resolveCustomerShell,
   type AppChromeFeatureBadge,
   type AppChromeFeatureBadges,
   type BottomNav4Destination,
+  type CustomerShell,
   type GolinkFeatureState,
   type HiddenLiveFeatureState,
   type MobileNavDensity,
@@ -44,12 +46,25 @@ type Draft = {
   spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
   onboarding: HiddenLiveFeatureState;
+  welcome_v2: HiddenLiveFeatureState;
   chat: HiddenLiveFeatureState;
   support_chat: HiddenLiveFeatureState;
   badges: AppChromeFeatureBadges;
   bottom_nav_4: BottomNav4Destination;
   density: MobileNavDensity;
+  shell: CustomerShell;
 };
+
+/**
+ * Null-safe on purpose: an API deployed before `customer.shell` existed sends
+ * no `customer` block, and the panel must still render (as Current) rather
+ * than crash.
+ */
+function savedShell(chrome: ResolvedAppChrome): CustomerShell {
+  return resolveCustomerShell(
+    (chrome as { customer?: { shell?: unknown } }).customer?.shell,
+  );
+}
 
 function chromeToDraft(chrome: ResolvedAppChrome): Draft {
   return {
@@ -63,11 +78,13 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
     spend: chrome.features.spend,
     compare: chrome.features.compare,
     onboarding: chrome.features.onboarding,
+    welcome_v2: chrome.features.welcome_v2,
     chat: chrome.features.chat,
     support_chat: chrome.features.support_chat,
     badges: { ...chrome.feature_badges },
     bottom_nav_4: chrome.bottom_nav_4,
     density: chrome.mobile.density,
+    shell: savedShell(chrome),
   };
 }
 
@@ -108,16 +125,37 @@ function BetaBadgeCheckbox({
   );
 }
 
-function HiddenLiveRadios({
-  name,
-  legend,
-  value,
-  onChange,
-}: {
+const HIDDEN_LIVE_OPTIONS = [
+  ["hidden", "Off"],
+  ["live", "On"],
+] as const;
+
+const CUSTOMER_SHELL_OPTIONS = [
+  ["legacy", "Current"],
+  ["v2", "2.0"],
+] as const;
+
+function HiddenLiveRadios(props: {
   name: string;
   legend: string;
   value: HiddenLiveFeatureState;
   onChange: (next: HiddenLiveFeatureState) => void;
+}) {
+  return <ChoiceRadios {...props} options={HIDDEN_LIVE_OPTIONS} />;
+}
+
+function ChoiceRadios<T extends string>({
+  name,
+  legend,
+  value,
+  options,
+  onChange,
+}: {
+  name: string;
+  legend: string;
+  value: T;
+  options: ReadonlyArray<readonly [T, string]>;
+  onChange: (next: T) => void;
 }) {
   return (
     <fieldset className="mb-4">
@@ -129,12 +167,7 @@ function HiddenLiveRadios({
         aria-label={legend}
         className="flex flex-wrap gap-2"
       >
-        {(
-          [
-            ["hidden", "Off"],
-            ["live", "On"],
-          ] as const
-        ).map(([next, label]) => (
+        {options.map(([next, label]) => (
           <label
             key={next}
             className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
@@ -480,6 +513,7 @@ export default function AppMenuPanel({
       draft.spend !== saved.features.spend ||
       draft.compare !== saved.features.compare ||
       draft.onboarding !== saved.features.onboarding ||
+      draft.welcome_v2 !== saved.features.welcome_v2 ||
       draft.chat !== saved.features.chat ||
       draft.support_chat !== saved.features.support_chat ||
       draft.badges.golink !== saved.feature_badges.golink ||
@@ -492,7 +526,9 @@ export default function AppMenuPanel({
       draft.badges.spend !== saved.feature_badges.spend ||
       draft.badges.compare !== saved.feature_badges.compare ||
       draft.badges.onboarding !== saved.feature_badges.onboarding ||
-      draft.density !== saved.mobile.density);
+      draft.badges.welcome_v2 !== saved.feature_badges.welcome_v2 ||
+      draft.density !== saved.mobile.density ||
+      draft.shell !== savedShell(saved));
   const questTabLocked = draft.quest === "hidden";
 
   const countryButtons = useMemo(() => {
@@ -530,6 +566,7 @@ export default function AppMenuPanel({
           spend: draft.spend,
           compare: draft.compare,
           onboarding: draft.onboarding,
+          welcome_v2: draft.welcome_v2,
           chat: draft.chat,
           support_chat: draft.support_chat,
         },
@@ -550,8 +587,11 @@ export default function AppMenuPanel({
           compare: draft.compare === "live" ? draft.badges.compare : "none",
           onboarding:
             draft.onboarding === "live" ? draft.badges.onboarding : "none",
+          welcome_v2:
+            draft.welcome_v2 === "live" ? draft.badges.welcome_v2 : "none",
         },
         mobile_density: draft.density,
+        customer_shell: draft.shell,
       });
       setView(next);
       toast.success(`${marketDisplayName(selected)} menu updated`);
@@ -869,6 +909,20 @@ export default function AppMenuPanel({
           invite link, or a deep link into any other screen. No Beta pill — the
           tour has no Profile row to put one on.
         </p>
+        <HiddenLiveRadios
+          name="welcome_v2"
+          legend="Welcome 2.0"
+          value={draft.welcome_v2}
+          onChange={(welcome_v2) =>
+            setDraft((current) => ({ ...current, welcome_v2 }))
+          }
+        />
+        <p className="text-head-sm-desc -mt-3 mb-4 text-gray-600 dark:text-gray-400">
+          The new Welcome screens, merged log in or sign up, the “You’re in”
+          screen, guest Home cards, and the push prompt after a first shop.
+          Shows only on the 2.0 app design. The Welcome screens also need
+          First-launch onboarding On. No Beta pill.
+        </p>
         <GatedFeatureBlock
           name="spend"
           legend="GoGoSpend"
@@ -959,6 +1013,18 @@ export default function AppMenuPanel({
         <h3 className="mb-3 text-sm font-medium text-gray-800 dark:text-gray-200">
           How it shows
         </h3>
+        <ChoiceRadios
+          name="customer_shell"
+          legend="App design"
+          value={draft.shell}
+          options={CUSTOMER_SHELL_OPTIONS}
+          onChange={(shell) => setDraft((current) => ({ ...current, shell }))}
+        />
+        <p className="text-head-sm-desc -mt-3 mb-6 text-gray-600 dark:text-gray-400">
+          Which customer app this country opens on, from the very first launch,
+          before anyone answers the privacy prompt. Missing or unreadable means
+          Current.
+        </p>
         <fieldset className="mb-6">
           <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
             Default phone bar

@@ -4618,7 +4618,7 @@
       "file": "src/components/offer/FormOffer.tsx",
       "rule": "color",
       "token": "text-brand-600",
-      "count": 6
+      "count": 4
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
@@ -4648,19 +4648,19 @@
       "file": "src/components/offer/FormOffer.tsx",
       "rule": "color",
       "token": "text-gray-200",
-      "count": 17
+      "count": 15
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
       "rule": "color",
       "token": "text-gray-500",
-      "count": 56
+      "count": 55
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 29
+      "count": 27
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
@@ -4756,7 +4756,7 @@
       "file": "src/components/offer/FormOffer.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 80
+      "count": 78
     },
     {
       "file": "src/components/offer/FormOffer.tsx",
@@ -4768,7 +4768,7 @@
       "file": "src/components/offer/FormOffer.tsx",
       "rule": "size",
       "token": "text-xs",
-      "count": 66
+      "count": 65
     },
     {
       "file": "src/components/offer/LandingRailsManagementPanel.tsx",
@@ -5339,24 +5339,6 @@
       "rule": "size",
       "token": "text-xs",
       "count": 7
-    },
-    {
-      "file": "src/components/offer/TrackingLivenessPanel.tsx",
-      "rule": "color",
-      "token": "text-sky-300",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/TrackingLivenessPanel.tsx",
-      "rule": "color",
-      "token": "text-sky-700",
-      "count": 1
-    },
-    {
-      "file": "src/components/offer/TrackingLivenessPanel.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 4
     },
     {
       "file": "src/components/offer/TrackingPeriodManualEditor.tsx",

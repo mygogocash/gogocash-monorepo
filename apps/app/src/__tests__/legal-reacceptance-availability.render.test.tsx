@@ -65,6 +65,10 @@ vi.mock("expo-router", () => ({
 
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
 import {
+  isConsentPromptBlocked,
+  resetConsentPromptBlockersForTests,
+} from "@mobile/pdpa/consentPromptBlockers";
+import {
   requestLegalAcceptancePrompt,
   requestLegalAcceptanceRecheck,
 } from "@mobile/legal/legalAcceptanceRecheck";
@@ -301,6 +305,186 @@ describe("LegalReacceptanceGate availability handling", () => {
       expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
     );
     expect(screen.getByTestId("app-content")).toBeTruthy();
+  });
+
+  // Owner default 2026-09-27: the native first-run consent alert waits while
+  // the Terms notice is on screen, and may show once it is gone.
+  it("holds the first-run consent prompt while the Terms notice shows, and releases it after Not now", async () => {
+    resetConsentPromptBlockersForTests();
+    mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockResolvedValue({ recorded: true });
+
+    renderGate();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+    );
+    expect(isConsentPromptBlocked()).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
+    expect(isConsentPromptBlocked()).toBe(false);
+  });
+
+  /*
+   * The session's first status fetch is the one most likely to find a notice:
+   * sign-in lands on Home, Home settles, and the consent alert would open
+   * while the answer is still in flight, with the Terms notice arriving on top
+   * of it. The hold covers every fetch while the gate applies.
+   */
+  it("first fetch in flight after sign-in holds the prompt", async () => {
+    resetConsentPromptBlockersForTests();
+    let release: (status: unknown) => void = () => {};
+    mocks.get.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    renderGate();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    expect(isConsentPromptBlocked()).toBe(true);
+
+    await act(async () => {
+      release(acceptedStatus);
+    });
+    await waitFor(() => expect(isConsentPromptBlocked()).toBe(false));
+    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+  });
+
+  /*
+   * A network that never answers (captive portal, a stalled proxy) must not
+   * hold the consent alert and the push pre-prompt forever through the
+   * loading hold. The fetch is bounded (10 s) and lands in the existing error
+   * state: no Terms notice, the hold released, nothing filed as a defect.
+   */
+  it("a status fetch that never answers ends at the timeout: hold released, no notice, not reported", async () => {
+    vi.useFakeTimers();
+    try {
+      resetConsentPromptBlockersForTests();
+      mocks.get.mockImplementation(() => new Promise(() => {}));
+
+      renderGate();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(mocks.get).toHaveBeenCalledTimes(1);
+      expect(isConsentPromptBlocked()).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9_999);
+      });
+      expect(isConsentPromptBlocked()).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(isConsentPromptBlocked()).toBe(false);
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+      expect(screen.queryByTestId("legal-prompt-unavailable-notice")).toBeNull();
+      expect(screen.getByTestId("app-content")).toBeTruthy();
+      expect(mocks.captureHandledException).not.toHaveBeenCalled();
+      // The hung request itself is cancelled, not left running.
+      const options = mocks.get.mock.calls[0]?.[1] as
+        | { signal?: AbortSignal }
+        | undefined;
+      expect(options?.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a member-requested prompt whose status fetch never answers gets the unavailable notice at the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.get.mockImplementation(() => new Promise(() => {}));
+
+      renderGate();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      act(() => {
+        requestLegalAcceptancePrompt();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(screen.getByTestId("legal-prompt-unavailable-notice")).toBeTruthy();
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /*
+   * Every re-poll (the 60s interval, AppState -> active, the recheck channel)
+   * drops the gate to `loading` for the length of the fetch. A notice that was
+   * showing comes straight back when it resolves, so the hold must not lapse in
+   * between — or the OS consent alert opens and the notice returns underneath.
+   */
+  it("keeps holding the consent prompt while a showing notice is re-polled", async () => {
+    resetConsentPromptBlockersForTests();
+    mocks.get.mockResolvedValue(requiredStatus);
+    renderGate();
+    await waitFor(() =>
+      expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+    );
+    expect(isConsentPromptBlocked()).toBe(true);
+
+    let release: (status: unknown) => void = () => {};
+    mocks.get.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    await act(async () => {
+      requestLegalAcceptanceRecheck();
+    });
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(isConsentPromptBlocked()).toBe(true);
+
+    await act(async () => {
+      release(requiredStatus);
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+    );
+    expect(isConsentPromptBlocked()).toBe(true);
+  });
+
+  it("releases the hold when a re-poll finds the Terms no longer need accepting", async () => {
+    resetConsentPromptBlockersForTests();
+    mocks.get.mockResolvedValue(requiredStatus);
+    renderGate();
+    await waitFor(() =>
+      expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+    );
+
+    mocks.get.mockResolvedValue(acceptedStatus);
+    await act(async () => {
+      requestLegalAcceptanceRecheck();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
+    expect(isConsentPromptBlocked()).toBe(false);
+  });
+
+  it("does not hold the consent prompt when no Terms acceptance is required", async () => {
+    resetConsentPromptBlockersForTests();
+    mocks.get.mockResolvedValue(acceptedStatus);
+
+    renderGate();
+
+    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+    expect(isConsentPromptBlocked()).toBe(false);
   });
 
   /*

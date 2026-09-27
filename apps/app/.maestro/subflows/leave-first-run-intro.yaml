@@ -1,0 +1,32 @@
+appId: co.gogocash.app
+---
+# Leaves the first-run intro, when one opens, so a fresh install reaches Home.
+#
+# After `clearState` a market with `feature.onboarding` live opens the Welcome
+# screens (app/onboarding.tsx) before Home, behind the Launch V2 splash, which
+# finishes on its own within 2.2 s. The analytics consent alert never stacks on
+# them (consentPromptBlockers.ts): it waits for Home. So a flow that expects
+# the alert or Home has to leave the intro first.
+#
+# Every button matched here lands on Home, never on sign-in:
+# - Welcome 2.0: "Get started" goes to guest Home (brief D1).
+# - The older intro: "Skip" (every slide) and "Start earning" (the last slide).
+# "I already have an account" is the only intro button that opens /login, and
+# it is never tapped here.
+#
+# Optional and version-agnostic: with the intro off (the compiled default) or
+# on a binary that has none, nothing matches and the flow carries on.
+#
+# The wait ends on whichever shows first, the intro or the consent alert
+# (native "Allow analytics", web "Accept all cookies"), so a build without the
+# intro does not sit out the whole timeout. `(?i)` because Android may draw
+# button labels in all caps.
+- extendedWaitUntil:
+    visible: "(?i)get started|skip|start earning|allow analytics|accept all cookies"
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "(?i)get started|skip|start earning"
+    commands:
+      - tapOn: "(?i)get started|skip|start earning"

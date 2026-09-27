@@ -3,10 +3,14 @@ import {
   APP_CHROME_SLOTS,
   COMPILED_DEFAULT_APP_CHROME,
   COMPILED_DEFAULT_BOTTOM_NAV_4,
+  COMPILED_DEFAULT_CUSTOMER_SHELL,
   COMPILED_DEFAULT_MOBILE_DENSITY,
   COMPILED_DEFAULT_ONBOARDING,
+  COMPILED_DEFAULT_WELCOME_V2,
+  CUSTOMER_SHELLS,
   QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
   isBottomNav4Destination,
+  isCustomerShell,
   isKnownChromeDestination,
   profileQuestHistoryVisible,
   resolveAppChrome,
@@ -29,6 +33,7 @@ const LIVE_FEATURES = {
   spend: 'hidden' as const,
   compare: 'hidden' as const,
   onboarding: 'hidden' as const,
+  welcome_v2: 'hidden' as const,
   chat: 'hidden' as const,
   support_chat: 'hidden' as const,
 };
@@ -44,6 +49,7 @@ const NONE_BADGES = {
   spend: 'none' as const,
   compare: 'none' as const,
   onboarding: 'none' as const,
+  welcome_v2: 'none' as const,
   chat: 'none' as const,
   support_chat: 'none' as const,
 };
@@ -55,6 +61,7 @@ const VN_SEEDED = {
   desktop: { quest_pill: true },
   profile_quest_history: true,
   mobile: { density: 5 as const },
+  customer: { shell: 'legacy' as const },
 };
 
 describe('resolveAppChrome', () => {
@@ -358,6 +365,103 @@ describe('first-launch onboarding slot', () => {
 
   it('is a declared slot, so the admin PATCH can persist it', () => {
     expect(APP_CHROME_SLOTS).toContain('feature.onboarding');
+  });
+});
+
+describe('Welcome 2.0 slot', () => {
+  /*
+   * Gates the whole Welcome & Get started brief (slides, merged auth copy,
+   * "You're in", guest Home cards, push pre-prompt). Same fail-closed doctrine
+   * as first-launch onboarding: an absent row is Off, so nothing ships until a
+   * superadmin turns a market on.
+   */
+  it('given no recorded row > then every market resolves Off', () => {
+    expect(COMPILED_DEFAULT_WELCOME_V2).toBe('hidden');
+    expect(COMPILED_DEFAULT_APP_CHROME.features.welcome_v2).toBe('hidden');
+    for (const market of ['TH', 'VN', 'PH', 'LA']) {
+      expect(resolveAppChrome([], market).features.welcome_v2).toBe('hidden');
+    }
+    expect(resolveAppChrome([], 'SG').features.welcome_v2).toBe('hidden');
+  });
+
+  it('given TH turned on > then TH alone resolves live and onboarding is untouched', () => {
+    const rows = [
+      { market: 'TH', slot: 'feature.welcome_v2', destination: 'live' },
+    ];
+    expect(resolveAppChrome(rows, 'TH').features.welcome_v2).toBe('live');
+    expect(resolveAppChrome(rows, 'TH').features.onboarding).toBe('hidden');
+    expect(resolveAppChrome(rows, 'VN').features.welcome_v2).toBe('hidden');
+  });
+
+  it('given a garbage destination > then stays Off rather than inheriting live', () => {
+    expect(
+      resolveAppChrome(
+        [{ market: 'TH', slot: 'feature.welcome_v2', destination: 'beta' }],
+        'TH',
+      ).features.welcome_v2,
+    ).toBe('hidden');
+  });
+
+  it('accepts only the binary states', () => {
+    expect(isKnownChromeDestination('feature.welcome_v2', 'live')).toBe(true);
+    expect(isKnownChromeDestination('feature.welcome_v2', 'hidden')).toBe(true);
+    expect(isKnownChromeDestination('feature.welcome_v2', 'coming_soon')).toBe(
+      false,
+    );
+  });
+
+  it('is a declared slot, so the admin PATCH can persist it', () => {
+    expect(APP_CHROME_SLOTS).toContain('feature.welcome_v2');
+  });
+});
+
+describe('customer shell slot', () => {
+  /*
+   * The consent-independent answer to "which shell does launch 1 draw". The
+   * PostHog flag cannot answer before consent, so the market row decides and
+   * an absent or unreadable row keeps today's legacy shell.
+   */
+  it('given no recorded row > then every market resolves legacy', () => {
+    expect(CUSTOMER_SHELLS).toEqual(['legacy', 'v2']);
+    expect(COMPILED_DEFAULT_CUSTOMER_SHELL).toBe('legacy');
+    expect(COMPILED_DEFAULT_APP_CHROME.customer.shell).toBe('legacy');
+    for (const market of ['TH', 'VN', 'PH', 'LA']) {
+      expect(resolveAppChrome([], market).customer.shell).toBe('legacy');
+    }
+  });
+
+  it('given TH set to v2 > then TH alone resolves v2 and the bar is untouched', () => {
+    const rows = [{ market: 'TH', slot: 'customer.shell', destination: 'v2' }];
+    const th = resolveAppChrome(rows, 'TH');
+    expect(th.customer.shell).toBe('v2');
+    expect(th.bottom_nav_4).toBe('quest');
+    expect(th.features).toEqual(TH_DEFAULT.features);
+    expect(resolveAppChrome(rows, 'VN').customer.shell).toBe('legacy');
+    expect(resolveAppChrome(rows, 'SG').customer.shell).toBe('legacy');
+  });
+
+  it('given an unknown shell > then falls back to legacy, never a guess', () => {
+    for (const destination of ['v3', 'V2', '', 'live']) {
+      expect(
+        resolveAppChrome(
+          [{ market: 'TH', slot: 'customer.shell', destination }],
+          'TH',
+        ).customer.shell,
+      ).toBe('legacy');
+    }
+  });
+
+  it('accepts only legacy or v2', () => {
+    expect(isCustomerShell('legacy')).toBe(true);
+    expect(isCustomerShell('v2')).toBe(true);
+    expect(isCustomerShell('live')).toBe(false);
+    expect(isKnownChromeDestination('customer.shell', 'v2')).toBe(true);
+    expect(isKnownChromeDestination('customer.shell', 'legacy')).toBe(true);
+    expect(isKnownChromeDestination('customer.shell', 'hidden')).toBe(false);
+  });
+
+  it('is a declared slot, so the admin PATCH can persist it', () => {
+    expect(APP_CHROME_SLOTS).toContain('customer.shell');
   });
 });
 

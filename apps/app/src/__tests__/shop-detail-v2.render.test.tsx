@@ -546,13 +546,14 @@ describe("shop detail v2 body — coupons, cap, terms, hero", () => {
     expect(screen.getByTestId("shop-detail-v2-identity").textContent).not.toContain("Max cap");
   });
 
-  it("a 6-digit VND cap is digit-grouped and never clipped to one line", () => {
+  it("a 6-digit cap on a VND shop is shown in USD, digit-grouped and never clipped to one line", () => {
     mountMerchant("Dong Merchant", "merchant-vnd", { max_cap: 150000, currency: "VND" });
     renderShop();
     const cap = screen.getByTestId("shop-detail-max-cap");
-    expect(cap.textContent).toBe("150,000 VND");
+    // Payouts at non-THB/USD shops are normalised to USD at ingest, so the cap is in USD.
+    expect(cap.textContent).toBe("150,000 USD");
     const barCap = screen.getByTestId("shop-detail-v2-bar-max-cap");
-    expect(barCap.textContent).toBe("Max cap 150,000 VND");
+    expect(barCap.textContent).toBe("Max cap 150,000 USD");
     // react-native-web compiles numberOfLines={1} into a nowrap utility class
     // (and >1 into a -webkit-box line clamp): the rates card figure has no
     // clamp at all, and the bar's cap line may wrap to a second line.

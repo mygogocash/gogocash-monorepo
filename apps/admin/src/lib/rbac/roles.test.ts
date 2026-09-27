@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { fromApiRole, DEFAULT_ROLE } from "@/lib/rbac/roles";
+import {
+  fromApiRole,
+  DEFAULT_ROLE,
+  isSuperadminApiRole,
+} from "@/lib/rbac/roles";
 
 /**
  * The NestJS API and this admin UI use different role vocabularies:
@@ -33,5 +37,29 @@ describe("fromApiRole", () => {
     // A future API-issued custom role id should reach the dynamic role store
     // rather than being dropped here.
     expect(fromApiRole("ops_lead")).toBe("ops_lead");
+  });
+});
+
+// Routes that are `@Roles('superadmin')` on the API gate on this, whatever the
+// permission matrix grants (#2850 follow-up: brand info, main link, loose-link
+// media).
+describe("isSuperadminApiRole", () => {
+  it("given the API's superadmin or its UI twin super_admin > then it is true", () => {
+    expect(isSuperadminApiRole("superadmin")).toBe(true);
+    expect(isSuperadminApiRole("super_admin")).toBe(true);
+  });
+
+  it("given any lower, custom or missing role > then it is false", () => {
+    for (const role of [
+      "approver",
+      "admin",
+      "support",
+      "viewer",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(isSuperadminApiRole(role)).toBe(false);
+    }
   });
 });

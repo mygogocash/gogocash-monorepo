@@ -146,6 +146,87 @@ describe("AppMenuPanel", () => {
     });
   });
 
+  it("Welcome 2.0 starts Off and saves as a per-market switch", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    const group = within(
+      screen.getByRole("radiogroup", { name: "Welcome 2.0" }),
+    );
+    expect(group.getByRole("radio", { name: /^Off/ })).toBeChecked();
+    expect(
+      screen.queryByRole("checkbox", { name: "Welcome 2.0 Beta badge" }),
+    ).toBeNull();
+
+    await userEvent.click(group.getByRole("radio", { name: /^On/ }));
+    expect(screen.getAllByText(/unsaved/i).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          features: expect.objectContaining({
+            welcome_v2: "live",
+            onboarding: "hidden",
+          }),
+          feature_badges: expect.objectContaining({ welcome_v2: "none" }),
+          customer_shell: "legacy",
+        }),
+      );
+    });
+  });
+
+  it("App design starts on the current app and saves 2.0 for one market", async () => {
+    render(<AppMenuPanel lockedMarket="TH" />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    const group = within(
+      screen.getByRole("radiogroup", { name: "App design" }),
+    );
+    expect(group.getByRole("radio", { name: /^Current/ })).toBeChecked();
+    expect(group.getByRole("radio", { name: /^2\.0/ })).not.toBeChecked();
+
+    await userEvent.click(group.getByRole("radio", { name: /^2\.0/ }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          customer_shell: "v2",
+          features: expect.objectContaining({ welcome_v2: "hidden" }),
+        }),
+      );
+    });
+  });
+
+  it("App design reflects a market already recorded on 2.0", async () => {
+    getAppChrome.mockResolvedValue({
+      chrome: resolveAppChromeMatrix([
+        { market: "TH", slot: "customer.shell", destination: "v2" },
+        { market: "TH", slot: "feature.welcome_v2", destination: "live" },
+      ]),
+      recorded: [],
+    });
+    render(<AppMenuPanel lockedMarket="TH" />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+
+    expect(
+      within(screen.getByRole("radiogroup", { name: "App design" })).getByRole(
+        "radio",
+        { name: /^2\.0/ },
+      ),
+    ).toBeChecked();
+    expect(
+      within(screen.getByRole("radiogroup", { name: "Welcome 2.0" })).getByRole(
+        "radio",
+        { name: /^On/ },
+      ),
+    ).toBeChecked();
+    expect(screen.getAllByRole("button", { name: "Save" })[0]).toBeDisabled();
+  });
+
   it("Messages and Support chat start Off and save as per-market switches", async () => {
     /*
      * `feature.chat` / `feature.support_chat` are the runtime per-market hide
@@ -227,6 +308,7 @@ describe("AppMenuPanel", () => {
           spend: "hidden",
           compare: "hidden",
           onboarding: "hidden",
+          welcome_v2: "hidden",
           chat: "hidden",
           support_chat: "hidden",
         },
@@ -241,8 +323,10 @@ describe("AppMenuPanel", () => {
           spend: "none",
           compare: "none",
           onboarding: "none",
+          welcome_v2: "none",
         },
         mobile_density: 5,
+        customer_shell: "legacy",
       });
     });
   });
@@ -274,6 +358,7 @@ describe("AppMenuPanel", () => {
           spend: "hidden",
           compare: "hidden",
           onboarding: "hidden",
+          welcome_v2: "hidden",
           chat: "hidden",
           support_chat: "hidden",
         },
@@ -288,8 +373,10 @@ describe("AppMenuPanel", () => {
           spend: "none",
           compare: "none",
           onboarding: "none",
+          welcome_v2: "none",
         },
         mobile_density: 5,
+        customer_shell: "legacy",
       });
     });
   });
@@ -336,6 +423,7 @@ describe("AppMenuPanel", () => {
           spend: "hidden",
           compare: "hidden",
           onboarding: "hidden",
+          welcome_v2: "hidden",
           chat: "hidden",
           support_chat: "hidden",
         },
@@ -350,8 +438,10 @@ describe("AppMenuPanel", () => {
           spend: "none",
           compare: "none",
           onboarding: "none",
+          welcome_v2: "none",
         },
         mobile_density: 3,
+        customer_shell: "legacy",
       });
     });
   });

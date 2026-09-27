@@ -69,6 +69,7 @@ export function MeSettingsGroups({
   isBeta,
   languageLabel,
   onOpen,
+  onOpenHowCashbackWorks,
   wrap,
 }: {
   readonly groups: readonly MeV2Group[];
@@ -76,6 +77,11 @@ export function MeSettingsGroups({
   /** Current language, shown as the Account Setting row's value. */
   readonly languageLabel: string;
   readonly onOpen: (row: MeV2Row) => void;
+  /**
+   * Welcome 2.0: the "How cashback works" replay, last in Help & privacy. It
+   * opens a sheet, not a route, so it is not a menu row. Absent = no row.
+   */
+  readonly onOpenHowCashbackWorks?: () => void;
   /** Lets the page give the first groups its entrance; identity otherwise. */
   readonly wrap?: (index: number, node: ReactNode) => ReactNode;
 }) {
@@ -83,9 +89,23 @@ export function MeSettingsGroups({
   return (
     <>
       {groups.map((group, index) => {
+        const howRow =
+          group.id === "help" && onOpenHowCashbackWorks ? (
+            <ListRowV2
+              accessibilityLabel={tc("How cashback works")}
+              icon={CircleHelp}
+              key="how-cashback-works"
+              onPress={onOpenHowCashbackWorks}
+              style={styles.rowInset}
+              testID="me-v2-row-how-cashback-works"
+              title={tc("How cashback works")}
+              tone="gototrack"
+              trailing={<RowTrailing beta={false} external={false} meta="" />}
+            />
+          ) : null;
         const node = (
           <MeSettingsSection key={group.id} testID={`me-v2-group-${group.id}`} title={tc(ME_V2_GROUP_TITLES[group.id])}>
-            {group.rows.map((row) => {
+            {[...group.rows.map((row) => {
               const beta = isBeta(row.href);
               const meta = row.href === "/language" ? languageLabel : "";
               const label = tc(row.label);
@@ -102,7 +122,7 @@ export function MeSettingsGroups({
                   trailing={<RowTrailing beta={beta} external={row.external} meta={meta} />}
                 />
               );
-            })}
+            }), howRow]}
           </MeSettingsSection>
         );
         return <Fragment key={group.id}>{wrap ? wrap(index, node) : node}</Fragment>;

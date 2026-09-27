@@ -7,6 +7,8 @@
  * - Features (`feature.golink`, `feature.quest`) — is the product available.
  * - Placement (`bottom_nav_4`) — which closed destination owns the 4th tab.
  * - Density (`mobile.density`) — country default of 5 tabs or compact 3.
+ * - Shell (`customer.shell`) — which customer app design (legacy or v2) the
+ *   market opens on, answered before analytics consent exists.
  *
  * Home, Wallet, and Profile never move. Admin cannot invent a href. A 6th
  * tab is not a slot. GoGoPass / GoGoTrack / referral reward / credit score /
@@ -34,9 +36,11 @@ export const APP_CHROME_SLOTS = [
   "feature.spend",
   "feature.compare",
   "feature.onboarding",
+  "feature.welcome_v2",
   "feature.chat",
   "feature.support_chat",
   "mobile.density",
+  "customer.shell",
 ] as const;
 export type AppChromeSlot = (typeof APP_CHROME_SLOTS)[number];
 
@@ -78,6 +82,18 @@ export const COMPILED_DEFAULT_FEATURE_BADGE: AppChromeFeatureBadge = "none";
 export const MOBILE_NAV_DENSITIES = [3, 5] as const;
 export type MobileNavDensity = (typeof MOBILE_NAV_DENSITIES)[number];
 
+/**
+ * Which customer app design a market opens on.
+ *
+ * legacy = today's shell. v2 = the GoGoCash 2.0 shell.
+ *
+ * A chrome cell rather than only the PostHog `customer-shell-v2` flag because
+ * PostHog cannot answer before the member answers the consent prompt, and
+ * that is the whole first launch. The flag stays for consented experiments.
+ */
+export const CUSTOMER_SHELLS = ["legacy", "v2"] as const;
+export type CustomerShell = (typeof CUSTOMER_SHELLS)[number];
+
 /** Member override. `"country"` follows the admin default. */
 export type UserMobileNavDensity = MobileNavDensity | "country";
 
@@ -99,6 +115,18 @@ export const COMPILED_DEFAULT_COMPARE: HiddenLiveFeatureState = "hidden";
  * marks itself seen. Off until a superadmin turns it on for the market.
  */
 export const COMPILED_DEFAULT_ONBOARDING: HiddenLiveFeatureState = "hidden";
+/**
+ * Welcome & Get started v2 (new Welcome slides, merged sign-in copy, the
+ * "You're in" screen, guest Home cards and the push pre-prompt): absent rows
+ * mean Off, for the same reason as onboarding. Nothing in it may appear
+ * until a superadmin turns the market on.
+ */
+export const COMPILED_DEFAULT_WELCOME_V2: HiddenLiveFeatureState = "hidden";
+/**
+ * Absent, unknown or unreachable → legacy. A missing answer must never move a
+ * member onto a shell nobody chose for their market.
+ */
+export const COMPILED_DEFAULT_CUSTOMER_SHELL: CustomerShell = "legacy";
 /**
  * In-app chat surfaces (in-app support chat plan, D-16): absent rows mean Off.
  *
@@ -126,6 +154,7 @@ export type AppChromeFeatures = {
   spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
   onboarding: HiddenLiveFeatureState;
+  welcome_v2: HiddenLiveFeatureState;
   chat: HiddenLiveFeatureState;
   support_chat: HiddenLiveFeatureState;
 };
@@ -146,6 +175,7 @@ export type ResolvedAppChrome = {
   /** Follows GoGoQuest feature, not the 4th tab. */
   profile_quest_history: boolean;
   mobile: { density: MobileNavDensity };
+  customer: { shell: CustomerShell };
 };
 
 export const COMPILED_DEFAULT_FEATURE_BADGES: AppChromeFeatureBadges = {
@@ -159,6 +189,7 @@ export const COMPILED_DEFAULT_FEATURE_BADGES: AppChromeFeatureBadges = {
   spend: COMPILED_DEFAULT_FEATURE_BADGE,
   compare: COMPILED_DEFAULT_FEATURE_BADGE,
   onboarding: COMPILED_DEFAULT_FEATURE_BADGE,
+  welcome_v2: COMPILED_DEFAULT_FEATURE_BADGE,
   chat: COMPILED_DEFAULT_FEATURE_BADGE,
   support_chat: COMPILED_DEFAULT_FEATURE_BADGE,
 };
@@ -176,6 +207,7 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
     spend: COMPILED_DEFAULT_SPEND,
     compare: COMPILED_DEFAULT_COMPARE,
     onboarding: COMPILED_DEFAULT_ONBOARDING,
+    welcome_v2: COMPILED_DEFAULT_WELCOME_V2,
     chat: COMPILED_DEFAULT_CHAT,
     support_chat: COMPILED_DEFAULT_CHAT,
   },
@@ -183,6 +215,7 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
   desktop: { quest_pill: true },
   profile_quest_history: true,
   mobile: { density: COMPILED_DEFAULT_MOBILE_DENSITY },
+  customer: { shell: COMPILED_DEFAULT_CUSTOMER_SHELL },
 };
 
 /**
@@ -248,6 +281,18 @@ export function isHiddenLiveFeatureState(
     typeof value === "string" &&
     (HIDDEN_LIVE_FEATURE_STATES as readonly string[]).includes(value)
   );
+}
+
+export function isCustomerShell(value: unknown): value is CustomerShell {
+  return (
+    typeof value === "string" &&
+    (CUSTOMER_SHELLS as readonly string[]).includes(value)
+  );
+}
+
+/** Anything but an exact `legacy` / `v2` → legacy. */
+export function resolveCustomerShell(value: unknown): CustomerShell {
+  return isCustomerShell(value) ? value : COMPILED_DEFAULT_CUSTOMER_SHELL;
 }
 
 export function isAppChromeFeatureBadge(
@@ -325,12 +370,14 @@ export function isKnownChromeDestination(
     slot === "feature.spend" ||
     slot === "feature.compare" ||
     slot === "feature.onboarding" ||
+    slot === "feature.welcome_v2" ||
     slot === "feature.chat" ||
     slot === "feature.support_chat"
   ) {
     return isHiddenLiveFeatureState(destination);
   }
   if (slot === "mobile.density") return isMobileNavDensity(destination);
+  if (slot === "customer.shell") return isCustomerShell(destination);
   return false;
 }
 
@@ -419,6 +466,7 @@ function finishChrome(
   features: AppChromeFeatures,
   feature_badges: AppChromeFeatureBadges,
   density: MobileNavDensity,
+  shell: CustomerShell,
 ): ResolvedAppChrome {
   const tab = violatesQuestTabRequiresQuestFeature(bottom_nav_4, features.quest)
     ? "hidden"
@@ -430,6 +478,7 @@ function finishChrome(
     desktop: { quest_pill: desktopQuestPillVisible(features.quest) },
     profile_quest_history: profileQuestHistoryVisible(features.quest),
     mobile: { density },
+    customer: { shell },
   };
 }
 
@@ -440,6 +489,7 @@ function finishChrome(
  * Absent 4th-tab cell → launch seed (VN/PH Favorites) else Quest.
  * Absent feature cells → compiled live/on.
  * Absent density cell → 5 (today's bar).
+ * Absent onboarding / Welcome 2.0 cells → Off. Absent shell cell → legacy.
  * A Quest tab with Quest off is coerced to hidden on read (writes 409).
  */
 export function resolveAppChrome(
@@ -470,6 +520,10 @@ export function resolveAppChrome(
   const recordedDensity = lastDestination(rows, code, "mobile.density");
   const density = resolveMobileNavDensity(recordedDensity);
 
+  const shell = resolveCustomerShell(
+    lastDestination(rows, code, "customer.shell"),
+  );
+
   const features: AppChromeFeatures = {
     golink,
     quest,
@@ -497,6 +551,13 @@ export function resolveAppChrome(
       code,
       "feature.onboarding",
       COMPILED_DEFAULT_ONBOARDING,
+    ),
+    // Same load-bearing 4th argument: Welcome 2.0 fails closed, not live.
+    welcome_v2: recordedHiddenLive(
+      rows,
+      code,
+      "feature.welcome_v2",
+      COMPILED_DEFAULT_WELCOME_V2,
     ),
     // Same load-bearing 4th argument: absent means Off for chat.
     chat: recordedHiddenLive(rows, code, "feature.chat", COMPILED_DEFAULT_CHAT),
@@ -554,6 +615,12 @@ export function resolveAppChrome(
       "feature.onboarding",
       features.onboarding,
     ),
+    welcome_v2: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.welcome_v2",
+      features.welcome_v2,
+    ),
     chat: recordedFeatureBadge(rows, code, "feature.chat", features.chat),
     support_chat: recordedFeatureBadge(
       rows,
@@ -563,7 +630,7 @@ export function resolveAppChrome(
     ),
   };
 
-  return finishChrome(bottom_nav_4, features, feature_badges, density);
+  return finishChrome(bottom_nav_4, features, feature_badges, density, shell);
 }
 
 export function resolveAppChromeMatrix(

@@ -499,6 +499,12 @@ describe('API route inventory', () => {
     // /admin/missing-orders/{id}/submit and PUT .../{id}/unsubmit (+2 paths,
     // +2 total, +2 role_gated, `support` + brands:manage like a case note).
     // They move a claim between New and Submitted and pay nothing.
+    // 2026-09-26: brand-country pages add BrandPagesController at
+    // /admin/brand-pages: GET list, GET /{brandId}/{country}, PATCH
+    // /{brandId}/{country} and PUT /{brandId}/{country}/main-link (+1
+    // controller, +3 paths, +4 total, +4 role_gated). Reads are `viewer`;
+    // writes are `superadmin` with no catalog permission, the same bar as the
+    // offer update they save through. Admin only; nothing customer-facing.
     // 2026-09-27: in-app support chat plan, Wave 1 (S2 + S3) adds 7 routes
     // on 7 paths (+2 controllers, +7 paths, +7 total, +4 authenticated,
     // +3 role_gated), each named in the test below:
@@ -532,12 +538,12 @@ describe('API route inventory', () => {
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 567,
-      controllers: 86,
-      paths: 491,
+      total: 571,
+      controllers: 87,
+      paths: 494,
       public: 92,
       authenticated: 133,
-      role_gated: 335,
+      role_gated: 339,
       partner_scoped: 1,
       internal: 6,
     });

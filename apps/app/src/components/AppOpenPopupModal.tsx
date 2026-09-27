@@ -31,6 +31,11 @@ import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { resolveCatalogCountry } from "@mobile/i18n/regionCatalogFilter";
 import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { useLaunchRevealed } from "@mobile/launch/launchStore";
+import {
+  useConsentPromptBlockedByOthers,
+  useConsentPromptBlocker,
+} from "@mobile/pdpa/consentPromptBlockers";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
@@ -68,8 +73,15 @@ const ENTRANCE_SCALE_FROM = 0.96;
  * `appOpenPopupLayout` for the sizing rule and why it reserves what it does.
  *
  * Popups render one at a time in the server's `order`. `duration` "3"/"5"
- * auto-advances after that many seconds; "until_close" waits. The close control
- * is present and live for ALL durations — a modal a user cannot close is a trap.
+ * auto-advances after that many seconds on screen; "until_close" waits. The
+ * close control is present and live for ALL durations — a modal a user cannot
+ * close is a trap.
+ *
+ * Never on top of another prompt: each popup waits for the Launch V2 reveal
+ * and for every other consent blocker (the Terms notice, a sign-in screen, a
+ * sheet) to clear before it first shows; once on screen it stays until closed.
+ * The first-run consent alert, in turn, waits for this popup from mount until
+ * the fetch settles with nothing (left) to show.
  */
 export function AppOpenPopupModal() {
   const styles = useThemedStyles(createAppOpenPopupStyles);
@@ -78,7 +90,11 @@ export function AppOpenPopupModal() {
     useWindowDimensions();
 
   const [popups, setPopups] = useState<readonly AppOpenPopup[]>([]);
+  /** The region read and the fetch are over (or this mount lost the slot). */
+  const [settled, setSettled] = useState(false);
   const [index, setIndex] = useState(0);
+  /** The popup (by index) that has been on screen; it stays up until closed. */
+  const [shownIndex, setShownIndex] = useState<number | null>(null);
   /** Artwork width-over-height once expo-image reports it; null until then. */
   const [imageRatio, setImageRatio] = useState<number | null>(null);
 
@@ -102,6 +118,7 @@ export function AppOpenPopupModal() {
         return;
       }
       if (!consumeAppOpenPopupSlot()) {
+        setSettled(true);
         return;
       }
       try {
@@ -112,10 +129,12 @@ export function AppOpenPopupModal() {
         );
         if (active) {
           setPopups(resolved);
+          setSettled(true);
         }
       } catch {
         if (active) {
           setPopups([]);
+          setSettled(true);
         }
       }
     })();
@@ -130,8 +149,49 @@ export function AppOpenPopupModal() {
     setIndex((previous) => previous + 1);
   }, []);
 
+  const imageUri = useMemo(
+    () => (current ? resolveAppOpenPopupImageUri(current, viewportWidth) : ""),
+    [current, viewportWidth],
+  );
+  const destination = current ? safeHttpUrl(current.link) : null;
+
+  // The consent alert waits from mount until the fetch settles with nothing
+  // to show, and while any popup still ahead can show. Android stacks this
+  // popup's Dialog over the OS AlertDialog, so a fetch in flight must hold it.
+  const showableAhead = useMemo(
+    () =>
+      popups
+        .slice(index)
+        .some((popup) => resolveAppOpenPopupImageUri(popup, viewportWidth) !== ""),
+    [index, popups, viewportWidth],
+  );
+  const consentToken = useConsentPromptBlocker(!settled || showableAhead);
+  // Its turn comes after the launch reveal and every OTHER prompt (the Terms
+  // notice, a sign-in screen, a sheet); never its own hold above.
+  const blockedByOthers = useConsentPromptBlockedByOthers(consentToken);
+  const revealed = useLaunchRevealed();
+  const visible = Boolean(
+    current &&
+      imageUri &&
+      (shownIndex === index || (revealed && !blockedByOthers)),
+  );
+  // Latched per popup: once on screen it stays up until closed, even if a
+  // later prompt (a Terms status re-poll) starts holding.
   useEffect(() => {
-    if (!current) {
+    if (visible) setShownIndex(index);
+  }, [index, visible]);
+
+  // A popup with no artwork at all is never rendered; move past it so the
+  // popups after it still get their turn.
+  useEffect(() => {
+    if (current && !imageUri) {
+      setIndex((previous) => (previous === index ? previous + 1 : previous));
+    }
+  }, [current, imageUri, index]);
+
+  // The clock runs only while it is on screen, not while it waits its turn.
+  useEffect(() => {
+    if (!current || !visible) {
       return undefined;
     }
     const autoDismissMs = appOpenPopupAutoDismissMs(current.duration);
@@ -140,13 +200,7 @@ export function AppOpenPopupModal() {
     }
     const timer = setTimeout(dismiss, autoDismissMs);
     return () => clearTimeout(timer);
-  }, [current, dismiss]);
-
-  const imageUri = useMemo(
-    () => (current ? resolveAppOpenPopupImageUri(current, viewportWidth) : ""),
-    [current, viewportWidth],
-  );
-  const destination = current ? safeHttpUrl(current.link) : null;
+  }, [current, dismiss, visible]);
 
   // Keyed on the URI, not on the popup: crossing the desktop breakpoint swaps
   // mobile artwork for desktop artwork under the SAME popup id, and a ratio
@@ -187,7 +241,8 @@ export function AppOpenPopupModal() {
   // Compositor-only entrance: opacity + scale, never layout or colour. Reduce
   // motion snaps straight to the end state (duration 0), per theme/motion.ts.
   const entrance = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
-  const entranceKey = current?.id ?? "";
+  // Plays when the popup first shows, not while it waits its turn.
+  const entranceKey = visible && current ? current.id : "";
   useEffect(() => {
     if (!entranceKey) {
       return;
@@ -204,7 +259,7 @@ export function AppOpenPopupModal() {
     }).start();
   }, [entrance, entranceKey, reducedMotion]);
 
-  if (!current || !imageUri) {
+  if (!current || !imageUri || !visible) {
     return null;
   }
 

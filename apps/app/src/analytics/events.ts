@@ -24,11 +24,17 @@ import {
 } from "@gogocash/analytics-schema";
 
 import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
+import type {
+  LaunchVariantCompletedArgs,
+  LaunchVariantShownArgs,
+  LaunchVariantSkippedArgs,
+} from "@mobile/launch/launchContract";
 import {
   decideApiRequestFailedEmit,
   decideApiSlowResponseEmit,
 } from "@mobile/analytics/apiTelemetryBudget";
 import { notifyClickoutForLiveActivity } from "@mobile/liveactivity/notifyClickout";
+import { noteCashbackClickOut } from "@mobile/push/firstClickOutPrompt";
 import {
   identifyClientUser,
   resetClientUser,
@@ -263,6 +269,10 @@ export function trackAffiliateLinkOpened(
     brandName: args.brandName,
     openMethod: args.openMethod,
   });
+  // Same chokepoint, same guarantees: arms the first click-out push
+  // pre-prompt (push/firstClickOutPrompt.ts). Never throws, and runs whether
+  // or not analytics consent was given, because it is not analytics.
+  noteCashbackClickOut();
 }
 
 export function trackAffiliateLinkFailed(
@@ -642,6 +652,45 @@ export function trackAppForegrounded(args: {
       screens_viewed: args.screensViewed,
     }),
   );
+}
+
+/**
+ * Launch V2 overlay (splash brief §12). Called only by `LaunchOverlay`. The bus
+ * drops all three without `product_analytics` consent — brand-new installs see
+ * the intro before the consent prompt, so its events mostly never send, and
+ * nothing is stored for replay (owner decision 6). Timings round to whole ms.
+ */
+export function trackLaunchVariantShown(args: LaunchVariantShownArgs): void {
+  trackClientEvent(ANALYTICS_EVENTS.launchVariantShown, {
+    variant: args.variant,
+    reason: args.reason,
+    motion: args.motion,
+    decision_ms: Math.round(args.decisionMs),
+  });
+}
+
+export function trackLaunchVariantSkipped(
+  args: LaunchVariantSkippedArgs,
+): void {
+  trackClientEvent(ANALYTICS_EVENTS.launchVariantSkipped, {
+    variant: args.variant,
+    phase: args.phase,
+    at_ms: Math.round(args.atMs),
+  });
+}
+
+export function trackLaunchVariantCompleted(
+  args: LaunchVariantCompletedArgs,
+): void {
+  trackClientEvent(ANALYTICS_EVENTS.launchVariantCompleted, {
+    variant: args.variant,
+    reason: args.reason,
+    motion: args.motion,
+    duration_ms: Math.round(args.durationMs),
+    wait_ms: Math.round(args.waitMs),
+    capped: args.capped,
+    skipped: args.skipped,
+  });
 }
 
 /**

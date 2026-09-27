@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 
 import { X as CloseIcon } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
@@ -20,6 +20,17 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 /**
+ * One OS text-size cap for the message and its "Change" action, so "Change"
+ * can never outgrow the message beside it. Above the default size the message
+ * wraps instead of truncating: at 1.5x on a 375pt phone the message column is
+ * about 186pt, so English needs two lines and Vietnamese three. Uncapped at
+ * iOS AX Extra Large (2.643) the message collapsed to "Showi…" next to a
+ * full-size "Change" (device pass 2026-09-27).
+ */
+const REGION_NOTICE_MAX_FONT_SCALE = 1.5;
+const REGION_NOTICE_LARGE_TEXT_LINES = 3;
+
+/**
  * One-time confirm strip for the DETECTED (never user-confirmed) region:
  * "Showing deals for Malaysia 🇲🇾 — Change". Renders only while
  * `regionSource === "detected"` and never after a dismiss (persisted).
@@ -34,6 +45,8 @@ export function DetectedRegionBanner({
 }) {
   const styles = useThemedStyles(createDetectedRegionBannerStyles);
   const tc = useCopy();
+  // Default text size keeps today's one-line strip; larger text wraps.
+  const largeText = useWindowDimensions().fontScale > 1;
   const { region, regionSource } = useRegion();
   const { options: regionOptions } = useRegionPickerOptions();
   const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
@@ -65,7 +78,11 @@ export function DetectedRegionBanner({
 
   return (
     <View style={[styles.bannerRow, surface === "neutral" ? styles.neutralRow : null]}>
-      <Text numberOfLines={1} style={[styles.bannerText, surface === "neutral" ? styles.neutralText : null]}>
+      <Text
+        maxFontSizeMultiplier={REGION_NOTICE_MAX_FONT_SCALE}
+        numberOfLines={largeText ? REGION_NOTICE_LARGE_TEXT_LINES : 1}
+        style={[styles.bannerText, surface === "neutral" ? styles.neutralText : null]}
+      >
         {`${tc("Showing deals for")} ${label}`}
       </Text>
       <MotionPressable
@@ -74,7 +91,13 @@ export function DetectedRegionBanner({
         pressScale={motion.scale.subtlePress}
         style={styles.bannerChangeButton}
       >
-        <Text style={[styles.bannerChangeText, surface === "neutral" ? styles.neutralText : null]}>{tc("Change")}</Text>
+        <Text
+          maxFontSizeMultiplier={REGION_NOTICE_MAX_FONT_SCALE}
+          numberOfLines={1}
+          style={[styles.bannerChangeText, surface === "neutral" ? styles.neutralText : null]}
+        >
+          {tc("Change")}
+        </Text>
       </MotionPressable>
       <Pressable
         accessibilityLabel={tc("Dismiss region notice")}

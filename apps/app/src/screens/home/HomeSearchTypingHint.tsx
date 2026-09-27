@@ -59,9 +59,17 @@ export function nextTypingStep(
  * 2026-09-27): admin featured search terms, else the admin Top Brands names.
  * Decorative only — the search button keeps its own label, so screen readers
  * never hear the typing. Static "Find your next shop" under Reduce Motion,
- * while Home is not focused, or when there is nothing real to suggest.
+ * while Home is not focused, or when there is nothing real to suggest. The
+ * static placeholder and the typed term are one Text, so the host's
+ * `maxFontSizeMultiplier` caps both the same way at large OS text sizes.
  */
-export function HomeSearchTypingHint({ style }: { style: StyleProp<TextStyle> }) {
+export function HomeSearchTypingHint({
+  maxFontSizeMultiplier,
+  style,
+}: {
+  maxFontSizeMultiplier?: number;
+  style: StyleProp<TextStyle>;
+}) {
   const tc = useCopy();
   const reducedMotion = useReducedMotion();
   const topBrands = useCustomerAccountResource<unknown, TopBrandsPayload>({
@@ -115,6 +123,7 @@ export function HomeSearchTypingHint({ style }: { style: StyleProp<TextStyle> })
       accessibilityElementsHidden
       aria-hidden
       importantForAccessibility="no-hide-descendants"
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
       numberOfLines={1}
       style={style}
       testID="home-v2-search-hint"
