@@ -22,13 +22,6 @@ export const productImageAssets: Record<string, ImageSourcePropType> = {
   "quest-banner-en": questBannerImage,
 };
 
-export const categoryDirectoryImageAssets: Record<string, ImageSourcePropType> = {
-  "popular-beauty": popularBeautyImage,
-  "popular-dinner": popularDinnerImage,
-  "popular-electronic": popularElectronicImage,
-  "quest-banner-en": questBannerImage,
-};
-
 export const shopDirectoryImageAssets: Record<string, ImageSourcePropType> = {
   "home-banner": homeBannerImage,
   "popular-beauty": popularBeautyImage,

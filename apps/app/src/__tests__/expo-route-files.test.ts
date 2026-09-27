@@ -12,6 +12,7 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
 const expoRouteFiles: Record<MobileRouteId, string> = {
+  services: "app/services.tsx",
   accountSetup: "app/account-setup.tsx",
   activity: "app/activity.tsx",
   ageVerification: "app/age-verification.tsx",

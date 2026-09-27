@@ -3,7 +3,7 @@
  * Configure admin, api, and customer app for local dev against staging data.
  *
  * Modes (auto-selected):
- *   remote-api  — admin + app call https://api-staging.gogocash.co (default; no GCP needed)
+ *   remote-api  — admin + app call https://api-preview.gogocash.co (default; no GCP needed)
  *   full-local  — all three use http://localhost:8080; api/.env filled from GCP Secret Manager
  *
  * Usage:
@@ -20,7 +20,9 @@ import { randomBytes } from "node:crypto";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "..");
 
-const STAGING_API = "https://api-staging.gogocash.co";
+// api-staging.gogocash.co has no bound Railway service (edge 404 since
+// 2026-09-07); the staging lane's API is the preview service.
+const STAGING_API = "https://api-preview.gogocash.co";
 const LOCAL_API = "http://localhost:8080";
 const STAGING_PROJECT = "gogocash-staging";
 

@@ -2,6 +2,8 @@ import { useId } from "react";
 import { StyleSheet } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
+import { toSvgStop } from "@mobile/components/gradientStop";
+
 /*
  * The one way this app paints a linear gradient.
  *
@@ -17,6 +19,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
  * needs `overflow: "hidden"` or the fill's corners poke out on native.
  */
 export type GradientFillStop = readonly [offset: string, color: string];
+
 
 /** CSS-angle equivalents, as unit-box gradient lines centred on the box. */
 export const GRADIENT_DIRECTIONS = {
@@ -73,7 +76,7 @@ export function LinearGradientFill({
       <Defs>
         <LinearGradient id={id} x1={line.x1} x2={line.x2} y1={line.y1} y2={line.y2}>
           {stops.map(([offset, color]) => (
-            <Stop key={offset} offset={offset} stopColor={color} />
+            <Stop key={offset} offset={offset} {...toSvgStop(color)} />
           ))}
         </LinearGradient>
       </Defs>

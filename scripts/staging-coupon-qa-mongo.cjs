@@ -8,7 +8,8 @@ const SENTINEL_COLLECTION = "environment_sentinels";
 const SENTINEL_ID = "gogocash-issue-339-coupon-qa-v1";
 const SENTINEL_PURPOSE = "issue-339-coupon-contract-qa";
 const FIXTURE_SOURCE = "qa-issue-339";
-const ALLOWED_ENVIRONMENTS = new Set(["dev", "staging"]);
+// `preview` is the only non-production Railway lane; dev and staging are retired.
+const ALLOWED_ENVIRONMENTS = new Set(["preview"]);
 
 class CouponQaSafetyError extends Error {
   constructor(message) {

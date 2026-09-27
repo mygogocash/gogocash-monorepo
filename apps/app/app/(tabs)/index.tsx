@@ -5,6 +5,7 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { deferRootNavigation } from "@mobile/navigation/deferRootNavigation";
 import { useOnboardingGate } from "@mobile/onboarding/useOnboardingGate";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
+import { CustomerMenuScreen } from "@mobile/navigation/CustomerMenuScreen";
 
 export default function HomeRoute() {
   const router = useRouter();
@@ -29,5 +30,9 @@ export default function HomeRoute() {
     );
   }
 
-  return <CustomerHomeScreen />;
+  return (
+    <CustomerMenuScreen title="Home">
+      <CustomerHomeScreen />
+    </CustomerMenuScreen>
+  );
 }

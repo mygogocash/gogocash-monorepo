@@ -52,60 +52,170 @@ describe('staging-coupon-qa safety guards', () => {
       },
     });
 
-  it('defaults to dev planning with no network or writes', () => {
+  const PREVIEW_API_URL = 'https://api-preview.gogocash.co';
+
+  const expectNoNetworkOrNode = () => {
+    expect(existsSync(curlMarker)).toBe(false);
+    expect(existsSync(nodeMarker)).toBe(false);
+  };
+
+  it('defaults to preview planning with no network or writes', () => {
     const result = run();
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('NO NETWORK / NO WRITES');
-    expect(result.stdout).toContain('https://api-staging.gogocash.co (dev)');
-    expect(existsSync(curlMarker)).toBe(false);
-    expect(existsSync(nodeMarker)).toBe(false);
+    expect(result.stdout).toContain(
+      'https://api-preview.gogocash.co (preview)',
+    );
+    expect(result.stdout).toContain(
+      'Apply signs preview evidence only after exact-ID cleanup proves absence.',
+    );
+    expect(result.stdout).not.toContain('DEV_EVIDENCE_FILE');
+    expectNoNetworkOrNode();
+    expect(existsSync(join(sandbox, 'evidence'))).toBe(false);
+  });
+
+  it('dry-run accepts the exact preview pair', () => {
+    const result = run({ QA_ENV: 'preview', API_URL: PREVIEW_API_URL });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('NO NETWORK / NO WRITES');
+    expect(result.stdout).toContain(`${PREVIEW_API_URL} (preview)`);
+    expectNoNetworkOrNode();
     expect(existsSync(join(sandbox, 'evidence'))).toBe(false);
   });
 
   it.each([
-    ['dev', 'https://api.gogocash.co'],
-    ['dev', 'https://api-preview.gogocash.co'],
+    ['preview', 'https://api.gogocash.co'],
+    ['preview', 'https://api-staging.gogocash.co'],
     // api-beta is a LEGACY PRODUCTION alias, not a lane: it fingerprints
     // identically to api.gogocash.co on /offer/deployment-proof, so it must be
     // refused even though its name reads like a non-prod host.
-    ['staging', 'https://api-beta.gogocash.co'],
-    ['dev', 'http://api-staging.gogocash.co'],
+    ['preview', 'https://api-beta.gogocash.co'],
+    ['preview', 'http://api-preview.gogocash.co'],
+    ['preview', 'https://api-preview.gogocash.co/'],
   ])('refuses mismatched or unsafe target %s %s', (qaEnv, apiUrl) => {
     const result = run({ QA_ENV: qaEnv, API_URL: apiUrl });
     expect(result.status).toBe(6);
     expect(result.stderr).toMatch(
       /Production target is forbidden|API_URL is not permitted/,
     );
-    expect(existsSync(curlMarker)).toBe(false);
-    expect(existsSync(nodeMarker)).toBe(false);
+    expectNoNetworkOrNode();
   });
+
+  it.each([
+    ['dev', 'https://api.gogocash.co'],
+    ['staging', 'https://api-beta.gogocash.co'],
+  ])(
+    'refuses a production target for retired QA_ENV %s before the retired-lane message',
+    (qaEnv, apiUrl) => {
+      const result = run({ QA_ENV: qaEnv, API_URL: apiUrl });
+      expect(result.status).toBe(6);
+      expect(result.stderr).toContain('Production target is forbidden');
+      expect(result.stderr).not.toContain('is retired');
+      expectNoNetworkOrNode();
+    },
+  );
+
+  it.each([
+    ['dev', 'https://api-staging.gogocash.co', 'apply'],
+    ['staging', 'https://api-staging.gogocash.co', 'apply'],
+    ['dev', PREVIEW_API_URL, 'apply'],
+    ['staging', PREVIEW_API_URL, 'dry-run'],
+  ])(
+    'refuses retired QA_ENV %s (%s, %s) with preview guidance before any network',
+    (qaEnv, apiUrl, mode) => {
+      const result = run({
+        QA_ENV: qaEnv,
+        API_URL: apiUrl,
+        MODE: mode,
+        CONFIRM_NONPROD_WRITE: 'issue-339',
+        MONGO_URI: 'secret-mongo-uri',
+      });
+      expect(result.status).toBe(6);
+      expect(result.stderr).toContain(
+        `[FAIL] QA_ENV=${qaEnv} is retired: Railway has no dev or staging lane. ` +
+          'Use QA_ENV=preview with API_URL=https://api-preview.gogocash.co.',
+      );
+      expect(result.stdout).not.toContain('NO NETWORK / NO WRITES');
+      expect(`${result.stdout}${result.stderr}`).not.toContain(
+        'secret-mongo-uri',
+      );
+      expectNoNetworkOrNode();
+      expect(existsSync(join(sandbox, 'evidence'))).toBe(false);
+    },
+  );
 
   it('requires exact apply confirmation before any network call', () => {
     const result = run({ MODE: 'apply', MONGO_URI: 'secret-mongo-uri' });
     expect(result.status).toBe(3);
-    expect(result.stderr).toContain('CONFIRM_NONPROD_WRITE=issue-339');
+    expect(result.stderr).toContain('CONFIRM_NONPROD_WRITE=issue-339:preview');
     expect(`${result.stdout}${result.stderr}`).not.toContain(
       'secret-mongo-uri',
     );
-    expect(existsSync(curlMarker)).toBe(false);
-    expect(existsSync(nodeMarker)).toBe(false);
+    expectNoNetworkOrNode();
   });
 
-  it('enforces a passing dev evidence file before staging', () => {
+  it.each([
+    'issue-339',
+    'issue-339:dev',
+    'issue-339:staging',
+    'issue-339:production',
+    'issue-339:preview ',
+  ])(
+    'binds apply confirmation to the preview lane (rejects %p)',
+    (confirmation) => {
+      const result = run({
+        MODE: 'apply',
+        QA_ENV: 'preview',
+        API_URL: PREVIEW_API_URL,
+        CONFIRM_NONPROD_WRITE: confirmation,
+        MONGO_URI: 'secret-mongo-uri',
+      });
+      expect(result.status).toBe(3);
+      expect(result.stderr).toContain(
+        '[FAIL] Apply requires CONFIRM_NONPROD_WRITE=issue-339:preview.',
+      );
+      expect(`${result.stdout}${result.stderr}`).not.toContain(
+        'secret-mongo-uri',
+      );
+      expectNoNetworkOrNode();
+    },
+  );
+
+  it('accepts the preview confirmation and then requires MONGO_URI before any network', () => {
     const result = run({
-      API_URL: 'https://api-staging.gogocash.co',
-      QA_ENV: 'staging',
       MODE: 'apply',
-      CONFIRM_NONPROD_WRITE: 'issue-339',
-      MONGO_URI: 'secret-mongo-uri',
+      QA_ENV: 'preview',
+      API_URL: PREVIEW_API_URL,
+      CONFIRM_NONPROD_WRITE: 'issue-339:preview',
+      MONGO_URI: '',
     });
-    expect(result.status).toBe(3);
-    expect(result.stderr).toContain('requires DEV_EVIDENCE_FILE');
-    expect(`${result.stdout}${result.stderr}`).not.toContain(
-      'secret-mongo-uri',
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Missing required variable: MONGO_URI');
+    expectNoNetworkOrNode();
+  });
+
+  it('has no dev->staging stage', () => {
+    const source = readFileSync(SCRIPT, 'utf8');
+    expect(source).toContain('preview-evidence.json');
+    expect(source).toContain('https://api-preview.gogocash.co');
+    expect(source).not.toContain('DEV_EVIDENCE_FILE');
+    expect(source).not.toContain('dev-evidence.json');
+    expect(source).not.toContain('api-staging.gogocash.co');
+    expect(source).not.toContain('node "$EVIDENCE_HELPER" verify');
+  });
+
+  it('clears any previous preview receipt, refusing a symlinked path, before the sentinel check', () => {
+    const source = readFileSync(SCRIPT, 'utf8');
+    const refuse = source.indexOf('[[ -L "$PREVIEW_EVIDENCE_OUTPUT" ]]');
+    const clear = source.indexOf('rm -f "$PREVIEW_EVIDENCE_OUTPUT"');
+    const sentinel = source.indexOf('node "$MONGO_HELPER" sentinel');
+    expect(refuse).toBeGreaterThan(-1);
+    expect(clear).toBeGreaterThan(refuse);
+    // A failed run must never leave an older receipt that looks current.
+    expect(clear).toBeLessThan(sentinel);
+    expect(source).toContain(
+      'export QA_EVIDENCE_OUTPUT_FILE="$PREVIEW_EVIDENCE_OUTPUT"',
     );
-    expect(existsSync(curlMarker)).toBe(false);
-    expect(existsSync(nodeMarker)).toBe(false);
   });
 
   it('requires the external DB sentinel before local state or fixture work', () => {
@@ -119,24 +229,30 @@ describe('staging-coupon-qa safety guards', () => {
     expect(source).toContain('trap cleanup EXIT');
   });
 
-  it('binds staging to signed dev evidence and both environments to the exact deployed revision', () => {
+  it('binds the preview run to the exact deployed revision and signs preview evidence after cleanup', () => {
     const source = readFileSync(SCRIPT, 'utf8');
-    expect(source).toContain('node "$EVIDENCE_HELPER" verify');
     expect(source).toContain('git -C "$REPO_ROOT" rev-parse --verify HEAD');
     expect(source).toContain('git -C "$REPO_ROOT" diff --quiet HEAD');
     expect(source).toContain('"$API_URL/offer/deployment-proof"');
     expect(source).toContain('node "$EVIDENCE_HELPER" revision');
     expect(source).toContain('node "$EVIDENCE_HELPER" create');
+    expect(source).toContain(
+      'PREVIEW_EVIDENCE_OUTPUT="$EVIDENCE_DIR/preview-evidence.json"',
+    );
     expect(source).not.toContain('dev-pass.txt');
     expect(source).not.toMatch(/grep[^\n]*PASS issue-339/);
-    expect(source.indexOf('node "$EVIDENCE_HELPER" verify')).toBeLessThan(
+    expect(source.indexOf('/offer/deployment-proof')).toBeLessThan(
       source.indexOf('node "$MONGO_HELPER" prepare'),
     );
-    expect(source.indexOf('/offer/deployment-proof')).toBeLessThan(
+    expect(source.indexOf('node "$EVIDENCE_HELPER" revision')).toBeLessThan(
       source.indexOf('node "$MONGO_HELPER" prepare'),
     );
     expect(source.indexOf('node "$MONGO_HELPER" cleanup')).toBeLessThan(
       source.indexOf('node "$EVIDENCE_HELPER" create'),
+    );
+    // Evidence is only signed after the public contract passed.
+    expect(source).toContain(
+      'if [[ "$PUBLIC_CONTRACT_VERIFIED" != "1" ]]; then',
     );
   });
 

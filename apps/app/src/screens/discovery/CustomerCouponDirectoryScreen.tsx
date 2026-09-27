@@ -1,3 +1,5 @@
+import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 
@@ -25,6 +27,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
  */
 export function CustomerCouponDirectoryScreen() {
   const router = useRouter();
+  const variant = useCustomerShellVariant();
   const styles = useThemedStyles(createStyles);
   const tc = useCopy();
 
@@ -44,27 +47,41 @@ export function CustomerCouponDirectoryScreen() {
     router.push(`/shop/${encodeURIComponent(coupon.brandId)}`);
   };
 
-  return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.section}>
-        <ShopCouponDeals
-          // Fallbacks for a row whose brand did not populate. Every row in this
-          // list should carry its own brand; an empty string is preferable to
-          // printing another brand's name over someone else's coupon.
-          brandId=""
-          brandName=""
-          coupons={coupons}
-          emptySubtitle={tc(
-            "Check back soon for new deals from your favourite brands.",
-          )}
-          emptyTitle={tc("No coupons right now")}
-          onRetry={couponResource.retry}
-          onUseCoupon={openCouponBrand}
-          status={couponResource.status}
-          title={tc("Coupons")}
-        />
-      </View>
-    </ScrollView>
+  const content = (
+    <View style={variant === "v2" ? undefined : styles.section}>
+      <ShopCouponDeals
+        // Fallbacks for a row whose brand did not populate. Every row in this
+        // list should carry its own brand; an empty string is preferable to
+        // printing another brand's name over someone else's coupon.
+        brandId=""
+        brandName=""
+        coupons={coupons}
+        emptySubtitle={tc(
+          "Check back soon for new deals from your favourite brands.",
+        )}
+        emptyTitle={tc("No coupons right now")}
+        onRetry={couponResource.retry}
+        onUseCoupon={openCouponBrand}
+        status={couponResource.status}
+        title={variant === "v2" ? tc("Deals") : tc("Coupons")}
+        compactEmpty={variant === "v2"}
+        emptyAction={variant === "v2" ? {
+          label: tc("Browse shops"),
+          onPress: () => router.push("/shops"),
+        } : undefined}
+      />
+    </View>
+  );
+  return variant === "v2" ? (
+    <AccountPageShell
+      activeRouteId="coupons"
+      title={tc("Deals")}
+      onRefresh={couponResource.retry}
+    >
+      {content}
+    </AccountPageShell>
+  ) : (
+    <ScrollView contentContainerStyle={styles.content}>{content}</ScrollView>
   );
 }
 
