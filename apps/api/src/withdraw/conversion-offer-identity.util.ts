@@ -18,9 +18,17 @@ export function buildConversionOfferLookupVariables() {
 /**
  * Manual conversions use the cap snapshotted at click time. Missing manual
  * policy is fail-closed at zero; only non-manual rows keep the legacy
- * offer/global fallback.
+ * offer/global fallback. A cap of 0 or less is Off (#2837), so it falls back
+ * to the global cap, the same as `effectiveMaxCap`.
  */
 export function buildConversionMaxCapExpression(globalMaxCap: number) {
+  const capOrGlobal = (field: string) => ({
+    $cond: [
+      { $and: [{ $isNumber: field }, { $gt: [field, 0] }] },
+      field,
+      globalMaxCap,
+    ],
+  });
   return {
     $cond: [
       {
@@ -29,8 +37,14 @@ export function buildConversionMaxCapExpression(globalMaxCap: number) {
           { $eq: ['$attribution_source', 'shop_detail_manual'] },
         ],
       },
-      { $ifNull: ['$catalog_max_cap', null] },
-      { $ifNull: ['$offer.max_cap', globalMaxCap] },
+      {
+        $cond: [
+          { $isNumber: '$catalog_max_cap' },
+          capOrGlobal('$catalog_max_cap'),
+          null,
+        ],
+      },
+      capOrGlobal('$offer.max_cap'),
     ],
   };
 }

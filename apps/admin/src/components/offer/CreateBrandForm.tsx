@@ -633,6 +633,10 @@ export default function CreateBrandForm() {
         toast.error("Max cap must be a number.");
         return;
       }
+      if (n < 0) {
+        toast.error("Max cap must be 0 or more. Use 0 for no shop cap.");
+        return;
+      }
       max_cap = n;
     }
 

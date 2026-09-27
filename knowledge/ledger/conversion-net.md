@@ -27,7 +27,8 @@ For non-quest conversions:
    - Env: `MAX_CAP_ENFORCE_FROM` (ISO UTC)
    - Default: `2026-07-26T16:02:40.000Z` (#955 — Max cap first shown on
      customer shop detail)
-   - Cap value: `offer.max_cap ?? fee.max_cap`
+   - Cap value: `offer.max_cap` when it is above 0, else `fee.max_cap`.
+     An offer cap of 0 (or less) means Off, not a 0 THB ceiling (#2837).
    - Pre-cutoff (or missing/invalid `datetime_conversion`): **fee only**,
      ignore Max cap even if admin has caps set
 

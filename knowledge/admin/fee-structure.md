@@ -31,7 +31,8 @@ withdrawals unavailable).
 
 ## Global Max cap (`max_cap` and related)
 
-`fee.max_cap` is the **fallback** ceiling when an offer has no `max_cap`.
+`fee.max_cap` is the **fallback** ceiling when an offer has no `max_cap`, or
+its `max_cap` is 0 or less (0 means Off — #2837).
 Per-offer caps live on the catalog Offer (and active `upsize_max_cap` for shop
 display — #955). Enforcement vs fee-only grandfathering is in
 [conversion-net](../ledger/conversion-net.md), not in this form alone.

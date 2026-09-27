@@ -1057,7 +1057,7 @@ export class BrandService {
             directory_page: trackingLink,
             disabled: false,
             commission_store: dto.commission_store ?? 0,
-            max_cap: dto.max_cap ?? 0,
+            max_cap: dto.max_cap,
             product_type: [],
             source: 'manual',
             sync_mode: 'manual',
