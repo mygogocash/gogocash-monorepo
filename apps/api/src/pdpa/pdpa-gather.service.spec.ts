@@ -27,6 +27,7 @@ function makeService(options?: {
   userOverrides?: Record<string, unknown>;
   myCashbackRows?: Record<string, unknown>[];
   playIntegrity?: { gatherForUser: jest.Mock };
+  dailyCheckin?: { gatherForUser: jest.Mock };
 }) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
@@ -294,6 +295,7 @@ function makeService(options?: {
     commerceOrderModel as never,
     undefined,
     options?.playIntegrity as never,
+    options?.dailyCheckin as never,
   );
 
   return {
@@ -762,5 +764,46 @@ describe('PdpaGatherService > Play Integrity records', () => {
 
     expect(bundle.playIntegrityChallenges).toEqual([]);
     expect(bundle.playIntegrityVerdicts).toEqual([]);
+  });
+});
+
+/**
+ * Daily Rewards — check-in rows and the coupons Daily Rewards assigned to the
+ * member are keyed to them, so an access (PDPA s.30) or portability (s.31)
+ * request must include both. The owning module allowlists the rows (no coupon
+ * code, ledger key or source key) before they reach this bundle.
+ */
+describe('PdpaGatherService > Daily Rewards records', () => {
+  it('gatherForUser > given Daily Rewards rows > then the bundle carries both sections', async () => {
+    const dailyCheckin = {
+      gatherForUser: jest.fn().mockResolvedValue({
+        dailyCheckins: [
+          { dayKey: '2026-09-01', cycleDay: 1, streakLength: 1, points: 5 },
+        ],
+        dailyCheckinCoupons: [
+          { discountMode: 'waive', currency: 'THB', used: false },
+        ],
+      }),
+    };
+    const { service } = makeService({ dailyCheckin });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(dailyCheckin.gatherForUser).toHaveBeenCalledWith(USER_ID);
+    expect(bundle.dailyCheckins).toEqual([
+      { dayKey: '2026-09-01', cycleDay: 1, streakLength: 1, points: 5 },
+    ]);
+    expect(bundle.dailyCheckinCoupons).toEqual([
+      { discountMode: 'waive', currency: 'THB', used: false },
+    ]);
+  });
+
+  it('gatherForUser > given the module is not wired > then empty sections, never a failed export', async () => {
+    const { service } = makeService();
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.dailyCheckins).toEqual([]);
+    expect(bundle.dailyCheckinCoupons).toEqual([]);
   });
 });

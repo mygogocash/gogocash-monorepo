@@ -499,15 +499,46 @@ describe('API route inventory', () => {
     // /admin/missing-orders/{id}/submit and PUT .../{id}/unsubmit (+2 paths,
     // +2 total, +2 role_gated, `support` + brands:manage like a case note).
     // They move a claim between New and Submitted and pay nothing.
+    // 2026-09-27: v2 Home engagement adds 13 routes on 10 paths (+6
+    // controllers, +10 paths, +13 total, +4 public, +2 authenticated,
+    // +7 role_gated), each named with its guards in the test below. Every
+    // public one is display data behind a fail-closed switch read per request:
+    //   DailyCheckinController (+1 controller; mounted by AppModule and by
+    //     RewardedAdsModule for the ad boost), Terms-classified
+    //     `current_required` (owner 2026-09-27: claiming needs the latest
+    //     Terms, 428 otherwise).
+    //     DailyCheckinEnabledGuard runs first on all three, so each answers
+    //     404 DAILY_CHECKIN_DISABLED while DAILY_CHECKIN_ENABLED is off, before
+    //     any auth. GET /rewards/daily-checkin and POST .../claim then run
+    //     FirebaseAuthGuard + TermsAcceptanceGuard + RateLimitGuard, the member
+    //     from the token (+2 authenticated); GET .../schedule, the guest
+    //     preview, is rate limited 60/min (+1 public).
+    //   HomeFeedController (+1 controller, on OfferModule ahead of
+    //     OfferController) — GET /offer/home-feed, rate limited 60/min; 200
+    //     `{items:[],nextCursor:null,snapshotAt:null}` while HOME_FEED_ENABLED
+    //     is off (+1 public).
+    //   FlashSaleController (+1 controller) — GET /flash-sale/current, rate
+    //     limited 60/min; 200 `{status:'none',serverNow,campaign:null}` while
+    //     FLASH_SALE_ENABLED is off (+1 public).
+    //   FlashSaleAdminController (+1 controller) — GET /admin/flash-sales at
+    //     `viewer` + banner:view; POST, PUT /{id} and DELETE /{id} at `support`
+    //     + banner:manage (+2 paths, +4 role_gated). Reachable while the switch
+    //     is off, so preview can seed a campaign first.
+    //   FloatingWidgetController (+1 controller) — GET /floating-widget, rate
+    //     limited 60/min; 200 `{widget:null}` while FLOATING_WIDGET_ENABLED is
+    //     off (+1 public).
+    //   FloatingWidgetAdminController (+1 controller) — GET /{market} at
+    //     `viewer` + banner:view; PUT /{market} and POST /media at `support` +
+    //     banner:manage (+2 paths, +3 role_gated).
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 553,
-      controllers: 83,
-      paths: 478,
-      public: 92,
-      authenticated: 125,
-      role_gated: 329,
+      total: 566,
+      controllers: 89,
+      paths: 488,
+      public: 96,
+      authenticated: 127,
+      role_gated: 336,
       partner_scoped: 1,
       internal: 6,
     });
@@ -527,6 +558,66 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // 2026-09-27 v2 Home engagement: the thirteen routes counted above, with the
+  // guards and roles they must keep. The public reads carry only the rate
+  // limiter; the member routes resolve the subject from the token; the admin
+  // writes sit above `viewer`.
+  it('classifies the Daily Rewards, More feed, Flash Sale and floating widget routes', () => {
+    const member = [
+      'DailyCheckinEnabledGuard',
+      'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
+      'RateLimitGuard',
+    ];
+    for (const [method, path] of [
+      ['GET', '/rewards/daily-checkin'],
+      ['POST', '/rewards/daily-checkin/claim'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'authenticated',
+        guards: member,
+        roles: [],
+      });
+    }
+    expect(
+      findRoute(inventory, 'GET', '/rewards/daily-checkin/schedule'),
+    ).toMatchObject({
+      classification: 'public',
+      guards: ['DailyCheckinEnabledGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    for (const path of [
+      '/offer/home-feed',
+      '/flash-sale/current',
+      '/floating-widget',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'public',
+        guards: ['RateLimitGuard'],
+        roles: [],
+      });
+    }
+    const admin = ['AuthAdminGuard', 'RolesGuard'];
+    for (const [method, path, role] of [
+      ['GET', '/admin/flash-sales', 'viewer'],
+      ['POST', '/admin/flash-sales', 'support'],
+      ['PUT', '/admin/flash-sales/{id}', 'support'],
+      ['DELETE', '/admin/flash-sales/{id}', 'support'],
+      ['GET', '/admin/floating-widget/{market}', 'viewer'],
+      ['PUT', '/admin/floating-widget/{market}', 'support'],
+      ['POST', '/admin/floating-widget/media', 'support'],
+    ] as const) {
+      expect(findRoute(inventory, method, path)).toMatchObject({
+        classification: 'role-gated',
+        guards: admin,
+        roles: [role],
+      });
+    }
+    // The feed must not be swallowed by OfferController's `GET /offer/{id}`:
+    // both exist, and the literal path is its own route.
+    expect(findRoute(inventory, 'GET', '/offer/{id}')).toBeDefined();
   });
 
   it('classifies AdminEmails GET members/catalog/ops-routing as role-gated', () => {

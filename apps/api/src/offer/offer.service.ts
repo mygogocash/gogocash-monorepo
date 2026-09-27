@@ -45,10 +45,14 @@ import {
 import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
+import { assertSafeTrackingLink } from './safe-tracking-link';
 import {
-  assertSafeTrackingLink,
-  safeTrackingUrlOrNull,
-} from './safe-tracking-link';
+  PUBLIC_COUPON_SELECT,
+  isPublicCouponEligible,
+  parseBoolean,
+  parseOptionalNumber,
+  pickPublicCoupon,
+} from './public-coupon-eligibility';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { Coupon } from './schemas/coupon.schema';
@@ -357,38 +361,6 @@ const PUBLIC_OFFER_DETAIL_SELECT = [
   ...OFFER_DETAIL_DERIVATION_FIELDS,
 ].join(' ');
 
-const PUBLIC_COUPON_FIELDS = [
-  '_id',
-  'name',
-  'description',
-  'code',
-  'code_enabled',
-  'offer_id',
-  'start_date',
-  'end_date',
-  'start_time',
-  'end_time',
-  'eligibility',
-  'min_spend',
-  'min_spend_currency',
-  'max_cap',
-  'max_cap_enabled',
-  'max_cap_currency',
-  'discount',
-  'discount_type',
-  'discount_currency',
-  'quantity',
-  'unlimited_amount_enabled',
-  'one_time_use_enabled',
-  'usage_per_user',
-  'terms_and_conditions',
-] as const;
-const PUBLIC_COUPON_SELECT = [
-  ...PUBLIC_COUPON_FIELDS,
-  'disabled',
-  'quantity_used',
-].join(' ');
-
 /**
  * Row cap for the unauthenticated cross-brand coupon browse (#2611).
  *
@@ -415,25 +387,6 @@ function pickPublicOfferDetail(offer: Record<string, any> | null) {
     },
     {},
   );
-}
-
-function parseBoolean(value: unknown, fallback = false): boolean {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') {
-    const normalized = value.trim().toLowerCase();
-    if (normalized === 'true') return true;
-    if (normalized === 'false') return false;
-  }
-  return fallback;
-}
-
-function parseOptionalNumber(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
 }
 
 /**
@@ -551,144 +504,6 @@ function assertCouponUpdateRuntimeShape(body: UpdateCouponDto): void {
   ) {
     invalidCouponField('discount_type');
   }
-}
-
-function couponCalendarDate(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  return value.trim().match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null;
-}
-
-const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
-
-function couponBangkokBoundary(
-  dateValue: unknown,
-  timeValue: unknown,
-  endOfDay: boolean,
-): number | null {
-  const date = couponCalendarDate(dateValue);
-  const dateMatch = date?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!dateMatch) return null;
-
-  const time = typeof timeValue === 'string' ? timeValue.trim() : '';
-  const timeMatch = time.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
-  if (time && !timeMatch) return null;
-
-  const year = Number(dateMatch[1]);
-  const month = Number(dateMatch[2]);
-  const day = Number(dateMatch[3]);
-  const hour = timeMatch ? Number(timeMatch[1]) : endOfDay ? 23 : 0;
-  const minute = timeMatch ? Number(timeMatch[2]) : endOfDay ? 59 : 0;
-  const second = timeMatch?.[3]
-    ? Number(timeMatch[3])
-    : !timeMatch && endOfDay
-      ? 59
-      : 0;
-  const millisecond = !timeMatch && endOfDay ? 999 : 0;
-  const timestamp =
-    Date.UTC(year, month - 1, day, hour, minute, second, millisecond) -
-    BANGKOK_UTC_OFFSET_MS;
-
-  // Date.UTC normalizes impossible dates (for example 31 February). Reject
-  // those rather than silently shifting a coupon's availability window.
-  const bangkokLocal = new Date(timestamp + BANGKOK_UTC_OFFSET_MS);
-  if (
-    bangkokLocal.getUTCFullYear() !== year ||
-    bangkokLocal.getUTCMonth() !== month - 1 ||
-    bangkokLocal.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return timestamp;
-}
-
-function isPublicCouponEligible(
-  coupon: Record<string, any>,
-  now: Date,
-): boolean {
-  const start = couponBangkokBoundary(
-    coupon.start_date,
-    coupon.start_time,
-    false,
-  );
-  const end = couponBangkokBoundary(coupon.end_date, coupon.end_time, true);
-  const nowTime = now.getTime();
-  if (
-    parseBoolean(coupon.disabled) ||
-    start === null ||
-    end === null ||
-    !Number.isFinite(nowTime) ||
-    start > nowTime ||
-    end < nowTime
-  ) {
-    return false;
-  }
-
-  const quantity = parseOptionalNumber(coupon.quantity) ?? 0;
-  const quantityUsed = parseOptionalNumber(coupon.quantity_used) ?? 0;
-  const unlimitedAmountEnabled =
-    coupon.unlimited_amount_enabled === undefined
-      ? quantity <= 0
-      : parseBoolean(coupon.unlimited_amount_enabled);
-  return unlimitedAmountEnabled || (quantity > 0 && quantityUsed < quantity);
-}
-
-function pickPublicCoupon(coupon: Record<string, any>) {
-  const result = PUBLIC_COUPON_FIELDS.reduce<Record<string, any>>(
-    (acc, field) => {
-      if (coupon[field] !== undefined) acc[field] = coupon[field];
-      return acc;
-    },
-    {},
-  );
-  const code = typeof coupon.code === 'string' ? coupon.code.trim() : '';
-  const quantity = parseOptionalNumber(coupon.quantity) ?? 0;
-  const quantityUsed = parseOptionalNumber(coupon.quantity_used) ?? 0;
-  const codeEnabled =
-    coupon.code_enabled === undefined
-      ? Boolean(code)
-      : parseBoolean(coupon.code_enabled);
-  result.code_enabled = codeEnabled;
-  result.code = codeEnabled ? code : '';
-  if (coupon.one_time_use_enabled !== undefined) {
-    result.one_time_use_enabled = parseBoolean(coupon.one_time_use_enabled);
-  }
-  result.unlimited_amount_enabled =
-    coupon.unlimited_amount_enabled === undefined
-      ? quantity <= 0
-      : parseBoolean(coupon.unlimited_amount_enabled);
-  if (coupon.max_cap_enabled !== undefined) {
-    result.max_cap_enabled = parseBoolean(coupon.max_cap_enabled);
-  }
-  const populatedOffer =
-    coupon.offer_id && typeof coupon.offer_id === 'object'
-      ? coupon.offer_id
-      : null;
-  if (populatedOffer) {
-    // `logo_circle` is only populated by the cross-brand browse (#2611), where
-    // the list has to say whose coupon each row is. Absent fields are skipped
-    // below, so the single-brand read's payload is unchanged.
-    result.offer_id = [
-      '_id',
-      'offer_name',
-      'offer_name_display',
-      'logo_circle',
-    ].reduce<Record<string, unknown>>((offer, field) => {
-      if (populatedOffer[field] !== undefined) {
-        offer[field] = populatedOffer[field];
-      }
-      return offer;
-    }, {});
-    const destination = safeCouponDestination(populatedOffer.tracking_link);
-    if (destination) result.destination_url = destination;
-  }
-  result.remaining_quantity = result.unlimited_amount_enabled
-    ? null
-    : Math.max(0, quantity - quantityUsed);
-  return result;
-}
-
-function safeCouponDestination(value: unknown): string | null {
-  return safeTrackingUrlOrNull(value);
 }
 
 function parseBoundedOptionalText(

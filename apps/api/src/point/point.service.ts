@@ -20,6 +20,7 @@ import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import type { PointsGrantedSource } from '@gogocash/analytics-schema';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import {
   Quest,
@@ -422,6 +423,10 @@ export class PointService {
     conversion_id: number,
     action?: string,
     idempotencyKey?: string,
+    // `points_granted.source`: which grant path credited the points. Only the
+    // analytics label; the ledger row is identical. Omitted keeps the
+    // historical `conversion_approval`.
+    analyticsSource: PointsGrantedSource = 'conversion_approval',
   ): Promise<Point> {
     const resolvedAction = action || 'purchase';
     const emitPointsGranted = async () => {
@@ -435,7 +440,7 @@ export class PointService {
         {
           points,
           reason: resolvedAction,
-          source: 'conversion_approval',
+          source: analyticsSource,
         },
       );
     };

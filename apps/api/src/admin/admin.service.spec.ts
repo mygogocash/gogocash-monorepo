@@ -168,6 +168,8 @@ describe('AdminService', () => {
       distinct: jest.fn().mockResolvedValue([]),
     };
     withdrawFeeCouponModel = {
+      // D6 restore check: no other active Daily Rewards coupon by default.
+      findOne: jest.fn().mockReturnValue(makeQuery(null)),
       updateOne: jest
         .fn()
         .mockReturnValue(
@@ -1853,6 +1855,291 @@ describe('AdminService', () => {
         },
         { $set: { status: 'rejected' } },
         { session },
+      );
+    });
+
+    // D6: a Daily Rewards coupon restored by a reject keeps its expiry, but is
+    // extended to the Bangkok end of day seven days after the restore when
+    // less than that remains.
+    it('given a rejected withdraw that redeemed a Daily Rewards coupon > restores it and extends a short expiry', async () => {
+      // Freeze the wall clock only; timers and microtasks stay real so the
+      // mocked transaction resolves normally.
+      jest.useFakeTimers({
+        now: new Date('2026-10-01T03:00:00.000Z'),
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({ _id: id, user_id: ownerId, coupon_id: couponId }),
+        ),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            status: 'rejected',
+            coupon_code: 'FREEWD0123456789',
+          }),
+        ),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD0123456789',
+        }),
+      );
+      withdrawFeeCouponModel.findOne
+        .mockReturnValueOnce(
+          makeQuery({ _id: couponId, assigned_user_id: ownerId }),
+        )
+        .mockReturnValueOnce(makeQuery(null));
+
+      try {
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Reason recorded for the audit trail.',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+
+      const floor = new Date('2026-10-08T16:59:59.999Z');
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenNthCalledWith(
+        1,
+        { _id: couponId, quantity_used: { $gt: 0 } },
+        { $inc: { quantity_used: -1 } },
+        { session },
+      );
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenNthCalledWith(
+        2,
+        { _id: couponId, source: 'daily_checkin', end_at: { $lt: floor } },
+        { $set: { end_at: floor } },
+        { session },
+      );
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(2);
+      // D6 is checked before the restore: the member's OTHER active coupons.
+      expect(withdrawFeeCouponModel.findOne).toHaveBeenNthCalledWith(1, {
+        _id: couponId,
+        source: 'daily_checkin',
+      });
+      expect(withdrawFeeCouponModel.findOne).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          assigned_user_id: ownerId,
+          source: 'daily_checkin',
+          disabled: { $ne: true },
+          _id: { $ne: couponId },
+        }),
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restored',
+          summary: 'Restored a Daily Rewards fee coupon after withdraw reject',
+          metadata: expect.objectContaining({
+            coupon_id: String(couponId),
+            source: 'daily_checkin',
+          }),
+        }),
+        session,
+      );
+      // The restored code is a live bearer secret again: it stays out of
+      // every activity row, the status change included.
+      expect(
+        JSON.stringify(adminActivity.appendRequired.mock.calls),
+      ).not.toContain('FREEWD0123456789');
+    });
+
+    // D6 "at most 1 unused": the issuer does not count a coupon reserved by a
+    // pending withdrawal, so the member can earn a newer one before the admin
+    // rejects. Restoring the old one too would leave two waivers.
+    it('given the member already holds a newer Daily Rewards coupon > releases the redemption but restores nothing and records why', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      const heldCouponId = new Types.ObjectId();
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(
+          bankWithdraw({ _id: id, user_id: ownerId, coupon_id: couponId }),
+        ),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(
+          bankWithdraw({
+            _id: id,
+            user_id: ownerId,
+            status: 'rejected',
+            coupon_code: 'FREEWD0123456789',
+          }),
+        ),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD0123456789',
+        }),
+      );
+      withdrawFeeCouponModel.findOne
+        .mockReturnValueOnce(
+          makeQuery({ _id: couponId, assigned_user_id: ownerId }),
+        )
+        .mockReturnValueOnce(makeQuery({ _id: heldCouponId }));
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(
+        withdrawFeeCouponRedemptionModel.findOneAndDelete,
+      ).toHaveBeenCalledTimes(1);
+      expect(withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restore_skipped',
+          entity_type: 'withdraw',
+          entity_id: id,
+          metadata: expect.objectContaining({
+            coupon_id: String(couponId),
+            held_coupon_id: String(heldCouponId),
+            reason: 'already_holding',
+            source: 'daily_checkin',
+          }),
+        }),
+        session,
+      );
+      expect(adminActivity.appendRequired).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'withdraw.fee_coupon.restored' }),
+        expect.anything(),
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'withdraw.status_changed' }),
+        session,
+      );
+      expect(
+        JSON.stringify(adminActivity.appendRequired.mock.calls),
+      ).not.toContain('FREEWD0123456789');
+    });
+
+    it('given an admin-authored coupon that shares the system code shape > restores it without the D6 holding check', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, coupon_id: couponId })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD0123456789',
+        }),
+      );
+      // The source-scoped read finds no Daily Rewards coupon with this id.
+      withdrawFeeCouponModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(withdrawFeeCouponModel.findOne).toHaveBeenCalledTimes(1);
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledWith(
+        { _id: couponId, quantity_used: { $gt: 0 } },
+        { $inc: { quantity_used: -1 } },
+        { session },
+      );
+      // Not labelled Daily Rewards; the code is still withheld because it
+      // looks like a bearer code, which can only ever hide more.
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restored',
+          summary: 'Restored fee coupon after withdraw reject',
+          metadata: expect.not.objectContaining({ source: 'daily_checkin' }),
+        }),
+        session,
+      );
+    });
+
+    it('given a rejected withdraw that redeemed an admin-authored coupon > restores inventory only, with no expiry write', async () => {
+      const id = new Types.ObjectId().toString();
+      const couponId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, coupon_id: couponId })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      withdrawFeeCouponRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          coupon_id: couponId,
+          withdraw_id: id,
+          code_snapshot: 'FREEWD12',
+        }),
+      );
+
+      await service.updateRequestWithdraw(
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(withdrawFeeCouponModel.updateOne).toHaveBeenCalledWith(
+        { _id: couponId, quantity_used: { $gt: 0 } },
+        { $inc: { quantity_used: -1 } },
+        { session },
+      );
+      // No D6 read for admin-authored coupons, and their audit row is as before.
+      expect(withdrawFeeCouponModel.findOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.fee_coupon.restored',
+          summary: 'Restored fee coupon FREEWD12 after withdraw reject',
+          metadata: expect.objectContaining({ code: 'FREEWD12' }),
+        }),
+        session,
       );
     });
 

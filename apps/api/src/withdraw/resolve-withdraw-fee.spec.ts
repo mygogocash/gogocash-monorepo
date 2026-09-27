@@ -1,6 +1,7 @@
 import {
   applyWithdrawFeeCouponDiscount,
   isWithdrawAmountAboveAvailableBalance,
+  isWithdrawFeeCouponOwnedBy,
   normalizeWithdrawFeeCouponCode,
   remainingWithdrawFeeCouponUses,
   resolveBaseWithdrawFee,
@@ -573,6 +574,137 @@ describe('applyWithdrawFeeCouponDiscount', () => {
       now,
     });
     expect(result).toEqual({ ok: false, reason: 'coupon_method_mismatch' });
+  });
+
+  describe('member-assigned coupons (Daily Rewards, D6/D7)', () => {
+    const owner = '65f0c0ffee1234567890a001';
+    const stranger = '65f0c0ffee1234567890a002';
+    const assigned = (overrides: Partial<WithdrawFeeCouponLike> = {}) =>
+      coupon({
+        discount_mode: 'waive',
+        discount_value: 0,
+        unlimited_quantity: false,
+        quantity: 1,
+        assigned_user_id: owner,
+        ...overrides,
+      });
+
+    it('applyWithdrawFeeCouponDiscount > given the owner > then waives the fee', () => {
+      expect(
+        applyWithdrawFeeCouponDiscount({
+          baseFee: 30,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon: assigned(),
+          userRedemptionCount: 0,
+          userId: owner,
+          now,
+        }),
+      ).toMatchObject({ ok: true, discount: 30, finalFee: 0 });
+    });
+
+    it.each([
+      ['another member', stranger],
+      ['no member at all', undefined],
+      ['an empty member id', ''],
+    ])(
+      'applyWithdrawFeeCouponDiscount > given %s > then refuses with the internal coupon_not_owned reason',
+      (_label, userId) => {
+        expect(
+          applyWithdrawFeeCouponDiscount({
+            baseFee: 30,
+            currency: 'THB',
+            method: 'bank_transfer',
+            coupon: assigned(),
+            userRedemptionCount: 0,
+            userId,
+            now,
+          }),
+        ).toEqual({ ok: false, reason: 'coupon_not_owned' });
+      },
+    );
+
+    it('applyWithdrawFeeCouponDiscount > given a stranger and a disabled or expired coupon > then ownership is checked first so no state leaks', () => {
+      for (const overrides of [
+        { disabled: true },
+        { end_at: new Date('2026-01-02T00:00:00.000Z') },
+        { quantity_used: 1 },
+      ]) {
+        expect(
+          applyWithdrawFeeCouponDiscount({
+            baseFee: 30,
+            currency: 'THB',
+            method: 'bank_transfer',
+            coupon: assigned(overrides),
+            userRedemptionCount: 0,
+            userId: stranger,
+            now,
+          }),
+        ).toEqual({ ok: false, reason: 'coupon_not_owned' });
+      }
+    });
+
+    it('applyWithdrawFeeCouponDiscount > given an admin-authored coupon (no assignee) > then any member may redeem it exactly as before', () => {
+      for (const userId of [owner, stranger, undefined]) {
+        expect(
+          applyWithdrawFeeCouponDiscount({
+            baseFee: 20,
+            currency: 'THB',
+            method: 'bank_transfer',
+            coupon: coupon({ assigned_user_id: undefined }),
+            userRedemptionCount: 0,
+            userId,
+            now,
+          }),
+        ).toEqual({
+          ok: true,
+          discount: 10,
+          finalFee: 10,
+          couponCode: 'SAVE10',
+          couponId: 'c1',
+          couponName: 'Save 10',
+        });
+      }
+    });
+
+    it('isWithdrawFeeCouponOwnedBy > matches the assignee by string identity and treats unassigned coupons as public', () => {
+      expect(isWithdrawFeeCouponOwnedBy(assigned(), owner)).toBe(true);
+      expect(isWithdrawFeeCouponOwnedBy(assigned(), stranger)).toBe(false);
+      expect(isWithdrawFeeCouponOwnedBy(assigned(), undefined)).toBe(false);
+      expect(
+        isWithdrawFeeCouponOwnedBy({ assigned_user_id: null }, stranger),
+      ).toBe(true);
+      expect(isWithdrawFeeCouponOwnedBy({}, undefined)).toBe(true);
+    });
+
+    it('resolveWithdrawFeePreview > given a stranger > then refuses before quoting', () => {
+      expect(
+        resolveWithdrawFeePreview({
+          feeRate: { fee_withdraw_thb: 30, minimum_withdraw_thb: 100 },
+          amount: 500,
+          availableBalance: 1000,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon: assigned(),
+          userRedemptionCount: 0,
+          userId: stranger,
+          now,
+        }),
+      ).toEqual({ ok: false, reason: 'coupon_not_owned' });
+      expect(
+        resolveWithdrawFeePreview({
+          feeRate: { fee_withdraw_thb: 30, minimum_withdraw_thb: 100 },
+          amount: 500,
+          availableBalance: 1000,
+          currency: 'THB',
+          method: 'bank_transfer',
+          coupon: assigned(),
+          userRedemptionCount: 0,
+          userId: owner,
+          now,
+        }),
+      ).toMatchObject({ ok: true, final_fee: 0, you_will_receive: 500 });
+    });
   });
 });
 

@@ -1,14 +1,19 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model, Types, isValidObjectId } from 'mongoose';
+import type { DailyCheckinErrorCode } from '@gogocash/contracts';
 
+import { isDailyCheckinEnabled } from 'src/daily-checkin/daily-checkin-enabled';
+import { DailyCheckinService } from 'src/daily-checkin/daily-checkin.service';
 import { PointService } from 'src/point/point.service';
 
 import { bangkokDayKey } from './rewarded-ads-day';
@@ -17,11 +22,18 @@ import {
   AD_REWARD_CONVERSION_ID,
   AD_REWARD_PERMIT_TTL_MS,
   AD_REWARD_PLACEMENT_DAILY_BONUS,
+  AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+  DAILY_CHECKIN_BOOST_ACTION,
   adRewardIdempotencyKey,
+  isValidBoostSnapshot,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
+  type RewardedAdPlacementId,
 } from './rewarded-ads-enabled';
-import { RewardedAdsSsvError } from './rewarded-ads-ssv';
+import {
+  RewardedAdsSsvError,
+  type VerifiedRewardedSsv,
+} from './rewarded-ads-ssv';
 import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
 import {
   RewardedAdPermit,
@@ -42,13 +54,50 @@ export type RewardedAdSsvResult = {
     'daily_cap' | 'permit_consumed' | 'expired' | 'disabled' | 'misconfigured';
 };
 
+const BOOST_UNAVAILABLE_CODE: DailyCheckinErrorCode =
+  'DAILY_CHECKIN_BOOST_UNAVAILABLE';
+
+/**
+ * Everything but the boost counts toward the legacy `daily_bonus` cap and
+ * status, exactly as before the boost existed: a consumed boost must not eat
+ * one of the member's five legacy ads.
+ */
+const LEGACY_PLACEMENT_FILTER: { $ne: RewardedAdPlacementId } = {
+  $ne: AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+};
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (error as { code?: number })?.code === 11000;
+}
+
+/**
+ * Rewarded-ad permits and the SSV mint, for two placements:
+ *
+ * - `daily_bonus` (legacy shell): up to `REWARDED_ADS_DAILY_CAP` ads per
+ *   Bangkok day, `REWARDED_ADS_POINTS` each, action `ad_reward`.
+ * - `daily_checkin_boost` (Daily Rewards, plan 2026-09-27-v2-engagement D4):
+ *   one ad per Bangkok day, only after today's check-in, paying
+ *   `min(base, 50 − base)` as action `daily_checkin_boost`, so a day never
+ *   pays more than 50. The permit snapshots `day_key` and `boost_points`; the
+ *   SSV mints that snapshot. At most one consumed boost per member per day is
+ *   a unique partial index, so racing callbacks mint once.
+ *
+ * The SSV callback is the only mint for both, keyed `ssv:{transaction_id}`
+ * through the Point ledger's idempotency. A member holds at most one issued
+ * permit at a time across placements (a unique index); a request for the
+ * other placement while one is outstanding is refused with 409 rather than
+ * handed the wrong permit.
+ */
 @Injectable()
 export class RewardedAdsService {
+  private readonly logger = new Logger(RewardedAdsService.name);
+
   constructor(
     @InjectModel(RewardedAdPermit.name)
     private readonly permitModel: Model<RewardedAdPermitDocument>,
     private readonly pointService: PointService,
     private readonly ssv: RewardedAdsSsvVerifier,
+    private readonly dailyCheckin: DailyCheckinService,
   ) {}
 
   async issuePermit(
@@ -57,6 +106,9 @@ export class RewardedAdsService {
     now: Date = new Date(),
   ): Promise<RewardedAdPermitResult> {
     const userObjectId = this.requireUserObjectId(userId);
+    if (placementId === AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST) {
+      return this.issueBoostPermit(userId, userObjectId, now);
+    }
     if (placementId !== AD_REWARD_PLACEMENT_DAILY_BONUS) {
       throw new BadRequestException({
         code: 'REWARDED_ADS_UNKNOWN_PLACEMENT',
@@ -66,15 +118,10 @@ export class RewardedAdsService {
     const { cap } = this.requireMintConfig();
     const dayKey = bangkokDayKey(now);
     await this.expireStaleIssuedPermits(userObjectId, now);
-    const consumed = await this.countConsumed(userObjectId, dayKey);
-    const outstanding = await this.permitModel
-      .findOne({
-        user_id: userObjectId,
-        status: 'issued',
-        expires_at: { $gt: now },
-      })
-      .exec();
+    const consumed = await this.countConsumedLegacy(userObjectId, dayKey);
+    const outstanding = await this.findOutstanding(userObjectId, now);
     if (outstanding) {
+      this.assertNotBoost(outstanding);
       return {
         permitId: outstanding.permit_id,
         remainingToday: Math.max(0, cap - consumed - 1),
@@ -106,15 +153,10 @@ export class RewardedAdsService {
         { ordered: true },
       );
     } catch (error) {
-      if ((error as { code?: number })?.code !== 11000) throw error;
-      const raced = await this.permitModel
-        .findOne({
-          user_id: userObjectId,
-          status: 'issued',
-          expires_at: { $gt: now },
-        })
-        .exec();
+      if (!isDuplicateKeyError(error)) throw error;
+      const raced = await this.findOutstanding(userObjectId, now);
       if (raced) {
+        this.assertNotBoost(raced);
         return {
           permitId: raced.permit_id,
           remainingToday: Math.max(0, cap - consumed - 1),
@@ -130,20 +172,26 @@ export class RewardedAdsService {
     };
   }
 
+  /** Legacy `daily_bonus` status. The boost's state is in Daily Rewards. */
   async getStatus(userId: string, now: Date = new Date()) {
     const userObjectId = this.requireUserObjectId(userId);
     const { cap } = this.requireMintConfig();
     const dayKey = bangkokDayKey(now);
-    const consumed = await this.countConsumed(userObjectId, dayKey);
+    const consumed = await this.countConsumedLegacy(userObjectId, dayKey);
     const outstanding = await this.permitModel
       .findOne({
         user_id: userObjectId,
         status: 'issued',
         expires_at: { $gt: now },
+        placement_id: LEGACY_PLACEMENT_FILTER,
       })
       .exec();
     const last = await this.permitModel
-      .findOne({ user_id: userObjectId, status: 'consumed' })
+      .findOne({
+        user_id: userObjectId,
+        status: 'consumed',
+        placement_id: LEGACY_PLACEMENT_FILTER,
+      })
       .sort({ updatedAt: -1 })
       .exec();
     return {
@@ -159,6 +207,13 @@ export class RewardedAdsService {
   }): Promise<RewardedAdSsvResult> {
     const now = input.now ?? new Date();
     const verified = await this.ssv.verify(input.queryString);
+    const permit = await this.permitModel
+      .findOne({ permit_id: verified.custom_data })
+      .exec();
+    if (permit?.placement_id === AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST) {
+      return this.handleBoostSsv(permit, verified, now);
+    }
+
     let cap: number;
     let points: number;
     try {
@@ -166,21 +221,13 @@ export class RewardedAdsService {
     } catch {
       return { ok: true, minted: false, reason: 'misconfigured' };
     }
-    const permit = await this.permitModel
-      .findOne({ permit_id: verified.custom_data })
-      .exec();
     if (!permit) {
       throw new RewardedAdsSsvError(
         'mismatch',
         'SSV callback permit is unknown.',
       );
     }
-    if (String(permit.user_id) !== verified.user_id) {
-      throw new RewardedAdsSsvError(
-        'mismatch',
-        'SSV callback user does not match permit.',
-      );
-    }
+    this.assertPermitOwner(permit, verified);
 
     const idempotencyKey = adRewardIdempotencyKey(verified.transaction_id);
     if (
@@ -195,40 +242,21 @@ export class RewardedAdsService {
     }
     if (permit.expires_at.getTime() <= now.getTime()) {
       if (permit.status === 'issued') {
-        await this.permitModel.updateMany(
-          { permit_id: permit.permit_id, status: 'issued' },
-          { $set: { status: 'expired' } },
-        );
+        await this.expirePermit(permit.permit_id);
       }
       return { ok: true, minted: false, reason: 'expired' };
     }
 
-    const consumed = await this.countConsumed(permit.user_id, permit.day_key);
+    const consumed = await this.countConsumedLegacy(
+      permit.user_id,
+      permit.day_key,
+    );
     if (consumed >= cap) {
-      await this.permitModel.updateMany(
-        { permit_id: permit.permit_id, status: 'issued' },
-        { $set: { status: 'expired' } },
-      );
+      await this.expirePermit(permit.permit_id);
       return { ok: true, minted: false, reason: 'daily_cap' };
     }
 
-    const claimed = await this.permitModel
-      .findOneAndUpdate(
-        {
-          permit_id: permit.permit_id,
-          status: 'issued',
-          expires_at: { $gt: now },
-        },
-        {
-          $set: {
-            status: 'consumed',
-            ssv_transaction_id: verified.transaction_id,
-            point_idempotency_key: idempotencyKey,
-          },
-        },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const claimed = await this.consume(permit, verified, now);
     if (!claimed) {
       const current = await this.permitModel
         .findOne({ permit_id: permit.permit_id })
@@ -247,6 +275,197 @@ export class RewardedAdsService {
     return { ok: true, minted: true };
   }
 
+  /**
+   * A boost permit is issued only when today's check-in exists, the boost is
+   * worth something, and no boost was consumed today. The quote comes from
+   * Daily Rewards (the day authority), never from the client.
+   */
+  private async issueBoostPermit(
+    userId: string,
+    userObjectId: Types.ObjectId,
+    now: Date,
+  ): Promise<RewardedAdPermitResult> {
+    if (!isDailyCheckinEnabled()) throw this.boostUnavailable();
+    const quote = await this.dailyCheckin.todayBoostQuote(userId, now);
+    if (!quote || !isValidBoostSnapshot(quote.boost_points)) {
+      throw this.boostUnavailable();
+    }
+    const dayKey = quote.day_key;
+    const boostPoints = quote.boost_points;
+
+    await this.expireStaleIssuedPermits(userObjectId, now);
+    if ((await this.countConsumedBoost(userObjectId, dayKey)) > 0) {
+      throw this.boostUnavailable();
+    }
+    const outstanding = await this.findOutstanding(userObjectId, now);
+    if (outstanding) {
+      return this.reuseBoostPermit(outstanding, dayKey, boostPoints);
+    }
+
+    const permitId = randomUUID();
+    const expiresAt = new Date(now.getTime() + AD_REWARD_PERMIT_TTL_MS);
+    try {
+      await this.permitModel.create(
+        [
+          {
+            permit_id: permitId,
+            user_id: userObjectId,
+            placement_id: AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+            status: 'issued',
+            day_key: dayKey,
+            boost_points: boostPoints,
+            expires_at: expiresAt,
+          },
+        ],
+        { ordered: true },
+      );
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      const raced = await this.findOutstanding(userObjectId, now);
+      if (raced) return this.reuseBoostPermit(raced, dayKey, boostPoints);
+      throw error;
+    }
+    return { permitId, remainingToday: 0, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * Hands back the member's outstanding permit only when it is this exact
+   * boost: same placement, same Bangkok day, same snapshot. Anything else (a
+   * legacy ad in flight, or yesterday's boost not yet expired) is refused, so
+   * the member can never be paid one placement's reward for another's ad.
+   */
+  private reuseBoostPermit(
+    permit: RewardedAdPermitDocument,
+    dayKey: string,
+    boostPoints: number,
+  ): RewardedAdPermitResult {
+    if (
+      permit.placement_id !== AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST ||
+      permit.day_key !== dayKey ||
+      permit.boost_points !== boostPoints
+    ) {
+      throw this.permitBusy();
+    }
+    return {
+      permitId: permit.permit_id,
+      remainingToday: 0,
+      expiresAt: permit.expires_at.toISOString(),
+    };
+  }
+
+  /**
+   * SSV for a boost permit. Mints the permit's snapshot for the permit's
+   * `day_key`, never a fresh quote: a callback that lands after Bangkok
+   * midnight still pays the day the ad was earned on. The legacy
+   * `REWARDED_ADS_POINTS` / `REWARDED_ADS_DAILY_CAP` settings play no part.
+   */
+  private async handleBoostSsv(
+    permit: RewardedAdPermitDocument,
+    verified: VerifiedRewardedSsv,
+    now: Date,
+  ): Promise<RewardedAdSsvResult> {
+    this.assertPermitOwner(permit, verified);
+    // The Daily Rewards kill switch stops boost mints too, read per request.
+    // The permit is left as it is; it expires on its own.
+    if (!isDailyCheckinEnabled()) {
+      return { ok: true, minted: false, reason: 'disabled' };
+    }
+    const points = permit.boost_points;
+    if (!isValidBoostSnapshot(points)) {
+      this.logger.error('rewarded_ads_boost_snapshot_invalid');
+      if (permit.status === 'issued') await this.expirePermit(permit.permit_id);
+      return { ok: true, minted: false, reason: 'misconfigured' };
+    }
+
+    const idempotencyKey = adRewardIdempotencyKey(verified.transaction_id);
+    if (permit.status === 'consumed') {
+      if (permit.ssv_transaction_id !== verified.transaction_id) {
+        return { ok: true, minted: false, reason: 'permit_consumed' };
+      }
+      await this.mintBoost(verified.user_id, points, idempotencyKey);
+      return { ok: true, minted: true, replay: true };
+    }
+    if (permit.expires_at.getTime() <= now.getTime()) {
+      if (permit.status === 'issued') await this.expirePermit(permit.permit_id);
+      return { ok: true, minted: false, reason: 'expired' };
+    }
+    if ((await this.countConsumedBoost(permit.user_id, permit.day_key)) > 0) {
+      // The consumed boost may be THIS permit, taken a moment ago by a
+      // concurrent delivery of the same transaction: that is a replay.
+      const current = await this.permitModel
+        .findOne({ permit_id: permit.permit_id })
+        .exec();
+      if (
+        current?.status === 'consumed' &&
+        current.ssv_transaction_id === verified.transaction_id
+      ) {
+        await this.mintBoost(verified.user_id, points, idempotencyKey);
+        return { ok: true, minted: true, replay: true };
+      }
+      await this.expirePermit(permit.permit_id);
+      return { ok: true, minted: false, reason: 'daily_cap' };
+    }
+
+    let claimed: RewardedAdPermitDocument | null;
+    try {
+      claimed = await this.consume(permit, verified, now);
+    } catch (error) {
+      // `uniq_rewarded_ad_boost_consumed_per_user_day`: another boost for this
+      // member and day was consumed between the check above and this write.
+      if (
+        !isDuplicateKeyError(error) ||
+        (await this.countConsumedBoost(permit.user_id, permit.day_key)) === 0
+      ) {
+        throw error;
+      }
+      await this.expirePermit(permit.permit_id);
+      return { ok: true, minted: false, reason: 'daily_cap' };
+    }
+    if (!claimed) {
+      const current = await this.permitModel
+        .findOne({ permit_id: permit.permit_id })
+        .exec();
+      if (
+        current?.status === 'consumed' &&
+        current.ssv_transaction_id === verified.transaction_id
+      ) {
+        await this.mintBoost(verified.user_id, points, idempotencyKey);
+        return { ok: true, minted: true, replay: true };
+      }
+      return { ok: true, minted: false, reason: 'permit_consumed' };
+    }
+
+    await this.mintBoost(verified.user_id, points, idempotencyKey);
+    return { ok: true, minted: true };
+  }
+
+  /** Compare-and-set `issued → consumed`; null when another callback won. */
+  private consume(
+    permit: RewardedAdPermitDocument,
+    verified: VerifiedRewardedSsv,
+    now: Date,
+  ) {
+    return this.permitModel
+      .findOneAndUpdate(
+        {
+          permit_id: permit.permit_id,
+          status: 'issued',
+          expires_at: { $gt: now },
+        },
+        {
+          $set: {
+            status: 'consumed',
+            ssv_transaction_id: verified.transaction_id,
+            point_idempotency_key: adRewardIdempotencyKey(
+              verified.transaction_id,
+            ),
+          },
+        },
+        { returnDocument: 'after' },
+      )
+      .exec();
+  }
+
   private async mint(
     userId: string,
     points: number,
@@ -258,6 +477,62 @@ export class RewardedAdsService {
       AD_REWARD_CONVERSION_ID,
       AD_REWARD_ACTION,
       idempotencyKey,
+      'ad_reward',
+    );
+  }
+
+  /**
+   * `conversion_id: 0` and a non-quest action keep boost points out of every
+   * GoGoQuest prize-rank path (D5), like the check-in itself.
+   */
+  private async mintBoost(
+    userId: string,
+    points: number,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.pointService.addPointsToUser(
+      userId,
+      points,
+      AD_REWARD_CONVERSION_ID,
+      DAILY_CHECKIN_BOOST_ACTION,
+      idempotencyKey,
+      'daily_checkin',
+    );
+  }
+
+  private assertPermitOwner(
+    permit: RewardedAdPermitDocument,
+    verified: VerifiedRewardedSsv,
+  ): void {
+    if (String(permit.user_id) !== verified.user_id) {
+      throw new RewardedAdsSsvError(
+        'mismatch',
+        'SSV callback user does not match permit.',
+      );
+    }
+  }
+
+  /** A legacy request must not be handed an outstanding boost permit. */
+  private assertNotBoost(permit: RewardedAdPermitDocument): void {
+    if (permit.placement_id === AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST) {
+      throw this.permitBusy();
+    }
+  }
+
+  private findOutstanding(userId: Types.ObjectId, now: Date) {
+    return this.permitModel
+      .findOne({
+        user_id: userId,
+        status: 'issued',
+        expires_at: { $gt: now },
+      })
+      .exec();
+  }
+
+  private expirePermit(permitId: string) {
+    return this.permitModel.updateMany(
+      { permit_id: permitId, status: 'issued' },
+      { $set: { status: 'expired' } },
     );
   }
 
@@ -268,11 +543,35 @@ export class RewardedAdsService {
     );
   }
 
-  private countConsumed(userId: Types.ObjectId, dayKey: string) {
+  private countConsumedLegacy(userId: Types.ObjectId, dayKey: string) {
     return this.permitModel.countDocuments({
       user_id: userId,
       status: 'consumed',
       day_key: dayKey,
+      placement_id: LEGACY_PLACEMENT_FILTER,
+    });
+  }
+
+  private countConsumedBoost(userId: Types.ObjectId, dayKey: string) {
+    return this.permitModel.countDocuments({
+      user_id: userId,
+      status: 'consumed',
+      day_key: dayKey,
+      placement_id: AD_REWARD_PLACEMENT_DAILY_CHECKIN_BOOST,
+    });
+  }
+
+  private boostUnavailable(): ForbiddenException {
+    return new ForbiddenException({
+      code: BOOST_UNAVAILABLE_CODE,
+      message: 'The Daily Rewards bonus is not available right now.',
+    });
+  }
+
+  private permitBusy(): ConflictException {
+    return new ConflictException({
+      code: 'REWARDED_ADS_PERMIT_BUSY',
+      message: 'Another rewarded ad is still in progress. Try again shortly.',
     });
   }
 

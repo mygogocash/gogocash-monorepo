@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
 import { PointModule } from 'src/point/point.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
@@ -15,9 +16,16 @@ import {
   RewardedAdPermitSchema,
 } from './schemas/rewarded-ad-permit.schema';
 
+/**
+ * Rewarded ads: the legacy 5-a-day `daily_bonus` and the Daily Rewards boost.
+ * DailyCheckinModule supplies `todayBoostQuote`, the claim state a boost
+ * permit is issued against. It does not import this module back (it registers
+ * the permit schema itself, read-only), so there is no cycle.
+ */
 @Module({
   imports: [
     PointModule,
+    DailyCheckinModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: RewardedAdPermit.name, schema: RewardedAdPermitSchema },

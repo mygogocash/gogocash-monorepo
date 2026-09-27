@@ -45,6 +45,13 @@ import {
 } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import {
+  activeDailyCheckinCouponFilter,
+  auditableCouponCode,
+  DAILY_CHECKIN_COUPON_SOURCE,
+  dailyCheckinCouponRestoreExtension,
+  isDailyCheckinCouponCode,
+} from 'src/withdraw/daily-checkin-coupon-issuer';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import {
   isAllowedWithdrawStatusTransition,
@@ -735,7 +742,11 @@ export class AdminService {
     let previousSlipFile: string | undefined;
     let slipChanged = false;
     let companionStatusChanges = 0;
-    let restoredCoupon: { couponId: string; code?: string | null } | undefined;
+    let restoredCoupon:
+      | { couponId: string; code?: string | null; dailyCheckin: boolean }
+      | undefined;
+    let skippedCouponRestore:
+      { couponId: string; heldCouponId: string } | undefined;
     try {
       session = await this.connection.startSession();
       await session.withTransaction(async () => {
@@ -748,6 +759,7 @@ export class AdminService {
         slipChanged = false;
         companionStatusChanges = 0;
         restoredCoupon = undefined;
+        skippedCouponRestore = undefined;
 
         const existing = await this.withdrawModel
           .findById(withdrawId)
@@ -981,7 +993,27 @@ export class AdminService {
           const redemption = await this.withdrawFeeCouponRedemptionModel
             .findOneAndDelete({ withdraw_id: withdrawId }, { session })
             .exec();
-          if (redemption) {
+          const restoredAt = new Date();
+          const d6 = redemption
+            ? await this.dailyCheckinRestoreCheck(
+                redemption,
+                restoredAt,
+                session!,
+              )
+            : { dailyCheckin: false, heldCoupon: null };
+          const heldCoupon = d6.heldCoupon;
+          if (redemption && heldCoupon) {
+            // D6: at most one unused Daily Rewards coupon per member. The
+            // issuer does not count a coupon reserved by a pending withdrawal,
+            // so the member earned a newer one while this was pending.
+            // Restoring this one too would leave two waivers: the member keeps
+            // the one they hold and this one stays spent. The redemption row
+            // is still released above.
+            skippedCouponRestore = {
+              couponId: String(redemption.coupon_id),
+              heldCouponId: String(heldCoupon._id),
+            };
+          } else if (redemption) {
             const inventory = await this.withdrawFeeCouponModel
               .updateOne(
                 {
@@ -997,14 +1029,33 @@ export class AdminService {
                 'Coupon inventory could not be restored safely.',
               );
             }
+            // D6: a restored Daily Rewards coupon keeps its expiry but gets
+            // at least seven Bangkok days. Null (no write) for admin coupons.
+            const extension = dailyCheckinCouponRestoreExtension({
+              couponId: redemption.coupon_id,
+              codeSnapshot: redemption.code_snapshot,
+              restoredAt,
+            });
+            if (extension) {
+              await this.withdrawFeeCouponModel
+                .updateOne(extension.filter, extension.update, { session })
+                .exec();
+            }
             restoredCoupon = {
               couponId: String(redemption.coupon_id),
               code: redemption.code_snapshot,
+              dailyCheckin: d6.dailyCheckin,
             };
           }
         }
 
         if (restoredCoupon) {
+          // A Daily Rewards code is a live bearer secret again once restored,
+          // so its row names the coupon by id only.
+          const auditCode = auditableCouponCode(
+            restoredCoupon.code,
+            restoredCoupon.dailyCheckin ? DAILY_CHECKIN_COUPON_SOURCE : null,
+          );
           await this.adminActivity.appendRequired(
             {
               actor_type: 'admin',
@@ -1013,10 +1064,42 @@ export class AdminService {
               action: 'withdraw.fee_coupon.restored',
               entity_type: 'withdraw',
               entity_id: String(withdrawId),
-              summary: `Restored fee coupon ${restoredCoupon.code ?? ''} after withdraw reject`,
+              summary:
+                auditCode !== undefined
+                  ? `Restored fee coupon ${auditCode} after withdraw reject`
+                  : restoredCoupon.dailyCheckin
+                    ? 'Restored a Daily Rewards fee coupon after withdraw reject'
+                    : 'Restored fee coupon after withdraw reject',
               metadata: {
                 coupon_id: restoredCoupon.couponId,
-                code: restoredCoupon.code,
+                ...(auditCode !== undefined ? { code: auditCode } : {}),
+                ...(restoredCoupon.dailyCheckin
+                  ? { source: DAILY_CHECKIN_COUPON_SOURCE }
+                  : {}),
+                previous_status: previousStatus,
+                next_status: nextStatus,
+              },
+            },
+            session!,
+          );
+        }
+
+        if (skippedCouponRestore) {
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'admin',
+              actor_id: actorId,
+              actor_label: actorLabel,
+              action: 'withdraw.fee_coupon.restore_skipped',
+              entity_type: 'withdraw',
+              entity_id: String(withdrawId),
+              summary:
+                'Did not restore a Daily Rewards fee coupon after withdraw reject: the member already holds another',
+              metadata: {
+                coupon_id: skippedCouponRestore.couponId,
+                held_coupon_id: skippedCouponRestore.heldCouponId,
+                source: DAILY_CHECKIN_COUPON_SOURCE,
+                reason: 'already_holding',
                 previous_status: previousStatus,
                 next_status: nextStatus,
               },
@@ -1058,7 +1141,7 @@ export class AdminService {
               metadata: {
                 from: previousStatus,
                 to: nextStatus,
-                coupon_code: updated?.coupon_code,
+                coupon_code: auditableCouponCode(updated?.coupon_code),
                 amount_net: updated?.amount_net,
                 companion_status_changes: companionStatusChanges,
                 ...(payoutCorrectionFields
@@ -1217,6 +1300,53 @@ export class AdminService {
     });
     // Do not return the deleted document: it still contains the password hash.
     return { acknowledged: true, deletedCount: 1 };
+  }
+
+  /**
+   * D6 on the restore side of a withdraw reject: whether the released
+   * redemption was a Daily Rewards coupon and, if so, the member's OTHER
+   * active Daily Rewards coupon, if any. The code shape is only a cheap
+   * pre-filter (every system code has it); the coupon's own `source` decides,
+   * so an admin coupon that happens to share the shape is never affected.
+   */
+  private async dailyCheckinRestoreCheck(
+    redemption: { coupon_id: Types.ObjectId; code_snapshot?: string | null },
+    now: Date,
+    session: ClientSession,
+  ): Promise<{ dailyCheckin: boolean; heldCoupon: { _id: unknown } | null }> {
+    const notDailyCheckin = { dailyCheckin: false, heldCoupon: null };
+    if (!isDailyCheckinCouponCode(redemption.code_snapshot)) {
+      return notDailyCheckin;
+    }
+    const redeemed = (await this.withdrawFeeCouponModel
+      .findOne({
+        _id: redemption.coupon_id,
+        source: DAILY_CHECKIN_COUPON_SOURCE,
+      })
+      .select('_id assigned_user_id')
+      .session(session)
+      .lean()
+      .exec()) as { assigned_user_id?: unknown } | null;
+    if (!redeemed) {
+      return notDailyCheckin;
+    }
+    const owner = redeemed.assigned_user_id;
+    if (!owner || !Types.ObjectId.isValid(String(owner))) {
+      return { dailyCheckin: true, heldCoupon: null };
+    }
+    const heldCoupon = (await this.withdrawFeeCouponModel
+      .findOne({
+        ...activeDailyCheckinCouponFilter(
+          new Types.ObjectId(String(owner)),
+          now,
+        ),
+        _id: { $ne: redemption.coupon_id },
+      })
+      .select('_id')
+      .session(session)
+      .lean()
+      .exec()) as { _id: unknown } | null;
+    return { dailyCheckin: true, heldCoupon };
   }
 
   /** Serialize mutations that could otherwise concurrently remove every root. */

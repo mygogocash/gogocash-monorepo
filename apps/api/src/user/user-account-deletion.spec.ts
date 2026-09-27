@@ -18,6 +18,7 @@ import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PlayIntegrityMemberDataService } from 'src/play-integrity/play-integrity-member-data.service';
+import { DailyCheckinMemberDataService } from 'src/daily-checkin/daily-checkin-member-data.service';
 import { rowMatches } from 'src/test-support/row-matches';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -61,6 +62,7 @@ describe('UserService account deletion', () => {
   let deleteManyWithdrawMethods: jest.Mock;
   let opsAlerts: { dispatch: jest.Mock };
   let playIntegrityData: { purgeForUser: jest.Mock };
+  let dailyCheckinData: { purgeForUser: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -103,6 +105,9 @@ describe('UserService account deletion', () => {
     opsAlerts = { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
     playIntegrityData = {
       purgeForUser: jest.fn().mockResolvedValue({ challenges: 0, verdicts: 0 }),
+    };
+    dailyCheckinData = {
+      purgeForUser: jest.fn().mockResolvedValue({ checkins: 0, coupons: 0 }),
     };
     // Module-level mocks: without this their call history spans tests.
     (getAdminAuth as jest.Mock).mockClear();
@@ -169,6 +174,10 @@ describe('UserService account deletion', () => {
         {
           provide: PlayIntegrityMemberDataService,
           useValue: playIntegrityData,
+        },
+        {
+          provide: DailyCheckinMemberDataService,
+          useValue: dailyCheckinData,
         },
         ...extra,
       ],
@@ -367,6 +376,50 @@ describe('UserService account deletion', () => {
     };
     find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
     playIntegrityData.purgeForUser.mockRejectedValue(
+      new Error('mongo unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
+  });
+
+  // Daily Rewards — check-in rows and unused member-assigned coupons are keyed
+  // to the member and must not outlive the account. Which rows go (every
+  // check-in, only UNUSED coupons) is pinned by
+  // daily-checkin-member-data.service.spec.ts; this pins that erasure calls it.
+  it('purgeDueAccountDeletions > given due accounts > then erases their Daily Rewards check-ins and unused coupons', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-dc',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    dailyCheckinData.purgeForUser.mockResolvedValue({
+      checkins: 3,
+      coupons: 1,
+    });
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(dailyCheckinData.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    expect(
+      dailyCheckinData.purgeForUser.mock.invocationCallOrder[0],
+    ).toBeLessThan(updateOne.mock.invocationCallOrder[0]);
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the Daily Rewards purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-dc-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    dailyCheckinData.purgeForUser.mockRejectedValue(
       new Error('mongo unreachable'),
     );
 

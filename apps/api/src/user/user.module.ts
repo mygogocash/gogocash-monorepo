@@ -68,6 +68,7 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { PlayIntegrityModule } from 'src/play-integrity/play-integrity.module';
+import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -129,6 +130,9 @@ import {
     // Account erasure also deletes Play Integrity records. PlayIntegrityModule
     // imports nothing from here, so this adds no cycle.
     PlayIntegrityModule,
+    // Account erasure also deletes Daily Rewards check-ins and unused assigned
+    // coupons. DailyCheckinModule imports nothing from here, so no cycle.
+    DailyCheckinModule,
   ],
   controllers: [UserController],
   providers: [

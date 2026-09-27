@@ -25,7 +25,7 @@ import {
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
-import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import {
   ADMIN_READ_OPERATION_KEY,
   AuthAdminGuard,
@@ -66,6 +66,7 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     lookupWithdrawFeeCoupon: jest
       .fn()
       .mockResolvedValue({ remaining_uses: 12 }),
+    previewWithdrawFee: jest.fn().mockResolvedValue({ ok: true }),
     createBankTransfer: jest.fn().mockResolvedValue({ _id: 'bt1' }),
     findAll: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     detailWithdraw: jest.fn().mockResolvedValue({ _id: 'w1' }),
@@ -662,6 +663,44 @@ describe('WithdrawController', () => {
           Reflect.getMetadata(PLAY_INTEGRITY_ACTION_KEY, handler),
         ).toBeUndefined();
       }
+    });
+  });
+
+  // Daily Rewards coupons are bearer codes bound to one member; preview-fee
+  // echoes coupon validity, so it must not be an unmetered probing oracle.
+  describe('preview-fee rate limit', () => {
+    it('runs Firebase, Terms, then RateLimitGuard with a per-member budget', () => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          WithdrawController.prototype.previewWithdrawFee,
+        ),
+      ).toEqual([FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard]);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          WithdrawController.prototype.previewWithdrawFee,
+        ),
+      ).toEqual({
+        windowMs: 60_000,
+        max: 30,
+        key: 'withdraw:preview-fee',
+        authenticatedPrincipal: { maxPerClient: 120 },
+      });
+    });
+
+    it('forwards the authenticated sub, never a body identity', async () => {
+      const body = { amount: 500, currency: 'THB', coupon_code: 'FREEWD1' };
+
+      await controller.previewWithdrawFee(reqWithUser('owner-1'), {
+        ...body,
+        user_id: 'someone-else',
+      } as never);
+
+      expect(service.previewWithdrawFee).toHaveBeenCalledWith(
+        expect.objectContaining(body),
+        'owner-1',
+      );
     });
   });
 

@@ -33,9 +33,20 @@ export type WithdrawFeeCouponLike = {
   usage_per_user: number;
   applies_to: string[];
   min_withdraw_amount?: number;
+  /**
+   * Daily Rewards coupons are bound to one member (D6/D7). Absent or null on
+   * admin-authored coupons, which any member may redeem.
+   */
+  assigned_user_id?: string | null;
 };
 
+/**
+ * `coupon_not_owned` is internal only. Every customer-facing path maps it to
+ * the same "Coupon code not found." an unknown code gets, so a bearer code
+ * bound to another member cannot be told apart from a code that never existed.
+ */
 export type CouponDiscountFailureReason =
+  | 'coupon_not_owned'
   | 'coupon_disabled'
   | 'coupon_not_started'
   | 'coupon_expired'
@@ -86,6 +97,25 @@ function asNonNegativeNumber(value: unknown, fallback = 0): number {
 
 export function normalizeWithdrawFeeCouponCode(code: string): string {
   return code.trim().toUpperCase();
+}
+
+/**
+ * Whether `userId` may use `coupon`. An unassigned (admin-authored) coupon is
+ * open to every member; an assigned one only to its assignee. A missing or
+ * empty `userId` never owns an assigned coupon (fail closed).
+ */
+export function isWithdrawFeeCouponOwnedBy(
+  coupon: { assigned_user_id?: unknown },
+  userId: string | null | undefined,
+): boolean {
+  const assignee = coupon.assigned_user_id;
+  if (assignee === undefined || assignee === null) {
+    return true;
+  }
+  if (typeof userId !== 'string' || userId.length === 0) {
+    return false;
+  }
+  return String(assignee) === userId;
 }
 
 export function remainingWithdrawFeeCouponUses(
@@ -181,11 +211,17 @@ export function applyWithdrawFeeCouponDiscount(input: {
   method: string;
   coupon: WithdrawFeeCouponLike;
   userRedemptionCount: number;
+  /** The authenticated member (`req.user.sub`); required for assigned coupons. */
+  userId?: string | null;
   now?: Date;
 }): CouponDiscountResult {
   const now = input.now ?? new Date();
   const coupon = input.coupon;
 
+  // Ownership first: a stranger must learn nothing about the coupon's state.
+  if (!isWithdrawFeeCouponOwnedBy(coupon, input.userId)) {
+    return { ok: false, reason: 'coupon_not_owned' };
+  }
   if (coupon.disabled) {
     return { ok: false, reason: 'coupon_disabled' };
   }
@@ -267,6 +303,8 @@ export function resolveWithdrawFeePreview(input: {
   countries?: readonly CountryRecord[];
   coupon?: WithdrawFeeCouponLike | null;
   userRedemptionCount?: number;
+  /** The authenticated member (`req.user.sub`); required for assigned coupons. */
+  userId?: string | null;
   now?: Date;
 }): WithdrawFeePreviewResult {
   const amount = asNonNegativeNumber(input.amount);
@@ -282,6 +320,12 @@ export function resolveWithdrawFeePreview(input: {
     availableBalance,
     base.currency,
   );
+
+  // Before any amount check: a coupon's own minimum must not leak to a member
+  // who does not own it.
+  if (input.coupon && !isWithdrawFeeCouponOwnedBy(input.coupon, input.userId)) {
+    return { ok: false, reason: 'coupon_not_owned' };
+  }
 
   let minWithdraw = base.minWithdraw;
   if (
@@ -316,6 +360,7 @@ export function resolveWithdrawFeePreview(input: {
       method: input.method,
       coupon: input.coupon,
       userRedemptionCount: input.userRedemptionCount ?? 0,
+      userId: input.userId,
       now: input.now,
     });
     if (applied.ok === false) {
