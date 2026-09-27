@@ -1,11 +1,18 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import {
   CategoryMediaAsset,
   CategoryMediaAssetSchema,
 } from 'src/offer/schemas/category.schema';
 
 export type BrandDocument = HydratedDocument<Brand>;
+
+export type BrandMainLink = {
+  country: string;
+  offer_id: Types.ObjectId;
+  set_by?: string;
+  set_at?: Date;
+};
 
 /**
  * Brand parent entity that groups country-specific Offer variants.
@@ -93,6 +100,30 @@ export class Brand {
    */
   @Prop({ type: String, enum: ['legacy', 'route-priority'], default: 'legacy' })
   route_mode!: 'legacy' | 'route-priority';
+
+  /**
+   * The admin's main link per country: the programme (offer) the app opens for
+   * this brand there. Admin-only for now; nothing customer-facing reads it yet.
+   * Deliberately NOT `brand_routes`: a route write flips `route_mode` and
+   * rewrites the offer's countries, both of which customers feel.
+   */
+  @Prop({
+    type: [
+      {
+        _id: false,
+        country: { type: String, required: true },
+        offer_id: {
+          type: MongooseSchema.Types.ObjectId,
+          ref: 'Offer',
+          required: true,
+        },
+        set_by: { type: String },
+        set_at: { type: Date },
+      },
+    ],
+    default: undefined,
+  })
+  main_links?: BrandMainLink[];
 }
 
 export const BrandSchema = SchemaFactory.createForClass(Brand);

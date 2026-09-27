@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   APPROVED_LAZADA_OFFER_ID,
+  assertMirroredMedia,
   buildAssetCatalog,
   buildDriveAssetCatalog,
   buildMediaFormData,
@@ -13,6 +14,7 @@ import {
   latestJournalState,
   normalizeBrandName,
   parseArgs,
+  publicClassification,
   selectCanaryTargets,
   selectResumeTargets,
   verifySourceFingerprint,
@@ -621,4 +623,47 @@ test("canary selection takes the lowest offer id for each required asset slug", 
     selectCanaryTargets(targets).map((target) => target.offer._id),
     ["agoda-a", "adidas-a", "shopee-a", "trip-a", "sephora-a"],
   );
+});
+
+test("verification accepts the square logo mirrored into logo_circle", () => {
+  const logo = "https://media.gogocash.co/brands/acme/logo.webp";
+  const banner = "https://media.gogocash.co/brand-banners/acme/banner.webp";
+  const live = offer({
+    logo,
+    logo_desktop: logo,
+    logo_mobile: logo,
+    logo_circle: logo,
+    banner,
+    banner_mobile: banner,
+  });
+
+  assert.deepEqual(assertMirroredMedia(live), { logo, banner });
+  assert.throws(
+    () => assertMirroredMedia({ ...live, logo_circle: banner }),
+    /did not mirror logo_circle/,
+  );
+});
+
+test("dry-run report flags live offers that show no logo or cover", () => {
+  const logo = "https://media.gogocash.co/brands/acme/logo.webp";
+  const banner = "https://media.gogocash.co/brand-banners/acme/banner.webp";
+  const report = publicClassification({
+    ambiguous: [],
+    protected: [],
+    unmatched: [
+      {
+        offer: offer({ _id: "blank", logo: "", banner: "" }),
+        reason: "no-asset-match",
+      },
+    ],
+    update: [
+      {
+        offer: offer({ _id: "shown", logo, banner }),
+        asset: { slug: "acme" },
+      },
+    ],
+  });
+
+  assert.equal(report.unmatched[0].missingMedia, true);
+  assert.equal(report.update[0].missingMedia, undefined);
 });
