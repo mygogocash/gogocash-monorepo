@@ -437,6 +437,12 @@ function parseOptionalNumber(value: unknown): number | null {
   return null;
 }
 
+/** #2837: only a positive Max cap is a cap; empty, 0 or below means Off. */
+function parseOfferMaxCap(value: unknown): number | null {
+  const cap = parseOptionalNumber(value);
+  return cap !== null && cap > 0 ? cap : null;
+}
+
 /**
  * Optional cashback-tracking-period fields on Create Brand. Absent keys are
  * omitted so schema defaults apply; present valid values are persisted.
@@ -1592,7 +1598,7 @@ export class OfferService implements OnApplicationBootstrap {
         const now = new Date();
         const manualId = Date.now();
         const commissionStore = parseOptionalNumber(body.commission_store);
-        const maxCap = parseOptionalNumber(body.max_cap);
+        const maxCap = parseOfferMaxCap(body.max_cap);
         return this.offerModel.create({
           offer_id: manualId,
           merchant_id: manualId,
@@ -1687,7 +1693,7 @@ export class OfferService implements OnApplicationBootstrap {
         const now = new Date();
         const manualId = stableOfferNumericId(offerOwnerId);
         const commissionStore = parseOptionalNumber(body.commission_store);
-        const maxCap = parseOptionalNumber(body.max_cap);
+        const maxCap = parseOfferMaxCap(body.max_cap);
 
         const categories =
           String(body.categories ?? 'Shopping').trim() || 'Shopping';

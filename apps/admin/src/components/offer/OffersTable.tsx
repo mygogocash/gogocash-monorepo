@@ -52,6 +52,7 @@ import {
   parseOfferStatusFilter,
   pathWithOfferStatus,
 } from "@/lib/offerStatusFilter";
+import { isMaxCapOn, maxCapCurrency } from "@/lib/offerMaxCap";
 
 export function offerVisibilityStatusLabel(
   disabled: boolean,
@@ -895,13 +896,16 @@ export default function OffersTable({
                               </td>
                               {/* Max cap + Currency */}
                               <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
+                                {/* #2837: 0 means Off; the cap is in THB or USD. */}
                                 <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                  {offer.max_cap != null
-                                    ? offer.max_cap.toLocaleString()
-                                    : "—"}
+                                  {isMaxCapOn(offer.max_cap)
+                                    ? Number(offer.max_cap).toLocaleString()
+                                    : "None"}
                                 </div>
                                 <div className="text-xs text-gray-500 dark:text-gray-400">
-                                  {offer.currency || "—"}
+                                  {isMaxCapOn(offer.max_cap)
+                                    ? maxCapCurrency(offer.currency)
+                                    : "—"}
                                 </div>
                               </td>
                               {/* Country */}

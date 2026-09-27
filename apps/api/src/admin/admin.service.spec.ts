@@ -11,6 +11,7 @@ import {
 import { Types } from 'mongoose';
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { buildConversionMaxCapExpression } from '../withdraw/conversion-offer-identity.util';
 import { AdminService } from './admin.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -2774,18 +2775,8 @@ describe('AdminService', () => {
       const capFields = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.max_cap,
       ).$addFields;
-      expect(capFields.max_cap).toEqual({
-        $cond: [
-          {
-            $or: [
-              { $eq: ['$catalog_offer_source', 'manual'] },
-              { $eq: ['$attribution_source', 'shop_detail_manual'] },
-            ],
-          },
-          { $ifNull: ['$catalog_max_cap', null] },
-          { $ifNull: ['$offer.max_cap', 100] },
-        ],
-      });
+      // The admin list caps with the same shared rule as the wallet.
+      expect(capFields.max_cap).toEqual(buildConversionMaxCapExpression(100));
       expect(capFields.catalog_policy_resolved).toEqual(
         expect.objectContaining({ $cond: expect.any(Array) }),
       );
@@ -3974,7 +3965,79 @@ describe('AdminService', () => {
       });
     });
 
-    it('updateOffer > given omitted booleans and zero economics > then it preserves flags and persists zeros', async () => {
+    describe('updateOffer > Max cap switch (#2837)', () => {
+      const runOn = (path: 'legacy' | 'enforced') => {
+        if (path === 'legacy') {
+          categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+            legacy(),
+          );
+        }
+      };
+      const savedSet = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
+          string,
+          unknown
+        >;
+      const loadOffer = (fields: Record<string, unknown>) => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, ...fields }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      };
+
+      for (const path of ['legacy', 'enforced'] as const) {
+        it(`${path} > given a save that does not send max_cap > then the cap is left as it is, never set to 0`, async () => {
+          runOn(path);
+          loadOffer({ offer_name_display: 'HomePro' });
+
+          await service.updateOffer(offerId, {
+            offer_name_display: 'Home Pro',
+          });
+
+          expect(savedSet()).not.toHaveProperty('max_cap');
+        });
+
+        it(`${path} > given max_cap null (switch Off) > then it stores no cap`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: 500 });
+
+          await service.updateOffer(offerId, { max_cap: null });
+
+          expect(savedSet().max_cap).toBeNull();
+        });
+
+        it(`${path} > given max_cap 0 > then it stores no cap, because 0 means Off`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: 500 });
+
+          await service.updateOffer(offerId, { max_cap: 0 });
+
+          expect(savedSet().max_cap).toBeNull();
+        });
+
+        it(`${path} > given a positive max_cap (switch On) > then it stores that amount`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: null });
+
+          await service.updateOffer(offerId, { max_cap: 50 });
+
+          expect(savedSet().max_cap).toBe(50);
+        });
+      }
+
+      it('given a negative max_cap > then the save is refused', async () => {
+        loadOffer({ max_cap: 500 });
+
+        await expect(
+          service.updateOffer(offerId, { max_cap: -5 }),
+        ).rejects.toThrow(BadRequestException);
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+    });
+
+    it('updateOffer > given omitted booleans and zero economics > then it preserves flags, keeps a 0% rate and stores a 0 cap as Off', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
@@ -3996,7 +4059,7 @@ describe('AdminService', () => {
       expect(persisted.disabled).toBe(true);
       expect(persisted.extra_store).toBe(true);
       expect(persisted.commission_store).toBe(0);
-      expect(persisted.max_cap).toBe(0);
+      expect(persisted.max_cap).toBeNull();
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan
