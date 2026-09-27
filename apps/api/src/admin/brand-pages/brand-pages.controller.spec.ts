@@ -1,0 +1,133 @@
+import 'reflect-metadata';
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+
+import { PERMISSIONS_KEY } from '../permissions.decorator';
+import { ROLES_KEY } from '../roles.decorator';
+import { RolesGuard } from '../roles.guard';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+import { BrandPagesController } from './brand-pages.controller';
+import {
+  ListBrandPagesQueryDto,
+  SetBrandMainLinkDto,
+  UpdateBrandPageInfoDto,
+} from './dto/brand-pages.dto';
+
+const proto = BrandPagesController.prototype as unknown as Record<
+  string,
+  object
+>;
+
+describe('BrandPagesController', () => {
+  it('is mounted at admin/brand-pages behind the admin guards', () => {
+    expect(Reflect.getMetadata(PATH_METADATA, BrandPagesController)).toBe(
+      'admin/brand-pages',
+    );
+    expect(Reflect.getMetadata('__guards__', BrandPagesController)).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+  });
+
+  it.each([
+    ['list', RequestMethod.GET, '/'],
+    ['get', RequestMethod.GET, ':brandId/:country'],
+    ['updateInfo', RequestMethod.PATCH, ':brandId/:country'],
+    ['setMainLink', RequestMethod.PUT, ':brandId/:country/main-link'],
+  ])('routes %s', (method, verb, path) => {
+    expect(Reflect.getMetadata(METHOD_METADATA, proto[method])).toBe(verb);
+    expect(Reflect.getMetadata(PATH_METADATA, proto[method])).toBe(path);
+  });
+
+  it('lets any admin viewer read the pages', () => {
+    for (const method of ['list', 'get']) {
+      expect(Reflect.getMetadata(ROLES_KEY, proto[method])).toEqual(['viewer']);
+    }
+  });
+
+  it('keeps writes at superadmin only, the same bar as the programme page save', () => {
+    for (const method of ['updateInfo', 'setMainLink']) {
+      expect(Reflect.getMetadata(ROLES_KEY, proto[method])).toEqual([
+        'superadmin',
+      ]);
+      // A catalog permission would let a custom role past the superadmin
+      // floor, below the programme page it writes through.
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, proto[method]),
+      ).toBeUndefined();
+    }
+  });
+
+  it('given a main-link request > then it passes the signed-in admin as the actor', async () => {
+    const setMainLink = jest.fn().mockResolvedValue({ ok: true });
+    const controller = new BrandPagesController({ setMainLink } as never);
+
+    await controller.setMainLink(
+      'b1',
+      'TH',
+      { offer_id: '65f0c0c0c0c0c0c0c0c0c0c0' },
+      { user: { sub: 'admin-1', email: 'ops@gogocash.co' } } as never,
+    );
+
+    expect(setMainLink).toHaveBeenCalledWith(
+      'b1',
+      'TH',
+      '65f0c0c0c0c0c0c0c0c0c0c0',
+      HQ_ACCESS,
+      expect.objectContaining({ id: 'admin-1' }),
+    );
+  });
+
+  it('given a brand-info save > then it passes the signed-in admin, so the change is logged with who made it', async () => {
+    const updateInfo = jest.fn().mockResolvedValue({ ok: true });
+    const controller = new BrandPagesController({ updateInfo } as never);
+
+    await controller.updateInfo(
+      'b1',
+      'TH',
+      { name: 'Shopee' } as never,
+      { user: { sub: 'admin-1', email: 'ops@gogocash.co' } } as never,
+    );
+
+    expect(updateInfo).toHaveBeenCalledWith(
+      'b1',
+      'TH',
+      { name: 'Shopee' },
+      HQ_ACCESS,
+      expect.objectContaining({ id: 'admin-1' }),
+    );
+  });
+});
+
+describe('brand page DTOs', () => {
+  it('given no country > then the list query is refused', async () => {
+    const errors = await validate(plainToInstance(ListBrandPagesQueryDto, {}));
+    expect(errors.map((e) => e.property)).toContain('country');
+  });
+
+  it('given a page and limit as text > then they become numbers', async () => {
+    const dto = plainToInstance(ListBrandPagesQueryDto, {
+      country: 'TH',
+      page: '2',
+      limit: '20',
+    });
+    expect(await validate(dto)).toHaveLength(0);
+    expect(dto).toMatchObject({ page: 2, limit: 20 });
+  });
+
+  it('given a Top Brands value that is not true/false > then the save is refused', async () => {
+    const errors = await validate(
+      plainToInstance(UpdateBrandPageInfoDto, { top_brands: 'yes' }),
+    );
+    expect(errors.map((e) => e.property)).toContain('top_brands');
+  });
+
+  it('given a main link that is not a programme id > then it is refused', async () => {
+    const errors = await validate(
+      plainToInstance(SetBrandMainLinkDto, { offer_id: 'shopee' }),
+    );
+    expect(errors.map((e) => e.property)).toContain('offer_id');
+  });
+});

@@ -191,7 +191,13 @@ export class BrandController {
     return this.adminScope
       .resolveFromRequest(req)
       .then((access) =>
-        this.brandService.updateMedia(id, files, idempotencyKey, access),
+        this.brandService.updateMedia(
+          id,
+          files,
+          idempotencyKey,
+          access,
+          mutationActor(req),
+        ),
       );
   }
 

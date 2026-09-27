@@ -93,6 +93,19 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
     ).toBe(1000);
   });
 
+  it('on/after cutoff > given the offer cap is 0 or below (switch Off) > then the safety limit applies, not 0 (#2837)', () => {
+    for (const offerMaxCap of [0, -5, null]) {
+      expect(
+        effectiveMaxCap({
+          datetimeConversion: new Date('2026-08-01T00:00:00.000Z'),
+          cutoff,
+          offerMaxCap,
+          feeMaxCap: 1000,
+        }),
+      ).toBe(1000);
+    }
+  });
+
   it('missing or invalid datetime > treats as pre-cutoff (no Max cap)', () => {
     expect(
       effectiveMaxCap({

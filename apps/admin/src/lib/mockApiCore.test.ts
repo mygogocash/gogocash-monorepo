@@ -1539,6 +1539,19 @@ describe("update-offer competitor_rates", () => {
   });
 });
 
+describe("update-offer Max cap switch (#2837)", () => {
+  it("given Max cap switched Off (empty) > then the demo shop keeps no cap, like the real server", async () => {
+    await call("PATCH", ["admin", "update-offer", "o1"], {
+      body: { max_cap: "50" },
+    });
+    await call("PATCH", ["admin", "update-offer", "o1"], {
+      body: { max_cap: "" },
+    });
+    const res = await call("GET", ["offer", "o1"]);
+    expect((res.body as { max_cap?: unknown }).max_cap).toBeNull();
+  });
+});
+
 describe("update-offer numeric guard", () => {
   it("ignores a non-numeric commission_store instead of storing NaN", async () => {
     await call("PATCH", ["admin", "update-offer", "o1"], {
