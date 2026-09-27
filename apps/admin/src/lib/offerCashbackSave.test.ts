@@ -59,7 +59,32 @@ describe("appendCashbackPatchFields", () => {
     });
 
     expect(fd.get("commission_store")).toBeNull();
-    expect(fd.get("max_cap")).toBeNull();
     expect(fd.get("all_product_types")).toBe("false");
+  });
+
+  it("given Max cap switched Off (null) > then it sends an empty max_cap, so the server stores no cap instead of keeping the old one (#2837)", () => {
+    const fd = new FormData();
+    appendCashbackPatchFields(fd, {
+      commission_store: 5,
+      max_cap: null,
+      all_product_types: true,
+      product_types: [],
+      competitor_rates: [],
+    });
+
+    expect(fd.get("max_cap")).toBe("");
+  });
+
+  it("given Max cap On with an amount > then it sends that amount", () => {
+    const fd = new FormData();
+    appendCashbackPatchFields(fd, {
+      commission_store: 5,
+      max_cap: 50,
+      all_product_types: true,
+      product_types: [],
+      competitor_rates: [],
+    });
+
+    expect(fd.get("max_cap")).toBe("50");
   });
 });

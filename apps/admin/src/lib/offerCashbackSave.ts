@@ -1,5 +1,6 @@
 import type { OfferRequestForm } from "@/types/api";
 import { serializeCompetitorRates } from "@/lib/competitorRates";
+import { isMaxCapOn } from "@/lib/offerMaxCap";
 import { serializeOfferProductTypes } from "@/lib/productTypeDraft";
 
 export type CashbackPatchFields = Pick<
@@ -22,9 +23,12 @@ export function appendCashbackPatchFields(
   ) {
     fd.append("commission_store", String(fields.commission_store));
   }
-  if (fields.max_cap != null && Number.isFinite(fields.max_cap)) {
-    fd.append("max_cap", String(fields.max_cap));
-  }
+  // #2837: Max cap is a switch. On sends the amount; Off sends "" so the
+  // server stores no cap (a missing field would keep the old one).
+  fd.append(
+    "max_cap",
+    isMaxCapOn(fields.max_cap) ? String(fields.max_cap) : "",
+  );
   fd.append("all_product_types", String(fields.all_product_types));
   fd.append(
     "product_types",

@@ -14,7 +14,7 @@ describe('buildConversionOfferLookupVariables', () => {
     });
   });
 
-  it('pins manual rows to their click-time cap and fails closed when absent', () => {
+  it('pins manual rows to their click-time cap, reads a cap of 0 or below as Off (safety limit), and fails closed when absent (#2837)', () => {
     expect(buildConversionMaxCapExpression(500)).toEqual({
       $cond: [
         {
@@ -23,8 +23,31 @@ describe('buildConversionOfferLookupVariables', () => {
             { $eq: ['$attribution_source', 'shop_detail_manual'] },
           ],
         },
-        { $ifNull: ['$catalog_max_cap', null] },
-        { $ifNull: ['$offer.max_cap', 500] },
+        {
+          $cond: [
+            { $isNumber: '$catalog_max_cap' },
+            {
+              $cond: [
+                { $gt: ['$catalog_max_cap', 0] },
+                '$catalog_max_cap',
+                500,
+              ],
+            },
+            null,
+          ],
+        },
+        {
+          $cond: [
+            {
+              $and: [
+                { $isNumber: '$offer.max_cap' },
+                { $gt: ['$offer.max_cap', 0] },
+              ],
+            },
+            '$offer.max_cap',
+            500,
+          ],
+        },
       ],
     });
   });
