@@ -1,14 +1,24 @@
 import {
+  SUPPORT_CHAT_PAGE_DEFAULT,
+  SUPPORT_STAFF_TEXT_MAX,
+  SUPPORT_UNANSWERED_STATUSES,
+  type SupportDeliveryKind,
+  type SupportDeliveryState,
+  type SupportThreadStatus,
+} from '@gogocash/contracts';
+import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { randomUUID } from 'node:crypto';
+import { Model, PipelineStage, Types } from 'mongoose';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
@@ -24,10 +34,22 @@ import {
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import {
-  isMessengerWindowOpen,
+  assertStaffReplyAllowed,
+  deliverStaffReply,
+  type StaffReplyProviders,
+} from './support-channel-router';
+import {
+  SUPPORT_MESSAGE_INDEXES,
+  SUPPORT_THREAD_INDEXES,
+  SupportIndexBootstrap,
+} from './support-inbox-indexes';
+import {
+  decodeSupportCursor,
+  encodeSupportCursor,
+  olderThanCursor,
+} from './support-paging';
+import {
   messengerWindowEndsAt,
-  pushLineText,
-  sendMessengerText,
   type SupportHttpPost,
 } from './support-provider-client';
 import {
@@ -36,10 +58,145 @@ import {
   verifyLineMessagingSignature,
 } from './support-webhook-signature';
 
-const BODY_MAX = 5000;
+const BODY_MAX = SUPPORT_STAFF_TEXT_MAX;
+
+/**
+ * A staff reply sent without `client_request_id` (today's admin UI) is keyed
+ * by thread + staff + text inside this window, so a retry after an unclear
+ * failure or a double-click is the same claim, never a second paid push. The
+ * trade-off: the same staff member sending the identical text to the same
+ * thread twice within ~2 minutes sends it once (a client key opts out).
+ */
+const SUPPORT_REPLY_DEDUPE_WINDOW_MS = 2 * 60 * 1000;
+
+function derivedReplyKey(
+  threadId: string,
+  actorId: string,
+  text: string,
+  bucket: number,
+): string {
+  const digest = createHash('sha256')
+    .update(`${actorId}\n${text}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `out:${threadId}:auto:${digest}:${bucket}`;
+}
+
+/** D-13: threads are retained for 730 days after their last activity. */
+const SUPPORT_RETENTION_MS = 730 * 24 * 60 * 60 * 1000;
 
 function clipBody(value: string): string {
   return value.slice(0, BODY_MAX);
+}
+
+function supportRetainUntil(lastActivityAt: Date): Date {
+  return new Date(lastActivityAt.getTime() + SUPPORT_RETENTION_MS);
+}
+
+function laterOf(current: Date | null | undefined, next: Date): Date {
+  return current instanceof Date && current.getTime() >= next.getTime()
+    ? current
+    : next;
+}
+
+/** Pre-S4 rows have no `last_message_at`; the inbox sorts them by `last_inbound_at`. */
+const THREAD_SORT_AT = {
+  $ifNull: ['$last_message_at', '$last_inbound_at'],
+} as const;
+
+/** Legacy thread view: only delivered rows, exactly as before claim-first sends. */
+const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
+const DELIVERED_ONLY = { delivery_state: { $nin: UNDELIVERED_STATES } };
+
+export type SupportSendReplyResult = {
+  ok: true;
+  providerMessageId: string;
+  messageId: string;
+  deliveryState: SupportDeliveryState;
+  /** True when this request matched an earlier claim; no provider call was made. */
+  duplicate: boolean;
+};
+
+export type SupportThreadListQuery = {
+  channel?: string;
+  status?: SupportThreadStatus;
+  unanswered?: boolean;
+  cursor?: string;
+  limit?: number;
+};
+
+export type SupportThreadPageQuery = {
+  before?: string;
+  limit?: number;
+};
+
+type ThreadRow = {
+  _id: Types.ObjectId;
+  channel: SupportChannel;
+  channel_user_id: string;
+  gogocash_user_id?: Types.ObjectId | null;
+  linked_how?: string | null;
+  status: string;
+  last_inbound_at: Date;
+  messaging_window_ends_at?: Date | null;
+  last_message_at?: Date | null;
+  member_last_read_at?: Date | null;
+  staff_last_read_at?: Date | null;
+  closed_at?: Date | null;
+  resolved_via?: string | null;
+  csat?: { score: string; reason?: string | null; at: Date } | null;
+  support_blocked_until?: Date | null;
+};
+
+type MessageRow = {
+  _id: Types.ObjectId;
+  direction: string;
+  body: string;
+  createdAt?: Date;
+  sent_by_admin_id?: string | null;
+  kind?: string | null;
+  system_code?: string | null;
+  system_vars?: Record<string, unknown> | null;
+  topic?: string | null;
+  context?: {
+    type: string;
+    ref_id: Types.ObjectId | string;
+    snapshot?: Record<string, unknown> | null;
+  } | null;
+  outcome?: string | null;
+  attachment_ids?: string[] | null;
+  sender_display_name?: string | null;
+  delivery_kind?: string | null;
+  delivery_state?: string | null;
+};
+
+type OutboundClaim = {
+  deliver: boolean;
+  row: SupportMessageDocument;
+};
+
+function threadLinkForbidden(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'THREAD_LINK_FORBIDDEN',
+    message: 'In-app threads are already tied to the signed-in member.',
+  });
+}
+
+function threadAlreadyLinked(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'THREAD_ALREADY_LINKED',
+    message: 'This thread is already linked to a member.',
+  });
+}
+
+function idempotencyKeyReused(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'IDEMPOTENCY_KEY_REUSED',
+    message: 'This request id was already used for a different reply.',
+  });
 }
 
 export type SupportInboxEnv = {
@@ -52,6 +209,26 @@ export type SupportInboxEnv = {
 
 @Injectable()
 export class SupportInboxService {
+  private readonly logger = new Logger(SupportInboxService.name);
+
+  // G1: built lazily before the first support write, once per process. The
+  // closure reads the models at call time, after construction.
+  private readonly indexBootstrap = new SupportIndexBootstrap(
+    () => [
+      {
+        name: 'support_threads',
+        collection: this.threads?.collection,
+        specs: SUPPORT_THREAD_INDEXES,
+      },
+      {
+        name: 'support_messages',
+        collection: this.messages?.collection,
+        specs: SUPPORT_MESSAGE_INDEXES,
+      },
+    ],
+    this.logger,
+  );
+
   constructor(
     @InjectModel(SupportThread.name)
     private readonly threads: Model<SupportThreadDocument>,
@@ -157,6 +334,7 @@ export class SupportInboxService {
           providerMessageId: event.messageId,
           body: event.text,
           at: event.at,
+          metadata: event.metadata,
         });
         continue;
       }
@@ -173,34 +351,124 @@ export class SupportInboxService {
     return { accepted };
   }
 
+  /**
+   * G1: build the support indexes (once per process). Never throws — existing
+   * LINE/Messenger traffic keeps flowing when a build fails.
+   */
+  ensureSupportIndexes(): Promise<void> {
+    return this.indexBootstrap.ensure();
+  }
+
+  /**
+   * Gate for NEW writes (the in-app member routes, S10): 503
+   * `SUPPORT_STORAGE_NOT_READY` until every support index exists, so the
+   * unique fences those writes rely on are real.
+   */
+  requireSupportStorageReady(): Promise<void> {
+    return this.indexBootstrap.assertReady();
+  }
+
+  /** Legacy list (no `paged=1`): unchanged contract, newest inbound first. */
   async listThreads(limit = 50) {
     const rows = await this.threads
       .find({})
       .sort({ last_inbound_at: -1 })
       .limit(Math.min(Math.max(limit, 1), 100))
       .lean();
-    return rows.map((row) => this.serializeThread(row));
+    return rows.map((row) => this.serializeThread(row as ThreadRow));
   }
 
+  /**
+   * `paged=1` list: keyset-paged on `(last_message_at desc, _id desc)`, with
+   * `last_inbound_at` standing in for rows the backfill has not reached yet.
+   */
+  async listThreadsPaged(query: SupportThreadListQuery = {}) {
+    const limit = query.limit ?? SUPPORT_CHAT_PAGE_DEFAULT;
+    const match: Record<string, unknown> = {};
+    if (query.channel) match.channel = query.channel;
+    const statuses = resolveStatusFilter(query.status, query.unanswered);
+    if (statuses) match.status = { $in: statuses };
+
+    const pipeline: PipelineStage[] = [
+      { $match: match },
+      { $addFields: { sort_at: THREAD_SORT_AT } },
+    ];
+    if (query.cursor) {
+      pipeline.push({
+        $match: olderThanCursor('sort_at', decodeSupportCursor(query.cursor)),
+      });
+    }
+    pipeline.push({ $sort: { sort_at: -1, _id: -1 } }, { $limit: limit + 1 });
+
+    const rows = (await this.threads.aggregate(pipeline)) as Array<
+      ThreadRow & { sort_at?: Date | null }
+    >;
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    const next_cursor =
+      rows.length > limit && last?.sort_at instanceof Date
+        ? encodeSupportCursor(last.sort_at, last._id)
+        : null;
+    return {
+      items: page.map((row) => this.serializeThread(row)),
+      next_cursor,
+    };
+  }
+
+  /** Legacy thread view (no `paged=1`): every delivered message, oldest first. */
   async getThread(threadId: string) {
     const thread = await this.requireThread(threadId);
     const messages = await this.messages
-      .find({ thread_id: thread._id })
+      .find({ thread_id: thread._id, ...DELIVERED_ONLY })
       .sort({ createdAt: 1 })
       .lean();
     return {
       thread: this.serializeThread(thread),
-      messages: messages.map((row) => ({
-        id: String(row._id),
-        direction: row.direction,
-        body: row.body,
-        createdAt: row.createdAt,
-        sentByAdminId: row.sent_by_admin_id,
-      })),
+      messages: messages.map((row) => this.serializeMessage(row as MessageRow)),
       snapshot: await this.snapshotForThread(thread),
     };
   }
 
+  /**
+   * `paged=1` thread view: the newest `limit` messages older than `before`,
+   * returned oldest-first, including pending/failed staff claims so the
+   * inbox can show their delivery state.
+   */
+  async getThreadPaged(threadId: string, query: SupportThreadPageQuery = {}) {
+    const thread = await this.requireThread(threadId);
+    const limit = query.limit ?? SUPPORT_CHAT_PAGE_DEFAULT;
+    const filter: Record<string, unknown> = { thread_id: thread._id };
+    if (query.before) {
+      Object.assign(
+        filter,
+        olderThanCursor('createdAt', decodeSupportCursor(query.before)),
+      );
+    }
+    const rows = (await this.messages
+      .find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
+      .lean()) as MessageRow[];
+    const page = rows.slice(0, limit).reverse();
+    const oldest = page[0];
+    const next_before =
+      rows.length > limit && oldest?.createdAt instanceof Date
+        ? encodeSupportCursor(oldest.createdAt, oldest._id)
+        : null;
+    return {
+      thread: this.serializeThread(thread),
+      messages: page.map((row) => this.serializeMessage(row)),
+      snapshot: await this.snapshotForThread(thread),
+      next_before,
+    };
+  }
+
+  /**
+   * Manual link (G3). Refused for `in_app` threads (identity comes from the
+   * app session) and for threads that are already linked — relinking would
+   * silently move a conversation to another member. The write re-checks both
+   * conditions so two admins cannot race each other.
+   */
   async linkThread(threadId: string, userId: string) {
     if (!Types.ObjectId.isValid(userId)) {
       throw new BadRequestException('userId is invalid.');
@@ -210,57 +478,139 @@ export class SupportInboxService {
       throw new NotFoundException('User not found.');
     }
     const thread = await this.requireThread(threadId);
-    thread.gogocash_user_id = user._id as Types.ObjectId;
-    thread.linked_how = 'admin';
-    await thread.save();
+    if (thread.channel === 'in_app') throw threadLinkForbidden();
+    if (thread.gogocash_user_id) throw threadAlreadyLinked();
+
+    const result = await this.threads.updateOne(
+      {
+        _id: thread._id,
+        channel: { $ne: 'in_app' },
+        gogocash_user_id: null,
+      },
+      { $set: { gogocash_user_id: user._id, linked_how: 'admin' } },
+    );
+    if (!result.matchedCount) throw threadAlreadyLinked();
     return this.getThread(threadId);
   }
 
+  /**
+   * Staff reply, claim-first (plan §5.5, T9):
+   * 1. the router refuses channels that cannot be sent to (in_app → 409,
+   *    closed Messenger window → 403) before anything is written;
+   * 2. an outbound row is inserted as `pending` under
+   *    `out:<threadId>:<client_request_id>` — or, without a client key, under
+   *    a server-derived key (thread + staff + text, 2-minute window) — and
+   *    the unique `(channel, provider_message_id)` index is the fence;
+   * 3. only the request that won the claim calls the provider, then marks the
+   *    row `sent` or `failed`.
+   * A duplicate request returns the existing row with no provider call. A
+   * `failed` row may be retried with the same key; LINE attempts of one claim
+   * share an `X-Line-Retry-Key`, so a retry after an ambiguous failure is
+   * delivered at most once. Once the provider accepted the message, a failed
+   * bookkeeping write is logged and the sent result is still returned (the
+   * row stays `pending`, which keeps fencing retries) — never a 500.
+   */
   async sendReply(
     threadId: string,
     body: string,
     actor: { id: string },
-    options?: { now?: Date; post?: SupportHttpPost },
-  ) {
+    options?: {
+      now?: Date;
+      post?: SupportHttpPost;
+      clientRequestId?: string;
+      providers?: StaffReplyProviders;
+    },
+  ): Promise<SupportSendReplyResult> {
     const text = clipBody(body.trim());
     if (!text) {
       throw new BadRequestException('Reply body is required.');
     }
     const thread = await this.requireThread(threadId);
     const now = options?.now ?? new Date();
-    if (
-      thread.channel === 'messenger' &&
-      !isMessengerWindowOpen(thread.last_inbound_at, now)
-    ) {
-      throw new ForbiddenException('Messenger 24-hour window has closed.');
-    }
-    if (thread.channel === 'line_oa') {
-      await pushLineText({
-        channelToken: this.env().lineChannelToken,
-        to: thread.channel_user_id,
-        text,
-        post: options?.post,
-      });
-    } else {
-      await sendMessengerText({
-        pageAccessToken: this.env().facebookPageAccessToken,
-        recipientId: thread.channel_user_id,
-        text,
-        post: options?.post,
-      });
-    }
-    const providerMessageId = `out:${randomUUID()}`;
-    await this.messages.create({
-      thread_id: thread._id,
-      channel: thread.channel,
-      provider_message_id: providerMessageId,
-      direction: 'outbound',
-      body: text,
-      sent_by_admin_id: actor.id,
+    const deliveryKind = assertStaffReplyAllowed(thread, now);
+    await this.ensureSupportIndexes();
+
+    const providerMessageId = options?.clientRequestId
+      ? `out:${String(thread._id)}:${options.clientRequestId}`
+      : await this.derivedClaimKey(thread, actor.id, text, now);
+    const claim = await this.claimOutbound({
+      thread,
+      providerMessageId,
+      text,
+      actorId: actor.id,
+      deliveryKind,
     });
+    if (!claim.deliver) {
+      return this.sendResult(claim.row, true);
+    }
+
+    try {
+      await deliverStaffReply(
+        {
+          target: thread,
+          text,
+          env: this.env(),
+          claimKey: claim.row.provider_message_id,
+          ...(claim.row.provider_retry_key
+            ? { retryKey: claim.row.provider_retry_key }
+            : {}),
+          post: options?.post,
+        },
+        options?.providers,
+      );
+    } catch (error) {
+      await this.markOutbound(claim.row._id, 'failed');
+      throw error;
+    }
+    // The provider accepted it: from here on nothing may turn this into an
+    // error, or the admin retries and pays for a second message.
+    await this.markOutbound(claim.row._id, 'sent');
+
     thread.status = 'waiting_customer';
-    await thread.save();
-    return { ok: true as const, providerMessageId };
+    thread.last_message_at = laterOf(thread.last_message_at, now);
+    thread.retain_until = laterOf(thread.retain_until, supportRetainUntil(now));
+    try {
+      await thread.save();
+    } catch (error) {
+      this.logger.error(
+        `support.thread_state_write_failed code=${
+          (error as { code?: unknown })?.code ?? 'unknown'
+        }`,
+      );
+    }
+    this.logger.log(
+      `support.outbound channel=${thread.channel} delivery_kind=${deliveryKind}`,
+    );
+    return {
+      ok: true,
+      providerMessageId,
+      messageId: String(claim.row._id),
+      deliveryState: 'sent',
+      duplicate: false,
+    };
+  }
+
+  /**
+   * Server-side idempotency key for a staff reply with no `client_request_id`.
+   * An existing claim from the previous 2-minute bucket is reused, so a retry
+   * that crosses a bucket boundary still lands on the same claim.
+   */
+  private async derivedClaimKey(
+    thread: SupportThreadDocument,
+    actorId: string,
+    text: string,
+    now: Date,
+  ): Promise<string> {
+    const threadId = String(thread._id);
+    const bucket = Math.floor(now.getTime() / SUPPORT_REPLY_DEDUPE_WINDOW_MS);
+    const previous = derivedReplyKey(threadId, actorId, text, bucket - 1);
+    const earlier = await this.messages.findOne({
+      channel: thread.channel,
+      provider_message_id: previous,
+    });
+    return earlier
+      ? previous
+      : derivedReplyKey(threadId, actorId, text, bucket);
   }
 
   async gatherForUser(userId: string): Promise<{
@@ -316,16 +666,7 @@ export class SupportInboxService {
     return thread;
   }
 
-  private serializeThread(row: {
-    _id: Types.ObjectId;
-    channel: SupportChannel;
-    channel_user_id: string;
-    gogocash_user_id?: Types.ObjectId | null;
-    linked_how?: string | null;
-    status: string;
-    last_inbound_at: Date;
-    messaging_window_ends_at?: Date | null;
-  }) {
+  private serializeThread(row: ThreadRow) {
     return {
       id: String(row._id),
       channel: row.channel,
@@ -338,7 +679,187 @@ export class SupportInboxService {
       status: row.status,
       lastInboundAt: row.last_inbound_at,
       messagingWindowEndsAt: row.messaging_window_ends_at ?? null,
+      // S4 additions (additive; absent fields read as null).
+      lastMessageAt: row.last_message_at ?? row.last_inbound_at ?? null,
+      memberLastReadAt: row.member_last_read_at ?? null,
+      staffLastReadAt: row.staff_last_read_at ?? null,
+      closedAt: row.closed_at ?? null,
+      resolvedVia: row.resolved_via ?? null,
+      csat: row.csat
+        ? {
+            score: row.csat.score,
+            reason: row.csat.reason ?? null,
+            at: row.csat.at,
+          }
+        : null,
+      supportBlockedUntil: row.support_blocked_until ?? null,
     };
+  }
+
+  /** Staff view of one message. Never includes provider ids or storage keys. */
+  private serializeMessage(row: MessageRow) {
+    return {
+      id: String(row._id),
+      direction: row.direction,
+      body: row.body,
+      createdAt: row.createdAt,
+      sentByAdminId: row.sent_by_admin_id ?? null,
+      // S4 additions (additive; absent fields read as their legacy meaning).
+      kind: row.kind ?? 'text',
+      systemCode: row.system_code ?? null,
+      systemVars: row.system_vars ?? null,
+      topic: row.topic ?? null,
+      context: row.context
+        ? {
+            type: row.context.type,
+            refId: String(row.context.ref_id),
+            snapshot: row.context.snapshot ?? null,
+          }
+        : null,
+      outcome: row.outcome ?? null,
+      attachmentIds: row.attachment_ids ?? [],
+      senderDisplayName: row.sender_display_name ?? null,
+      deliveryKind: row.delivery_kind ?? null,
+      deliveryState: row.delivery_state ?? 'sent',
+    };
+  }
+
+  private sendResult(
+    row: SupportMessageDocument,
+    duplicate: boolean,
+  ): SupportSendReplyResult {
+    return {
+      ok: true,
+      providerMessageId: row.provider_message_id,
+      messageId: String(row._id),
+      deliveryState: row.delivery_state ?? 'sent',
+      duplicate,
+    };
+  }
+
+  /**
+   * Claims the outbound row before any provider call. Returns
+   * `deliver: true` only to the request that owns the claim.
+   */
+  private async claimOutbound(input: {
+    thread: SupportThreadDocument;
+    providerMessageId: string;
+    text: string;
+    actorId: string;
+    deliveryKind: SupportDeliveryKind;
+  }): Promise<OutboundClaim> {
+    const key = {
+      channel: input.thread.channel,
+      provider_message_id: input.providerMessageId,
+    };
+    // Sequential retries are caught here even where the unique index has not
+    // been built yet; the index is the fence for concurrent ones.
+    let current = await this.messages.findOne(key);
+    if (!current) {
+      try {
+        const row = await this.messages.create({
+          thread_id: input.thread._id,
+          ...key,
+          direction: 'outbound',
+          body: input.text,
+          sent_by_admin_id: input.actorId,
+          kind: 'text',
+          delivery_kind: input.deliveryKind,
+          delivery_state: 'pending',
+          provider_retry_key: randomUUID(),
+        });
+        return { deliver: true, row };
+      } catch (error) {
+        if (!isDuplicateKey(error)) throw error;
+      }
+      current = await this.messages.findOne(key);
+      if (!current) {
+        throw new ServiceUnavailableException(
+          'Reply claim could not be read back. Try again.',
+        );
+      }
+    }
+    if (
+      current.direction !== 'outbound' ||
+      String(current.thread_id) !== String(input.thread._id) ||
+      current.body !== input.text
+    ) {
+      throw idempotencyKeyReused();
+    }
+    if (current.delivery_state === 'failed') {
+      // The retry keeps the claim's LINE retry key, so if the failed attempt
+      // was in fact accepted, LINE answers 409 instead of sending again.
+      const reclaimed = await this.messages.findOneAndUpdate(
+        { _id: current._id, delivery_state: 'failed' },
+        {
+          $set: {
+            delivery_state: 'pending',
+            sent_by_admin_id: input.actorId,
+            ...(current.provider_retry_key
+              ? {}
+              : { provider_retry_key: randomUUID() }),
+          },
+        },
+        { returnDocument: 'after' },
+      );
+      if (reclaimed) return { deliver: true, row: reclaimed };
+    }
+    return { deliver: false, row: current };
+  }
+
+  /**
+   * True when a page echo is one of our own staff replies: its Send API
+   * `metadata` is the claim key of an outbound row in this thread. That row
+   * already records the reply, so no second row is written; a claim still
+   * `pending` or `failed` is marked `sent`, because the echo proves Meta
+   * delivered it (and so a retry will not send it twice).
+   */
+  private async absorbOwnEcho(
+    thread: SupportThreadDocument,
+    metadata: string | undefined,
+  ): Promise<boolean> {
+    if (!metadata || !metadata.startsWith('out:')) return false;
+    const claim = await this.messages.findOne({
+      channel: thread.channel,
+      provider_message_id: metadata,
+    });
+    if (
+      !claim ||
+      claim.direction !== 'outbound' ||
+      String(claim.thread_id) !== String(thread._id)
+    ) {
+      return false;
+    }
+    if (
+      claim.delivery_state === 'pending' ||
+      claim.delivery_state === 'failed'
+    ) {
+      await this.markOutbound(claim._id, 'sent');
+    }
+    return true;
+  }
+
+  /**
+   * Never masks the provider outcome: a failed state write is logged (ids and
+   * codes only), not thrown over it. After a `sent` the row stays `pending`,
+   * which still fences retries of the same claim.
+   */
+  private async markOutbound(
+    messageId: Types.ObjectId,
+    state: 'sent' | 'failed',
+  ): Promise<void> {
+    try {
+      await this.messages.updateOne(
+        { _id: messageId },
+        { $set: { delivery_state: state } },
+      );
+    } catch (error) {
+      this.logger.error(
+        `support.outbound_state_write_failed state=${state} code=${
+          (error as { code?: unknown })?.code ?? 'unknown'
+        }`,
+      );
+    }
   }
 
   private async snapshotForThread(thread: SupportThreadDocument): Promise<{
@@ -410,42 +931,67 @@ export class SupportInboxService {
     inboundAt: Date;
     messagingWindowEndsAt: Date | null;
   }): Promise<boolean> {
+    await this.ensureSupportIndexes();
     const existing = await this.messages.findOne({
       channel: input.channel,
       provider_message_id: input.providerMessageId,
     });
     if (existing) return false;
 
-    const thread = await this.threads.findOneAndUpdate(
-      { channel: input.channel, channel_user_id: input.channelUserId },
+    const threadKey = {
+      channel: input.channel,
+      channel_user_id: input.channelUserId,
+    };
+    // Find-or-create only. Status and timestamps move AFTER the message insert
+    // wins, so a redelivered duplicate that slips past the check above can no
+    // longer re-open a thread staff already answered (T9).
+    const created = await this.threads.findOneAndUpdate(
+      threadKey,
       {
-        $set: {
-          last_inbound_at: input.inboundAt,
-          messaging_window_ends_at: input.messagingWindowEndsAt,
-          status: 'open',
-        },
         $setOnInsert: {
-          channel: input.channel,
-          channel_user_id: input.channelUserId,
+          ...threadKey,
           gogocash_user_id: null,
           linked_how: null,
+          status: 'open',
+          last_inbound_at: input.inboundAt,
+          messaging_window_ends_at: input.messagingWindowEndsAt,
+          last_message_at: input.inboundAt,
+          retain_until: supportRetainUntil(input.inboundAt),
         },
       },
       { upsert: true, returnDocument: 'after' },
     );
     try {
       await this.messages.create({
-        thread_id: thread._id,
+        thread_id: created._id,
         channel: input.channel,
         provider_message_id: input.providerMessageId,
         direction: 'inbound',
         body: clipBody(input.body),
         sent_by_admin_id: null,
+        kind: 'text',
       });
     } catch (error) {
       if (isDuplicateKey(error)) return false;
       throw error;
     }
+    const thread =
+      (await this.threads.findOneAndUpdate(
+        threadKey,
+        {
+          $set: {
+            last_inbound_at: input.inboundAt,
+            messaging_window_ends_at: input.messagingWindowEndsAt,
+            status: 'open',
+          },
+          $max: {
+            last_message_at: input.inboundAt,
+            retain_until: supportRetainUntil(input.inboundAt),
+          },
+        },
+        { returnDocument: 'after' },
+      )) ?? created;
+    this.logger.log(`support.inbound channel=${input.channel}`);
     await this.tryAutoLink(thread);
     return true;
   }
@@ -456,12 +1002,15 @@ export class SupportInboxService {
     providerMessageId: string;
     body: string;
     at: Date;
+    metadata?: string;
   }): Promise<void> {
+    await this.ensureSupportIndexes();
     const thread = await this.threads.findOne({
       channel: input.channel,
       channel_user_id: input.channelUserId,
     });
     if (!thread) return;
+    if (await this.absorbOwnEcho(thread, input.metadata)) return;
     try {
       await this.messages.create({
         thread_id: thread._id,
@@ -470,12 +1019,37 @@ export class SupportInboxService {
         direction: 'outbound',
         body: clipBody(input.body),
         sent_by_admin_id: null,
+        kind: 'text',
       });
     } catch (error) {
       if (isDuplicateKey(error)) return;
       throw error;
     }
+    await this.threads.updateOne(
+      { _id: thread._id },
+      {
+        $max: {
+          last_message_at: input.at,
+          retain_until: supportRetainUntil(input.at),
+        },
+      },
+    );
   }
+}
+
+/**
+ * `status` narrows to one value; `unanswered` narrows to the staff-queue
+ * statuses; both together intersect (possibly to nothing).
+ */
+function resolveStatusFilter(
+  status: SupportThreadStatus | undefined,
+  unanswered: boolean | undefined,
+): SupportThreadStatus[] | undefined {
+  const queue: readonly SupportThreadStatus[] = SUPPORT_UNANSWERED_STATUSES;
+  if (status && unanswered) return queue.includes(status) ? [status] : [];
+  if (status) return [status];
+  if (unanswered) return [...queue];
+  return undefined;
 }
 
 function isDuplicateKey(error: unknown): boolean {
@@ -523,23 +1097,24 @@ function extractLineEvents(payload: unknown): Array<{
   return out;
 }
 
-function extractMessengerEvents(payload: unknown): Array<{
+type MessengerEvent = {
   userId: string;
   messageId: string;
   text: string;
   at: Date;
   direction: 'inbound' | 'outbound';
-}> {
+  /** Echoes only: the Send API `metadata` we attached (our claim key). */
+  metadata?: string;
+};
+
+/** Longest `metadata` Meta accepts on the Send API. */
+const MESSENGER_METADATA_MAX = 1000;
+
+function extractMessengerEvents(payload: unknown): MessengerEvent[] {
   if (!payload || typeof payload !== 'object') return [];
   const entries = (payload as { entry?: unknown }).entry;
   if (!Array.isArray(entries)) return [];
-  const out: Array<{
-    userId: string;
-    messageId: string;
-    text: string;
-    at: Date;
-    direction: 'inbound' | 'outbound';
-  }> = [];
+  const out: MessengerEvent[] = [];
   for (const entry of entries) {
     const messaging = (entry as { messaging?: unknown })?.messaging;
     if (!Array.isArray(messaging)) continue;
@@ -547,7 +1122,8 @@ function extractMessengerEvents(payload: unknown): Array<{
       if (!item || typeof item !== 'object') continue;
       const rec = item as Record<string, unknown>;
       const message = rec.message as
-        { mid?: string; text?: string; is_echo?: boolean } | undefined;
+        | { mid?: string; text?: string; is_echo?: boolean; metadata?: unknown }
+        | undefined;
       if (!message?.mid) continue;
       const isEcho = Boolean(message.is_echo);
       const sender = rec.sender as { id?: string } | undefined;
@@ -558,12 +1134,19 @@ function extractMessengerEvents(payload: unknown): Array<{
         typeof rec.timestamp === 'number'
           ? new Date(rec.timestamp)
           : new Date();
+      const metadata =
+        isEcho &&
+        typeof message.metadata === 'string' &&
+        message.metadata.length <= MESSENGER_METADATA_MAX
+          ? message.metadata
+          : undefined;
       out.push({
         userId,
         messageId: message.mid,
         text: typeof message.text === 'string' ? message.text : '',
         at: ts,
         direction: isEcho ? 'outbound' : 'inbound',
+        ...(metadata ? { metadata } : {}),
       });
     }
   }

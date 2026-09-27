@@ -295,6 +295,17 @@ function makeService(seed?: {
       messages.push(row);
       return row;
     },
+    // S4: claim-first sends mark the claimed row's delivery_state.
+    updateOne: async (
+      filter: { _id?: unknown },
+      update: { $set?: Record<string, unknown> },
+    ) => {
+      const row = messages.find(
+        (item) => String(item._id) === String(filter._id),
+      );
+      if (row && update.$set) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0, modifiedCount: row ? 1 : 0 };
+    },
     deleteMany: async () => {
       messages.length = 0;
     },

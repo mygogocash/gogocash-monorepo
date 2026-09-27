@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminRoleModule } from '../admin/roles/admin-role.module';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import {
   MissionOrder,
@@ -30,6 +32,11 @@ import { SupportWebhookController } from './support-webhook.controller';
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    // G4: lets RolesGuard resolve a custom role's catalog permissions
+    // (`inbox:view` / `inbox:manage`); without it custom roles are refused.
+    AdminRoleModule,
+    // Audit rows for inbox writes (ids and lengths only).
+    AdminActivityModule,
     MongooseModule.forFeature([
       { name: SupportThread.name, schema: SupportThreadSchema },
       { name: SupportMessage.name, schema: SupportMessageSchema },

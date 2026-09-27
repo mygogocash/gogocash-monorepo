@@ -24,6 +24,7 @@ import {
 } from '@nestjs/swagger';
 import type { Request } from 'express';
 
+import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -34,13 +35,15 @@ import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
 import {
   PreviewNotificationCampaignAudienceDto,
+  RetractNotificationCampaignDto,
   SaveNotificationCampaignDto,
   SendNotificationCampaignDto,
 } from './dto/notification-campaign.dto';
 import { NotificationCampaignService } from './notification-campaign.service';
 
 /**
- * Admin surface for push notification campaigns.
+ * Admin surface for notification campaigns (push, email, and the in-app
+ * "GoGoCash updates" feed).
  *
  * Per-item CRUD rather than the popup's replace-set, because a campaign has a
  * lifecycle the popup list does not: it is composed, then sent once, then
@@ -116,6 +119,7 @@ export class NotificationCampaignAdminController {
     const preview = await this.service.previewAudience(dto.audience, market, {
       listEmails,
       emailsCursor: dto.emails_cursor,
+      ...(dto.category ? { category: dto.category } : {}),
     });
     if (listEmails && this.adminActivity) {
       await recordAdminRead(this.adminActivity, req, {
@@ -139,9 +143,15 @@ export class NotificationCampaignAdminController {
     @Query('market') market?: string,
     @Req() req?: Request,
   ): Promise<NotificationCampaignResponse> {
+    const actor = requireAdminActor(req);
     const access = await this.resolveAccess(req);
     return {
-      campaign: await this.service.create(dto, access ?? undefined, market),
+      campaign: await this.service.create(
+        dto,
+        access ?? undefined,
+        market,
+        actor.id,
+      ),
     };
   }
 
@@ -159,9 +169,16 @@ export class NotificationCampaignAdminController {
     @Query('market') market?: string,
     @Req() req?: Request,
   ): Promise<NotificationCampaignResponse> {
+    const actor = requireAdminActor(req);
     const access = await this.resolveAccess(req);
     return {
-      campaign: await this.service.update(id, dto, access ?? undefined, market),
+      campaign: await this.service.update(
+        id,
+        dto,
+        access ?? undefined,
+        market,
+        actor.id,
+      ),
     };
   }
 
@@ -187,17 +204,103 @@ export class NotificationCampaignAdminController {
     @Query('market') market?: string,
     @Req() req?: Request,
   ): Promise<NotificationCampaignResponse> {
+    // `sent_by` comes from the claims AuthAdminGuard verified. The old
+    // `req.admin?.id` was never populated, so every send stored no sender.
+    const actor = requireAdminActor(req);
     const access = await this.resolveAccess(req);
-    const adminId = (req as { admin?: { id?: string } } | undefined)?.admin?.id;
     return {
       campaign: await this.service.send(
         id,
         dto,
         access ?? undefined,
         market,
-        adminId,
+        actor.id,
       ),
     };
+  }
+
+  /**
+   * Second-admin approval of the campaign's current copy. Needed before a
+   * promotional campaign, or in-app copy that makes a claim, can send. The
+   * author and the last editor get 403; any edit clears the approval.
+   */
+  @Post(':id/approve')
+  @Roles('approver')
+  @RequirePermission('notification:approve')
+  @ApiOperation({
+    summary:
+      'Approve a campaign written by another admin. Required for promotional and claim copy.',
+  })
+  async approve(
+    @Param('id') id: string,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ): Promise<NotificationCampaignResponse> {
+    const actor = requireAdminActor(req);
+    const access = await this.resolveAccess(req);
+    const result = await this.service.approve(
+      id,
+      actor.id,
+      access ?? undefined,
+      market,
+    );
+    if (result.changed) {
+      await this.adminActivity?.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'notification_campaign.approved',
+        entity_type: 'notification_campaign',
+        entity_id: result.campaign.id,
+        summary: 'Approved a notification campaign for sending',
+        metadata: { market: market ?? null },
+      });
+    }
+    return { campaign: result.campaign };
+  }
+
+  /**
+   * Take a sent in-app update down from every member's feed at once. The
+   * audit row records the reason's length, never its text.
+   */
+  @Post(':id/retract')
+  @Roles('support')
+  @RequirePermission('notification:manage')
+  @ApiOperation({
+    summary: 'Retract a sent update; it disappears from member feeds at once.',
+  })
+  @ApiBody({ type: RetractNotificationCampaignDto })
+  async retract(
+    @Param('id') id: string,
+    @Body() dto: RetractNotificationCampaignDto,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ): Promise<NotificationCampaignResponse> {
+    const actor = requireAdminActor(req);
+    const access = await this.resolveAccess(req);
+    const result = await this.service.retract(
+      id,
+      dto.reason,
+      actor.id,
+      access ?? undefined,
+      market,
+    );
+    if (result.changed) {
+      await this.adminActivity?.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'notification_campaign.retracted',
+        entity_type: 'notification_campaign',
+        entity_id: result.campaign.id,
+        summary: 'Retracted a sent notification campaign',
+        metadata: {
+          market: market ?? null,
+          reason_length: String(dto.reason ?? '').trim().length,
+        },
+      });
+    }
+    return { campaign: result.campaign };
   }
 
   /** Stop a campaign, including one mid-fan-out. */

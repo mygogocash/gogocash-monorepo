@@ -31,10 +31,20 @@ const defaultPost: SupportHttpPost = async (url, init) => {
   return { ok: response.ok, status: response.status };
 };
 
+/**
+ * One paid LINE Push.
+ *
+ * `retryKey` (a UUID) goes in `X-Line-Retry-Key`: LINE processes a push with
+ * the same key at most once within 24 hours and answers a repeat with 409
+ * (plus `x-line-accepted-request-id`). A 409 for a request that carried a key
+ * therefore means "already delivered", not a failure — which is what makes
+ * retrying a claim after an ambiguous error (timeout, 5xx) safe to bill.
+ */
 export async function pushLineText(input: {
   channelToken: string;
   to: string;
   text: string;
+  retryKey?: string;
   post?: SupportHttpPost;
 }): Promise<void> {
   const token = input.channelToken.trim();
@@ -46,21 +56,28 @@ export async function pushLineText(input: {
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
+      ...(input.retryKey ? { 'X-Line-Retry-Key': input.retryKey } : {}),
     },
     body: JSON.stringify({
       to: input.to,
       messages: [{ type: 'text', text: input.text }],
     }),
   });
-  if (!result.ok) {
+  if (!result.ok && !(result.status === 409 && input.retryKey)) {
     throw new ServiceUnavailableException('LINE Push failed.');
   }
 }
 
+/**
+ * Messenger Send API. `metadata` is echoed back verbatim in the page's
+ * `message_echoes` webhook, which is how our own staff replies are recognised
+ * there and not stored a second time. Never put member data in it.
+ */
 export async function sendMessengerText(input: {
   pageAccessToken: string;
   recipientId: string;
   text: string;
+  metadata?: string;
   post?: SupportHttpPost;
 }): Promise<void> {
   const token = input.pageAccessToken.trim();
@@ -75,7 +92,10 @@ export async function sendMessengerText(input: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       recipient: { id: input.recipientId },
-      message: { text: input.text },
+      message: {
+        text: input.text,
+        ...(input.metadata ? { metadata: input.metadata } : {}),
+      },
     }),
   });
   if (!result.ok) {

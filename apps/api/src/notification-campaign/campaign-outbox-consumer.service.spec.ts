@@ -21,6 +21,11 @@ function harness(options: {
   emailUsers?: Array<{ id: Types.ObjectId; email: string }>;
   alreadyClaimed?: Set<string>;
   onStatusRead?: (call: number) => Record<string, unknown> | undefined;
+  /** Members with `marketing_in_app_enabled: true` / `false`. */
+  promoConsent?: Types.ObjectId[];
+  promoRefused?: Types.ObjectId[];
+  /** Inbox rows already written, as `${campaign}:${user}`. */
+  inboxItems?: Set<string>;
 }) {
   const sendToken = 'token-1';
   const claimed = new Set(options.alreadyClaimed ?? []);
@@ -112,6 +117,34 @@ function harness(options: {
     distinct: jest
       .fn()
       .mockImplementation(() => Promise.resolve(options.optedIn ?? [])),
+    // Promotional consent is read through the native collection so a strict
+    // query mode can never strip the consent field out of the filter.
+    collection: {
+      distinct: jest.fn(
+        (_field: string, filter: { marketing_in_app_enabled?: boolean }) =>
+          Promise.resolve(
+            filter.marketing_in_app_enabled === false
+              ? (options.promoRefused ?? [])
+              : (options.promoConsent ?? []),
+          ),
+      ),
+    },
+  };
+
+  const inboxItems = options.inboxItems ?? new Set<string>();
+  const updates = {
+    deliver: jest.fn(
+      (campaignId: Types.ObjectId, userIds: readonly Types.ObjectId[]) => {
+        let inserted = 0;
+        for (const userId of userIds) {
+          const key = `${String(campaignId)}:${String(userId)}`;
+          if (inboxItems.has(key)) continue;
+          inboxItems.add(key);
+          inserted += 1;
+        }
+        return Promise.resolve(inserted);
+      },
+    ),
   };
 
   const dispatcher = {
@@ -148,6 +181,7 @@ function harness(options: {
     preferenceModel as never,
     dispatcher as never,
     campaigns as never,
+    updates as never,
     emailService as never,
     branded as never,
   );
@@ -164,6 +198,8 @@ function harness(options: {
     dispatcher,
     campaigns,
     emailService,
+    updates,
+    inboxItems,
     statusReads: () => statusReads,
   };
 }
@@ -434,5 +470,300 @@ describe('CampaignOutboxConsumerService.drainOne', () => {
 
     expect(h.dispatcher.dispatchToUser).toHaveBeenCalledTimes(1);
     expect(settledStatus(h)).toBe('completed');
+  });
+});
+
+describe('CampaignOutboxConsumerService.drainOne — "GoGoCash updates" inbox channel', () => {
+  beforeEach(() => {
+    process.env.CAMPAIGN_INBOX_ENABLED = '1';
+  });
+
+  afterEach(() => {
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+    delete process.env.PROMO_UPDATES_ENABLED;
+    delete process.env.PROMO_UPDATES_CONSENT_MODE;
+    delete process.env.PUSH_ENABLED;
+  });
+
+  const itemsFor = (h: Harness, userIds: Types.ObjectId[]) =>
+    userIds.filter((id) =>
+      h.inboxItems.has(`${String(CAMPAIGN_ID)}:${String(id)}`),
+    );
+
+  it('fans out an inbox-only campaign while push is switched off', async () => {
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const h = harness({
+      users: [a, b],
+      optedIn: [],
+      campaign: { channels: ['inbox'], category: 'service' },
+    });
+
+    await h.service.drainOne();
+
+    expect(itemsFor(h, [a, b])).toEqual([a, b]);
+    expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
+    expect(h.recipientModel.create).toHaveBeenCalledTimes(2);
+    expect(settledStatus(h)).toBe('completed');
+    expect(
+      h.campaignUpdates.some(
+        (update) =>
+          (update.$set as Record<string, unknown> | undefined)?.status ===
+          'sent',
+      ),
+    ).toBe(true);
+  });
+
+  it('does not park an inbox + push campaign on the push kill switch', async () => {
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      optedIn: [a],
+      campaign: { channels: ['push', 'inbox'], category: 'service' },
+    });
+
+    await h.service.drainOne();
+
+    expect(itemsFor(h, [a])).toEqual([a]);
+    expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  /*
+   * dispatch_status semantics shared with the channel usage ledger (S3):
+   * an in-app delivery is never a push. `dispatch_status` keeps its transport
+   * meaning ('in_app' when the feed item was the only delivery), and the push
+   * outcome is recorded on its own in `push_status`, which is what
+   * `updates.push_sent` counts.
+   */
+  it('records an in-app-only delivery as in_app, never as a sent push', async () => {
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      optedIn: [],
+      campaign: { channels: ['inbox'], category: 'service' },
+    });
+
+    await h.service.drainOne();
+
+    expect(h.recipientModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: a },
+      { $set: { dispatch_status: 'in_app' } },
+    );
+  });
+
+  it('records the push outcome in push_status on an inbox + push campaign', async () => {
+    process.env.PUSH_ENABLED = '1';
+    const pushed = new Types.ObjectId();
+    const feedOnly = new Types.ObjectId();
+    const h = harness({
+      users: [pushed, feedOnly],
+      optedIn: [pushed],
+      campaign: { channels: ['push', 'inbox'], category: 'service' },
+    });
+
+    await h.service.drainOne();
+
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: pushed },
+      { $set: { dispatch_status: 'sent', push_status: 'sent' } },
+    );
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: feedOnly },
+      { $set: { dispatch_status: 'in_app' } },
+    );
+  });
+
+  it('keeps an email send out of push_status', async () => {
+    const user = new Types.ObjectId();
+    const h = harness({
+      users: [user],
+      optedIn: [user],
+      emailUsers: [{ id: user, email: 'member@example.com' }],
+      campaign: { channels: ['email', 'inbox'], category: 'service' },
+    });
+
+    await h.service.drainOne();
+
+    expect(h.recipientModel.updateOne).toHaveBeenCalledWith(
+      { campaign_id: CAMPAIGN_ID, user_id: user },
+      { $set: { dispatch_status: 'sent' } },
+    );
+  });
+
+  it('parks the whole batch while CAMPAIGN_INBOX_ENABLED is off, so no claim burns an inbox delivery', async () => {
+    delete process.env.CAMPAIGN_INBOX_ENABLED;
+    process.env.PUSH_ENABLED = '1';
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      optedIn: [a],
+      campaign: { channels: ['push', 'inbox'], category: 'service' },
+    });
+
+    await h.service.drainOne();
+
+    expect(h.updates.deliver).not.toHaveBeenCalled();
+    expect(h.recipientModel.create).not.toHaveBeenCalled();
+    expect(h.dispatcher.dispatchToUser).not.toHaveBeenCalled();
+    expect(h.outboxUpdates[0]).toMatchObject({
+      $set: expect.objectContaining({ status: 'retryable' }),
+      $inc: { attempts: -1 },
+    });
+  });
+
+  it('writes exactly one item per member when a batch is retried', async () => {
+    process.env.PUSH_ENABLED = '1';
+    const a = new Types.ObjectId();
+    const b = new Types.ObjectId();
+    const inboxItems = new Set<string>();
+    const claimed = new Set<string>();
+
+    const first = harness({
+      users: [a, b],
+      optedIn: [a, b],
+      campaign: { channels: ['push', 'inbox'], category: 'service' },
+      inboxItems,
+      alreadyClaimed: claimed,
+    });
+    await first.service.drainOne();
+
+    // The replay sees both claims already taken (the recipient ledger survives)
+    // and must neither push again nor add a second inbox row.
+    const replay = harness({
+      users: [a, b],
+      optedIn: [a, b],
+      campaign: { channels: ['push', 'inbox'], category: 'service' },
+      inboxItems,
+      alreadyClaimed: new Set([String(a), String(b)]),
+    });
+    await replay.service.drainOne();
+
+    expect(first.dispatched).toEqual([String(a), String(b)]);
+    expect(replay.dispatched).toEqual([]);
+    expect([...inboxItems].sort()).toEqual(
+      [
+        `${String(CAMPAIGN_ID)}:${String(a)}`,
+        `${String(CAMPAIGN_ID)}:${String(b)}`,
+      ].sort(),
+    );
+  });
+
+  it('heals a crash between an earlier claim and its inbox write', async () => {
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      optedIn: [],
+      campaign: { channels: ['inbox'], category: 'service' },
+      alreadyClaimed: new Set([String(a)]),
+    });
+
+    await h.service.drainOne();
+
+    expect(itemsFor(h, [a])).toEqual([a]);
+  });
+
+  it('sends the push tap to the update card when inbox is chosen', async () => {
+    process.env.PUSH_ENABLED = '1';
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      optedIn: [a],
+      campaign: {
+        channels: ['push', 'inbox'],
+        category: 'service',
+        path: '/wallet',
+      },
+    });
+
+    await h.service.drainOne();
+
+    const request = h.dispatcher.dispatchToUser.mock.calls[0][0] as unknown as {
+      payload: (locale: string) => { path?: string; body: string };
+    };
+    expect(request.payload('en').path).toBe(
+      `/wallet/updates?focus=${String(CAMPAIGN_ID)}`,
+    );
+  });
+
+  it('keeps the operator path for a push-only campaign', async () => {
+    process.env.PUSH_ENABLED = '1';
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      optedIn: [a],
+      campaign: { path: '/wallet' },
+    });
+
+    await h.service.drainOne();
+
+    const request = h.dispatcher.dispatchToUser.mock.calls[0][0] as unknown as {
+      payload: (locale: string) => { path?: string };
+    };
+    expect(request.payload('en').path).toBe('/wallet');
+    expect(h.updates.deliver).not.toHaveBeenCalled();
+  });
+
+  it('parks a promotional campaign while PROMO_UPDATES_ENABLED is off', async () => {
+    const a = new Types.ObjectId();
+    const h = harness({
+      users: [a],
+      campaign: { channels: ['inbox'], category: 'promotional' },
+      promoConsent: [a],
+    });
+
+    await h.service.drainOne();
+
+    expect(h.updates.deliver).not.toHaveBeenCalled();
+    expect(h.outboxUpdates[0]).toMatchObject({
+      $set: expect.objectContaining({ status: 'retryable' }),
+    });
+  });
+
+  it('delivers promotional updates only to opted-in members by default', async () => {
+    process.env.PROMO_UPDATES_ENABLED = '1';
+    const consented = new Types.ObjectId();
+    const silent = new Types.ObjectId();
+    const h = harness({
+      users: [consented, silent],
+      campaign: { channels: ['inbox'], category: 'promotional' },
+      promoConsent: [consented],
+    });
+
+    await h.service.drainOne();
+
+    expect(itemsFor(h, [consented, silent])).toEqual([consented]);
+    // Not claimed: a member who opts in later is simply not in this campaign.
+    expect(h.recipientModel.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('in opt_out mode excludes only members who said no', async () => {
+    process.env.PROMO_UPDATES_ENABLED = '1';
+    process.env.PROMO_UPDATES_CONSENT_MODE = 'opt_out';
+    const refused = new Types.ObjectId();
+    const silent = new Types.ObjectId();
+    const h = harness({
+      users: [refused, silent],
+      campaign: { channels: ['inbox'], category: 'promotional' },
+      promoRefused: [refused],
+    });
+
+    await h.service.drainOne();
+
+    expect(itemsFor(h, [refused, silent])).toEqual([silent]);
+  });
+
+  it('treats an unknown consent mode as opt_in', async () => {
+    process.env.PROMO_UPDATES_ENABLED = '1';
+    process.env.PROMO_UPDATES_CONSENT_MODE = 'OPT-OUT ';
+    const silent = new Types.ObjectId();
+    const h = harness({
+      users: [silent],
+      campaign: { channels: ['inbox'], category: 'promotional' },
+    });
+
+    await h.service.drainOne();
+
+    expect(itemsFor(h, [silent])).toEqual([]);
   });
 });
