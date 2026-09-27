@@ -156,10 +156,48 @@ export const SUPPORT_CHAT_ERROR_CODES = [
 ] as const;
 export type SupportChatErrorCode = (typeof SUPPORT_CHAT_ERROR_CODES)[number];
 
+/** The message kinds a member may send (`POST /support/chat/messages`). */
+export const SUPPORT_CHAT_MEMBER_SEND_KINDS = [
+  "text",
+  "topic",
+  "context",
+  "self_serve_outcome",
+] as const satisfies readonly SupportMessageKind[];
+export type SupportChatMemberSendKind =
+  (typeof SUPPORT_CHAT_MEMBER_SEND_KINDS)[number];
+
+/**
+ * What a server-written (`auto_reply` / `system`) message is. The app keys UI
+ * on it: `status_answer` and `coupon_help` are followed by the "That answers
+ * it" / "I still need help" chips; `closed` is a centred system line.
+ */
+export const SUPPORT_CHAT_SYSTEM_CODES = [
+  "ack",
+  "status_answer",
+  "coupon_help",
+  "closed",
+] as const;
+export type SupportChatSystemCode = (typeof SUPPORT_CHAT_SYSTEM_CODES)[number];
+
 export type SupportChatAttachmentMeta = {
   id: string;
   width: number;
   height: number;
+};
+
+/**
+ * The member's own claim or withdrawal, copied when it was attached. Money is
+ * exactly as the source stores it and never recomputed; `amount_minor` is
+ * null when the source does not store integer minor units.
+ */
+export type SupportChatContextSnapshot = {
+  shop_name: string | null;
+  /** The source record's own status value (e.g. `pending`, `paid`). */
+  source_status: string | null;
+  amount_minor: number | null;
+  currency: string | null;
+  /** ISO-8601 UTC. */
+  occurred_at: string | null;
 };
 
 /**
@@ -170,11 +208,18 @@ export type SupportChatMemberMessage = {
   id: string;
   author: "me" | "support" | "system";
   kind: SupportMessageKind;
+  /**
+   * Member text, staff text, or server copy rendered in the reader's locale.
+   * Absent on the member's own structured messages (topic, context, outcome).
+   */
   body?: string;
+  /** Server-written messages only. */
+  system_code?: SupportChatSystemCode;
   topic?: SupportTopic;
   context?: {
     type: SupportContextType;
     ref_id: string;
+    snapshot?: SupportChatContextSnapshot | null;
   };
   outcome?: SupportSelfServeOutcome;
   attachments?: SupportChatAttachmentMeta[];
@@ -189,4 +234,40 @@ export type SupportChatThreadSummary = {
   unread_count: number;
   /** ISO-8601 UTC, or null before the first message. */
   last_message_at: string | null;
+};
+
+/**
+ * Support hours, present only when `SUPPORT_HOURS_JSON` is configured. Never
+ * an ETA: `next_open_at` is when the configured window next opens (null while
+ * it is open), not when a reply will arrive.
+ */
+export type SupportChatHours = {
+  open_now: boolean;
+  /** ISO-8601 UTC, or null while open. */
+  next_open_at: string | null;
+  /** The configured window in the reader's locale, e.g. `Mon–Fri, 09:00–18:00 (GMT+7)`. */
+  label: string;
+};
+
+/** `GET /support/chat`. Never creates a thread. */
+export type SupportChatHome = {
+  thread: SupportChatThreadSummary | null;
+  topics: SupportTopic[];
+  support_hours: SupportChatHours | null;
+  attachments_enabled: boolean;
+};
+
+/** `GET /support/chat/messages`: oldest-first page plus opaque cursors. */
+export type SupportChatMessagesPage = {
+  items: SupportChatMemberMessage[];
+  /** Pass as `before` for the next older page; null when there is none. */
+  next_before: string | null;
+  /** Pass as `after` to poll for newer messages; null before the first one. */
+  latest: string | null;
+};
+
+/** `POST /support/chat/messages` (201 first write, 200 identical replay). */
+export type SupportChatSendResult = {
+  message: SupportChatMemberMessage;
+  thread: SupportChatThreadSummary;
 };

@@ -20,7 +20,7 @@ import {
   type EventName,
   type EventPayloadMap,
 } from "../index";
-import { EVENT_PAYLOAD_KEYS } from "../project";
+import { EVENT_PAYLOAD_KEYS, projectEventPayload } from "../project";
 
 /**
  * In-app support chat + "GoGoCash updates" analytics contract
@@ -90,9 +90,34 @@ describe("support chat + updates analytics contract (§15)", () => {
       // S8/S9/S12/S13/S16 move an event into ACTIVE_EVENTS (metadata.ts) in
       // the same PR that lands its call site; until then the client bus
       // no-ops and the server throws, so nothing reaches PostHog by accident.
+      // S8 (apps/app/src/chat/chatTelemetry.ts) wired the Messages segment and
+      // the "GoGoCash updates" feed.
+      const S8_ACTIVE = new Set<string>([
+        "chat_hub_opened",
+        "updates_feed_opened",
+        "update_viewed",
+        "update_cta_tapped",
+      ]);
       for (const name of CHAT_EVENTS) {
-        expect(EVENT_METADATA[name].lifecycle, name).toBe("planned");
+        expect(EVENT_METADATA[name].lifecycle, name).toBe(
+          S8_ACTIVE.has(name) ? "active" : "planned",
+        );
       }
+    });
+
+    it("makes push_opened active now that S9 wired its producer; push_received stays planned", () => {
+      // S9: apps/app/src/push/pushOpenedTelemetry.ts (trackPushOpened), called
+      // once per tap from PushNotificationBridge.native.tsx. Nothing emits
+      // push_received yet, so it must keep refusing.
+      expect(EVENT_METADATA.push_opened).toMatchObject({
+        lifecycle: "active",
+        source: "client",
+        destinations: ["PH"],
+        pii: "none",
+        consent_purpose: "product_analytics",
+      });
+      expect(EVENT_METADATA.push_received.lifecycle).toBe("planned");
+      expect(LEGITIMATE_INTEREST_EVENTS.has("push_opened")).toBe(false);
     });
 
     it("keeps push_received / push_opened on campaign_id, notification_type and hours_since_sent", () => {
@@ -114,6 +139,34 @@ describe("support chat + updates analytics contract (§15)", () => {
       for (const key of CHAT_FREE_TEXT_KEYS) {
         expect(FORBIDDEN_PII_KEYS.has(key), key).toBe(true);
       }
+    });
+
+    it("projects a client push_opened to notification_type and the opaque campaign_id only", () => {
+      // The real runtime guard the app bus calls (apps/app/src/analytics/bus.ts),
+      // not a mocked bus: a planned event would come back null here and never
+      // reach PostHog. Push copy and the tap path must be stripped.
+      const campaignId = "65f000000000000000000001";
+      expect(
+        projectEventPayload(
+          "push_opened",
+          {
+            notification_type: "campaign",
+            campaign_id: campaignId,
+            title: "5% back at Shop",
+            body: "Tap to see the offer",
+            path: `/wallet/updates?focus=${campaignId}`,
+          },
+          { side: "client" },
+        ),
+      ).toEqual({ notification_type: "campaign", campaign_id: campaignId });
+
+      expect(
+        projectEventPayload(
+          "push_opened",
+          { notification_type: "support_reply" },
+          { side: "client" },
+        ),
+      ).toEqual({ notification_type: "support_reply" });
     });
 
     it("no chat/updates event declares a forbidden key", () => {

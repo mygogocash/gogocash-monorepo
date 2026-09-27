@@ -139,6 +139,17 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "quest_task_viewed",
   "leaderboard_viewed",
   "quest_task_clicked",
+  // apps/app/src/chat/chatTelemetry.ts (in-app support chat plan §15, slice S8:
+  // Activity tab Messages segment + "GoGoCash updates" feed)
+  "chat_hub_opened",
+  "updates_feed_opened",
+  "update_viewed",
+  "update_cta_tapped",
+  // apps/app/src/push/pushOpenedTelemetry.ts (trackPushOpened), called once per
+  // tap from PushNotificationBridge.native.tsx (plan §15, slice S9). Carries
+  // notification_type and the opaque campaign_id only. push_received has no
+  // producer yet and stays planned.
+  "push_opened",
 ]);
 
 /** conversion_, withdraw_, points_ — the money-path events (D1.1 volume/retention/idempotency rules). */
@@ -1009,8 +1020,10 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     description: "App restored to foreground",
   },
 
-  // Support chat & "GoGoCash updates" (in-app support chat plan §15). Planned
-  // until S8/S9/S12/S13/S16 land their producers and add them to ACTIVE_EVENTS.
+  // Support chat & "GoGoCash updates" (in-app support chat plan §15). S8 made
+  // chat_hub_opened and the three updates events active; the support_* events
+  // stay planned until S9/S12/S13/S16 land their producers and add them to
+  // ACTIVE_EVENTS.
   chat_hub_opened: {
     source: "client",
     destinations: ["PH"],
