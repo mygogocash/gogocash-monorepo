@@ -139,3 +139,11 @@ WithdrawFeeCouponSchema.index(
     partialFilterExpression: { source_key: { $type: 'string' } },
   },
 );
+// D8 budget alert: after each issued coupon the claim counts one Bangkok day's
+// `{ source: 'daily_checkin', createdAt: { $gte, $lt } }`. Neither unique nor
+// partial, so the build cannot fail on existing rows and the planner never has
+// to prove a subset; admin-authored rows index under `source: null`.
+WithdrawFeeCouponSchema.index(
+  { source: 1, createdAt: 1 },
+  { name: 'withdraw_fee_coupon_source_created_at' },
+);

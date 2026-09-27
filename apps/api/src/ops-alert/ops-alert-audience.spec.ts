@@ -72,6 +72,14 @@ describe('audienceForOpsAlert', () => {
     ]);
   });
 
+  it('sends the Daily Rewards coupon budget alert to super admins only (D8)', () => {
+    // Only a super admin may disable system-issued Daily Rewards coupons
+    // (owner decision 2026-09-27), and the other brake is a service setting.
+    expect(
+      audienceForOpsAlert('ops.rewards.daily_checkin_coupon_budget'),
+    ).toEqual(['superadmin']);
+  });
+
   /**
    * Every declared alert must have an audience. A missing entry would silently
    * reach the shared mailbox only — which looks like working software and is

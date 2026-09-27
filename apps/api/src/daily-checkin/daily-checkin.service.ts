@@ -52,6 +52,7 @@ import {
   type DailyCheckinMemberCoupon,
 } from 'src/withdraw/daily-checkin-coupon-issuer';
 
+import { DailyCheckinCouponBudgetAlert } from './daily-checkin-coupon-budget-alert';
 import {
   assertDailyCheckinEnabled,
   resolveDailyCheckinConfig,
@@ -215,6 +216,7 @@ export class DailyCheckinService implements OnModuleInit {
     private readonly permitModel: Model<RewardedAdPermitDocument>,
     private readonly couponIssuer: DailyCheckinCouponIssuer,
     private readonly analytics: AnalyticsService,
+    private readonly couponBudget: DailyCheckinCouponBudgetAlert,
   ) {}
 
   /**
@@ -322,6 +324,7 @@ export class DailyCheckinService implements OnModuleInit {
       return this.replay(config, userOid, now, dayKey, after, profile);
     }
 
+    this.watchCouponBudget(outcome, now);
     await this.emitClaimAnalytics(userOid.toHexString(), outcome);
     const status = await this.buildStatus(
       config,
@@ -722,6 +725,20 @@ export class DailyCheckinService implements OnModuleInit {
     return day === DAILY_CHECKIN_CYCLE_LENGTH && config.couponEnabled
       ? WAIVER_REWARD
       : 'points';
+  }
+
+  /**
+   * D8 budget alert, after commit and only for a coupon this claim minted.
+   * Deliberately not awaited: counting today's coupons and emailing ops must
+   * neither fail nor delay the member's reply.
+   */
+  private watchCouponBudget(outcome: ClaimOutcome, now: Date): void {
+    if (outcome.coupon?.status !== 'issued' || outcome.coupon.replayed) return;
+    void Promise.resolve()
+      .then(() => this.couponBudget.recordIssued(now))
+      .catch(() => {
+        this.logger.warn('daily_checkin_coupon_alert_failed');
+      });
   }
 
   /** After commit only, never on a replay, and never able to fail the claim. */

@@ -51,6 +51,9 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
   // #2781 — a privacy obligation. Escalated by the people who can act on it.
   'ops.account.erasure_incomplete': ['superadmin'],
+  // D8. Only a super admin may disable system-issued Daily Rewards coupons
+  // (owner decision 2026-09-27); the other brake is a service setting.
+  'ops.rewards.daily_checkin_coupon_budget': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

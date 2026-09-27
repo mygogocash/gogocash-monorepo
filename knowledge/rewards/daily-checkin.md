@@ -200,20 +200,42 @@ holds two active coupons.
 
 - **The only cash cost** is `FeeRate.fee_withdraw_thb` for each redemption. The
   live value has not been verified; test fixtures use 20 to 30 THB.
-- **Alert thresholds** (owner defaults): more than **50 coupons issued in one
-  Bangkok day**, or more than **1,000 THB of redeemed waivers in a month**,
-  whichever comes first.
+- **Alert threshold** (owner decision 2026-09-27): more than **50 coupons
+  issued in one Bangkok day**. The owner chose no monthly THB alert. The
+  redeemed-waiver query below stays as a manual reconciliation check.
+- **The D8 alert is in code** (`DailyCheckinCouponBudgetAlert`,
+  `apps/api/src/daily-checkin/daily-checkin-coupon-budget-alert.ts`):
+  - After a claim that issued a coupon commits, the API counts that Bangkok
+    day's `withdraw_fee_coupons` rows with `source: 'daily_checkin'` by
+    `createdAt`. The count uses the index
+    `withdraw_fee_coupon_source_created_at`.
+  - When the count is more than `DAILY_CHECKIN_COUPON_DAILY_ALERT` (default
+    50), it sends the ops alert `ops.rewards.daily_checkin_coupon_budget` to
+    the `OPS_ALERT_EMAIL` mailbox and to superadmins. The subject is "Daily
+    Rewards — N free-withdrawal coupons issued today, over the daily limit of
+    50".
+  - It alerts at most once per Bangkok day across every API instance. The
+    ops-alert ledger keys the alert by the day, so a new day starts fresh.
+  - It carries counts only: no coupon codes and no members. The raising claim
+    logs `daily_checkin_coupon_daily_alert day_key=… issued=… threshold=…
+    status=…`.
+  - The claim never waits for it, and an alert failure never fails the claim.
+    A dispatch that fails before the ledger records it is retried by the next
+    coupon that day.
+  - An invalid `DAILY_CHECKIN_COUPON_DAILY_ALERT` falls back to 50 and logs
+    `daily_checkin_misconfigured setting=DAILY_CHECKIN_COUPON_DAILY_ALERT
+    fallback=50`, without the value.
 - **`DAILY_CHECKIN_COUPON_ENABLED` stays off until the owner turns it on.**
   Before that, all of these must hold:
   - at least 7 days of points-only data
-  - a live D8 alert. No alert exists in code yet; one option is a PostHog alert
-    on the daily count of `withdraw_fee_coupon_issued` with
-    `source: daily_checkin`.
+  - a live D8 alert: `OPS_ALERT_EMAIL` set on `gogocash-api`, because without
+    a mailbox the alert only logs `status=skipped_not_configured`
   - a security review of the coupon, check-in and boost slices
   - a `listIndexes` attestation of `uniq_withdraw_fee_coupon_source_key`,
-    `withdraw_fee_coupon_assigned_user_id`, `uniq_daily_checkin_user_day` and
+    `withdraw_fee_coupon_assigned_user_id`,
+    `withdraw_fee_coupon_source_created_at`, `uniq_daily_checkin_user_day` and
     `uniq_rewarded_ad_boost_consumed_per_user_day`
-- **Over a threshold:**
+- **Over the threshold (the D8 alert email arrived):**
   - Set `DAILY_CHECKIN_COUPON_ENABLED=0`. New issuance stops at the next claim,
     and points continue. This is the fastest brake, and anyone with env access
     to `gogocash-api` can pull it.
@@ -223,8 +245,9 @@ holds two active coupons.
     coupons per page. Other admin roles cannot disable these coupons (owner
     decision 2026-09-27), so page a superadmin early in an incident.
 
-Measure against the thresholds. A Bangkok day `D` runs from `17:00Z` on the
-previous day to `17:00Z` on `D`.
+Measure by hand with the queries below. The first is the same count the D8
+alert runs. A Bangkok day `D` runs from `17:00Z` on the previous day to
+`17:00Z` on `D`.
 
 ```js
 // Coupons issued on Bangkok day 2026-10-02
@@ -271,8 +294,9 @@ db.withdraw_fee_coupon_redemptions.aggregate([
 ## Switches and privacy
 
 - **Server brakes** are `DAILY_CHECKIN_ENABLED` and
-  `DAILY_CHECKIN_COUPON_ENABLED`. `DAILY_CHECKIN_SCHEDULE` and
-  `DAILY_CHECKIN_COUPON_TTL_DAYS` are configuration. All four are in
+  `DAILY_CHECKIN_COUPON_ENABLED`. `DAILY_CHECKIN_SCHEDULE`,
+  `DAILY_CHECKIN_COUPON_TTL_DAYS` and `DAILY_CHECKIN_COUPON_DAILY_ALERT` are
+  configuration. All five are in
   [kill-switches](../delivery/kill-switches.md).
 - **Client flag.** `EXPO_PUBLIC_ENABLE_DAILY_CHECKIN` is a build-time ceiling,
   pinned to `"0"`. It is not a rollback tool.

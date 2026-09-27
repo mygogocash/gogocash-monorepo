@@ -1,4 +1,5 @@
 import {
+  DAILY_CHECKIN_COUPON_DAILY_ALERT_ENV,
   DAILY_CHECKIN_COUPON_ENABLED_ENV,
   DAILY_CHECKIN_COUPON_TTL_DAYS_ENV,
   DAILY_CHECKIN_ENABLED_ENV,
@@ -6,6 +7,7 @@ import {
   isDailyCheckinCouponEnabled,
   isDailyCheckinEnabled,
   resolveDailyCheckinConfig,
+  resolveDailyCheckinCouponDailyAlert,
 } from './daily-checkin-enabled';
 
 const APPROVED = '5,10,15,20,25,35,50';
@@ -133,5 +135,60 @@ describe('resolveDailyCheckinConfig', () => {
     });
     if (!result.ok) throw new Error('expected a valid config');
     expect(Object.isFrozen(result.config.schedule)).toBe(true);
+  });
+});
+
+describe('resolveDailyCheckinCouponDailyAlert (D8 budget alert threshold)', () => {
+  it('defaults to the owner-chosen 50 coupons a Bangkok day when unset or blank', () => {
+    expect(resolveDailyCheckinCouponDailyAlert({})).toEqual({
+      threshold: 50,
+      fallback: false,
+    });
+    expect(
+      resolveDailyCheckinCouponDailyAlert({
+        [DAILY_CHECKIN_COUPON_DAILY_ALERT_ENV]: '  ',
+      }),
+    ).toEqual({ threshold: 50, fallback: false });
+  });
+
+  it.each([
+    ['1', 1],
+    ['10', 10],
+    [' 75 ', 75],
+    ['500', 500],
+  ])('accepts the positive integer %p', (raw, threshold) => {
+    expect(
+      resolveDailyCheckinCouponDailyAlert({
+        [DAILY_CHECKIN_COUPON_DAILY_ALERT_ENV]: raw,
+      }),
+    ).toEqual({ threshold, fallback: false });
+  });
+
+  it.each([
+    '0',
+    '-5',
+    '1.5',
+    'fifty',
+    '50 coupons',
+    '050',
+    '1e3',
+    '9'.repeat(20),
+  ])(
+    'falls back to 50 for %p and says so, instead of failing the claim',
+    (raw) => {
+      expect(
+        resolveDailyCheckinCouponDailyAlert({
+          [DAILY_CHECKIN_COUPON_DAILY_ALERT_ENV]: raw,
+        }),
+      ).toEqual({ threshold: 50, fallback: true });
+    },
+  );
+
+  it('never makes the Daily Rewards config fail: the alert is not a brake', () => {
+    const result = resolveDailyCheckinConfig({
+      [DAILY_CHECKIN_SCHEDULE_ENV]: APPROVED,
+      [DAILY_CHECKIN_COUPON_DAILY_ALERT_ENV]: 'nonsense',
+    });
+    expect(result.ok).toBe(true);
   });
 });

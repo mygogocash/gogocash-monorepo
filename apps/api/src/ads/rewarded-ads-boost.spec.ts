@@ -274,6 +274,7 @@ function harness() {
     permitModel as never,
     issuer,
     { capture: jest.fn(async () => undefined) } as never,
+    { recordIssued: jest.fn(async () => undefined) } as never,
   );
 
   // The ledger writer's contract, on the same points collection the claim

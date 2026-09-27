@@ -111,4 +111,21 @@ describe('WithdrawFeeCoupon schema Daily Rewards expansion (expand-only)', () =>
       ]),
     );
   });
+
+  it('indexes source + createdAt so the D8 budget alert counts one Bangkok day without a collection scan', () => {
+    // The alert runs `countDocuments({ source: 'daily_checkin', createdAt:
+    // { $gte, $lt } })` after every issued coupon: an equality then a range,
+    // which this compound index serves directly. Not unique and not partial,
+    // so the build cannot fail and the planner never has to prove a subset.
+    const index = WithdrawFeeCouponSchema.indexes().find(
+      ([, options]) =>
+        options?.name === 'withdraw_fee_coupon_source_created_at',
+    );
+    expect(index).toBeDefined();
+    const [fields, options] = index!;
+    expect(fields).toEqual({ source: 1, createdAt: 1 });
+    expect(Object.keys(fields)).toEqual(['source', 'createdAt']);
+    expect(options).not.toHaveProperty('unique');
+    expect(options).not.toHaveProperty('partialFilterExpression');
+  });
 });

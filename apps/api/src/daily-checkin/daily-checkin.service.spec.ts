@@ -104,6 +104,7 @@ function harness(member: Member = {}) {
     { appendRequired } as never,
   );
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
+  const recordIssued = jest.fn(async (_now: Date): Promise<void> => undefined);
   const service = new DailyCheckinService(
     checkinModel as never,
     pointModel as never,
@@ -111,12 +112,14 @@ function harness(member: Member = {}) {
     permitModel as never,
     issuer,
     { capture } as never,
+    { recordIssued } as never,
   );
 
   return {
     service,
     issuer,
     capture,
+    recordIssued,
     appendRequired,
     checkins,
     points,
@@ -140,6 +143,11 @@ async function claimDays(h: Harness, offsets: number[], userId = MEMBER) {
     results.push(await h.service.claim(userId, day(offset)));
   }
   return results;
+}
+
+/** Lets a started-but-not-awaited promise chain run. */
+function flushAsync(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 function errorBody(error: unknown): Record<string, unknown> {
@@ -756,6 +764,89 @@ describe('DailyCheckinService', () => {
         ineligible_reason: 'already_holding',
       });
       expect(replies[6].cycle.days[6].reward).toBe('points');
+    });
+
+    describe('D8 budget alert hook', () => {
+      it('starts the budget check after the commit that issued a coupon, with the claim clock', async () => {
+        const h = harness();
+        const committedAtCheck: number[] = [];
+        h.recordIssued.mockImplementation(async () => {
+          committedAtCheck.push(h.coupons.committed().length);
+        });
+        await claimDays(h, [0, 1, 2, 3, 4, 5]);
+        await flushAsync();
+        expect(h.recordIssued).not.toHaveBeenCalled();
+
+        const seventh = await h.service.claim(MEMBER, day(6));
+        await flushAsync();
+
+        expect(seventh.granted.coupon_issued).toBe(true);
+        expect(h.recordIssued).toHaveBeenCalledTimes(1);
+        expect(h.recordIssued).toHaveBeenCalledWith(day(6));
+        // The coupon was already committed when the check counted.
+        expect(committedAtCheck).toEqual([1]);
+      });
+
+      it('does not count a replay or a concurrent loser as another coupon', async () => {
+        const h = harness();
+        await claimDays(h, [0, 1, 2, 3, 4, 5]);
+        await Promise.all(
+          Array.from({ length: 4 }, () => h.service.claim(MEMBER, day(6))),
+        );
+        await h.service.claim(MEMBER, day(6));
+        await flushAsync();
+
+        expect(h.coupons.committed()).toHaveLength(1);
+        expect(h.recordIssued).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not run on a Day 7 that issued no coupon', async () => {
+        const h = harness();
+        await claimDays(h, [0, 1, 2, 3, 4, 5, 6]);
+        await claimDays(h, [7, 8, 9, 10, 11, 12, 13]);
+        await flushAsync();
+        // Second Day 7 was already_holding: points only.
+        expect(h.coupons.committed()).toHaveLength(1);
+        expect(h.recordIssued).toHaveBeenCalledTimes(1);
+
+        delete process.env.DAILY_CHECKIN_COUPON_ENABLED;
+        const braked = harness();
+        await claimDays(braked, [0, 1, 2, 3, 4, 5, 6]);
+        await flushAsync();
+        expect(braked.recordIssued).not.toHaveBeenCalled();
+      });
+
+      it('still answers the Day-7 claim when the budget check rejects', async () => {
+        const h = harness();
+        h.recordIssued.mockRejectedValue(new Error('alert store down'));
+        const replies = await claimDays(h, [0, 1, 2, 3, 4, 5, 6]);
+        await flushAsync();
+
+        expect(replies[6].replayed).toBe(false);
+        expect(replies[6].granted.coupon_issued).toBe(true);
+        expect(h.coupons.committed()).toHaveLength(1);
+      });
+
+      it('still answers the Day-7 claim when the budget check throws synchronously', async () => {
+        const h = harness();
+        h.recordIssued.mockImplementation(() => {
+          throw new Error('not a promise');
+        });
+        const replies = await claimDays(h, [0, 1, 2, 3, 4, 5, 6]);
+        await flushAsync();
+
+        expect(replies[6].granted.coupon_issued).toBe(true);
+      });
+
+      it('does not hold the Day-7 reply while the budget check is still running', async () => {
+        const h = harness();
+        h.recordIssued.mockImplementation(() => new Promise<void>(() => {}));
+
+        const replies = await claimDays(h, [0, 1, 2, 3, 4, 5, 6]);
+
+        expect(replies[6].granted.coupon_issued).toBe(true);
+        expect(h.recordIssued).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('reports a used coupon without its code', async () => {

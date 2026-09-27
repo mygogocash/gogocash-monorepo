@@ -10,6 +10,8 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { DailyCheckinModule } from 'src/daily-checkin/daily-checkin.module';
 import { DailyCheckin } from 'src/daily-checkin/schemas/daily-checkin.schema';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointModule } from 'src/point/point.module';
 import { PointService } from 'src/point/point.service';
 import { Point } from 'src/point/schemas/point.schema';
@@ -68,9 +70,19 @@ describe('RewardedAdsModule', () => {
   });
 
   it('resolves RewardedAdsService against the real DailyCheckinModule exports', async () => {
+    // DailyCheckinModule imports OpsAlertModule for the D8 coupon budget alert;
+    // its schedulers and models are not under test here, so a stand-in exports
+    // the one service the daily check-in graph injects.
+    @Module({
+      providers: [{ provide: OpsAlertService, useValue: { send: jest.fn() } }],
+      exports: [OpsAlertService],
+    })
+    class OpsAlertStandIn {}
     let builder = Test.createTestingModule({
       imports: [GlobalBootStandIn, BoostConsumer],
-    });
+    })
+      .overrideModule(OpsAlertModule)
+      .useModule(OpsAlertStandIn);
     for (const name of [
       DailyCheckin.name,
       Point.name,

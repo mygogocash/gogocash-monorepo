@@ -35,6 +35,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.involve_mint_quota_warn',
   'ops.scheduler.heartbeat_healthy',
   'ops.account.erasure_incomplete',
+  'ops.rewards.daily_checkin_coupon_budget',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -103,6 +104,8 @@ export interface OpsAlertVars {
   readonly occurredAt?: string;
   /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
   readonly dueAt?: string;
+  /** The configured limit a count went past, e.g. the D8 coupons-per-day alert. */
+  readonly threshold?: string;
 }
 
 /** One labelled fact, rendered as a row in the email's detail box. */
@@ -685,6 +688,44 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     closingLines: () => [
       'Nothing in the admin panel changes this. Send this email to a developer — the limit is a setting, and raising it or adding a second partner is their call.',
     ],
+  },
+  /**
+   * D8, owner decision 2026-09-27. Raised at most once per Bangkok day by
+   * `DailyCheckinCouponBudgetAlert` when more Daily Rewards coupons were issued
+   * that day than `DAILY_CHECKIN_COUPON_DAILY_ALERT` (default 50).
+   *
+   * Counts only. A coupon code is a bearer secret and a member is not needed to
+   * act, so neither is ever passed in. The switch is named because it is the
+   * brake and the runbook uses that name; the prose around it stays plain.
+   */
+  'ops.rewards.daily_checkin_coupon_budget': {
+    key: 'ops.rewards.daily_checkin_coupon_budget',
+    label: 'Daily Rewards coupons over the daily limit (ops)',
+    tag: 'Rewards',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      const threshold = vars.threshold?.trim();
+      return count && threshold
+        ? `Daily Rewards — ${count} free-withdrawal coupons issued today, over the daily limit of ${threshold}`
+        : 'Daily Rewards — free-withdrawal coupons issued today are over the daily limit';
+    },
+    lines: () => [
+      'More Daily Rewards free-withdrawal coupons were issued today (Bangkok time) than the daily limit the owner set.',
+      'Each coupon waives one bank-transfer withdrawal fee, which GoGoCash pays when it is used.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Issued today (Bangkok)', vars.count),
+      ...optionalRow('Daily limit', vars.threshold),
+      ...optionalRow('Went over at', bangkokDateTime(vars.occurredAt)),
+    ],
+    closingLines: () => [
+      'To stop new coupons, turn off the Daily Rewards coupon switch on the API service (DAILY_CHECKIN_COUPON_ENABLED). Points keep working, and coupons already issued stay valid. If you cannot change service settings, send this email to a developer.',
+      'To cancel coupons already issued, a super admin opens Withdraw-fee coupons, chooses "System-issued (Daily Rewards)", and disables them.',
+    ],
+    cta: () => ({
+      label: 'Open coupons',
+      href: adminUrl('/coupon/withdraw-fee'),
+    }),
   },
 };
 

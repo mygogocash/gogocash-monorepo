@@ -2,8 +2,10 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { DailyCheckinCouponIssuer } from 'src/withdraw/daily-checkin-coupon-issuer';
 
+import { DailyCheckinCouponBudgetAlert } from './daily-checkin-coupon-budget-alert';
 import { DailyCheckinMemberDataService } from './daily-checkin-member-data.service';
 import { DailyCheckinController } from './daily-checkin.controller';
 import { DailyCheckinModule } from './daily-checkin.module';
@@ -29,6 +31,15 @@ describe('DailyCheckinModule', () => {
         RateLimitGuard,
       ]),
     );
+  });
+
+  it('wires the D8 budget alert to the shared ops-alert mailbox', () => {
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, DailyCheckinModule),
+    ).toContain(DailyCheckinCouponBudgetAlert);
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, DailyCheckinModule),
+    ).toContain(OpsAlertModule);
   });
 
   it('exports what the ad boost (S12) and the PDPA wiring (I-api) consume', () => {
