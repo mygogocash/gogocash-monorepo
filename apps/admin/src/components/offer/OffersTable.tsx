@@ -37,6 +37,7 @@ import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import MintabilityBadge from "./MintabilityBadge";
 import TrackingHopBadge from "./TrackingHopBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
+import { keepLinksView } from "./brandsTabView";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { OFFERS_COUNTRY_FILTER_OPTIONS } from "@/lib/offerCountries";
@@ -139,18 +140,20 @@ export default function OffersTable({
   // Strip an unlaunched ?market= so the address bar matches what is shown.
   useEffect(() => {
     if (!hasInvalidMarketParam(rawMarketParam)) return;
-    router.replace(pathWithMarket("/brands", searchParams, undefined), {
-      scroll: false,
-    });
+    router.replace(
+      keepLinksView(pathWithMarket("/brands", searchParams, undefined)),
+      { scroll: false },
+    );
   }, [rawMarketParam, router, searchParams]);
 
   // Same for an unknown ?status=: a URL that claims a filter while the table
   // shows everything is worse than no filter, and it is shareable.
   useEffect(() => {
     if (!hasInvalidOfferStatusParam(rawStatusParam)) return;
-    router.replace(pathWithOfferStatus("/brands", searchParams, undefined), {
-      scroll: false,
-    });
+    router.replace(
+      keepLinksView(pathWithOfferStatus("/brands", searchParams, undefined)),
+      { scroll: false },
+    );
   }, [rawStatusParam, router, searchParams]);
 
   // Keep query.market aligned with the URL during render. No manual refetch
@@ -165,7 +168,9 @@ export default function OffersTable({
   const handleMarketFilter = (value: string) => {
     // URL-only; the render-time sync above moves it into `query`.
     router.replace(
-      pathWithMarket("/brands", searchParams, parseMarketFilter(value)),
+      keepLinksView(
+        pathWithMarket("/brands", searchParams, parseMarketFilter(value)),
+      ),
       { scroll: false },
     );
   };
@@ -180,10 +185,12 @@ export default function OffersTable({
 
   const handleStatusFilter = (value: string) => {
     router.replace(
-      pathWithOfferStatus(
-        "/brands",
-        searchParams,
-        parseOfferStatusFilter(value),
+      keepLinksView(
+        pathWithOfferStatus(
+          "/brands",
+          searchParams,
+          parseOfferStatusFilter(value),
+        ),
       ),
       { scroll: false },
     );

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
+  apiRole: "superadmin" as string | undefined,
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -34,6 +35,7 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
+    apiRole: mocks.apiRole,
     can: (permission: string) =>
       permission === "brands:manage" && mocks.canManageBrands,
   }),
@@ -216,6 +218,7 @@ describe("BrandCountryPageClient", () => {
     mocks.setBrandMainLink.mockReset();
     mocks.uploadBrandMedia.mockReset().mockResolvedValue(undefined);
     mocks.canManageBrands = true;
+    mocks.apiRole = "superadmin";
     mocks.replace.mockReset();
     mocks.fetcher.mockReset().mockResolvedValue([
       { _id: "c1", name: "Marketplace" },
@@ -496,6 +499,46 @@ describe("BrandCountryPageClient", () => {
     expect(
       header.queryByRole("button", { name: "Edit logo and cover" }),
     ).toBeNull();
+  });
+
+  // #2850 follow-up: brand info and main-link saves are `@Roles('superadmin')`
+  // on the API, so an admin who manages brands but is not a superadmin would
+  // only get a 403. Brand media stays on `brands:manage`.
+  it("given an approver who manages brands > then Brand info has no Edit and no link offers Make main link, but the header keeps its Edit", async () => {
+    mocks.apiRole = "approver";
+    mocks.getBrandPage.mockResolvedValue(LAZADA);
+    renderPage("b-lazada");
+
+    const info = await brandInfoCard();
+    expect(info.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      await screen.findByText(/No main link for TH yet/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Make main link/ })).toBeNull();
+    expect(screen.getByText(/A superadmin picks it/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Edit logo and cover" }),
+    ).toBeInTheDocument();
+  });
+
+  it("given a superadmin (either spelling of the role) > then Brand info has Edit and live links offer Make main link", async () => {
+    for (const role of ["superadmin", "super_admin"]) {
+      mocks.apiRole = role;
+      mocks.getBrandPage.mockResolvedValue(LAZADA);
+      renderPage("b-lazada");
+
+      const info = await brandInfoCard();
+      expect(info.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(
+        within(await programmeRow("Lazada Talent (TH)")).getByRole("button", {
+          name: /Make main link/,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Pick one with “Make main link”/),
+      ).toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it("given the brand has its own cover > then the header says so", async () => {

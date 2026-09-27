@@ -9,6 +9,7 @@ import Badge from "@/components/ui/badge/Badge";
 import { ControlButton } from "@/components/ui/control/Control";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type { BrandPageInfoInput, BrandPageView } from "@/types/brandPages";
 
 import BrandHeaderCard, { type BrandMediaFiles } from "./BrandHeaderCard";
@@ -32,7 +33,10 @@ export default function BrandCountryPageClient({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { apiRole, can } = usePermissions();
+  // Brand info and the main link save through `@Roles('superadmin')` routes;
+  // brand media is `brands:manage`. Offer each control only to who can save.
+  const canEditBrand = isSuperadminApiRole(apiRole);
   const key = brandPageQueryKey(brandId, country);
   const {
     data: page,
@@ -120,10 +124,12 @@ export default function BrandCountryPageClient({
             <BrandInfoCard
               key={JSON.stringify(page.info)}
               page={page}
+              canEdit={canEditBrand}
               onSave={saveInfo}
             />
             <ProgrammesCard
               page={page}
+              canEdit={canEditBrand}
               onMakeMain={makeMain}
               onPickTab={pickTab}
             />
