@@ -1870,6 +1870,18 @@ describe('OfferService', () => {
       expect(result).toEqual({ _id: 'created-offer' });
     });
 
+    it('createAdminOffer > given max_cap "0" > then the new offer starts with Max cap Off (no cap), not a cap of 0 (#2837)', async () => {
+      await service.createAdminOffer({
+        brand_name: 'Orbit Airways',
+        affiliate_tracking_link: 'https://track.example/orbit',
+        countries: 'Thailand',
+        currency: 'THB',
+        max_cap: '0',
+      });
+
+      expect(offerModel.create.mock.calls[0][0][0].max_cap).toBeNull();
+    });
+
     it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {
       await expect(
         service.createAdminOffer({

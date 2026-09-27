@@ -1248,8 +1248,12 @@ export class InvolveService implements OnModuleInit {
     const fee = await this.feeRateModel
       .findOne({}, 'max_cap')
       .lean<{ max_cap?: number } | null>();
+    // #2837: only a positive cap is a cap; 0 or below is Off, which
+    // snapshots the global safety limit like a link with no cap.
     const catalogMaxCap =
-      typeof offer.max_cap === 'number' && Number.isFinite(offer.max_cap)
+      typeof offer.max_cap === 'number' &&
+      Number.isFinite(offer.max_cap) &&
+      offer.max_cap > 0
         ? offer.max_cap
         : fee?.max_cap;
     const catalogPolicyVersion = offer.updatedAt?.getTime();

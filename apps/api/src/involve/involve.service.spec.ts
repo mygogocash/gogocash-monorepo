@@ -2993,6 +2993,41 @@ describe('InvolveService', () => {
       feeRateModel.findOne.mockReturnValue(query({ max_cap: 500 }));
     });
 
+    it('given a manual link with Max cap Off (0 or below) > then the click snapshots the safety limit, and the customer is not blocked (#2837)', async () => {
+      for (const max_cap of [0, -5]) {
+        const activationCollection = {
+          createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+          insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+        };
+        deeplinkModel.db.collection.mockImplementation((name: string) =>
+          name === 'gogosense_activation_events'
+            ? activationCollection
+            : reservationCollection,
+        );
+        offerModel.findOne.mockReturnValue(
+          query({
+            source: 'manual',
+            offer_id: 116955730846111,
+            merchant_id: 116955730846111,
+            provider_offer_id: 4648,
+            provider_merchant_id: 103494,
+            max_cap,
+            currency: 'THB',
+            updatedAt: new Date('2026-07-30T12:00:00.000Z'),
+            tracking_link: 'https://invl.me/manual-link',
+            status: 'approved',
+            disabled: false,
+          }),
+        );
+
+        await service.activateManualOffer(USER_HEX, 116955730846111);
+
+        expect(activationCollection.insertOne).toHaveBeenCalledWith(
+          expect.objectContaining({ catalog_max_cap: 500 }),
+        );
+      }
+    });
+
     it('decorates the authoritative manual link and persists a per-click receipt without contacting Involve', async () => {
       const activationCollection = {
         createIndex: jest.fn().mockResolvedValue('manual-ttl'),

@@ -249,6 +249,24 @@ function assertNoDirectBrandMedia(dto: {
  * presentation projector deliberately operates on plain JSON-shaped records.
  * Keep all Brand API responses behind the same R2-origin boundary as reads.
  */
+/** "Changed the brand logo and cover" — what a media save replaced. */
+function brandMediaSummary(changed: {
+  logo: boolean;
+  logoCircle: boolean;
+  cover: boolean;
+}): string {
+  const parts = [
+    ...(changed.logo ? ['logo'] : []),
+    ...(changed.logoCircle ? ['round logo'] : []),
+    ...(changed.cover ? ['cover'] : []),
+  ];
+  const listed =
+    parts.length > 1
+      ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+      : parts[0];
+  return `Changed the brand ${listed}`;
+}
+
 function projectBrandMutationResponse(brand: Brand | BrandDocument): Brand {
   const candidate = brand as Brand & { toObject?: () => Brand };
   return projectBrandPresentation(
@@ -557,6 +575,7 @@ export class BrandService {
     files: BrandMediaFiles = {},
     idempotencyKey?: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: BrandMutationActor,
   ): Promise<Brand> {
     await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
@@ -636,6 +655,17 @@ export class BrandService {
       readCommittedOwner: () =>
         this.brandModel.findById(brandId).read('primary').exec(),
     });
+    await this.recordBrandWriteActivity(
+      actor,
+      'brand.media.updated',
+      updated as Brand & { _id?: unknown },
+      access,
+      brandMediaSummary({
+        logo: Boolean(logoFile),
+        logoCircle: Boolean(logoCircleFile),
+        cover: Boolean(bannerFile),
+      }),
+    );
     return projectBrandMutationResponse(updated as BrandDocument);
   }
 
@@ -1057,7 +1087,10 @@ export class BrandService {
             directory_page: trackingLink,
             disabled: false,
             commission_store: dto.commission_store ?? 0,
-            max_cap: dto.max_cap ?? 0,
+            max_cap:
+              typeof dto.max_cap === 'number' && dto.max_cap > 0
+                ? dto.max_cap
+                : null,
             product_type: [],
             source: 'manual',
             sync_mode: 'manual',
