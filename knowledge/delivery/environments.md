@@ -3,7 +3,7 @@ type: Environment
 title: Environments and hosts
 description: Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-09-27T00:00:00Z
 ---
 
 # Environments and hosts
@@ -97,10 +97,30 @@ lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pai
 
 ## Staging
 
-`https://api-staging.gogocash.co`, `https://admin-staging.gogocash.co`,
-`https://app-staging.gogocash.co`.
+`https://admin-staging.gogocash.co` and `https://app-staging.gogocash.co` are
+live aliases onto the preview services. **Hyphen domains**, not
+`api.staging.gogocash.co`.
 
-**Hyphen domains.** Not `api.staging.gogocash.co`. All three are on Railway.
+**`api-staging.gogocash.co` is dead.** Its CNAME still points at Railway, but no
+service claims the domain, so every request gets Railway's `Application not
+found` 404 (seen from 2026-09-07; re-verified 2026-09-27). The staging fronts
+already call the preview API: `app-staging.gogocash.co/env-manifest.json` names
+`https://api-preview.gogocash.co`. So do the staging smoke
+(`.depot/workflows/staging-smoke.yml`), `scripts/staging-money-contract-qa.sh`,
+`scripts/staging-policy-qa.sh`, and `scripts/setup-local-staging.mjs`.
+
+The three write-path QA scripts — `staging-coupon-qa.sh`,
+`staging-policy-lifecycle-qa.sh`, and `policy-category-integrity-qa.sh` — use
+the environment name the API attests on `/offer/deployment-proof`, which is
+`preview`. They accept only `QA_ENV`/`ENVIRONMENT=preview`, pin `API_URL` to
+`https://api-preview.gogocash.co` (and the category script's `ADMIN_URL` to
+`https://admin-staging.gogocash.co`), and refuse `dev`/`staging` as retired
+before any network, database or file work. The policy failure-injection guard
+arms only when `RAILWAY_ENVIRONMENT_NAME` is `preview`. Runbooks:
+[staging coupon QA](../../docs/staging-coupon-qa.md) and
+[policy category integrity](../../docs/policy-category-integrity-rollout.md),
+which lists the two open blockers (30-day purge on the same SHA; Cloudflare
+Access in front of the Admin UI phase).
 
 ## Dev
 

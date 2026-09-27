@@ -3,7 +3,7 @@ type: Policy
 title: Homepage CTA
 description: Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default.
 tags: [audience:public, cashback, money-path]
-timestamp: 2026-09-07T00:00:00Z
+timestamp: 2026-09-27T00:00:00Z
 ---
 
 # Homepage CTA
@@ -34,6 +34,9 @@ paste path is the bulk of `unattributed_manual_link` orphans.
   GoLink stays the small-screen chrome. Do not put Paste and Go back as a
   filled homepage primary on desktop. MyCashBack linking stays on Profile
   (no recovery nudge on home).
+- v2 phone/tablet Home (Gojek shell) has **no** shop-pick CTA either
+  (founder removal 2026-09-27): the Shop service tile, Top Brands and the
+  Promotions grid lead to shops. Desktop keeps the CTA as above.
 - GoGoLink tab, `/golink`, and the paste box remain for members who already
   have a merchant URL.
 

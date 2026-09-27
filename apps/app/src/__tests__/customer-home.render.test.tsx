@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // CustomerHomeScreen reaches expo-localization (via the desktop header ->
@@ -27,6 +27,7 @@ import { readHomeSources } from "../test-support/homeSource";
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
+import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
 
 // Wave B (B4) per-screen UX adoption for the discovery/home landing screen. This is
@@ -51,6 +52,8 @@ const brandCardSource = readFileSync(
 const DEFAULT_WINDOW_WIDTH = window.innerWidth;
 
 function setViewportWidth(width: number) {
+  Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: width });
+  act(() => window.dispatchEvent(new Event("resize")));
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: width,
@@ -61,7 +64,7 @@ function setViewportWidth(width: number) {
 // HomeHeroBanners now reads banners via useCustomerAccountResource (useQuery),
 // so the screen must mount inside a QueryClientProvider. In fixtures mode (default)
 // the query stays disabled and banners come from webHomeHeroBanners.
-function renderHome() {
+function renderHome(variant: "legacy" | "v2" = "legacy") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     createElement(
@@ -73,7 +76,7 @@ function renderHome() {
         createElement(
           FavoriteBrandsProvider,
           {},
-          createElement(QueryClientProvider, { client: queryClient }, createElement(CustomerHomeScreen)),
+          createElement(QueryClientProvider, { client: queryClient }, createElement(CustomerShellContext.Provider, { value: variant }, createElement(CustomerHomeScreen))),
         ),
       ),
     ),
@@ -179,5 +182,24 @@ describe("BrandCard — favorite heart (source signals)", () => {
     expect(brandCardSource).not.toContain("colors.danger");
     expect(brandCardSource).toContain("useFavoriteBrands");
     expect(brandCardSource).toContain("resolveFavoriteOfferId");
+  });
+});
+
+
+describe("CustomerHomeScreen v2 composition", () => {
+  it.each([320, 390, 430, 768])("mounts one dock, services and real search at %spx", (width) => {
+    setViewportWidth(width);
+    renderHome("v2");
+    expect(screen.getByTestId("customer-service-launcher")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Activity" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Search brands, stores, products, and cashback offers" })).toBeTruthy();
+    expect(screen.queryByTestId("home-hero-side-row")).toBeNull();
+    expect(screen.queryByTestId("mobile-tablet-golink-sheet-toggle")).toBeNull();
+  });
+  it("retains desktop composition even when the launch variant is v2", () => {
+    setViewportWidth(1280);
+    renderHome("v2");
+    expect(screen.queryByTestId("customer-service-launcher")).toBeNull();
+    expect(screen.queryByTestId("home-cashback-summary")).toBeNull();
   });
 });

@@ -16,6 +16,11 @@ export type OfferSearchQueryState = {
 export type OfferSearchResult = {
   readonly matches: readonly OfferSearchMatch[];
   readonly status: "error" | "loading" | "ready";
+  /**
+   * Live results only: the server holds more matches than this page (limit 20).
+   * A screen must not present `matches.length` as the match count when true.
+   */
+  readonly hasMore?: boolean;
 };
 
 function filterFixtureSearchMatches(query: string, regionCode: string): OfferSearchMatch[] {
@@ -61,6 +66,8 @@ export function resolveOfferSearchResult(
     regionCode,
   );
 
+  const response = searchQuery.data;
+
   return {
     matches: brands.map((brand) => ({
       brand: brand.name,
@@ -71,7 +78,14 @@ export function resolveOfferSearchResult(
       logoText: brand.name.slice(0, 2).toUpperCase(),
       logoTextColor: "#EAF3FB",
       logoUri: brand.logo,
+      category: brand.category,
+      showGrabCoupon: brand.showGrabCoupon,
+      expireInDays: brand.expireInDays,
     })),
     status: "ready",
+    hasMore:
+      typeof response.total === "number" &&
+      Number.isFinite(response.total) &&
+      response.total > response.data.length,
   };
 }

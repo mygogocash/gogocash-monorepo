@@ -13,6 +13,7 @@ const helper = require(
   SENTINEL_COLLECTION: string;
   SENTINEL_ID: string;
   SENTINEL_PURPOSE: string;
+  buildFixtureState(options: Record<string, unknown>): { qaEnv: string };
   cleanupFixtures(options: Record<string, unknown>): Promise<unknown>;
   prepareFixtures(options: Record<string, unknown>): Promise<unknown>;
 };
@@ -20,10 +21,41 @@ const helper = require(
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
+// buildFixtureState only generates ObjectIds, so the single-lane identity pin
+// is exercised on every run, including CI where no local Mongo exists.
+describe('staging coupon QA fixture identity (no database)', () => {
+  it('builds fixture state for the preview lane', () => {
+    expect(
+      helper.buildFixtureState({
+        marker: 'QA #339 preview r1',
+        qaEnv: 'preview',
+      }),
+    ).toMatchObject({ qaEnv: 'preview', marker: 'QA #339 preview r1' });
+  });
+
+  it.each(['dev', 'staging', 'production'])(
+    'refuses the %s QA environment',
+    (qaEnv) => {
+      expect(() =>
+        helper.buildFixtureState({ marker: `QA #339 ${qaEnv} r1`, qaEnv }),
+      ).toThrow('QA environment is not permitted');
+    },
+  );
+
+  it('refuses a marker that belongs to a retired lane', () => {
+    expect(() =>
+      helper.buildFixtureState({
+        marker: 'QA #339 dev r1',
+        qaEnv: 'preview',
+      }),
+    ).toThrow('Fixture marker does not match QA_ENV');
+  });
+});
+
 describeLocalMongo('staging coupon QA local Mongo lifecycle', () => {
   const databaseName = `gogocash_issue339_${process.pid}_${Date.now()}`;
   let mongoUri: string;
-  const qaEnv = 'dev';
+  const qaEnv = 'preview';
   let client: MongoClient;
   let sandbox: string;
   let stateFile: string;
@@ -68,7 +100,7 @@ describeLocalMongo('staging coupon QA local Mongo lifecycle', () => {
     return {
       mongoUri,
       qaEnv,
-      marker: `QA #339 dev ${markerSuffix}`,
+      marker: `QA #339 preview ${markerSuffix}`,
       stateFile,
       now: new Date('2026-07-17T00:00:00.000Z'),
     };
@@ -88,8 +120,8 @@ describeLocalMongo('staging coupon QA local Mongo lifecycle', () => {
     ).resolves.toBe(0);
   });
 
-  it.each(['production', 'staging'])(
-    'a %s sentinel refuses a dev run before fixture writes',
+  it.each(['production', 'staging', 'dev'])(
+    'a %s sentinel refuses a preview run before fixture writes',
     async (environment) => {
       await provisionSentinel(environment);
 
@@ -107,7 +139,7 @@ describeLocalMongo('staging coupon QA local Mongo lifecycle', () => {
   );
 
   it('records exact IDs before an offer-only partial failure and cleanup removes that partial fixture', async () => {
-    await provisionSentinel('dev');
+    await provisionSentinel('preview');
     const runOptions = options('partial');
 
     await expect(
@@ -154,7 +186,7 @@ describeLocalMongo('staging coupon QA local Mongo lifecycle', () => {
   });
 
   it('ownership drift refuses every delete; restored ownership then reaches exact-ID final absence', async () => {
-    await provisionSentinel('dev');
+    await provisionSentinel('preview');
     const runOptions = options('ownership');
     await helper.prepareFixtures(runOptions);
     const state = JSON.parse(readFileSync(stateFile, 'utf8')) as {

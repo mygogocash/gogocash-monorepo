@@ -31,12 +31,19 @@ export function resolveReferralInviteLink({
   userId?: string | null;
   useFixtures: boolean;
 }): { displayLink: string; inviteUrl: string; referralCode: string } {
-  if (useFixtures || !userId?.trim()) {
+  if (useFixtures) {
     return {
       displayLink: webReferralPage.earn.displayLink,
       inviteUrl: profileInviteUrl,
       referralCode: (profileInviteUrl.split("/").pop() ?? "").toUpperCase(),
     };
+  }
+
+  // Backend mode with no account id yet: there is no real link to share. The
+  // demo link credits a fixture user, so it is never handed out here; callers
+  // see an empty link (copyToClipboard("") reports failure) instead.
+  if (!userId?.trim()) {
+    return { displayLink: "", inviteUrl: "", referralCode: "" };
   }
 
   // Pretty link when the user has a code; legacy id link until then

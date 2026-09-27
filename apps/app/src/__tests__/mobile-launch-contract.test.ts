@@ -20,6 +20,7 @@ import {
 
 const expectedRouteIds = [
   "home",
+  "services",
   "discover",
   "brand",
   "category",
@@ -109,8 +110,8 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    // 58 since #2611 added /coupons, the customer half of the coupon catalogue.
-    expect(mobileParityRoutes).toHaveLength(58);
+    // 59 includes the public v2 service directory; legacy routes remain canonical.
+    expect(mobileParityRoutes).toHaveLength(59);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);

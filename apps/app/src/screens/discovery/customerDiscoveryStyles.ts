@@ -1045,6 +1045,11 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       height: "100%",
       width: "100%",
     },
+    // Box for CategoryArt; left/top/size come from getCategoryCardArtLayout.
+    categoryDirectoryArt: {
+      pointerEvents: "none",
+      position: "absolute",
+    },
     categoryDirectoryBadge: {
       backgroundColor: pickThemed(
         colors,

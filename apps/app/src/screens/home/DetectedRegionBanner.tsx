@@ -25,7 +25,13 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
  * `regionSource === "detected"` and never after a dismiss (persisted).
  * An explicit region pick flips the source to "user", retiring it forever.
  */
-export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => void }) {
+export function DetectedRegionBanner({
+  onChangePress,
+  surface = "brand",
+}: {
+  onChangePress: () => void;
+  surface?: "brand" | "neutral";
+}) {
   const styles = useThemedStyles(createDetectedRegionBannerStyles);
   const tc = useCopy();
   const { region, regionSource } = useRegion();
@@ -58,8 +64,8 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
   const label = option ? `${tc(option.label)} ${option.flag}` : region;
 
   return (
-    <View style={styles.bannerRow}>
-      <Text numberOfLines={1} style={styles.bannerText}>
+    <View style={[styles.bannerRow, surface === "neutral" ? styles.neutralRow : null]}>
+      <Text numberOfLines={1} style={[styles.bannerText, surface === "neutral" ? styles.neutralText : null]}>
         {`${tc("Showing deals for")} ${label}`}
       </Text>
       <MotionPressable
@@ -68,7 +74,7 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
         pressScale={motion.scale.subtlePress}
         style={styles.bannerChangeButton}
       >
-        <Text style={styles.bannerChangeText}>{tc("Change")}</Text>
+        <Text style={[styles.bannerChangeText, surface === "neutral" ? styles.neutralText : null]}>{tc("Change")}</Text>
       </MotionPressable>
       <Pressable
         accessibilityLabel={tc("Dismiss region notice")}
@@ -79,7 +85,7 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
         }}
         style={styles.bannerDismissButton}
       >
-        <CloseIcon color={styles.bannerText.color as string} size={14} strokeWidth={2} />
+        <CloseIcon color={(surface === "neutral" ? styles.neutralText.color : styles.bannerText.color) as string} size={14} strokeWidth={2} />
       </Pressable>
     </View>
   );
@@ -90,6 +96,8 @@ function createDetectedRegionBannerStyles(colors: ThemeColors) {
   // surface), so its ink is constant white like the sibling header copy
   // (mobileTabletHeaderSubcopy) — theme-aware dark ink was unreadable there.
   return StyleSheet.create({
+    neutralRow: { backgroundColor: colors.fieldMuted, marginTop: 0 },
+    neutralText: { color: colors.ink },
     bannerRow: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "rgba(255, 255, 255, 0.16)", "rgba(255, 255, 255, 0.12)"),

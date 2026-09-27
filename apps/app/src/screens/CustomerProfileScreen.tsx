@@ -41,10 +41,10 @@ import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
 import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import {
   mobileShellLayout,
-  profileInviteUrl,
   profileHubSubNavItems,
   webProfileWalletSummary,
 } from "@mobile/design/webDesignParity";
@@ -275,8 +275,11 @@ function InviteFriendsRow({ href, showBeta = false }: { href: string; showBeta?:
         ? 0
         : null;
 
+  // The member's own link — the demo profileInviteUrl here meant invites shared
+  // from Profile never attributed to the member who sent them.
+  const inviteLink = useReferralInviteLink();
   const handleCopyLink = () => {
-    copyInviteLink();
+    void copyToClipboard(inviteLink.inviteUrl);
     // Confirm the copy with a transient toast, reusing the existing translated
     // catalog string (key walletTransactionsCopied) so Thai resolves too.
     toast.show(tc("Copied to clipboard"));
@@ -337,10 +340,6 @@ function InviteFriendsRow({ href, showBeta = false }: { href: string; showBeta?:
       </MotionPressable>
     </View>
   );
-}
-
-function copyInviteLink() {
-  void copyToClipboard(profileInviteUrl);
 }
 
 function ProfileNavRow({

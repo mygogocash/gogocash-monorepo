@@ -642,21 +642,20 @@ const mobileExpoConfig = ({ config }) => ({
     [
       "expo-splash-screen",
       {
-        // Founder call 2026-08-15 (#1862): brand background, not white — the
-        // checklist.design Splash item. #00CC99 is the `primary` token from
-        // src/theme/colorPalettes.ts, identical in the light and dark palettes.
-        //
-        // Known artwork seam: assets/splash.png is a rounded green tile with a
-        // vertical gradient (#1BC99B at the top, #07B68A at the bottom), so it
-        // does not sit flush on a flat fill — the top edge blends, the bottom
-        // reads slightly darker than the ground. The clean fix is a splash asset
-        // with a transparent background (white GO mark only); that is an
-        // artwork request, not a config change.
-        backgroundColor: "#00CC99",
+        // Founder 2026-09-26: Gojek-style neutral launch, existing brand mark.
+        // Match AppLaunchScreen; Android's native footer is added below.
+        // Day mode is the default (2026-09-27), so the dark variant repeats the
+        // light splash: a dark-mode phone no longer shows a dark frame before JS.
+        // Keep userInterfaceStyle "automatic" — "light" would break the in-app
+        // "System" choice on iOS. Native-only: needs a new EAS build to ship.
+        backgroundColor: "#FFFFFF",
         image: "./assets/splash.png",
+        imageWidth: 96,
         resizeMode: "contain",
+        dark: { backgroundColor: "#FFFFFF", image: "./assets/splash.png" },
       },
     ],
+    "./plugins/withLaunchAttribution",
     // GoGoTrack declares PACKAGE_USAGE_STATS — a Play RESTRICTED permission
     // (declaration form + high rejection risk). Store builds ship WITHOUT it;
     // EXPO_PUBLIC_ENABLE_GOTOTRACK=1 (default for non-production envs) keeps

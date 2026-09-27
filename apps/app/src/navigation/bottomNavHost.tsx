@@ -35,7 +35,10 @@ type ActiveTabPressHandler = (routeId: BottomNavRouteId) => void;
 
 type BottomNavHostValue = {
   hosted: boolean;
-  registerActiveTabPress: (handler: ActiveTabPressHandler | null) => void;
+  registerActiveTabPress: (
+    routeId: BottomNavRouteId,
+    handler: ActiveTabPressHandler,
+  ) => () => void;
   dispatchActiveTabPress: ActiveTabPressHandler;
   suppressed: boolean;
   addSuppressor: (delta: 1 | -1) => void;
@@ -43,7 +46,7 @@ type BottomNavHostValue = {
 
 const NOOP_HOST: BottomNavHostValue = {
   hosted: false,
-  registerActiveTabPress: () => undefined,
+  registerActiveTabPress: () => () => undefined,
   dispatchActiveTabPress: () => undefined,
   suppressed: false,
   addSuppressor: () => undefined,
@@ -60,9 +63,7 @@ export function shouldRenderHostedBottomNav({
   suppressed: boolean;
   viewportWidth: number;
 }): boolean {
-  return (
-    !suppressed && viewportWidth < mobileShellLayout.desktopBreakpoint
-  );
+  return !suppressed && viewportWidth < mobileShellLayout.desktopBreakpoint;
 }
 
 const BottomNavHostContext = createContext<BottomNavHostValue>(NOOP_HOST);
@@ -70,7 +71,9 @@ const BottomNavHostContext = createContext<BottomNavHostValue>(NOOP_HOST);
 export function BottomNavHostProvider({ children }: { children: ReactNode }) {
   // A ref, not state: re-tapping the active tab must not re-render the whole
   // tab subtree, and only one tab screen is mounted-and-focused at a time.
-  const handlerRef = useRef<ActiveTabPressHandler | null>(null);
+  const handlersRef = useRef(
+    new Map<BottomNavRouteId, ActiveTabPressHandler>(),
+  );
   const [suppressors, setSuppressors] = useState(0);
 
   const addSuppressor = useCallback((delta: 1 | -1) => {
@@ -80,10 +83,15 @@ export function BottomNavHostProvider({ children }: { children: ReactNode }) {
   const value = useMemo<BottomNavHostValue>(
     () => ({
       hosted: true,
-      registerActiveTabPress: (handler) => {
-        handlerRef.current = handler;
+      registerActiveTabPress: (routeId, handler) => {
+        handlersRef.current.set(routeId, handler);
+        return () => {
+          if (handlersRef.current.get(routeId) === handler)
+            handlersRef.current.delete(routeId);
+        };
       },
-      dispatchActiveTabPress: (routeId) => handlerRef.current?.(routeId),
+      dispatchActiveTabPress: (routeId) =>
+        handlersRef.current.get(routeId)?.(routeId),
       suppressed: suppressors > 0,
       addSuppressor,
     }),
@@ -106,18 +114,18 @@ export function useBottomNavHosted(): boolean {
  * Keep a screen's "you tapped the tab you are already on" behaviour — scroll
  * to top, or pull-to-refresh — working after the dock moved out of the screen.
  *
- * Registers on mount and clears on unmount, so a screen that has been torn
- * down can never be scrolled by the dock.
+ * Tabs retain inactive screens. Keep handlers by canonical route so visiting
+ * Profile cannot replace Home's handler. Cleanup removes only its own registration.
  */
 export function useHostedActiveTabPress(
   handler: ActiveTabPressHandler | undefined,
+  routeId: BottomNavRouteId = "home",
 ): void {
   const { hosted, registerActiveTabPress } = useContext(BottomNavHostContext);
   useEffect(() => {
     if (!hosted || !handler) return;
-    registerActiveTabPress(handler);
-    return () => registerActiveTabPress(null);
-  }, [handler, hosted, registerActiveTabPress]);
+    return registerActiveTabPress(routeId, handler);
+  }, [handler, hosted, registerActiveTabPress, routeId]);
 }
 
 /** The hosted dock's `onActiveTabPress`. Stable, so it never re-renders it. */
