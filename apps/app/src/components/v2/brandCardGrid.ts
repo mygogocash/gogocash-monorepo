@@ -1,4 +1,5 @@
 import {
+  type BrandCardScaleOptions,
   fitBrandCardColumns,
   getBrandCardLargeHeight,
   PHONE_CARD_SCALE,
@@ -15,8 +16,19 @@ import { v2Space } from "@mobile/theme/v2Tokens";
 /** Card and row gap of Home's Top Brands grid. */
 export const BRAND_CARD_GRID_GAP = v2Space.sm;
 
-/** BrandCard "L" size for a two-up grid `contentWidth` wide, as on Home. */
-export function brandCardGridMetrics(contentWidth: number): {
+/**
+ * BrandCard "L" size for a two-up grid `contentWidth` wide, as on Home.
+ *
+ * `fontScale` is the OS text multiplier (`useWindowDimensions().fontScale`):
+ * like Home's Top Brands, the card grows so its name and cashback rate are
+ * never clipped at large text (200% device pass 2026-09-27). The width never
+ * changes, every brand card in the grid gets the same height, and omitted or
+ * 1 is today's exact card.
+ */
+export function brandCardGridMetrics(
+  contentWidth: number,
+  { fontScale }: Pick<BrandCardScaleOptions, "fontScale"> = {},
+): {
   readonly cardWidth: number;
   readonly cardHeight: number;
 } {
@@ -27,7 +39,10 @@ export function brandCardGridMetrics(contentWidth: number): {
     minColumns: 2,
     size: "L",
   });
-  return { cardWidth, cardHeight: getBrandCardLargeHeight(cardWidth, PHONE_CARD_SCALE) };
+  return {
+    cardWidth,
+    cardHeight: getBrandCardLargeHeight(cardWidth, { ...PHONE_CARD_SCALE, fontScale }),
+  };
 }
 
 /**

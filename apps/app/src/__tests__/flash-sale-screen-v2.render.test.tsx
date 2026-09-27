@@ -11,7 +11,19 @@ const state = vi.hoisted(() => ({
   brandNav: vi.fn(() => true),
   fetch: vi.fn(),
   override: null as UseFlashSaleResult | null,
+  /** The OS text multiplier (`useWindowDimensions().fontScale`); 1 = default. */
+  fontScale: 1,
 }));
+
+// happy-dom reports a 0dp window and no OS text size: a 390dp phone, at the
+// text multiplier a test sets.
+vi.mock("react-native", async () => {
+  const actual = await vi.importActual<typeof import("react-native")>("react-native");
+  return {
+    ...actual,
+    useWindowDimensions: () => ({ fontScale: state.fontScale, height: 844, scale: 2, width: 390 }),
+  };
+});
 
 vi.mock("@mobile/config/featureFlags", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/config/featureFlags")>();
@@ -63,6 +75,11 @@ vi.mock("expo-router", async (importOriginal) => {
 });
 
 import FlashSaleRoute from "../../app/flash-sale";
+import {
+  BRAND_CARD_MAX_FONT_SCALE,
+  getScaledLargeBrandCardMetrics,
+  PHONE_CARD_SCALE,
+} from "@mobile/components/brandCardMetrics";
 import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
 import {
   parseFlashSaleCurrentResponse,
@@ -144,6 +161,7 @@ describe("FlashSaleScreenV2", () => {
   beforeEach(() => {
     state.flag = true;
     state.override = null;
+    state.fontScale = 1;
     state.openLink.mockClear();
     state.track.mockClear();
     state.brandNav.mockClear();
@@ -242,6 +260,55 @@ describe("FlashSaleScreenV2", () => {
       item_kind: "brand",
       position: 3,
     });
+  });
+
+  it("at 200% text the brand cards grow so the name and rate are never clipped; 1x stays today's card", async () => {
+    // A second brand with a real rate, so the row holds two rate lines.
+    const ratedBrand = {
+      ...brandItem,
+      id: "offer-4",
+      brandId: "offer-4",
+      brandName: "Tech Hub",
+      title: "Tech Hub",
+      cashbackRate: "12.25%",
+    };
+    respondWith(livePayload([brandItem, ratedBrand]));
+    const sizeOf = (name: string) => {
+      const style = getComputedStyle(screen.getByRole("button", { name }));
+      return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
+    };
+    const measured = new Map<number, Array<{ width: number; height: number }>>();
+    for (const fontScale of [1, 2]) {
+      state.fontScale = fontScale;
+      const view = render(<FlashSaleScreenV2 />);
+      await screen.findByTestId("flash-sale-v2-grid");
+      expect(screen.getAllByTestId(/^flash-sale-v2-row-/)).toHaveLength(1);
+      measured.set(fontScale, [sizeOf("Glow Theory, Up to 8%"), sizeOf("Tech Hub, Up to 12.25%")]);
+      view.unmount();
+    }
+    const [plain, plainNext] = measured.get(1)!;
+    const [large, largeNext] = measured.get(2)!;
+
+    // Default text: exactly today's Home Top Brands card.
+    expect(plain.height).toBeCloseTo(
+      getScaledLargeBrandCardMetrics(plain.width, PHONE_CARD_SCALE).cardHeight,
+      5,
+    );
+    expect(plainNext).toEqual(plain);
+
+    // 200% text: the same two-up width, one height across the row, and room
+    // for the name and rate line boxes at the scale the card renders its text
+    // (the OS scale, capped by the card at BRAND_CARD_MAX_FONT_SCALE).
+    expect(large.width).toBe(plain.width);
+    expect(largeNext).toEqual(large);
+    const m = getScaledLargeBrandCardMetrics(large.width, PHONE_CARD_SCALE);
+    const textScale = Math.min(2, BRAND_CARD_MAX_FONT_SCALE);
+    expect(large.height).toBeGreaterThanOrEqual(
+      (m.padding + m.border) * 2 +
+        m.logoSquare +
+        m.metaSpacing * 2 +
+        (m.titleLineHeight + m.cashbackRowHeight) * textScale,
+    );
   });
 
   it("pins the top bar: the back button and title stay above the scrolling hero and grid", async () => {

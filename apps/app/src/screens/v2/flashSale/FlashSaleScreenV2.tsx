@@ -357,12 +357,14 @@ function FlashSaleGrid({
   readonly campaignId: string;
 }) {
   const tc = useCopy();
-  const { width: windowWidth } = useWindowDimensions();
+  const { fontScale, width: windowWidth } = useWindowDimensions();
   // Measured grid width (tablets, split view); the phone width until layout.
   const [gridWidth, setGridWidth] = useState(() =>
     Math.max(0, Math.min(windowWidth, CONTENT_MAX_WIDTH) - v2Space.gutter * 2),
   );
-  const { cardWidth, cardHeight } = brandCardGridMetrics(gridWidth);
+  // Large OS text grows every brand card alike, as on Home's Top Brands, so
+  // the name and rate are never clipped and a brand row stays one height.
+  const { cardWidth, cardHeight } = brandCardGridMetrics(gridWidth, { fontScale });
   // Analytics keep the admin's 1-based order, whatever row a card lands in.
   const positions = new Map(items.map((item, index) => [itemKey(item), index + 1]));
   // A fixed-height brand card never shares a row with a coupon card.

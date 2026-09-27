@@ -93,7 +93,7 @@ export function HomeV2MoreFeed({
 }: HomeV2MoreFeedProps) {
   const tc = useCopy();
   const feed = useHomeFeed({ excludeIds });
-  const { width: windowWidth } = useWindowDimensions();
+  const { fontScale, width: windowWidth } = useWindowDimensions();
   // Measured grid width (tablets, split view); the phone width until layout.
   const [gridWidth, setGridWidth] = useState(() =>
     Math.max(0, windowWidth - v2Space.gutter * 2),
@@ -173,7 +173,9 @@ export function HomeV2MoreFeed({
 
   const cellWidth = Math.max(0, (gridWidth - v2Space.sm) / 2);
   const shimmerHeight = Math.round(cellWidth + HOME_FEED_CARD_BODY_HEIGHT);
-  const brandCard = brandCardGridMetrics(gridWidth);
+  // Large OS text grows every brand card alike, as on Home's Top Brands, so
+  // the name and rate are never clipped and a brand row stays one height.
+  const brandCard = brandCardGridMetrics(gridWidth, { fontScale });
   // A fixed-height brand card never shares a row with a promo card.
   const rows = pairGridRows(feed.entries, isBrandEntry);
 

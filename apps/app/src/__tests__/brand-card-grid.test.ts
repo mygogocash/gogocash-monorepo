@@ -36,6 +36,32 @@ describe("brand card grid (Home's Top Brands template on other surfaces)", () =>
     }
   });
 
+  it("grows the card for large OS text exactly as Home's Top Brands does, at the same width", () => {
+    for (const contentWidth of [328, 358, 398, 688]) {
+      const plain = brandCardGridMetrics(contentWidth);
+      const large = brandCardGridMetrics(contentWidth, { fontScale: 2 });
+      // 200% text (device pass 2026-09-27): the name and rate line boxes grow,
+      // so the reserved height does; the two-up column width never changes.
+      expect(large).toEqual({
+        cardWidth: plain.cardWidth,
+        cardHeight: getBrandCardLargeHeight(plain.cardWidth, {
+          ...PHONE_CARD_SCALE,
+          fontScale: 2,
+        }),
+      });
+      expect(large.cardHeight, `@${contentWidth}`).toBeGreaterThan(plain.cardHeight);
+    }
+  });
+
+  it("keeps today's exact 1x card when the text scale is default, below it, or unknown", () => {
+    for (const contentWidth of [328, 358, 398, 688]) {
+      const plain = brandCardGridMetrics(contentWidth);
+      for (const fontScale of [1, 0.85, Number.NaN, undefined]) {
+        expect(brandCardGridMetrics(contentWidth, { fontScale }), `${fontScale}`).toEqual(plain);
+      }
+    }
+  });
+
   it("keeps the given order when kinds already pair up", () => {
     expect(ids(pairGridRows([c("c1"), c("d1"), c("c2"), c("d2"), b("b1"), b("b2")], isBrand))).toEqual([
       ["c1", "d1"],
