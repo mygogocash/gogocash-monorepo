@@ -501,10 +501,19 @@ export function mapMerchantOfferToShopDetail<
   );
 
   // #955 — structured Max cap; never inherit fixture “50 THB” prose.
+  // #2846 — the cap applies in the ledger currency: THB stays THB, every other
+  // partner currency is converted to USD at ingest.
   const maxCap = resolveActiveShopMaxCap(offer);
-  const currencyTrim =
-    typeof offer.currency === "string" ? offer.currency.trim() : "";
-  const maxCapCurrency = maxCap != null ? currencyTrim || "THB" : "";
+  const partnerCurrency =
+    typeof offer.currency === "string"
+      ? offer.currency.trim().toUpperCase()
+      : "";
+  const maxCapCurrency =
+    maxCap == null
+      ? ""
+      : !partnerCurrency || partnerCurrency === "THB"
+        ? "THB"
+        : "USD";
 
   return {
     ...fixtureShop,
