@@ -856,6 +856,17 @@ describe('AdminController', () => {
       expect(arg.max_cap).toBe(0);
     });
 
+    it('updateOffer > given max_cap "" (the form switched Max cap Off) > then null is forwarded, not "leave unchanged" (#2837)', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        { max_cap: '' as never } as never,
+        {},
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.max_cap).toBeNull();
+    });
+
     it('updateOffer > given tracking_days "21" and confirm_days "45" as multipart strings > then they are forwarded as numbers', async () => {
       await controller.updateOffer(
         'offer-1',

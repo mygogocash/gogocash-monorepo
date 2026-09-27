@@ -58,13 +58,25 @@ const tabButtonClass = (selected: boolean) =>
       : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
   }`;
 
+/** Pages under /brands/ that are not a brand's own page. */
+const BRANDS_SIBLING_PAGES = [
+  "/brands/create-brand",
+  "/brands/pending",
+  "/brands/tracking-liveness",
+];
+
 export default function OffersManagementTabs() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const createBrandActive = pathname === "/brands/create-brand";
   const queryActiveTab = offersManagementTabFromSearch(searchParams.get("tab"));
 
-  const onBrandsListWithTabs = pathname === "/brands";
+  // A brand's pages (/brands/brand/:id/:country and /brands/:id) are part of
+  // the Brands list, so the Brands tab stays selected there.
+  const onBrandsListWithTabs =
+    pathname === "/brands" ||
+    (pathname.startsWith("/brands/") &&
+      !BRANDS_SIBLING_PAGES.some((page) => pathname.startsWith(page)));
   const missingOrdersActive = pathname === "/missing-orders";
   const searchConfigActive = pathname === "/search-config";
   const categoryActive = pathname === "/category";
