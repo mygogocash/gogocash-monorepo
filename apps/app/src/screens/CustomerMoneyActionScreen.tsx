@@ -82,6 +82,7 @@ import {
 } from "@mobile/withdraw/playIntegrity";
 import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
+import { takeWithdrawCouponHandoff } from "@mobile/withdraw/withdrawCouponHandoff";
 import {
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
@@ -594,6 +595,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (!next) return;
     setCouponInput((current) => (current.trim() ? current : next));
   }, [couponQuery]);
+  // A member-bound coupon (Daily Rewards) arrives through a one-shot in-memory
+  // handoff, never the URL: a bearer code in `?coupon=` would sit in
+  // window.location on web, where analytics read the page URL.
+  useEffect(() => {
+    if (mode !== "withdraw") return;
+    const handedOff = takeWithdrawCouponHandoff();
+    if (!handedOff) return;
+    setCouponInput((current) => (current.trim() ? current : handedOff));
+  }, [mode]);
   const withdrawCommandRef = useRef<{
     effectFingerprint: string;
     key: string;

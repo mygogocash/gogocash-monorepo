@@ -1,0 +1,388 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { UseFlashSaleResult } from "@mobile/screens/home/flashSale/useFlashSale";
+
+const state = vi.hoisted(() => ({
+  flag: true,
+  openLink: vi.fn(),
+  track: vi.fn(),
+  brandNav: vi.fn(() => true),
+  fetch: vi.fn(),
+  override: null as UseFlashSaleResult | null,
+}));
+
+vi.mock("@mobile/config/featureFlags", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/config/featureFlags")>();
+  return { ...actual, isFlashSaleEnabled: () => state.flag };
+});
+vi.mock("@mobile/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/config/env")>();
+  return {
+    ...actual,
+    getMobileEnv: () => ({
+      ...actual.getMobileEnv(),
+      accountDataSource: "backend",
+      apiUrl: "https://api.test",
+    }),
+  };
+});
+vi.mock("@mobile/i18n/useCatalogCountry", () => ({ useCatalogCountry: () => "TH" }));
+vi.mock("@mobile/navigation/useOpenCustomerV2Link", () => ({
+  useOpenCustomerV2Link: () => state.openLink,
+}));
+vi.mock("@mobile/analytics/bus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/analytics/bus")>();
+  return { ...actual, trackClientEvent: state.track };
+});
+// brand_detail_opened is the BrandDetailLink boundary's job; assert its input.
+vi.mock("@mobile/analytics/brandDetailNavigation", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/analytics/brandDetailNavigation")>();
+  return { ...actual, trackBrandDetailNavigation: state.brandNav };
+});
+// The real hook by default; one test pins a stale-offline result directly.
+vi.mock("@mobile/screens/home/flashSale/useFlashSale", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/screens/home/flashSale/useFlashSale")>();
+  return {
+    ...actual,
+    useFlashSale: (options?: { enabled?: boolean }) =>
+      state.override ?? actual.useFlashSale(options),
+  };
+});
+vi.mock("expo-router", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    Redirect: ({ href }: { href: string }): ReactNode => (
+      <div data-href={href} data-testid="redirect" />
+    ),
+  };
+});
+
+import FlashSaleRoute from "../../app/flash-sale";
+import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
+import {
+  parseFlashSaleCurrentResponse,
+  resolveFlashSaleView,
+} from "@mobile/screens/home/flashSale/flashSaleModel";
+import { FlashSaleScreenV2 } from "@mobile/screens/v2/flashSale/FlashSaleScreenV2";
+
+const SERVER_NOW = "2026-09-27T10:00:00.000Z";
+const SERVER_NOW_MS = Date.parse(SERVER_NOW);
+const HOUR = 3_600_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const couponItem = {
+  kind: "coupon",
+  id: "c1",
+  brandId: "offer-1",
+  brandName: "Siam Mall",
+  logoUrl: null,
+  imageUrl: "https://media.gogocash.co/banner.webp",
+  title: "฿20 off orders over ฿300",
+  value: { type: "cash", amountMinor: 2000, currency: "THB" },
+  claimedPct: 42.4,
+};
+const brandItem = {
+  kind: "brand",
+  id: "offer-2",
+  brandId: "offer-2",
+  brandName: "Glow Theory",
+  logoUrl: "https://media.gogocash.co/logo.png",
+  imageUrl: null,
+  title: "Glow Theory",
+  value: null,
+  cashbackRate: "8%",
+};
+/** A server that sends a value on a brand (owner screenshot "12.25% off"), and no rate. */
+const valuedBrandItem = {
+  kind: "brand",
+  id: "offer-3",
+  brandId: "offer-3",
+  brandName: "Tech Hub",
+  logoUrl: null,
+  imageUrl: null,
+  title: "Tech Hub",
+  value: { type: "percent", percent: 12.25 },
+};
+
+function livePayload(items: readonly unknown[] = [couponItem, brandItem, valuedBrandItem]) {
+  return {
+    status: "live",
+    serverNow: SERVER_NOW,
+    campaign: {
+      id: "fs-1",
+      title: "Payday Flash Sale",
+      subtitle: "Up to 50% off at partner brands",
+      startsAt: iso(SERVER_NOW_MS - HOUR),
+      endsAt: iso(SERVER_NOW_MS + HOUR + 22 * 60_000 + 18_000),
+      items,
+    },
+  };
+}
+
+function respondWith(...bodies: Array<unknown>) {
+  let call = 0;
+  state.fetch.mockImplementation(async () => {
+    const body = bodies[Math.min(call, bodies.length - 1)];
+    call += 1;
+    if (body instanceof Error) throw body;
+    if (body && typeof body === "object" && "__status" in (body as object)) {
+      return new Response("{}", { status: (body as { __status: number }).__status });
+    }
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+}
+
+describe("FlashSaleScreenV2", () => {
+  beforeEach(() => {
+    state.flag = true;
+    state.override = null;
+    state.openLink.mockClear();
+    state.track.mockClear();
+    state.brandNav.mockClear();
+    state.fetch.mockReset();
+    vi.stubGlobal("fetch", state.fetch);
+    resetSessionEntrances();
+  });
+
+  it("live: the campaign hero with a server countdown, and a grid of real items that open their shop", async () => {
+    respondWith(livePayload());
+    render(<FlashSaleScreenV2 />);
+
+    expect(await screen.findByTestId("flash-sale-v2-grid")).toBeTruthy();
+    expect(screen.getByTestId("flash-sale-v2-title").textContent).toBe("Payday Flash Sale");
+    expect(screen.getByTestId("flash-sale-v2-countdown").textContent).toBe("01:22:18");
+    expect(screen.getByLabelText("Ends in 1 hour 22 minutes")).toBeTruthy();
+    expect(screen.getByTestId("flash-sale-v2-promise").textContent).toBe(
+      "Up to 50% off at partner brands",
+    );
+
+    const coupon = screen.getByRole("link", {
+      name: "Siam Mall, ฿20 off orders over ฿300, ฿20 off, 42% claimed",
+    });
+    expect(coupon.getAttribute("href")).toBe("/shop/offer-1");
+    expect(screen.getByText("฿20 off")).toBeTruthy();
+    expect(screen.getByText("42% claimed")).toBeTruthy();
+
+    // Brand items are Home's Top Brands card (owner 2026-09-27): the shared
+    // BrandCard L with its favourite heart and "Cashback up to" + the rate.
+    const brand = screen.getByRole("button", { name: "Glow Theory, Up to 8%" });
+    expect(brand.getAttribute("href")).toBe("/shop/offer-2");
+    expect(brand.getAttribute("data-testid")).toBe("flash-sale-v2-brand-offer-2");
+    expect(screen.getByRole("button", { name: "Save brand: Glow Theory" })).toBeTruthy();
+    expect(brand.textContent).toContain("Cashback up to");
+    expect(brand.textContent).toContain("8%");
+    expect(brand.textContent).not.toMatch(/off/i);
+    expect(screen.queryByTestId("flash-sale-v2-claimed-offer-2")).toBeNull();
+
+    // A brand never shows a promo value as an "off" tag, and without a real
+    // rate it shows no rate line rather than a blank or invented one.
+    const valued = screen.getByRole("button", { name: "Tech Hub" });
+    expect(valued.textContent).not.toMatch(/off|12\.25|Cashback up to/i);
+    expect(document.body.textContent).not.toContain("12.25");
+    expect(screen.getAllByText(/ off$/)).toHaveLength(1);
+
+    fireEvent.click(brand);
+    expect(state.track).toHaveBeenCalledWith("flash_sale_item_clicked", {
+      campaign_id: "fs-1",
+      item_kind: "brand",
+      position: 2,
+    });
+    expect(state.brandNav).toHaveBeenCalledWith({
+      href: "/shop/offer-2",
+      sourceSection: "flash_sale",
+    });
+  });
+
+  it("every coupon card fills its row's height (the claimed bar and title length vary)", async () => {
+    const shortCoupon = { ...couponItem, id: "c2", title: "฿5 off", claimedPct: undefined };
+    respondWith(livePayload([couponItem, shortCoupon]));
+    render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    const cards = screen.getAllByTestId(/^flash-sale-v2-item-/);
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      const surface = card.firstElementChild as HTMLElement;
+      const frame = surface.firstElementChild as HTMLElement;
+      expect(getComputedStyle(card).flexGrow).toBe("1");
+      expect(getComputedStyle(surface).flexGrow).toBe("1");
+      expect(getComputedStyle(frame).flexGrow).toBe("1");
+    }
+  });
+
+  it("a brand card never shares a row with a coupon card, so every row is one height", async () => {
+    // Admin order brand, coupon, brand, coupon: brands pair with brands.
+    respondWith(livePayload([brandItem, couponItem, valuedBrandItem, { ...couponItem, id: "c2" }]));
+    render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    const rows = screen.getAllByTestId(/^flash-sale-v2-row-/);
+    expect(rows).toHaveLength(2);
+    const kinds = rows.map((row) =>
+      Array.from(row.querySelectorAll("[data-testid^='flash-sale-v2-']"))
+        .map((node) => node.getAttribute("data-testid") ?? "")
+        .filter((id) => /^flash-sale-v2-(brand|item-coupon)-/.test(id))
+        .map((id) => (id.startsWith("flash-sale-v2-brand-") ? "brand" : "coupon")),
+    );
+    expect(kinds).toEqual([
+      ["brand", "brand"],
+      ["coupon", "coupon"],
+    ]);
+
+    // Analytics keep the admin position, not the row slot.
+    fireEvent.click(screen.getByRole("button", { name: "Tech Hub" }));
+    expect(state.track).toHaveBeenCalledWith("flash_sale_item_clicked", {
+      campaign_id: "fs-1",
+      item_kind: "brand",
+      position: 3,
+    });
+  });
+
+  it("pins the top bar: the back button and title stay above the scrolling hero and grid", async () => {
+    respondWith(livePayload());
+    render(<FlashSaleScreenV2 />);
+    await screen.findByTestId("flash-sale-v2-grid");
+    const back = screen.getByRole("button", { name: "Back" });
+    const bar = screen.getByTestId("flash-sale-v2-top-bar");
+    const scroll = screen.getByTestId("flash-sale-v2-scroll");
+    expect(bar.contains(back)).toBe(true);
+    expect(scroll.contains(back)).toBe(false);
+    expect(scroll.contains(bar)).toBe(false);
+    expect(bar.textContent).toContain("Flash Sale");
+    // The countdown stays in the hero, which scrolls.
+    expect(scroll.contains(screen.getByTestId("flash-sale-v2-countdown"))).toBe(true);
+  });
+
+  it("none: an honest empty state that points to all promotions", async () => {
+    respondWith({ status: "none", serverNow: SERVER_NOW, campaign: null });
+    render(<FlashSaleScreenV2 />);
+    expect(await screen.findByText("No flash sale right now")).toBeTruthy();
+    expect(screen.queryByTestId("flash-sale-v2-grid")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "See all promotions" }));
+    expect(state.openLink).toHaveBeenCalledWith("/coupons");
+  });
+
+  it("upcoming: says when it starts and shows no items yet", async () => {
+    respondWith({
+      status: "upcoming",
+      serverNow: SERVER_NOW,
+      campaign: {
+        id: "fs-up",
+        title: "Midnight deals",
+        subtitle: null,
+        startsAt: iso(SERVER_NOW_MS + 2 * HOUR),
+        endsAt: iso(SERVER_NOW_MS + 5 * HOUR),
+      },
+    });
+    render(<FlashSaleScreenV2 />);
+    expect(await screen.findByText("Deals unlock when the sale starts.")).toBeTruthy();
+    expect(screen.getByTestId("flash-sale-v2-title").textContent).toBe("Midnight deals");
+    expect(screen.getByTestId("flash-sale-v2-starts").textContent).toMatch(
+      /^Starts (tomorrow )?at \d{2}:\d{2}$/,
+    );
+    expect(screen.queryByTestId("flash-sale-v2-countdown")).toBeNull();
+    expect(screen.queryByTestId("flash-sale-v2-grid")).toBeNull();
+  });
+
+  it("upcoming: the hero rolls 'tomorrow' over to today at local midnight", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 8, 27, 23, 59, 0, 0) });
+    try {
+      const nowMs = Date.now();
+      const startsAtMs = new Date(2026, 8, 28, 1, 0, 0, 0).getTime();
+      respondWith({
+        status: "upcoming",
+        serverNow: iso(nowMs),
+        campaign: {
+          id: "fs-midnight",
+          title: "Midnight deals",
+          subtitle: null,
+          startsAt: iso(startsAtMs),
+          endsAt: iso(startsAtMs + 3 * HOUR),
+        },
+      });
+      render(<FlashSaleScreenV2 />);
+      const starts = await screen.findByTestId("flash-sale-v2-starts");
+      expect(starts.textContent).toMatch(/^Starts tomorrow at \d{2}:\d{2}$/);
+      await act(async () => {
+        vi.advanceTimersByTime(2 * 60_000);
+      });
+      expect(screen.getByTestId("flash-sale-v2-starts").textContent).toMatch(
+        /^Starts at \d{2}:\d{2}$/,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("error: a retry that asks the server again", async () => {
+    respondWith({ __status: 500 }, livePayload());
+    render(<FlashSaleScreenV2 />);
+    expect(await screen.findByText("Couldn't load the Flash Sale")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("flash-sale-v2-grid")).toBeTruthy();
+    expect(state.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("offline without a saved response: says so, with a retry", async () => {
+    respondWith(new TypeError("Network request failed"));
+    render(<FlashSaleScreenV2 />);
+    expect(await screen.findByText("You're offline")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("offline with a saved response: keeps showing it, marked stale", async () => {
+    const response = parseFlashSaleCurrentResponse(livePayload())!;
+    const snapshot = { response, receivedAtMs: Date.now() };
+    state.override = {
+      status: "ready",
+      snapshot,
+      view: resolveFlashSaleView(snapshot, Date.now()),
+      offsetMs: SERVER_NOW_MS - snapshot.receivedAtMs,
+      stale: true,
+      active: true,
+      refetch: vi.fn(async () => {}),
+    };
+    render(<FlashSaleScreenV2 />);
+    expect(screen.getByTestId("flash-sale-v2-stale").textContent).toContain(
+      "You're offline. Showing the last deals we loaded.",
+    );
+    expect(screen.getByTestId("flash-sale-v2-grid")).toBeTruthy();
+  });
+
+  it("a loading skeleton owns one labelled progressbar", async () => {
+    state.fetch.mockImplementation(() => new Promise(() => {}));
+    render(<FlashSaleScreenV2 />);
+    expect(await screen.findByRole("progressbar", { name: "Loading…" })).toBeTruthy();
+  });
+});
+
+describe("/flash-sale route", () => {
+  beforeEach(() => {
+    state.override = null;
+    state.fetch.mockReset();
+    vi.stubGlobal("fetch", state.fetch);
+  });
+
+  it("redirects to Promos with the flag off, without asking the server", async () => {
+    state.flag = false;
+    render(<FlashSaleRoute />);
+    await act(async () => {});
+    expect(screen.getByTestId("redirect").getAttribute("data-href")).toBe("/coupons");
+    expect(screen.queryByTestId("flash-sale-v2-screen")).toBeNull();
+    expect(state.fetch).not.toHaveBeenCalled();
+  });
+
+  it("opens the page with the flag on", async () => {
+    state.flag = true;
+    respondWith({ status: "none", serverNow: SERVER_NOW, campaign: null });
+    render(<FlashSaleRoute />);
+    expect(screen.getByTestId("flash-sale-v2-screen")).toBeTruthy();
+    await waitFor(() => expect(state.fetch).toHaveBeenCalledTimes(1));
+  });
+});

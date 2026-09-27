@@ -8,10 +8,10 @@ import { HomeV2HeroBand, homeV2CashbackCardOffset, useHomeV2ScrollLink } from ".
 import { HomeV2AdsBanner, useHomeV2PromoBanners } from "./home/HomeV2HeroCarousel";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { HOME_V2_GREETING_OVERLAP, HomeV2GreetingBand } from "./home/HomeV2GreetingBand";
-import { HomeV2PromotionsGrid } from "./home/HomeV2PromotionsGrid";
-import { HomeV2TopBrandsRail } from "./home/HomeV2TopBrandsRail";
+import { HomeV2PromotionsGrid, selectHomePromotions } from "./home/HomeV2PromotionsGrid";
+import { HOME_TOP_BRANDS_MAX, HomeV2TopBrandsRail } from "./home/HomeV2TopBrandsRail";
 import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useObserve } from "expo-observe";
 import {
@@ -25,8 +25,10 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  StyleSheet,
   useWindowDimensions,
   View,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -79,6 +81,7 @@ import {
   webHomePromoSections,
   webHomeSearchPlaceholder,
   webHomeSectionOrder,
+  webTopBrandCards,
 } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -106,6 +109,25 @@ import { useSessionHomeComposer } from "@mobile/screens/home/homeComposer";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
 import { DailyBonusSection } from "@mobile/ads/DailyBonusSection";
+import {
+  isDailyCheckinEnabled,
+  isFlashSaleEnabled,
+  isFloatingWidgetEnabled,
+  isHomeMoreFeedEnabled,
+} from "@mobile/config/featureFlags";
+import { HomeV2DailyRewardsCard } from "./home/HomeV2DailyRewardsCard";
+import { HomeV2MoreFeed, type HomeMoreFeedHandle } from "./home/moreFeed/HomeV2MoreFeed";
+import { HomeV2FlashSaleBar } from "./home/flashSale/HomeV2FlashSaleBar";
+import { HomeV2FloatingWidget } from "./home/floatingWidget/HomeV2FloatingWidget";
+import { BackToTopPill } from "@mobile/components/v2/shops/BackToTopPill";
+import { resolveListRate, shouldShowBackToTop } from "@mobile/components/v2/shops/shopListV2Model";
+import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
+import {
+  resolveTopBrands,
+  type TopBrandCard,
+  type TopBrandsPayload,
+} from "@mobile/account/topBrandResource";
+import { useBangkokDayClock } from "@mobile/screens/v2/deals/useBangkokDayClock";
 import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
@@ -165,7 +187,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
     section?: string | string[];
     q?: string | string[];
   }>();
-  const { width } = useWindowDimensions();
+  const { fontScale, height: windowHeight, width } = useWindowDimensions();
   const brandRailDensity = useUiFlag<"control" | "test">(
     "discover-brand-rail-density-v1",
     "control",
@@ -189,6 +211,42 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   // back to the fixtures demo product in backend mode).
   const { isAuthed } = useAuthGuardSession();
   const shellVariant = useCustomerShellVariant();
+  // v2 Home engagement (plan 2026-09-27-v2-engagement). The client flags are a
+  // build-time ceiling; each surface also answers its own server kill switch.
+  // Desktop returns before any of these mount, and legacy never reads them.
+  const homeV2FeedOn = shellVariant === "v2" && isHomeMoreFeedEnabled();
+  const homeV2FlashSaleOn = shellVariant === "v2" && isFlashSaleEnabled();
+  const homeV2WidgetOn = shellVariant === "v2" && isFloatingWidgetEnabled();
+  const homeV2EngagementOn =
+    shellVariant === "v2" &&
+    (isDailyCheckinEnabled() || homeV2FeedOn || homeV2FlashSaleOn || homeV2WidgetOn);
+  const homeFeedRef = useRef<HomeMoreFeedHandle>(null);
+  const [homeV2BackToTopVisible, setHomeV2BackToTopVisible] = useState(false);
+  // The room the docked Flash Sale bar takes (0 while it is not on screen).
+  const [homeV2FlashBarHeight, setHomeV2FlashBarHeight] = useState(0);
+  const [homeV2FrameSize, setHomeV2FrameSize] = useState<{
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
+  const handleHomeV2FlashBarVisibility = useCallback(
+    (visible: boolean, overlayHeight: number) => {
+      setHomeV2FlashBarHeight(
+        visible && Number.isFinite(overlayHeight) && overlayHeight > 0
+          ? Math.ceil(overlayHeight)
+          : 0,
+      );
+    },
+    [],
+  );
+  const handleHomeV2FrameLayout = useCallback((event: LayoutChangeEvent) => {
+    const { height: frameHeight, width: frameWidth } = event.nativeEvent.layout;
+    if (!(frameWidth > 0 && frameHeight > 0)) return;
+    setHomeV2FrameSize((current) =>
+      current && current.width === frameWidth && current.height === frameHeight
+        ? current
+        : { height: frameHeight, width: frameWidth },
+    );
+  }, []);
   const {
     live: liveGoLink,
     match: goLinkMatch,
@@ -259,7 +317,10 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
     catalogInteractiveMarkedRef.current = true;
     markInteractive({ params: { catalogStatus: brandCatalogStatus } });
   }, [brandCatalogStatus, markInteractive]);
-  const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh({ includeWallet: shellVariant === "v2" && isAuthed });
+  const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh({
+    includeHomeEngagement: homeV2EngagementOn,
+    includeWallet: shellVariant === "v2" && isAuthed,
+  });
   const handleMobileScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
@@ -267,9 +328,23 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
         mobileScrollOffsetRef.current = offsetY;
       }
       bottomNavScrollProps.onScroll(event);
+      if (homeV2FeedOn && event.nativeEvent) {
+        // The More feed pages from Home's own ScrollView (near the end, not in flight).
+        homeFeedRef.current?.handleHomeScroll(event.nativeEvent);
+        if (Number.isFinite(offsetY)) {
+          setHomeV2BackToTopVisible(
+            shouldShowBackToTop(offsetY, event.nativeEvent.layoutMeasurement?.height ?? 0),
+          );
+        }
+      }
     },
-    [],
+    [homeV2FeedOn],
   );
+  const scrollHomeV2ToTop = useCallback(({ animated }: { readonly animated: boolean }) => {
+    mobileScrollRef.current?.scrollTo({ animated, y: 0 });
+    mobileScrollOffsetRef.current = 0;
+    setHomeV2BackToTopVisible(false);
+  }, []);
   const handleActiveTabPress = useCallback(() => {
     const action = resolveBottomNavReselectAction({
       canRefresh: true,
@@ -284,6 +359,19 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
     }
   }, [onPullToRefresh, reducedMotion, refreshing]);
   const homeV2HeaderOffset = homeV2HeaderHeight(insets.top);
+  // v2 overlay geometry (plan "Bottom-inset rule"), in phone-frame coordinates.
+  const homeV2DockTop = homeV2DockHeight(fontScale) + insets.bottom;
+  const homeV2FlashBarLift =
+    homeV2FlashSaleOn && homeV2FlashBarHeight > 0
+      ? homeV2FlashBarHeight + HOME_V2_FLASH_BAR_GAP
+      : 0;
+  const homeV2OverlayBottom = homeV2DockTop + HOME_V2_OVERLAY_GAP + homeV2FlashBarLift;
+  // A sheet, dialog or wall is up: the pinned promos step aside.
+  const homeV2OverlaysHidden =
+    homeV2RegionSheetOpen ||
+    desktopGoLinkGuidelineOpen ||
+    desktopGoLinkResultHref !== "" ||
+    consentWallOffer !== null;
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
@@ -670,7 +758,10 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
   return (
     <HomeScreenThemeProvider value={homeTheme}>
       <View style={styles.viewport}>
-        <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
+        <View
+          onLayout={homeV2WidgetOn ? handleHomeV2FrameLayout : undefined}
+          style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}
+        >
           {/* v2 pinned header: absolute + zIndex above the page, but first in
               reading and tab order, where a header belongs. */}
           {shellVariant === "v2" ? (
@@ -781,7 +872,8 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                 {/* The CMS carousel lives at the top (under the search header); the rest keep server order. */}
                 {liveHomeModules.map((moduleId) => {
                   if (moduleId === "hero_banners") return null;
-                  if (moduleId === "quest_promo") return <View key={moduleId} style={homeV2LegacyModuleGutter}><DailyBonusSection /></View>;
+                  // Owner 2026-09-27: v2 swaps the Daily Bonus card for the 7-day Daily Rewards track (flag-gated; the card owns its gutter).
+                  if (moduleId === "quest_promo") return isDailyCheckinEnabled() ? <HomeV2DailyRewardsCard key={moduleId} /> : <View key={moduleId} style={homeV2LegacyModuleGutter}><DailyBonusSection /></View>;
                   if (!catalogReady) return null;
                   if (moduleId === "top_brands") return <View collapsable={false} key={moduleId} ref={topBrandsAnchorRef}><HomeV2TopBrandsRail brandCatalogData={brandCatalogResource.data} /></View>;
                   // Owner 2026-09-27: v2 swaps the four category shortcut tiles for Grab-style promotion cards.
@@ -790,10 +882,53 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
                   return null;
                 })}
                 {catalogReady ? null : <View style={homeV2LegacyModuleGutter}><CustomerAccountResourceState embedded resource={brandCatalogResource} resourceLabel="catalog" emptyBody={tc("No partner brands are available right now.")} emptyTitle={tc("Nothing to explore yet")} /></View>}
+                {/* "More from GoGoCash": the last Home section, after the module loop. */}
+                {homeV2FeedOn ? (
+                  <HomeV2MoreFeedSection
+                    brandCatalogData={brandCatalogResource.data}
+                    excludePromotions={catalogReady && liveHomeModules.includes("categories")}
+                    excludeTopBrands={catalogReady && liveHomeModules.includes("top_brands")}
+                    feedRef={homeFeedRef}
+                    railPosition={liveHomeModules.filter((moduleId) => moduleId !== "hero_banners").length + 1}
+                  />
+                ) : null}
               </> : homeSections}
             </View>
+            {/* While the Flash Sale bar shows, the last row can still scroll clear of it. */}
+            {homeV2FlashBarLift > 0 ? (
+              <View style={{ height: homeV2FlashBarLift }} testID="home-v2-flash-sale-spacer" />
+            ) : null}
           </ScrollView>
           </HomeScrollFrame>
+          {/* v2 pinned promos, above the dock: Back to top (centred), the
+              Flash Sale bar, then the draggable widget on top (edge-snapped,
+              so it never covers the centred pill). */}
+          {homeV2FeedOn ? (
+            <BackToTopPill
+              bottomOffset={homeV2OverlayBottom}
+              onScrollToTop={scrollHomeV2ToTop}
+              testID="home-v2-back-to-top"
+              visible={homeV2BackToTopVisible && !homeV2OverlaysHidden}
+            />
+          ) : null}
+          {homeV2FlashSaleOn ? (
+            <HomeV2FlashSaleBar
+              bottom={homeV2DockTop + HOME_V2_FLASH_BAR_GAP}
+              hidden={homeV2OverlaysHidden}
+              onVisibilityChange={handleHomeV2FlashBarVisibility}
+            />
+          ) : null}
+          {homeV2WidgetOn ? (
+            <HomeV2FloatingWidget
+              bounds={{
+                bottom: homeV2OverlayBottom,
+                height: homeV2FrameSize?.height ?? windowHeight,
+                top: homeV2HeaderOffset + HOME_V2_WIDGET_TOP_GAP,
+                width: homeV2FrameSize?.width ?? Math.min(width, homeLayout.contentMaxWidth),
+              }}
+              hidden={homeV2OverlaysHidden}
+            />
+          ) : null}
           {/* v2: the header's globe gave way to the profile button; the region
               notice's "Change" still opens the language & region sheet here. */}
           {shellVariant === "v2" && homeV2RegionSheetOpen ? (
@@ -847,6 +982,32 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
 // for the 24dp sheet inset; keep it until they get v2 treatments of their own.
 const homeV2LegacyModuleGutter = { gap: v2Space.module, paddingHorizontal: 24 } as const;
 
+/*
+ * v2 overlay geometry (plan 2026-09-27-v2-engagement, "Bottom-inset rule").
+ * The v2 dock floats over the scene: 72dp cells (CustomerMobileBottomNav's
+ * bottomNavBarItem: 12dp padding top and bottom, a 24dp icon, a 4dp gap and
+ * an 18dp label line that grows with the text size), a hairline top border,
+ * and the bottom safe-area inset under it.
+ */
+const HOME_V2_DOCK_CELL_MIN = 72;
+const HOME_V2_DOCK_CELL_FIXED = 12 * 2 + 24 + 4;
+const HOME_V2_DOCK_LABEL_LINE = 18;
+function homeV2DockHeight(fontScale: number): number {
+  const scale = Number.isFinite(fontScale) && fontScale > 1 ? fontScale : 1;
+  const cell = Math.max(HOME_V2_DOCK_CELL_MIN, HOME_V2_DOCK_CELL_FIXED + HOME_V2_DOCK_LABEL_LINE * scale);
+  return Math.ceil(cell + StyleSheet.hairlineWidth);
+}
+/** The Flash Sale bar sits this far above the dock, and the pill and the widget this far above the bar. */
+const HOME_V2_FLASH_BAR_GAP = 8;
+/** The pill and the widget sit this far above the dock while no Flash Sale bar shows. */
+const HOME_V2_OVERLAY_GAP = 12;
+/**
+ * The widget's highest top edge, below the pinned header: 22dp, as the plan
+ * specifies. The widget's × hit box reaches 22dp above the bubble, and the
+ * header (drawn above the page) would otherwise take the taps meant for it.
+ */
+const HOME_V2_WIDGET_TOP_GAP = 22;
+
 // v2: cashback card (over the fallback band, or clear below the ads carousel),
 // the service grid, then the GoGoPass strip — one registry read, so Invite and
 // GoGoPass follow the same gates as Profile. Home keeps exactly one filled
@@ -878,4 +1039,75 @@ function HomeServices({ showsAds }: { showsAds: boolean }) {
     {/* Owner 2026-09-27: the "Explore GoGoPass" strip is gone from v2 Home;
         GoGoPass stays reachable from More and Me. */}
   </>;
+}
+
+/*
+ * The More feed plus the ids it must not repeat: the Promotions coupons and
+ * the Top Brands cards already on screen above it (the same selection those
+ * sections make). It reads their cached queries, so it adds no request: each
+ * read is enabled only while its section is live above, and it mounts only
+ * with the feed flag, so a flag-off Home runs none of this.
+ */
+function HomeV2MoreFeedSection({
+  brandCatalogData,
+  excludePromotions,
+  excludeTopBrands,
+  feedRef,
+  railPosition,
+}: {
+  readonly brandCatalogData: unknown;
+  readonly excludePromotions: boolean;
+  readonly excludeTopBrands: boolean;
+  readonly feedRef: RefObject<HomeMoreFeedHandle | null>;
+  readonly railPosition: number;
+}) {
+  const region = useCatalogCountry();
+  const now = useBangkokDayClock();
+  const apiBaseUrl = useMemo(() => getMobileEnv().apiUrl, []);
+  const coupons = useCustomerAccountResource<never[], unknown>({
+    enabled: excludePromotions,
+    fixtureData: [],
+    resourceId: "publicCoupons",
+  });
+  const topBrands = useCustomerAccountResource<readonly TopBrandCard[], TopBrandsPayload>({
+    enabled: excludeTopBrands,
+    fixtureData: webTopBrandCards,
+    resourceId: "topBrand",
+  });
+  const excludeIds = useMemo(() => {
+    const ids: string[] = [];
+    if (excludePromotions) {
+      for (const coupon of selectHomePromotions(mapPublicShopCoupons(coupons.data), now)) {
+        ids.push(coupon.id);
+      }
+    }
+    if (excludeTopBrands) {
+      const shown = resolveTopBrands(
+        topBrands.source,
+        topBrands.data,
+        webTopBrandCards,
+        brandCatalogData,
+        region,
+        apiBaseUrl,
+        "mobile",
+      )
+        .filter((card) => resolveListRate(card.cashback) !== null)
+        .slice(0, HOME_TOP_BRANDS_MAX);
+      for (const card of shown) {
+        if (card.id) ids.push(card.id);
+      }
+    }
+    return ids;
+  }, [
+    apiBaseUrl,
+    brandCatalogData,
+    coupons.data,
+    excludePromotions,
+    excludeTopBrands,
+    now,
+    region,
+    topBrands.data,
+    topBrands.source,
+  ]);
+  return <HomeV2MoreFeed excludeIds={excludeIds} railPosition={railPosition} ref={feedRef} />;
 }
