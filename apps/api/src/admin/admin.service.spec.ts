@@ -11,6 +11,10 @@ import {
 import { Types } from 'mongoose';
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { buildConversionMaxCapExpression } from '../withdraw/conversion-offer-identity.util';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { AdminService } from './admin.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -3061,20 +3065,89 @@ describe('AdminService', () => {
       const capFields = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.max_cap,
       ).$addFields;
-      expect(capFields.max_cap).toEqual({
-        $cond: [
-          {
-            $or: [
-              { $eq: ['$catalog_offer_source', 'manual'] },
-              { $eq: ['$attribution_source', 'shop_detail_manual'] },
-            ],
-          },
-          { $ifNull: ['$catalog_max_cap', null] },
-          { $ifNull: ['$offer.max_cap', 100] },
-        ],
-      });
+      // The admin list caps with the same shared rule as the wallet.
+      expect(capFields.max_cap).toEqual(buildConversionMaxCapExpression(100));
       expect(capFields.catalog_policy_resolved).toEqual(
         expect.objectContaining({ $cond: expect.any(Array) }),
+      );
+    });
+
+    // #2848 / #998: the admin list must apply the same Max cap cutoff as the
+    // wallet, so a pre-cutoff purchase shows the fee-only net here too.
+    it('getConversionAll > payoutNew skips the Max cap before the enforcement cutoff', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      const capLet = payoutNew.$cond[2].$let;
+      expect(capLet.vars.conversionAt).toEqual({
+        $ifNull: ['$datetime_conversion', new Date(0)],
+      });
+      expect(capLet.in.$cond[0]).toEqual({
+        $lt: [
+          '$$conversionAt',
+          resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+        ],
+      });
+      expect(capLet.in.$cond[1]).toBe('$$payoutAfterFee');
+    });
+
+    // #2848: referral bonuses and quest-synthetic rewards are paid in full by
+    // the wallet. The admin list used to exempt only quest rewards, so support
+    // saw a referral bonus with the fee and Max cap taken off it.
+    it('getConversionAll > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      expect(payoutNew.$cond[0]).toEqual({
+        $or: [
+          { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+          { $eq: ['$quest_synthetic_reward', true] },
+        ],
+      });
+      expect(payoutNew.$cond[1]).toBe('$payout');
+    });
+
+    // #2848: not a lookalike of the wallet's rule — the same builder, so the
+    // admin list cannot drift from what the wallet pays again.
+    it("getConversionAll > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const capIndex = pipeline.findIndex(
+        (s: any) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      expect(pipeline.slice(capIndex, capIndex + 2)).toStrictEqual(
+        buildConversionPayoutStages({
+          feeSystemPercent: 10,
+          feeMaxCap: 100,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
       );
     });
   });
@@ -4261,7 +4334,79 @@ describe('AdminService', () => {
       });
     });
 
-    it('updateOffer > given omitted booleans and zero economics > then it preserves flags and persists zeros', async () => {
+    describe('updateOffer > Max cap switch (#2837)', () => {
+      const runOn = (path: 'legacy' | 'enforced') => {
+        if (path === 'legacy') {
+          categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+            legacy(),
+          );
+        }
+      };
+      const savedSet = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
+          string,
+          unknown
+        >;
+      const loadOffer = (fields: Record<string, unknown>) => {
+        offerModel.findById.mockReturnValue(
+          makeQuery({ _id: offerId, ...fields }),
+        );
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      };
+
+      for (const path of ['legacy', 'enforced'] as const) {
+        it(`${path} > given a save that does not send max_cap > then the cap is left as it is, never set to 0`, async () => {
+          runOn(path);
+          loadOffer({ offer_name_display: 'HomePro' });
+
+          await service.updateOffer(offerId, {
+            offer_name_display: 'Home Pro',
+          });
+
+          expect(savedSet()).not.toHaveProperty('max_cap');
+        });
+
+        it(`${path} > given max_cap null (switch Off) > then it stores no cap`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: 500 });
+
+          await service.updateOffer(offerId, { max_cap: null });
+
+          expect(savedSet().max_cap).toBeNull();
+        });
+
+        it(`${path} > given max_cap 0 > then it stores no cap, because 0 means Off`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: 500 });
+
+          await service.updateOffer(offerId, { max_cap: 0 });
+
+          expect(savedSet().max_cap).toBeNull();
+        });
+
+        it(`${path} > given a positive max_cap (switch On) > then it stores that amount`, async () => {
+          runOn(path);
+          loadOffer({ max_cap: null });
+
+          await service.updateOffer(offerId, { max_cap: 50 });
+
+          expect(savedSet().max_cap).toBe(50);
+        });
+      }
+
+      it('given a negative max_cap > then the save is refused', async () => {
+        loadOffer({ max_cap: 500 });
+
+        await expect(
+          service.updateOffer(offerId, { max_cap: -5 }),
+        ).rejects.toThrow(BadRequestException);
+        expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+    });
+
+    it('updateOffer > given omitted booleans and zero economics > then it preserves flags, keeps a 0% rate and stores a 0 cap as Off', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
@@ -4283,7 +4428,7 @@ describe('AdminService', () => {
       expect(persisted.disabled).toBe(true);
       expect(persisted.extra_store).toBe(true);
       expect(persisted.commission_store).toBe(0);
-      expect(persisted.max_cap).toBe(0);
+      expect(persisted.max_cap).toBeNull();
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan

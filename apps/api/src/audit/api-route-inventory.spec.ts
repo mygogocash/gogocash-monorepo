@@ -499,6 +499,12 @@ describe('API route inventory', () => {
     // /admin/missing-orders/{id}/submit and PUT .../{id}/unsubmit (+2 paths,
     // +2 total, +2 role_gated, `support` + brands:manage like a case note).
     // They move a claim between New and Submitted and pay nothing.
+    // 2026-09-26: brand-country pages add BrandPagesController at
+    // /admin/brand-pages: GET list, GET /{brandId}/{country}, PATCH
+    // /{brandId}/{country} and PUT /{brandId}/{country}/main-link (+1
+    // controller, +3 paths, +4 total, +4 role_gated). Reads are `viewer`;
+    // writes are `superadmin` with no catalog permission, the same bar as the
+    // offer update they save through. Admin only; nothing customer-facing.
     // 2026-09-27: v2 Home engagement adds 13 routes on 10 paths (+6
     // controllers, +10 paths, +13 total, +4 public, +2 authenticated,
     // +7 role_gated), each named with its guards in the test below. Every
@@ -533,12 +539,12 @@ describe('API route inventory', () => {
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 566,
-      controllers: 89,
-      paths: 488,
+      total: 570,
+      controllers: 90,
+      paths: 491,
       public: 96,
       authenticated: 127,
-      role_gated: 336,
+      role_gated: 340,
       partner_scoped: 1,
       internal: 6,
     });

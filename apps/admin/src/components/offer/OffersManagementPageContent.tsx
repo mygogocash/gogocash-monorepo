@@ -3,18 +3,25 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { Offer } from "@/types/api";
 import OffersManagementTabs, {
   offersManagementTabFromSearch,
   type OffersManagementTabId,
 } from "./OffersManagementTabs";
+import { brandsTabView } from "./brandsTabView";
 
 const OffersTable = dynamic(
   () => import("./OffersTable").then((m) => m.default),
   {
     loading: () => <TabPanelSkeleton />,
   },
+);
+
+const BrandsByCountry = dynamic(
+  () => import("@/components/brand/BrandsByCountry").then((m) => m.default),
+  { loading: () => <TabPanelSkeleton /> },
 );
 
 const CommissionManagementClient = dynamic(
@@ -73,10 +80,17 @@ export default function OffersManagementPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const activeTab = offersManagementTabFromSearch(searchParams.get("tab"));
+  const brandsView = brandsTabView(searchParams);
   // Inline offer editor (Brands tab). Lifted here so the breadcrumb can close it:
   // the editor keeps the URL at /brands, so the "Brands Management" link alone is a
   // same-URL no-op — its onClick closes the editor.
   const [openModal, setOpenModal] = useState<Offer | boolean>(false);
+  // The editor belongs to the list of links: leaving that list closes it, so
+  // coming back never shows an editor whose form was thrown away.
+  const showsLinks = activeTab === "brands" && brandsView === "links";
+  if (!showsLinks && openModal) {
+    setOpenModal(false);
+  }
 
   useEffect(() => {
     // #724 pt3: GoGoCash brand category IS the policy category, so category
@@ -116,8 +130,22 @@ export default function OffersManagementPageContent() {
       <div className="space-y-6">
         <OffersManagementTabs />
 
-        {activeTab === "brands" && (
-          <OffersTable openModal={openModal} setOpenModal={setOpenModal} />
+        {activeTab === "brands" && brandsView === "brands" && (
+          <BrandsByCountry />
+        )}
+        {activeTab === "brands" && brandsView === "links" && (
+          <>
+            <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+              Every tracking link on its own row.{" "}
+              <Link
+                href="/brands"
+                className="text-brand-500 dark:text-brand-400 underline underline-offset-2"
+              >
+                Back to brands by country
+              </Link>
+            </p>
+            <OffersTable openModal={openModal} setOpenModal={setOpenModal} />
+          </>
         )}
         {activeTab === "commission" && <CommissionManagementClient embedded />}
         {activeTab === "policy" && <PolicyTable />}

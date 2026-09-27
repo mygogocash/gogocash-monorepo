@@ -86,11 +86,9 @@ import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-present
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import {
-  buildConversionMaxCapExpression,
-  buildConversionOfferLookupVariables,
-  buildConversionPolicyResolvedExpression,
-} from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import {
@@ -204,7 +202,8 @@ type AdminOfferUpdateData = {
   disabled?: boolean;
   commission_store?: number;
   competitor_rates?: CompetitorRate[];
-  max_cap?: number;
+  /** Absent = leave unchanged; null, 0 = Max cap switch Off (#2837). */
+  max_cap?: number | null;
   extra_store?: boolean;
   is_platform?: boolean;
   tracking_link?: string;
@@ -348,6 +347,20 @@ function upsizePersistPatch(
         }
       : {}),
   };
+}
+
+/**
+ * #2837 — Max cap is a switch. An absent key leaves the cap as it is, so a
+ * save of another section (media, T&C, brand info) can never write a cap.
+ * null or 0 means the switch is Off: no shop cap, the global safety limit
+ * applies. Only a positive number is a cap.
+ */
+function maxCapPersistPatch(updateData: AdminOfferUpdateData): {
+  max_cap?: number | null;
+} {
+  if (updateData.max_cap === undefined) return {};
+  const cap = updateData.max_cap;
+  return { max_cap: typeof cap === 'number' && cap > 0 ? cap : null };
 }
 
 type AdminCategoryUpdateData = {
@@ -1704,46 +1717,16 @@ export class AdminService {
           },
         },
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        {
-          $addFields: {
-            max_cap: buildConversionMaxCapExpression(fee.max_cap),
-            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
-          },
-        },
-        {
-          $addFields: {
-            payoutNew: {
-              $cond: [
-                { $eq: ['$offer_name', 'reward_conversion_quest'] },
-                '$payout',
-                {
-                  $let: {
-                    vars: {
-                      payoutAfterFee: {
-                        $subtract: [
-                          '$payout',
-                          {
-                            $divide: [
-                              { $multiply: ['$payout', fee.system] },
-                              100,
-                            ],
-                          },
-                        ],
-                      },
-                    },
-                    in: {
-                      $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
-                        '$$payoutAfterFee',
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        },
+        // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
+        // Max cap only from the enforcement cutoff), so support reads the
+        // amount the wallet actually pays.
+        ...buildConversionPayoutStages({
+          feeSystemPercent: fee.system,
+          feeMaxCap: fee.max_cap,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
         {
           $project: {
             conversion_id: 1,
@@ -1920,6 +1903,11 @@ export class AdminService {
       updateData.tracking_link.trim()
     ) {
       assertSafeTrackingLink(updateData.tracking_link);
+    }
+    if (typeof updateData.max_cap === 'number' && updateData.max_cap < 0) {
+      throw new BadRequestException(
+        'Max cap must be a positive amount, or switched Off',
+      );
     }
     if (!isHqCountrySet(access.countrySet)) {
       const existingOffer = await this.offerModel.findById(id).lean().exec();
@@ -2212,7 +2200,7 @@ export class AdminService {
           ...(updateData.competitor_rates !== undefined
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
-          max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+          ...maxCapPersistPatch(updateData),
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           ...linkFields,
@@ -2352,7 +2340,7 @@ export class AdminService {
         ...(updateData.competitor_rates !== undefined
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
-        max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+        ...maxCapPersistPatch(updateData),
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         ...linkFields,

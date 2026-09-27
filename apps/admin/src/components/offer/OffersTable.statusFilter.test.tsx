@@ -171,7 +171,11 @@ describe("OffersTable status filter", () => {
     );
   });
 
-  it("given all-statuses is picked back > then the param is dropped, not blanked", async () => {
+  // #2850 follow-up: the list was opened by its status filter alone (the
+  // alert's `?status=pending_review`). Without `view=links`, bare `/brands`
+  // is the brands view, so clearing the filter bounced the admin out of the
+  // list and closed the inline editor.
+  it("given all-statuses is picked back > then the param is dropped, not blanked, and the list stays open", async () => {
     const user = userEvent.setup();
     mocks.searchParams = new URLSearchParams("status=approved");
     renderTable();
@@ -179,15 +183,32 @@ describe("OffersTable status filter", () => {
     await waitFor(() => expect(mocks.fetchOffersList).toHaveBeenCalled());
     await user.selectOptions(statusSelect(), "");
 
-    expect(mocks.replace).toHaveBeenCalledWith("/brands", { scroll: false });
+    expect(mocks.replace).toHaveBeenCalledWith("/brands?view=links", {
+      scroll: false,
+    });
   });
 
-  it("given an unknown ?status=pending > then it is stripped from the URL", async () => {
+  it("given the list was opened with ?view=links > then clearing the status keeps it as is", async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = new URLSearchParams("view=links&status=approved");
+    renderTable();
+
+    await waitFor(() => expect(mocks.fetchOffersList).toHaveBeenCalled());
+    await user.selectOptions(statusSelect(), "");
+
+    expect(mocks.replace).toHaveBeenCalledWith("/brands?view=links", {
+      scroll: false,
+    });
+  });
+
+  it("given an unknown ?status=pending > then it is stripped from the URL, and the list stays open", async () => {
     mocks.searchParams = new URLSearchParams("status=pending");
     renderTable();
 
     await waitFor(() => {
-      expect(mocks.replace).toHaveBeenCalledWith("/brands", { scroll: false });
+      expect(mocks.replace).toHaveBeenCalledWith("/brands?view=links", {
+        scroll: false,
+      });
     });
     expect(statusSelect()).toHaveValue("");
   });

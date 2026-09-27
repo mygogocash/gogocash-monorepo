@@ -1,0 +1,109 @@
+import type { OfferDisplayTags } from "@gogocash/contracts";
+
+/**
+ * Brand-country pages (Brands › country › brand › programmes). Mirrors the API's
+ * `/admin/brand-pages` responses.
+ */
+export type ProgrammeState =
+  "live" | "inactive" | "hidden_by_partner" | "pending_review" | "rejected";
+
+export type BrandListRow = {
+  /** `programme` = a link not grouped into a brand yet; it opens its own page. */
+  kind: "brand" | "programme";
+  brand_id: string | null;
+  offer_id: string | null;
+  name: string;
+  category: string;
+  logo: string;
+  programmes: Array<{
+    offer_id: string;
+    name: string;
+    partner: string;
+    state: ProgrammeState;
+  }>;
+  main_link: { offer_id: string; name: string } | null;
+  customer_rate: number | null;
+  status: "live" | "inactive";
+  /** Every link in the row is used worldwide. */
+  worldwide: boolean;
+};
+
+export type BrandPagesResponse = {
+  data: BrandListRow[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+export type BrandPagesQuery = {
+  country: string;
+  search?: string;
+  /** "true" = only brands with more than one programme. */
+  multi?: "true";
+  status?: "live" | "inactive";
+  page?: number;
+  limit?: number;
+};
+
+export type BrandProgramme = {
+  offer_id: string;
+  name: string;
+  partner: string;
+  source: string;
+  state: ProgrammeState;
+  highest_rate: number | null;
+  total_approval_days: number;
+  approval_is_default: boolean;
+  is_main: boolean;
+  is_worldwide: boolean;
+  /** Countries this link works in; empty when worldwide. */
+  countries: string[];
+  /** Countries where this link is the main link. */
+  main_in: string[];
+};
+
+export type BrandPageTab = { code: string; count: number };
+
+export type BrandPageView = {
+  brand: { _id: string; name: string };
+  /** `ALL` or the country tab being shown. */
+  view: string;
+  tabs: BrandPageTab[];
+  /** Countries the brand's links work in. */
+  countries: string[];
+  /** Links of the brand in total, every country. */
+  link_total: number;
+  /** Logo and cover as the app shows them: the brand's own first, else a link's. */
+  media: {
+    logo: string;
+    cover: string;
+    logo_is_brand: boolean;
+    cover_is_brand: boolean;
+  };
+  info: {
+    name: string;
+    category: string;
+    offer_display_tags: OfferDisplayTags;
+    top_brands: boolean;
+    platform: boolean;
+  };
+  programmes: BrandProgramme[];
+  main_link: {
+    offer_id: string;
+    set_by: string | null;
+    set_at: string | null;
+    /** Picked on this country's tab, on the All tab, or automatic (one link). */
+    picked_on: "country" | "all" | "auto";
+  } | null;
+  customer_rate: number | null;
+  /** Countries with two or more live links and no main link yet. */
+  countries_without_main: string[];
+};
+
+export type BrandPageInfoInput = {
+  name?: string;
+  top_brands?: boolean;
+  platform?: boolean;
+  offer_display_tags?: OfferDisplayTags;
+};

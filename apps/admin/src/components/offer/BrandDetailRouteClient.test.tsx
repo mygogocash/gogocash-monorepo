@@ -12,11 +12,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/axios/client", () => ({ fetcher: mocks.fetcher }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ countrySet: "all", isHq: true, can: () => false }),
 }));
 vi.mock("@/components/common/PageBreadCrumb", () => ({
   default: () => null,
 }));
-vi.mock("@/components/offer/TrackingLivenessPanel", () => ({
+vi.mock("@/components/offer/OffersManagementTabs", () => ({
   default: () => null,
 }));
 vi.mock("@/components/offer/FormOffer", () => ({

@@ -1,6 +1,10 @@
 import { Types } from 'mongoose';
 import { legacyPurchasePointKey } from './legacy-reward-identity';
-import { awardReconciledPurchaseConversion } from './legacy-purchase-writer';
+import {
+  awardReconciledPurchaseConversion,
+  type ReferralBonusHook,
+} from './legacy-purchase-writer';
+import { loadOfferMaxCapIndex } from 'src/withdraw/conversion-offer-identity.util';
 
 function readyConversion(overrides: Record<string, unknown> = {}) {
   const userId = new Types.ObjectId().toHexString();
@@ -180,13 +184,19 @@ describe('awardReconciledPurchaseConversion', () => {
       findOne: jest.fn(),
     };
     const pointService = { addPointsToUser: jest.fn(async () => ({})) };
-    const referralBonus = jest.fn(async () => ({ status: 'paid' as const }));
+    const referralBonus = jest.fn(
+      async (_input: Parameters<ReferralBonusHook>[0]) => ({
+        status: 'paid' as const,
+      }),
+    );
 
     const result = await awardReconciledPurchaseConversion(conversion, {
       conversionModel: conversionModel as never,
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
     });
 
     expect(result).toEqual({
@@ -197,6 +207,8 @@ describe('awardReconciledPurchaseConversion', () => {
     expect(referralBonus).toHaveBeenCalledWith({
       refereeUserId: conversion.user_id,
       sourceRawPayout: 100,
+      // Handed over unresolved: the hook asks only once payouts are on.
+      sourceMaxCap: expect.any(Function),
       sourceCurrency: 'THB',
       sourceConversionId: conversion.conversion_id,
       sourcePayoutKey: conversion.legacy_point_payout_key,
@@ -205,8 +217,126 @@ describe('awardReconciledPurchaseConversion', () => {
       // the friend shopped — see `conversionApprovedAt`.
       sourceApprovedAt: null,
     });
+    // A partner row whose shop is not in the index has no cap of its own, so
+    // the hook falls back to the global safety limit.
+    expect(referralBonus.mock.calls[0][0].sourceMaxCap?.()).toBeNull();
     // referee credited before the referrer bonus hook fires
     expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+   * #2847: the hook receives the cap the wallet applies to the friend. For a
+   * partner purchase that is the shop's LIVE Max cap, read once per batch.
+   */
+  it("given a partner purchase > then the hook receives the shop's live Max cap", async () => {
+    const conversion = readyConversion({
+      offer_id: 9001,
+      payout: 2000,
+      sale_amount: 200,
+    });
+    const referralBonus = jest.fn(
+      async (_input: Parameters<ReferralBonusHook>[0]) => ({
+        status: 'paid' as const,
+      }),
+    );
+    const offerMaxCaps = await loadOfferMaxCapIndex(
+      {
+        find: () => ({
+          lean: async () => [
+            { offer_id: 9001, source: 'involve', max_cap: 50 },
+          ],
+        }),
+      },
+      [conversion],
+    );
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: {
+        updateOne: jest.fn(async () => ({ modifiedCount: 1, matchedCount: 1 })),
+        findOne: jest.fn(),
+      } as never,
+      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      thbPerUsd: 35,
+      referralBonus,
+      offerMaxCaps,
+    });
+
+    expect(referralBonus).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceRawPayout: 2000 }),
+    );
+    expect(referralBonus.mock.calls[0][0].sourceMaxCap?.()).toBe(50);
+  });
+
+  it('given a partner purchase and no offer index > then the bonus fails closed and stays owed, while the friend is still credited', async () => {
+    const conversion = readyConversion({ offer_id: 9001, sale_amount: 200 });
+    const writes: Record<string, unknown>[] = [];
+    // Stands in for the real hook with payouts on: it asks for the cap before
+    // it prices anything.
+    const referralBonus = jest.fn(
+      async (input: Parameters<ReferralBonusHook>[0]) => {
+        input.sourceMaxCap?.();
+        return { status: 'paid' as const };
+      },
+    );
+    const pointService = { addPointsToUser: jest.fn(async () => ({})) };
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: {
+        updateOne: jest.fn(async (_filter: unknown, update: any) => {
+          writes.push(update.$set);
+          return { modifiedCount: 1, matchedCount: 1 };
+        }),
+        findOne: jest.fn(),
+      } as never,
+      pointService,
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    // Guessing the global safety limit is the overpayment #2847 fixed.
+    expect(writes).not.toContainEqual(
+      expect.objectContaining({ referral_bonus_dispatch_status: 'settled' }),
+    );
+    expect(pointService.addPointsToUser).toHaveBeenCalledTimes(1);
+    expect(writes).toContainEqual(
+      expect.objectContaining({
+        referral_bonus_dispatch_status: 'failed',
+        referral_bonus_dispatch_last_error: 'OfferMaxCapIndexMissingError',
+      }),
+    );
+  });
+
+  /*
+   * The cap only prices a payout, so it reaches the hook unresolved and the
+   * hook asks for it only once payouts are on. Resolved up front, a missing
+   * offer index threw before the hook could say payouts are off, and "not
+   * now" was recorded as a failure that spent one of the retry attempts.
+   */
+  it('given payouts are off and no offer index > then the hook still answers, and the purchase waits without spending an attempt', async () => {
+    const conversion = readyConversion({ offer_id: 9001, sale_amount: 200 });
+    const writes: Record<string, any>[] = [];
+    const referralBonus = jest.fn(async () => ({
+      status: 'disabled' as const,
+    }));
+
+    await awardReconciledPurchaseConversion(conversion, {
+      conversionModel: {
+        updateOne: jest.fn(async (_filter: unknown, update: any) => {
+          writes.push(update);
+          return { modifiedCount: 1, matchedCount: 1 };
+        }),
+        findOne: jest.fn(),
+      } as never,
+      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      thbPerUsd: 35,
+      referralBonus,
+    });
+
+    expect(referralBonus).toHaveBeenCalledTimes(1);
+    const outcome = writes[writes.length - 1];
+    expect(outcome.$set.referral_bonus_dispatch_status).toBe('pending');
+    expect(outcome.$set.referral_bonus_dispatch_last_error).toBeUndefined();
+    expect(outcome.$inc).toBeUndefined();
   });
 
   it('stays backward compatible: no referralBonus dep -> no referral side effects', async () => {
@@ -318,6 +448,8 @@ describe('awardReconciledPurchaseConversion', () => {
         pointService,
         thbPerUsd: 35,
         referralBonus,
+        // A partner purchase at a shop with no Max cap of its own.
+        offerMaxCaps: new Map(),
       }),
     ).resolves.toEqual({
       payout_key: conversion.legacy_point_payout_key,
@@ -361,6 +493,8 @@ describe('awardReconciledPurchaseConversion', () => {
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
     });
 
     const completion = writes.find((set) => set.add_point === true);
@@ -400,6 +534,8 @@ describe('awardReconciledPurchaseConversion', () => {
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
       referralBonusPercent,
     });
 
@@ -443,6 +579,8 @@ describe('awardReconciledPurchaseConversion', () => {
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
     });
 
     expect(state.referral_bonus_dispatch_status).toBe('settled');
@@ -479,6 +617,8 @@ describe('awardReconciledPurchaseConversion', () => {
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
     });
 
     expect(state.referral_bonus_dispatch_status).toBe('pending');
@@ -510,6 +650,8 @@ describe('awardReconciledPurchaseConversion', () => {
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
     });
 
     const completion = writes.find((set) => set.add_point === true);
@@ -555,6 +697,8 @@ describe('awardReconciledPurchaseConversion', () => {
       pointService,
       thbPerUsd: 35,
       referralBonus,
+      // A partner purchase at a shop with no Max cap of its own.
+      offerMaxCaps: new Map(),
     });
 
     expect(state.referral_bonus_dispatch_status).toBe('failed');

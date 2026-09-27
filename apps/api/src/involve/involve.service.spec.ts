@@ -15,6 +15,9 @@ import {
   PROVIDER_TIMEOUT_MS,
 } from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
+import { SYNTHETIC_PAYOUT_OFFER_NAMES } from 'src/withdraw/synthetic-payout-conversion';
+import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
@@ -2993,6 +2996,41 @@ describe('InvolveService', () => {
       feeRateModel.findOne.mockReturnValue(query({ max_cap: 500 }));
     });
 
+    it('given a manual link with Max cap Off (0 or below) > then the click snapshots the safety limit, and the customer is not blocked (#2837)', async () => {
+      for (const max_cap of [0, -5]) {
+        const activationCollection = {
+          createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+          insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+        };
+        deeplinkModel.db.collection.mockImplementation((name: string) =>
+          name === 'gogosense_activation_events'
+            ? activationCollection
+            : reservationCollection,
+        );
+        offerModel.findOne.mockReturnValue(
+          query({
+            source: 'manual',
+            offer_id: 116955730846111,
+            merchant_id: 116955730846111,
+            provider_offer_id: 4648,
+            provider_merchant_id: 103494,
+            max_cap,
+            currency: 'THB',
+            updatedAt: new Date('2026-07-30T12:00:00.000Z'),
+            tracking_link: 'https://invl.me/manual-link',
+            status: 'approved',
+            disabled: false,
+          }),
+        );
+
+        await service.activateManualOffer(USER_HEX, 116955730846111);
+
+        expect(activationCollection.insertOne).toHaveBeenCalledWith(
+          expect.objectContaining({ catalog_max_cap: 500 }),
+        );
+      }
+    });
+
     it('decorates the authoritative manual link and persists a per-click receipt without contacting Involve', async () => {
       const activationCollection = {
         createIndex: jest.fn().mockResolvedValue('manual-ttl'),
@@ -3783,6 +3821,71 @@ describe('InvolveService', () => {
       // The old hardcoded literal must be gone.
       expect(JSON.stringify(andClauses)).not.toContain(
         JSON.stringify({ $eq: ['$source', 'involve'] }),
+      );
+    });
+
+    // #2848: the purchase list must show what the wallet pays. The wallet pays
+    // every payout GoGoCash minted — quest prizes, referral bonuses and
+    // quest-synthetic rewards — in full; this list exempted quest prizes only.
+    it('getConversationAllPage > payoutNew exempts every payout GoGoCash minted, as the wallet does', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, any>
+      >;
+      const payoutNew = pipeline.find((s) => s.$addFields?.payoutNew)
+        ?.$addFields.payoutNew;
+      expect(payoutNew.$cond[0]).toEqual({
+        $or: [
+          { $in: ['$offer_name', SYNTHETIC_PAYOUT_OFFER_NAMES] },
+          { $eq: ['$quest_synthetic_reward', true] },
+        ],
+      });
+      expect(payoutNew.$cond[1]).toBe('$payout');
+    });
+
+    // #2848: the same builder as the wallet, so this list cannot drift again.
+    it("getConversationAllPage > given the cap and payoutNew stages > then they are the wallet's shared stages", async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
+      });
+      conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await service.getConversationAllPage(
+        { page: 1, limit: 10 } as never,
+        user._id.toString(),
+      );
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, any>
+      >;
+      const capIndex = pipeline.findIndex(
+        (s) => s.$addFields && 'max_cap' in s.$addFields,
+      );
+      expect(pipeline.slice(capIndex, capIndex + 2)).toStrictEqual(
+        buildConversionPayoutStages({
+          feeSystemPercent: 30,
+          feeMaxCap: 1000,
+          maxCapEnforceFrom: resolveMaxCapEnforceFrom(
+            process.env.MAX_CAP_ENFORCE_FROM,
+          ),
+        }),
       );
     });
   });
