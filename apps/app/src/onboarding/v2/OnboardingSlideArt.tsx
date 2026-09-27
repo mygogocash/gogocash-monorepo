@@ -1,3 +1,4 @@
+import type { CountryPayoutRail } from "@gogocash/contracts";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
@@ -14,15 +15,20 @@ import { ServiceArt } from "@mobile/components/v2/serviceArt/ServiceArt";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type {
   OnboardingCard,
+  OnboardingGoLinkDemo,
   OnboardingLogo,
 } from "@mobile/onboarding/onboardingCards";
+import { PAYOUT_RAIL_LABELS } from "@mobile/onboarding/onboardingCopy";
+import { PAYOUT_RAIL_ICONS } from "@mobile/onboarding/payoutRailIcons";
 import {
   ONBOARDING_V2_CARD,
   ONBOARDING_V2_SPARKLES,
+  ONBOARDING_V2_STACK,
   ONBOARDING_V2_TONE,
   onboardingV2ClusterLayout,
   onboardingV2HeroBox,
   onboardingV2StackLayout,
+  onboardingV2TimelineLayout,
   type OnboardingV2Box,
   type OnboardingV2Palette,
 } from "@mobile/onboarding/v2/onboardingV2Model";
@@ -35,6 +41,8 @@ import { v2Shape, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 /** Gap between one logo popping and the next, in ms. */
 const LOGO_STAGGER_MS = 30;
+/** W2's journey steps draw in 150 ms apart, once (brief §4.1 Motion). */
+const TIMELINE_STAGGER_MS = 150;
 /** The stagger stops growing after this many logos. */
 const LOGO_STAGGER_CAP = 5;
 /** GoGoLink mock result: inset from the card edge and share of the inner width. */
@@ -147,13 +155,21 @@ export function OnboardingSlideArt({
       ) : card.art === "stack" ? (
         <PayoutStack
           height={height}
-          logos={card.logos}
+          iconColor={palette.bottom}
+          played={played}
+          rails={card.rails}
+          reducedMotion={reducedMotion}
+          width={width}
+        />
+      ) : card.art === "timeline" ? (
+        <JourneyArt
+          height={height}
           played={played}
           reducedMotion={reducedMotion}
           width={width}
         />
       ) : (
-        <GoLinkStage width={width} />
+        <GoLinkStage demo={card.golinkDemo} width={width} />
       )}
       <SparkleField
         animated={twinkle}
@@ -281,86 +297,182 @@ function LogoChip({
 }
 
 /**
- * Payout rails as white pills of alternating width and side, sized so all of
- * them fit the card's height. Rails level with the hero stop short of it.
+ * Payout rails as white pills of alternating width and side: a generic icon
+ * and the rail's name, from the market's registry row. Rails level with the
+ * hero stop short of it; a short stack is centred and never balloons.
+ *
+ * The model's boxes set each pill's width, indent and height, but the pills
+ * sit in a column rather than pinned in place, and the height is a floor. At
+ * 100% text that is the same picture. With large text a two-line label (the
+ * rail beside the hero on a 320pt phone) grows its pill instead of spilling
+ * out of it, and the rails below move down with it. They only ever move
+ * down, so none moves up into the hero's box.
  */
 function PayoutStack({
   height,
-  logos,
+  iconColor,
   played,
+  rails,
   reducedMotion,
   width,
 }: {
   height: number;
-  logos: readonly OnboardingLogo[];
+  iconColor: string;
   played: boolean;
+  rails: readonly CountryPayoutRail[];
   reducedMotion: boolean;
   width: number;
 }) {
-  const boxes = onboardingV2StackLayout(logos.length, { height, width });
+  const boxes = onboardingV2StackLayout(rails.length, { height, width });
+  if (boxes.length === 0) return null;
   return (
-    <>
-      {logos.map((logo, index) => (
+    <View
+      style={[styles.stack, { top: boxes[0].top, width }]}
+      testID="onboarding-rail-stack"
+    >
+      {rails.map((rail, index) => (
         <PayoutPill
           box={boxes[index]}
+          iconColor={iconColor}
           index={index}
-          key={logo.id}
-          logo={logo}
+          key={rail}
           played={played}
+          rail={rail}
           reducedMotion={reducedMotion}
         />
       ))}
-    </>
+    </View>
   );
 }
 
 function PayoutPill({
   box,
+  iconColor,
   index,
-  logo,
   played,
+  rail,
   reducedMotion,
 }: {
   box: OnboardingV2Box;
+  iconColor: string;
   index: number;
-  logo: OnboardingLogo;
   played: boolean;
+  rail: CountryPayoutRail;
   reducedMotion: boolean;
 }) {
+  const tc = useCopy();
   const popStyle = useLogoPopStyle(index, played, reducedMotion);
+  const Icon = PAYOUT_RAIL_ICONS[rail];
   return (
     <Animated.View
-      accessibilityLabel={logo.label}
-      accessibilityRole="image"
       style={[
         styles.pill,
         popStyle,
-        {
-          height: box.height,
-          left: box.left,
-          top: box.top,
-          width: box.width,
-        },
+        { marginLeft: box.left, minHeight: box.height, width: box.width },
       ]}
-      testID={`onboarding-logo-${logo.id}`}
+      testID={`onboarding-rail-${rail}`}
     >
-      <Image
-        contentFit="contain"
-        source={logo.source}
-        style={styles.pillImage}
-        transition={0}
+      <View
+        accessibilityElementsHidden
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Icon color={iconColor} size={20} />
+      </View>
+      {/* Ink on the white pill (10.4:1); wraps rather than truncating Thai. */}
+      <Text numberOfLines={2} style={styles.pillLabel}>
+        {tc(PAYOUT_RAIL_LABELS[rail])}
+      </Text>
+    </Animated.View>
+  );
+}
+
+/**
+ * W2's journey: the Shop art low on the left and the GoGoTrack art a step
+ * up, climbing to the Spend hero (browse, track, withdraw). Decorative, like
+ * every ServiceArt: the steps below the title carry the meaning.
+ */
+function JourneyArt({
+  height,
+  played,
+  reducedMotion,
+  width,
+}: {
+  height: number;
+  played: boolean;
+  reducedMotion: boolean;
+  width: number;
+}) {
+  const { shop, gototrack } = onboardingV2TimelineLayout({ height, width });
+  return (
+    <>
+      <JourneyStep
+        artId="shop"
+        box={shop}
+        delayMs={0}
+        played={played}
+        reducedMotion={reducedMotion}
       />
+      <JourneyStep
+        artId="gototrack"
+        box={gototrack}
+        delayMs={TIMELINE_STAGGER_MS}
+        played={played}
+        reducedMotion={reducedMotion}
+      />
+    </>
+  );
+}
+
+function JourneyStep({
+  artId,
+  box,
+  delayMs,
+  played,
+  reducedMotion,
+}: {
+  artId: string;
+  box: OnboardingV2Box;
+  delayMs: number;
+  played: boolean;
+  reducedMotion: boolean;
+}) {
+  const progress = useActivationProgress(played, reducedMotion, delayMs);
+  const style = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { translateY: (1 - progress.value) * motion.distance.cardRiseY },
+    ],
+  }));
+  return (
+    <Animated.View
+      style={[
+        styles.hero,
+        style,
+        { height: box.height, left: box.left, top: box.top, width: box.width },
+      ]}
+      testID={`onboarding-journey-${artId}`}
+    >
+      <ServiceArt id={artId} size={box.width} />
     </Animated.View>
   );
 }
 
 /**
  * GoGoLink has no third-party marks to scatter, so it draws the result: a
- * pasted link and the brand it resolved to, tracked. The Shopee mark is card
- * one's, reused, so the payoff is visibly the same catalogue.
+ * pasted link and the brand it resolved to, tracked. The mark is card one's,
+ * reused, so the payoff is visibly the same catalogue. The link and brand
+ * come from the market's authored demo; with none, the stage stays empty.
  */
-function GoLinkStage({ width }: { width: number }) {
+function GoLinkStage({
+  demo,
+  width,
+}: {
+  demo: OnboardingGoLinkDemo | null;
+  width: number;
+}) {
   const tc = useCopy();
+  if (!demo) return null;
   return (
     <View
       style={[
@@ -370,13 +482,14 @@ function GoLinkStage({ width }: { width: number }) {
       testID="onboarding-golink-stage"
     >
       <Text numberOfLines={1} style={styles.linkUrl}>
-        https://shopee.co.th/…
+        {demo.url}
       </Text>
       <View style={styles.linkDivider} />
       <View style={styles.linkResult}>
         <Image
+          accessibilityLabel={demo.brand.label}
           contentFit="contain"
-          source={require("../../../assets/onboarding/brand-shopee.webp")}
+          source={demo.brand.source}
           style={styles.linkBrand}
           transition={0}
         />
@@ -438,9 +551,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: SERVICE_ART_ACCENTS.shine,
     borderRadius: v2Shape.logo,
-    justifyContent: "center",
-    paddingHorizontal: 16,
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  pillLabel: {
+    color: lightColors.ink,
+    flexShrink: 1,
+    fontSize: 15,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  // The rails' column: pinned where the first rail starts, flowing down.
+  stack: {
+    alignItems: "flex-start",
+    gap: ONBOARDING_V2_STACK.gap,
+    left: 0,
     position: "absolute",
   },
-  pillImage: { height: "62%", width: "100%" },
 });

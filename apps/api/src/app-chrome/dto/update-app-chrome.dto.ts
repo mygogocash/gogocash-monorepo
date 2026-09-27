@@ -13,12 +13,14 @@ import {
 import {
   APP_CHROME_FEATURE_BADGES,
   BOTTOM_NAV_4_DESTINATIONS,
+  CUSTOMER_SHELLS,
   GOLINK_FEATURE_STATES,
   HIDDEN_LIVE_FEATURE_STATES,
   MOBILE_NAV_DENSITIES,
   QUEST_FEATURE_STATES,
   type AppChromeFeatureBadge,
   type BottomNav4Destination,
+  type CustomerShell,
   type GolinkFeatureState,
   type HiddenLiveFeatureState,
   type MobileNavDensity,
@@ -90,6 +92,12 @@ export class AppChromeFeaturesDto {
   @IsString()
   @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
   onboarding?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  welcome_v2?: HiddenLiveFeatureState;
 }
 
 /**
@@ -156,13 +164,19 @@ export class AppChromeFeatureBadgesDto {
   @IsString()
   @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
   onboarding?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  welcome_v2?: AppChromeFeatureBadge;
 }
 
 /**
  * One market's chrome edit. Named fields so `forbidNonWhitelisted` rejects
  * a slot this build does not know. At least one of `bottom_nav_4`,
- * `features`, `feature_badges`, or `mobile_density` must be present — the
- * service refuses an empty edit.
+ * `features`, `feature_badges`, `mobile_density`, or `customer_shell` must be
+ * present — the service refuses an empty edit.
  */
 export class UpdateAppChromeDto {
   @ApiProperty({ example: 'VN' })
@@ -197,4 +211,11 @@ export class UpdateAppChromeDto {
   @IsInt()
   @IsIn(MOBILE_NAV_DENSITIES as unknown as readonly number[])
   mobile_density?: MobileNavDensity;
+
+  /** Which customer app design the market opens on (`customer.shell`). */
+  @ApiPropertyOptional({ enum: CUSTOMER_SHELLS })
+  @IsOptional()
+  @IsString()
+  @IsIn(CUSTOMER_SHELLS as unknown as readonly string[])
+  customer_shell?: CustomerShell;
 }

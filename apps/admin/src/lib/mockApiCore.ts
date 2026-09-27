@@ -5314,6 +5314,7 @@ async function handleMockPATCH(
       "spend",
       "compare",
       "onboarding",
+      "welcome_v2",
     ] as const) {
       if (features[key] === undefined) continue;
       const destination = String(features[key]);
@@ -5339,6 +5340,7 @@ async function handleMockPATCH(
       "spend",
       "compare",
       "onboarding",
+      "welcome_v2",
     ] as const;
     for (const key of badgeKeys) {
       if (badges[key] === undefined) continue;
@@ -5372,10 +5374,19 @@ async function handleMockPATCH(
       }
       cells.push({ slot: "mobile.density", destination });
     }
+    if (b.customer_shell !== undefined) {
+      const destination = String(b.customer_shell);
+      if (!["legacy", "v2"].includes(destination)) {
+        return jsonErr(400, {
+          message: "customer_shell must be legacy or v2",
+        });
+      }
+      cells.push({ slot: "customer.shell", destination });
+    }
     if (cells.length === 0) {
       return jsonErr(400, {
         message:
-          "Name at least one of bottom_nav_4, features, feature_badges, or mobile_density.",
+          "Name at least one of bottom_nav_4, features, feature_badges, mobile_density, or customer_shell.",
       });
     }
     const resolved = resolveAppChromeMatrix(mockAppChromeRows)[market];

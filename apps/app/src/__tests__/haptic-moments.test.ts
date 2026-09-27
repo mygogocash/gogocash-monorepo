@@ -16,6 +16,7 @@ function fakeEngine() {
   return {
     error: vi.fn(async () => {}),
     impact: vi.fn(async () => {}),
+    light: vi.fn(async () => {}),
     selection: vi.fn(async () => {}),
     success: vi.fn(async () => {}),
   } satisfies HapticEngine;
@@ -34,6 +35,7 @@ describe("playHaptic", () => {
     ["primaryPress", "impact"],
     ["saveLanded", "success"],
     ["saveFailed", "error"],
+    ["launchIntro", "light"],
   ] as const)("fires %s as %s, and nothing else", (moment, verb) => {
     const engine = fakeEngine();
 

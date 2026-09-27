@@ -17,7 +17,14 @@ const PILL_BORDER = 1.5;
 const ICON_SIZE = 20;
 const ICON_INSET = 16;
 
-type AuthProviderListV2Props = NonNullable<CustomerAuthV2ViewModel["providers"]>;
+type AuthProviderListV2Props = Omit<
+  NonNullable<CustomerAuthV2ViewModel["providers"]>,
+  "dividerText"
+> & {
+  /** `null` drops the divider row (the More options group has none). */
+  dividerText: string | null;
+  testID?: string;
+};
 
 /*
  * "Other ways to sign in": full-width outline pills, one per provider, in the
@@ -40,18 +47,21 @@ export function AuthProviderListV2({
   disabled,
   busyProviderId,
   renderIcon,
+  testID = "auth-v2-provider-list",
 }: AuthProviderListV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const tc = useCopy();
 
   return (
-    <View style={styles.block} testID="auth-v2-provider-list">
-      <View style={styles.dividerRow}>
-        <View style={[styles.dividerLine, { backgroundColor: surfaces.borderSubtle }]} />
-        <Text style={[styles.dividerText, { color: colors.muted }]}>{dividerText}</Text>
-        <View style={[styles.dividerLine, { backgroundColor: surfaces.borderSubtle }]} />
-      </View>
+    <View style={[styles.block, dividerText === null ? styles.blockPlain : null]} testID={testID}>
+      {dividerText === null ? null : (
+        <View style={styles.dividerRow}>
+          <View style={[styles.dividerLine, { backgroundColor: surfaces.borderSubtle }]} />
+          <Text style={[styles.dividerText, { color: colors.muted }]}>{dividerText}</Text>
+          <View style={[styles.dividerLine, { backgroundColor: surfaces.borderSubtle }]} />
+        </View>
+      )}
       <View style={styles.pills}>
         {list.map((provider) => (
           <ProviderPill
@@ -139,6 +149,9 @@ const styles = StyleSheet.create({
   block: {
     gap: v2Space.sm,
     marginTop: v2Space.module,
+  },
+  blockPlain: {
+    marginTop: v2Space.sm,
   },
   dividerRow: {
     alignItems: "center",

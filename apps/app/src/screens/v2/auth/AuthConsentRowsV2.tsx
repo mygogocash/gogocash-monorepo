@@ -59,6 +59,12 @@ export type AuthConsentRowsV2Props = {
   standingHintVisible: boolean;
   errorVisible: boolean;
   message: string;
+  /**
+   * Welcome v2: plain rows (no card fill or edge) so two legal cards no longer
+   * sit above the fold. The 44pt control, the red refusal state and every
+   * label stay exactly as they are.
+   */
+  compact?: boolean;
 };
 
 export function AuthConsentRowsV2({
@@ -78,6 +84,7 @@ export function AuthConsentRowsV2({
   standingHintVisible,
   errorVisible,
   message,
+  compact = false,
 }: AuthConsentRowsV2Props) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
@@ -87,7 +94,9 @@ export function AuthConsentRowsV2({
   const rowTone = (error: boolean) =>
     error
       ? { backgroundColor: danger.tint, borderColor: danger.fg, borderWidth: 1.5 }
-      : { backgroundColor: colors.card, borderColor: surfaces.borderSubtle, borderWidth: 1 };
+      : compact
+        ? { backgroundColor: "transparent", borderColor: "transparent", borderWidth: 1.5 }
+        : { backgroundColor: colors.card, borderColor: surfaces.borderSubtle, borderWidth: 1 };
   const copyStyle = [styles.copyText, { color: colors.ink }];
   const linkStyle = { ...styles.linkText, color: colors.accentSoft };
 

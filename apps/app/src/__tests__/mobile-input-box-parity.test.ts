@@ -183,6 +183,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     file: "src/screens/v2/auth/AuthEmailStepV2.tsx",
     why: "v2 sign-in (Gojek pattern): 48dp underline email/password fields, no box; browser check pending.",
   },
+  {
+    file: "src/screens/v2/auth/InviteCodeFieldV2.tsx",
+    why: "Welcome v2 sign-in: collapsed invite code, 48dp underline field like the phone step, no box; browser check pending.",
+  },
 ];
 
 /**

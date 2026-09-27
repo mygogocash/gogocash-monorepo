@@ -10,6 +10,10 @@ import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate"
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
 import { resolveBackendListCheck } from "@mobile/screens/v2/activity/activityModel";
 import {
+  GuestNewHereCard,
+  useGuestNewHereCard,
+} from "@mobile/screens/v2/home/GuestWelcomeCards";
+import {
   mapCheckWithdrawToWalletMetrics,
   resolveWalletListCheckMetricExtras,
 } from "@mobile/api/walletMapper";
@@ -58,9 +62,20 @@ export function HomeCashbackSummary({
   referral?: CustomerServiceEntry;
 }) {
   const { isAuthed, ready } = useAuthGuardSession();
-  if (ready && !isAuthed) return <GuestCashbackCard />;
+  if (ready && !isAuthed) return <GuestCashbackSlot />;
   if (!ready) return <CashbackLoading />;
   return <MemberCashback referral={referral} />;
+}
+
+/**
+ * Welcome 2.0 (§4.2): for a guest who has never signed in on this device,
+ * "New here?" takes the sign-in strip's place. Nothing while the device memory
+ * is read, so neither card flashes first. Welcome 2.0 off: today's strip.
+ */
+function GuestCashbackSlot() {
+  const newHere = useGuestNewHereCard();
+  if (newHere === null) return null;
+  return newHere ? <GuestNewHereCard /> : <GuestCashbackCard />;
 }
 
 function WalletPlate() {

@@ -27,10 +27,10 @@ import {
 } from "@mobile/pdpa/consentBannerCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { recordThenSaveOnboardingConsent } from "@mobile/pdpa/consentDecision";
 import {
   readCookieConsentDismissed,
   readCookieConsentDismissedSync,
-  recordConsentDecision,
   writeAnalyticsConsent,
   writeCookieConsentDismissed,
   writeGranularConsent,
@@ -109,7 +109,21 @@ function dispatchCookieDismissedEvent() {
   window.dispatchEvent(new CustomEvent(webCookieConsentBanner.dismissedEventName));
 }
 
+/**
+ * Web-only since 2026-09-27 (owner decision). On iOS and Android the first-run
+ * PDPA consent is the OS-native alert, raised from Home by
+ * `useNativeConsentAlert` (pdpa/useNativeConsentAlert.ts), so the in-app sheet
+ * renders nothing there — on every screen that mounts it. The web sheet below is
+ * unchanged.
+ */
 export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean }) {
+  if (Platform.OS !== "web") {
+    return null;
+  }
+  return <CookieConsentBannerSheet isDesktop={isDesktop} />;
+}
+
+function CookieConsentBannerSheet({ isDesktop }: { isDesktop: boolean }) {
   // Native says nothing about cookies — there are none in the binary (App Review
   // 5.1.2(i), 2026-08-13). See pdpa/consentBannerCopy.ts for the full reasoning.
   const copy = resolveConsentBannerCopy(Platform.OS);
@@ -191,48 +205,45 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     // actually saw, and the two platforms no longer show the same prompt.
     const surface = Platform.OS === "web" ? "web" : "app";
     void (async () => {
-      let recorded = false;
       setSubmitting(true);
       setWriteFailed(false);
-      try {
-        recorded = await recordConsentDecision({
-          method: "IN_APP_ONBOARDING",
-          purposes: [
-            {
-              consentText: `Essential cashback & contract — banner accept (${surface})`,
-              granted: true,
-              purposeCode: "CASHBACK_TRACKING",
-            },
-            {
-              consentText: `Product analytics — banner accept (${surface})`,
-              granted: grants.product_analytics,
-              purposeCode: "ANALYTICS_TRACKING",
-            },
-            ...(grants.marketing_analytics
-              ? [
-                  {
-                    consentText: `Marketing analytics — banner accept (${surface})`,
-                    granted: true,
-                    purposeCode: "marketing_analytics",
-                  },
-                ]
-              : []),
-          ],
-        });
-      } catch {
-        recorded = false;
-      }
-      setSubmitting(false);
-      if (recorded) {
-        // PDPA: persist grants so PostHog + GA may initialize on the next load.
-        // skipRemote: the audit row was just written above.
-        await writeGranularConsent(
+      // IN_APP_ONBOARDING audit row first; the local save runs only once the
+      // server confirmed it (pdpa/consentDecision.ts).
+      const saved = await recordThenSaveOnboardingConsent({
+        purposes: [
           {
-            product_analytics: grants.product_analytics,
-            marketing_analytics: grants.marketing_analytics,
+            consentText: `Essential cashback & contract — banner accept (${surface})`,
+            granted: true,
+            purposeCode: "CASHBACK_TRACKING",
           },
-          { skipRemote: true },
-        );
+          {
+            consentText: `Product analytics — banner accept (${surface})`,
+            granted: grants.product_analytics,
+            purposeCode: "ANALYTICS_TRACKING",
+          },
+          ...(grants.marketing_analytics
+            ? [
+                {
+                  consentText: `Marketing analytics — banner accept (${surface})`,
+                  granted: true,
+                  purposeCode: "marketing_analytics",
+                },
+              ]
+            : []),
+        ],
+        // PDPA: persist grants so PostHog + GA may initialize on the next load.
+        // skipRemote: the audit row was just written.
+        save: () =>
+          writeGranularConsent(
+            {
+              product_analytics: grants.product_analytics,
+              marketing_analytics: grants.marketing_analytics,
+            },
+            { skipRemote: true },
+          ),
+      });
+      setSubmitting(false);
+      if (saved) {
         dismissCookieBanner();
         return;
       }
@@ -254,36 +265,30 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     });
     const surface = Platform.OS === "web" ? "web" : "app";
     void (async () => {
-      let recorded = false;
       setSubmitting(true);
       setWriteFailed(false);
-      try {
-        recorded = await recordConsentDecision({
-          method: "IN_APP_ONBOARDING",
-          purposes: [
-            {
-              consentText: `Essential cashback & contract — reject non-essential (${surface})`,
-              granted: true,
-              purposeCode: "CASHBACK_TRACKING",
-            },
-            {
-              consentText: `Product analytics — reject non-essential (${surface})`,
-              granted: false,
-              purposeCode: "ANALYTICS_TRACKING",
-            },
-            {
-              consentText: `Marketing analytics — banner decline (${surface})`,
-              granted: false,
-              purposeCode: "marketing_analytics",
-            },
-          ],
-        });
-      } catch {
-        recorded = false;
-      }
+      const saved = await recordThenSaveOnboardingConsent({
+        purposes: [
+          {
+            consentText: `Essential cashback & contract — reject non-essential (${surface})`,
+            granted: true,
+            purposeCode: "CASHBACK_TRACKING",
+          },
+          {
+            consentText: `Product analytics — reject non-essential (${surface})`,
+            granted: false,
+            purposeCode: "ANALYTICS_TRACKING",
+          },
+          {
+            consentText: `Marketing analytics — banner decline (${surface})`,
+            granted: false,
+            purposeCode: "marketing_analytics",
+          },
+        ],
+        save: () => writeAnalyticsConsent(false, { skipRemote: true }),
+      });
       setSubmitting(false);
-      if (recorded) {
-        await writeAnalyticsConsent(false, { skipRemote: true });
+      if (saved) {
         dismissCookieBanner();
         return;
       }

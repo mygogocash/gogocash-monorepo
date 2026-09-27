@@ -139,6 +139,17 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "quest_task_viewed",
   "leaderboard_viewed",
   "quest_task_clicked",
+  // apps/app/src/onboarding/** — Welcome & Get started v2 (brief §9). Consent
+  // still gates delivery: bus.ts drops these before the member answers.
+  "onboarding_started",
+  "onboarding_step_viewed",
+  "onboarding_completed",
+  "onboarding_abandoned",
+  // apps/app/src/launch/LaunchOverlay.tsx via events.ts — Launch V2 (splash
+  // brief §12). Consent-gated like the rest; the intro's mostly drop, by design.
+  "launch_variant_shown",
+  "launch_variant_skipped",
+  "launch_variant_completed",
 ]);
 
 /** conversion_, withdraw_, points_ — the money-path events (D1.1 volume/retention/idempotency rules). */
@@ -244,6 +255,27 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "Onboarding exited early",
+  },
+  launch_variant_shown: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "First-run launch intro decided and started",
+  },
+  launch_variant_skipped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "First-run launch intro skipped by tap or back",
+  },
+  launch_variant_completed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Launch overlay finished (intro or minimal)",
   },
   signup_started: {
     source: "client",

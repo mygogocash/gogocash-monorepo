@@ -8,6 +8,7 @@ import {
 } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
 
+import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
@@ -15,6 +16,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { captureHandledException } from "@mobile/observability/client";
+import { useConsentPromptBlocker } from "@mobile/pdpa/consentPromptBlockers";
 import {
   classifyClientError,
   isExpectedClientException,
@@ -50,6 +52,16 @@ const NO_ACCEPTANCE_REQUIRED: TermsAcceptanceStatus = {
   grandfathered: false,
   required: false,
 };
+
+/**
+ * Longest one Terms status fetch may take. While it is in flight the gate
+ * holds the first-run consent alert and the push pre-prompt (the loading hold
+ * below), so a network that never answers must not hold them forever. Past
+ * this the request is cancelled and the fetch lands in the error state like
+ * any transport failure: no notice, the hold released, a timeout (408) that
+ * the exception filter treats as expected.
+ */
+const TERMS_STATUS_TIMEOUT_MS = 10_000;
 
 export function LegalReacceptanceGate({ children }: PropsWithChildren) {
   const { isAuthed } = useAuthGuardSession();
@@ -151,13 +163,29 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     }
     let active = true;
     setState({ kind: "loading" });
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Not cleared on cleanup: a stale request that hangs is still cancelled.
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new ApiError("Terms status request timed out.", 408, "CLIENT_TIMEOUT"));
+        controller.abort();
+      }, TERMS_STATUS_TIMEOUT_MS);
+    });
     void (async () => {
-      const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-      if (!client) throw new Error("Authenticated API client is unavailable.");
-      const status = await fetchTermsAcceptanceStatus(
-        client,
-        requestIdentity ?? undefined,
-      );
+      const { client, status } = await Promise.race([
+        (async () => {
+          const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+          if (!client) throw new Error("Authenticated API client is unavailable.");
+          const status = await fetchTermsAcceptanceStatus(
+            client,
+            requestIdentity ?? undefined,
+            controller.signal,
+          );
+          return { client, status };
+        })(),
+        timedOut,
+      ]).finally(() => clearTimeout(timer));
       if (active) {
         setAcceptError(false);
         setApi(client);
@@ -225,6 +253,33 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     isAuthed &&
     backendAcceptanceEnabled &&
     (pathAllowsAutomaticGate || promptCrossesAllowlist);
+
+  /*
+   * Either notice below is on screen. The native first-run consent alert waits
+   * while it is, so a member is never handed the Terms and the analytics
+   * question at the same time. Mirrors the render conditions that follow; it
+   * has to be computed before them because hooks cannot sit behind a return.
+   */
+  const pendingRevision =
+    state.kind === "ready" && state.status.required && state.status.current
+      ? `${state.status.current.version}:${state.status.current.contentSha256}`
+      : null;
+  const termsNoticeShowing =
+    gateApplies &&
+    ((promptRequested && state.kind === "error") ||
+      (pendingRevision !== null && dismissedRevision !== pendingRevision));
+  /*
+   * Any status fetch in flight while the gate applies holds the alert too. The
+   * session's first fetch runs right after sign-in, while Home settles, and is
+   * the one most likely to find a notice; every re-poll (the 60s interval,
+   * AppState -> active, the recheck channel) drops `state` to `loading`, which
+   * hides a showing notice until the answer brings it back. Releasing the hold
+   * in either window would let the OS consent alert open with the notice
+   * arriving on top of it. A re-poll is short, so the cost is a brief wait.
+   */
+  useConsentPromptBlocker(
+    termsNoticeShowing || (gateApplies && state.kind === "loading"),
+  );
 
   /*
    * #1398 — the member asked for the Terms prompt and the status refetch that

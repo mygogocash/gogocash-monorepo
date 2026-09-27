@@ -39,6 +39,15 @@ export function markNavigatorReady(): void {
   navigatorReady = true;
 }
 
+/**
+ * The buffered url (if any), WITHOUT clearing it. The launch overlay reads this
+ * to choose its minimal variant for a deep-link launch; DeepLinkReplay still
+ * consumes the same url when the Stack mounts.
+ */
+export function peekPendingDeepLink(): string | null {
+  return pendingUrl;
+}
+
 /** Returns the buffered url (if any) and clears the buffer. */
 export function consumePendingDeepLink(): string | null {
   const url = pendingUrl;
