@@ -73,17 +73,48 @@ import {
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
+import type {
+  SupportChannel,
+  SupportContextType,
+  SupportCsatReason,
+  SupportCsatScore,
+  SupportDeliveryKind,
+  SupportDeliveryState,
+  SupportMessageKind,
+  SupportResolvedVia,
+  SupportSelfServeOutcome,
+  SupportThreadStatus,
+  SupportTopic,
+} from "@gogocash/contracts";
 
+/**
+ * Customer inbox (LINE OA, Messenger and in-app chat). Mirrors the staff
+ * serializers in `apps/api/src/support-inbox/support-inbox.service.ts`; the
+ * vocabularies come from `@gogocash/contracts` (plan 2026-09-27 §5.1, §5.5).
+ * Fields added by S4 are optional so a pre-S4 API still type-checks here.
+ */
 export type CustomerInboxThread = {
   id: string;
-  channel: "line_oa" | "messenger";
+  channel: SupportChannel;
+  /** LINE/Messenger provider id; for `in_app` it is the GoGoCash user id. */
   channelUserId: string;
   gogocashUserId: string | null;
   linked: boolean;
   linkedHow: string | null;
-  status: string;
+  status: SupportThreadStatus;
   lastInboundAt: string;
   messagingWindowEndsAt: string | null;
+  lastMessageAt?: string | null;
+  memberLastReadAt?: string | null;
+  staffLastReadAt?: string | null;
+  closedAt?: string | null;
+  resolvedVia?: SupportResolvedVia | null;
+  csat?: {
+    score: SupportCsatScore;
+    reason: SupportCsatReason | null;
+    at: string;
+  } | null;
+  supportBlockedUntil?: string | null;
 };
 
 export type CustomerInboxSnapshot = {
@@ -93,18 +124,65 @@ export type CustomerInboxSnapshot = {
   openMissingOrders: number;
 };
 
+/** Source record copied when the member attached it. Money is minor units. */
+export type CustomerInboxContextSnapshot = {
+  shop_name: string | null;
+  source_status: string | null;
+  amount_minor: number | null;
+  currency: string | null;
+  occurred_at: string | null;
+};
+
 export type CustomerInboxMessage = {
   id: string;
   direction: "inbound" | "outbound";
   body: string;
   createdAt: string;
   sentByAdminId: string | null;
+  /** Absent on a pre-S4 API: read as `text`. */
+  kind?: SupportMessageKind;
+  systemCode?: string | null;
+  topic?: SupportTopic | null;
+  context?: {
+    type: SupportContextType;
+    refId: string;
+    snapshot: CustomerInboxContextSnapshot | null;
+  } | null;
+  outcome?: SupportSelfServeOutcome | null;
+  attachmentIds?: string[];
+  deliveryKind?: SupportDeliveryKind | null;
+  /** Absent means `sent` (legacy rows). */
+  deliveryState?: SupportDeliveryState;
 };
 
 export type CustomerInboxThreadDetail = {
   thread: CustomerInboxThread;
   messages: CustomerInboxMessage[];
   snapshot: CustomerInboxSnapshot;
+  /** `paged=1` only: cursor for the next older page, or null at the start. */
+  next_before?: string | null;
+};
+
+/** `GET /admin/customer-inbox?paged=1` filters (all optional). */
+export type CustomerInboxListQuery = {
+  channel?: SupportChannel;
+  status?: SupportThreadStatus;
+  unanswered?: boolean;
+  cursor?: string;
+  limit?: number;
+};
+
+export type CustomerInboxThreadPage = {
+  items: CustomerInboxThread[];
+  next_cursor: string | null;
+};
+
+/** Staff send result. `duplicate` means the idempotency key already had a claim. */
+export type CustomerInboxSendResult = {
+  ok: true;
+  messageId?: string;
+  deliveryState?: SupportDeliveryState;
+  duplicate?: boolean;
 };
 
 /** One market's recorded row, with the provenance the panel displays. */
@@ -1445,23 +1523,42 @@ class ApiClient {
     });
   }
 
-  async listCustomerInbox(token?: string): Promise<CustomerInboxThread[]> {
+  /**
+   * `GET /admin/customer-inbox?paged=1` — keyset-paged thread list, newest
+   * activity first. The legacy array response (no `paged`) is no longer read
+   * by admin, so the API can drop it (plan §5.5 contract step).
+   */
+  async listCustomerInboxThreads(
+    query: CustomerInboxListQuery = {},
+    token?: string,
+  ): Promise<CustomerInboxThreadPage> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request<CustomerInboxThread[]>("/admin/customer-inbox", {
-      method: "GET",
-      headers,
-    });
+    const params = new URLSearchParams({ paged: "1" });
+    if (query.channel) params.set("channel", query.channel);
+    if (query.status) params.set("status", query.status);
+    if (query.unanswered) params.set("unanswered", "1");
+    if (query.cursor) params.set("cursor", query.cursor);
+    if (query.limit) params.set("limit", String(query.limit));
+    return this.request<CustomerInboxThreadPage>(
+      `/admin/customer-inbox?${params.toString()}`,
+      { method: "GET", headers },
+    );
   }
 
+  /** `GET /admin/customer-inbox/:id?paged=1` — newest messages, then older via `before`. */
   async getCustomerInboxThread(
     threadId: string,
+    page: { before?: string; limit?: number } = {},
     token?: string,
   ): Promise<CustomerInboxThreadDetail> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
+    const params = new URLSearchParams({ paged: "1" });
+    if (page.before) params.set("before", page.before);
+    if (page.limit) params.set("limit", String(page.limit));
     return this.request<CustomerInboxThreadDetail>(
-      `/admin/customer-inbox/${threadId}`,
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}?${params.toString()}`,
       { method: "GET", headers },
     );
   }
@@ -1474,7 +1571,7 @@ class ApiClient {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<CustomerInboxThreadDetail>(
-      `/admin/customer-inbox/${threadId}/link`,
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/link`,
       {
         method: "POST",
         headers,
@@ -1483,18 +1580,56 @@ class ApiClient {
     );
   }
 
+  /**
+   * Staff reply. `clientRequestId` is generated once per compose and reused on
+   * retry, so a retried request never sends the reply twice (plan §5.5, T9).
+   */
   async sendCustomerInboxReply(
     threadId: string,
     body: string,
+    clientRequestId?: string,
     token?: string,
-  ): Promise<{ ok: true; providerMessageId: string }> {
+  ): Promise<CustomerInboxSendResult> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request(`/admin/customer-inbox/${threadId}/send`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ body }),
-    });
+    return this.request<CustomerInboxSendResult>(
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/send`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          clientRequestId
+            ? { body, client_request_id: clientRequestId }
+            : { body },
+        ),
+      },
+    );
+  }
+
+  /** `POST …/:id/close` — idempotent; the member's next message re-opens it. */
+  async closeCustomerInboxThread(
+    threadId: string,
+    token?: string,
+  ): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    await this.request<unknown>(
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/close`,
+      { method: "POST", headers, body: JSON.stringify({}) },
+    );
+  }
+
+  /** `POST …/:id/read` — sets `staff_last_read_at = now` (idempotent). */
+  async markCustomerInboxThreadRead(
+    threadId: string,
+    token?: string,
+  ): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    await this.request<unknown>(
+      `/admin/customer-inbox/${encodeURIComponent(threadId)}/read`,
+      { method: "POST", headers, body: JSON.stringify({}) },
+    );
   }
 
   async getProductAccess(token?: string): Promise<ProductAccessView> {
@@ -1590,6 +1725,8 @@ class ApiClient {
         spend?: "hidden" | "live";
         compare?: "hidden" | "live";
         onboarding?: "hidden" | "live";
+        chat?: "hidden" | "live";
+        support_chat?: "hidden" | "live";
       };
       feature_badges?: {
         golink?: "none" | "beta";

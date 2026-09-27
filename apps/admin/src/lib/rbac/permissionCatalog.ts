@@ -207,7 +207,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "inbox:view",
     label: "View customer inbox",
     description:
-      "Read LINE Official Account and Facebook Messenger support threads.",
+      "Read LINE Official Account, Facebook Messenger and in-app support threads.",
     risk: "medium",
     category: "customers",
     resource: "inbox",
@@ -217,8 +217,11 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "inbox:manage",
     label: "Reply in customer inbox",
     description:
-      "Send replies on LINE OA and Messenger after reviewing the draft.",
-    includes: ["Send a reply the customer will see in chat"],
+      "Send replies on LINE OA, Messenger and in-app chat after reviewing the draft.",
+    includes: [
+      "Send a reply the customer will see in chat",
+      "Close threads and mark them read",
+    ],
     risk: "high",
     category: "customers",
     resource: "inbox",
