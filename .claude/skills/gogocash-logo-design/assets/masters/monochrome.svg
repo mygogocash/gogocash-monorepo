@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- monochrome.svg: Android 13+ themed-icon layer (adaptiveIcon.monochromeImage).
+       Flat white on transparent; the launcher tints it. No shadows or gradients.
+       <use href="#go-mark"> resolves after scripts/render-icons.mjs inlines assets/go-mark.svg
+       at the @go-mark marker; preview the rendered-*.svg copy it writes. -->
+  <defs>
+    <!-- @go-mark -->
+  </defs>
+  <use href="#go-mark" transform="translate(252.0 372.3) scale(0.8000)" fill="#FFFFFF"/>
+</svg>

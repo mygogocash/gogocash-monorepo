@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- icon.svg: full-bleed app icon, Jelly GO direction.
+       Opaque square; the OS applies its own mask. Mark = 74% of width, optically centred.
+       <use href="#go-mark"> resolves after scripts/render-icons.mjs inlines assets/go-mark.svg
+       at the @go-mark marker; preview the rendered-*.svg copy it writes. -->
+  <defs>
+    <!-- @go-mark -->
+    <linearGradient id="tile" x1="0.2" y1="0" x2="0.62" y2="1">
+      <stop offset="0" stop-color="#26E6B0"/>
+      <stop offset="0.5" stop-color="#00CC99"/>
+      <stop offset="1" stop-color="#00A386"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.12" r="0.85">
+      <stop offset="0" stop-color="#8BFFDD" stop-opacity="0.6"/>
+      <stop offset="0.5" stop-color="#3FF0C0" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#00CC99" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.38" r="0.8">
+      <stop offset="0.55" stop-color="#003A2B" stop-opacity="0"/>
+      <stop offset="1" stop-color="#003A2B" stop-opacity="0.28"/>
+    </radialGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#F5FFFB"/>
+      <stop offset="1" stop-color="#D3F6EA"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A3E9D3"/>
+      <stop offset="1" stop-color="#5FCBAA"/>
+    </linearGradient>
+    <filter id="drop" x="-25%" y="-25%" width="150%" height="175%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="24"/>
+      <feOffset dy="30" result="far"/>
+      <feFlood flood-color="#00553F" flood-opacity="0.42"/>
+      <feComposite in2="far" operator="in" result="farShadow"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="7"/>
+      <feOffset dy="12" result="near"/>
+      <feFlood flood-color="#00402F" flood-opacity="0.30"/>
+      <feComposite in2="near" operator="in" result="nearShadow"/>
+      <feMerge><feMergeNode in="farShadow"/><feMergeNode in="nearShadow"/></feMerge>
+    </filter>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="8"/></filter>
+    <clipPath id="face-clip"><use href="#go-mark" transform="translate(133.0 304.3) scale(1.1663)"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <rect width="1024" height="1024" fill="url(#vignette)"/>
+  <!-- 1. shadow on the tile   2. extruded side   3. face   4. soft shade inside the bottom edge -->
+  <g filter="url(#drop)"><use href="#go-mark" transform="translate(133.0 320.3) scale(1.1663)"/></g>
+  <use href="#go-mark" transform="translate(133.0 320.3) scale(1.1663)" fill="url(#side)"/>
+  <use href="#go-mark" transform="translate(133.0 304.3) scale(1.1663)" fill="url(#face)"/>
+  <g clip-path="url(#face-clip)">
+    <use href="#go-mark" transform="translate(133.0 304.3) scale(1.1663)" fill="#B5EBDA"/>
+    <g filter="url(#soft)"><use href="#go-mark" transform="translate(133.0 289.3) scale(1.1663)" fill="url(#face)"/></g>
+  </g>
+</svg>
