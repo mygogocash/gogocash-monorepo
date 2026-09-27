@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   resolveCustomerShellVariant,
@@ -13,7 +16,16 @@ describe("customer shell rollout", () => {
     }
     expect(resolveCustomerShellVariant("v2")).toBe("v2");
   });
-  it("keeps four Gojek-pattern destinations (Home / GoGoLink / Promos / Activity) without renaming URLs", () => {
+  it("draws the GoGoLink tab's chain in bold, never Phosphor's filled link tile", () => {
+    const nav = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "../components/CustomerMobileBottomNav.tsx"),
+      "utf8",
+    );
+    expect(nav).toMatch(/V2_ICON_WEIGHT_OVERRIDES[^=]*=\s*\{\s*golink: "bold",?\s*\}/);
+    expect(nav).toContain('weight={flat ? (V2_ICON_WEIGHT_OVERRIDES[name] ?? "fill") : undefined}');
+  });
+
+  it("keeps five Gojek-pattern destinations (Home / GoGoLink / Promos / Quest / Activity) without renaming URLs", () => {
     expect(
       resolveCustomerV2PrimaryItems().map(({ label, href, icon }) => [
         label,
@@ -25,6 +37,8 @@ describe("customer shell rollout", () => {
       // Owner 2026-09-27: GoGoLink right of Home (the paste-a-link sheet).
       ["GoGoLink", "/golink", "golink"],
       ["Promos", "/coupons", "promos"],
+      // Owner 2026-09-27: GoGoQuest right of Promos ("Quest" fits at 320dp).
+      ["Quest", "/quest", "quest"],
       ["Activity", "/wallet", "activity"],
     ]);
     // Profile opens from Home's avatar, never from the bar.
@@ -100,6 +114,7 @@ describe("customer shell rollout", () => {
         pathname: "/quest",
         shellVariant: "v2",
       }),
-    ).toBe("home");
+      // Quest is its own v2 tab since 2026-09-27 (right of Promos).
+    ).toBe("quest");
   });
 });

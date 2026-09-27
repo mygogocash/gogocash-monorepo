@@ -38,9 +38,7 @@ function toV2RouteId(
   routeId: BottomNavRouteId | undefined,
 ): BottomNavRouteId | undefined {
   switch (routeId) {
-    // GoGoLink is its own v2 tab (owner 2026-09-27); Quest opens from Home.
-    case "quest":
-      return "home";
+    // GoGoLink and Quest are their own v2 tabs (owner 2026-09-27).
     case "favorite":
     case "profile":
       return undefined;

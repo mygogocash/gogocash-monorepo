@@ -1314,10 +1314,20 @@ function BottomNavIcon({
       color={color}
       size={size}
       strokeWidth={typography.iconStrokeWidth}
-      weight={flat ? "fill" : undefined}
+      weight={flat ? (V2_ICON_WEIGHT_OVERRIDES[name] ?? "fill") : undefined}
     />
   );
 }
+
+/*
+ * The v2 bar draws its glyphs in Phosphor's "fill" style, but a link has no
+ * enclosed area: Phosphor's filled link is a solid rounded square with the
+ * chain cut out, which read as a broken tile on the GoGoLink tab. The chain
+ * is drawn "bold" instead — a clean link at the filled glyphs' visual weight.
+ */
+const V2_ICON_WEIGHT_OVERRIDES: Readonly<Record<string, "bold">> = {
+  golink: "bold",
+};
 
 function createBottomNavStyles(colors: ThemeColors) {
   return StyleSheet.create({

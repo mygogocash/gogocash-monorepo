@@ -98,10 +98,10 @@ const PHONE_WIDTH = 390;
 
 /**
  * Cells share the bar interior (window minus the 8dp bar padding each side):
- * four cells, Home / GoGoLink / Promos / Activity.
+ * five cells, Home / GoGoLink / Promos / Quest / Activity.
  */
 function cellWidth(): number {
-  return (PHONE_WIDTH - 16) / 4;
+  return (PHONE_WIDTH - 16) / 5;
 }
 
 function indicatorSprings(): typeof withSpringSpy.mock.calls {
@@ -175,10 +175,10 @@ describe("v2 bottom bar indicator", () => {
         .getByTestId("customer-bottom-nav-indicator")
         .getAttribute("aria-hidden"),
     ).toBe("true");
-    // The marker is not a control: the bar exposes exactly the four tabs.
+    // The marker is not a control: the bar exposes exactly the five tabs.
     expect(
       screen.getAllByRole("button").map((node) => node.getAttribute("aria-label")),
-    ).toEqual(["Home", "GoGoLink", "Promos", "Activity"]);
+    ).toEqual(["Home", "GoGoLink", "Promos", "Quest", "Activity"]);
   });
 
   it("legacy keeps its per-tab selection and renders no sliding marker", () => {
@@ -242,13 +242,13 @@ describe("v2 bottom bar indicator", () => {
     fireEvent.click(screen.getByRole("button", { name: "Promos" }));
     fireEvent.click(screen.getByRole("button", { name: "Activity" }));
 
-    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([2, 3]);
+    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([2, 4]);
 
     withSpringSpy.mockClear();
     state.pathname = "/wallet";
     view.rerender(dock());
     expect(indicatorSprings()).toHaveLength(0);
-    expectCellAt(3);
+    expectCellAt(4);
   });
 
   it("a route change without a press (back gesture, deep link) still slides", () => {
@@ -258,7 +258,7 @@ describe("v2 bottom bar indicator", () => {
     state.pathname = "/wallet";
     view.rerender(dock());
 
-    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([3]);
+    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([4]);
   });
 
   it("Profile (opened from Home's avatar) selects no tab: the marker fades out, then lands back on Home in place", () => {
@@ -275,7 +275,7 @@ describe("v2 bottom bar indicator", () => {
       screen
         .getAllByRole("button")
         .map((node) => node.getAttribute("aria-selected")),
-    ).toEqual(["false", "false", "false", "false"]);
+    ).toEqual(["false", "false", "false", "false", "false"]);
 
     // Back to Home: no sweep, a fade-in on the Home cell.
     withTimingSpy.mockClear();
@@ -378,7 +378,7 @@ describe("v2 bottom bar indicator", () => {
 
     expect(withSpringSpy).not.toHaveBeenCalled();
     expect(withTimingSpy).not.toHaveBeenCalled();
-    expectCellAt(3, 0);
+    expectCellAt(4, 0);
     expect(cell(0).style.opacity).toBe("1");
   });
 
@@ -395,7 +395,7 @@ describe("v2 bottom bar indicator", () => {
     await flushFrame();
     expect(withTimingSpy).toHaveBeenCalledWith(1, microFade);
     underneath.rerender(dock("v2", "wallet"));
-    expectCellAt(3);
+    expectCellAt(4);
     expect(cell().style.opacity).toBe("1");
   });
 

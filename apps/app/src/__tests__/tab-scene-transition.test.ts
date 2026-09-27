@@ -141,7 +141,8 @@ describe("tab scene transition", () => {
         "/login",
       ]) {
         const tabName = href === "/" ? "index" : href.slice(1);
-        if (tabs.includes(`<Tabs.Screen name="${tabName}"`)) {
+        // The layout may wrap a screen's props over several lines.
+        if (new RegExp(`<Tabs\\.Screen\\s+name="${tabName}"`).test(tabs)) {
           // A tab: instant through (tabs) AND through the tab navigator.
           expect(menu.has("(tabs)"), href).toBe(true);
         } else {

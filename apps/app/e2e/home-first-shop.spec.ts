@@ -460,7 +460,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
     const probe = await installHarness(page, baseURL);
     await openHome(page);
     await expect.poll(() => probe.dealsGets).toBe(1);
-    for (const label of ["Home", "GoGoLink", "Promos", "Activity"]) {
+    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
       await expect(
         page.getByRole("button", { name: label, exact: true }).last(),
       ).toBeVisible();
@@ -532,7 +532,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
     ).not.toBeInViewport();
     const scrolledBar = await bar.boundingBox();
     expect(scrolledBar).toEqual(restingBar);
-    for (const label of ["Home", "GoGoLink", "Promos", "Activity"]) {
+    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
       await expect(bar.getByText(label, { exact: true })).toBeVisible();
       const bounds = await bar
         .getByRole("button", { name: label, exact: true })
@@ -611,7 +611,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    for (const label of ["Home", "GoGoLink", "Promos", "Activity"]) {
+    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
       const bounds = await page
         .getByRole("button", { name: label, exact: true })
         .last()

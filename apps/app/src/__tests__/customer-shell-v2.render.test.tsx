@@ -106,7 +106,7 @@ describe("v2 shared dock", () => {
     );
     expect(state.push).not.toHaveBeenCalled();
   });
-  it("renders four controls (no Me) and keeps guest Activity behind login", () => {
+  it("renders five controls (no Me) and keeps guest Activity behind login", () => {
     render(
       <CustomerShellContext.Provider value="v2">
         {dock}
@@ -116,7 +116,7 @@ describe("v2 shared dock", () => {
       screen
         .getAllByRole("button")
         .map((node) => node.getAttribute("aria-label")),
-    ).toEqual(["Home", "GoGoLink", "Promos", "Activity"]);
+    ).toEqual(["Home", "GoGoLink", "Promos", "Quest", "Activity"]);
     expect(screen.queryByRole("button", { name: "Me" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Deals" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Activity" }));
@@ -138,7 +138,7 @@ describe("v2 shared dock", () => {
       screen
         .getAllByRole("button")
         .map((node) => node.getAttribute("aria-selected")),
-    ).toEqual(["false", "false", "false", "false"]);
+    ).toEqual(["false", "false", "false", "false", "false"]);
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     // (tabs) → (tabs): a tab switch inside the same navigator, never a push.
     expect(state.navigate).toHaveBeenCalledWith("/");
