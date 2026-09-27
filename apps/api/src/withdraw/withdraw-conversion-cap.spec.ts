@@ -2,6 +2,7 @@ import {
   cappedConversionNet,
   DEFAULT_MAX_CAP_ENFORCE_FROM,
   effectiveMaxCap,
+  isOfferMaxCapSet,
   resolveMaxCapEnforceFrom,
 } from './withdraw-conversion-cap';
 
@@ -120,5 +121,49 @@ describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
       feeMaxCap: 1000,
     });
     expect(cappedConversionNet(100, 30, maxCap)).toBe(70);
+  });
+});
+
+// #2837: save paths stored 0 for "no cap" and the customer app shows 0 as no
+// cap. A cap of 0 must fall back to the global cap, not pay 0 cashback.
+describe('effectiveMaxCap (#2837 offer cap of 0 is Off)', () => {
+  const cutoff = DEFAULT_MAX_CAP_ENFORCE_FROM;
+  const afterCutoff = new Date('2026-08-01T00:00:00.000Z');
+
+  it('isOfferMaxCapSet > only a finite cap above 0 counts as set', () => {
+    expect(isOfferMaxCapSet(50)).toBe(true);
+    expect(isOfferMaxCapSet(0.01)).toBe(true);
+    expect(isOfferMaxCapSet(0)).toBe(false);
+    expect(isOfferMaxCapSet(-5)).toBe(false);
+    expect(isOfferMaxCapSet(Number.NaN)).toBe(false);
+    expect(isOfferMaxCapSet(null)).toBe(false);
+    expect(isOfferMaxCapSet(undefined)).toBe(false);
+  });
+
+  it.each([0, -1])(
+    'on/after cutoff > given offer cap %p > then uses the global cap',
+    (offerMaxCap) => {
+      expect(
+        effectiveMaxCap({
+          datetimeConversion: afterCutoff,
+          cutoff,
+          offerMaxCap,
+          feeMaxCap: 1000,
+        }),
+      ).toBe(1000);
+    },
+  );
+
+  it('end-to-end > a cap-0 purchase pays the after-fee amount up to the global cap', () => {
+    const maxCap = effectiveMaxCap({
+      datetimeConversion: afterCutoff,
+      cutoff,
+      offerMaxCap: 0,
+      feeMaxCap: 1000,
+    });
+    // payout 100, 30% fee → 70, below the 1000 global cap.
+    expect(cappedConversionNet(100, 30, maxCap)).toBe(70);
+    // payout 5000, 30% fee → 3500, capped at the 1000 global cap.
+    expect(cappedConversionNet(5000, 30, maxCap)).toBe(1000);
   });
 });

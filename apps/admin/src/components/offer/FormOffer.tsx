@@ -1569,6 +1569,10 @@ const FormOffer = ({
         return;
       }
     }
+    if (form.max_cap != null && form.max_cap < 0) {
+      setCashbackSaveError("Max cap must be 0 or more. Use 0 for no shop cap.");
+      return;
+    }
     const competitorRates = upsertShopbackRate(
       form.competitor_rates,
       hasShopbackRate
@@ -2968,7 +2972,7 @@ const FormOffer = ({
                   <div>
                     <FieldLabel
                       label="Max cap"
-                      description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+                      description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap. 0 means no shop cap (the global Max cap applies).`}
                     />
                     {editingCashback ? (
                       <Input

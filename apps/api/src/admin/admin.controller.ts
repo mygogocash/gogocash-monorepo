@@ -138,6 +138,18 @@ function coerceOptionalNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+// #2837: 0 means no shop cap (the global Max cap applies). A negative cap has
+// no meaning, so reject it instead of storing it.
+function coerceOptionalMaxCap(value: unknown): number | undefined {
+  const cap = coerceOptionalNumber(value);
+  if (cap !== undefined && cap < 0) {
+    throw new BadRequestException(
+      'max_cap must be 0 or more. Use 0 for no shop cap.',
+    );
+  }
+  return cap;
+}
+
 /**
  * Multipart optional text: absent or the "undefined" sentinel stays undefined
  * (partial saves must not touch the field). An empty string passes through —
@@ -932,7 +944,7 @@ export class AdminController {
       competitor_rates: parseCompetitorRatesField(
         updateAdminDto.competitor_rates,
       ),
-      max_cap: coerceOptionalNumber(updateAdminDto.max_cap),
+      max_cap: coerceOptionalMaxCap(updateAdminDto.max_cap),
       extra_store: coerceOptionalBoolean(updateAdminDto.extra_store),
       is_platform: coerceOptionalBoolean(updateAdminDto.is_platform),
       tracking_link:

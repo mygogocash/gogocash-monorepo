@@ -23,6 +23,8 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { buildConversionMaxCapExpression } from 'src/withdraw/conversion-offer-identity.util';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from 'src/offer/schemas/specific-page-banner.schema';
@@ -2774,21 +2776,38 @@ describe('AdminService', () => {
       const capFields = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.max_cap,
       ).$addFields;
-      expect(capFields.max_cap).toEqual({
-        $cond: [
-          {
-            $or: [
-              { $eq: ['$catalog_offer_source', 'manual'] },
-              { $eq: ['$attribution_source', 'shop_detail_manual'] },
-            ],
-          },
-          { $ifNull: ['$catalog_max_cap', null] },
-          { $ifNull: ['$offer.max_cap', 100] },
-        ],
-      });
+      expect(capFields.max_cap).toEqual(buildConversionMaxCapExpression(100));
       expect(capFields.catalog_policy_resolved).toEqual(
         expect.objectContaining({ $cond: expect.any(Array) }),
       );
+    });
+
+    // #2837 / #998: the admin list must apply the same Max cap cutoff as the
+    // wallet, so a pre-cutoff purchase shows the fee-only net here too.
+    it('getConversionAll > payoutNew skips the Max cap before the enforcement cutoff', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll(1, 10);
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0];
+      const payoutNew = pipeline.find(
+        (s: any) => s.$addFields && s.$addFields.payoutNew,
+      ).$addFields.payoutNew;
+      const capLet = payoutNew.$cond[2].$let;
+      expect(capLet.vars.conversionAt).toEqual({
+        $ifNull: ['$datetime_conversion', new Date(0)],
+      });
+      expect(capLet.in.$cond[0]).toEqual({
+        $lt: [
+          '$$conversionAt',
+          resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM),
+        ],
+      });
+      expect(capLet.in.$cond[1]).toBe('$$payoutAfterFee');
     });
   });
 
@@ -3997,6 +4016,19 @@ describe('AdminService', () => {
       expect(persisted.extra_store).toBe(true);
       expect(persisted.commission_store).toBe(0);
       expect(persisted.max_cap).toBe(0);
+    });
+
+    // #2837: an offer saved with no cap must not get a stored cap of 0.
+    it('updateOffer > given no max_cap on the request or the offer > then it does not write 0', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: offerId, commission_store: 15 }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, { product_type: [] });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.max_cap).toBeUndefined();
     });
 
     // #697 — a bare Error from the durable media-write path (e.g. R2/plan

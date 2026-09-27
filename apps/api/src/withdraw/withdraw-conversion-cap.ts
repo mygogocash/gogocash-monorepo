@@ -15,6 +15,10 @@
 // (DEFAULT_MAX_CAP_ENFORCE_FROM / MAX_CAP_ENFORCE_FROM). Pre-cutoff conversions
 // use fee-only (FeeRate.system % to GoGoCash; user keeps the rest) — no Max cap.
 //
+// #2837: an offer Max cap of 0 or less means Off, so the global fee.max_cap
+// applies. Save paths wrote 0 for "no cap", and the customer app shows 0 as no
+// cap, so reading 0 as a real 0 THB ceiling paid those purchases nothing.
+//
 // Quest rewards (`reward_conversion_quest`) are uncapped and fee-exempt and are
 // handled by the caller, not here.
 
@@ -40,6 +44,10 @@ export function resolveMaxCapEnforceFrom(envValue?: string | null): Date {
   return parsed;
 }
 
+export function isOfferMaxCapSet(cap: unknown): cap is number {
+  return typeof cap === 'number' && Number.isFinite(cap) && cap > 0;
+}
+
 export function effectiveMaxCap(args: {
   datetimeConversion: Date | string | number | null | undefined;
   cutoff: Date;
@@ -58,9 +66,8 @@ export function effectiveMaxCap(args: {
   if (!Number.isFinite(whenMs) || whenMs < args.cutoff.getTime()) {
     return Number.POSITIVE_INFINITY;
   }
-  const offerCap = args.offerMaxCap;
-  if (typeof offerCap === 'number' && Number.isFinite(offerCap)) {
-    return offerCap;
+  if (isOfferMaxCapSet(args.offerMaxCap)) {
+    return args.offerMaxCap;
   }
   return args.feeMaxCap;
 }

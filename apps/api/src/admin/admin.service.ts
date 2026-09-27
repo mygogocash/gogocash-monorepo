@@ -83,6 +83,7 @@ import {
   buildConversionOfferLookupVariables,
   buildConversionPolicyResolvedExpression,
 } from 'src/withdraw/conversion-offer-identity.util';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import {
@@ -1535,6 +1536,10 @@ export class AdminService {
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
+    // #998: same Max cap cutoff as listCheckWithdrawNew / checkWithdraw.
+    const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
+      process.env.MAX_CAP_ENFORCE_FROM,
+    );
     const filter = mergeMarketScope(
       this.buildConversionListFilter(search, key, status, requestedMarket),
       access.countrySet,
@@ -1599,12 +1604,22 @@ export class AdminService {
                           },
                         ],
                       },
+                      // #998: missing datetime → epoch → pre-cutoff (fee only).
+                      conversionAt: {
+                        $ifNull: ['$datetime_conversion', new Date(0)],
+                      },
                     },
                     in: {
                       $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
+                        { $lt: ['$$conversionAt', maxCapEnforceFrom] },
                         '$$payoutAfterFee',
+                        {
+                          $cond: [
+                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                            '$max_cap',
+                            '$$payoutAfterFee',
+                          ],
+                        },
                       ],
                     },
                   },
@@ -2081,7 +2096,7 @@ export class AdminService {
           ...(updateData.competitor_rates !== undefined
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
-          max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+          max_cap: updateData.max_cap ?? offer.max_cap,
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           ...linkFields,
@@ -2221,7 +2236,7 @@ export class AdminService {
         ...(updateData.competitor_rates !== undefined
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
-        max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+        max_cap: updateData.max_cap ?? offer.max_cap,
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         ...linkFields,
