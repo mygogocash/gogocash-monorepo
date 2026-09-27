@@ -23,6 +23,7 @@ import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
+import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -1072,6 +1073,9 @@ export class OfferService implements OnApplicationBootstrap {
         offer_name_display: 1,
         offer_name: 1,
       });
+    } else {
+      // #2841 — unique key, so pages are stable; keeps the "All" insertion order (#437).
+      listQuery = listQuery.sort({ _id: 1 });
     }
     const data = await listQuery
       .skip((page - 1) * limit)
@@ -1924,7 +1928,11 @@ export class OfferService implements OnApplicationBootstrap {
       };
     }
     const categoriesAll = await this.categoryModel.find(filter).lean();
-    return categoriesAll;
+    return categoriesAll.map((category) => ({
+      ...category,
+      image_asset: toPublicMediaAsset(category.image_asset),
+      banner_asset: toPublicMediaAsset(category.banner_asset),
+    }));
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {

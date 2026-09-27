@@ -115,6 +115,12 @@ printf '%s' "$ADMIN_SESSION_COOKIE" |
     --only-asset=tiktok_shop
 ```
 
+The dry-run summary also counts `missingMedia` (live offers whose public `logo`
+or `banner` is empty, so customers see an initials tile and no cover) and
+`missingMediaNoAsset` (those offers with no matching source asset). In
+`classification.json`, each of those offers carries `missingMedia: true`. Add the
+missing source files to the asset library before an apply can fill them.
+
 Safety rules:
 
 - Without `--asset-root`, the checked-in `manifest.json` and its `logo-circle`
