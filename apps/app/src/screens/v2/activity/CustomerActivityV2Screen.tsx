@@ -25,6 +25,11 @@ import {
 } from "@mobile/api/walletTransactions";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
+  resolveSupportChatEntryEnabled,
+  supportChatHref,
+  supportContextForWalletRow,
+} from "@mobile/chat/supportChatLinks";
+import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
@@ -40,6 +45,7 @@ import { SurfaceCard } from "@mobile/components/v2/SurfaceCard";
 import {
   filterHiddenProfileMenuItems,
   isChatHubEnabled,
+  isSupportChatEnabled,
 } from "@mobile/config/featureFlags";
 import {
   getToastBottomClearance,
@@ -379,6 +385,12 @@ function ActivityReady({
   const chrome = useSessionAppChrome();
   const missingOrdersEnabled =
     filterHiddenProfileMenuItems([{ href: ORDER_ID_CLAIM_ROUTE }], chrome.features).length > 0;
+  // This screen is the v2 shell's own; the flag and the market slot decide.
+  const supportChatEntry = resolveSupportChatEntryEnabled({
+    shellVariant: "v2",
+    flagEnabled: isSupportChatEnabled(),
+    feature: chrome.features.support_chat,
+  });
 
   const [filters, setFilters] = useState<ActivityFilters>(DEFAULT_ACTIVITY_FILTERS);
   const [visibleCount, setVisibleCount] = useState(WALLET_TX_PAGE_SIZE);
@@ -392,6 +404,16 @@ function ActivityReady({
   const pendingMetric = balance.secondaries.find((metric) => metric.metricId === "pending");
   const withdrawAllowed = canOfferWithdraw(balance.available);
   const goWithdraw = useCallback(() => router.push("/withdraw"), [router]);
+  // "Need a hand? Chat with us" on a withdrawal's detail (in-app support chat
+  // plan §10.1): the thread opens with that withdrawal attached.
+  const withdrawalChatOpener = (row: WalletTxRow): (() => void) | undefined => {
+    const context = supportChatEntry ? supportContextForWalletRow(row) : null;
+    if (!context) return undefined;
+    return () => {
+      setSelected(null);
+      router.push(supportChatHref({ src: "withdraw_detail", context }) as never);
+    };
+  };
 
   // wallet_viewed (PH-2.4), once per mount after live metrics resolve and the
   // member can see them — banded amounts only, the same payload the legacy
@@ -643,6 +665,7 @@ function ActivityReady({
       {selected ? (
         <ActivityDetailSheet
           locale={locale}
+          onChatWithUs={withdrawalChatOpener(selected)}
           onClose={() => setSelected(null)}
           onContactSupport={() => openExternalUrl(webLineOfficialFab.href)}
           onMissingOrders={

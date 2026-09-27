@@ -20,6 +20,7 @@ import {
   Globe2,
   Landmark,
   LogOut,
+  MessageCircle,
   ReceiptText,
   Search,
   Settings,
@@ -37,6 +38,7 @@ import { ME_V2_GROUP_TITLES, type MeV2Group, type MeV2IconId, type MeV2Row } fro
 const ICONS: Record<MeV2IconId, IconComponent> = {
   activity: Bell,
   ageVerification: BadgeCheck,
+  chat: MessageCircle,
   connect: Globe2,
   faq: CircleHelp,
   gototrack: Search,

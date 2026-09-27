@@ -174,8 +174,8 @@ describe("hub gates and view", () => {
     ).toEqual({ showControl: true, segment: "activity" });
   });
 
-  it("hides the support row until S12 registers the /wallet/support screen", () => {
-    expect(isSupportThreadRouteAvailable()).toBe(false);
+  it("shows the support row now that S12 registers the /wallet/support screen", () => {
+    expect(isSupportThreadRouteAvailable()).toBe(true);
   });
 });
 

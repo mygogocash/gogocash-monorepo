@@ -16,6 +16,7 @@ import { filterChromeProfileMenuItems } from "@mobile/navigation/bottomNavMarket
 import { resolveCustomerV2PrimaryItems } from "@mobile/navigation/customerShellVariant";
 import {
   ME_V2_GROUP_TITLES,
+  ME_V2_SUPPORT_CHAT_ITEM,
   buildMeBenefitLines,
   isMeGoGoPassCardNavigable,
   listMeV2Destinations,
@@ -166,6 +167,40 @@ describe("resolveMeV2Menu — FE-080 reachability", () => {
     expect(menu.groups).toEqual([
       { id: "help", rows: [expect.objectContaining({ href: "/legal/new-thing", icon: "legal" })] },
     ]);
+  });
+
+  it("support chat on: one Help & chat row leads Help & privacy, and Help Center folds into it", () => {
+    const legacy = legacyVisible(SESSIONS[0]);
+    const menu = resolveMeV2Menu({
+      ...legacy,
+      membershipCardNavigable: false,
+      supportChatEnabled: true,
+    });
+    const help = menu.groups.find((group) => group.id === "help")?.rows ?? [];
+    expect(help.slice(0, 2).map((row) => row.href)).toEqual(["/wallet/support?src=me_row", "/faqs"]);
+    expect(help[0]).toMatchObject({ label: "Help & chat", icon: "chat", external: false });
+    // The LINE Help Center link now points in-app, so it is the same row.
+    expect(help.some((row) => row.label === "Help Center")).toBe(false);
+    expect(help.filter((row) => row.href.startsWith("/wallet/support"))).toHaveLength(1);
+    expect(help.find((row) => row.label === "Connect with GoGoCash")?.external).toBe(true);
+    // Every other destination is still reachable.
+    const reachable = new Set([
+      ...listMeV2Destinations(menu, { membershipCardNavigable: false }),
+      ...resolveCustomerV2PrimaryItems().map((item) => item.href),
+    ]);
+    const helpCenter = legacy.menuItems.find((item) => item.label === "Help Center")?.href;
+    expect(legacy.hrefs.filter((href) => href !== helpCenter && !reachable.has(href))).toEqual([]);
+    expect(reachable.has(ME_V2_SUPPORT_CHAT_ITEM.href)).toBe(true);
+  });
+
+  it("support chat off (the default): no Help & chat row, Help Center stays the LINE link", () => {
+    const legacy = legacyVisible(SESSIONS[0]);
+    for (const supportChatEnabled of [undefined, false]) {
+      const menu = resolveMeV2Menu({ ...legacy, membershipCardNavigable: false, supportChatEnabled });
+      const rows = menu.groups.flatMap((group) => group.rows);
+      expect(rows.some((row) => row.href.startsWith("/wallet/support"))).toBe(false);
+      expect(rows.find((row) => row.label === "Help Center")?.external).toBe(true);
+    }
   });
 
   it("the GoGoPass env flag hides the row in v2 through the same filter as legacy", () => {
@@ -355,6 +390,7 @@ describe("Me v2 copy keeps Thai and Vietnamese", () => {
   it.each([
     ["Shopping & tracking", "ช้อปปิ้งและการติดตาม", "Mua sắm và theo dõi"],
     ["Money", "การเงิน", "Tài chính"],
+    ["Help & chat", "ความช่วยเหลือและแชท", "Trợ giúp và trò chuyện"],
     ["Help & privacy", "ความช่วยเหลือและความเป็นส่วนตัว", "Trợ giúp và quyền riêng tư"],
     ["Manage account", "จัดการบัญชี", "Quản lý tài khoản"],
     ["Edit profile", "แก้ไขโปรไฟล์", "Chỉnh sửa hồ sơ"],

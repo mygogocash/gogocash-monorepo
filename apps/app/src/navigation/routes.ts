@@ -32,6 +32,7 @@ export type MobileRouteId =
   | "wallet"
   | "walletCoupons"
   | "walletUpdates"
+  | "walletSupport"
   | "activity"
   | "withdraw"
   | "withdrawMycashback"
@@ -345,13 +346,22 @@ export const mobileParityRoutes: MobileRoute[] = [
   },
   // "GoGoCash updates" feed in the Activity tab's Messages segment (in-app
   // support chat plan §10.3). Each item is delivered to this member only, and
-  // the route self-guards like `/wallet`. The support thread (`/wallet/support`)
-  // is registered with its screen in S12.
+  // the route self-guards like `/wallet`.
   {
     id: "walletUpdates",
     webPath: "/wallet/updates",
     nativePath: "/wallet/updates",
     title: "GoGoCash updates",
+    featureGroup: "wallet",
+    requiresAuth: true,
+  },
+  // The member's own support thread (plan §10.4, S12): one per member, keyed
+  // server-side on the signed-in subject; self-guards like `/wallet`.
+  {
+    id: "walletSupport",
+    webPath: "/wallet/support",
+    nativePath: "/wallet/support",
+    title: "GoGoCash Support",
     featureGroup: "wallet",
     requiresAuth: true,
   },

@@ -29,6 +29,7 @@ import { countReferralInvites } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { resolveSupportChatEntryEnabled } from "@mobile/chat/supportChatLinks";
 import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
@@ -38,7 +39,11 @@ import { LineMiniAppSignInSetupCard } from "@mobile/components/LineMiniAppSignIn
 import { LogoutConfirmCard } from "@mobile/components/LogoutConfirmCard";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
-import { filterHiddenProfileMenuItems, isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import {
+  filterHiddenProfileMenuItems,
+  isGoGoPassEnabled,
+  isSupportChatEnabled,
+} from "@mobile/config/featureFlags";
 import {
   getToastBottomClearance,
   profileHubSubNavItems,
@@ -168,7 +173,18 @@ export function CustomerMeV2Screen() {
     data: gogopass.data,
   });
   const membershipCardNavigable = isMeGoGoPassCardNavigable(gogopassView);
-  const menu = resolveMeV2Menu({ subNavItems, menuItems, membershipCardNavigable });
+  // "Help & chat" (in-app support chat, S13): this page is the v2 shell's own.
+  const supportChatEnabled = resolveSupportChatEntryEnabled({
+    shellVariant: "v2",
+    flagEnabled: isSupportChatEnabled(),
+    feature: chrome.features.support_chat,
+  });
+  const menu = resolveMeV2Menu({
+    subNavItems,
+    menuItems,
+    membershipCardNavigable,
+    supportChatEnabled,
+  });
 
   // Pull-to-refresh and active-tab reselect share one in-flight guard. The
   // latest refetchers live in a ref so the tab handler registers once.

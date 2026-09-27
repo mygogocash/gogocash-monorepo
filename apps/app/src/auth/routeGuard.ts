@@ -1,3 +1,4 @@
+import { chatCallbackQuery } from "@mobile/chat/supportChatLinks";
 import {
   mobileParityRoutes,
   type MobileRoute,
@@ -92,7 +93,11 @@ export function sanitizeCallbackPath(
     return fallback;
   }
 
-  return normalizePathname(value ?? fallback);
+  const pathname = normalizePathname(value ?? fallback);
+  // The query is dropped, except the few re-validated chat parameters that
+  // must survive a login (`/wallet?tab=messages`, `/wallet/support?src=…`;
+  // in-app support chat plan §8.2).
+  return `${pathname}${chatCallbackQuery(pathname, value ?? "")}`;
 }
 
 function routePathMatches(routePath: string, pathname: string): boolean {

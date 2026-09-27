@@ -110,6 +110,14 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/components/MissingInviterClaimCard.tsx",
     styles: ["input"],
   },
+  {
+    // Born adopted (2026-09-27): the v2 support-thread composer (in-app
+    // support chat plan §10.5) is new, so there was never an older shape. It
+    // is the second v2 text box, beside SearchPillV2; it grows to five lines
+    // inside the default box. Browser check rides the main-thread chat e2e.
+    file: "src/components/v2/chat/ChatComposerV2.tsx",
+    styles: ["inputBox"],
+  },
 ];
 
 /**

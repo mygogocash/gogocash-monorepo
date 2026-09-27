@@ -70,6 +70,7 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   wallet: "app/wallet.tsx",
   walletCoupons: "app/wallet/coupons.tsx",
   walletUpdates: "app/wallet/updates.tsx",
+  walletSupport: "app/wallet/support.tsx",
   withdraw: "app/withdraw/index.tsx",
   withdrawMycashback: "app/withdraw/my-cashback.tsx",
 };
