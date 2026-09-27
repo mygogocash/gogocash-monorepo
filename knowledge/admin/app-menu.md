@@ -64,3 +64,32 @@ GoGoLink live, GoGoQuest on, 4th tab Quest, density 5 → mobile `Home · GoGoLi
 ## Defaults
 
 Empty collection = Thailand: features on (including the Phase 1 catalog), 4th tab Quest, 5 tabs. VN/PH seed only the 4th tab to Favorites; Quest stays on until an operator turns it off.
+
+
+## Customer shell v2 (implementation, rollout off by default)
+
+The UI-only `customer-shell-v2` variant is sampled once at the first ready app
+render. Only the exact value `v2` selects the new mobile shell. A missing flag,
+missing analytics consent/client, or malformed value keeps legacy. Flags loaded
+later take effect on the next app launch; login and consent changes cannot move
+the dock mid-journey. No remote flag was enabled by this implementation.
+
+V2 uses four fixed destinations: Home `/`, Deals `/coupons`, Activity `/wallet`,
+and Me `/profile`. It ignores `bottom_nav_4`, `mobile.density`, and the saved
+3/5 preference for placement only. The saved preference is retained, and Account
+Settings explains the fixed layout. Rollback restores legacy placement without
+changing any URLs, session, or stored preference. Desktop retains legacy chrome.
+
+Home and `/services` reuse feature, binary, platform, and product-access gates.
+Coming-soon GoLink is disabled; hidden services are omitted. Rewards has no
+independent supported destination and is not added merely to fill the grid.
+The v2 CMS hero uses only main banners. Operator Home-module visibility remains
+authoritative. Following the 2026-09-26 device design review, v2 pins an enabled
+Top Brands module after the shop launcher/CTA and before membership/promotions
+so merchants appear earlier. Remaining CMS modules keep their configured order;
+legacy and desktop ordering are unchanged. Quest remains publicly browsable.
+
+Local development can set `EXPO_PUBLIC_CUSTOMER_SHELL_PREVIEW=v2` for Metro.
+This override is guarded by `__DEV__` and cannot enable a release bundle.
+Before production exposure, require native login/handoff/return receipts and
+legacy rollback on the exact runtime; automated web mocks are insufficient.

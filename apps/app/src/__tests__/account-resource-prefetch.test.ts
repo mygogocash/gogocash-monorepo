@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { resolveCustomerAccountResourceEndpoint } from "@mobile/account/customerAccountResourceEndpoints";
+import { resolveCustomerAccountResourceQueryKey } from "@mobile/account/customerAccountResourceQueryKey";
 
 const prefetchMocks = vi.hoisted(() => ({
   getSharedMobileApiClient: vi.fn(),
@@ -42,12 +45,9 @@ describe("authenticated account resource prefetch", () => {
     expect(get).toHaveBeenCalledWith("/user/profile", {
       expectedSessionIdentity: identity,
     });
-    expect(post).toHaveBeenCalledWith(
-      "/withdraw/check",
-      undefined,
-      undefined,
-      { expectedSessionIdentity: identity },
-    );
+    expect(post).toHaveBeenCalledWith("/withdraw/check", undefined, undefined, {
+      expectedSessionIdentity: identity,
+    });
   });
 
   it("skips authenticated warmup when no initiating token exists", async () => {
@@ -67,6 +67,38 @@ describe("authenticated account resource prefetch", () => {
 });
 
 describe("public home resource prefetch", () => {
+  it("warms the exact public Deals query in v2 without changing legacy warmup", async () => {
+    const data = [{ id: "public-deal" }];
+    const get = vi.fn(async () => data);
+    prefetchMocks.getSharedMobileApiClient.mockResolvedValue({
+      get,
+      post: vi.fn(),
+    });
+    const client = new QueryClient();
+    const apiUrl = "https://api-staging.gogocash.co";
+    const endpoint = resolveCustomerAccountResourceEndpoint({
+      resourceId: "publicCoupons",
+      regionCode: "VN",
+    });
+    const queryKey = resolveCustomerAccountResourceQueryKey({
+      apiUrl,
+      endpoint,
+      resourceId: "publicCoupons",
+      regionCode: "VN",
+      sessionScope: "public",
+    });
+    try {
+      await prefetchPublicHomeResources(client, apiUrl, "backend", "VN");
+      expect(get).not.toHaveBeenCalledWith(endpoint, undefined);
+      await prefetchPublicHomeResources(client, apiUrl, "backend", "VN", {
+        includeDeals: true,
+      });
+      expect(get).toHaveBeenCalledWith(endpoint, undefined);
+      expect(client.getQueryData(queryKey)).toEqual(data);
+    } finally {
+      client.clear();
+    }
+  });
   afterEach(() => {
     prefetchMocks.getSharedMobileApiClient.mockReset();
   });
@@ -92,9 +124,9 @@ describe("public home resource prefetch", () => {
     );
 
     const requestedPaths = get.mock.calls.map((call) => String(call[0]));
-    expect(requestedPaths.some((path) => path.includes("/offer/top-brands"))).toBe(
-      true,
-    );
+    expect(
+      requestedPaths.some((path) => path.includes("/offer/top-brands")),
+    ).toBe(true);
     expect(requestedPaths.every((path) => !path.includes("country=TH"))).toBe(
       true,
     );

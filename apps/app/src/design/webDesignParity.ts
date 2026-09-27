@@ -902,6 +902,7 @@ export const webAuthPage = {
     { code: "ID", dialCode: "+62", flag: "🇮🇩", label: "Indonesia" },
     { code: "PH", dialCode: "+63", flag: "🇵🇭", label: "Philippines" },
     { code: "VN", dialCode: "+84", flag: "🇻🇳", label: "Vietnam" },
+    { code: "LA", dialCode: "+856", flag: "🇱🇦", label: "Laos" },
     { code: "TW", dialCode: "+886", flag: "🇹🇼", label: "Taiwan" },
     { code: "JP", dialCode: "+81", flag: "🇯🇵", label: "Japan" },
     { code: "CN", dialCode: "+86", flag: "🇨🇳", label: "China" },

@@ -149,6 +149,7 @@ import {
   signInWithMiniPaySiwe,
 } from "@mobile/auth/minipaySiwe";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { useBottomNavHosted } from "@mobile/navigation/bottomNavHost";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
@@ -185,6 +186,8 @@ import { radii, typography } from "@mobile/theme/tokens";
 import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
+import { CustomerAuthV2View } from "@mobile/screens/v2/auth/CustomerAuthV2View";
+import type { CustomerAuthV2ViewModel } from "@mobile/screens/v2/auth/authV2ViewModel";
 
 // Premium polish for the consent checkbox checked state (web-only transform smoothing).
 const webConsentCheckboxMotionStyle = {
@@ -321,7 +324,7 @@ function createPhoneOtpAttemptSnapshot(
   };
 }
 
-export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
+export function CustomerAuthScreen({ mode, presentation = "legacy" }: { mode: "login" | "register"; presentation?: "legacy" | "v2" }) {
   // Sign-in and phone one-time code entry: Android window protection
   // (obscured touches, overlays) while this route is focused.
   useSecureWindow();
@@ -610,6 +613,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   }, [countryMenuOpen]);
   const deviceClass = getDeviceClass(width);
   const isMobileShell = deviceClass === "mobile";
+  const bottomNavHosted = useBottomNavHosted();
   const isTabletShell = deviceClass === "tablet";
   const isDesktopShell = deviceClass === "desktop";
   const isWideDesktop = isDesktopShell && width >= 1280;
@@ -2445,6 +2449,140 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     ) : null
   );
 
+  // v2 (Gojek-pattern) presentation. Presentation only: the view model carries
+  // this screen's existing state, derived values and handlers, using the same
+  // display expressions as the legacy JSX below. Every rule, side effect and
+  // handler above runs identically for both presentations. No hook may be
+  // called after this point (see auth-v2-seam.test.ts).
+  if (presentation === "v2" && !isDesktopShell) {
+    const consent: CustomerAuthV2ViewModel["phone"]["consent"] = {
+      privacyAccepted,
+      onTogglePrivacy: togglePrivacyAccepted,
+      privacyError: privacyConsentError,
+      privacyAccessibilityLabel: legalConsentAccessibilityLabel,
+      privacyFocused: legalConsentFocused,
+      onPrivacyFocus: () => setLegalConsentFocused(true),
+      onPrivacyBlur: () => setLegalConsentFocused(false),
+      privacyRowRef,
+      showsAgeRow: showsAgeAttestationRow,
+      ageAttested,
+      onToggleAge: () => setAgeAttested((attested) => !attested),
+      ageError: ageConsentError,
+      rowAccessibilityHint: consentRowAccessibilityHint,
+      standingHintVisible: socialGateBlocks && !consentPromptVisible,
+      errorVisible: consentPromptVisible,
+      message: consentPromptMessage,
+    };
+    const vm: CustomerAuthV2ViewModel = {
+      mode,
+      title,
+      phase: authPhase,
+      isMobileShell,
+      pageScrollRef,
+      banners: {
+        lineNotice: shouldShowLineAppLoginNotice(mode)
+          ? { title: lineAppLoginNoticeTitle, body: lineAppLoginNoticeBody }
+          : null,
+        providerError: providerError
+          ? { title: providerError.title, body: providerError.body }
+          : null,
+        onDismissProviderError: () => setProviderError(null),
+        mockSignIn: {
+          available: mockSignInAvailable,
+          busy: mockSignInBusy,
+          onPress: handleMockSignIn,
+        },
+      },
+      phone: {
+        label: tc(webAuthPage.phoneLabelByMode[mode]),
+        country: selectedCountry,
+        countries: webAuthPage.countries,
+        countryMenuOpen,
+        onCountryPress: handleCountryMenuToggle,
+        onCountrySelect: handleCountrySelect,
+        onCountryClose: () => setCountryMenuOpen(false),
+        countryPanelRef: countryWrapRef,
+        value: phoneLocal,
+        onChangeText: handlePhoneChange,
+        focused: phoneFocused,
+        onFocus: () => setPhoneFocused(true),
+        onBlur: () => setPhoneFocused(false),
+        onSubmit: handlePhoneSubmit,
+        disabled: authOperationBusy,
+        errorText: sendError ? tc(sendErrorCopy[sendError]) : null,
+        cooldownLabel: sendCooldownSeconds > 0 ? sendCooldownLabel : null,
+        invalidText:
+          !sendError && sendCooldownSeconds <= 0 && showLocalPhoneValidationError
+            ? tc(sendErrorCopy["invalid-phone"])
+            : null,
+        inviteSlot: <InviteCodeField />,
+        consent,
+        submitLabel: title,
+        canSubmit: canSubmitPhone,
+        busy: otpSendBusy,
+        emailLinkLabel: tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email"),
+        onEmailPress: handleOpenEmailAuth,
+      },
+      otp: {
+        maskedPhone,
+        onChangePhone: handleChangePhone,
+        value: otpInput,
+        onChangeText: handleOtpChange,
+        disabled: authOperationBusy,
+        failureText: otpFailure ? tc(getOtpFailureCopy(otpFailure)) : null,
+        sendErrorText: sendError ? tc(sendErrorCopy[sendError]) : null,
+        sendCooldownLabel: sendCooldownSeconds > 0 ? sendCooldownLabel : null,
+        canResend: canResendOtp,
+        onResend: handleOtpResend,
+        resendSecondsRemaining,
+        resendTotalSeconds: otpResendDurationSeconds,
+        resendCountdownLabel,
+        submitLabel: tc(webAuthPage.otp.next),
+        canSubmit: canSubmitOtp,
+        busy: otpSubmitBusy,
+        onSubmit: handleOtpSubmit,
+      },
+      email: {
+        emailMode,
+        email: emailInput,
+        onEmailChange: handleEmailChange,
+        password: passwordInput,
+        onPasswordChange: handlePasswordChange,
+        disabled: authOperationBusy,
+        errorText: emailError ? tc(emailAuthErrorCopy[emailError]) : null,
+        onForgotPassword: handleOpenPasswordReset,
+        resetCooldownLabel:
+          isPasswordResetSurface && resetCooldownSeconds > 0 ? resetCooldownLabel : null,
+        resetSentMask,
+        consent: isPasswordResetSurface ? null : consent,
+        canSubmit: canSubmitEmailSurface,
+        busy: emailBusy,
+        onSubmit: isPasswordResetSurface ? handleForgotPassword : handleEmailSubmit,
+        onToggleMode: handleEmailModeToggle,
+        onUsePhone: handleOpenPhoneAuth,
+      },
+      providers:
+        authSocialProviders.length > 0
+          ? {
+              list: authSocialProviders,
+              dividerText: tc(dividerText),
+              onPress: handleSocialSignIn,
+              blocked: socialConsentMissing,
+              blockedHint: consentBlockedHint,
+              disabled: socialSignInDisabled,
+              busyProviderId: socialBusyProviderId,
+              renderIcon: (provider) => <SocialProviderIcon provider={provider} />,
+            }
+          : null,
+      shell: {
+        showLegacyBottomNav: isMobileShell && !bottomNavHosted,
+        bottomInset: insets.bottom,
+        recaptchaModal: liveAuth ? recaptchaModal : null,
+      },
+    };
+    return <CustomerAuthV2View vm={vm} />;
+  }
+
   return (
     <View style={styles.viewport} testID={mode === "login" ? "login-screen" : "register-screen"}>
       <View
@@ -3164,7 +3302,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         </View>
       {/* Signed-out users land here from any bottom-nav tab (auth guard
           redirect) — keep the bar so they can always navigate away. */}
-      {isMobileShell ? <CustomerMobileBottomNav bottomInset={insets.bottom} /> : null}
+      {isMobileShell && !bottomNavHosted ? <CustomerMobileBottomNav bottomInset={insets.bottom} /> : null}
       <CustomerCookieConsentBanner isDesktop={isDesktopShell} />
       {liveAuth ? recaptchaModal : null}
     </View>

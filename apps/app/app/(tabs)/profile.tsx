@@ -7,10 +7,16 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { deferRootNavigation } from "@mobile/navigation/deferRootNavigation";
 import { CustomerProfileScreen } from "@mobile/screens/CustomerProfileScreen";
+import { CustomerMenuScreen } from "@mobile/navigation/CustomerMenuScreen";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { CustomerMeV2Screen } from "@mobile/screens/v2/me/CustomerMeV2Screen";
 
 export default function ProfileRoute() {
   const router = useRouter();
   const { isAuthed, ready } = useAuthGuardSession();
+  // v2 (phone/tablet shell) swaps only the authenticated content; desktop and
+  // legacy keep CustomerProfileScreen and every guard below is shared.
+  const shellVariant = useCustomerShellVariant();
   const loginHref = buildProtectedLoginRedirect("/profile") ?? "/login";
 
   // `/profile` lives inside `(tabs)`. `<Redirect>` cannot push the root-stack
@@ -46,13 +52,13 @@ export default function ProfileRoute() {
   }
 
   return (
-    <>
-      <CustomerProfileScreen />
+    <CustomerMenuScreen title="Me">
+      {shellVariant === "v2" ? <CustomerMeV2Screen /> : <CustomerProfileScreen />}
       {/* EAS Observe TTI: marked only on the authenticated branch. The `!ready` branch is
           a loading placeholder, and the `!isAuthed` branch is a transient card that
           router.replace()s to /login — which marks its own TTI. Marking either would
           record a screen the customer never actually got to use. Fire-once on mount. */}
       <ObserveInteractiveMarker />
-    </>
+    </CustomerMenuScreen>
   );
 }

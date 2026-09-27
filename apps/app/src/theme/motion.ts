@@ -92,6 +92,7 @@ export const motion = {
     fast: 140,
     base: 220,
     bottomNavSelection: 220,
+    bottomNavIcon: 300,
     emphasis: 320,
     heroAutoplayDelay: 3000,
     accordionChevron: 280,
@@ -111,6 +112,19 @@ export const motion = {
      */
     toast: 2500,
     toastLong: 6000,
+    /*
+     * v2 (Gojek-pattern) shell. `micro` is press-in and glyph crossfades;
+     * skeleton timings stop a fast load from flashing a skeleton at all
+     * (`skeletonDelay`) and a shown one from blinking away (`skeletonMin`).
+     * The v2 hero autoplay is longer than legacy's 3000 because Thai promo
+     * copy takes longer to read. `statusPulse` is the current-step ring.
+     */
+    micro: 90,
+    skeletonReveal: 180,
+    skeletonDelay: 150,
+    skeletonMin: 300,
+    heroAutoplayDelayV2: 4500,
+    statusPulse: 1600,
   },
   easing: {
     in: cubicBezier(0.4, 0, 1, 1),
@@ -146,6 +160,12 @@ export const motion = {
     gentle: { damping: 30, stiffness: 180, mass: 1 },
     /** Celebratory only. Under-damped on purpose. */
     bouncy: { damping: 14, stiffness: 260, mass: 1 },
+    /** Press release — light and quick (~200ms), no overshoot. */
+    press: { damping: 36, stiffness: 520, mass: 0.6 },
+    /** Tab/segment indicators travelling between cells (~330ms). */
+    indicator: { damping: 36, stiffness: 320, mass: 1 },
+    /** Bottom sheets presenting and snapping back (~350ms). */
+    sheet: { damping: 36, stiffness: 300, mass: 1 },
   },
   /*
    * WHICH verb a moment gets. `lib/haptics` has had the four verbs since the
@@ -165,6 +185,12 @@ export const motion = {
     scroll: "none",
     navigate: "none",
     listPage: "none",
+    /** Real money or a reward the server confirmed — never on tap. */
+    rewardLanded: "success",
+    valueCopied: "selection",
+    toggle: "selection",
+    pullRefresh: "none",
+    tabSelect: "none",
   },
   scale: {
     hover: 1.01,
@@ -172,13 +198,29 @@ export const motion = {
     imageHover: 1.03,
     press: 0.97,
     subtlePress: 0.98,
+    /** 0.97 of a 48dp tile moves ~1.5dp — invisible. Tiles dip further. */
+    tilePress: 0.94,
+    tabIconPress: 0.9,
+  },
+  /** Travel distances (dp) for entrances and rises; transform only. */
+  distance: {
+    enterY: 12,
+    toastY: 16,
+    cardRiseY: 24,
   },
   bottomNavSelection: {
     inactiveIconOffsetY: 1,
     inactiveIconScale: 0.96,
     inactiveDotScale: 0.5,
   },
+  bottomNavBarSelection: {
+    indicatorStartScale: 0.6,
+    iconLiftY: -3,
+    iconPeakScale: 1.12,
+  },
   staggerStep: 50,
+  /** A stagger never runs past this many items (~300ms in total). */
+  staggerMaxItems: 6,
 } as const;
 
 type InteractionTransformOptions = {

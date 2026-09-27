@@ -5,8 +5,22 @@ import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
+import { CustomerActivityV2Screen } from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
+import { CustomerMenuScreen } from "@mobile/navigation/CustomerMenuScreen";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 
 export default function WalletRoute() {
+  return (
+    <CustomerMenuScreen title="Activity">
+      <WalletContent />
+    </CustomerMenuScreen>
+  );
+}
+
+function WalletContent() {
+  // v2 (phone/tablet only; desktop always reads "legacy") swaps the screen and
+  // nothing else: the auth guard, loading state and redirect below are shared.
+  const variant = useCustomerShellVariant();
   const { isAuthed, ready } = useAuthGuardSession();
 
   // `/wallet` self-guards like the profile tab: keep the route in the root stack
@@ -19,12 +33,16 @@ export default function WalletRoute() {
   }
 
   if (!isAuthed) {
-    return <Redirect href={(buildProtectedLoginRedirect("/wallet") ?? "/login") as never} />;
+    return (
+      <Redirect
+        href={(buildProtectedLoginRedirect("/wallet") ?? "/login") as never}
+      />
+    );
   }
 
   return (
     <>
-      <CustomerWalletScreen />
+      {variant === "v2" ? <CustomerActivityV2Screen /> : <CustomerWalletScreen />}
       {/* EAS Observe TTI: `/wallet` is a cold-start landing in its own right — LINE and
           Telegram Mini App handoffs and shared deep links open it directly. Marked only
           on this branch: the `!ready` branch above is a loading placeholder (not

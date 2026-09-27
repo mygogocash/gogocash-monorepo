@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Marker-owned dev/staging acceptance for policy/category integrity (#349/#350).
+# Marker-owned preview-lane acceptance for policy/category integrity (#349/#350).
 # Default invocation is deliberately inert. Hosted work needs every gate below.
 
 set -Eeuo pipefail
@@ -8,7 +8,7 @@ if [[ "${EXECUTE:-0}" != "1" ]]; then
   cat <<'EOF'
 Policy category integrity QA plan (DRY RUN ONLY; NO NETWORK; NO WRITES)
 
-This is a two-stage, dev-first harness:
+This is a single-stage harness for the preview lane (ENVIRONMENT=preview):
   1. PHASE=prepare-retire creates a marker-owned category and Default banner,
      proves aggregate replay, proves an exact referenced-retire 409 through a
      retained alias, runs real Admin same-origin save/lifecycle mutations, and
@@ -17,10 +17,12 @@ This is a two-stage, dev-first harness:
      signed upstream removal, explicitly removes the exact signed disabled
      local fixture, purges with a superadmin token, and verifies final absence.
 
-Both phases require exact dev/staging URLs, Railway deployment proof matching
-CANDIDATE_SHA, an explicit Mongo target fingerprint, backup evidence, writer-
-drain confirmation, marker ownership, and signed evidence. Staging additionally
-requires signed passing dev evidence from the same SHA.
+Both phases require ENVIRONMENT=preview, the exact preview API and Admin URLs,
+Railway deployment proof matching ENVIRONMENT and CANDIDATE_SHA, an explicit
+Mongo target fingerprint, backup evidence, writer-drain confirmation, marker
+ownership, and signed evidence. dev and staging are retired and refused. The
+signed preview prepare-retire evidence is the receipt for the production-
+promote review; this harness never writes to production.
 EOF
   exit 0
 fi
@@ -43,7 +45,6 @@ MONGO_TARGET_FINGERPRINT="${MONGO_TARGET_FINGERPRINT:-}"
 BACKUP_EVIDENCE_FILE="${BACKUP_EVIDENCE_FILE:-}"
 WRITER_DRAIN_CONFIRM="${WRITER_DRAIN_CONFIRM:-}"
 QA_EVIDENCE_HMAC_KEY="${QA_EVIDENCE_HMAC_KEY:-}"
-DEV_EVIDENCE_FILE="${DEV_EVIDENCE_FILE:-}"
 PREPARE_EVIDENCE_FILE="${PREPARE_EVIDENCE_FILE:-}"
 ADMIN_JWT="${ADMIN_JWT:-}"
 SUPERADMIN_JWT="${SUPERADMIN_JWT:-}"
@@ -67,16 +68,21 @@ case "$PHASE" in
   *) refuse 'PHASE must be prepare-retire or purge' ;;
 esac
 
+# The declared environment must be exactly the name Railway attests on
+# /offer/deployment-proof. Railway runs only preview and production, so preview
+# is the one accepted lane; dev and staging are retired names and are refused
+# here, before any network, database or file work. admin-staging is a live
+# alias of the preview Admin service and its NEXTAUTH host; its identity is
+# proven by the Admin proxy's deployment proof, not by its hostname.
 case "$ENVIRONMENT" in
-  dev)
-    EXPECTED_API_URL='https://api-staging.gogocash.co'
+  preview)
+    EXPECTED_API_URL='https://api-preview.gogocash.co'
     EXPECTED_ADMIN_URL='https://admin-staging.gogocash.co'
     ;;
-  staging)
-    EXPECTED_API_URL='https://api-staging.gogocash.co'
-    EXPECTED_ADMIN_URL='https://admin-staging.gogocash.co'
+  dev | staging)
+    refuse "ENVIRONMENT=$ENVIRONMENT is retired: Railway has no dev or staging lane; use ENVIRONMENT=preview with API_URL=https://api-preview.gogocash.co"
     ;;
-  *) refuse 'ENVIRONMENT must be dev or staging' ;;
+  *) refuse 'ENVIRONMENT must be preview' ;;
 esac
 
 [[ "$API_URL" == "$EXPECTED_API_URL" ]] ||
@@ -171,10 +177,6 @@ if [[ "$PHASE" == 'prepare-retire' ]]; then
     refuse 'POLICY_QA_FAILURE_INJECTION_SECRET must contain at least 32 characters'
   [[ "$POLICY_QA_FAILURE_CONFIRM" == "run-policy-failure-injection:${ENVIRONMENT}:${CANDIDATE_SHA}:${FAILURE_MARKER}:${FAILURE_REQUEST_KEY}:${MONGO_TARGET_FINGERPRINT}" ]] ||
     refuse 'POLICY_QA_FAILURE_CONFIRM does not authorize the exact after-Put proof'
-  if [[ "$ENVIRONMENT" == 'staging' ]]; then
-    [[ -f "$DEV_EVIDENCE_FILE" ]] ||
-      refuse 'staging requires signed DEV_EVIDENCE_FILE from the same SHA'
-  fi
 else
   EXPECTED_CONFIRM="purge-policy-category-integrity-qa:${ENVIRONMENT}:${CANDIDATE_SHA}:${QA_MARKER}:${MONGO_TARGET_FINGERPRINT}"
   [[ -n "$SUPERADMIN_JWT" ]] || refuse 'SUPERADMIN_JWT is required for purge'
@@ -220,20 +222,19 @@ const actual = createHmac('sha256', process.env.QA_EVIDENCE_HMAC_KEY)
   .update(JSON.stringify(payload)).digest('hex');
 if (typeof signature !== 'string' || signature.length !== actual.length ||
     !timingSafeEqual(Buffer.from(signature), Buffer.from(actual))) process.exit(2);
+// Every verification binds the exact marker and Mongo target; there is no
+// cross-target (dev -> staging) evidence left that may skip either binding.
+if (!process.env.EXPECTED_TARGET || !process.env.EXPECTED_MARKER) process.exit(3);
 if (payload.schema !== 'gogocash.policy-category-qa.v2' ||
     payload.phase !== process.env.EXPECTED_PHASE ||
     payload.environment !== process.env.EXPECTED_ENVIRONMENT ||
     payload.candidate_sha !== process.env.CANDIDATE_SHA ||
-    (process.env.EXPECTED_TARGET && payload.mongo_target_fingerprint !== process.env.EXPECTED_TARGET) ||
-    (process.env.EXPECTED_MARKER && payload.marker !== process.env.EXPECTED_MARKER) ||
+    payload.mongo_target_fingerprint !== process.env.EXPECTED_TARGET ||
+    payload.marker !== process.env.EXPECTED_MARKER ||
     payload.passed !== true) process.exit(3);
 NODE
 }
 
-if [[ "$ENVIRONMENT" == 'staging' && "$PHASE" == 'prepare-retire' ]]; then
-  verify_evidence "$DEV_EVIDENCE_FILE" prepare-retire dev '' '' ||
-    refuse 'DEV_EVIDENCE_FILE is invalid, stale, or from another SHA/target contract'
-fi
 if [[ "$PHASE" == 'purge' ]]; then
   verify_evidence "$PREPARE_EVIDENCE_FILE" prepare-retire "$ENVIRONMENT" "$QA_MARKER" "$MONGO_TARGET_FINGERPRINT" ||
     refuse 'PREPARE_EVIDENCE_FILE signature or ownership is invalid'
@@ -265,6 +266,20 @@ read -r DEPLOYED_ENVIRONMENT DEPLOYED_REVISION < <(
 ) || refuse 'deployment proof schema is invalid'
 [[ "$DEPLOYED_ENVIRONMENT" == "$ENVIRONMENT" ]] || refuse 'deployed environment does not match ENVIRONMENT'
 [[ "$DEPLOYED_REVISION" == "$CANDIDATE_SHA" ]] || refuse 'deployed revision does not match CANDIDATE_SHA'
+
+# prepare-retire ends with a signed-in Admin UI check. Probe the Admin sign-in
+# page read-only before the first hosted write: behind Cloudflare Access the run
+# would otherwise create fixtures and fail at the UI step with CLEANUP REQUIRED
+# (blocker 2 in docs/policy-category-integrity-rollout.md).
+if [[ "$PHASE" == 'prepare-retire' ]]; then
+  ADMIN_PROBE="$(curl -sS -o /dev/null --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+    -w '%{http_code} %{redirect_url}' "$ADMIN_URL/signin")" || refuse 'Admin sign-in probe failed'
+  read -r ADMIN_PROBE_STATUS ADMIN_PROBE_REDIRECT <<<"$ADMIN_PROBE"
+  [[ "${ADMIN_PROBE_REDIRECT:-}" != *'cloudflareaccess.com'* ]] ||
+    refuse 'Admin UI is behind Cloudflare Access; resolve blocker 2 in docs/policy-category-integrity-rollout.md before prepare-retire'
+  [[ "${ADMIN_PROBE_STATUS:-}" == '200' ]] ||
+    refuse "Admin sign-in page returned HTTP ${ADMIN_PROBE_STATUS:-none}; the Admin UI phase cannot run"
+fi
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/policy-category-qa.XXXXXX")"
 AUTH_CFG="$TMP_DIR/auth.cfg"

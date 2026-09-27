@@ -92,6 +92,13 @@ import {
   isWebMcpEnabled,
 } from "@mobile/config/featureFlags";
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { ShopDetailV2Body } from "@mobile/screens/v2/shop/ShopDetailV2Body";
+import { ShopDetailV2Skeleton } from "@mobile/screens/v2/shop/ShopDetailV2Skeleton";
+import { ShopV2CashbackTips } from "@mobile/screens/v2/shop/ShopV2CashbackTips";
+import { ShopV2QuestCard } from "@mobile/screens/v2/shop/ShopV2QuestCard";
+import { ShopV2ReferralCard } from "@mobile/screens/v2/shop/ShopV2ReferralCard";
+import { ShopV2RelatedBrands } from "@mobile/screens/v2/shop/ShopV2RelatedBrands";
 import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
 import type { CashbackActivationLastStage } from "@gogocash/analytics-schema";
@@ -143,7 +150,11 @@ import {
 import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
+import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
+import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
@@ -269,6 +280,12 @@ export function CustomerShopDetailScreen({
   // canDualPane retained for foldable contract; shop dual-pane disabled for now to prevent mock "All Shops" directory bug.
   const embeddedInDualPane = false && windowLayout.canDualPane;
   const showBottomNav = !isDesktop && !embeddedInDualPane;
+  // v2 (Gojek-pattern) phone/tablet body — presentation only, in its own files
+  // under screens/v2/shop. Everything it calls back into stays in this
+  // controller. Desktop is always legacy (the hook resolves it at 1024).
+  const shellVariant = useCustomerShellVariant();
+  const showV2Body =
+    shellVariant === "v2" && !isDesktop && !embeddedInDualPane;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
   const [redirectFailed, setRedirectFailed] = useState(false);
@@ -333,22 +350,25 @@ export function CustomerShopDetailScreen({
     resourceId: "merchantCoupons",
   });
   const coupons = mapPublicShopCoupons(couponResource.data);
+  // Category-policy terms carry per-locale translations; without the member's
+  // locale they always resolved to English.
+  const { locale } = useLocale();
   const shopTerms = resolveShopTerms({
     customTerms: shop.customTerms,
     fallback: shop.terms,
+    locale,
     noteToUser: shop.noteToUser,
     policyPayload: policyResource.data,
     source: merchantResource.source,
   });
 
-  // Share the merchant referral link, then confirm with a transient toast + success haptic.
-  // Reuses the existing translated "Copied to clipboard" string (tc reverse-looks it up to
-  // the walletTransactionsCopied catalog key -> Thai "คัดลอกแล้ว"), so no new copy is added.
-  // The mock has no real shareable URL yet, so this is the affordance + feedback wiring.
-  const handleShareReferral = () => {
-    toast.show(tc("Copied to clipboard"));
-    void haptics.success();
-  };
+  // Copy the member's OWN invite link (the one attribution credits — same source
+  // as /referral), then confirm with a transient toast + success haptic. This used
+  // to toast "Copied" while copying nothing. Reuses the translated "Copied to
+  // clipboard" string (walletTransactionsCopied -> Thai "คัดลอกแล้ว"); a failed
+  // copy says so and never claims success. The handler itself sits below the
+  // session snapshot, because a guest is sent to sign in instead.
+  const inviteLink = useReferralInviteLink();
 
   // Mint the per-user tracked link while the redirect overlay plays:
   // the raw tracking_link carries no aff_sub, so conversions through it cannot
@@ -362,6 +382,32 @@ export function CustomerShopDetailScreen({
   if (!screenOwnerRef.current && snapshotIdentity) {
     screenOwnerRef.current = snapshotIdentity;
   }
+  // Share now. A guest has no invite link of their own, so they sign in and
+  // come back to this shop — never a copied demo link or a false "Copied". A
+  // member copies their own link; a link that is not ready yet reports the
+  // copy failure instead of claiming success.
+  const handleShareReferral = () => {
+    if (authReady && !isAuthed) {
+      const callback =
+        liveXtra && xtraShopId
+          ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
+          : `/shop/${shop.id}`;
+      router.push(buildLoginRedirectWithCallback(callback) as never);
+      return;
+    }
+    if (!authReady || !hasSessionIdentity || !inviteLink.inviteUrl) {
+      toast.show(tc(toastErrorMessages.copyFailed), { variant: "error" });
+      return;
+    }
+    void copyToClipboard(inviteLink.inviteUrl).then((ok) => {
+      if (!ok) {
+        toast.show(tc(toastErrorMessages.copyFailed), { variant: "error" });
+        return;
+      }
+      toast.show(tc("Copied to clipboard"));
+      void haptics.success();
+    });
+  };
   type ClickoutAttempt = {
     identity: MobileSessionIdentity;
     route: string | null;
@@ -1008,7 +1054,14 @@ export function CustomerShopDetailScreen({
           candidate.codeEnabled === false &&
           Boolean(candidate.destinationUrl),
       );
-      if (coupon) beginCouponRedirect(coupon);
+      if (coupon) {
+        // The pre-login tap already emitted started/abandoned; the resumed
+        // click-out still has to carry the coupon destination through to
+        // affiliate_link_opened (host/kind), exactly like a direct coupon tap.
+        activationStartedAtRef.current = Date.now();
+        activationDestinationUrlRef.current = coupon.destinationUrl ?? undefined;
+        beginCouponRedirect(coupon);
+      }
       return;
     }
     beginShopNowRedirect();
@@ -1067,7 +1120,9 @@ export function CustomerShopDetailScreen({
           "This merchant does not have active cashback details yet.",
         )}
         emptyTitle={tc("No merchant details yet")}
-        loadingSkeleton={<ShopDetailSkeleton />}
+        loadingSkeleton={
+          showV2Body ? <ShopDetailV2Skeleton /> : <ShopDetailSkeleton />
+        }
         resource={merchantResource}
         resourceLabel="merchant details"
       />
@@ -1238,7 +1293,77 @@ export function CustomerShopDetailScreen({
     </View>
   );
 
-  const detailBody = isDesktop ? desktopDetailBody : phoneDetailBody;
+  // The v2 body reuses this screen's handlers and state as-is: Shop Now is
+  // handleShopNow (the sticky bar is the page's only Shop Now), coupons go
+  // through handleUseCoupon, and the redirect overlay below stays the wall.
+  const v2PhoneDetailBody = showV2Body ? (
+    <ShopDetailV2Body
+      authReady={authReady}
+      isXtra={liveXtra}
+      bestRate={compareVisible && compareOutcome === "win"}
+      compareSlot={
+        compareVisible && shopbackView ? (
+          compareDemoted ? (
+            <CompareShopSection
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          ) : (
+            <CompareVsCard
+              beatsShopback={compareOutcome === "win"}
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          )
+        ) : null
+      }
+      couponStatus={couponResource.status}
+      coupons={coupons}
+      dock={
+        showBottomNav ? (
+          <CustomerMobileBottomNav
+            activeRouteId={undefined}
+            bottomInset={insets.bottom}
+          />
+        ) : null
+      }
+      insets={insets}
+      isAuthed={isAuthed}
+      onRetryCoupons={couponResource.retry}
+      onShopNow={handleShopNow}
+      onUseCoupon={handleUseCoupon}
+      questSlot={
+        <ShopV2QuestCard
+          banner={shop.questBanner}
+          source={questBannerAssets[shop.questBanner.imageAsset]}
+        />
+      }
+      redirecting={redirecting}
+      referralSlot={
+        <ShopV2ReferralCard
+          bonusPercent={referralBonusPercent}
+          onShare={handleShareReferral}
+          referralCopy={referralCopy}
+        />
+      }
+      refreshControl={refreshControl}
+      relatedSlot={
+        <ShopExploreRelated
+          excludeShopId={shop.id}
+          isPlatform={shop.isPlatform === true}
+          platformOfferId={shop.id}
+          variant="v2"
+        />
+      }
+      shop={shop}
+      terms={shopTerms}
+      tipsSlot={<ShopV2CashbackTips shop={shop} />}
+    />
+  ) : null;
+
+  const detailBody = isDesktop
+    ? desktopDetailBody
+    : (v2PhoneDetailBody ?? phoneDetailBody);
 
   const redirectOverlay = redirecting ? (
     <ShopRedirectOverlay
@@ -1884,10 +2009,13 @@ function ShopExploreRelated({
   excludeShopId,
   isPlatform,
   platformOfferId,
+  variant = "legacy",
 }: {
   excludeShopId: string;
   isPlatform: boolean;
   platformOfferId: string;
+  /** "v2" hands the same rows to the v2 kit renderer; the feeds stay here. */
+  variant?: "legacy" | "v2";
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
@@ -1968,6 +2096,17 @@ function ShopExploreRelated({
         : null,
     ).slice(0, 6);
   }, [isPlatform, platformDealsResource.data, platformDealsResource.source]);
+
+  if (variant === "v2") {
+    return (
+      <ShopV2RelatedBrands
+        isPlatform={isPlatform}
+        platformDeals={platformDeals}
+        platformShops={platformShops}
+        relatedBrands={relatedBrands}
+      />
+    );
+  }
 
   const renderRail = (
     title: string,

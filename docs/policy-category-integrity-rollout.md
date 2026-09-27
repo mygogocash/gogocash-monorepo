@@ -25,14 +25,46 @@ fingerprint + `POLICY_CATEGORY_INTEGRITY_PRODUCTION_AUTHORIZE` sentinel).
 - Production apply remains fail-closed without the authorize sentinel and the
   reviewed fingerprint; do not broaden that allowlist without a fresh dry-run.
 
+The status above is historical. It predates the retirement of the dev and
+staging Railway lanes.
+
+## Hosted QA environment identity (as of 2026-09-27)
+
+Railway runs exactly two environments, `preview` and `production`. The hosted
+QA harness (`scripts/policy-category-integrity-qa.sh` and
+`scripts/staging-policy-lifecycle-qa.sh`) therefore accepts exactly one
+environment name:
+
+- `ENVIRONMENT=preview`. This is the exact value `GET /offer/deployment-proof`
+  reports from Railway's `RAILWAY_ENVIRONMENT_NAME`.
+- `API_URL=https://api-preview.gogocash.co`, exactly.
+- `ADMIN_URL=https://admin-staging.gogocash.co`, exactly. It is a live alias of
+  the preview Admin service and its documented `NEXTAUTH_URL` host. The Admin
+  proxy's deployment proof, not the hostname, binds it to the preview API and
+  the exact SHA.
+- `ENVIRONMENT=dev` and `ENVIRONMENT=staging` are retired. Both scripts refuse
+  them with exit 64 before any network, database or file work.
+  `api-staging.gogocash.co` is dead.
+- Every marker, operator confirmation and signed evidence file carries
+  `preview`, for example `policy-qa-preview-...` and
+  `run-policy-category-integrity-qa:preview:...`. The evidence schema
+  `gogocash.policy-category-qa.v2` is unchanged; its `environment` field is
+  verified on every read.
+- There is one stage. The former dev-then-staging promotion no longer exists
+  because there is no second non-production lane. CI unit specs cover what the
+  dev stage used to cover before merge.
+
+Two founder decisions still block a full preview run. See
+[Known blockers](#known-blockers-founder-decisions-pending).
+
 ## Non-negotiable safety contract
 
 - MongoDB must report replica-set or mongos topology with session support.
 - The migration dry run is zero-write. Apply is permitted only after a reviewed
   empty quarantine, a verified backup, and all old writer binaries are drained.
 - Railway `GET /offer/deployment-proof` must attest the requested environment
-  and the exact 40-character `CANDIDATE_SHA` before the QA harness makes any
-  hosted mutation.
+  (`preview`) and the exact 40-character `CANDIDATE_SHA` before the QA harness
+  makes any hosted mutation.
 - The QA checkout, script, and hosted Playwright spec must be tracked, clean,
   and byte-identical to that SHA.
 - Every fixture is marker-owned. The harness never selects an existing human
@@ -145,6 +177,12 @@ export WRITER_DRAIN_CONFIRM="drained-old-writers:${ENVIRONMENT}:${CANDIDATE_SHA}
 
 ## 2. Mandatory migration dry run and apply
 
+**Precondition for a preview QA run:** the preview database must already
+report the ready v2 `category-integrity` marker. The migration script labels
+its own target (`dev`, `staging` or `production`) and refuses `preview`, so it
+cannot be run against the preview database as written (see the note at the
+end of this section).
+
 Run from `apps/api` with Node 26:
 
 ```bash
@@ -156,7 +194,7 @@ backfill, and `quarantine: []`. Do not apply unexplained quarantine rows.
 
 ```bash
 export POLICY_CATEGORY_INTEGRITY_APPLY=1
-export POLICY_CATEGORY_INTEGRITY_ENVIRONMENT="$ENVIRONMENT" # dev or staging
+export POLICY_CATEGORY_INTEGRITY_ENVIRONMENT='<migration label: dev, staging or production>' # never "$ENVIRONMENT": the migration refuses preview (note below)
 export POLICY_CATEGORY_INTEGRITY_TARGET_FINGERPRINT="$MONGO_TARGET_FINGERPRINT"
 export POLICY_CATEGORY_INTEGRITY_CANDIDATE_SHA="$CANDIDATE_SHA"
 # Set POLICY_CATEGORY_INTEGRITY_WRITER_DRAIN_EVIDENCE_FILE,
@@ -168,6 +206,14 @@ node scripts/policy-category-integrity-migration.cjs --apply
 
 Apply publishes readiness last. If interrupted, keep writers drained, retain
 the failed marker, investigate, rerun dry-run, and resume idempotently.
+
+Note: the migration script's own environment label is separate from the QA
+harness. `policy-category-integrity-migration.cjs` still accepts only `dev`,
+`staging` or `production`, and this preview identity change does not modify
+it. It refuses `preview`. Before a preview QA run, confirm that the preview
+database already reports the ready v2 `category-integrity` marker. If it does
+not, a preview apply needs a reviewed change to the migration script's
+environment gate first.
 
 ## 3. Prepare the controlled upstream Involve fixture and removal hook
 
@@ -218,8 +264,9 @@ Prepare evidence cannot pass without this proof. The API exposes
 disarm one short-lived `after-media-put-before-db-commit` failure. It is denied
 by default and in production. Enabling it requires all of:
 
-- Railway environment exactly `dev` or `staging` and its exact 40-character
-  `RAILWAY_GIT_COMMIT_SHA` in the body;
+- Railway environment exactly `preview` and its exact 40-character
+  `RAILWAY_GIT_COMMIT_SHA` in the body. `dev` and `staging` runtimes are denied,
+  and production is always denied;
 - `POLICY_QA_FAILURE_INJECTION_ENABLED=policy-qa-failure-injection-v1`;
 - `POLICY_QA_FAILURE_INJECTION_SECRET` containing at least 32 bytes;
 - support-or-higher admin authentication;
@@ -253,34 +300,50 @@ The safe default is always inert:
 It prints `NO NETWORK; NO WRITES` and creates no temp or evidence directory.
 
 For a real run, use a unique marker such as
-`policy-qa-dev-20260717t120000z-alice`. The admin token must be approver-or-
+`policy-qa-preview-20260927t120000z-alice`. The admin token must be approver-or-
 higher because the phase creates and deletes its marker-owned reference offer.
 The UI credentials are used only by real Playwright against the real Admin and
 API; the spec installs no route mocks.
 
+Preview is the shared release lane, so plan the run:
+
+- The admin-staging, app-staging and preview fronts and the auto-promoted main
+  lane all read the preview database. QA fixtures are briefly visible there.
+  Writer drain means draining the shared preview lane, so pick a quiet window.
+- Pause automerge and preview promotion for the whole run. A main push
+  redeploys preview mid-run, which drops the in-memory failure-injection arm.
+  Checks then fail closed but can leave `CLEANUP REQUIRED` fixtures.
+- The preview database is literally named `test`. `MONGO_URI` must name it
+  explicitly (`.../test`). Never use `/gogocash`, which is the near-empty
+  split-brain database.
+- Setting `POLICY_QA_FAILURE_INJECTION_ENABLED` and
+  `POLICY_QA_FAILURE_INJECTION_SECRET` on `gogocash-api-preview` is a live
+  configuration change that needs explicit authorization. Unset both again
+  after the exercise, and check presence only, never the value.
+
 ```bash
 export EXECUTE=1
 export PHASE=prepare-retire
-export ENVIRONMENT=dev
-export API_URL=https://api-staging.gogocash.co
+export ENVIRONMENT=preview
+export API_URL=https://api-preview.gogocash.co
 export ADMIN_URL=https://admin-staging.gogocash.co
 export CANDIDATE_SHA='<40-char deployed SHA>'
 export QA_OWNER=alice
-export QA_MARKER=policy-qa-dev-20260717t120000z-alice
-export MONGO_URI='<explicit dev database URI>'
+export QA_MARKER=policy-qa-preview-20260927t120000z-alice
+read -rs -p 'MONGO_URI (explicit preview database URI ending in /test): ' MONGO_URI; echo; export MONGO_URI
 export MONGO_TARGET_FINGERPRINT='<reviewed dry-run fingerprint>'
 export BACKUP_EVIDENCE_FILE='<verified backup evidence file>'
 export WRITER_DRAIN_CONFIRM="drained-old-writers:${ENVIRONMENT}:${CANDIDATE_SHA}:${MONGO_TARGET_FINGERPRINT}"
-export QA_EVIDENCE_HMAC_KEY='<secret, at least 32 characters>'
-export ADMIN_JWT='<approver-or-higher API token>'
-export ADMIN_UI_EMAIL='<real dev admin email>'
-export ADMIN_UI_PASSWORD='<real dev admin password>'
+read -rs -p 'QA_EVIDENCE_HMAC_KEY (secret, at least 32 characters): ' QA_EVIDENCE_HMAC_KEY; echo; export QA_EVIDENCE_HMAC_KEY
+read -rs -p 'ADMIN_JWT (approver-or-higher API token): ' ADMIN_JWT; echo; export ADMIN_JWT
+export ADMIN_UI_EMAIL='<real preview admin email>'
+read -rs -p 'ADMIN_UI_PASSWORD (real preview admin password): ' ADMIN_UI_PASSWORD; echo; export ADMIN_UI_PASSWORD
 export INVOLVE_QA_OFFER_ID='<controlled upstream numeric offer id>'
 export INVOLVE_SYNC_CONFIRM="sync-involve-qa:${ENVIRONMENT}:${QA_MARKER}:${INVOLVE_QA_OFFER_ID}"
 export INVOLVE_REMOVE_HOOK='scripts/<reviewed-involve-remove-hook>.sh'
 export INVOLVE_REMOVE_HOOK_SHA256='<reviewed hook SHA-256>'
 export INVOLVE_REMOVE_CONFIRM="remove-involve-qa:${ENVIRONMENT}:${CANDIDATE_SHA}:${QA_MARKER}:${INVOLVE_QA_OFFER_ID}:${INVOLVE_REMOVE_HOOK_SHA256}"
-export POLICY_QA_FAILURE_INJECTION_SECRET='<same 32-byte-or-longer value configured on the target API>'
+read -rs -p 'POLICY_QA_FAILURE_INJECTION_SECRET (same 32-byte-or-longer value configured on the target API): ' POLICY_QA_FAILURE_INJECTION_SECRET; echo; export POLICY_QA_FAILURE_INJECTION_SECRET
 export POLICY_QA_FAILURE_CONFIRM="run-policy-failure-injection:${ENVIRONMENT}:${CANDIDATE_SHA}:${QA_MARKER}-failure:${QA_MARKER}-failure-after-put:${MONGO_TARGET_FINGERPRINT}"
 export QA_CONFIRM="run-policy-category-integrity-qa:${ENVIRONMENT}:${CANDIDATE_SHA}:${QA_MARKER}:${MONGO_TARGET_FINGERPRINT}"
 ./scripts/policy-category-integrity-qa.sh
@@ -339,23 +402,12 @@ The signed output is
 `evidence/policy-category-integrity/<marker>-prepare-retire.json`. Preserve it;
 it is required for post-retention purge.
 
-## 5. Promote the same SHA to staging
+## 5. Production-promote receipt
 
-Do not start staging until dev has a signed passing prepare-retire evidence
-file. Use a distinct staging marker and staging Mongo fingerprint/backup. Set:
-
-```bash
-export ENVIRONMENT=staging
-export API_URL=https://api-staging.gogocash.co
-export ADMIN_URL=https://admin-staging.gogocash.co
-export DEV_EVIDENCE_FILE='<signed passing dev prepare-retire evidence>'
-```
-
-Keep `CANDIDATE_SHA` identical to dev. The HMAC verifier checks the dev file's
-signature, phase, environment, pass status, and SHA. It intentionally does not
-require the dev and staging Mongo fingerprints to match; they are different
-targets. Repeat backup, writer drain, dry-run, apply, deploy, and the entire
-prepare-retire phase.
+There is no second non-production lane to promote through. The signed preview
+prepare-retire evidence is the receipt for the human production-promote review
+of that exact `CANDIDATE_SHA`. The harness never writes to production, and
+production acceptance is not part of this script.
 
 ## 6. Separately authorized post-30-day purge
 
@@ -367,19 +419,19 @@ Use a superadmin token:
 ```bash
 export EXECUTE=1
 export PHASE=purge
-export ENVIRONMENT=dev # or staging, matching the evidence
-export API_URL=https://api-staging.gogocash.co
+export ENVIRONMENT=preview
+export API_URL=https://api-preview.gogocash.co
 export ADMIN_URL=https://admin-staging.gogocash.co
 export CANDIDATE_SHA='<same accepted SHA>'
 export QA_OWNER=alice
 export QA_MARKER='<exact marker from prepare-retire>'
-export MONGO_URI='<same explicit database URI>'
+read -rs -p 'MONGO_URI (same explicit database URI): ' MONGO_URI; echo; export MONGO_URI
 export MONGO_TARGET_FINGERPRINT='<same target fingerprint>'
 export BACKUP_EVIDENCE_FILE='<fresh verified backup evidence file>'
 export WRITER_DRAIN_CONFIRM="drained-old-writers:${ENVIRONMENT}:${CANDIDATE_SHA}:${MONGO_TARGET_FINGERPRINT}"
-export QA_EVIDENCE_HMAC_KEY='<same evidence key>'
+read -rs -p 'QA_EVIDENCE_HMAC_KEY (same evidence key): ' QA_EVIDENCE_HMAC_KEY; echo; export QA_EVIDENCE_HMAC_KEY
 export PREPARE_EVIDENCE_FILE='<signed prepare-retire evidence>'
-export SUPERADMIN_JWT='<superadmin API token>'
+read -rs -p 'SUPERADMIN_JWT (superadmin API token): ' SUPERADMIN_JWT; echo; export SUPERADMIN_JWT
 export INVOLVE_QA_OFFER_ID='<same upstream fixture id>'
 export QA_CONFIRM="purge-policy-category-integrity-qa:${ENVIRONMENT}:${CANDIDATE_SHA}:${QA_MARKER}:${MONGO_TARGET_FINGERPRINT}"
 ./scripts/policy-category-integrity-qa.sh
@@ -399,6 +451,53 @@ absence, and remove exact category-owned command/cleanup QA journals. Final
 Mongo audit requires category, policy, offers, media, command, and cleanup rows
 to be absent while original and renamed aliases remain inactive permanent
 tombstones. It writes separately signed purge evidence.
+
+Purge is currently blocked on preview; see
+[Known blockers](#known-blockers-founder-decisions-pending).
+
+## Known blockers (founder decisions pending)
+
+Both items below stay fail-closed. The harness has no bypass for either, and
+neither may be worked around by editing a gate, reusing evidence from another
+SHA, or forcing a Railway deployment.
+
+1. **The 30-day purge requires same-SHA binding, but preview auto-promotes.**
+   `PHASE=purge` requires three things to be equal: the deployed Railway
+   revision, `CANDIDATE_SHA` (which must also equal local `HEAD` with
+   byte-identical tracked QA artifacts), and the signed prepare evidence's
+   `candidate_sha`. Purge can only run once `purge_after` has passed, at least
+   30 days after prepare. Every main push auto-promotes preview, so the
+   deployed revision will almost certainly have moved by then.
+   - What the operator sees: purge refuses with
+     `deployed revision does not match CANDIDATE_SHA`. If `CANDIDATE_SHA` is
+     moved to the new SHA, it refuses with
+     `PREPARE_EVIDENCE_FILE signature or ownership is invalid` instead.
+   - What stays behind: the retired marker category, its permanent tombstones
+     and the exact disabled Involve fixture. Retired categories are excluded
+     from active selectors.
+   - Options for the founder decision:
+     - hold preview at the prepare SHA for 30 days, which is not realistic; or
+     - redesign purge to bind the prepare evidence SHA, the current deployed
+       SHA and equal hashes of the tracked QA artifacts. That is a contract
+       change and is not part of the preview identity port.
+2. **Cloudflare Access blocks the Playwright Admin UI phase.** The Admin custom
+   domains sit behind Cloudflare Access. Browser sign-in at
+   `${ADMIN_URL}/signin` gets the Access login redirect instead of the Admin
+   sign-in page.
+   - When it fails: step 8 of prepare-retire. This is after the after-Put
+     failure proof, the marker-owned category create and the retained-alias
+     rename have already run.
+   - What stays behind: the exit trap deletes a pending reference offer and
+     prints `CLEANUP REQUIRED: marker=... category_id=...` for the unretired
+     category. Clean it up with Rollback step 3.
+   - Until a founder decision lands, do not start a preview prepare-retire
+     run. The candidate fix is a Cloudflare Access service token
+     (`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`, the names
+     `scripts/railway-acceptance.sh` uses) with these limits:
+     - scoped to the Admin origin only;
+     - never set as global Playwright `extraHTTPHeaders`;
+     - passed through the environment, never argv, and never printed or
+       recorded in evidence.
 
 ## Rollback
 
