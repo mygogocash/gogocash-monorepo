@@ -350,7 +350,136 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       approvedWeek: 3,
       rejectedWeek: 1,
       avgResolutionHours: 6.5,
+      avgHoursToSubmit: null,
+      partnerOutcome: null,
     });
+  });
+
+  it('stats > given claims submitted in the date range > then reports the average hours from filing to Submit', async () => {
+    const model = makeModel();
+    model.find = jest.fn().mockReturnValue(
+      queryReturning([
+        {
+          order_id: '260924USU7E6K4',
+          createdAt: new Date('2026-09-20T02:00:00.000Z'),
+          partner_submitted_at: new Date('2026-09-20T04:00:00.000Z'),
+        },
+        {
+          order_id: '250918QK7XT3MB',
+          createdAt: new Date('2026-09-21T02:00:00.000Z'),
+          partner_submitted_at: new Date('2026-09-21T07:00:00.000Z'),
+        },
+      ]),
+    );
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    const stats = await service.getStats(undefined, {
+      from: '2026-09-01',
+      to: '2026-09-30',
+    });
+
+    expect(stats.avgHoursToSubmit).toBe(3.5);
+    // Same claims as the Approved / Rejected cards: submitted, filed in range.
+    expect(model.find.mock.calls[0][0]).toEqual({
+      partner_submitted_at: { $ne: null },
+      createdAt: {
+        $gte: new Date('2026-09-01T00:00:00.000Z'),
+        $lte: new Date('2026-09-30T23:59:59.999Z'),
+      },
+    });
+  });
+
+  it('stats > given submitted claims in the date range > then reports what the partner answered for them', async () => {
+    const model = makeModel();
+    model.find = jest
+      .fn()
+      .mockReturnValue(
+        queryReturning([
+          { order_id: '260924USU7E6K4' },
+          { order_id: ' 250918qk7xt3mb ' },
+          { order_id: '250909ZT6MKQ1D' },
+        ]),
+      );
+    const conversionModel = {
+      find: jest.fn().mockReturnValue(
+        queryReturning([
+          { conversion_status: 'approved', adv_sub2: '260924USU7E6K4' },
+          { conversion_status: 'rejected', adv_sub2: '250918QK7XT3MB' },
+        ]),
+      ),
+    };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      undefined,
+      conversionModel as never,
+    );
+
+    const stats = await service.getStats(undefined, {
+      from: '2026-09-01',
+      to: '2026-09-30',
+    });
+
+    expect(stats.partnerOutcome).toEqual({
+      submitted: 3,
+      approved: 1,
+      rejected: 1,
+    });
+    // Only claims admin really sent to the partner, filed inside the range.
+    expect(model.find.mock.calls[0][0]).toEqual({
+      partner_submitted_at: { $ne: null },
+      createdAt: {
+        $gte: new Date('2026-09-01T00:00:00.000Z'),
+        $lte: new Date('2026-09-30T23:59:59.999Z'),
+      },
+    });
+    const conversionFilter = conversionModel.find.mock.calls[0][0];
+    expect(conversionFilter.$or).toEqual(
+      expect.arrayContaining([
+        { adv_sub2: { $in: expect.arrayContaining(['260924USU7E6K4']) } },
+        { adv_sub1: { $in: expect.arrayContaining(['250918QK7XT3MB']) } },
+      ]),
+    );
+  });
+
+  it('stats > given nothing was submitted in the range > then skips the conversion lookup', async () => {
+    const model = makeModel();
+    model.find = jest.fn().mockReturnValue(queryReturning([]));
+    const conversionModel = { find: jest.fn() };
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+      undefined,
+      undefined,
+      conversionModel as never,
+    );
+
+    const stats = await service.getStats();
+
+    expect(stats.partnerOutcome).toEqual({
+      submitted: 0,
+      approved: 0,
+      rejected: 0,
+    });
+    expect(conversionModel.find).not.toHaveBeenCalled();
+  });
+
+  it('stats > given an invalid from date > then refuses it', async () => {
+    const service = new MissingOrdersService(
+      makeModel() as never,
+      makeOfferModel() as never,
+      undefined,
+      undefined,
+      { find: jest.fn() } as never,
+    );
+
+    await expect(
+      service.getStats(undefined, { from: 'not-a-date' }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it('assign > given a New claim > then only records the assignee and leaves the status alone', async () => {

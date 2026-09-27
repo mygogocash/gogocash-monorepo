@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- favicon.svg: small-size master for 16/32/48px (favicon.ico and PNGs).
+       Flat brand green, rounded 22%, no gradients or shadows: detail turns to mud below 48px.
+       <use href="#go-mark"> resolves after scripts/render-icons.mjs inlines assets/go-mark.svg
+       at the @go-mark marker; preview the rendered-*.svg copy it writes. -->
+  <defs>
+    <!-- @go-mark -->
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="#00CC99"/>
+  <use href="#go-mark" transform="translate(71.7 275.3) scale(1.3550)" fill="#FFFFFF"/>
+</svg>

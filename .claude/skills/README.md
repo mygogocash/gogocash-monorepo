@@ -42,6 +42,13 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-ota-vs-native` | OTA vs EAS rebuild |
 | `gogocash-identity` | Session JWT vs Firebase; LINE mini-app vs store app |
 
+### Brand and store
+
+| Skill | When |
+| --- | --- |
+| `gogocash-logo-design` | GO logo / app icon upgrade: appicons.store rules, SVG masters, `render-icons.mjs` exports + QA |
+| `gogocash-store-screenshots` | App Store / Play screenshots via upstream `app-store-screenshots`, pinned clone of vetted commit 7512886 |
+
 ## Do not duplicate
 
 Fee Structure, conversion-net, postback, PDPA, Mongo ops → `knowledge/`.

@@ -117,6 +117,21 @@ function MoneyCell({ amount }: { amount: number }) {
   );
 }
 
+/**
+ * Share of the claims submitted to the partner that the partner approved (or
+ * rejected). A dash, not 0%, when nothing was submitted in the dates picked.
+ */
+function outcomeShare(
+  outcome:
+    | { submitted: number; approved: number; rejected: number }
+    | null
+    | undefined,
+  key: "approved" | "rejected",
+): string {
+  if (!outcome || outcome.submitted === 0) return "—";
+  return `${Math.round((outcome[key] / outcome.submitted) * 100)}%`;
+}
+
 // Which partner and programme the customer's last tap went through.
 function PartnerLine({ claim }: { claim: MissingOrderClaim }) {
   const tracking = claim.partnerTracking;
@@ -176,9 +191,14 @@ export default function MissingOrdersManagement() {
     return rows;
   }, [offersPick?.data, selectedOffer]);
 
+  // The cards follow the page's date buttons, exactly like the list below.
+  const rangeParams = {
+    from: range === "all" ? undefined : rangeFrom,
+    to: range === "all" ? undefined : rangeTo,
+  };
   const statsQ = useQuery({
-    queryKey: ["admin", "mo", "stats", countrySet],
-    queryFn: getMissingOrderStats,
+    queryKey: ["admin", "mo", "stats", rangeFrom, rangeTo, range, countrySet],
+    queryFn: () => getMissingOrderStats(rangeParams),
     enabled: canFetch,
   });
   const listQ = useQuery({
@@ -455,11 +475,17 @@ export default function MissingOrdersManagement() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 { label: "New", value: stats.byStatus?.pending ?? 0 },
-                { label: "Approved (week)", value: stats.approvedWeek },
-                { label: "Rejected (week)", value: stats.rejectedWeek },
                 {
-                  label: "Avg resolution (h)",
-                  value: stats.avgResolutionHours,
+                  label: "Approved",
+                  value: outcomeShare(stats.partnerOutcome, "approved"),
+                },
+                {
+                  label: "Rejected",
+                  value: outcomeShare(stats.partnerOutcome, "rejected"),
+                },
+                {
+                  label: "Avg time to submit (h)",
+                  value: stats.avgHoursToSubmit ?? "—",
                 },
               ].map((s) => (
                 <div

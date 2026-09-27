@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- adaptive-foreground.svg: Android adaptive icon foreground (transparent).
+       108dp canvas = 1024px; solid mark stays inside the 66dp safe circle (r 313px).
+       <use href="#go-mark"> resolves after scripts/render-icons.mjs inlines assets/go-mark.svg
+       at the @go-mark marker; preview the rendered-*.svg copy it writes. -->
+  <defs>
+    <!-- @go-mark -->
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#F5FFFB"/>
+      <stop offset="1" stop-color="#D3F6EA"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A3E9D3"/>
+      <stop offset="1" stop-color="#5FCBAA"/>
+    </linearGradient>
+    <filter id="drop" x="-25%" y="-25%" width="150%" height="175%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="24"/>
+      <feOffset dy="30" result="far"/>
+      <feFlood flood-color="#00553F" flood-opacity="0.42"/>
+      <feComposite in2="far" operator="in" result="farShadow"/>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="7"/>
+      <feOffset dy="12" result="near"/>
+      <feFlood flood-color="#00402F" flood-opacity="0.30"/>
+      <feComposite in2="near" operator="in" result="nearShadow"/>
+      <feMerge><feMergeNode in="farShadow"/><feMergeNode in="nearShadow"/></feMerge>
+    </filter>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="8"/></filter>
+    <clipPath id="face-clip"><use href="#go-mark" transform="translate(252.0 366.3) scale(0.8000)"/></clipPath>
+  </defs>
+  <!-- 1. shadow on the tile   2. extruded side   3. face   4. soft shade inside the bottom edge -->
+  <g filter="url(#drop)"><use href="#go-mark" transform="translate(252.0 382.3) scale(0.8000)"/></g>
+  <use href="#go-mark" transform="translate(252.0 382.3) scale(0.8000)" fill="url(#side)"/>
+  <use href="#go-mark" transform="translate(252.0 366.3) scale(0.8000)" fill="url(#face)"/>
+  <g clip-path="url(#face-clip)">
+    <use href="#go-mark" transform="translate(252.0 366.3) scale(0.8000)" fill="#B5EBDA"/>
+    <g filter="url(#soft)"><use href="#go-mark" transform="translate(252.0 351.3) scale(0.8000)" fill="url(#face)"/></g>
+  </g>
+</svg>

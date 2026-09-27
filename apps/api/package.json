@@ -10,6 +10,8 @@
   },
   "scripts": {
     "audit:api-route-inventory": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-api-route-inventory.ts",
+    "audit:money-precision": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-money-precision.ts",
+    "export:mongo-index-baseline": "node -r ./scripts/register-swc-runtime.cjs scripts/export-mongo-index-baseline.ts",
     "audit:involve-pending-cohorts": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-involve-pending-cohorts.ts",
     "reconcile:involve-pending-cohorts": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-involve-pending-cohorts.ts",
     "reconcile:involve-pending-cohorts:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-involve-pending-cohorts.ts --dry-run",
@@ -92,6 +94,8 @@
     "migrate:brand-affiliate-indexes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/migrate-brand-affiliate-indexes.ts",
     "audit:brand-affiliate-ownership": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/audit-brand-affiliate-ownership.ts --dry-run",
     "migrate:conversion-provider-identity": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-provider-identity.ts",
+    "migrate:missing-orders-unsent-to-new": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-missing-orders-unsent-to-new.ts",
+    "migrate:missing-orders-unsent-to-new:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-missing-orders-unsent-to-new.ts --dry-run",
     "migrate:merchant-order-claims": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-merchant-order-claims.ts",
     "migrate:referred-by-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-referred-by-index.ts",
     "migrate:reward-conversion-idempotency-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-reward-conversion-idempotency-index.ts",

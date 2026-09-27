@@ -16,6 +16,8 @@ import { JwtService } from '@nestjs/jwt';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AffiliateController } from './affiliate.controller';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
+import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
+import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 
 /**
  * The affiliate provider seam.
@@ -64,6 +66,8 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     },
     AffiliateProviderRegistry,
     AffiliateTrackingService,
+    MultiLinkRateRefreshService,
+    MultiLinkRateRefreshCron,
     JwtService,
     RateLimitGuard,
   ],

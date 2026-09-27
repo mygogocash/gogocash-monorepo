@@ -32,14 +32,39 @@ class PolicyQaValidationProbeController {
   }
 }
 
+async function buildApp(runtime: NodeJS.ProcessEnv) {
+  const moduleRef = await Test.createTestingModule({
+    controllers: [
+      PolicyQaFailureInjectionController,
+      PolicyQaValidationProbeController,
+    ],
+    providers: [
+      Reflector,
+      RolesGuard,
+      PolicyQaFailureInjectionGuard,
+      PolicyQaFailureInjectionHook,
+      { provide: POLICY_QA_FAILURE_INJECTION_ENV, useValue: runtime },
+    ],
+  })
+    .overrideGuard(AuthAdminGuard)
+    .useValue({ canActivate: () => true })
+    .overrideGuard(RolesGuard)
+    .useValue({ canActivate: () => true })
+    .compile();
+  const app = moduleRef.createNestApplication();
+  app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
+  await app.listen(0, '127.0.0.1');
+  return app;
+}
+
 describe('Policy QA failure injection HTTP boundary', () => {
   let app: INestApplication;
   let hook: PolicyQaFailureInjectionHook;
   const revision = 'b'.repeat(40);
   const secret = 'qa-secret-'.repeat(4);
-  const marker = 'policy-qa-staging-http-owner';
+  const marker = 'policy-qa-preview-http-owner';
   const armBody = {
-    environment: 'staging',
+    environment: 'preview',
     candidate_sha: revision,
     marker,
     request_key: `${marker}-one-shot`,
@@ -49,37 +74,13 @@ describe('Policy QA failure injection HTTP boundary', () => {
   };
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      controllers: [
-        PolicyQaFailureInjectionController,
-        PolicyQaValidationProbeController,
-      ],
-      providers: [
-        Reflector,
-        RolesGuard,
-        PolicyQaFailureInjectionGuard,
-        PolicyQaFailureInjectionHook,
-        {
-          provide: POLICY_QA_FAILURE_INJECTION_ENV,
-          useValue: {
-            RAILWAY_ENVIRONMENT_NAME: 'staging',
-            RAILWAY_GIT_COMMIT_SHA: revision,
-            POLICY_QA_FAILURE_INJECTION_ENABLED:
-              POLICY_QA_FAILURE_INJECTION_SENTINEL,
-            POLICY_QA_FAILURE_INJECTION_SECRET: secret,
-          },
-        },
-      ],
-    })
-      .overrideGuard(AuthAdminGuard)
-      .useValue({ canActivate: () => true })
-      .overrideGuard(RolesGuard)
-      .useValue({ canActivate: () => true })
-      .compile();
-    app = moduleRef.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
-    await app.listen(0, '127.0.0.1');
-    hook = moduleRef.get(PolicyQaFailureInjectionHook);
+    app = await buildApp({
+      RAILWAY_ENVIRONMENT_NAME: 'preview',
+      RAILWAY_GIT_COMMIT_SHA: revision,
+      POLICY_QA_FAILURE_INJECTION_ENABLED: POLICY_QA_FAILURE_INJECTION_SENTINEL,
+      POLICY_QA_FAILURE_INJECTION_SECRET: secret,
+    });
+    hook = app.get(PolicyQaFailureInjectionHook);
   });
 
   beforeEach(() => {
@@ -116,7 +117,7 @@ describe('Policy QA failure injection HTTP boundary', () => {
     expect(first.body).toMatchObject({
       armed: true,
       one_shot: true,
-      environment: 'staging',
+      environment: 'preview',
       candidate_sha: revision,
       marker,
       request_key: armBody.request_key,
@@ -223,6 +224,37 @@ describe('Policy QA failure injection HTTP boundary', () => {
       .expect(201);
   });
 
+  it('refuses correctly signed bodies that claim a retired or foreign environment', async () => {
+    for (const environmentName of ['dev', 'staging', 'production']) {
+      const foreignMarker = `policy-qa-${environmentName}-http-owner`;
+      for (const body of [
+        {
+          ...armBody,
+          environment: environmentName,
+          marker: foreignMarker,
+          request_key: `${foreignMarker}-one-shot`,
+        },
+        {
+          ...armBody,
+          marker: foreignMarker,
+          request_key: `${foreignMarker}-one-shot`,
+        },
+      ]) {
+        const response = await request(app.getHttpServer())
+          .post('/policy/qa/failure-injection')
+          .set(
+            'x-policy-qa-failure-confirmation',
+            policyQaFailureInjectionCanonicalConfirmation('POST', body, secret),
+          )
+          .send(body);
+        expect({ body, status: response.status }).toEqual({
+          body,
+          status: 403,
+        });
+      }
+    }
+  });
+
   it('disarms only the exact signed marker/request pair', async () => {
     const arm = await request(app.getHttpServer())
       .post('/policy/qa/failure-injection')
@@ -238,7 +270,7 @@ describe('Policy QA failure injection HTTP boundary', () => {
     }
 
     const body = {
-      environment: 'staging',
+      environment: 'preview',
       candidate_sha: revision,
       marker,
       request_key: armBody.request_key,
@@ -255,4 +287,64 @@ describe('Policy QA failure injection HTTP boundary', () => {
     });
     expect(response.body).toEqual({ ...body, disarmed: true });
   });
+});
+
+describe('Policy QA failure injection HTTP boundary outside preview', () => {
+  const revision = 'c'.repeat(40);
+  const secret = 'qa-secret-'.repeat(4);
+
+  it.each(['dev', 'staging', 'production'])(
+    'refuses an arm signed for its own runtime when RAILWAY_ENVIRONMENT_NAME is %s',
+    async (environmentName) => {
+      const app = await buildApp({
+        RAILWAY_ENVIRONMENT_NAME: environmentName,
+        RAILWAY_GIT_COMMIT_SHA: revision,
+        POLICY_QA_FAILURE_INJECTION_ENABLED:
+          POLICY_QA_FAILURE_INJECTION_SENTINEL,
+        POLICY_QA_FAILURE_INJECTION_SECRET: secret,
+      });
+      try {
+        const marker = `policy-qa-${environmentName}-http-owner`;
+        const body = {
+          environment: environmentName,
+          candidate_sha: revision,
+          marker,
+          request_key: `${marker}-one-shot`,
+          failure_point: 'after-media-put-before-db-commit',
+          ttl_seconds: 15,
+          one_shot: true,
+        };
+        const arm = await request(app.getHttpServer())
+          .post('/policy/qa/failure-injection')
+          .set(
+            'x-policy-qa-failure-confirmation',
+            policyQaFailureInjectionCanonicalConfirmation('POST', body, secret),
+          )
+          .send(body);
+        expect(arm.status).toBe(403);
+        expect(arm.text).not.toContain(secret);
+
+        const disarmBody = {
+          environment: environmentName,
+          candidate_sha: revision,
+          marker,
+          request_key: `${marker}-one-shot`,
+        };
+        const disarm = await request(app.getHttpServer())
+          .delete('/policy/qa/failure-injection')
+          .set(
+            'x-policy-qa-failure-confirmation',
+            policyQaFailureInjectionCanonicalConfirmation(
+              'DELETE',
+              disarmBody,
+              secret,
+            ),
+          )
+          .send(disarmBody);
+        expect(disarm.status).toBe(403);
+      } finally {
+        await app.close();
+      }
+    },
+  );
 });
