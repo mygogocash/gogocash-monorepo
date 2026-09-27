@@ -6,8 +6,17 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminRoleModule } from '../admin/roles/admin-role.module';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import {
+  CampaignInboxCursor,
+  CampaignInboxCursorSchema,
+} from '../notification-campaign/schemas/campaign-inbox-cursor.schema';
+import {
+  CampaignInboxItem,
+  CampaignInboxItemSchema,
+} from '../notification-campaign/schemas/campaign-inbox-item.schema';
 import { NotificationModule } from '../notification/notification.module';
 import {
   MissionOrder,
@@ -33,6 +42,8 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
 import { SupportInboxService } from './support-inbox.service';
+import { SupportRetentionCron } from './support-retention.cron';
+import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
 import { SupportWebhookController } from './support-webhook.controller';
 
@@ -44,6 +55,8 @@ import { SupportWebhookController } from './support-webhook.controller';
     AdminRoleModule,
     // Audit rows for inbox writes (ids and lengths only).
     AdminActivityModule,
+    // S14: market scope on every inbox read and write (T3).
+    AdminScopeModule,
     // S10: `PushDispatcherService` + `NotificationPreferenceService` for the
     // text-free wake push after a staff reply on an in-app thread.
     // NotificationModule imports nothing from here, so there is no cycle.
@@ -56,6 +69,10 @@ import { SupportWebhookController } from './support-webhook.controller';
       { name: MissionOrder.name, schema: MissionOrderSchema },
       // S10: ownership-checked withdrawal context cards (read-only).
       { name: Withdraw.name, schema: WithdrawSchema },
+      // S14: the retention sweep also purges 12-month-old "GoGoCash updates"
+      // items and read cursors (schemas only; no campaign module import).
+      { name: CampaignInboxItem.name, schema: CampaignInboxItemSchema },
+      { name: CampaignInboxCursor.name, schema: CampaignInboxCursorSchema },
     ]),
   ],
   controllers: [
@@ -69,6 +86,9 @@ import { SupportWebhookController } from './support-webhook.controller';
     SupportChatService,
     SupportChatContextService,
     SupportWakePushService,
+    // S14: retention sweep (off by default; SUPPORT_RETENTION_SWEEP_ENABLED).
+    SupportRetentionService,
+    SupportRetentionCron,
     AuthAdminGuard,
     RolesGuard,
     RateLimitGuard,

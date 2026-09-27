@@ -165,9 +165,55 @@ describe('status answer (source status only)', () => {
         systemVars: draft.system_vars,
         snapshot: { source_status: 'paid', occurred_at: occurred },
       },
-      'vi',
+      'th',
     );
-    expect(text).toContain('Đã thanh toán');
+    expect(text).toContain('จ่ายแล้ว');
+  });
+});
+
+describe('reader locales (owner decision 2026-09-27: English and Thai only)', () => {
+  const occurred = bkk('2026-09-20T15:00:00');
+  const snapshot = {
+    shop_name: 'Lazada',
+    source_status: 'paid',
+    occurred_at: occurred,
+  };
+  const drafts = () => [
+    buildAckReply(null, MONDAY_10AM),
+    buildAckReply(weekdayHours(), MONDAY_10AM),
+    buildAckReply(weekdayHours(), MONDAY_8PM),
+    buildStatusAnswer('withdrawal', snapshot),
+    buildStatusAnswer('missing_order', snapshot),
+    buildCouponHelp(),
+    buildClosedLine('staff'),
+  ];
+
+  it('gives a vi member every server line in English', () => {
+    for (const draft of drafts()) {
+      const input = {
+        systemCode: draft.system_code,
+        systemVars: draft.system_vars,
+        snapshot,
+      };
+      const vi = renderSupportSystemBody(input, 'vi');
+      expect(vi).toBe(renderSupportSystemBody(input, 'en'));
+      expect(vi).toBe(draft.body);
+    }
+  });
+
+  it('still writes every server line in Thai for a th member', () => {
+    for (const draft of drafts()) {
+      const th = renderSupportSystemBody(
+        {
+          systemCode: draft.system_code,
+          systemVars: draft.system_vars,
+          snapshot,
+        },
+        'th',
+      );
+      expect(th).toMatch(/[฀-๿]/);
+      expect(th).not.toBe(draft.body);
+    }
   });
 });
 

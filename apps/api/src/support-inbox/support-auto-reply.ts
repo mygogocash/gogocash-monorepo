@@ -6,6 +6,10 @@ import type {
 } from '@gogocash/contracts';
 
 import {
+  supportCopyLocale,
+  type SupportCopyLocale,
+} from './support-copy-locale';
+import {
   formatSupportHoursWindow,
   isWithinSupportHours,
   parseSupportHoursValue,
@@ -29,9 +33,11 @@ import {
  * `system_code` + `system_vars` (ids and enum values only), from which the
  * member serializer re-renders the copy in the reader's locale.
  *
- * th/vi copy: pending native review with the rest of the support copy
- * (plan §9). The ack and hours sentences match the LINE auto-ack (S5) word
- * for word so both channels say the same thing.
+ * English and Thai only (owner decision 2026-09-27, `support-copy-locale.ts`):
+ * a reader in any other locale, such as `vi`, gets English. th copy: pending
+ * native review with the rest of the support copy (plan §9). The ack and
+ * hours sentences match the LINE auto-ack (S5) word for word so both channels
+ * say the same thing.
  */
 
 /* -------------------------------------------------------------------------- */
@@ -127,7 +133,7 @@ type ReplyCopy = {
   dateLocale: string;
 };
 
-const REPLY_COPY: Record<UserLocale, ReplyCopy> = {
+const REPLY_COPY: Record<SupportCopyLocale, ReplyCopy> = {
   en: {
     ack: 'Thanks — your message is with our team.',
     offline: "We're offline right now.",
@@ -173,28 +179,6 @@ const REPLY_COPY: Record<UserLocale, ReplyCopy> = {
     closed: 'ปิดการสนทนาแล้ว',
     dateLocale: 'th-TH',
   },
-  vi: {
-    ack: 'Cảm ơn bạn — tin nhắn của bạn đã được chuyển đến đội ngũ hỗ trợ.',
-    offline: 'Hiện chúng tôi đang ngoài giờ làm việc.',
-    hours: (window) => `Giờ hỗ trợ: ${window}.`,
-    status: {
-      pending: 'Đang chờ',
-      approved: 'Đã duyệt',
-      rejected: 'Bị từ chối',
-      paid: 'Đã thanh toán',
-      completed: 'Hoàn tất',
-      awaiting_payout_details: 'Cần bổ sung thông tin nhận tiền',
-      unknown: 'Không có thông tin trạng thái',
-    },
-    claimWithShop: (shop, date, status) =>
-      `Yêu cầu hoàn tiền cho ${shop} ngày ${date}: ${status}.`,
-    claim: (date, status) => `Yêu cầu hoàn tiền ngày ${date}: ${status}.`,
-    withdrawal: (date, status) => `Rút tiền ngày ${date}: ${status}.`,
-    couponHelp:
-      'Câu hỏi về mã giảm giá: xem mục mã giảm giá trong Câu hỏi thường gặp, hoặc mở Mã giảm giá của tôi.',
-    closed: 'Cuộc trò chuyện đã kết thúc',
-    dateLocale: 'vi-VN',
-  },
 };
 
 function asDate(value: Date | string | null | undefined): Date | null {
@@ -208,7 +192,7 @@ function asDate(value: Date | string | null | undefined): Date | null {
   return null;
 }
 
-function formatDate(value: Date | null, locale: UserLocale): string {
+function formatDate(value: Date | null, locale: SupportCopyLocale): string {
   if (!value) return '—';
   return new Intl.DateTimeFormat(REPLY_COPY[locale].dateLocale, {
     day: 'numeric',
@@ -218,7 +202,7 @@ function formatDate(value: Date | null, locale: UserLocale): string {
   }).format(value);
 }
 
-function renderAck(vars: SystemVars, locale: UserLocale): string {
+function renderAck(vars: SystemVars, locale: SupportCopyLocale): string {
   const copy = REPLY_COPY[locale];
   const state = vars.hours;
   const window = parseSupportHoursValue({
@@ -237,7 +221,7 @@ function renderAck(vars: SystemVars, locale: UserLocale): string {
 function renderStatusAnswer(
   vars: SystemVars,
   snapshot: StatusAnswerSnapshot | null | undefined,
-  locale: UserLocale,
+  locale: SupportCopyLocale,
 ): string {
   const copy = REPLY_COPY[locale];
   const key = isStatusKey(vars.status_key) ? vars.status_key : 'unknown';
@@ -307,8 +291,9 @@ export function buildClosedLine(
 }
 
 /**
- * Re-renders a server-written message in the reader's locale. Unknown codes
- * return null so the caller falls back to the stored English body.
+ * Re-renders a server-written message in the reader's locale (English or
+ * Thai; any other locale reads English). Unknown codes return null so the
+ * caller falls back to the stored English body.
  */
 export function renderSupportSystemBody(
   input: {
@@ -319,15 +304,16 @@ export function renderSupportSystemBody(
   locale: UserLocale,
 ): string | null {
   const vars = sanitizeVars(input.systemVars);
+  const copyLocale = supportCopyLocale(locale);
   switch (input.systemCode) {
     case 'ack':
-      return renderAck(vars, locale);
+      return renderAck(vars, copyLocale);
     case 'status_answer':
-      return renderStatusAnswer(vars, input.snapshot, locale);
+      return renderStatusAnswer(vars, input.snapshot, copyLocale);
     case 'coupon_help':
-      return REPLY_COPY[locale].couponHelp;
+      return REPLY_COPY[copyLocale].couponHelp;
     case 'closed':
-      return REPLY_COPY[locale].closed;
+      return REPLY_COPY[copyLocale].closed;
     default:
       return null;
   }

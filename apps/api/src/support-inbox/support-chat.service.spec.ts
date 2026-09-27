@@ -449,6 +449,79 @@ describe('member support chat (SupportChatService)', () => {
       });
       expect(fake.messages).toEqual([]);
     });
+
+    it('moves retain_until before writing the message, so a racing retention sweep keeps the thread and the message', async () => {
+      const fake = makeFakes();
+      const member = String(oid());
+      const due = new Date('2024-01-01T00:00:00Z');
+      const thread = fake.seedThread({
+        channel: 'in_app',
+        channel_user_id: member,
+        gogocash_user_id: new Types.ObjectId(member),
+        linked_how: 'app_session',
+        status: 'closed',
+        retain_until: due,
+      });
+      const create = fake.models.messageModel.create;
+      fake.models.messageModel.create = async (doc: Row) => {
+        // The sweep read the thread as due and deletes it only while
+        // retain_until has not moved (support-retention.service.ts).
+        const index = fake.threads.findIndex(
+          (row) => row._id === thread._id && same(row.retain_until, due),
+        );
+        if (index >= 0) fake.threads.splice(index, 1);
+        return create(doc);
+      };
+      const now = new Date('2026-09-28T03:00:00Z');
+
+      const { created } = await fake.chat.send(
+        member,
+        textMsg('still there?'),
+        { now },
+      );
+
+      expect(created).toBe(true);
+      expect(fake.threads.map((row) => String(row._id))).toEqual([
+        String(thread._id),
+      ]);
+      expect((thread.retain_until as Date).getTime()).toBe(
+        now.getTime() + 730 * 24 * 60 * 60 * 1000,
+      );
+      const live = new Set(fake.threads.map((row) => String(row._id)));
+      expect(fake.messages.length).toBeGreaterThan(0);
+      expect(
+        fake.messages.every((row) => live.has(String(row.thread_id))),
+      ).toBe(true);
+    });
+
+    it('removes its row and answers a coded 409 when the thread is erased under the send (no orphan, never a bare 404)', async () => {
+      const fake = makeFakes();
+      const member = String(oid());
+      await fake.chat.send(member, textMsg('first'));
+      const create = fake.models.messageModel.create;
+      fake.models.messageModel.create = async (doc: Row) => {
+        const row = await create(doc);
+        // Account erasure deletes the thread between the insert and the
+        // status write.
+        if (doc.direction === 'inbound') {
+          fake.threads.splice(0, fake.threads.length);
+        }
+        return row;
+      };
+      const id = key();
+
+      await expect(
+        fake.chat.send(member, textMsg('second', id)),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'SUPPORT_THREAD_GONE' },
+      });
+      expect(
+        fake.messages.some(
+          (row) => row.provider_message_id === `in_app:${member}:${id}`,
+        ),
+      ).toBe(false);
+    });
   });
 
   describe('self-serve from real data', () => {
@@ -1145,6 +1218,12 @@ function fakeModel(
       const row: Row = { _id: oid(), createdAt: new Date(), ...doc };
       store.push(row);
       return hydrate(store, row);
+    },
+    deleteOne: async (filter: Row) => {
+      const index = store.findIndex((row) => matches(row, filter));
+      if (index < 0) return { deletedCount: 0 };
+      store.splice(index, 1);
+      return { deletedCount: 1 };
     },
     countDocuments: async (filter: Row = {}, opts?: { limit?: number }) => {
       const n = store.filter((row) => matches(row, filter)).length;

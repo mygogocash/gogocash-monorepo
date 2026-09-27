@@ -215,8 +215,12 @@ describe('SUPPORT_HOURS_JSON', () => {
     expect(formatSupportHoursWindow(hours(), 'th')).toBe(
       'วันจันทร์–วันศุกร์ 09:00–18:00 น. (เวลาประเทศไทย)',
     );
+  });
+
+  it('formats the window in English for a locale support does not write in (vi)', () => {
+    // Owner decision 2026-09-27: support is English and Thai only for now.
     expect(formatSupportHoursWindow(hours(), 'vi')).toBe(
-      'Thứ Hai–Thứ Sáu, 09:00–18:00 (giờ Việt Nam)',
+      'Mon–Fri, 09:00–18:00 (GMT+7)',
     );
   });
 });
@@ -251,12 +255,24 @@ describe('LINE auto-ack copy', () => {
     expect(rendered.text).not.toMatch(/within|minute|hour\b|tomorrow|soon/i);
   });
 
-  it('renders Thai and Vietnamese from the same config', () => {
+  it('renders Thai from the same config', () => {
     expect(renderLineAutoAck('th', hours(), MONDAY_20_BKK).text).toBe(
       'ขอบคุณที่ติดต่อเรา ทีมงานได้รับข้อความของคุณแล้ว ขณะนี้อยู่นอกเวลาทำการ เวลาทำการ: วันจันทร์–วันศุกร์ 09:00–18:00 น. (เวลาประเทศไทย)',
     );
+  });
+
+  it('answers a vi member in English (support is English and Thai only)', () => {
+    for (const [config, now] of [
+      [null, MONDAY_10_BKK],
+      [hours(), MONDAY_10_BKK],
+      [hours(), SATURDAY_10_BKK],
+    ] as const) {
+      expect(renderLineAutoAck('vi', config, now)).toEqual(
+        renderLineAutoAck('en', config, now),
+      );
+    }
     expect(renderLineAutoAck('vi', hours(), MONDAY_10_BKK).text).toBe(
-      'Cảm ơn bạn — tin nhắn của bạn đã được chuyển đến đội ngũ hỗ trợ. Giờ hỗ trợ: Thứ Hai–Thứ Sáu, 09:00–18:00 (giờ Việt Nam).',
+      'Thanks — your message is with our team. Support hours: Mon–Fri, 09:00–18:00 (GMT+7).',
     );
   });
 

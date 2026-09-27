@@ -1,5 +1,10 @@
 import type { SupportChatHours, UserLocale } from '@gogocash/contracts';
 
+import {
+  supportCopyLocale,
+  type SupportCopyLocale,
+} from './support-copy-locale';
+
 /**
  * Support hours from config (plan D-7). The only source of hours copy: when
  * `SUPPORT_HOURS_JSON` is unset or invalid, no hours are shown anywhere and no
@@ -133,8 +138,9 @@ type HoursCopy = {
   window: (days: string, open: string, close: string) => string;
 };
 
-// th/vi: pending native review with the rest of the support copy (plan §9).
-const HOURS_COPY: Record<UserLocale, HoursCopy> = {
+// English and Thai only (owner decision 2026-09-27, `support-copy-locale.ts`).
+// th: pending native review with the rest of the support copy (plan §9).
+const HOURS_COPY: Record<SupportCopyLocale, HoursCopy> = {
   en: {
     day: {
       mon: 'Mon',
@@ -162,20 +168,6 @@ const HOURS_COPY: Record<UserLocale, HoursCopy> = {
     window: (days, open, close) =>
       `${days} ${open}–${close} น. (เวลาประเทศไทย)`,
   },
-  vi: {
-    day: {
-      mon: 'Thứ Hai',
-      tue: 'Thứ Ba',
-      wed: 'Thứ Tư',
-      thu: 'Thứ Năm',
-      fri: 'Thứ Sáu',
-      sat: 'Thứ Bảy',
-      sun: 'Chủ Nhật',
-    },
-    everyDay: 'hằng ngày',
-    // Vietnam and Thailand share UTC+7, so the Bangkok window is local time.
-    window: (days, open, close) => `${days}, ${open}–${close} (giờ Việt Nam)`,
-  },
 };
 
 function isContiguousRun(days: readonly SupportWeekday[]): boolean {
@@ -186,13 +178,14 @@ function isContiguousRun(days: readonly SupportWeekday[]): boolean {
 /**
  * The configured window as a phrase, e.g. `Mon–Fri, 09:00–18:00 (GMT+7)`.
  * Three or more consecutive days read as a range, all seven as "every day",
- * anything else as a list.
+ * anything else as a list. English or Thai only; any other locale reads
+ * English.
  */
 export function formatSupportHoursWindow(
   hours: SupportHours,
   locale: UserLocale,
 ): string {
-  const copy = HOURS_COPY[locale];
+  const copy = HOURS_COPY[supportCopyLocale(locale)];
   const { days } = hours;
   let label: string;
   if (days.length === SUPPORT_WEEKDAYS.length) {

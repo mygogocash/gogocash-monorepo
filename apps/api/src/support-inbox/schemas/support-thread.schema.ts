@@ -117,8 +117,9 @@ export class SupportThread {
   support_blocked_until: Date | null;
 
   /**
-   * Last activity + 730 days (D-13). Maintained on every write from S4; the
-   * retention sweep that reads it is built later and stays off.
+   * Last activity + 730 days (D-13). Maintained on every write from S4. Read
+   * by the retention sweep (S14, `support-retention.service.ts`), which ships
+   * off behind SUPPORT_RETENTION_SWEEP_ENABLED.
    */
   @Prop({ type: Date, required: false, default: null })
   retain_until: Date | null;

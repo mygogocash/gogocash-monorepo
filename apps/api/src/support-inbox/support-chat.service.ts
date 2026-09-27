@@ -162,6 +162,22 @@ function idempotencyKeyReused(): ConflictException {
   );
 }
 
+/**
+ * The thread was deleted between the message insert and the status write
+ * (account erasure). The row is removed first, so a retry with the same
+ * `client_message_id` starts clean. Coded, so the app shows "Not sent · Tap
+ * to retry" instead of reading a bare 404 as "support chat is off".
+ */
+function supportThreadGone(): ConflictException {
+  return new ConflictException(
+    codedError(
+      409,
+      'SUPPORT_THREAD_GONE',
+      'The support conversation changed. Try again.',
+    ),
+  );
+}
+
 /** NFC, CRLF / U+2028 / U+2029 to LF, strip control + bidi characters, trim. */
 function normalizeMemberText(raw: string): string {
   const unified = raw.normalize('NFC').replace(/\r\n?|\u2028|\u2029/g, '\n');
@@ -504,6 +520,11 @@ export class SupportChatService {
     }
 
     const updated = await this.applyMemberStatus(thread._id, input, now);
+    if (!updated) {
+      // Nothing may outlive the erasure: no thread points at this row.
+      await this.messages.deleteOne({ _id: row._id });
+      throw supportThreadGone();
+    }
     await this.insertAutoReplies(updated, row, input, context, now);
     this.logger.log(`support.inbound channel=in_app kind=${input.kind}`);
 
@@ -659,12 +680,16 @@ export class SupportChatService {
    *  - `helped` → `closed`, `resolved_via: 'self_serve'`;
    *  - `topic` / `context` keep the thread out of the queue: a closed thread
    *    re-opens as `self_serve`, anything else keeps its status.
+   *
+   * `null` when the thread no longer exists. The retention sweep cannot cause
+   * that (`getOrCreateMemberThread` moved `retain_until` before the insert);
+   * account erasure can.
    */
   private async applyMemberStatus(
     threadId: Types.ObjectId,
     input: NormalizedSend,
     now: Date,
-  ): Promise<MemberThreadLean> {
+  ): Promise<MemberThreadLean | null> {
     const reopen = {
       closed_at: null,
       closed_by_admin_id: null,
@@ -700,7 +725,7 @@ export class SupportChatService {
       );
     }
 
-    const updated = (await this.threads
+    return (await this.threads
       .findOneAndUpdate(
         { _id: threadId },
         {
@@ -710,10 +735,6 @@ export class SupportChatService {
         { returnDocument: 'after' },
       )
       .lean()) as MemberThreadLean | null;
-    if (!updated) {
-      throw new NotFoundException('Support thread not found.');
-    }
-    return updated;
   }
 
   /**

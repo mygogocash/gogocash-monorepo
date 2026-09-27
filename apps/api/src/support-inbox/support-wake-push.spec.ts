@@ -143,6 +143,11 @@ describe('SupportWakePushService', () => {
     });
   });
 
+  it('is English or Thai only: a vi device gets the English copy', () => {
+    expect(supportWakePushPayload('vi')).toEqual(supportWakePushPayload('en'));
+    expect(supportWakePushPayload('th').body).toBe('คุณมีข้อความตอบกลับใหม่');
+  });
+
   it('never carries message text, amounts, order ids or shop names (T8)', () => {
     for (const locale of ['en', 'th', 'vi'] as const) {
       const json = JSON.stringify(supportWakePushPayload(locale));

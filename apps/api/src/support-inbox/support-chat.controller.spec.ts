@@ -276,11 +276,19 @@ describe('AdminSupportInboxController close / read (S10)', () => {
           closedAt: new Date(),
         }),
       markThreadRead: jest.fn().mockResolvedValue(undefined),
+      // S14: every write is market-scoped first (HQ here).
+      assertThreadInScope: jest.fn().mockResolvedValue(undefined),
     };
     const activity = { append: jest.fn().mockResolvedValue(undefined) };
+    const scope = {
+      resolveFromRequest: jest
+        .fn()
+        .mockResolvedValue({ scope: { kind: 'hq' }, countrySet: 'all' }),
+    };
     const controller = new AdminSupportInboxController(
       inbox as unknown as SupportInboxService,
       activity as never,
+      scope as never,
     );
     const req = {
       admin: { id: 'admin-1', label: 'Ops', role: 'support' },
@@ -298,7 +306,7 @@ describe('AdminSupportInboxController close / read (S10)', () => {
       entity_id: 't1',
     });
 
-    await controller.markRead('t1');
+    await controller.markRead('t1', req);
     expect(inbox.markThreadRead).toHaveBeenCalledWith('t1');
   });
 });

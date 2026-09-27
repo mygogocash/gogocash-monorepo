@@ -15,6 +15,10 @@ import {
   SupportThread,
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
+import {
+  supportCopyLocale,
+  type SupportCopyLocale,
+} from './support-copy-locale';
 
 /**
  * Text-free "you have a reply" wake push for a staff reply on an in-app
@@ -40,20 +44,23 @@ export const SUPPORT_WAKE_PUSH_PATH = '/wallet/support';
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
 /**
- * Generic copy only. th/vi: pending native review through the i18n workflow
- * (plan §9) — English is the floor if a locale is ever missing.
+ * Generic copy only. English and Thai only (owner decision 2026-09-27,
+ * `support-copy-locale.ts`): a device in any other locale, such as `vi`, gets
+ * English. th: pending native review through the i18n workflow (plan §9).
  */
-const WAKE_PUSH_COPY: Record<UserLocale, { title: string; body: string }> = {
+const WAKE_PUSH_COPY: Record<
+  SupportCopyLocale,
+  { title: string; body: string }
+> = {
   en: { title: 'GoGoCash Support', body: 'You have a new reply' },
   th: { title: 'GoGoCash Support', body: 'คุณมีข้อความตอบกลับใหม่' },
-  vi: { title: 'Hỗ trợ GoGoCash', body: 'Bạn có một phản hồi mới' },
 };
 
 /** The whole payload a support-reply push may carry, for one device locale. */
 export function supportWakePushPayload(
   locale: UserLocale,
 ): PushNotificationPayload {
-  const copy = WAKE_PUSH_COPY[locale] ?? WAKE_PUSH_COPY.en;
+  const copy = WAKE_PUSH_COPY[supportCopyLocale(locale)];
   return {
     title: copy.title,
     body: copy.body,

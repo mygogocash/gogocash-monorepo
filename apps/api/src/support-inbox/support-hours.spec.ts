@@ -69,6 +69,12 @@ describe('supportHoursSummary (GET /support/chat support_hours)', () => {
       'วันจันทร์–วันศุกร์ 09:00–18:00 น. (เวลาประเทศไทย)',
     );
   });
+
+  it('labels the window in English for a vi reader (support is English and Thai only)', () => {
+    expect(supportHoursSummary(weekdays(), MONDAY_10AM, 'vi')?.label).toBe(
+      'Mon–Fri, 09:00–18:00 (GMT+7)',
+    );
+  });
 });
 
 describe('parseSupportHoursValue (a window stored in system_vars)', () => {

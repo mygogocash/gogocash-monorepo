@@ -6,7 +6,6 @@ import {
   type SupportDeliveryKind,
   type SupportDeliveryState,
   type SupportThreadStatus,
-  type UserLocale,
 } from '@gogocash/contracts';
 import {
   BadRequestException,
@@ -23,6 +22,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, PipelineStage, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 
+import {
+  HQ_ACCESS,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  marketScopeFilter,
+  type AdminCountrySet,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 import { MissionOrder } from '../offer/schemas/missing-order.schema';
 import { User } from '../user/schemas/user.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -42,6 +49,10 @@ import {
   deliverStaffReply,
   type StaffReplyProviders,
 } from './support-channel-router';
+import {
+  supportCopyLocale,
+  type SupportCopyLocale,
+} from './support-copy-locale';
 import {
   SUPPORT_MESSAGE_INDEXES,
   SUPPORT_THREAD_INDEXES,
@@ -124,6 +135,82 @@ const THREAD_SORT_AT = {
 /** Legacy thread view: only delivered rows, exactly as before claim-first sends. */
 const UNDELIVERED_STATES: SupportDeliveryState[] = ['pending', 'failed'];
 const DELIVERED_ONLY = { delivery_state: { $nin: UNDELIVERED_STATES } };
+
+/** S14 staff mute: the longest a member's in-app sends can be paused (T7). */
+const SUPPORT_MUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Temporary join field for the scoped list; projected away before serializing. */
+const SCOPE_USER_FIELD = '_scope_user';
+
+/**
+ * S14 (T3): pipeline stages that keep only threads linked to a member whose
+ * launch market is in the admin's country set. Unlinked LINE/Messenger threads
+ * carry no market, so they are HQ-only. The member market check is the same
+ * `marketScopeFilter` every other scoped admin list uses, including its fold
+ * of a missing `market` into the home market.
+ */
+function threadScopeStages(countrySet: AdminCountrySet): PipelineStage[] {
+  const userScope = marketScopeFilter(countrySet);
+  if (!userScope) return [];
+  return [
+    { $match: { gogocash_user_id: { $ne: null } } },
+    {
+      $lookup: {
+        from: 'users',
+        localField: 'gogocash_user_id',
+        foreignField: '_id',
+        pipeline: [{ $project: { _id: 0, market: 1 } }],
+        as: SCOPE_USER_FIELD,
+      },
+    },
+    // $elemMatch: an empty join (the member no longer exists) never matches.
+    { $match: { [SCOPE_USER_FIELD]: { $elemMatch: userScope } } },
+    { $project: { [SCOPE_USER_FIELD]: 0 } },
+  ];
+}
+
+/**
+ * Every support thread that belongs to one member (PDPA export and erasure):
+ * threads linked to the account, plus their in-app thread by its key, which
+ * is the user id itself (T5).
+ */
+function memberThreadFilter(userId: Types.ObjectId): Record<string, unknown> {
+  return {
+    $or: [
+      { gogocash_user_id: userId },
+      { channel: 'in_app', channel_user_id: userId.toHexString() },
+    ],
+  };
+}
+
+function threadNotFound(): NotFoundException {
+  return new NotFoundException('Support thread not found.');
+}
+
+function invalidMuteUntil(): BadRequestException {
+  return new BadRequestException({
+    statusCode: 400,
+    code: 'INVALID_MUTE_UNTIL',
+    message: 'A mute must end in the future and at most 30 days from now.',
+  });
+}
+
+function threadMuteForbidden(): ConflictException {
+  return new ConflictException({
+    statusCode: 409,
+    code: 'THREAD_MUTE_FORBIDDEN',
+    message:
+      'Only in-app threads can be muted; LINE and Messenger messages cannot be paused from here.',
+  });
+}
+
+export type SupportMuteResult = {
+  ok: true;
+  supportBlockedUntil: Date | null;
+  /** False when the mute was already in this state (no audit row needed). */
+  changed: boolean;
+  gogocashUserId: string | null;
+};
 
 export type SupportSendReplyResult = {
   ok: true;
@@ -436,17 +523,24 @@ export class SupportInboxService {
     }
   }
 
-  /** The linked member's own locale; Thai for an unlinked LINE OA sender. */
+  /**
+   * The language the ack is written in (support is English and Thai only,
+   * `support-copy-locale.ts`): the linked member's saved locale, where any
+   * locale other than `th` or `en` (today `vi`) gets English; Thai for an
+   * unlinked LINE OA sender or a member with no valid saved locale.
+   */
   private async lineAckLocale(
     thread: SupportThreadDocument,
-  ): Promise<UserLocale> {
+  ): Promise<SupportCopyLocale> {
     if (!thread.gogocash_user_id) return LINE_AUTO_ACK_DEFAULT_LOCALE;
     const user = await this.users
       .findById(thread.gogocash_user_id)
       .select({ locale: 1 })
       .lean();
     const locale: unknown = user?.locale;
-    return isUserLocale(locale) ? locale : LINE_AUTO_ACK_DEFAULT_LOCALE;
+    return isUserLocale(locale)
+      ? supportCopyLocale(locale)
+      : LINE_AUTO_ACK_DEFAULT_LOCALE;
   }
 
   /**
@@ -458,7 +552,8 @@ export class SupportInboxService {
     inboundMessageId: string,
     sent: {
       text: string;
-      locale: UserLocale;
+      /** The language actually sent, never the member's raw saved locale. */
+      locale: SupportCopyLocale;
       hours: LineAutoAckHoursState;
       at: Date;
     },
@@ -558,22 +653,43 @@ export class SupportInboxService {
     return this.indexBootstrap.assertReady();
   }
 
-  /** Legacy list (no `paged=1`): unchanged contract, newest inbound first. */
-  async listThreads(limit = 50) {
-    const rows = await this.threads
-      .find({})
-      .sort({ last_inbound_at: -1 })
-      .limit(Math.min(Math.max(limit, 1), 100))
-      .lean();
-    return rows.map((row) => this.serializeThread(row as ThreadRow));
+  /**
+   * Legacy list (no `paged=1`): unchanged contract, newest inbound first.
+   * S14: limited to the admin's markets (unlinked threads are HQ-only).
+   */
+  async listThreads(limit = 50, access: AdminGeoAccess = HQ_ACCESS) {
+    const cap = Math.min(Math.max(limit, 1), 100);
+    if (isHqCountrySet(access.countrySet)) {
+      const rows = await this.threads
+        .find({})
+        .sort({ last_inbound_at: -1 })
+        .limit(cap)
+        .lean();
+      return rows.map((row) => this.serializeThread(row as ThreadRow));
+    }
+    if (isEmptyCountryAssignment(access.countrySet)) return [];
+    const rows = (await this.threads.aggregate([
+      ...threadScopeStages(access.countrySet),
+      { $sort: { last_inbound_at: -1 } },
+      { $limit: cap },
+    ])) as ThreadRow[];
+    return rows.map((row) => this.serializeThread(row));
   }
 
   /**
    * `paged=1` list: keyset-paged on `(last_message_at desc, _id desc)`, with
    * `last_inbound_at` standing in for rows the backfill has not reached yet.
+   * S14: limited to the admin's markets (unlinked threads are HQ-only); an
+   * empty country assignment sees nothing.
    */
-  async listThreadsPaged(query: SupportThreadListQuery = {}) {
+  async listThreadsPaged(
+    query: SupportThreadListQuery = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const limit = query.limit ?? SUPPORT_CHAT_PAGE_DEFAULT;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { items: [], next_cursor: null };
+    }
     const match: Record<string, unknown> = {};
     if (query.channel) match.channel = query.channel;
     const statuses = resolveStatusFilter(query.status, query.unanswered);
@@ -581,6 +697,9 @@ export class SupportInboxService {
 
     const pipeline: PipelineStage[] = [
       { $match: match },
+      ...(isHqCountrySet(access.countrySet)
+        ? []
+        : threadScopeStages(access.countrySet)),
       { $addFields: { sort_at: THREAD_SORT_AT } },
     ];
     if (query.cursor) {
@@ -605,9 +724,12 @@ export class SupportInboxService {
     };
   }
 
-  /** Legacy thread view (no `paged=1`): every delivered message, oldest first. */
-  async getThread(threadId: string) {
-    const thread = await this.requireThread(threadId);
+  /**
+   * Legacy thread view (no `paged=1`): every delivered message, oldest first.
+   * S14: a thread outside the admin's markets is a 404, like a missing one.
+   */
+  async getThread(threadId: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const thread = await this.requireThreadInScope(threadId, access);
     const messages = await this.messages
       .find({ thread_id: thread._id, ...DELIVERED_ONLY })
       .sort({ createdAt: 1 })
@@ -624,8 +746,12 @@ export class SupportInboxService {
    * returned oldest-first, including pending/failed staff claims so the
    * inbox can show their delivery state.
    */
-  async getThreadPaged(threadId: string, query: SupportThreadPageQuery = {}) {
-    const thread = await this.requireThread(threadId);
+  async getThreadPaged(
+    threadId: string,
+    query: SupportThreadPageQuery = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const thread = await this.requireThreadInScope(threadId, access);
     const limit = query.limit ?? SUPPORT_CHAT_PAGE_DEFAULT;
     const filter: Record<string, unknown> = { thread_id: thread._id };
     if (query.before) {
@@ -729,6 +855,7 @@ export class SupportInboxService {
       text,
       actorId: actor.id,
       deliveryKind,
+      now,
     });
     if (!claim.deliver) {
       return this.sendResult(claim.row, true);
@@ -794,6 +921,11 @@ export class SupportInboxService {
    * always tied to that same user (`linked_how: 'app_session'`). Starts in
    * `self_serve`; the member's message then sets the real status. A thread
    * whose owner does not match is never served.
+   *
+   * Every call moves `retain_until` (S14) before the caller inserts the
+   * message: the retention sweep deletes a due thread only while its
+   * `retain_until` has not moved, so it can no longer delete the thread under
+   * the new message and leave that row pointing at nothing.
    */
   async getOrCreateMemberThread(
     userId: string,
@@ -817,8 +949,8 @@ export class SupportInboxService {
             last_inbound_at: now,
             messaging_window_ends_at: null,
             last_message_at: now,
-            retain_until: supportRetainUntil(now),
           },
+          $max: { retain_until: supportRetainUntil(now) },
         },
         { upsert: true, returnDocument: 'after' },
       );
@@ -919,6 +1051,69 @@ export class SupportInboxService {
   }
 
   /**
+   * S14 (T3): 404 unless the admin's markets cover this thread. The admin
+   * controller calls it before every write, so a thread an admin cannot see
+   * cannot be answered, linked, closed, read or muted either.
+   */
+  async assertThreadInScope(
+    threadId: string,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    await this.requireThreadInScope(threadId, access);
+  }
+
+  /**
+   * `POST /admin/customer-inbox/:threadId/mute` (S14, T7): pause the member's
+   * in-app sends until `until` (at most 30 days out); `null` lifts the mute.
+   * While it is active every member send returns 403 `SUPPORT_CHAT_PAUSED`
+   * with `until` (SupportChatService). Only in-app threads: a LINE or
+   * Messenger mute would claim to stop messages it cannot stop.
+   */
+  async muteThread(
+    threadId: string,
+    until: Date | null,
+    options?: { now?: Date },
+  ): Promise<SupportMuteResult> {
+    const thread = await this.requireThread(threadId);
+    if (thread.channel !== 'in_app') throw threadMuteForbidden();
+    const now = options?.now ?? new Date();
+    if (until !== null) {
+      const at = until.getTime();
+      if (
+        Number.isNaN(at) ||
+        at <= now.getTime() ||
+        at > now.getTime() + SUPPORT_MUTE_MAX_MS
+      ) {
+        throw invalidMuteUntil();
+      }
+    }
+    const current = thread.support_blocked_until;
+    const wasActive =
+      current instanceof Date && current.getTime() > now.getTime();
+    const changed =
+      until === null
+        ? wasActive
+        : !(wasActive && current.getTime() === until.getTime());
+    await this.threads.updateOne(
+      { _id: thread._id },
+      { $set: { support_blocked_until: until } },
+    );
+    if (changed) {
+      this.logger.log(
+        `support.thread_${until ? 'muted' : 'unmuted'} channel=in_app`,
+      );
+    }
+    return {
+      ok: true,
+      supportBlockedUntil: until,
+      changed,
+      gogocashUserId: thread.gogocash_user_id
+        ? String(thread.gogocash_user_id)
+        : null,
+    };
+  }
+
+  /**
    * Server-side idempotency key for a staff reply with no `client_request_id`.
    * An existing claim from the previous 2-minute bucket is reused, so a retry
    * that crosses a bucket boundary still lands on the same claim.
@@ -941,6 +1136,13 @@ export class SupportInboxService {
       : derivedReplyKey(threadId, actorId, text, bucket);
   }
 
+  /**
+   * PDPA export (S14, plan §14): the member's in-app thread and every thread
+   * linked to the account, with each message's kind, topic, context type,
+   * outcome and attachment count. Allowlisted field by field: no staff ids or
+   * names, no provider or LINE/Messenger user ids, no context record ids or
+   * snapshots, no system variables. Image files join the export with S15.
+   */
   async gatherForUser(userId: string): Promise<{
     supportThreads: Record<string, unknown>[];
     supportMessages: Record<string, unknown>[];
@@ -949,48 +1151,140 @@ export class SupportInboxService {
       return { supportThreads: [], supportMessages: [] };
     }
     const oid = new Types.ObjectId(userId);
-    const threads = await this.threads.find({ gogocash_user_id: oid }).lean();
+    const threads = (await this.threads
+      .find(memberThreadFilter(oid))
+      .lean()) as Array<ThreadRow & { createdAt?: Date }>;
     const ids = threads.map((row) => row._id);
     const messages = ids.length
-      ? await this.messages.find({ thread_id: { $in: ids } }).lean()
+      ? ((await this.messages
+          .find({ thread_id: { $in: ids } })
+          .sort({ createdAt: 1, _id: 1 })
+          .lean()) as Array<MessageRow & { channel?: string }>)
       : [];
     return {
       supportThreads: threads.map((row) => ({
         channel: row.channel,
         status: row.status,
+        createdAt: row.createdAt ?? null,
         lastInboundAt: row.last_inbound_at,
+        lastMessageAt: row.last_message_at ?? null,
+        closedAt: row.closed_at ?? null,
+        resolvedVia: row.resolved_via ?? null,
+        csat: row.csat
+          ? {
+              score: row.csat.score,
+              reason: row.csat.reason ?? null,
+              at: row.csat.at,
+            }
+          : null,
+        supportBlockedUntil: row.support_blocked_until ?? null,
       })),
       supportMessages: messages.map((row) => ({
+        channel: row.channel,
         direction: row.direction,
+        kind: row.kind ?? 'text',
         body: row.body,
+        topic: row.topic ?? null,
+        contextType: row.context?.type ?? null,
+        outcome: row.outcome ?? null,
+        attachmentCount: row.attachment_ids?.length ?? 0,
+        ...(row.direction === 'outbound'
+          ? { deliveryState: row.delivery_state ?? 'sent' }
+          : {}),
         createdAt: row.createdAt,
       })),
     };
   }
 
+  /**
+   * PDPA erasure (S14, plan §14), called from the account-deletion purge,
+   * which retries the member on the next run if this throws. Covers the
+   * in-app thread by its key as well as every linked thread, then any row
+   * written into a deleted thread during the erasure, then the member's own
+   * in-app messages by their key (`in_app:<user id>:…`), which also reaches
+   * a row whose thread a concurrent delete already removed. Without a
+   * transaction, a staff or provider write that inserts in the same instant
+   * as that last pass can still be left behind.
+   *
+   * S15 (images) must delete the threads' `support_attachments` objects from
+   * storage HERE, before the rows, and throw on failure, so a storage outage
+   * never leaves files whose rows are gone.
+   */
   async deleteForUser(userId: string): Promise<void> {
     if (!Types.ObjectId.isValid(userId)) return;
     const oid = new Types.ObjectId(userId);
     const threads = await this.threads
-      .find({ gogocash_user_id: oid })
+      .find(memberThreadFilter(oid))
       .select({ _id: 1 })
       .lean();
     const ids = threads.map((row) => row._id);
-    if (ids.length === 0) return;
-    await this.messages.deleteMany({ thread_id: { $in: ids } });
-    await this.threads.deleteMany({ _id: { $in: ids } });
+    let threadsDeleted = 0;
+    let messagesDeleted = 0;
+    if (ids.length > 0) {
+      const messages = await this.messages.deleteMany({
+        thread_id: { $in: ids },
+      });
+      const removed = await this.threads.deleteMany({ _id: { $in: ids } });
+      threadsDeleted = removed.deletedCount ?? 0;
+      messagesDeleted = messages.deletedCount ?? 0;
+      // A write that read a thread before the thread delete (LINE / Messenger
+      // inbound, an ack, a staff reply) can insert after the message delete.
+      // Rows that now point at a deleted thread go too; a thread an inbound
+      // write re-created (unlinked, same id) keeps its message for staff.
+      const back = await this.threads
+        .find({ _id: { $in: ids } })
+        .select({ _id: 1 })
+        .lean();
+      const recreated = new Set(back.map((row) => String(row._id)));
+      const gone = ids.filter((id) => !recreated.has(String(id)));
+      if (gone.length > 0) {
+        const late = await this.messages.deleteMany({
+          thread_id: { $in: gone },
+        });
+        messagesDeleted += late.deletedCount ?? 0;
+      }
+    }
+    // After the threads, so a member send that landed in between is caught.
+    // Anchored prefix on the unique (channel, provider_message_id) index; the
+    // id is hex only, so nothing in it is a regex character.
+    const own = await this.messages.deleteMany({
+      channel: 'in_app',
+      provider_message_id: { $regex: `^in_app:${oid.toHexString()}:` },
+    });
+    messagesDeleted += own.deletedCount ?? 0;
+    if (threadsDeleted === 0 && messagesDeleted === 0) return;
+    this.logger.log(
+      `support.member_data_deleted threads=${threadsDeleted} messages=${messagesDeleted}`,
+    );
+  }
+
+  /**
+   * S14 (T3): the thread if the admin's markets cover it. Unlinked LINE /
+   * Messenger threads are HQ-only; an empty country assignment covers
+   * nothing. Out of scope answers exactly like a missing thread.
+   */
+  private async requireThreadInScope(
+    threadId: string,
+    access: AdminGeoAccess,
+  ): Promise<SupportThreadDocument> {
+    const thread = await this.requireThread(threadId);
+    if (isHqCountrySet(access.countrySet)) return thread;
+    const userScope = marketScopeFilter(access.countrySet);
+    if (!userScope || !thread.gogocash_user_id) throw threadNotFound();
+    const member = await this.users
+      .findOne({ _id: thread.gogocash_user_id, ...userScope })
+      .select({ _id: 1 })
+      .lean();
+    if (!member) throw threadNotFound();
+    return thread;
   }
 
   private async requireThread(
     threadId: string,
   ): Promise<SupportThreadDocument> {
-    if (!Types.ObjectId.isValid(threadId)) {
-      throw new NotFoundException('Support thread not found.');
-    }
+    if (!Types.ObjectId.isValid(threadId)) throw threadNotFound();
     const thread = await this.threads.findById(threadId);
-    if (!thread) {
-      throw new NotFoundException('Support thread not found.');
-    }
+    if (!thread) throw threadNotFound();
     return thread;
   }
 
@@ -1066,8 +1360,28 @@ export class SupportInboxService {
   }
 
   /**
+   * Moves `retain_until` on an existing thread before a write inserts a
+   * message into it (S14). The retention sweep deletes a due thread only
+   * while `retain_until` has not moved, so from here on it can no longer
+   * delete the thread under the new row. False when the thread is already
+   * gone (swept or erased): the caller must not insert.
+   */
+  private async holdThreadForWrite(
+    threadId: Types.ObjectId,
+    at: Date,
+  ): Promise<boolean> {
+    const held = await this.threads.updateOne(
+      { _id: threadId },
+      { $max: { retain_until: supportRetainUntil(at) } },
+    );
+    return held.matchedCount > 0;
+  }
+
+  /**
    * Claims the outbound row before any provider call. Returns
-   * `deliver: true` only to the request that owns the claim.
+   * `deliver: true` only to the request that owns the claim. A new claim
+   * first holds the thread (`holdThreadForWrite`); a thread deleted since
+   * the read answers 404 before anything is written or sent.
    */
   private async claimOutbound(input: {
     thread: SupportThreadDocument;
@@ -1075,6 +1389,7 @@ export class SupportInboxService {
     text: string;
     actorId: string;
     deliveryKind: SupportDeliveryKind;
+    now: Date;
   }): Promise<OutboundClaim> {
     const key = {
       channel: input.thread.channel,
@@ -1084,6 +1399,9 @@ export class SupportInboxService {
     // been built yet; the index is the fence for concurrent ones.
     let current = await this.messages.findOne(key);
     if (!current) {
+      if (!(await this.holdThreadForWrite(input.thread._id, input.now))) {
+        throw threadNotFound();
+      }
       try {
         const row = await this.messages.create({
           thread_id: input.thread._id,
@@ -1270,9 +1588,13 @@ export class SupportInboxService {
       channel: input.channel,
       channel_user_id: input.channelUserId,
     };
-    // Find-or-create only. Status and timestamps move AFTER the message insert
+    // Find-or-create. Status and timestamps move AFTER the message insert
     // wins, so a redelivered duplicate that slips past the check above can no
-    // longer re-open a thread staff already answered (T9).
+    // longer re-open a thread staff already answered (T9). Only
+    // `retain_until` moves here, before the insert (S14): the retention sweep
+    // deletes a due thread only while `retain_until` has not moved, so it
+    // cannot delete the thread under the new message. A duplicate carries the
+    // same event time, so it moves nothing.
     const created = await this.threads.findOneAndUpdate(
       threadKey,
       {
@@ -1284,13 +1606,14 @@ export class SupportInboxService {
           last_inbound_at: input.inboundAt,
           messaging_window_ends_at: input.messagingWindowEndsAt,
           last_message_at: input.inboundAt,
-          retain_until: supportRetainUntil(input.inboundAt),
         },
+        $max: { retain_until: supportRetainUntil(input.inboundAt) },
       },
       { upsert: true, returnDocument: 'after' },
     );
+    let inserted: { _id: Types.ObjectId };
     try {
-      await this.messages.create({
+      inserted = await this.messages.create({
         thread_id: created._id,
         channel: input.channel,
         provider_message_id: input.providerMessageId,
@@ -1303,22 +1626,36 @@ export class SupportInboxService {
       if (isDuplicateKey(error)) return false;
       throw error;
     }
-    const thread =
-      (await this.threads.findOneAndUpdate(
-        threadKey,
-        {
-          $set: {
-            last_inbound_at: input.inboundAt,
-            messaging_window_ends_at: input.messagingWindowEndsAt,
-            status: 'open',
-          },
-          $max: {
-            last_message_at: input.inboundAt,
-            retain_until: supportRetainUntil(input.inboundAt),
-          },
+    // An upsert: if the thread was deleted under the insert (account erasure
+    // of a linked member), it comes back unlinked under the same id, so the
+    // provider's message still reaches staff and never points at nothing.
+    const thread = await this.threads.findOneAndUpdate(
+      threadKey,
+      {
+        $set: {
+          last_inbound_at: input.inboundAt,
+          messaging_window_ends_at: input.messagingWindowEndsAt,
+          status: 'open',
         },
-        { returnDocument: 'after' },
-      )) ?? created;
+        $max: {
+          last_message_at: input.inboundAt,
+          retain_until: supportRetainUntil(input.inboundAt),
+        },
+        $setOnInsert: {
+          _id: created._id,
+          gogocash_user_id: null,
+          linked_how: null,
+        },
+      },
+      { upsert: true, returnDocument: 'after' },
+    );
+    if (String(thread._id) !== String(created._id)) {
+      // Another write re-created the thread under a new id first.
+      await this.messages.updateOne(
+        { _id: inserted._id },
+        { $set: { thread_id: thread._id } },
+      );
+    }
     this.logger.log(`support.inbound channel=${input.channel}`);
     await this.tryAutoLink(thread);
     return true;
@@ -1339,6 +1676,9 @@ export class SupportInboxService {
     });
     if (!thread) return;
     if (await this.absorbOwnEcho(thread, input.metadata)) return;
+    // Held before the insert, so a racing retention sweep keeps the thread;
+    // an echo for a thread deleted since the read is dropped.
+    if (!(await this.holdThreadForWrite(thread._id, input.at))) return;
     try {
       await this.messages.create({
         thread_id: thread._id,

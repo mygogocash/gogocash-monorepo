@@ -524,15 +524,20 @@ describe('API route inventory', () => {
     //     (+3 paths, +4 authenticated).
     //   POST /admin/customer-inbox/{threadId}/close and .../read — `support` +
     //     `inbox:manage`, like send beside them (+2 paths, +2 role_gated).
+    // 2026-09-27: in-app support chat S14 adds POST
+    //   /admin/customer-inbox/{threadId}/mute (+1 path, +1 total,
+    //   +1 role_gated) — `support` + `inbox:manage` like send: pauses the
+    //   member's in-app sends for at most 30 days (403 SUPPORT_CHAT_PAUSED),
+    //   market-scoped and audited with ids only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
-      total: 566,
+      total: 567,
       controllers: 86,
-      paths: 490,
+      paths: 491,
       public: 92,
       authenticated: 133,
-      role_gated: 334,
+      role_gated: 335,
       partner_scoped: 1,
       internal: 6,
     });
@@ -603,8 +608,8 @@ describe('API route inventory', () => {
     });
   });
 
-  // 2026-09-27 in-app support chat S10: the six routes counted above.
-  it('classifies the in-app support chat member and admin close/read routes', () => {
+  // 2026-09-27 in-app support chat S10 (six routes) and S14 (mute), counted above.
+  it('classifies the in-app support chat member and admin close/read/mute routes', () => {
     for (const [method, path] of [
       ['GET', '/support/chat'],
       ['GET', '/support/chat/messages'],
@@ -620,6 +625,8 @@ describe('API route inventory', () => {
     for (const path of [
       '/admin/customer-inbox/{threadId}/close',
       '/admin/customer-inbox/{threadId}/read',
+      // S14 staff mute.
+      '/admin/customer-inbox/{threadId}/mute',
     ]) {
       expect(findRoute(inventory, 'POST', path)).toMatchObject({
         classification: 'role-gated',

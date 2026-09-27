@@ -1,6 +1,10 @@
 import type { UserLocale } from '@gogocash/contracts';
 
 import {
+  supportCopyLocale,
+  type SupportCopyLocale,
+} from './support-copy-locale';
+import {
   formatSupportHoursWindow,
   isWithinSupportHours,
   type SupportHours,
@@ -31,7 +35,7 @@ export function isLineReplyAckEnabled(
  * the Thailand support channel, so Thai — not the account-level English
  * default, which exists for legacy accounts that never chose a language.
  */
-export const LINE_AUTO_ACK_DEFAULT_LOCALE: UserLocale = 'th';
+export const LINE_AUTO_ACK_DEFAULT_LOCALE: SupportCopyLocale = 'th';
 
 /** At most one auto-ack per thread in this window. */
 export const LINE_AUTO_ACK_COOLDOWN_MS = 12 * 60 * 60 * 1000;
@@ -82,9 +86,11 @@ type AckCopy = {
 /**
  * Plain customer-service copy: no promotion, no link (an app link waits for
  * owner question Q3), no reply time. Hours only from `SUPPORT_HOURS_JSON`.
- * th/vi: pending native review with the rest of the support copy (plan §9).
+ * English and Thai only (owner decision 2026-09-27, `support-copy-locale.ts`):
+ * a linked member in any other locale, such as `vi`, gets English.
+ * th: pending native review with the rest of the support copy (plan §9).
  */
-const ACK_COPY: Record<UserLocale, AckCopy> = {
+const ACK_COPY: Record<SupportCopyLocale, AckCopy> = {
   en: {
     ack: 'Thanks — your message is with our team.',
     offline: "We're offline right now.",
@@ -96,11 +102,6 @@ const ACK_COPY: Record<UserLocale, AckCopy> = {
     // Thai separates sentences with a space and no full stop.
     hours: (window) => `เวลาทำการ: ${window}`,
   },
-  vi: {
-    ack: 'Cảm ơn bạn — tin nhắn của bạn đã được chuyển đến đội ngũ hỗ trợ.',
-    offline: 'Hiện chúng tôi đang ngoài giờ làm việc.',
-    hours: (window) => `Giờ hỗ trợ: ${window}.`,
-  },
 };
 
 export function renderLineAutoAck(
@@ -108,10 +109,11 @@ export function renderLineAutoAck(
   hours: SupportHours | null,
   now: Date,
 ): { text: string; hours: LineAutoAckHoursState } {
-  const copy = ACK_COPY[locale];
+  const copyLocale = supportCopyLocale(locale);
+  const copy = ACK_COPY[copyLocale];
   if (!hours) return { text: copy.ack, hours: 'unset' };
   const open = isWithinSupportHours(hours, now);
-  const window = copy.hours(formatSupportHoursWindow(hours, locale));
+  const window = copy.hours(formatSupportHoursWindow(hours, copyLocale));
   const parts = open ? [copy.ack, window] : [copy.ack, copy.offline, window];
   return { text: parts.join(' '), hours: open ? 'open' : 'offline' };
 }

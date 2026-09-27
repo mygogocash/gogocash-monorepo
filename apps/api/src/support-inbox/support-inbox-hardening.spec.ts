@@ -716,6 +716,184 @@ describe('SupportInboxService hardening (S4)', () => {
         echoAt + 730 * 24 * 60 * 60 * 1000,
       );
     });
+
+    it('moves retain_until before storing an inbound message, so a racing retention sweep keeps the thread', async () => {
+      const fake = makeFakes();
+      const due = new Date('2024-01-01T00:00:00.000Z');
+      const thread = fake.seedThread({
+        channel_user_id: 'U-due',
+        status: 'closed',
+        retain_until: due,
+      });
+      fake.hooks.beforeInboundCreate = () => {
+        // The sweep read the thread as due and deletes it only while
+        // retain_until has not moved (support-retention.service.ts).
+        const index = fake.threads.findIndex(
+          (row) => row._id === thread._id && eq(row.retain_until, due),
+        );
+        if (index >= 0) fake.threads.splice(index, 1);
+      };
+      const inboundAt = Date.parse('2026-09-20T01:00:00.000Z');
+
+      await expect(
+        fake.ingestLine(lineMessage('U-due', 'm-due', inboundAt)),
+      ).resolves.toEqual({ accepted: 1 });
+
+      expect(fake.threads.map((row) => String(row._id))).toEqual([
+        String(thread._id),
+      ]);
+      expect(String(fake.messages[0]?.thread_id)).toBe(String(thread._id));
+      expect(dateMs(thread.retain_until)).toBe(
+        inboundAt + 730 * 24 * 60 * 60 * 1000,
+      );
+      expect(thread.status).toBe('open');
+    });
+
+    it('restores a thread deleted under the insert with the same id, so the inbound message is never orphaned', async () => {
+      const fake = makeFakes();
+      const thread = fake.seedThread({
+        channel_user_id: 'U-gone',
+        retain_until: new Date('2027-01-01T00:00:00.000Z'),
+      });
+      fake.hooks.afterInboundCreate = () => {
+        fake.threads.splice(0, fake.threads.length);
+      };
+      const inboundAt = Date.parse('2026-09-20T01:00:00.000Z');
+
+      await expect(
+        fake.ingestLine(lineMessage('U-gone', 'm-gone', inboundAt)),
+      ).resolves.toEqual({ accepted: 1 });
+
+      expect(fake.messages).toHaveLength(1);
+      const restored = fake.threads.find(
+        (row) => String(row._id) === String(fake.messages[0]?.thread_id),
+      );
+      expect(String(restored?._id)).toBe(String(thread._id));
+      expect(restored).toMatchObject({
+        channel: 'line_oa',
+        channel_user_id: 'U-gone',
+        gogocash_user_id: null,
+        linked_how: null,
+        status: 'open',
+      });
+      expect(dateMs(restored?.retain_until)).toBe(
+        inboundAt + 730 * 24 * 60 * 60 * 1000,
+      );
+    });
+
+    it('moves the inbound message to the thread another writer re-created under a new id', async () => {
+      const fake = makeFakes();
+      fake.seedThread({
+        channel_user_id: 'U-re',
+        retain_until: new Date('2027-01-01T00:00:00.000Z'),
+      });
+      fake.hooks.afterInboundCreate = () => {
+        fake.threads.splice(0, fake.threads.length);
+        fake.seedThread({ channel_user_id: 'U-re' });
+      };
+
+      await fake.ingestLine(lineMessage('U-re', 'm-re', Date.now()));
+
+      expect(fake.threads).toHaveLength(1);
+      expect(String(fake.messages[0]?.thread_id)).toBe(
+        String(fake.threads[0]?._id),
+      );
+    });
+
+    it('moves retain_until before a staff reply claim, so a racing retention sweep keeps the thread and the reply', async () => {
+      const fake = makeFakes();
+      const due = new Date('2024-01-01T00:00:00.000Z');
+      const thread = fake.seedThread({
+        channel_user_id: 'U-due-reply',
+        status: 'closed',
+        retain_until: due,
+      });
+      fake.hooks.beforeOutboundCreate = sweepThreadIfUnmoved(fake, thread, due);
+      const now = new Date('2026-09-21T02:00:00.000Z');
+
+      await fake.service.sendReply(
+        String(thread._id),
+        'still here',
+        { id: 'a' },
+        { now, post: async () => ({ ok: true, status: 200 }) },
+      );
+
+      expect(fake.threads.map((row) => String(row._id))).toEqual([
+        String(thread._id),
+      ]);
+      expect(fake.messages).toHaveLength(1);
+      expect(String(fake.messages[0]?.thread_id)).toBe(String(thread._id));
+      expect(dateMs(thread.retain_until)).toBe(
+        now.getTime() + 730 * 24 * 60 * 60 * 1000,
+      );
+    });
+
+    it('refuses a staff reply before any provider call when its thread was deleted after the read', async () => {
+      const fake = makeFakes();
+      const thread = fake.seedThread({ channel_user_id: 'U-gone-reply' });
+      // Retention or erasure removes the thread after sendReply read it.
+      fake.hooks.beforeThreadUpdateOne = () => {
+        fake.threads.splice(0, fake.threads.length);
+      };
+      let posts = 0;
+
+      await expect(
+        fake.service.sendReply(
+          String(thread._id),
+          'hello',
+          { id: 'a' },
+          {
+            post: async () => {
+              posts += 1;
+              return { ok: true, status: 200 };
+            },
+          },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+
+      expect(posts).toBe(0);
+      expect(fake.messages).toHaveLength(0);
+    });
+
+    it('moves retain_until before storing a page echo, so a racing retention sweep keeps the thread and the echo', async () => {
+      const fake = makeFakes();
+      const due = new Date('2024-01-01T00:00:00.000Z');
+      const thread = fake.seedThread({
+        channel: 'messenger',
+        channel_user_id: 'PSID-due',
+        retain_until: due,
+      });
+      fake.hooks.beforeOutboundCreate = sweepThreadIfUnmoved(fake, thread, due);
+      const echoAt = Date.parse('2026-09-22T03:00:00.000Z');
+
+      await fake.ingestMessenger(pageEcho('PSID-due', 'mid-due-echo', echoAt));
+
+      expect(fake.threads.map((row) => String(row._id))).toEqual([
+        String(thread._id),
+      ]);
+      expect(fake.messages).toHaveLength(1);
+      expect(String(fake.messages[0]?.thread_id)).toBe(String(thread._id));
+      expect(dateMs(thread.retain_until)).toBe(
+        echoAt + 730 * 24 * 60 * 60 * 1000,
+      );
+    });
+
+    it('drops a page echo whose thread was deleted after the read, so it never points at nothing', async () => {
+      const fake = makeFakes();
+      fake.seedThread({ channel: 'messenger', channel_user_id: 'PSID-gone' });
+      fake.hooks.beforeThreadUpdateOne = () => {
+        fake.threads.splice(0, fake.threads.length);
+      };
+
+      await expect(
+        fake.ingestMessenger(
+          pageEcho('PSID-gone', 'mid-gone-echo', Date.now()),
+        ),
+      ).resolves.toBeDefined();
+
+      expect(fake.threads).toHaveLength(0);
+      expect(fake.messages).toHaveLength(0);
+    });
   });
 
   describe('G1 — index bootstrap', () => {
@@ -1320,7 +1498,7 @@ describe('SupportInboxService LINE reply-ack (S5)', () => {
     expect(withHours?.body).toContain('09:00–18:00');
   });
 
-  it('writes in the linked member locale and in Thai for an unlinked LINE sender', async () => {
+  it('writes in English or Thai only: the linked member th/en locale, English for vi, Thai for an unlinked LINE sender', async () => {
     const vi = new Types.ObjectId();
     const en = new Types.ObjectId();
     const fake = makeFakes({
@@ -1345,9 +1523,19 @@ describe('SupportInboxService LINE reply-ack (S5)', () => {
     const bodyOf = (id: string) =>
       fake.messages.find((row) => row.provider_message_id === `ack:${id}`)
         ?.body as string;
-    expect(bodyOf('m-vi')).toMatch(/^Cảm ơn bạn/);
+    // Owner decision 2026-09-27: support is English and Thai only for now.
+    expect(bodyOf('m-vi')).toMatch(/^Thanks/);
     expect(bodyOf('m-en')).toMatch(/^Thanks/);
     expect(bodyOf('m-th')).toMatch(/^ขอบคุณ/);
+    // The row records the language actually sent, not the saved locale.
+    const localeOf = (id: string) =>
+      (
+        fake.messages.find((row) => row.provider_message_id === `ack:${id}`)
+          ?.system_vars as Row | undefined
+      )?.locale;
+    expect(localeOf('m-vi')).toBe('en');
+    expect(localeOf('m-en')).toBe('en');
+    expect(localeOf('m-th')).toBe('th');
   });
 
   it('keeps staff replies on paid Push after an ack', async () => {
@@ -1377,6 +1565,48 @@ describe('SupportInboxService LINE reply-ack (S5)', () => {
 function dateMs(value: unknown): number {
   if (!(value instanceof Date)) throw new Error('expected a Date');
   return value.getTime();
+}
+
+/** A Messenger page echo (staff replying from Meta's own inbox). */
+function pageEcho(psid: string, mid: string, timestamp: number) {
+  return {
+    entry: [
+      {
+        messaging: [
+          {
+            sender: { id: 'PAGE' },
+            recipient: { id: psid },
+            timestamp,
+            message: { mid, text: 'from page', is_echo: true },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * The retention sweep for a thread it read as due: the thread goes only while
+ * `retain_until` has not moved, then every message still pointing at it
+ * (support-retention.service.ts).
+ */
+function sweepThreadIfUnmoved(
+  fake: { threads: Row[]; messages: Row[] },
+  thread: Row,
+  due: Date,
+): () => void {
+  return () => {
+    const index = fake.threads.findIndex(
+      (row) => row._id === thread._id && eq(row.retain_until, due),
+    );
+    if (index < 0) return;
+    fake.threads.splice(index, 1);
+    for (let i = fake.messages.length - 1; i >= 0; i -= 1) {
+      if (String(fake.messages[i]?.thread_id) === String(thread._id)) {
+        fake.messages.splice(i, 1);
+      }
+    }
+  };
 }
 
 function lineMessage(userId: string, messageId: string, timestamp: number) {
@@ -1546,6 +1776,12 @@ function makeFakes(options?: {
     messageFindOneReturnsNull?: boolean;
     /** Throws on the next message updateOne whose $set matches this state. */
     failMessageStateWrite?: string;
+    /** Runs once, just before the next inbound message insert. */
+    beforeInboundCreate?: () => void;
+    /** Runs once, just after the next inbound message insert. */
+    afterInboundCreate?: () => void;
+    /** Runs once, just before the next outbound message insert. */
+    beforeOutboundCreate?: () => void;
   } = {};
 
   const threadModel = {
@@ -1580,11 +1816,20 @@ function makeFakes(options?: {
     ) => {
       let row = threads.find((item) => matches(item, filter));
       if (!row && opts?.upsert) {
+        // Like MongoDB: the equality fields of the filter, then
+        // $setOnInsert (which may carry an _id), then the other operators.
+        const equality = Object.fromEntries(
+          Object.entries(filter).filter(
+            ([key, value]) => !key.startsWith('$') && !isOperatorObject(value),
+          ),
+        );
         row = {
           _id: new Types.ObjectId(),
+          ...equality,
           ...((update.$setOnInsert as Row) ?? {}),
         };
         threads.push(row);
+        applyUpdate(row, update);
       } else if (row) {
         applyUpdate(row, update);
       }
@@ -1638,6 +1883,16 @@ function makeFakes(options?: {
       return row ? hydrate(messages, row) : null;
     },
     create: async (doc: Row) => {
+      const inbound = doc.direction === 'inbound';
+      if (inbound) {
+        const hook = hooks.beforeInboundCreate;
+        hooks.beforeInboundCreate = undefined;
+        hook?.();
+      } else {
+        const hook = hooks.beforeOutboundCreate;
+        hooks.beforeOutboundCreate = undefined;
+        hook?.();
+      }
       const dup = messages.some(
         (row) =>
           row.channel === doc.channel &&
@@ -1646,6 +1901,11 @@ function makeFakes(options?: {
       if (dup) throw Object.assign(new Error('dup'), { code: 11000 });
       const row = { _id: new Types.ObjectId(), createdAt: new Date(), ...doc };
       messages.push(row);
+      if (inbound) {
+        const hook = hooks.afterInboundCreate;
+        hooks.afterInboundCreate = undefined;
+        hook?.();
+      }
       return hydrate(messages, row);
     },
     updateOne: async (filter: Row, update: Row) => {

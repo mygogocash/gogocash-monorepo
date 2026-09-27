@@ -13,6 +13,8 @@ import { SupportChatController } from './support-chat.controller';
 import { SupportChatService } from './support-chat.service';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
+import { SupportRetentionCron } from './support-retention.cron';
+import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
 
 /**
@@ -107,6 +109,13 @@ describe('SupportInboxModule wiring (S10)', () => {
       wakePush?: unknown;
     };
     expect(inbox.wakePush).toBeInstanceOf(SupportWakePushService);
+    // S14: the retention sweep and its (flag-gated) cron resolve too.
+    expect(moduleRef.get(SupportRetentionService)).toBeInstanceOf(
+      SupportRetentionService,
+    );
+    expect(moduleRef.get(SupportRetentionCron)).toBeInstanceOf(
+      SupportRetentionCron,
+    );
     await moduleRef.close();
   });
 });
