@@ -3,7 +3,7 @@ type: Surface
 title: App menu
 description: Per-country features and how they show on the mobile bar and desktop header.
 tags: [audience:internal, admin, surfaces]
-timestamp: 2026-08-23T12:00:00Z
+timestamp: 2026-09-27T00:00:00Z
 ---
 
 # App menu
@@ -22,10 +22,11 @@ Collection: `market_app_chrome`, one row per `(market, slot)`.
 
 | Layer      | Slots                                                                                                                                                                                                                                                             | Meaning                                                                                                                                                                                                                        |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Features   | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order`, `feature.spend`, `feature.compare`, `feature.onboarding` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. `feature.spend`, `feature.compare` and `feature.onboarding` compiled defaults are **hidden**.                         |
+| Features   | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order`, `feature.spend`, `feature.compare`, `feature.onboarding`, `feature.welcome_v2` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. `feature.spend`, `feature.compare`, `feature.onboarding` and `feature.welcome_v2` compiled defaults are **hidden**. |
 | Beta badge | Optional `badge` on each feature row (`none` / `beta`); resolved as `feature_badges.*`                                                                                                                                                                            | When a feature is **live**, admin can check **Show Beta badge**. Customer Profile rows only (hub, desktop rail, profile menu). Not bottom-nav. Distinct from GoLink **Soon** (`coming_soon`). Off / non-live clears the badge. |
 | Placement  | `bottom_nav_4` (`quest` / `favorites` / `hidden`)                                                                                                                                                                                                                 | Which closed destination owns the 4th mobile tab.                                                                                                                                                                              |
 | Density    | `mobile.density` (`5` / `3`)                                                                                                                                                                                                                                      | Country default for how many phone tabs to draw.                                                                                                                                                                               |
+| Design     | `customer.shell` (`legacy` / `v2`)                                                                                                                                                                                                                                | Which customer app design the country opens on. Admin label **App design**: Current (`legacy`) / 2.0 (`v2`). Missing or unreadable means Current.                                                                            |
 
 5 tabs = Home · GoGoLink · Wallet · 4th tab · Profile. 3 tabs = Home · Wallet · Profile. Wallet stays mint-centre. Members can override 3 vs 5 on this device in Account Settings → Navigation bar; the override cannot show a product the country turned off.
 
@@ -57,6 +58,32 @@ kill switch Off means nobody — the same shape as Spend/Compare's Who rule.
 
 No Beta badge: the tour has no Profile row to pin a pill to.
 
+## App design and Welcome 2.0
+
+Two rows on the country App menu block, added 2026-09-27 (Welcome & Get
+started brief, D2 and §10).
+
+| Admin label | Slot | Values | What it does |
+| --- | --- | --- | --- |
+| **App design** | `customer.shell` | Current (`legacy`, default) / 2.0 (`v2`) | Which customer app the country opens on, from the very first launch and before anyone answers the privacy prompt. PATCH field `customer_shell`; customers read `customer.shell`. |
+| **Welcome 2.0** | `feature.welcome_v2` | Off (`hidden`, default) / On (`live`) | The new Welcome screens, the merged "Log in or sign up" screen, the "You're in" screen, the guest Home cards (and the How cashback works row in Me > Help) and the push pre-prompt after a first shop. No Beta pill. |
+
+- Welcome 2.0 shows only on the 2.0 design. Its Welcome screens also need
+  First-launch onboarding (`feature.onboarding`) On.
+- App design is read once per launch. The app remembers the last answer per
+  market on the device, so a change reaches a member on their next launch,
+  never mid-journey. A launch that has neither this launch's answer nor a
+  remembered one waits at most 1.5 s, then falls back to the consented PostHog
+  `customer-shell-v2` experiment, else Current.
+- Both fail closed: a market nobody has touched, or a device that cannot reach
+  `GET /app-chrome`, stays on Current with Welcome 2.0 off.
+- Rollback is flipping the rows back; nothing needs a new build.
+
+**Deploy the API before the admin.** The API validates the PATCH body strictly
+(`forbidNonWhitelisted`), so an older API refuses an admin save that carries
+`customer_shell` or `welcome_v2` with a 400. The admin tolerates an older API
+on read (a missing `customer` block shows as Current).
+
 ## PH example
 
 GoGoLink live, GoGoQuest on, 4th tab Quest, density 5 → mobile `Home · GoGoLink · Wallet · Quest · Me`, desktop Quest pill on, History on.
@@ -68,9 +95,11 @@ Empty collection = Thailand: features on (including the Phase 1 catalog), 4th ta
 
 ## Customer shell v2 (implementation, rollout off by default)
 
-The UI-only `customer-shell-v2` variant is sampled once at the first ready app
-render. Only the exact value `v2` selects the new mobile shell. A missing flag,
-missing analytics consent/client, or malformed value keeps legacy. Flags loaded
+The country's **App design** row (`customer.shell`, above) decides first. When
+it is not 2.0, the UI-only `customer-shell-v2` PostHog variant is sampled once
+at the first ready app render. Only the exact value `v2` selects the new mobile
+shell. A missing flag, missing analytics consent/client, or malformed value
+keeps legacy. Flags loaded
 later take effect on the next app launch; login and consent changes cannot move
 the dock mid-journey. No remote flag was enabled by this implementation.
 

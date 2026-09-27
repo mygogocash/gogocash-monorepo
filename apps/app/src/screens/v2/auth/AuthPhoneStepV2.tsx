@@ -62,6 +62,12 @@ export type AuthPhoneStepV2Props = {
   invalidText: string | null;
   inviteSlot: ReactNode;
   consent: AuthConsentRowsV2Props;
+  /**
+   * `merged` is the Welcome v2 "Log in or sign up" layout: compact consent
+   * rows, and the email route moves under More options (rendered by the
+   * view). `classic` (the default) is today's step.
+   */
+  layout?: "classic" | "merged";
   submitLabel: string;
   canSubmit: boolean;
   busy: boolean;
@@ -90,6 +96,7 @@ export function AuthPhoneStepV2({
   invalidText,
   inviteSlot,
   consent,
+  layout = "classic",
   submitLabel,
   canSubmit,
   busy,
@@ -196,7 +203,7 @@ export function AuthPhoneStepV2({
 
       {inviteSlot}
 
-      <AuthConsentRowsV2 {...consent} />
+      <AuthConsentRowsV2 {...consent} compact={layout === "merged"} />
 
       <AuthPrimaryButtonV2
         busy={busy}
@@ -205,7 +212,9 @@ export function AuthPhoneStepV2({
         onPress={onSubmit}
       />
 
-      <AuthTextButtonV2 disabled={disabled} label={emailLinkLabel} onPress={onEmailPress} />
+      {layout === "merged" ? null : (
+        <AuthTextButtonV2 disabled={disabled} label={emailLinkLabel} onPress={onEmailPress} />
+      )}
 
       <AuthCountrySheetV2
         countries={countries}

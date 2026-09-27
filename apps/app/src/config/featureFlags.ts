@@ -252,6 +252,23 @@ export function isBiometricUnlockEnabled(): boolean {
   return process.env.EXPO_PUBLIC_ENABLE_BIOMETRIC_UNLOCK === "1";
 }
 
+// ── Launch V2 (first-run intro + member launch overlay) ──────────────────────
+// Fail-closed, owner decision 4 (2026-09-27): ONLY the literal "1" mounts the
+// launch overlay, the same inverted contract as biometric unlock above. A new
+// launch is the first thing every user sees, so an omitted Docker ARG or EAS
+// env entry must never put it in front of production. eas.json turns it on for
+// `development` and `preview` and pins "0" on every store profile. Web is off
+// regardless in v1 (the overlay checks the platform). EXPO_PUBLIC_* is inlined
+// at bundle time: flipping it needs a new OTA publish, not a runtime toggle —
+// the PostHog `launch-v2` flag is the runtime kill switch for returning users.
+export function resolveLaunchV2Enabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isLaunchV2Enabled(): boolean {
+  return resolveLaunchV2Enabled(process.env.EXPO_PUBLIC_ENABLE_LAUNCH_V2);
+}
+
 /**
  * GoGoCompare shop cards (not the retired `/compare` page). Fail-open like Spend:
  * only the literal `"0"` hides the JS. Country chrome and admin product-access

@@ -10,6 +10,7 @@ import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegi
 import { HOME_V2_GREETING_OVERLAP, HomeV2GreetingBand } from "./home/HomeV2GreetingBand";
 import { HomeV2PromotionsGrid, selectHomePromotions } from "./home/HomeV2PromotionsGrid";
 import { HOME_TOP_BRANDS_MAX, HomeV2TopBrandsRail } from "./home/HomeV2TopBrandsRail";
+import { GuestWelcomeCards } from "./v2/home/GuestWelcomeCards";
 import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -65,6 +66,7 @@ import {
 } from "@mobile/features/goLinkFailureRemedy";
 import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import { useNativeConsentAlert } from "@mobile/pdpa/useNativeConsentAlert";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
 import {
@@ -317,6 +319,9 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
     catalogInteractiveMarkedRef.current = true;
     markInteractive({ params: { catalogStatus: brandCatalogStatus } });
   }, [brandCatalogStatus, markInteractive]);
+  // iOS/Android: the first-run PDPA consent is the OS alert, raised once this
+  // first load settles (web keeps CustomerCookieConsentBanner below).
+  useNativeConsentAlert({ homeSettled: brandCatalogStatus !== "loading" });
   const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh({
     includeHomeEngagement: homeV2EngagementOn,
     includeWallet: shellVariant === "v2" && isAuthed,
@@ -869,6 +874,7 @@ export const CustomerHomeScreen = memo(function CustomerHomeScreen() {
               ) : null}
               {shellVariant === "v2" ? <>
                 <HomeServices showsAds={homeV2ShowsAds} />
+                <GuestWelcomeCards />
                 {/* The CMS carousel lives at the top (under the search header); the rest keep server order. */}
                 {liveHomeModules.map((moduleId) => {
                   if (moduleId === "hero_banners") return null;

@@ -6,7 +6,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { COUNTRY_PAYOUT_RAILS } from "@gogocash/contracts";
 import { translateCopy } from "@mobile/i18n/messages";
-import { ONBOARDING_CARD_COPY } from "@mobile/onboarding/onboardingCopy";
+import {
+  HOW_IT_WORKS_STEPS,
+  ONBOARDING_BRANDS_COPY,
+  ONBOARDING_GOLINK_COPY,
+  ONBOARDING_PAYOUTS_TITLE,
+  ONBOARDING_UNTRANSLATED_NAMES,
+  PAYOUT_RAIL_LABELS,
+  PAYOUT_RAIL_LINES,
+  WELCOME_FREE_NOTE,
+  WELCOME_HOOK_COPY,
+  WELCOME_HOW_IT_WORKS_TITLE,
+} from "@mobile/onboarding/onboardingCopy";
 import {
   markOnboardingSeen,
   ONBOARDING_FLAG_DEFAULT,
@@ -15,6 +26,7 @@ import {
   ONBOARDING_COPY,
   ONBOARDING_SEEN_STORAGE_KEY,
   readOnboardingSeen,
+  resolveOnboardingExperience,
   setOnboardingSeenStoreForTests,
   shouldShowOnboarding,
   type OnboardingSeenStore,
@@ -228,6 +240,34 @@ describe("shouldShowOnboarding", () => {
 });
 
 /*
+ * Which Welcome a shown intro is (brief §10). `feature.onboarding` stays the
+ * master switch (shouldShowOnboarding above); `feature.welcome_v2` only picks
+ * the experience, so with it Off every market keeps today's intro.
+ */
+describe("resolveOnboardingExperience", () => {
+  it("given Welcome 2.0 off > then the intro is today's, in the member's shell", () => {
+    expect(resolveOnboardingExperience({ welcomeV2: "hidden", shell: "legacy" })).toBe("legacy");
+    expect(resolveOnboardingExperience({ welcomeV2: "hidden", shell: "v2" })).toBe("story_v2");
+  });
+
+  it("given Welcome 2.0 live > then it is the new Welcome, whichever shell the launch resolved", () => {
+    /*
+     * Launch 1 cannot rely on the shell: until `customer.shell` is read from
+     * app-chrome, the PostHog shell flag answers "legacy" before consent. The
+     * Welcome is a self-contained root screen, so it does not wait on it.
+     */
+    expect(resolveOnboardingExperience({ welcomeV2: "live", shell: "legacy" })).toBe("welcome_v2");
+    expect(resolveOnboardingExperience({ welcomeV2: "live", shell: "v2" })).toBe("welcome_v2");
+  });
+
+  it("given an unknown chrome value > then it fails closed to today's intro", () => {
+    expect(
+      resolveOnboardingExperience({ welcomeV2: "beta" as never, shell: "v2" }),
+    ).toBe("story_v2");
+  });
+});
+
+/*
  * Translation is keyed by the English string itself (see the gogocash-i18n
  * skill): a line with no overlay entry silently falls back to English for a
  * Thai or Vietnamese member, and nothing fails. Pin every line the placeholder
@@ -276,25 +316,76 @@ describe("onboarding copy", () => {
     }
   });
 
-  it("covers all three cards, title and body", () => {
-    // Catches the reverse drift: a card added to the array but its copy never
-    // reaching the catalogue, which would ship English to a Thai member.
-    expect(ONBOARDING_CARD_COPY).toHaveLength(3);
-    for (const card of ONBOARDING_CARD_COPY) {
-      expect([...ONBOARDING_COPY]).toContain(card.title);
-      expect([...ONBOARDING_COPY]).toContain(card.body);
+  it("covers every card, slide, step, rail and note line", () => {
+    // Catches the reverse drift: a line added to a card but never reaching the
+    // catalogue, which would ship English to a Thai member.
+    const lines = [
+      ONBOARDING_BRANDS_COPY.title,
+      ONBOARDING_BRANDS_COPY.body,
+      ONBOARDING_PAYOUTS_TITLE,
+      ONBOARDING_GOLINK_COPY.title,
+      ONBOARDING_GOLINK_COPY.body,
+      WELCOME_HOOK_COPY.title,
+      WELCOME_HOOK_COPY.body,
+      WELCOME_HOW_IT_WORKS_TITLE,
+      ...HOW_IT_WORKS_STEPS,
+      WELCOME_FREE_NOTE.title,
+      WELCOME_FREE_NOTE.body,
+      ...PAYOUT_RAIL_LINES.map((entry) => entry.line),
+      ...Object.values(PAYOUT_RAIL_LABELS),
+    ];
+    for (const line of lines) {
+      expect([...ONBOARDING_COPY]).toContain(line);
     }
+    expect(ONBOARDING_COPY).not.toContain("");
   });
 
   it.each(["th", "vi"] as const)(
     "given a %s member > then no onboarding line falls back to English",
     (locale) => {
+      // A brand name reads the same in every language; nothing else may.
       const fallbacks = ONBOARDING_COPY.filter(
-        (line) => translateCopy(line, locale) === line,
+        (line) =>
+          translateCopy(line, locale) === line &&
+          !ONBOARDING_UNTRANSLATED_NAMES.includes(line),
       );
       expect(fallbacks).toEqual([]);
+      expect(ONBOARDING_UNTRANSLATED_NAMES).toEqual(["PromptPay"]);
     },
   );
+
+  it("given Thai > then the Welcome keeps the app's own words for cashback and shop", () => {
+    const title = translateCopy(WELCOME_HOOK_COPY.title, "th");
+    expect(title).toContain("เงินคืน");
+    expect(title).toContain("ช้อป");
+    // "Shop Now" is the button the member will look for in step 1.
+    expect(translateCopy(HOW_IT_WORKS_STEPS[0], "th")).toContain(
+      translateCopy("Shop Now", "th"),
+    );
+  });
+
+  /*
+   * Product truth (brief §1 facts 1-2, D4, D5): the payouts card promised LINE
+   * Pay, which no market pays out to, and the brands card carried a
+   * hard-coded "220+". Both applied to today's intro too, so they are pinned
+   * in every language, not only for Welcome 2.0.
+   */
+  it.each(["en", "th", "vi"] as const)(
+    "given %s > then no onboarding line claims a count or a payout rail the registry does not have",
+    (locale) => {
+      for (const line of ONBOARDING_COPY) {
+        const rendered = translateCopy(line, locale);
+        expect(rendered, line).not.toMatch(/\d+\+/);
+        expect(rendered, line).not.toMatch(/LINE Pay|MetaMask|Telegram|GCash|MoMo/i);
+      }
+    },
+  );
+
+  it("promises confirmation, never a tracking time or a reward", () => {
+    for (const line of ONBOARDING_COPY) {
+      expect(line).not.toMatch(/\b(minutes?|hours?|days?|instantly|bonus|reward|free money)\b/i);
+    }
+  });
 
   it("ships a bundled asset for every logo, and never a remote URL", () => {
     /*
@@ -309,69 +400,44 @@ describe("onboarding copy", () => {
         /require\("\.\.\/\.\.\/assets\/onboarding\/([\w-]+\.webp)"\)/g,
       ),
     ].map((match) => match[1]);
+    expect(requires.length).toBeGreaterThanOrEqual(9);
     for (const file of requires) {
       expect(existsSync(resolve(appRoot, "assets/onboarding", file))).toBe(
         true,
       );
     }
-    // The reverse: a logo dropped from the cards takes its asset with it, so
-    // the bundle never carries a mark nothing draws.
-    const bundled = readdirSync(resolve(appRoot, "assets/onboarding")).filter(
-      (name) => name.endsWith(".webp"),
-    );
-    expect([...requires].sort()).toEqual([...bundled].sort());
   });
-});
 
-/*
- * The payouts card is a promise about money, so it may name only the rails the
- * country registry can settle (packages/contracts country-registry.ts):
- * TH bank + PromptPay + crypto, VN/PH/LA crypto only, crypto being a USDT/USDC
- * send to an EVM address. LINE Pay was never a rail in any market, and Base,
- * World and Telegram were never payout networks.
- */
-describe("onboarding payouts card", () => {
-  const PAYOUTS_BODY =
-    "Withdraw by bank transfer, PromptPay or a crypto wallet, depending on your country.";
+  it("bundles partner brand marks only: no wallet, chain or messenger mark stands in for a payout rail", () => {
+    /*
+     * The payouts card used to draw LINE Pay, Base, MetaMask, World and
+     * Telegram. None is a payout rail (the registry has bank, PromptPay and
+     * crypto). Rails are drawn as generic icons with a text label instead, and
+     * the marks are gone from the bundle so they cannot drift back in.
+     */
+    const assets = readdirSync(resolve(appRoot, "assets/onboarding"));
+    expect(assets.filter((name) => !name.startsWith("brand-"))).toEqual([]);
+    for (const file of [
+      "src/onboarding/onboardingCards.ts",
+      "src/onboarding/OnboardingScreen.tsx",
+      ...onboardingV2Files(),
+    ]) {
+      expect(read(file), file).not.toMatch(/payout-[\w-]+\.webp|LINE Pay|MetaMask/);
+    }
+  });
 
-  function payoutTiles(): { ids: string[]; labels: string[]; assets: string[] } {
-    const cards = read("src/onboarding/onboardingCards.ts");
-    const block = cards.slice(
-      cards.indexOf("const PAYOUT_LOGOS"),
-      cards.indexOf("const ART_BY_CARD"),
-    );
-    expect(block.length).toBeGreaterThan(0);
-    const all = (pattern: RegExp) =>
-      [...block.matchAll(pattern)].map((match) => match[1]);
-    return {
-      ids: all(/id:\s*"([\w-]+)"/g),
-      labels: all(/label:\s*"([^"]+)"/g),
-      assets: all(/require\("\.\.\/\.\.\/assets\/onboarding\/([\w-]+\.webp)"\)/g),
-    };
-  }
-
-  it("given the payouts card > then its body names the registry's rails and hedges by country", () => {
-    const payouts = ONBOARDING_CARD_COPY.find((card) => card.id === "payouts");
-    expect(payouts?.body).toBe(PAYOUTS_BODY);
-    // A rail added to or dropped from the registry must revisit this line.
+  /*
+   * From #2863: the payouts copy is a promise about money, so it may name only
+   * the rails the country registry can settle (TH bank + PromptPay + crypto,
+   * VN/PH/LA crypto), and no line in any locale may promise LINE Pay.
+   */
+  it("names only the country registry's payout rails", () => {
+    // A rail added to or dropped from the registry must revisit PAYOUT_RAIL_LINES.
     expect([...COUNTRY_PAYOUT_RAILS]).toEqual(["bank", "promptpay", "crypto"]);
+    for (const { rails } of PAYOUT_RAIL_LINES) {
+      for (const rail of rails) expect(COUNTRY_PAYOUT_RAILS).toContain(rail);
+    }
   });
-
-  it.each([
-    [
-      "th",
-      "ถอนเงินผ่านบัญชีธนาคาร พร้อมเพย์ หรือกระเป๋าคริปโต ตามที่ประเทศของคุณรองรับ",
-    ],
-    [
-      "vi",
-      "Rút tiền qua chuyển khoản ngân hàng, PromptPay hoặc ví crypto, tùy theo quốc gia của bạn.",
-    ],
-  ] as const)(
-    "given a %s member > then the payouts body is the reviewed translation",
-    (locale, expected) => {
-      expect(translateCopy(PAYOUTS_BODY, locale)).toBe(expected);
-    },
-  );
 
   it.each(["en", "th", "vi"] as const)(
     "given a %s member > then no onboarding line promises LINE Pay",
@@ -384,16 +450,6 @@ describe("onboarding payouts card", () => {
       }
     },
   );
-
-  it("given the payout tiles > then only a wallet that receives on a payout chain is drawn", () => {
-    // MetaMask holds a plain EVM address on Polygon, BNB Chain and Celo — the
-    // chains withdraw-chain.ts settles on. LINE Pay, Base, World and Telegram
-    // are not payout destinations.
-    const tiles = payoutTiles();
-    expect(tiles.ids).toEqual(["metamask"]);
-    expect(tiles.labels).toEqual(["MetaMask"]);
-    expect(tiles.assets).toEqual(["payout-metamask.webp"]);
-  });
 });
 
 describe("onboarding route wiring", () => {

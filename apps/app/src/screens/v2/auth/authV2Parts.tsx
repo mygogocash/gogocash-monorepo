@@ -82,6 +82,8 @@ export type AuthTextButtonV2Props = {
   disabled: boolean;
   align?: "center" | "flex-start";
   testID?: string;
+  /** A disclosure (More options): announces its expanded state. */
+  expanded?: boolean;
 };
 
 /** A text action ("Use email instead", "Change phone number"): 44dp tall, accent ink. */
@@ -91,6 +93,7 @@ export function AuthTextButtonV2({
   disabled,
   align = "center",
   testID,
+  expanded,
 }: AuthTextButtonV2Props) {
   const { colors } = useTheme();
 
@@ -98,7 +101,9 @@ export function AuthTextButtonV2({
     <SpringPressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityState={expanded === undefined ? { disabled } : { disabled, expanded }}
+      // react-native-web reads the expanded state from aria-expanded.
+      {...(expanded === undefined ? null : { "aria-expanded": expanded })}
       contentStyle={[styles.textButtonSurface, disabled ? styles.dimmed : null]}
       disabled={disabled}
       onPress={() => onPress()}

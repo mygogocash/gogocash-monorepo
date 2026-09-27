@@ -1,5 +1,5 @@
 import type { SparkleSpec } from "@mobile/components/v2/SparkleField";
-import type { OnboardingCardId } from "@mobile/onboarding/onboardingCopy";
+import type { OnboardingSlideId } from "@mobile/onboarding/onboardingCopy";
 import { lightColors } from "@mobile/theme/colorPalettes";
 import {
   getServiceTone,
@@ -21,16 +21,23 @@ import {
  * the LIGHT service tone, so dark mode shows the same slides.
  */
 
-/** Which service hue and which illustrated service art each card borrows. */
+/**
+ * Which service hue and which illustrated service art each slide borrows.
+ * Welcome 2.0 (brief §4.1): W1 Hook is Shop; W2 How you earn is painted in
+ * GoGoTrack's hue with the Spend art (tracked, then withdrawn); W3 shares
+ * GoLink with today's story.
+ */
 export const ONBOARDING_V2_TONE: Readonly<
   Record<
-    OnboardingCardId,
+    OnboardingSlideId,
     { readonly toneId: ServiceToneId; readonly heroArtId: ServiceToneId }
   >
 > = {
   brands: { toneId: "shop", heroArtId: "shop" },
   payouts: { toneId: "spend", heroArtId: "spend" },
   golink: { toneId: "golink", heroArtId: "golink" },
+  hook: { toneId: "shop", heroArtId: "shop" },
+  how_it_works: { toneId: "gototrack", heroArtId: "spend" },
 };
 
 export type OnboardingV2Palette = {
@@ -55,7 +62,7 @@ const LIGHT_TONE_SOURCE = { isDark: false } as const;
  * Gojek's pale-mint final CTA (#D8F8EF with #005D46, 7.01:1).
  */
 export function onboardingV2Palette(
-  id: OnboardingCardId,
+  id: OnboardingSlideId,
   isLast: boolean,
 ): OnboardingV2Palette {
   const { solid } = getServiceTone(
@@ -73,6 +80,16 @@ export function onboardingV2Palette(
     ctaLabel: isLast ? lightColors.accent : bottom,
   };
 }
+
+/**
+ * Welcome 2.0's Get started, pinned on every slide: Gojek's pale-mint primary
+ * (#D8F8EF with #005D46, 7.01:1), the same pill today's last slide uses. It
+ * is theme-invariant like the rest of the story, so dark mode keeps 7:1.
+ */
+export const ONBOARDING_V2_PRIMARY_CTA = {
+  fill: lightColors.primarySoft,
+  label: lightColors.accent,
+} as const;
 
 /** Gojek's story card: big soft corners, wide and short, art breaking out. */
 export const ONBOARDING_V2_CARD = {
@@ -209,11 +226,16 @@ export function onboardingV2ClusterLayout(
   });
 }
 
-/** Payout rails: card padding, gap between rails, and the widths they alternate. */
+/**
+ * Payout rails: card padding, gap between rails, the widths they alternate,
+ * and the tallest a rail may grow. The cap matters for a one-rail market
+ * (crypto only), whose single rail would otherwise fill the whole card.
+ */
 export const ONBOARDING_V2_STACK = {
   padding: 14,
   gap: 6,
   widths: [0.78, 0.62],
+  maxRailHeight: 60,
 } as const;
 
 /**
@@ -233,12 +255,16 @@ export function onboardingV2StackLayout(
     0,
     hero.left - ONBOARDING_V2_CARD.heroClearance - padding,
   );
-  const railHeight =
+  const fitted =
     count > 0
       ? Math.max(0, (card.height - padding * 2 - gap * (count - 1)) / count)
       : 0;
+  const railHeight = Math.min(fitted, ONBOARDING_V2_STACK.maxRailHeight);
+  // A capped stack is centred in the card instead of hugging the top.
+  const offset =
+    (card.height - padding * 2 - (railHeight * count + gap * (count - 1))) / 2;
   return Array.from({ length: count }, (_, index) => {
-    const top = padding + index * (railHeight + gap);
+    const top = padding + Math.max(0, offset) + index * (railHeight + gap);
     const share = widths[index % 2];
     const levelWithHero = overlapsOnboardingV2Hero(
       { left: padding, top, width: inner, height: railHeight },
@@ -268,18 +294,76 @@ export const ONBOARDING_V2_SLIDE_STATUS = "Slide {current} of {total}";
 /** The page column never grows past this on a tablet; it centres instead. */
 export const ONBOARDING_V2_COLUMN_MAX = 480;
 
-export function onboardingV2CardSize(columnWidth: number): {
+/**
+ * How much of its size the art card keeps at a given system font scale.
+ * Brief §7: at large text sizes the art shrinks first, so the title, the
+ * steps and the pinned CTAs keep their room. Linear from 1 at 100% text to
+ * the 55% floor, reached a little past 200%.
+ */
+export function onboardingV2ArtScale(fontScale: number): number {
+  if (!(fontScale > 1)) return 1;
+  return Math.max(0.55, Math.min(1, 1 - (fontScale - 1) * 0.42));
+}
+
+export function onboardingV2CardSize(
+  columnWidth: number,
+  fontScale = 1,
+): {
   readonly width: number;
   readonly height: number;
 } {
-  const width = Math.max(
-    0,
-    Math.min(
-      columnWidth - ONBOARDING_V2_CARD.sideInset * 2,
-      ONBOARDING_V2_CARD.maxWidth,
-    ),
+  const width = Math.round(
+    Math.max(
+      0,
+      Math.min(
+        columnWidth - ONBOARDING_V2_CARD.sideInset * 2,
+        ONBOARDING_V2_CARD.maxWidth,
+      ),
+    ) * onboardingV2ArtScale(fontScale),
   );
   return { width, height: Math.round(width * ONBOARDING_V2_CARD.aspect) };
+}
+
+/**
+ * W2's journey art, in card coordinates: a staircase that climbs to the
+ * Spend hero in the top-right corner. The Shop art sits bottom-left, the
+ * GoGoTrack art one step up and to the right (browse, track, withdraw). The
+ * steps are stacked, not side by side, so all three fit a 320pt phone. Both
+ * keep out of the hero's box and inside the card on 320-430pt phones
+ * (onboarding-v2-model.test.ts).
+ */
+export const ONBOARDING_V2_TIMELINE = {
+  /** Each art box as a fraction of the card height. */
+  artScale: 0.4,
+  inset: 14,
+  /** Vertical gap between the two steps. */
+  gap: 4,
+  /** How far right the upper step sits, as a fraction of a box. */
+  stepRight: 0.6,
+} as const;
+
+export function onboardingV2TimelineLayout(card: CardSize): {
+  readonly shop: OnboardingV2Box;
+  readonly gototrack: OnboardingV2Box;
+} {
+  const { artScale, gap, inset, stepRight } = ONBOARDING_V2_TIMELINE;
+  const size = Math.round(card.height * artScale);
+  const shop: OnboardingV2Box = {
+    left: inset,
+    top: card.height - inset - size,
+    width: size,
+    height: size,
+  };
+  const gototrack = clearOnboardingV2Hero(
+    {
+      left: inset + size * stepRight,
+      top: Math.max(inset, shop.top - gap - size),
+      width: size,
+      height: size,
+    },
+    card,
+  );
+  return { shop, gototrack };
 }
 
 /*
@@ -288,16 +372,27 @@ export function onboardingV2CardSize(columnWidth: number): {
  * float around its illustration. Placed clear of the top-right corner, where
  * the hero art already breaks the frame.
  */
+const BRANDS_SPARKLES: readonly SparkleSpec[] = [
+  { x: -0.05, y: 0.18, size: 14, tone: "shine" },
+  { x: 0.1, y: -0.09, size: 9, tone: "goldLight" },
+  { x: 0.42, y: 1.08, size: 12, tone: "shine" },
+  { x: 1.05, y: 0.78, size: 16, tone: "goldLight" },
+  // In the gap under the hero, clear of every chip at 320-430pt.
+  { x: 0.83, y: 0.62, size: 8, tone: "shine" },
+];
+
 export const ONBOARDING_V2_SPARKLES: Readonly<
-  Record<OnboardingCardId, readonly SparkleSpec[]>
+  Record<OnboardingSlideId, readonly SparkleSpec[]>
 > = {
-  brands: [
-    { x: -0.05, y: 0.18, size: 14, tone: "shine" },
-    { x: 0.1, y: -0.09, size: 9, tone: "goldLight" },
-    { x: 0.42, y: 1.08, size: 12, tone: "shine" },
-    { x: 1.05, y: 0.78, size: 16, tone: "goldLight" },
-    // In the gap under the hero, clear of every chip at 320-430pt.
-    { x: 0.83, y: 0.62, size: 8, tone: "shine" },
+  brands: BRANDS_SPARKLES,
+  hook: BRANDS_SPARKLES,
+  // Around the edges and in the gap under the hero, clear of the journey art.
+  how_it_works: [
+    { x: -0.05, y: 0.3, size: 12, tone: "goldLight" },
+    { x: 0.14, y: -0.09, size: 10, tone: "shine" },
+    { x: 0.5, y: 1.07, size: 13, tone: "shine" },
+    { x: 1.04, y: 0.86, size: 9, tone: "goldLight" },
+    { x: 0.84, y: 0.7, size: 8, tone: "shine" },
   ],
   payouts: [
     { x: -0.06, y: 0.62, size: 16, tone: "goldLight" },

@@ -31,7 +31,7 @@ tokens.ts                   — radii, spacing, typography; static `colors` = li
 AppearanceSection.tsx       — Account Settings tri-state control
 ```
 
-`app.config.ts` sets `userInterfaceStyle: "automatic"` so native splash/status bar can follow the OS when preference is `system`.
+`app.config.js` sets `userInterfaceStyle: "automatic"` so the status bar and system UI can follow the OS when preference is `system`. The native splash does NOT follow the OS: it is white (`#FFFFFF`) in both modes (founder decision, day mode is the default), and so are `AppLaunchScreen` and the Launch V2 overlay's frame 0 on native. A member who chose dark sees their dark Home through the overlay's growing ring at the end of the launch — the ground is never tweened from white to dark.
 
 ### Semantic tokens (`ThemeColors`)
 

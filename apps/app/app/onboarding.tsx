@@ -1,34 +1,158 @@
+import { useRef, useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
+import type { OnboardingExitAction } from "@gogocash/analytics-schema";
 
-import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
+import { useLaunchDestinationPainted } from "@mobile/launch/launchStore";
+import { deferRootNavigation } from "@mobile/navigation/deferRootNavigation";
 import { markOnboardingSeen } from "@mobile/onboarding/onboardingSeen";
+import { useFocusedConsentPromptBlocker } from "@mobile/pdpa/useFocusedConsentPromptBlocker";
 import { OnboardingScreen } from "@mobile/onboarding/OnboardingScreen";
+import {
+  useOnboardingExperience,
+  type OnboardingExperienceState,
+} from "@mobile/onboarding/useOnboardingExperience";
+import { useOnboardingTelemetry } from "@mobile/onboarding/useOnboardingTelemetry";
 import { OnboardingV2Screen } from "@mobile/onboarding/v2/OnboardingV2Screen";
+import { useThemeColors } from "@mobile/theme/ThemeProvider";
+
+/**
+ * Longest an exit waits for the seen flag to reach the device. The write
+ * usually lands in milliseconds; past this the in-memory latch already
+ * answers "seen" for the session, so the worst case of going ahead is the
+ * intro once more on the next launch.
+ */
+const SEEN_WRITE_WAIT_MS = 300;
+
+function markSeenWithin(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void markOnboardingSeen().then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 /**
  * First-launch onboarding. Reached only when the market's `feature.onboarding`
  * chrome toggle is live, the `onboarding-v1` kill switch is on, and this device
- * has not seen it — see `useOnboardingGate`.
+ * has not seen it (see `useOnboardingGate`).
  *
- * Thin by design: the route owns navigation and the seen flag, the screen owns
- * the experience. The v2 (Gojek-pattern) shell gets the story-intro screen;
- * legacy and desktop keep the original. Both finish through the same path.
+ * Thin by design: the route owns navigation, the seen flag and the events;
+ * the screens own the experience. Which experience:
+ *
+ * - Welcome 2.0 (`feature.welcome_v2` live): Get started goes to guest Home
+ *   (D1); I already have an account goes to sign-in, over Home so Back lands
+ *   there. The language chip opens the language and region sheet, which works
+ *   before sign-in.
+ * - Otherwise today's intro: the v2 story in the v2 shell, the original in
+ *   legacy and desktop. Skip and Start earning both land on Home.
+ *
+ * Every exit writes the seen flag first and records `onboarding_completed`.
+ *
+ * On a fresh install the choice of intro can wait briefly for app-chrome
+ * (see `useOnboardingExperience`). Until it is decided the route paints only
+ * the intro's brand ground — no screen, no telemetry — so the screen and its
+ * telemetry session start once, on the right experience, and a launch without
+ * the overlay never flashes an empty frame.
+ *
+ * Launch V2: the chosen screen reports the `welcome` destination once its
+ * first frame is on screen, so the launch intro reveals it at once. The
+ * deciding ground is not a destination.
  */
 export default function OnboardingRoute() {
-  const router = useRouter();
-  const variant = useCustomerShellVariant();
-
-  async function finish(): Promise<void> {
-    // Awaited so the device flag is written before Home remounts and re-reads
-    // it. markOnboardingSeen never rejects and latches "seen" in memory first,
-    // so an unwritable store cannot bounce the member back into the intro.
-    await markOnboardingSeen();
-    router.replace("/" as never);
-  }
-
-  return variant === "v2" ? (
-    <OnboardingV2Screen onFinish={() => void finish()} />
+  const experience = useOnboardingExperience();
+  // The first-run consent alert never lands on the Welcome screens (brief §5):
+  // it waits for Home. Held while focused, including while the intro is
+  // decided; a copy left under another screen does not hold it.
+  useFocusedConsentPromptBlocker();
+  return experience ? (
+    <OnboardingExperienceRoute {...experience} />
   ) : (
-    <OnboardingScreen onFinish={() => void finish()} />
+    <OnboardingDecidingGround />
   );
 }
+
+/** The onboarding screens' brand ground, shown while the intro is decided. */
+function OnboardingDecidingGround() {
+  const colors = useThemeColors();
+  return (
+    <View
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.ground, { backgroundColor: colors.primary }]}
+      testID="onboarding-deciding"
+    />
+  );
+}
+
+function OnboardingExperienceRoute({ kind, cards }: OnboardingExperienceState) {
+  const router = useRouter();
+  const telemetry = useOnboardingTelemetry(kind, cards);
+  // Mounted only once the intro is decided: the effect runs after the chosen
+  // screen's first commit, and one frame later it is on screen.
+  useLaunchDestinationPainted("welcome");
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const leaving = useRef(false);
+
+  async function exit(action: OnboardingExitAction): Promise<void> {
+    // One exit per visit: a double tap must not navigate twice.
+    if (leaving.current) return;
+    leaving.current = true;
+    telemetry.complete(action);
+    // Waited for (briefly) so the device flag is usually written before Home
+    // remounts and re-reads it. markOnboardingSeen never rejects and latches
+    // "seen" in memory first, so an unwritable store cannot bounce the member
+    // back into the intro — and a store that is slow or never answers cannot
+    // leave the button dead: the exit goes ahead after SEEN_WRITE_WAIT_MS.
+    await markSeenWithin(SEEN_WRITE_WAIT_MS);
+    router.replace("/" as never);
+    if (action === "have_account") {
+      // Sign-in opens over Home once its tab scene has painted (the same
+      // deferral Home uses to reach a root screen). `source` lets the auth
+      // screen attribute `signup_started` to this button.
+      deferRootNavigation(() =>
+        router.push({
+          pathname: "/login",
+          params: { source: "have_account" },
+        } as never),
+      );
+    }
+  }
+
+  return (
+    <>
+      {kind === "welcome_v2" ? (
+        <OnboardingV2Screen
+          cards={cards}
+          onStepViewed={telemetry.stepViewed}
+          welcome={{
+            onGetStarted: () => void exit("get_started"),
+            onHaveAccount: () => void exit("have_account"),
+            onOpenLanguage: () => setLanguageOpen(true),
+          }}
+        />
+      ) : kind === "story_v2" ? (
+        <OnboardingV2Screen
+          cards={cards}
+          onFinish={() => void exit("get_started")}
+          onStepViewed={telemetry.stepViewed}
+        />
+      ) : (
+        <OnboardingScreen
+          cards={cards}
+          onFinish={() => void exit("get_started")}
+          onStepViewed={telemetry.stepViewed}
+        />
+      )}
+      {languageOpen ? (
+        <CustomerLocaleRegionSheet onClose={() => setLanguageOpen(false)} />
+      ) : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  ground: { flex: 1 },
+});

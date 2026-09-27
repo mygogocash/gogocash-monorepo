@@ -1,3 +1,4 @@
+import type { CountryPayoutRail } from "@gogocash/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ScrollView,
@@ -24,13 +25,16 @@ import { OnboardingBackdrop } from "@mobile/onboarding/OnboardingBackdrop";
 import { mobileTabletHeaderGradientStops } from "@mobile/screens/home/homeAssets";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
-import {
-  ONBOARDING_CARDS,
-  type OnboardingCard,
-  type OnboardingLogo,
+import type {
+  OnboardingCard,
+  OnboardingGoLinkDemo,
+  OnboardingLogo,
 } from "@mobile/onboarding/onboardingCards";
+import { PAYOUT_RAIL_LABELS } from "@mobile/onboarding/onboardingCopy";
+import { PAYOUT_RAIL_ICONS } from "@mobile/onboarding/payoutRailIcons";
 import { motion } from "@mobile/theme/motion";
 import { Text } from "@mobile/theme/AppText";
+import { lightColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -77,6 +81,10 @@ function useEntranceProgress(index: number, reducedMotion: boolean) {
  * The chip is white rather than tinted because the marks arrived trimmed to
  * their own ink — a tinted plate would fight Shopee's orange and Lazada's
  * gradient. White reads as "these are theirs, not ours".
+ *
+ * White in both themes: the green ground does not change with the theme, and
+ * a themed card turns near-black in dark mode, where Nike's black mark would
+ * vanish. The same holds for the payout pills and the CTA below.
  */
 function LogoChip({
   logo,
@@ -89,7 +97,6 @@ function LogoChip({
   size: number;
   reducedMotion: boolean;
 }) {
-  const { colors } = useTheme();
   // Starts the drift the moment the chip mounts. A card the member never swipes
   // to still pays the (tiny) cost, which is the trade for not wiring scroll
   // position into every chip.
@@ -112,8 +119,8 @@ function LogoChip({
         styles.chip,
         style,
         {
-          backgroundColor: colors.card,
-          borderColor: colors.border,
+          backgroundColor: lightColors.card,
+          borderColor: lightColors.border,
           height: diameter,
           left: logo.x * (size - diameter),
           top: logo.y * (size - diameter),
@@ -133,32 +140,31 @@ function LogoChip({
 }
 
 /**
- * Payout rails as white pills, staggered.
+ * Payout rails as white pills, staggered: a generic icon and the rail's name.
  *
- * The scatter this replaced left Telegram alone under a gap: five marks do not
- * divide into a balanced cluster the way nine do. A stack gives them a reading
- * order and an obvious shared shape — which is also the deck's treatment, where
- * the rails are rectangles and only the brands are circles.
+ * The rails come from the market's registry row, and each is text rather
+ * than a logo. The pills used to be five wallet, chain and messenger marks,
+ * none of which is a payout rail.
  */
 function PayoutStack({
-  logos,
+  rails,
   reducedMotion,
   size,
 }: {
-  logos: readonly OnboardingLogo[];
+  rails: readonly CountryPayoutRail[];
   reducedMotion: boolean;
   size: number;
 }) {
   return (
     <View style={[styles.stack, { width: size }]}>
-      {logos.map((logo, index) => (
+      {rails.map((rail, index) => (
         <PayoutPill
           index={index}
-          key={logo.id}
-          logo={logo}
+          key={rail}
+          rail={rail}
           reducedMotion={reducedMotion}
-          // Alternating indent, widest in the middle: a straight column of
-          // equal pills is the same lattice problem in one dimension.
+          // Alternating indent: a straight column of equal pills is the same
+          // lattice problem in one dimension.
           width={size * (index % 2 === 0 ? 0.78 : 0.62)}
         />
       ))}
@@ -168,42 +174,50 @@ function PayoutStack({
 
 function PayoutPill({
   index,
-  logo,
+  rail,
   reducedMotion,
   width,
 }: {
   index: number;
-  logo: OnboardingLogo;
+  rail: CountryPayoutRail;
   reducedMotion: boolean;
   width: number;
 }) {
-  const { colors } = useTheme();
+  const tc = useCopy();
   const progress = useEntranceProgress(index, reducedMotion);
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
     transform: [{ translateX: (1 - progress.value) * -24 }],
   }));
+  const Icon = PAYOUT_RAIL_ICONS[rail];
   return (
     <Animated.View
-      accessibilityLabel={logo.label}
-      accessibilityRole="image"
       style={[
         styles.pill,
         style,
         {
           alignSelf: index % 2 === 0 ? "flex-start" : "flex-end",
-          backgroundColor: colors.card,
+          // Theme-invariant, like the chips: deep ink on white is 16:1 in
+          // either theme; on dark mode's card it was about 1:1.
+          backgroundColor: lightColors.card,
           width,
         },
       ]}
-      testID={`onboarding-logo-${logo.id}`}
+      testID={`onboarding-rail-${rail}`}
     >
-      <Image
-        contentFit="contain"
-        source={logo.source}
-        style={styles.pillImage}
-        transition={0}
-      />
+      <View
+        accessibilityElementsHidden
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Icon color={lightColors.onPrimaryDark} size={22} />
+      </View>
+      <Text
+        numberOfLines={2}
+        style={[styles.pillLabel, { color: lightColors.onPrimaryDark }]}
+      >
+        {tc(PAYOUT_RAIL_LABELS[rail])}
+      </Text>
     </Animated.View>
   );
 }
@@ -216,9 +230,16 @@ function PayoutPill({
  * The Shopee mark is the one from card one, reused rather than re-bundled, so
  * the payoff is visibly the same catalogue the first card promised.
  */
-function GoLinkStage({ size }: { size: number }) {
+function GoLinkStage({
+  demo,
+  size,
+}: {
+  demo: OnboardingGoLinkDemo | null;
+  size: number;
+}) {
   const { colors } = useTheme();
   const tc = useCopy();
+  if (!demo) return <View style={[styles.stage, { height: size, width: size }]} />;
   return (
     <View style={[styles.stage, { height: size, width: size }]}>
       <View
@@ -232,7 +253,7 @@ function GoLinkStage({ size }: { size: number }) {
           numberOfLines={1}
           style={[styles.linkUrl, { color: colors.muted }]}
         >
-          https://shopee.co.th/…
+          {demo.url}
         </Text>
         <View
           style={[styles.linkDivider, { backgroundColor: colors.border }]}
@@ -244,8 +265,9 @@ function GoLinkStage({ size }: { size: number }) {
            * and the round crop clipped the wordmark's descender.
            */}
           <Image
+            accessibilityLabel={demo.brand.label}
             contentFit="contain"
-            source={require("../../assets/onboarding/brand-shopee.webp")}
+            source={demo.brand.source}
             style={styles.linkBrand}
             transition={0}
           />
@@ -291,9 +313,13 @@ function Card({
         <Text style={[styles.title, { color: colors.onPrimary }]}>
           {tc(card.title)}
         </Text>
-        <Text style={[styles.body, { color: colors.onPrimary, opacity: 0.88 }]}>
-          {tc(card.body)}
-        </Text>
+        {card.body ? (
+          <Text
+            style={[styles.body, { color: colors.onPrimary, opacity: 0.88 }]}
+          >
+            {tc(card.body)}
+          </Text>
+        ) : null}
       </View>
       <View style={styles.artArea}>
         {card.art === "cluster" ? (
@@ -310,19 +336,29 @@ function Card({
           </View>
         ) : card.art === "stack" ? (
           <PayoutStack
-            logos={card.logos}
+            rails={card.rails}
             reducedMotion={reducedMotion}
             size={stageSize}
           />
         ) : (
-          <GoLinkStage size={stageSize} />
+          <GoLinkStage demo={card.golinkDemo} size={stageSize} />
         )}
       </View>
     </View>
   );
 }
 
-export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
+export function OnboardingScreen({
+  cards,
+  onFinish,
+  onStepViewed,
+}: {
+  /** The market's cards (`legacyOnboardingCards`); the route picks them. */
+  cards: readonly OnboardingCard[];
+  onFinish: () => void;
+  /** Each card the pager settles on, for `onboarding_step_viewed`. */
+  onStepViewed?: (index: number) => void;
+}) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const tc = useCopy();
@@ -337,7 +373,14 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
     () => Math.min(pageWidth - spacing.lg * 2, 360),
     [pageWidth],
   );
-  const last = ONBOARDING_CARDS.length - 1;
+  const last = cards.length - 1;
+
+  // Reports the card on screen once per change (the first card on mount).
+  const reportStep = useRef(onStepViewed);
+  reportStep.current = onStepViewed;
+  useEffect(() => {
+    reportStep.current?.(index);
+  }, [index]);
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     setPageWidth(event.nativeEvent.layout.width);
@@ -346,12 +389,16 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
 
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const next = Math.round(
-        event.nativeEvent.contentOffset.x / Math.max(1, pageWidth),
+      const next = Math.min(
+        last,
+        Math.max(
+          0,
+          Math.round(event.nativeEvent.contentOffset.x / Math.max(1, pageWidth)),
+        ),
       );
       setIndex((current) => (current === next ? current : next));
     },
-    [pageWidth],
+    [last, pageWidth],
   );
 
   const advance = useCallback(() => {
@@ -417,7 +464,7 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         style={styles.pager}
         testID="onboarding-pager"
       >
-        {ONBOARDING_CARDS.map((card) => (
+        {cards.map((card) => (
           <Card
             card={card}
             key={card.id}
@@ -432,7 +479,7 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}
       >
         <View style={styles.dots} testID="onboarding-dots">
-          {ONBOARDING_CARDS.map((card, dot) => (
+          {cards.map((card, dot) => (
             <Dot
               active={dot === index}
               key={card.id}
@@ -447,10 +494,11 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
           onPress={advance}
           pressScale={motion.scale.press}
           // White on the green ground: a mint button would vanish into it.
-          style={[styles.cta, { backgroundColor: colors.card }]}
+          // White in both themes, so the deep-ink label keeps 16:1.
+          style={[styles.cta, { backgroundColor: lightColors.card }]}
           testID="onboarding-cta"
         >
-          <Text style={[styles.ctaLabel, { color: colors.onPrimaryDark }]}>
+          <Text style={[styles.ctaLabel, { color: lightColors.onPrimaryDark }]}>
             {index >= last ? tc("Start earning") : tc("Next")}
           </Text>
         </MotionPressable>
@@ -556,11 +604,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: radii.md,
     boxShadow: "0 6px 18px rgba(0, 0, 0, 0.10)",
-    height: 62,
-    justifyContent: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 62,
     paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
   },
-  pillImage: { height: "58%", width: "100%" },
+  pillLabel: {
+    flexShrink: 1,
+    fontSize: typography.label,
+    fontWeight: "700",
+  },
   footer: { gap: spacing.lg, paddingTop: spacing.md },
   screen: { flex: 1 },
   skip: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

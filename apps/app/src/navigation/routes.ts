@@ -56,6 +56,7 @@ export type MobileRouteId =
   | "gototrack"
   | "gototrackOnboarding"
   | "onboarding"
+  | "welcome"
   | "gototrackPermissions"
   | "gototrackSettings"
   | "gototrackMerchant";
@@ -549,6 +550,17 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/onboarding",
     nativePath: "/onboarding",
     title: "Welcome",
+    featureGroup: "auth",
+    requiresAuth: false,
+  },
+  {
+    // "You're in" after sign-up (Welcome & Get started, D6). Public in the
+    // catalog on purpose: the route self-guards and sends a signed-out visitor
+    // to Home, never to /login?callbackUrl=/welcome.
+    id: "welcome",
+    webPath: "/welcome",
+    nativePath: "/welcome",
+    title: "You're in",
     featureGroup: "auth",
     requiresAuth: false,
   },

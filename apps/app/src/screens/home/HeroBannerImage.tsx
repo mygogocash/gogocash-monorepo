@@ -1,5 +1,5 @@
 import { Platform, type ImageStyle, type StyleProp } from "react-native";
-import { Image } from "expo-image";
+import { Image, type ImageErrorEventData, type ImageLoadEventData } from "expo-image";
 
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
 import {
@@ -9,9 +9,15 @@ import { resolveHeroBannerImageSource } from "./homeHelpers";
 
 export function HeroBannerImage({
   banner,
+  onError,
+  onLoad,
   style,
 }: {
   banner: HomeHeroBanner;
+  /** The image could not be fetched or decoded (the v2 carousel drops the slide). */
+  onError?: (event: ImageErrorEventData) => void;
+  /** The image decoded; `source` carries its pixel size. */
+  onLoad?: (event: ImageLoadEventData) => void;
   style: StyleProp<ImageStyle>;
 }) {
   const source = resolveHeroBannerImageSource(banner);
@@ -24,6 +30,8 @@ export function HeroBannerImage({
       contentFit={HOME_HERO_BANNER_CONTENT_FIT}
       contentPosition="center"
       loading={Platform.OS === "web" ? "eager" : undefined}
+      onError={onError}
+      onLoad={onLoad}
       placeholderContentFit={HOME_HERO_BANNER_CONTENT_FIT}
       priority="high"
       recyclingKey={banner.imageUri ?? banner.asset ?? banner.id}

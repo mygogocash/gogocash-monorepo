@@ -1,4 +1,5 @@
 import { Link } from "expo-router";
+import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -18,8 +19,10 @@ import { AuthOtpStepV2 } from "./AuthOtpStepV2";
 import { AuthPhoneStepV2 } from "./AuthPhoneStepV2";
 import { AuthProviderListV2 } from "./AuthProviderListV2";
 import { AuthStepTransition } from "./AuthStepTransition";
-import { AUTH_V2_TARGET } from "./authV2Parts";
+import { AuthWelcomeHeaderV2 } from "./AuthWelcomeHeaderV2";
+import { AUTH_V2_TARGET, AuthTextButtonV2 } from "./authV2Parts";
 import type { CustomerAuthV2ViewModel } from "./authV2ViewModel";
+import { InviteCodeFieldV2 } from "./InviteCodeFieldV2";
 
 /** The form column cap on tablets (phones use the full width). */
 const FORM_MAX_WIDTH = 480;
@@ -40,12 +43,27 @@ const CONTENT_BOTTOM_GAP = 32;
  * (login-screen / register-screen), the "Sign in form" landmark on auth-card,
  * and the step components' own labels and test IDs. The reCAPTCHA modal must
  * stay mounted: native phone sign-in presents its check through it.
+ *
+ * Welcome v2 (`vm.welcome`, the market's feature.welcome_v2): one merged
+ * "Log in or sign up" page. A compact header with Close and a language chip
+ * replaces the hero; one Continue; consent stays above Continue and above
+ * every provider; LINE, Google and Apple up front with the rest and email
+ * under More options; a collapsed invite-code link; "Try another method" on
+ * the code step; and no tab bar. Local state here is presentation only (is
+ * More options open, is the language sheet open).
  */
 export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const insets = useSafeAreaInsets();
   const tc = useCopy();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const welcome = vm.welcome;
+  const showProviders = vm.phase !== "otp";
+  const hasMoreProviders = Boolean(vm.providers && welcome && welcome.moreProviders.length > 0);
+  // The email route lives under More options on the phone step only.
+  const hasMoreOptions = hasMoreProviders || vm.phase === "phone";
 
   return (
     <View
@@ -58,7 +76,19 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
         scrollRef={vm.pageScrollRef}
         showsVerticalScrollIndicator={false}
       >
-        {vm.phase === "phone" ? (
+        {welcome ? (
+          vm.phase === "otp" ? (
+            <View style={{ height: insets.top + v2Space.md }} />
+          ) : (
+            <AuthWelcomeHeaderV2
+              header={welcome.header}
+              inviterName={welcome.inviterName}
+              languageLabel={welcome.language.label}
+              onClose={welcome.onClose}
+              onLanguagePress={() => setLanguageOpen(true)}
+            />
+          )
+        ) : vm.phase === "phone" ? (
           <AuthHeroV2 mode={vm.mode} />
         ) : (
           <View style={{ height: insets.top + v2Space.md }} />
@@ -73,13 +103,56 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
             {vm.phase === "phone" ? (
               <AuthPhoneStepV2 {...vm.phone} />
             ) : vm.phase === "otp" ? (
-              <AuthOtpStepV2 {...vm.otp} autoFocus />
+              <AuthOtpStepV2
+                {...vm.otp}
+                autoFocus
+                onTryAnotherMethod={welcome ? welcome.onTryAnotherMethod : undefined}
+              />
             ) : (
               <AuthEmailStepV2 {...vm.email} />
             )}
           </AuthStepTransition>
           {/* One question per screen: the code step offers no other method. */}
-          {vm.providers && vm.phase !== "otp" ? <AuthProviderListV2 {...vm.providers} /> : null}
+          {welcome ? (
+            showProviders ? (
+              <>
+                {vm.providers && welcome.primaryProviders.length > 0 ? (
+                  <AuthProviderListV2 {...vm.providers} list={welcome.primaryProviders} />
+                ) : null}
+                {hasMoreOptions ? (
+                  <AuthTextButtonV2
+                    disabled={false}
+                    expanded={moreOpen}
+                    label={tc(moreOpen ? "Fewer options" : "More options")}
+                    onPress={() => setMoreOpen((open) => !open)}
+                    testID="auth-v2-more-options"
+                  />
+                ) : null}
+                {moreOpen && hasMoreOptions ? (
+                  <View testID="auth-v2-more-options-panel">
+                    {vm.providers && hasMoreProviders ? (
+                      <AuthProviderListV2
+                        {...vm.providers}
+                        dividerText={null}
+                        list={welcome.moreProviders}
+                        testID="auth-v2-provider-list-more"
+                      />
+                    ) : null}
+                    {vm.phase === "phone" ? (
+                      <AuthTextButtonV2
+                        disabled={vm.phone.disabled}
+                        label={vm.phone.emailLinkLabel}
+                        onPress={vm.phone.onEmailPress}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+                {vm.phase === "phone" ? <InviteCodeFieldV2 {...welcome.invite} /> : null}
+              </>
+            ) : null
+          ) : vm.providers && showProviders ? (
+            <AuthProviderListV2 {...vm.providers} />
+          ) : null}
           {vm.mode === "register" ? (
             <Link asChild href="/login">
               <Pressable accessibilityRole="link" style={styles.modeLink}>
@@ -92,10 +165,12 @@ export function CustomerAuthV2View({ vm }: { vm: CustomerAuthV2ViewModel }) {
           <Text style={[styles.footer, { color: colors.accentSoft }]}>{tc("By GoGo")}</Text>
         </View>
       </KeyboardAwareScreen>
-      {vm.shell.showLegacyBottomNav ? (
+      {/* Welcome v2 is a full-screen step with its own Close: no tab bar. */}
+      {vm.shell.showLegacyBottomNav && !welcome ? (
         <CustomerMobileBottomNav bottomInset={vm.shell.bottomInset} />
       ) : null}
       <CustomerCookieConsentBanner isDesktop={false} />
+      {welcome && languageOpen ? welcome.language.renderSheet(() => setLanguageOpen(false)) : null}
       {vm.shell.recaptchaModal}
     </View>
   );

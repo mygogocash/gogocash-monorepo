@@ -56,10 +56,51 @@ export type CustomerAuthV2ViewModel = {
     busyProviderId: string | null;
     renderIcon(provider: AuthV2Provider): ReactNode;
   } | null;
+  /**
+   * Welcome & Get started (the market's `feature.welcome_v2` on the v2 shell):
+   * the merged "Log in or sign up" layout. `null` keeps today's v2 screen.
+   */
+  welcome: CustomerAuthV2Welcome | null;
   shell: {
     showLegacyBottomNav: boolean;
     bottomInset: number;
     /** Must render: native phone sign-in presents its reCAPTCHA through it. */
     recaptchaModal: ReactNode;
   };
+};
+
+/** The collapsed "Have an invite code?" field; state lives in the screen. */
+export type AuthV2InviteField = {
+  open: boolean;
+  onToggle(): void;
+  value: string;
+  onChangeText(v: string): void;
+  checking: boolean;
+  /** The code matched an inviter (named in the banner at the top). */
+  found: boolean;
+  missed: boolean;
+};
+
+export type CustomerAuthV2Welcome = {
+  /**
+   * The intent header. `shop` names the brand when the intent carries it;
+   * no rate is ever shown unless the intent carries the live one.
+   */
+  header: { kind: "generic" } | { kind: "shop"; brandName: string | null };
+  /** Whoever invited this friend (the existing inviter lookup), once found. */
+  inviterName: string | null;
+  /** Back to where sign-in was asked from (the screen navigates). */
+  onClose(): void;
+  language: {
+    /** The chip's face, in the language's own script ("EN", "ไทย"). */
+    label: string;
+    /** The existing language and region sheet, built by the screen. */
+    renderSheet(onClose: () => void): ReactNode;
+  };
+  /** D11, already split by the screen from `providers.list`. */
+  primaryProviders: readonly AuthV2Provider[];
+  moreProviders: readonly AuthV2Provider[];
+  invite: AuthV2InviteField;
+  /** Code step: back to the phone number and the providers. */
+  onTryAnotherMethod(): void;
 };
