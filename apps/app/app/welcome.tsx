@@ -23,7 +23,7 @@ import { peekYoureInDue, spendYoureInDue } from "@mobile/screens/v2/auth/youreIn
  * `/login?callbackUrl=/welcome`, which would greet a returning member as new
  * (routeGuard refuses `/welcome` as a callback for the same reason).
  *
- * Only the sign-in that created the account opens it: CustomerAuthScreen sets
+ * Only the sign-in that created the account opens it: the sign-in screen sets
  * a one-shot latch (`youreInLatch.ts`) and this route spends it on mount. A
  * returning member arriving by link, deep link or reload has no latch and goes
  * to Home.
