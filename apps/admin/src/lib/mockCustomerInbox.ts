@@ -12,7 +12,7 @@ import type {
   CustomerInboxMessage,
   CustomerInboxThread,
   CustomerInboxThreadDetail,
-} from "@/lib/api";
+} from "@/lib/customerInboxTypes";
 
 type MockResult = { status: number; body: unknown };
 
