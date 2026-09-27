@@ -1,44 +1,24 @@
 import { Tabs } from "expo-router";
-import { useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { View } from "react-native";
 
-import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import {
-  BottomNavHostProvider,
-  shouldRenderHostedBottomNav,
-  useHostedActiveTabPressDispatch,
-  useHostedBottomNavSuppressed,
-} from "@mobile/navigation/bottomNavHost";
+import { BottomNavHostProvider } from "@mobile/navigation/bottomNavHost";
+import { HostedBottomNav } from "@mobile/navigation/HostedBottomNav";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
-
-/**
- * The one dock for every tab, rendered OUTSIDE the scene.
- *
- * Its root is `position: "absolute"; bottom: 0`, so as a sibling of <Tabs> it
- * takes no layout space and lands exactly where the per-screen copies did —
- * the screens keep the bottom padding they already reserve for it.
- */
-function HostedBottomNav() {
-  const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const onActiveTabPress = useHostedActiveTabPressDispatch();
-  // A screen-level overlay that owns the bottom of the window (the cookie
-  // consent banner) would be painted over by this sibling, whatever zIndex it
-  // asks for — different stacking context. It stands the dock down instead.
-  const suppressed = useHostedBottomNavSuppressed();
-  if (!shouldRenderHostedBottomNav({ suppressed, viewportWidth: width })) {
-    return null;
-  }
-  return (
-    <CustomerMobileBottomNav
-      bottomInset={insets.bottom}
-      onActiveTabPress={onActiveTabPress}
-    />
-  );
-}
+import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
 export default function TabLayout() {
   const colors = useThemeColors();
+  const shellVariant = useCustomerShellVariant();
+  const reducedMotion = useReducedMotion();
+  // V2 secondary tabs (Shops, Quest, Discover) are reached from Home's content,
+  // not from the bar, so they get a soft native crossfade instead of a hard cut;
+  // the bar's own destinations stay instant (the sliding marker carries that
+  // motion). Legacy keeps its scene shift; Reduce Motion stays instant.
+  const secondaryTabMotion =
+    shellVariant === "v2" && !reducedMotion
+      ? ({ animation: "fade" } as const)
+      : null;
   return (
     <BottomNavHostProvider>
       <View style={{ flex: 1 }}>
@@ -53,28 +33,25 @@ export default function TabLayout() {
               borderTopColor: colors.border,
               display: "none",
             },
-            /*
-             * A directional cue, finally affordable.
-             *
-             * `shift` and `fade` were both tried before and both failed for one
-             * structural reason: every screen rendered its OWN
-             * CustomerMobileBottomNav, so the dock sat inside the scene and
-             * inherited whatever the interpolator did to it — `shift` showed
-             * two offset docks sliding past each other, `fade` cross-faded two
-             * copies. The file then settled on `animation: "none"` and said to
-             * revisit once the dock was hoisted into this layout.
-             *
-             * It is hoisted now (see HostedBottomNav above), so the scene can
-             * move without dragging the chrome with it: one dock, held still,
-             * while the content slides in the direction of travel.
-             */
-            animation: "shift",
+            // V2 puts motion in the navigation controls; page swaps are instant.
+            // Legacy keeps its scene shift unless Reduce Motion is enabled.
+            animation:
+              shellVariant === "v2" || reducedMotion ? "none" : "shift",
           }}
         >
           <Tabs.Screen name="index" options={{ title: "Home" }} />
-          <Tabs.Screen name="discover" options={{ title: "Discover" }} />
-          <Tabs.Screen name="shops" options={{ title: "Shops" }} />
-          <Tabs.Screen name="quest" options={{ title: "Quest" }} />
+          <Tabs.Screen
+            name="discover"
+            options={{ title: "Discover", ...secondaryTabMotion }}
+          />
+          <Tabs.Screen
+            name="shops"
+            options={{ title: "Shops", ...secondaryTabMotion }}
+          />
+          <Tabs.Screen
+            name="quest"
+            options={{ title: "Quest", ...secondaryTabMotion }}
+          />
           {/* `profile` requires auth, but it self-guards in `(tabs)/profile.tsx` with a
               <Redirect> to /login (a Tabs.Protected fallback would only reach a sibling tab). */}
           <Tabs.Screen name="profile" options={{ title: "Profile" }} />

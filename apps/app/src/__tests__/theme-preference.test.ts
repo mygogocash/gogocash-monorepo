@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_THEME_PREFERENCE as SHARED_DEFAULT_THEME_PREFERENCE } from "@gogocash/brand-shell";
 import {
   colorSchemeMetaContent,
   DEFAULT_THEME_PREFERENCE,
@@ -9,13 +10,14 @@ import {
 import { resolveTheme } from "@mobile/theme/resolveTheme";
 
 describe("parseThemePreference", () => {
-  it("given null > then defaults to system", () => {
-    expect(parseThemePreference(null)).toBe("system");
+  it("given null > then defaults to light (day mode)", () => {
+    expect(parseThemePreference(null)).toBe("light");
+    expect(parseThemePreference(undefined)).toBe("light");
   });
 
-  it("given invalid value > then defaults to system", () => {
-    expect(parseThemePreference("auto")).toBe("system");
-    expect(parseThemePreference("")).toBe("system");
+  it("given invalid value > then defaults to light, not system", () => {
+    expect(parseThemePreference("auto")).toBe("light");
+    expect(parseThemePreference("")).toBe("light");
   });
 
   it("given explicit preference > then returns it", () => {
@@ -27,8 +29,16 @@ describe("parseThemePreference", () => {
 });
 
 describe("DEFAULT_THEME_PREFERENCE", () => {
-  it("is system", () => {
-    expect(DEFAULT_THEME_PREFERENCE).toBe("system");
+  it("is light: the customer app opens in day mode when nothing is stored", () => {
+    expect(DEFAULT_THEME_PREFERENCE).toBe("light");
+  });
+
+  it("given the light default and a dark OS > then resolves light", () => {
+    expect(resolveTheme(DEFAULT_THEME_PREFERENCE, "dark")).toBe("light");
+  });
+
+  it("overrides only the customer app: brand-shell's shared default stays system for admin-native", () => {
+    expect(SHARED_DEFAULT_THEME_PREFERENCE).toBe("system");
   });
 });
 

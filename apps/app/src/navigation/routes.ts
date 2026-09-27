@@ -1,5 +1,6 @@
 export type MobileRouteId =
   | "home"
+  | "services"
   | "discover"
   | "brand"
   | "category"
@@ -86,6 +87,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/",
     nativePath: "/",
     title: "Home",
+    featureGroup: "discovery",
+    requiresAuth: false,
+  },
+  {
+    id: "services",
+    webPath: "/services",
+    nativePath: "/services",
+    title: "All services",
     featureGroup: "discovery",
     requiresAuth: false,
   },

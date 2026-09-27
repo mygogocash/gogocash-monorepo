@@ -21,7 +21,10 @@ describe("CustomerMobileBottomNav unify (#1148 Phase 2)", () => {
       /const label = tc\(item\.label\);[\s\S]*accessibilityLabel=\{label\}/,
     );
     expect(shared).toContain("MotionPressable");
-    expect(shared).toContain("pressScale={motion.scale.subtlePress}");
+    // Legacy keeps its press motion; the edge-attached v2 marker stays still.
+    expect(shared).toMatch(
+      /pressScale=\{\s*shellVariant === "v2" \? 1 : motion\.scale\.subtlePress\s*\}/,
+    );
   });
 
   it("shared bottom nav > given Thai labels > then allows two lines and does not hard-cap at 96px", () => {
@@ -34,22 +37,22 @@ describe("CustomerMobileBottomNav unify (#1148 Phase 2)", () => {
       'from "@mobile/components/CustomerMobileBottomNav"',
     );
     expect(homeNav).not.toContain("filterHiddenBottomNavItems");
-    expect(homeNav).not.toContain("queueProtectedBottomNavWhileSessionHydrates");
+    expect(homeNav).not.toContain(
+      "queueProtectedBottomNavWhileSessionHydrates",
+    );
   });
 
   it("CustomerHomeScreen > given bottom nav > then imports the shared component path", () => {
     expect(homeScreen).toContain(
       'from "@mobile/components/CustomerMobileBottomNav"',
     );
-    expect(homeScreen).not.toContain(
-      'from "./home/CustomerMobileBottomNav"',
-    );
+    expect(homeScreen).not.toContain('from "./home/CustomerMobileBottomNav"');
   });
 
   it("AccountPageShell desktop rail > given menu rows > then every control has an accessibilityLabel", () => {
     expect(shell).toContain("accessibilityLabel={label}");
     expect(shell).toContain("accessibilityLabel={tc(sub.label)}");
-    expect(shell).toContain("accessibilityLabel={tc(\"Log Out\")}");
+    expect(shell).toContain('accessibilityLabel={tc("Log Out")}');
   });
 });
 
@@ -76,14 +79,18 @@ describe("bottom nav frosted glass", () => {
     // zeroes expo-blur's own scrim (bottomNavBlurLayer) so the two cannot
     // compound. Anything at or above 0.6 means the blur is tinted invisible.
     const alpha = Number(
-      surfaces.match(/bottomNavBackground:[^\n]*?rgba\([^)]*?,\s*(0\.\d+)\)/)?.[1] ?? "1",
+      surfaces.match(
+        /bottomNavBackground:[^\n]*?rgba\([^)]*?,\s*(0\.\d+)\)/,
+      )?.[1] ?? "1",
     );
     expect(alpha).toBeLessThan(0.6);
     // Web drives backdrop-filter directly rather than BlurView, because
     // expo-blur's web scrim scales with intensity and would compound with the
     // tint above. Native still uses BlurView's platform material.
     const nav = read("src/components/CustomerMobileBottomNav.tsx");
-    expect(nav).toMatch(/bottomNavBlurWeb: \{[\s\S]*?backdropFilter: "blur\(18px\)/);
+    expect(nav).toMatch(
+      /bottomNavBlurWeb: \{[\s\S]*?backdropFilter: "blur\(18px\)/,
+    );
     expect(nav).toContain('Platform.OS === "web"');
     expect(nav).toContain("styles.bottomNavBlurWeb");
   });
@@ -93,7 +100,9 @@ describe("bottom nav frosted glass", () => {
     // change; what must never change is that getToastBottomClearance DERIVES
     // from this constant rather than hard-coding a number — that derivation is
     // what stops toasts sliding under the nav on notched devices (#1421).
-    expect(read("src/design/webDesignParity.ts")).toContain("bottomNavMinHeight: 76");
+    expect(read("src/design/webDesignParity.ts")).toContain(
+      "bottomNavMinHeight: 76",
+    );
     expect(read("src/design/webDesignParity.ts")).toContain(
       "mobileShellLayout.bottomNavMinHeight +",
     );

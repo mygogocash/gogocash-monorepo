@@ -7,7 +7,9 @@ Expo protected routes need one shared state surface for startup loading, guarded
 > `/profile` tab self-guarding via `<Redirect>`. `AuthRouteGuard` is retired; its
 > offline-retry and unauthenticated route-state variants are no longer rendered —
 > unauthenticated access now redirects to `/login`. `CustomerRouteState` is still used for
-> the startup splash and the auth-callback states. The sections below describe the original slice.
+> the auth-callback states. Since 2026-09-26 startup renders the brand-only `AppLaunchScreen`
+> (existing logo on white / #0F1110 following the OS scheme, "By GoGo" footer) so it continues the
+> native splash instead of showing a loading card. The sections below describe the original slice.
 
 # Business Goals
 Keep customer account flows aligned with the Next.js reference by preventing blank screens and inconsistent protected-route copy while session state is being resolved.
@@ -31,7 +33,7 @@ Keep customer account flows aligned with the Next.js reference by preventing bla
 - No redesign of content-specific empty states such as wallet transactions.
 
 # Architecture
-`CustomerRouteState` owns the visual contract. `AppProviders` (startup loading) and `CustomerAuthCallbackScreen` consume it instead of duplicating local loading cards. (Protected-route gating later moved from the `AuthRouteGuard` wrapper to native `Stack.Protected` — see the Update note above.)
+`CustomerRouteState` owns the visual contract. `CustomerAuthCallbackScreen` consumes it (startup originally did too; it now uses `AppLaunchScreen`) instead of duplicating local loading cards. (Protected-route gating later moved from the `AuthRouteGuard` wrapper to native `Stack.Protected` — see the Update note above.)
 
 # Data Models
 No persisted data model changes.

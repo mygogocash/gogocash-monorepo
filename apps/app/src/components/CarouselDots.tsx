@@ -4,7 +4,7 @@ import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
 interface CarouselDotsProps {
   /** Shared horizontal scroll offset (px) driven by the carousel's Animated.event. */
-  scrollX: Animated.Value;
+  scrollX: Animated.Value | ReturnType<typeof Animated.modulo>;
   /** Width of one snapped page (px); the same value passed to snapToInterval. */
   pageWidth: number;
   /** Number of dots / pages. */

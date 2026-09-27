@@ -103,9 +103,15 @@ export async function prefetchPublicHomeResources(
   apiUrl: string,
   accountDataSource: AccountDataSource,
   catalogCountry: string,
+  { includeDeals = false }: { includeDeals?: boolean } = {},
 ): Promise<void> {
+  // V2 makes Deals a primary destination. Warm the same region-scoped query
+  // as its screen so the first menu tap does not start a network waterfall.
+  const resourceIds: readonly CustomerAccountResourceId[] = includeDeals
+    ? [...PUBLIC_PREFETCH_RESOURCE_IDS, "publicCoupons"]
+    : PUBLIC_PREFETCH_RESOURCE_IDS;
   await Promise.all(
-    PUBLIC_PREFETCH_RESOURCE_IDS.map((resourceId) =>
+    resourceIds.map((resourceId) =>
       prefetchResource(
         queryClient,
         apiUrl,

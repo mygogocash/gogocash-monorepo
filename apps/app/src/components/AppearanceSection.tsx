@@ -71,6 +71,9 @@ function AppearanceOption({
     <MotionPressable
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
+      // react-native-web 0.21 ignores accessibilityState; aria-checked exposes
+      // the selected option to web screen readers too.
+      aria-checked={selected}
       hoverLift={false}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

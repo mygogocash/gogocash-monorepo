@@ -332,7 +332,9 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("useProfileWalletAmount");
     expect(profileFile).toContain("ProfilePanelHeader");
     expect(profileFile).toContain("InviteFriendsRow");
-    expect(profileFile).toContain("copyInviteLink");
+    // Copy Link copies the member's own link (useReferralInviteLink), never the demo URL.
+    expect(profileFile).toContain("useReferralInviteLink()");
+    expect(profileFile).not.toContain("copyToClipboard(profileInviteUrl)");
     expect(profileFile).toContain("copyToClipboard");
     expect(profileFile).toContain("Invited : 2");
     expect(profileFile).toContain("Copy Link");
@@ -351,7 +353,7 @@ describe("Account hub route parity", () => {
   it("profile invite row > given web hover > then row hover is container-level without nested hoverLift", () => {
     const profileFile = readMobileFile("src/screens/CustomerProfileScreen.tsx");
     const inviteFriendsRow =
-      profileFile.match(/function InviteFriendsRow[\s\S]*?\n\}\n\nfunction copyInviteLink/)?.[0] ??
+      profileFile.match(/function InviteFriendsRow[\s\S]*?\n\}\n\nfunction ProfileNavRow/)?.[0] ??
       "";
 
     expect(inviteFriendsRow.match(/hoverLift=\{false\}/g)?.length).toBe(2);

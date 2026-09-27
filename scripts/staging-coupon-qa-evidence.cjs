@@ -2,11 +2,20 @@
 "use strict";
 
 const { createHash, createHmac, timingSafeEqual } = require("node:crypto");
-const { chmodSync, readFileSync, writeFileSync } = require("node:fs");
+const {
+  chmodSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} = require("node:fs");
 
-const EVIDENCE_SCHEMA = "gogocash.issue339.dev-evidence.v2";
+// Single-stage contract: `preview` is the only non-production Railway lane and
+// exactly the environment name /offer/deployment-proof reports. The schema id
+// changed with the retired dev->staging gate, so no v2 artifact can verify.
+const EVIDENCE_SCHEMA = "gogocash.issue339.preview-evidence.v3";
 const REVISION_SCHEMA = "gogocash.deployment-revision.v1";
-const DEV_API_URL = "https://api-staging.gogocash.co";
+const QA_ENVIRONMENT = "preview";
+const PREVIEW_API_URL = "https://api-preview.gogocash.co";
 const MAX_EVIDENCE_AGE_MS = 6 * 60 * 60 * 1000;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
@@ -94,7 +103,9 @@ function parseJsonFile(path, label) {
 function parseDeploymentProof(raw, { expectedEnvironment, expectedRevision }) {
   const proof = typeof raw === "string" ? JSON.parse(raw) : raw;
   const revision = requireSha(proof?.revision, "deployed revision");
+  // Pin the lane even when the helper is run directly with another QA_ENV.
   if (
+    expectedEnvironment !== QA_ENVIRONMENT ||
     proof?.schema !== REVISION_SCHEMA ||
     proof?.environment !== expectedEnvironment ||
     revision !== requireSha(expectedRevision, "expected revision")
@@ -137,9 +148,9 @@ function buildEvidence({
   const evidence = {
     schema: EVIDENCE_SCHEMA,
     issue: 339,
-    qaEnvironment: "dev",
-    apiUrl: DEV_API_URL,
-    environmentIdentity: "dev",
+    qaEnvironment: QA_ENVIRONMENT,
+    apiUrl: PREVIEW_API_URL,
+    environmentIdentity: QA_ENVIRONMENT,
     deployedRevision: requireSha(deployedRevision, "deployed revision"),
     localRevision: requireSha(localRevision, "local revision"),
     artifacts: {
@@ -165,11 +176,16 @@ function buildEvidence({
   return { ...evidence, signature: signEvidence(evidence, hmacKey) };
 }
 
+// Write to a fresh temp file, then rename over the target: a symlink at the
+// receipt path is replaced, never followed.
 function writeEvidence(path, evidence) {
-  writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, {
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(evidence, null, 2)}\n`, {
     mode: 0o600,
+    flag: "wx",
   });
-  chmodSync(path, 0o600);
+  chmodSync(temporary, 0o600);
+  renameSync(temporary, path);
 }
 
 function verifyEvidence(
@@ -221,9 +237,9 @@ function verifyEvidence(
   if (
     evidence?.schema !== EVIDENCE_SCHEMA ||
     evidence?.issue !== 339 ||
-    evidence?.qaEnvironment !== "dev" ||
-    evidence?.apiUrl !== DEV_API_URL ||
-    evidence?.environmentIdentity !== "dev" ||
+    evidence?.qaEnvironment !== QA_ENVIRONMENT ||
+    evidence?.apiUrl !== PREVIEW_API_URL ||
+    evidence?.environmentIdentity !== QA_ENVIRONMENT ||
     evidence?.deployedRevision !== revision ||
     evidence?.localRevision !== revision ||
     evidence?.publicContractVerified !== true ||
@@ -233,7 +249,7 @@ function verifyEvidence(
     canonicalJson(evidence?.artifacts) !== canonicalJson(expectedArtifacts)
   ) {
     throw new CouponQaEvidenceError(
-      "evidence does not match the current revision, QA artifacts, or dev contract",
+      "evidence does not match the current revision, QA artifacts, or preview contract",
     );
   }
   return evidence;
@@ -281,9 +297,15 @@ function cli() {
     writeEvidence(requiredEnvironment("QA_EVIDENCE_OUTPUT_FILE"), evidence);
     return;
   }
+  // Pre-promotion receipt check: a reviewer runs this within the six-hour
+  // lifetime before promoting that exact SHA to production. The apply path
+  // never calls it; it only writes the signed preview evidence.
   if (command === "verify") {
     verifyEvidence(
-      parseJsonFile(requiredEnvironment("DEV_EVIDENCE_FILE"), "dev evidence"),
+      parseJsonFile(
+        requiredEnvironment("PREVIEW_EVIDENCE_FILE"),
+        "preview evidence",
+      ),
       {
         ...shared,
         expectedRevision: requiredEnvironment("EXPECTED_REVISION"),
@@ -296,9 +318,10 @@ function cli() {
 
 module.exports = {
   CouponQaEvidenceError,
-  DEV_API_URL,
   EVIDENCE_SCHEMA,
   MAX_EVIDENCE_AGE_MS,
+  PREVIEW_API_URL,
+  QA_ENVIRONMENT,
   REVISION_SCHEMA,
   buildEvidence,
   canonicalJson,

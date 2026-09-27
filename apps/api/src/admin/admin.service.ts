@@ -18,6 +18,7 @@ import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
 import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
+import { ADMIN_STORED_MEDIA_READ_SCOPE } from './admin-stored-media-read-scope';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -3442,7 +3443,10 @@ export class AdminService {
   }
 
   async streamStoredMedia(stored: string) {
-    return this.storedMediaService.getReadableStream(stored);
+    return this.storedMediaService.getReadableStream(
+      stored,
+      ADMIN_STORED_MEDIA_READ_SCOPE,
+    );
   }
 
   async updateConversionDataByConversionId(id: string) {

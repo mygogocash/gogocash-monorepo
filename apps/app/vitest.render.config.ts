@@ -141,6 +141,11 @@ export default defineConfig({
       },
       // expo-router's native router resolves to a non-component object under
       // happy-dom and breaks rendering; swap it for a passthrough test stub.
+      // Before the package alias: a string alias also captures subpaths.
+      {
+        find: "expo-router/react-navigation",
+        replacement: stub("expoRouterReactNavigationStub.ts"),
+      },
       { find: "expo-router", replacement: stub("expoRouterStub.tsx") },
       // CustomerDesktopFooterSlot -> CustomerDesktopFooter, whose line-16 type
       // alias uses a value-position `typeof` the rolldown/oxc transform rejects

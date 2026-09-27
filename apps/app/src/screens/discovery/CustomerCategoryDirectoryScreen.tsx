@@ -54,10 +54,14 @@ export function CustomerCategoryDirectoryScreen() {
     fixtureData: webCategoryDirectory.cards,
     resourceId: "categoryList",
   });
-  const allCategoryCards = resolveCategoryDirectoryCards(
-    categoryResource.source,
-    categoryResource.data,
-    webCategoryDirectory.cards
+  const allCategoryCards = useMemo(
+    () =>
+      resolveCategoryDirectoryCards(
+        categoryResource.source,
+        categoryResource.data,
+        webCategoryDirectory.cards
+      ),
+    [categoryResource.source, categoryResource.data]
   );
   const matchingCategories = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();

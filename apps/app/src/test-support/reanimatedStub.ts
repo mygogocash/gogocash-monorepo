@@ -1,4 +1,5 @@
-import { Text, View, type ViewStyle } from "react-native";
+import { useState } from "react";
+import { ScrollView, Text, View, type ViewStyle } from "react-native";
 
 /*
  * Test double for react-native-reanimated, same pattern as flashListStub: the
@@ -43,7 +44,88 @@ export const Easing = {
     (_x1: number, _y1: number, _x2: number, _y2: number) =>
     (t: number): number =>
       t,
+  linear: (t: number): number => t,
 };
+
+/** Enum values only matter as opaque tokens in tests. */
+export const ReduceMotion = {
+  System: "system",
+  Always: "always",
+  Never: "never",
+} as const;
+
+export const Extrapolation = {
+  CLAMP: "clamp",
+  EXTEND: "extend",
+  IDENTITY: "identity",
+} as const;
+
+/** Loops and sequences settle to their final value, like withTiming. */
+export function withRepeat<T>(animation: T, ..._rest: unknown[]): T {
+  return animation;
+}
+
+export function withSequence<T>(...animations: T[]): T {
+  return animations[animations.length - 1];
+}
+
+export function cancelAnimation(_value: unknown): void {}
+
+export function runOnJS<A extends unknown[], R>(
+  fn: (...args: A) => R,
+): (...args: A) => R {
+  return fn;
+}
+
+export function useDerivedValue<T>(factory: () => T): SharedValue<T> {
+  return { value: factory() };
+}
+
+export function useAnimatedReaction(): void {}
+
+/** The handler runs synchronously with the event payload, as on the JS path. */
+export function useAnimatedScrollHandler(
+  handlers:
+    | ((event: unknown) => void)
+    | { onScroll?: (event: unknown) => void },
+): (event: { nativeEvent?: unknown }) => void {
+  const onScroll =
+    typeof handlers === "function" ? handlers : handlers.onScroll;
+  return (event) => onScroll?.(event?.nativeEvent ?? event);
+}
+
+export function createAnimatedComponent<T>(component: T): T {
+  return component;
+}
+
+/**
+ * A callable ref with `.current`, like the real animated ref. `observe` hands
+ * the observer no tag: nothing is listening on the UI thread in a test.
+ */
+export function useAnimatedRef<T>() {
+  const [ref] = useState(() => {
+    const created = Object.assign(
+      (node?: T | null) => {
+        if (node) created.current = node;
+        return null;
+      },
+      {
+        current: null as T | null,
+        observe: (_observer: (tag: number | null) => unknown) => () => {},
+      },
+    );
+    return created;
+  });
+  return ref;
+}
+
+/** Scroll offset rests at the top: tests assert states, not scroll frames. */
+export function useScrollOffset(
+  _animatedRef?: unknown,
+  providedOffset?: SharedValue<number>,
+): SharedValue<number> {
+  return providedOffset ?? { value: 0 };
+}
 
 export function interpolate(
   value: number,
@@ -73,6 +155,6 @@ export function useAnimatedStyle(
   return factory();
 }
 
-const Reanimated = { Text, View };
+const Reanimated = { ScrollView, Text, View, createAnimatedComponent };
 
 export default Reanimated;
