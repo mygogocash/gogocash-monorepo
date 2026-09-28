@@ -174,8 +174,7 @@ afterEach(() => {
 });
 
 describe("Customer Inbox stress — 500 threads", () => {
-  it("pages through all 500 threads with no duplicate or missing row, inside a time budget", async () => {
-    const started = performance.now();
+  it("pages through all 500 threads with no duplicate or missing row, one request per page", async () => {
     renderPanel();
     await screen.findByRole("list", { name: "Threads" });
     for (
@@ -201,7 +200,15 @@ describe("Customer Inbox stress — 500 threads", () => {
     // No in-app member id is ever shown as a name, even at scale.
     const list = screen.getByRole("list", { name: "Threads" });
     expect(list.textContent).not.toMatch(/66f6a1b2c3d4e5f6a7b8\d{4}/);
-    expect(performance.now() - started).toBeLessThan(15_000);
+    // Work budget instead of a wall-clock one: a wall-clock limit measures how
+    // busy the machine is, not the panel. Each page is fetched exactly once, so
+    // paging never refetches or loops.
+    const pages = Math.ceil(ALL.length / CUSTOMER_INBOX_PAGE_SIZE);
+    expect(api.listCustomerInboxThreads).toHaveBeenCalledTimes(pages);
+    const names = rows.map(
+      (row) => row.getAttribute("aria-label") ?? row.textContent,
+    );
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("with all 17 pages loaded, one poll makes one list call (the first page) and merges it", async () => {
