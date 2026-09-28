@@ -721,22 +721,22 @@ Others
 
 ## Key Libraries
 
-| Library                   | Version | Purpose                            |
-| ------------------------- | ------- | ---------------------------------- |
-| `next`                    | 16.3.5  | React framework (App Router, SSR)  |
-| `react`                   | 19.2.8  | UI library                         |
-| `next-auth`               | 4.24.13 | Authentication (JWT + Credentials) |
-| `@tanstack/react-query`   | 5.103.1 | Server state management            |
-| `axios`                   | 1.20.0  | HTTP client                        |
-| `tailwindcss`             | 4.3.2   | Utility-first CSS                  |
-| `@mui/material`           | 9.4.0   | Component library                  |
-| `apexcharts`              | 7.1.0   | Interactive charts                 |
-| `react-hot-toast`         | 2.6.1   | Toast notifications                |
-| `flatpickr`               | 4.6.13  | Date/time picker                   |
-| `react-dnd`               | 16.0.1  | Drag and drop                      |
-| `libphonenumber-js`       | 1.13.13 | Phone number formatting            |
-| `swiper`                  | 14.2.0  | Touch slider/carousel              |
-| `tailwind-merge`          | 3.7.0   | Merge Tailwind classes             |
+| Library                 | Version | Purpose                            |
+| ----------------------- | ------- | ---------------------------------- |
+| `next`                  | 16.3.5  | React framework (App Router, SSR)  |
+| `react`                 | 19.2.8  | UI library                         |
+| `next-auth`             | 4.24.13 | Authentication (JWT + Credentials) |
+| `@tanstack/react-query` | 5.103.1 | Server state management            |
+| `axios`                 | 1.20.0  | HTTP client                        |
+| `tailwindcss`           | 4.3.2   | Utility-first CSS                  |
+| `@mui/material`         | 9.4.0   | Component library                  |
+| `apexcharts`            | 7.1.0   | Interactive charts                 |
+| `react-hot-toast`       | 2.6.1   | Toast notifications                |
+| `flatpickr`             | 4.6.13  | Date/time picker                   |
+| `react-dnd`             | 16.0.1  | Drag and drop                      |
+| `libphonenumber-js`     | 1.13.13 | Phone number formatting            |
+| `swiper`                | 14.2.0  | Touch slider/carousel              |
+| `tailwind-merge`        | 3.7.0   | Merge Tailwind classes             |
 
 ---
 
