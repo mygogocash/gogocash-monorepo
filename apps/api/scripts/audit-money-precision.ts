@@ -207,10 +207,10 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   // ── conversions (W7 money core; ledger currency THB or USD) ──────────────
   ...(
     [
-      ['sale_amount', 154, 'Order value reported by the network.'],
-      ['payout', 157, 'Cashback credited to the member.'],
-      ['base_payout', 160, 'Base component of payout.'],
-      ['bonus_payout', 163, 'Bonus component of payout.'],
+      ['sale_amount', 171, 'Order value reported by the network.'],
+      ['payout', 174, 'Cashback credited to the member.'],
+      ['base_payout', 177, 'Base component of payout.'],
+      ['bonus_payout', 180, 'Bonus component of payout.'],
     ] as const
   ).map(([field, line, note]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -226,12 +226,19 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     source: `${CONVERSION}:38`,
     note: 'Pinned per-offer Max cap snapshot, in the catalogue currency stored beside it (catalog_currency).',
   },
+  {
+    collection: 'conversions',
+    field: 'upsize_max_cap_snapshot',
+    assetScale: byCurrency('catalog_currency', MARKET_SCALES),
+    source: `${CONVERSION}:158`,
+    note: 'Upsize-event Max cap saved at intake (#2845), in the catalogue currency like catalog_max_cap.',
+  },
   ...(
     [
-      ['original_sale_amount', 175],
-      ['original_payout', 178],
-      ['original_base_payout', 181],
-      ['original_bonus_payout', 184],
+      ['original_sale_amount', 192],
+      ['original_payout', 195],
+      ['original_base_payout', 198],
+      ['original_bonus_payout', 201],
     ] as const
   ).map(([field, line]): MoneyFieldEntry => ({
     collection: 'conversions',
@@ -244,7 +251,7 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
     collection: 'conversions',
     field: 'legacy_point_amount',
     assetScale: POINTS,
-    source: `${CONVERSION}:383`,
+    source: `${CONVERSION}:400`,
     note: 'Legacy purchase points pinned by the reconciliation writer.',
   },
 

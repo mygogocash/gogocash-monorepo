@@ -7,6 +7,7 @@ import {
   OfferMaxCapIndexMissingError,
   tryLoadOfferMaxCapIndex,
 } from './conversion-offer-identity.util';
+import { buildUpsizeMaxCapExpression } from './upsize-max-cap';
 
 describe('buildConversionOfferLookupVariables', () => {
   it('prefers verified catalogue attribution and preserves the legacy provider fallback', () => {
@@ -19,7 +20,8 @@ describe('buildConversionOfferLookupVariables', () => {
   });
 
   it('pins manual rows to their click-time cap, reads a cap of 0 or below as Off (safety limit), and fails closed when absent (#2837)', () => {
-    expect(buildConversionMaxCapExpression(500)).toEqual({
+    const upsizeFrom = new Date('2026-10-01T00:00:00.000Z');
+    expect(buildConversionMaxCapExpression(500, upsizeFrom)).toEqual({
       $cond: [
         {
           $or: [
@@ -41,19 +43,42 @@ describe('buildConversionOfferLookupVariables', () => {
           ],
         },
         {
-          $cond: [
+          // #2845: a live upsize cap wins for purchases inside its window.
+          $ifNull: [
+            buildUpsizeMaxCapExpression(upsizeFrom),
             {
-              $and: [
-                { $isNumber: '$offer.max_cap' },
-                { $gt: ['$offer.max_cap', 0] },
+              $cond: [
+                {
+                  $and: [
+                    { $isNumber: '$offer.max_cap' },
+                    { $gt: ['$offer.max_cap', 0] },
+                  ],
+                },
+                '$offer.max_cap',
+                500,
               ],
             },
-            '$offer.max_cap',
-            500,
           ],
         },
       ],
     });
+  });
+
+  it('#2845: with the upsize cap not enforced, the expression is exactly the pre-#2845 rule', () => {
+    const upsizeFrom = new Date('2026-10-01T00:00:00.000Z');
+    const enforced = buildConversionMaxCapExpression(500, upsizeFrom) as {
+      $cond: [unknown, unknown, { $ifNull: [unknown, unknown] }];
+    };
+    expect(buildConversionMaxCapExpression(500, null)).toEqual({
+      $cond: [
+        enforced.$cond[0],
+        enforced.$cond[1],
+        enforced.$cond[2].$ifNull[1],
+      ],
+    });
+    expect(
+      JSON.stringify(buildConversionMaxCapExpression(500, null)),
+    ).not.toContain('upsize');
   });
 
   it('requires a complete same-currency manual policy snapshot', () => {
@@ -150,7 +175,16 @@ describe('loadOfferMaxCapIndex + conversionConfiguredMaxCap', () => {
     expect(model.find).toHaveBeenCalledTimes(1);
     expect(model.find).toHaveBeenCalledWith(
       { offer_id: { $in: [1, 2] } },
-      { offer_id: 1, source: 1, max_cap: 1 },
+      {
+        offer_id: 1,
+        source: 1,
+        max_cap: 1,
+        upsize_max_cap: 1,
+        upsize_start_date: 1,
+        upsize_end_date: 1,
+        upsize_start_time: 1,
+        upsize_end_time: 1,
+      },
     );
   });
 
