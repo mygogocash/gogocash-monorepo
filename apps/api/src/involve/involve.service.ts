@@ -64,6 +64,7 @@ import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
 import type { OfferLookupOptions } from 'src/affiliate/affiliate-provider.interface';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -1073,6 +1074,8 @@ export class InvolveService implements OnModuleInit {
           disabled: { $ne: true },
           status: { $nin: ['pending_review', 'rejected'] },
           partner_availability: { $ne: 'unavailable' },
+          // #2874: never register a cashback click the partner forbids.
+          ...CASHBACK_ALLOWED_CLAUSE,
         },
         '_id offer_id merchant_id offer_name offer_name_display',
       )
@@ -1212,6 +1215,7 @@ export class InvolveService implements OnModuleInit {
           source: 'manual',
           status: 'approved',
           disabled: { $ne: true },
+          ...CASHBACK_ALLOWED_CLAUSE,
         },
         'offer_id merchant_id tracking_link provider_offer_id provider_merchant_id tracking_period_mode tracking_days confirm_days validation_terms flow_type max_cap currency updatedAt',
       )
@@ -2273,6 +2277,9 @@ export class InvolveService implements OnModuleInit {
           source: { $in: ['involve', null] },
           disabled: { $ne: true },
           status: { $nin: ['pending_review', 'rejected'] },
+          // #2874: a programme the partner forbids cashback on falls through
+          // to the "not available" refusal below, like a disabled row.
+          ...CASHBACK_ALLOWED_CLAUSE,
           // Circuit-hidden rows must still load so half-open can recover and
           // clear partner_availability. Browse stays on ACTIVE_OFFER_FILTER.
           ...mintOfferLookupAvailabilityFilter(),

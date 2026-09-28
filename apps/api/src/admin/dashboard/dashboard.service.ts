@@ -134,6 +134,7 @@ const ACTIVE_OFFER_MATCH_EXPR = {
     { $ne: ['$disabled', true] },
     { $not: [{ $in: ['$status', ['pending_review', 'rejected']] }] },
     { $ne: ['$partner_availability', 'unavailable'] },
+    { $ne: ['$cashback_allowed', false] },
   ],
 };
 

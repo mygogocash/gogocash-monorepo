@@ -10,7 +10,7 @@
  */
 
 /** Submitted-looking, never sent: `partner_submitted_at` null or missing. */
-const UNSENT_SUBMITTED_FILTER = {
+export const UNSENT_SUBMITTED_FILTER = {
   status: { $in: ['under_review', 'investigating'] },
   partner_submitted_at: null,
 };

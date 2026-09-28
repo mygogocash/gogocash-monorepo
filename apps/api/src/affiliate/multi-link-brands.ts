@@ -14,6 +14,7 @@
  */
 
 import { tokensFromOffer } from 'src/admin/scope/admin-geo-scope';
+import { isCashbackAllowedOffer } from 'src/offer/cashback-allowed';
 
 export interface MultiLinkCandidate {
   _id: unknown;
@@ -33,6 +34,8 @@ export interface MultiLinkCandidate {
   disabled?: boolean;
   status?: string;
   partner_availability?: string;
+  /** #2874: `false` when the partner does not allow cashback here. */
+  cashback_allowed?: boolean;
 }
 
 export interface MultiLinkBrand {
@@ -99,6 +102,7 @@ function isLivePartnerLink(offer: MultiLinkCandidate): boolean {
     offer.status !== 'pending_review' &&
     offer.status !== 'rejected' &&
     offer.partner_availability !== 'unavailable' &&
+    isCashbackAllowedOffer(offer) &&
     PARTNER_SOURCES.has(String(offer.source))
   );
 }
