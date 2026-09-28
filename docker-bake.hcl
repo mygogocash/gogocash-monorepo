@@ -112,6 +112,7 @@ target "app-web" {
     EXPO_PUBLIC_ENABLE_COMPARE            = "1"
     EXPO_PUBLIC_ENABLE_WEBMCP             = "0"
     EXPO_PUBLIC_ENABLE_DAILY_CHECKIN      = "0"
+    EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER = "0"
     EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED  = "0"
     EXPO_PUBLIC_ENABLE_FLASH_SALE         = "0"
     EXPO_PUBLIC_ENABLE_FLOATING_WIDGET    = "0"
@@ -209,6 +210,7 @@ target "app-web-preview" {
     # 2026-09-28). The API kill switches on gogocash-api-preview are the
     # runtime brakes; production and cache-warm targets pin these to "0".
     EXPO_PUBLIC_ENABLE_DAILY_CHECKIN      = "1"
+    EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER = "0"
     EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED  = "1"
     EXPO_PUBLIC_ENABLE_FLASH_SALE         = "1"
     EXPO_PUBLIC_ENABLE_FLOATING_WIDGET    = "1"
@@ -300,6 +302,7 @@ target "app-web-production" {
     EXPO_PUBLIC_ENABLE_COMPARE            = "1"
     EXPO_PUBLIC_ENABLE_WEBMCP             = "0"
     EXPO_PUBLIC_ENABLE_DAILY_CHECKIN      = "0"
+    EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER = "0"
     EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED  = "0"
     EXPO_PUBLIC_ENABLE_FLASH_SALE         = "0"
     EXPO_PUBLIC_ENABLE_FLOATING_WIDGET    = "0"

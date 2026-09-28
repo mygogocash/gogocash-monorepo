@@ -58,6 +58,46 @@ Every settled paste emits one `golink_paste_resolved` event: `status`
 `resolution_error`), `is_xtra` and `was_short_link`. No URL rides on it. The
 emit is best-effort and cannot change the resolution.
 
+## Server resolver (#2587 slice 1)
+
+`POST /golink/preview` with `{ url, resolve: true, country? }` adds a
+`decision` to the usual Open Graph fields. Without `resolve` the response is
+unchanged. It is the same route, so the same 30/min per-IP limit applies. There
+is still no auth: gating the route is slice 5, which is an owner decision.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`, `link_unresolved`, `invalid_url` |
+| `reason` | `merchant_domain_match`, `catalog_match`, `xtra_shop_match`, `no_brand_token`, `no_catalog_match`, `no_xtra_coverage`, `xtra_lookup_failed`, `short_link_unresolved`, `invalid_url` |
+| `brand_token`, `was_short_link`, `destination_url` | Which token was matched, and which URL was judged. For a short link, that is the expanded destination. |
+| `offer` | Uses the app's `GoLinkOfferLike` field names. It is non-null only when `status` is `matched`. Xtra offers carry `isXtra`, `xtraShopId` and `tracking_link`. |
+
+`decision: null` means the resolver failed (for example, a catalog outage).
+The server makes the same decisions the client does:
+
+- It matches catalog offers with the shared matcher in
+  `golink-offer-match.ts`, which Compare also uses.
+- An allow-listed host takes its brand token from the preview allowlist. Any
+  other host falls back to its registrable label, so `oppo.com` and
+  `central.co.th` can match.
+- Short links are expanded by the same SSRF-bounded walk. The server makes no
+  new outbound fetch.
+- A Shopee TH product is covered only by an Xtra row. It never falls back to
+  the parent campaign.
+
+One thing is new: an admin-reviewed `merchant_domains` entry on the judged host
+wins over the name guess. If two offers claim the same host, neither wins.
+
+The app only asks the server when `EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=1`.
+The flag is fail-closed and pinned `"0"` in eas.json, both web Dockerfiles, and
+docker-bake. With the flag on, the app still falls back to the client resolver
+on any error: a non-2xx response, a missing decision, or a malformed decision.
+Two client-side rules still apply on top of the server's answer. With
+`EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS` off, an Xtra outcome is downgraded to
+`product_not_covered`. A server `invalid_url` is rendered as `unmatched` /
+`no_brand_token`. `golink_paste_resolved` keeps the same properties on both
+paths.
+
 ## Live-flow requirements
 
 Resolution is skipped unless `accountDataSource === "backend"`. Minting needs an

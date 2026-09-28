@@ -463,6 +463,9 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
 # railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
+# GoGoLink server resolver (#2587 slice 1, build-time, fail-closed: only "1").
+# Unset/0 keeps the client resolver; on, a server error still falls back to it.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER=0' --service app-web
 
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
 # Fail-closed since the subscribe launch: ONLY the literal "1" reveals the

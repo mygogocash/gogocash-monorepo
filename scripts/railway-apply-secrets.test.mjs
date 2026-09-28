@@ -295,8 +295,8 @@ test("template > .env.railway.production.example > emits only canonical producti
 test("app contract > manages every EXPO_PUBLIC build arg from both Dockerfiles", () => {
   const managed = [...scriptAppBuildKeys()].sort();
   // 31 base keys + 2 GoGoPass flags (upsell, plan change) + Launch V2
-  // + 4 v2 engagement flags + 2 in-app chat flags.
-  assert.equal(managed.length, 40);
+  // + 4 v2 engagement flags + 2 in-app chat flags + GoGoLink server resolver.
+  assert.equal(managed.length, 41);
 
   for (const dockerfile of appDockerfiles) {
     assert.deepEqual([...appBuildArgKeys(dockerfile)].sort(), managed);
