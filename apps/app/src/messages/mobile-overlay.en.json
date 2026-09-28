@@ -1820,8 +1820,6 @@
   "shellV2ChatUnread": "Unread",
   "shellV2ChatUpdatesMoreError": "Couldn't load more updates",
   "shellV2ChatUpdatesLoadingMore": "Loading more updates",
-  "shellV2ActivityTabUnreadOne": "Activity, 1 unread message",
-  "shellV2ActivityTabUnreadMany": "Activity, {count} unread messages",
   "shellV2ChatEndsSoon": "Ends in under 1h",
   "shellV2ChatMessagesUnreadLabel": "Messages, {count} unread",
   "shellV2SupportChatSent": "Sent",
@@ -1879,5 +1877,9 @@
   "shellV2SupportChatEntryClaimLabel": "Chat with us about this claim",
   "shellV2SupportChatEntryWithdrawalLabel": "Chat with us about this withdrawal",
   "shellV2SupportChatWelcomeTitle": "How can we help?",
-  "shellV2SupportChatWelcomeBody": "Pick a topic or type your question. We reply right here."
+  "shellV2SupportChatWelcomeBody": "Pick a topic or type your question. We reply right here.",
+  "shellV2MessageTab": "Message",
+  "shellV2MessageSections": "Message sections",
+  "shellV2MessageTabUnreadOne": "Message, 1 unread message",
+  "shellV2MessageTabUnreadMany": "Message, {count} unread messages"
 }

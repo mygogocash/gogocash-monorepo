@@ -16,20 +16,25 @@ import { findRouteByNativePath } from "@mobile/navigation/routes";
 import { WALLET_REPORTING_TIMEZONE } from "@mobile/wallet/transactionDateFilter";
 
 /*
- * The v2 Activity tab as one hub (owner decision 2026-09-27, in-app support
- * chat plan §10.2 / §10.3): segments "Activity" | "Messages", the Messages
- * rows, and the "GoGoCash updates" feed. Pure: no React, no network.
+ * The v2 Message module (owner decisions 2026-09-27 and 2026-09-28, in-app
+ * support chat plan §10.2 / §10.3): tabs "Messages" | "Promos" | "Activity",
+ * the Messages rows, and the "GoGoCash updates" feed. Pure: no React, no
+ * network.
  *
  * Product truth: every count and time here comes from the server. A count the
  * server has not given is `null` and renders as nothing, never as 0.
  */
 
-// ── Segments and the URL ─────────────────────────────────────────────────
+// ── Tabs and the URL ─────────────────────────────────────────────────────
 
-export const ACTIVITY_HUB_SEGMENTS = ["activity", "messages"] as const;
+/**
+ * Tab order on the control. The ids are the `?tab=` values, which pushes, the
+ * support thread's Back and the login round trip already carry
+ * (`?tab=messages`).
+ */
+export const ACTIVITY_HUB_SEGMENTS = ["messages", "promos", "activity"] as const;
 export type ActivityHubSegment = (typeof ACTIVITY_HUB_SEGMENTS)[number];
 
-/** `/wallet?tab=messages` selects Messages; anything else is Activity. */
 export const ACTIVITY_HUB_TAB_PARAM = "tab";
 export const ACTIVITY_HUB_MESSAGES_TAB = "messages";
 
@@ -42,8 +47,68 @@ function firstParam(value: unknown): string | undefined {
   return undefined;
 }
 
-export function parseActivityHubTab(value: unknown): ActivityHubSegment {
-  return firstParam(value) === ACTIVITY_HUB_MESSAGES_TAB ? "messages" : "activity";
+function isActivityHubSegment(value: string | undefined): value is ActivityHubSegment {
+  return (ACTIVITY_HUB_SEGMENTS as readonly (string | undefined)[]).includes(value);
+}
+
+/**
+ * `?tab=messages|promos|activity` selects that tab; anything else is the
+ * host's own tab. A bare `/wallet` is Activity, because every older link to
+ * it means cashback history; v2 `/coupons` passes `promos`.
+ */
+export function parseActivityHubTab(
+  value: unknown,
+  fallback: ActivityHubSegment = "activity",
+): ActivityHubSegment {
+  const raw = firstParam(value);
+  return isActivityHubSegment(raw) ? raw : fallback;
+}
+
+/** The `?tab=` to write for a tab on its host: none for the host's own tab. */
+export function activityHubTabParam(
+  segment: ActivityHubSegment,
+  hostDefault: ActivityHubSegment,
+): ActivityHubSegment | undefined {
+  return segment === hostDefault ? undefined : segment;
+}
+
+// ── Names ────────────────────────────────────────────────────────────────
+
+/** English labels of the module's tabs (translated with `tc`). */
+export const ACTIVITY_HUB_SEGMENT_LABELS: Readonly<Record<ActivityHubSegment, string>> = {
+  messages: "Messages",
+  promos: "Promos",
+  activity: "Activity",
+};
+
+/**
+ * The module's name, on the bottom bar and as its title: "Message", or
+ * "Activity" when the market has no Messages (chat flags off, as in
+ * production, or both rows switched off), so nothing points at a Messages tab
+ * that is not there. Pending counts as Messages: the build has the flag on.
+ */
+export function messageModuleLabel(chats: ChatsAvailability): "Message" | "Activity" {
+  return chats === "hidden" ? "Activity" : "Message";
+}
+
+/** The label of the module's tab control, for screen readers. */
+export function messageModuleSectionsLabel(chats: ChatsAvailability): string {
+  return chats === "hidden" ? "Activity sections" : "Message sections";
+}
+
+/**
+ * The page title. A guest, or anyone before the session is ready, has only
+ * the public Promos list (v2 `/coupons`), so the page is Promos; a member
+ * sees the module under its bar name.
+ */
+export function messageModuleTitle({
+  chats,
+  signedIn,
+}: {
+  readonly chats: ChatsAvailability;
+  readonly signedIn: boolean;
+}): string {
+  return signedIn ? messageModuleLabel(chats) : "Promos";
 }
 
 /**
@@ -92,46 +157,70 @@ export function isSupportThreadRouteAvailable(): boolean {
   return findRouteByNativePath(WALLET_SUPPORT_PATH) !== undefined;
 }
 
-// ── Hub view ─────────────────────────────────────────────────────────────
+// ── Module view ──────────────────────────────────────────────────────────
 
 /** A row is visible unless its gate is closed or the API said it is off. */
 export function isMessagesRowHidden(state: ChatSummaryState<unknown>): boolean {
   return state.kind === "off" || state.kind === "disabled";
 }
 
+/** `pending`: the market's chrome has not answered yet (see `ChatGate`). */
+export type ChatsAvailability = "available" | "pending" | "hidden";
+
+/**
+ * The Messages tab exists with the flag and the market slot on and at least
+ * one row the API has not switched off. A guest has no rows to ask about (the
+ * summaries need a member session), so for a guest the gate alone decides:
+ * the bar keeps one name before and after sign-in.
+ */
+export function resolveChatsAvailability({
+  gate,
+  signedIn,
+  updates,
+  support,
+}: {
+  readonly gate: ChatGate;
+  readonly signedIn: boolean;
+  readonly updates: ChatSummaryState<unknown>;
+  readonly support: ChatSummaryState<unknown>;
+}): ChatsAvailability {
+  if (gate === "off") return "hidden";
+  if (gate === "pending") return "pending";
+  if (!signedIn) return "available";
+  return isMessagesRowHidden(updates) && isMessagesRowHidden(support) ? "hidden" : "available";
+}
+
 export type ActivityHubView = {
-  /** The top-level Activity | Messages control. */
-  readonly showControl: boolean;
+  /** The tabs on the control, in order. */
+  readonly tabs: readonly ActivityHubSegment[];
   /** `pending`: Messages was asked for and the market has not answered. */
   readonly segment: ActivityHubSegment | "pending";
 };
 
 /**
- * Flag or slot off, or both rows off: no control, today's Activity screen, and
- * `?tab=messages` is ignored.
+ * - No Messages (flag, slot or both rows off): Promos | Activity, and
+ *   `?tab=messages` opens Activity, as it did before the module.
+ * - A guest, or anyone before the session is ready (only v2 `/coupons` is
+ *   public), gets the Promos list alone: one tab, so no control, and no tab
+ *   that could only send them to sign in.
  */
 export function resolveActivityHubView({
-  gate,
+  chats,
   requested,
-  updates,
-  support,
+  signedIn,
 }: {
-  readonly gate: ChatGate;
+  readonly chats: ChatsAvailability;
   readonly requested: ActivityHubSegment;
-  readonly updates: ChatSummaryState<unknown>;
-  readonly support: ChatSummaryState<unknown>;
+  readonly signedIn: boolean;
 }): ActivityHubView {
-  if (gate === "off") return { showControl: false, segment: "activity" };
-  if (gate === "pending") {
-    return {
-      showControl: false,
-      segment: requested === "messages" ? "pending" : "activity",
-    };
+  if (!signedIn) return { tabs: ["promos"], segment: "promos" };
+  const tabs = ACTIVITY_HUB_SEGMENTS.filter(
+    (id) => id !== "messages" || chats === "available",
+  );
+  if (requested === "messages" && chats !== "available") {
+    return { tabs, segment: chats === "pending" ? "pending" : "activity" };
   }
-  if (isMessagesRowHidden(updates) && isMessagesRowHidden(support)) {
-    return { showControl: false, segment: "activity" };
-  }
-  return { showControl: true, segment: requested };
+  return { tabs, segment: requested };
 }
 
 // ── Unread ───────────────────────────────────────────────────────────────

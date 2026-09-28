@@ -1,9 +1,13 @@
-import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
+import { buildProtectedLoginRedirect, normalizePathname } from "@mobile/auth/routeGuard";
 
 const protectedBottomNavHrefs = new Set(["/profile", "/wallet", "/favorite"]);
 
+/**
+ * By path: a tab that lands on `/wallet?tab=messages` (v2 Message) is as
+ * protected as `/wallet`, and its login redirect keeps the tab.
+ */
 export function isProtectedBottomNavHref(href: string): boolean {
-  return protectedBottomNavHrefs.has(href);
+  return protectedBottomNavHrefs.has(normalizePathname(href));
 }
 
 /**

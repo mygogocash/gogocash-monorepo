@@ -315,20 +315,47 @@ export function resolveShellLaunchHold(input: {
 }
 
 /*
- * Gojek pattern (owner calls 2026-09-27): Home / GoGoLink / Promos / Quest /
- * Activity — GoGoLink right of Home (paste a link to earn), GoGoQuest right of
- * Promos ("Quest" fits five tabs at 320dp, as the legacy bar did). Profile is
- * not a bar item: it opens from the avatar at the top right of Home, and
- * /profile stays a (tabs) route with its own auth guard. The v2 icons have
- * their own names so the legacy bar keeps its Tag and Wallet glyphs.
+ * Gojek pattern (owner calls 2026-09-27, 2026-09-28): Home / GoGoLink / Quest /
+ * Message — GoGoLink right of Home (paste a link to earn). Message (was
+ * Activity) opens the Message module, whose tabs are Messages | Promos |
+ * Activity, so Promos left the bar. Profile is not a bar item: it opens from
+ * the avatar at the top right of Home, and /profile stays a (tabs) route with
+ * its own auth guard. The v2 icons have their own names so the legacy bar
+ * keeps its Tag and Wallet glyphs.
+ *
+ * Message keeps `/wallet` as its identity (selection, re-tap, the auth guard
+ * and every existing link), and lands on the Messages tab: `?tab=messages` is
+ * the value the login round trip, pushes and the support thread already use.
+ * A bare `/wallet` still opens the Activity tab (cashback history). The
+ * landing carries `src=activity_tab` (a `CHAT_ENTRY_POINTS` value the login
+ * round trip keeps), so `chat_hub_opened` credits the bar, not a deep link.
+ *
+ * Without Messages (chat flags off, as in production, or the market's slot or
+ * both rows off) the tab is Activity again, with its receipt glyph, and lands
+ * on a bare `/wallet`: nothing names a Messages tab that is not there.
  */
-const primaryItems: readonly MobileBottomNavItem[] = [
+const HOME_ITEMS: readonly MobileBottomNavItem[] = [
   { label: "Home", href: "/", icon: "home" },
   { label: "GoGoLink", href: "/golink", icon: "golink" },
-  { label: "Promos", href: "/coupons", icon: "promos" },
   { label: "Quest", href: "/quest", icon: "quest" },
-  { label: "Activity", href: "/wallet", icon: "activity" },
 ];
-export function resolveCustomerV2PrimaryItems(): readonly MobileBottomNavItem[] {
-  return primaryItems;
+const MESSAGE_ITEM: MobileBottomNavItem = {
+  label: "Message",
+  href: "/wallet",
+  icon: "message",
+  landingHref: "/wallet?tab=messages&src=activity_tab",
+};
+const ACTIVITY_ITEM: MobileBottomNavItem = {
+  label: "Activity",
+  href: "/wallet",
+  icon: "activity",
+};
+const PRIMARY_ITEMS_WITH_MESSAGES = [...HOME_ITEMS, MESSAGE_ITEM];
+const PRIMARY_ITEMS_WITHOUT_MESSAGES = [...HOME_ITEMS, ACTIVITY_ITEM];
+
+/** `messages`: whether the Message module has its Messages tab (default on). */
+export function resolveCustomerV2PrimaryItems({
+  messages = true,
+}: { readonly messages?: boolean } = {}): readonly MobileBottomNavItem[] {
+  return messages ? PRIMARY_ITEMS_WITH_MESSAGES : PRIMARY_ITEMS_WITHOUT_MESSAGES;
 }

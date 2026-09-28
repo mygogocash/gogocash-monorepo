@@ -3,6 +3,14 @@ import path from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const sessionKey = "gogocash.mobile.session.v1";
+/*
+ * The v2 bar is Home / GoGoLink / Quest / Message (owner 2026-09-28; Promos
+ * moved into the Message module, which v2 /coupons opens on Promos). This web
+ * server builds without EXPO_PUBLIC_ENABLE_CHAT_HUB, as production does, so the
+ * Message tab carries its no-Messages name, Activity, and opens a bare /wallet.
+ */
+const MESSAGE_TAB = "Activity";
+const V2_BAR_TABS = ["Home", "GoGoLink", "Quest", MESSAGE_TAB] as const;
 const intentKey = "gogocash.pendingShopNow";
 const merchantId = "first-shop-browser-offer";
 const merchantPath = `/shop/${merchantId}`;
@@ -460,11 +468,14 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
     const probe = await installHarness(page, baseURL);
     await openHome(page);
     await expect.poll(() => probe.dealsGets).toBe(1);
-    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
+    for (const label of V2_BAR_TABS) {
       await expect(
         page.getByRole("button", { name: label, exact: true }).last(),
       ).toBeVisible();
     }
+    await expect(
+      page.getByTestId("customer-bottom-nav-bar").getByRole("button", { name: "Promos", exact: true }),
+    ).toHaveCount(0);
     // Owner 2026-09-27: profile lives top-right on Home (Gojek), not in the bar.
     await expect(
       page.getByTestId("customer-bottom-nav-bar").getByRole("button", { name: "Me", exact: true }),
@@ -532,7 +543,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
     ).not.toBeInViewport();
     const scrolledBar = await bar.boundingBox();
     expect(scrolledBar).toEqual(restingBar);
-    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
+    for (const label of V2_BAR_TABS) {
       await expect(bar.getByText(label, { exact: true })).toBeVisible();
       const bounds = await bar
         .getByRole("button", { name: label, exact: true })
@@ -569,29 +580,30 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
     await expect
       .poll(() => probe.catalogGets)
       .toBeGreaterThan(catalogGetsBeforeReselect);
-    await page
-      .getByRole("button", { name: "Promos", exact: true })
-      .last()
-      .click();
+    // Promos is Home's service now: /coupons opens the Message module on
+    // Promos. A guest gets the list alone, titled Promos, with no tabs, and
+    // the bar's Message tab stays selected.
+    const homePromos = () =>
+      page
+        .getByTestId("customer-service-launcher")
+        .getByRole("button", { name: "Promos", exact: true });
+    await homePromos().click();
     await expect(page).toHaveURL(/\/coupons$/);
-    const dealsTab = page
-      .getByRole("button", { name: "Promos", exact: true })
-      .last();
-    await expect(dealsTab).toHaveAttribute("aria-selected", "true", {
-      timeout: 20_000,
-    });
-    await dealsTab.click();
-    await expect(page).toHaveURL(/\/coupons$/);
-    await expect.poll(() => probe.dealsGets).toBe(2);
+    await expect(
+      page
+        .locator('[data-testid="customer-bottom-nav-bar"]:visible')
+        .getByRole("button", { name: MESSAGE_TAB, exact: true }),
+    ).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
+    await expect(
+      page.getByRole("heading", { name: "Promos", exact: true }).last(),
+    ).toBeVisible();
+    await expect(page.getByTestId("activity-hub-tabs")).toHaveCount(0);
     await page.getByRole("button", { name: "Home", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "More", exact: true }),
     ).toBeVisible();
     for (let cycle = 0; cycle < 3; cycle += 1) {
-      await page
-        .getByTestId("customer-bottom-nav-bar")
-        .getByRole("button", { name: "Promos", exact: true })
-        .click();
+      await homePromos().click();
       await expect(page).toHaveURL(/\/coupons$/);
       await expect(
         page.getByText("No coupons right now", { exact: true }),
@@ -601,7 +613,8 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
         page.getByRole("button", { name: "More", exact: true }),
       ).toBeVisible();
     }
-    expect(probe.dealsGets).toBe(2);
+    // Every visit reuses the feed Home already loaded.
+    expect(probe.dealsGets).toBe(1);
     await page.setViewportSize({ width: 320, height: 740 });
     await expect(
       page.getByRole("button", { name: "Shop", exact: true }),
@@ -611,7 +624,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
+    for (const label of V2_BAR_TABS) {
       const bounds = await page
         .getByRole("button", { name: label, exact: true })
         .last()
@@ -639,12 +652,27 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
     const timings: { label: string; ms: number }[] = [];
     try {
       await openHome(page);
-      for (const label of ["Promos", "Home", "Activity", "Promos"]) {
-        const ms = await page
-          .getByTestId("customer-bottom-nav-bar")
-          .getByRole("button", { name: label, exact: true })
+      // Promos is reached from Home's service (it left the bar); /coupons
+      // keeps the bar's Message tab selected. Wallet is the Message tab
+      // itself, which sends a guest to sign in.
+      const bar = page.getByTestId("customer-bottom-nav-bar");
+      const steps = [
+        { label: "Promos", selected: MESSAGE_TAB, from: "home" },
+        { label: "Home", selected: "Home", from: "bar" },
+        { label: MESSAGE_TAB, selected: MESSAGE_TAB, from: "bar" },
+        { label: "Home", selected: "Home", from: "bar" },
+        { label: "Promos", selected: MESSAGE_TAB, from: "home" },
+      ] as const;
+      for (const { label, selected: selectedLabel, from } of steps) {
+        const control =
+          from === "home"
+            ? page
+                .getByTestId("customer-service-launcher")
+                .getByRole("button", { name: label, exact: true })
+            : bar.getByRole("button", { name: label, exact: true });
+        const ms = await control
           .evaluate(
-            (button, target) =>
+            (button, { target, selectedName }) =>
               new Promise<number>((resolve, reject) => {
                 const start = performance.now();
                 (button as HTMLElement).click();
@@ -655,7 +683,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
                     ),
                   ].find(
                     (node) =>
-                      node.getAttribute("aria-label") === target &&
+                      node.getAttribute("aria-label") === selectedName &&
                       node.getBoundingClientRect().height > 0,
                   );
                   const skeleton = document.querySelector(
@@ -672,7 +700,8 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
                       '[data-testid="deals-v2-loading"]',
                     );
                   const login =
-                    target === "Activity" &&
+                    target !== "Home" &&
+                    target !== "Promos" &&
                     location.pathname === "/login" &&
                     document.querySelector("input");
                   if (selected && (skeleton || home || deals || login)) {
@@ -685,7 +714,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
                 };
                 requestAnimationFrame(painted);
               }),
-            label,
+            { target: label, selectedName: selectedLabel },
           );
         timings.push({ label, ms });
         expect(ms, `${label} first destination paint`).toBeLessThanOrEqual(500);
@@ -695,7 +724,7 @@ test.describe("Home first-shop browser journey (synthetic API and session)", () 
             page.getByText("No coupons right now", { exact: true }),
           ).not.toBeVisible();
         }
-        if (label === "Activity") {
+        if (label === MESSAGE_TAB) {
           expect(new URL(page.url()).searchParams.get("callbackUrl")).toBe(
             "/wallet",
           );

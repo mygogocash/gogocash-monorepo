@@ -2,7 +2,7 @@ import type { CampaignUpdatesSummary } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
-  activityTabAccessibilityLabel,
+  messageTabAccessibilityLabel,
   formatActivityTabBadge,
   resolveActivityTabUnread,
 } from "@mobile/chat/activityTabUnread";
@@ -15,7 +15,7 @@ import {
 } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 
 /*
- * Boundary sweeps for the Messages segment and the Activity tab badge: every
+ * Boundary sweeps for the Messages segment and the Message tab badge: every
  * count the server can send around the caps, and the Bangkok day edges the
  * row timestamps switch on.
  */
@@ -62,13 +62,13 @@ describe("unread counts across the caps", () => {
         const sum = supportUnread + updatesUnread;
         if (sum === 0) {
           expect(unread).toBeNull();
-          expect(activityTabAccessibilityLabel(tc, unread)).toBe("Activity");
+          expect(messageTabAccessibilityLabel(tc, unread)).toBe("Message");
           continue;
         }
         expect(formatActivityTabBadge(unread)).toBe(sum > 9 ? "9+" : String(sum));
-        const label = activityTabAccessibilityLabel(tc, unread);
-        if (sum === 1) expect(label).toBe("Activity, 1 unread message");
-        else expect(label).toBe(`Activity, ${sum > 99 ? "99+" : sum} unread messages`);
+        const label = messageTabAccessibilityLabel(tc, unread);
+        if (sum === 1) expect(label).toBe("Message, 1 unread message");
+        else expect(label).toBe(`Message, ${sum > 99 ? "99+" : sum} unread messages`);
       }
     }
   });

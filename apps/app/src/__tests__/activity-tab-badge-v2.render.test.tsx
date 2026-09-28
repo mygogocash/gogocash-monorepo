@@ -5,7 +5,7 @@ import { createElement, useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * S9 — the unread badge on the v2 Activity bottom-bar tab (in-app support chat
+ * S9 — the unread badge on the v2 Message bottom-bar tab (in-app support chat
  * plan §10.1, §6.1) and the `/wallet/*` fallback route (§9).
  *
  * The bar is rendered for real; only the network, session, chrome and router
@@ -78,6 +78,7 @@ vi.mock("expo-router", async () => {
 });
 
 import { ApiError } from "@mobile/api/client";
+import { resetReportedChatsAvailability } from "@mobile/chat/ActivityTabUnreadSource";
 import { ActivityTabBadgeV2, activityTabBadgeInk } from "@mobile/components/v2/ActivityTabBadgeV2";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
@@ -140,6 +141,7 @@ beforeEach(() => {
   vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "1");
   vi.stubEnv("EXPO_PUBLIC_ENABLE_SUPPORT_CHAT", "0");
   setVisibility("visible");
+  resetReportedChatsAvailability();
 });
 
 afterEach(() => {
@@ -147,14 +149,14 @@ afterEach(() => {
   client?.clear();
 });
 
-describe("Activity tab unread badge (v2 bar)", () => {
-  it("shows the server's updates unread on the Activity tab with a counted label", async () => {
+describe("Message tab unread badge (v2 bar)", () => {
+  it("shows the server's updates unread on the Message tab with a counted label", async () => {
     serve({ updates: summary(3) });
     mount();
 
-    const tab = await screen.findByRole("button", { name: "Activity, 3 unread messages" });
+    const tab = await screen.findByRole("button", { name: "Message, 3 unread messages" });
     expect(within(tab).getByTestId("activity-tab-badge").textContent).toBe("3");
-    // Only the Activity tab carries it.
+    // Only the Message tab carries it.
     expect(screen.getAllByTestId("activity-tab-badge")).toHaveLength(1);
     // Hidden from assistive tech: the tab's label already says it.
     expect(within(tab).getByTestId("activity-tab-badge").getAttribute("aria-hidden")).toBe(
@@ -176,7 +178,7 @@ describe("Activity tab unread badge (v2 bar)", () => {
     });
     mount();
 
-    const tab = await screen.findByRole("button", { name: "Activity, 12 unread messages" });
+    const tab = await screen.findByRole("button", { name: "Message, 12 unread messages" });
     expect(within(tab).getByTestId("activity-tab-badge").textContent).toBe("9+");
   });
 
@@ -184,7 +186,7 @@ describe("Activity tab unread badge (v2 bar)", () => {
     serve({ updates: summary(99, true) });
     mount();
 
-    const tab = await screen.findByRole("button", { name: "Activity, 99+ unread messages" });
+    const tab = await screen.findByRole("button", { name: "Message, 99+ unread messages" });
     expect(within(tab).getByTestId("activity-tab-badge").textContent).toBe("9+");
   });
 
@@ -193,7 +195,7 @@ describe("Activity tab unread badge (v2 bar)", () => {
     mount();
 
     await waitFor(() => expect(summaryCalls("/notifications/updates/summary")).toBe(1));
-    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Message" })).toBeTruthy();
     expect(screen.queryByTestId("activity-tab-badge")).toBeNull();
   });
 
@@ -202,7 +204,8 @@ describe("Activity tab unread badge (v2 bar)", () => {
     const first = mount();
     await waitFor(() => expect(summaryCalls("/notifications/updates/summary")).toBe(1));
     expect(screen.queryByTestId("activity-tab-badge")).toBeNull();
-    expect(screen.getByRole("button", { name: "Activity" })).toBeTruthy();
+    // A failure is not "switched off": Messages still exists.
+    expect(screen.getByRole("button", { name: "Message" })).toBeTruthy();
     first.unmount();
     client.clear();
 
@@ -211,14 +214,19 @@ describe("Activity tab unread badge (v2 bar)", () => {
     mount();
     await waitFor(() => expect(summaryCalls("/notifications/updates/summary")).toBe(1));
     expect(screen.queryByTestId("activity-tab-badge")).toBeNull();
+    // Switched off (404) with support off: no Messages, so the tab is Activity
+    // again — the same availability the module reads.
+    expect(await screen.findByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Message" })).toBeNull();
   });
 
-  it("the market's feature.chat slot off: no badge and no request", async () => {
+  it("the market's feature.chat slot off: no badge, no request, and the tab is Activity", async () => {
     state.chat = "hidden";
     serve();
     mount();
 
     expect(await screen.findByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Message" })).toBeNull();
     await act(async () => {
       await Promise.resolve();
     });
@@ -226,12 +234,13 @@ describe("Activity tab unread badge (v2 bar)", () => {
     expect(state.get).not.toHaveBeenCalled();
   });
 
-  it("EXPO_PUBLIC_ENABLE_CHAT_HUB unset: no badge and no request", async () => {
+  it("EXPO_PUBLIC_ENABLE_CHAT_HUB unset (production): no badge, no request, and the tab is Activity", async () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "");
     serve();
     mount();
 
     expect(await screen.findByRole("button", { name: "Activity" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Message" })).toBeNull();
     await act(async () => {
       await Promise.resolve();
     });
@@ -254,14 +263,14 @@ describe("Activity tab unread badge (v2 bar)", () => {
   it("refreshes when the app returns to the foreground", async () => {
     serve({ updates: summary(3) });
     mount();
-    await screen.findByRole("button", { name: "Activity, 3 unread messages" });
+    await screen.findByRole("button", { name: "Message, 3 unread messages" });
     const before = summaryCalls("/notifications/updates/summary");
 
     serve({ updates: summary(5) });
     act(() => setVisibility("hidden"));
     act(() => setVisibility("visible"));
 
-    const tab = await screen.findByRole("button", { name: "Activity, 5 unread messages" });
+    const tab = await screen.findByRole("button", { name: "Message, 5 unread messages" });
     expect(within(tab).getByTestId("activity-tab-badge").textContent).toBe("5");
     expect(summaryCalls("/notifications/updates/summary")).toBeGreaterThan(before);
   });
@@ -269,7 +278,7 @@ describe("Activity tab unread badge (v2 bar)", () => {
   it("refreshes when a push invalidates the member's chat queries", async () => {
     serve({ updates: summary(1) });
     mount();
-    await screen.findByRole("button", { name: "Activity, 1 unread message" });
+    await screen.findByRole("button", { name: "Message, 1 unread message" });
 
     // What the push bridge does on a received updates push.
     serve({ updates: summary(2) });
@@ -277,7 +286,7 @@ describe("Activity tab unread badge (v2 bar)", () => {
       await client.invalidateQueries({ queryKey: ["campaign-updates", "user-a"] });
     });
 
-    expect(await screen.findByRole("button", { name: "Activity, 2 unread messages" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Message, 2 unread messages" })).toBeTruthy();
   });
 });
 

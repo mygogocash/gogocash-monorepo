@@ -98,10 +98,11 @@ const PHONE_WIDTH = 390;
 
 /**
  * Cells share the bar interior (window minus the 8dp bar padding each side):
- * five cells, Home / GoGoLink / Promos / Quest / Activity.
+ * four cells, Home / GoGoLink / Quest / Message. The chat flag is unset here,
+ * as in production, so the last cell is named Activity (index 3, /wallet).
  */
 function cellWidth(): number {
-  return (PHONE_WIDTH - 16) / 5;
+  return (PHONE_WIDTH - 16) / 4;
 }
 
 function indicatorSprings(): typeof withSpringSpy.mock.calls {
@@ -175,10 +176,10 @@ describe("v2 bottom bar indicator", () => {
         .getByTestId("customer-bottom-nav-indicator")
         .getAttribute("aria-hidden"),
     ).toBe("true");
-    // The marker is not a control: the bar exposes exactly the five tabs.
+    // The marker is not a control: the bar exposes exactly the four tabs.
     expect(
       screen.getAllByRole("button").map((node) => node.getAttribute("aria-label")),
-    ).toEqual(["Home", "GoGoLink", "Promos", "Quest", "Activity"]);
+    ).toEqual(["Home", "GoGoLink", "Quest", "Activity"]);
   });
 
   it("legacy keeps its per-tab selection and renders no sliding marker", () => {
@@ -207,12 +208,12 @@ describe("v2 bottom bar indicator", () => {
     render(dock());
     withSpringSpy.mockClear();
 
-    fireEvent.click(screen.getByRole("button", { name: "Promos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
 
-    expect(state.navigate).toHaveBeenCalledWith("/coupons");
+    expect(state.navigate).toHaveBeenCalledWith("/wallet");
     const springs = indicatorSprings();
     expect(springs).toHaveLength(1);
-    expect(springs[0][0]).toBe(2);
+    expect(springs[0][0]).toBe(3);
     const springOrder =
       withSpringSpy.mock.invocationCallOrder[
         withSpringSpy.mock.calls.indexOf(springs[0])
@@ -222,16 +223,16 @@ describe("v2 bottom bar indicator", () => {
 
   it("the route change that follows a press does not restart the spring", () => {
     const view = render(dock());
-    fireEvent.click(screen.getByRole("button", { name: "Promos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
     withSpringSpy.mockClear();
 
-    state.pathname = "/coupons";
+    state.pathname = "/wallet";
     view.rerender(dock());
 
     expect(indicatorSprings()).toHaveLength(0);
-    expectCellAt(2);
+    expectCellAt(3);
     expect(
-      screen.getByRole("button", { name: "Promos" }).getAttribute("aria-selected"),
+      screen.getByRole("button", { name: "Activity" }).getAttribute("aria-selected"),
     ).toBe("true");
   });
 
@@ -239,16 +240,16 @@ describe("v2 bottom bar indicator", () => {
     const view = render(dock());
     withSpringSpy.mockClear();
 
-    fireEvent.click(screen.getByRole("button", { name: "Promos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quest" }));
     fireEvent.click(screen.getByRole("button", { name: "Activity" }));
 
-    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([2, 4]);
+    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([2, 3]);
 
     withSpringSpy.mockClear();
     state.pathname = "/wallet";
     view.rerender(dock());
     expect(indicatorSprings()).toHaveLength(0);
-    expectCellAt(4);
+    expectCellAt(3);
   });
 
   it("a route change without a press (back gesture, deep link) still slides", () => {
@@ -258,7 +259,7 @@ describe("v2 bottom bar indicator", () => {
     state.pathname = "/wallet";
     view.rerender(dock());
 
-    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([4]);
+    expect(indicatorSprings().map(([toValue]) => toValue)).toEqual([3]);
   });
 
   it("Profile (opened from Home's avatar) selects no tab: the marker fades out, then lands back on Home in place", () => {
@@ -275,7 +276,7 @@ describe("v2 bottom bar indicator", () => {
       screen
         .getAllByRole("button")
         .map((node) => node.getAttribute("aria-selected")),
-    ).toEqual(["false", "false", "false", "false", "false"]);
+    ).toEqual(["false", "false", "false", "false"]);
 
     // Back to Home: no sweep, a fade-in on the Home cell.
     withTimingSpy.mockClear();
@@ -316,13 +317,13 @@ describe("v2 bottom bar indicator", () => {
     withSpringSpy.mockClear();
     withTimingSpy.mockClear();
 
-    fireEvent.click(screen.getByRole("button", { name: "Promos" }));
-    state.pathname = "/coupons";
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    state.pathname = "/wallet";
     view.rerender(dock());
 
     expect(withSpringSpy).not.toHaveBeenCalled();
     expect(withTimingSpy).not.toHaveBeenCalled();
-    expectCellAt(2);
+    expectCellAt(3);
     expect(cell().style.opacity).toBe("1");
   });
 
@@ -338,15 +339,15 @@ describe("v2 bottom bar indicator", () => {
     view.rerender(dock());
     expect(cell().style.opacity).toBe("0");
 
-    // Shop page -> Promos: no sweep across cells the user never left.
+    // Shop page -> Activity: no sweep across cells the user never left.
     withSpringSpy.mockClear();
     withTimingSpy.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Promos" }));
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
     expect(indicatorSprings()).toHaveLength(0);
     expect(withTimingSpy).toHaveBeenCalledWith(1, microFade);
-    state.pathname = "/coupons";
+    state.pathname = "/wallet";
     view.rerender(dock());
-    expectCellAt(2);
+    expectCellAt(3);
     expect(cell().style.opacity).toBe("1");
   });
 
@@ -378,7 +379,7 @@ describe("v2 bottom bar indicator", () => {
 
     expect(withSpringSpy).not.toHaveBeenCalled();
     expect(withTimingSpy).not.toHaveBeenCalled();
-    expectCellAt(4, 0);
+    expectCellAt(3, 0);
     expect(cell(0).style.opacity).toBe("1");
   });
 
@@ -395,7 +396,7 @@ describe("v2 bottom bar indicator", () => {
     await flushFrame();
     expect(withTimingSpy).toHaveBeenCalledWith(1, microFade);
     underneath.rerender(dock("v2", "wallet"));
-    expectCellAt(4);
+    expectCellAt(3);
     expect(cell().style.opacity).toBe("1");
   });
 
@@ -403,11 +404,11 @@ describe("v2 bottom bar indicator", () => {
     render(dock());
     withSpringSpy.mockClear();
     withTimingSpy.mockClear();
-    const promos = screen.getByRole("button", { name: "Promos" });
+    const quest = screen.getByRole("button", { name: "Quest" });
 
     // react-native-web holds press-in for 50ms (DEFAULT_PRESS_DELAY_MS).
     await act(async () => {
-      fireEvent.mouseDown(promos);
+      fireEvent.mouseDown(quest);
       await new Promise((resolve) => setTimeout(resolve, 80));
     });
     expect(withTimingSpy).toHaveBeenCalledWith(
@@ -417,7 +418,7 @@ describe("v2 bottom bar indicator", () => {
     expect(withSpringSpy).not.toHaveBeenCalledWith(1, springConfig("press"));
 
     await act(async () => {
-      fireEvent.mouseUp(promos);
+      fireEvent.mouseUp(quest);
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     expect(withSpringSpy).toHaveBeenCalledWith(1, springConfig("press"));
@@ -428,14 +429,14 @@ describe("v2 bottom bar indicator", () => {
     render(dock());
     withTimingSpy.mockClear();
     withSpringSpy.mockClear();
-    const promos = screen.getByRole("button", { name: "Promos" });
+    const quest = screen.getByRole("button", { name: "Quest" });
 
     await act(async () => {
-      fireEvent.mouseDown(promos);
+      fireEvent.mouseDown(quest);
       await new Promise((resolve) => setTimeout(resolve, 80));
     });
     await act(async () => {
-      fireEvent.mouseUp(promos);
+      fireEvent.mouseUp(quest);
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
 

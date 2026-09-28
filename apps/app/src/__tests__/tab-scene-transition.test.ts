@@ -121,8 +121,9 @@ describe("tab scene transition", () => {
     it("given a v2 menu root > then it swaps instantly via its own screen options", () => {
       expect(code).toMatch(MENU_ROOT_OPTIONS);
       // Exactly the stack entries behind the v2 menu: (tabs) hosts Home and
-      // Profile (opened from Home's avatar), and Promos, Activity and guest
-      // sign-in are root-stack screens.
+      // Profile (opened from Home's avatar), and the Message module (/wallet,
+      // and /coupons on its Promos tab) and guest sign-in are root-stack
+      // screens.
       expect(menuRootScreens()).toEqual(["(tabs)", "coupons", "login", "wallet"]);
     });
 
@@ -133,11 +134,14 @@ describe("tab scene transition", () => {
       // avatar tap must swap as instantly as a bar tap.
       // GoGoLink is the paste-a-link SHEET (a transparentModal over the current
       // page), not a page swap — asserted separately below.
+      // /coupons left the bar (owner 2026-09-28) but is still the Message
+      // module on Promos, reached from Home: it must swap as instantly.
       for (const href of [
         ...resolveCustomerV2PrimaryItems()
           .map((item) => item.href)
           .filter((href) => href !== "/golink"),
         "/profile",
+        "/coupons",
         "/login",
       ]) {
         const tabName = href === "/" ? "index" : href.slice(1);

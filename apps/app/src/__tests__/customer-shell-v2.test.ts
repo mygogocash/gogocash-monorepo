@@ -8,6 +8,11 @@ import {
 } from "@mobile/navigation/customerShellVariant";
 import { resolveBottomNavActiveRouteId } from "@mobile/navigation/bottomNavActiveRoute";
 import { translateCopy } from "@mobile/i18n/messages";
+import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
+import {
+  parseActivityHubTab,
+  resolveChatEntryPoint,
+} from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 
 describe("customer shell rollout", () => {
   it("fails closed for missing or unrecognized variants", () => {
@@ -25,7 +30,7 @@ describe("customer shell rollout", () => {
     expect(nav).toContain('weight={flat ? (V2_ICON_WEIGHT_OVERRIDES[name] ?? "fill") : undefined}');
   });
 
-  it("keeps five Gojek-pattern destinations (Home / GoGoLink / Promos / Quest / Activity) without renaming URLs", () => {
+  it("keeps four Gojek-pattern destinations (Home / GoGoLink / Quest / Message) without renaming URLs", () => {
     expect(
       resolveCustomerV2PrimaryItems().map(({ label, href, icon }) => [
         label,
@@ -36,26 +41,74 @@ describe("customer shell rollout", () => {
       ["Home", "/", "home"],
       // Owner 2026-09-27: GoGoLink right of Home (the paste-a-link sheet).
       ["GoGoLink", "/golink", "golink"],
-      ["Promos", "/coupons", "promos"],
-      // Owner 2026-09-27: GoGoQuest right of Promos ("Quest" fits at 320dp).
       ["Quest", "/quest", "quest"],
-      ["Activity", "/wallet", "activity"],
+      // Owner 2026-09-28: Activity became Message, and Promos moved off the
+      // bar into the Message module (Messages | Promos | Activity).
+      ["Message", "/wallet", "message"],
     ]);
     // Profile opens from Home's avatar, never from the bar.
     expect(
       resolveCustomerV2PrimaryItems().some((item) => item.href === "/profile"),
     ).toBe(false);
+    expect(
+      resolveCustomerV2PrimaryItems().some((item) => item.href === "/coupons"),
+    ).toBe(false);
+  });
+  it("lands the Message tab on the Messages tab, while a bare /wallet stays cashback history", () => {
+    const message = resolveCustomerV2PrimaryItems().find((item) => item.icon === "message");
+    expect(message?.landingHref).toBe("/wallet?tab=messages&src=activity_tab");
+    expect(parseActivityHubTab("messages")).toBe("messages");
+    expect(parseActivityHubTab(undefined)).toBe("activity");
+    // Only the Message tab lands somewhere other than its own href.
+    for (const item of resolveCustomerV2PrimaryItems()) {
+      if (item !== message) expect(item.landingHref).toBeUndefined();
+    }
+  });
+  it("credits a bar press into Messages to the bar (activity_tab), through sign-in too", () => {
+    const landing = resolveCustomerV2PrimaryItems().find((item) => item.icon === "message")
+      ?.landingHref;
+    const query = new URLSearchParams(landing?.split("?")[1]);
+    // chat_hub_opened reads ?src= onto the analytics enum; a missing one is a deep link.
+    expect(resolveChatEntryPoint(query.get("src"), "deep_link")).toBe("activity_tab");
+    expect(resolveChatEntryPoint(null, "deep_link")).toBe("deep_link");
+    expect(parseActivityHubTab(query.get("tab"))).toBe("messages");
+    // The login round trip keeps both allowlisted params, unchanged.
+    expect(sanitizeCallbackPath(landing)).toBe("/wallet?tab=messages&src=activity_tab");
+  });
+  it("names the tab Activity, with the receipt glyph and a bare /wallet, when there is no Messages tab", () => {
+    // Chat flags off (production) or the market's slot or both rows off.
+    expect(
+      resolveCustomerV2PrimaryItems({ messages: false }).map(({ label, href, icon, landingHref }) => [
+        label,
+        href,
+        icon,
+        landingHref,
+      ]),
+    ).toEqual([
+      ["Home", "/", "home", undefined],
+      ["GoGoLink", "/golink", "golink", undefined],
+      ["Quest", "/quest", "quest", undefined],
+      ["Activity", "/wallet", "activity", undefined],
+    ]);
+    // Same identity either way: selection, re-tap and the auth guard do not move.
+    expect(resolveCustomerV2PrimaryItems({ messages: false }).map((item) => item.href)).toEqual(
+      resolveCustomerV2PrimaryItems({ messages: true }).map((item) => item.href),
+    );
   });
   it.each([
     ["Home", "หน้าแรก", "Trang chủ"],
     ["Promos", "โปรโมชัน", "Khuyến mãi"],
     ["Activity", "กิจกรรม", "Hoạt động"],
-  ])("translates the v2 bar label %s in th and vi", (english, thai, vietnamese) => {
+    ["Message", "ข้อความ", "Tin nhắn"],
+    ["Messages", "ข้อความ", "Tin nhắn"],
+  ])("translates the v2 bar and Message module label %s in th and vi", (english, thai, vietnamese) => {
     expect(translateCopy(english, "th")).toBe(thai);
     expect(translateCopy(english, "vi")).toBe(vietnamese);
   });
   it.each([
-    ["/coupons", "coupons"],
+    // v2 /coupons is the Message module on its Promos tab, so Message stays lit.
+    ["/coupons", "wallet"],
+    ["/wallet", "wallet"],
     ["/withdraw/method", "wallet"],
     ["/quest", "home"],
     ["/services", "home"],
@@ -100,11 +153,22 @@ describe("customer shell rollout", () => {
       }),
     ).toBeUndefined();
   });
-  it("keeps Activity selected while its login callback is pending", () => {
+  it("keeps legacy /coupons off the bar selection (legacy is unchanged)", () => {
+    expect(resolveBottomNavActiveRouteId({ pathname: "/coupons" })).toBeUndefined();
+  });
+  it("keeps Message selected while its login callback is pending", () => {
     expect(
       resolveBottomNavActiveRouteId({
         pathname: "/login",
         callbackUrl: "/wallet",
+        shellVariant: "v2",
+      }),
+    ).toBe("wallet");
+    // The Message tab's own landing (Messages) keeps it lit through sign-in too.
+    expect(
+      resolveBottomNavActiveRouteId({
+        pathname: "/login",
+        callbackUrl: "/wallet?tab=messages",
         shellVariant: "v2",
       }),
     ).toBe("wallet");

@@ -379,17 +379,17 @@ export function isPushNotificationsEnabled(): boolean {
   );
 }
 
-// ── In-app chat: Activity tab Messages segment + support thread ────────────
+// ── In-app chat: the Message module's Messages tab + support thread ────────
 // Fail-closed like push above (in-app support chat plan, D-16): ONLY the
 // literal "1" turns a surface on, and unset means off, so a build that omits
-// the var ships today's Activity tab.
+// the var ships the module as "Activity" with Promos | Activity.
 //
-// `EXPO_PUBLIC_ENABLE_CHAT_HUB` gates the Activity | Messages segments, the
-// "GoGoCash updates" feed (`/wallet/updates`) and the Activity-tab unread
-// badge. `EXPO_PUBLIC_ENABLE_SUPPORT_CHAT` gates the support thread row and its
-// entries. Each also needs its per-market chrome slot (`feature.chat` /
-// `feature.support_chat`) and the API flag, so the build flag is a ceiling,
-// never the only switch.
+// `EXPO_PUBLIC_ENABLE_CHAT_HUB` gates the Messages tab (and with it the bar's
+// "Message" name), the "GoGoCash updates" feed (`/wallet/updates`) and the
+// Message-tab unread badge. `EXPO_PUBLIC_ENABLE_SUPPORT_CHAT` gates the
+// support thread row and its entries. Each also needs its per-market chrome
+// slot (`feature.chat` / `feature.support_chat`) and the API flag, so the
+// build flag is a ceiling, never the only switch.
 export function resolveChatFlagEnabled(value: string | undefined): boolean {
   return value === "1";
 }

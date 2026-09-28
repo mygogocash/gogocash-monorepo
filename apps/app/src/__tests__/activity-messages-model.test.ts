@@ -13,11 +13,17 @@ import {
 } from "@mobile/config/featureFlags";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
+  ACTIVITY_HUB_SEGMENT_LABELS,
+  ACTIVITY_HUB_SEGMENTS,
+  activityHubTabParam,
   chatSurfaceHref,
   countUnreadUpdates,
   findUpdateIndex,
   formatUnreadCount,
   isSupportThreadRouteAvailable,
+  messageModuleLabel,
+  messageModuleSectionsLabel,
+  messageModuleTitle,
   messagesUnreadTotal,
   parseActivityHubTab,
   parseUpdateFocus,
@@ -25,6 +31,7 @@ import {
   resolveActivityHubView,
   resolveChatEntryPoint,
   resolveChatGate,
+  resolveChatsAvailability,
   resolveMessageTimestamp,
   resolveUpdateExpiry,
   supportRowPreview,
@@ -111,13 +118,36 @@ describe("chat flag pins (source-pinned, fail-closed)", () => {
   });
 });
 
-describe("hub segment in the URL", () => {
-  it("selects Messages only for tab=messages", () => {
+describe("Message module tab in the URL", () => {
+  it("orders the tabs Messages | Promos | Activity (owner 2026-09-28)", () => {
+    expect(ACTIVITY_HUB_SEGMENTS).toEqual(["messages", "promos", "activity"]);
+    expect(ACTIVITY_HUB_SEGMENTS.map((id) => ACTIVITY_HUB_SEGMENT_LABELS[id])).toEqual([
+      "Messages",
+      "Promos",
+      "Activity",
+    ]);
+  });
+
+  it("selects Messages for tab=messages, Promos for tab=promos and Activity for tab=activity", () => {
     expect(parseActivityHubTab("messages")).toBe("messages");
     expect(parseActivityHubTab(["messages", "x"])).toBe("messages");
-    for (const value of [undefined, "", "Messages", "activity", "chat", 1, null]) {
+    expect(parseActivityHubTab("promos")).toBe("promos");
+    expect(parseActivityHubTab("activity", "promos")).toBe("activity");
+  });
+
+  it("falls back to the host's own tab for anything else (a bare /wallet is cashback history)", () => {
+    for (const value of [undefined, "", "Messages", "chat", "chats", "PROMOS", 1, null]) {
       expect(parseActivityHubTab(value)).toBe("activity");
+      expect(parseActivityHubTab(value, "promos")).toBe("promos");
     }
+  });
+
+  it("writes no tab for the host's own default, else the canonical value", () => {
+    expect(activityHubTabParam("activity", "activity")).toBeUndefined();
+    expect(activityHubTabParam("messages", "activity")).toBe("messages");
+    expect(activityHubTabParam("promos", "activity")).toBe("promos");
+    expect(activityHubTabParam("promos", "promos")).toBeUndefined();
+    expect(activityHubTabParam("activity", "promos")).toBe("activity");
   });
 
   it("maps ?src= onto the analytics enum and never passes a raw value", () => {
@@ -139,39 +169,78 @@ describe("hub gates and view", () => {
     expect(resolveChatGate(true, undefined, true)).toBe("off");
   });
 
-  it("flag or slot off > no control and today's Activity, even for tab=messages", () => {
+  it("Messages exists only with the flag and slot on and at least one row not switched off", () => {
+    const member = { signedIn: true } as const;
+    expect(resolveChatsAvailability({ ...member, gate: "off", updates: LOADING, support: LOADING })).toBe("hidden");
+    expect(resolveChatsAvailability({ ...member, gate: "pending", updates: OFF, support: OFF })).toBe("pending");
+    expect(resolveChatsAvailability({ ...member, gate: "on", updates: DISABLED, support: OFF })).toBe("hidden");
+    expect(resolveChatsAvailability({ ...member, gate: "on", updates: LOADING, support: OFF })).toBe("available");
     expect(
-      resolveActivityHubView({ gate: "off", requested: "messages", updates: OFF, support: OFF }),
-    ).toEqual({ showControl: false, segment: "activity" });
+      resolveChatsAvailability({ ...member, gate: "on", updates: DISABLED, support: ready({ thread: null }) }),
+    ).toBe("available");
+  });
+
+  it("a guest has no rows to ask about, so the gate alone decides (one bar name before and after sign-in)", () => {
+    const guest = { signedIn: false, updates: OFF, support: OFF } as const;
+    expect(resolveChatsAvailability({ ...guest, gate: "on" })).toBe("available");
+    expect(resolveChatsAvailability({ ...guest, gate: "pending" })).toBe("pending");
+    expect(resolveChatsAvailability({ ...guest, gate: "off" })).toBe("hidden");
+  });
+
+  it("names the module Message, or Activity when there is no Messages tab (flags off in production)", () => {
+    expect(messageModuleLabel("available")).toBe("Message");
+    expect(messageModuleLabel("pending")).toBe("Message");
+    expect(messageModuleLabel("hidden")).toBe("Activity");
+    expect(messageModuleSectionsLabel("available")).toBe("Message sections");
+    expect(messageModuleSectionsLabel("pending")).toBe("Message sections");
+    expect(messageModuleSectionsLabel("hidden")).toBe("Activity sections");
+  });
+
+  it("titles the page Promos for a guest or before the session is ready, else by the module's name", () => {
+    for (const chats of ["available", "pending", "hidden"] as const) {
+      expect(messageModuleTitle({ chats, signedIn: false })).toBe("Promos");
+    }
+    expect(messageModuleTitle({ chats: "available", signedIn: true })).toBe("Message");
+    expect(messageModuleTitle({ chats: "pending", signedIn: true })).toBe("Message");
+    expect(messageModuleTitle({ chats: "hidden", signedIn: true })).toBe("Activity");
+  });
+
+  it("Messages hidden (flag, slot or both rows off) > Promos | Activity, and tab=messages opens Activity", () => {
+    expect(
+      resolveActivityHubView({ chats: "hidden", requested: "messages", signedIn: true }),
+    ).toEqual({ tabs: ["promos", "activity"], segment: "activity" });
+    expect(
+      resolveActivityHubView({ chats: "hidden", requested: "promos", signedIn: true }),
+    ).toEqual({ tabs: ["promos", "activity"], segment: "promos" });
   });
 
   it("chrome pending > a Messages deep link waits instead of flashing Activity", () => {
     expect(
-      resolveActivityHubView({ gate: "pending", requested: "messages", updates: OFF, support: OFF }),
-    ).toEqual({ showControl: false, segment: "pending" });
+      resolveActivityHubView({ chats: "pending", requested: "messages", signedIn: true }),
+    ).toEqual({ tabs: ["promos", "activity"], segment: "pending" });
     expect(
-      resolveActivityHubView({ gate: "pending", requested: "activity", updates: OFF, support: OFF }),
-    ).toEqual({ showControl: false, segment: "activity" });
+      resolveActivityHubView({ chats: "pending", requested: "activity", signedIn: true }),
+    ).toEqual({ tabs: ["promos", "activity"], segment: "activity" });
   });
 
-  it("both rows off (404 / flag / slot) > the control disappears", () => {
-    expect(
-      resolveActivityHubView({ gate: "on", requested: "messages", updates: DISABLED, support: OFF }),
-    ).toEqual({ showControl: false, segment: "activity" });
+  it("Messages available > all three tabs, following the URL", () => {
+    for (const requested of ["messages", "promos", "activity"] as const) {
+      expect(resolveActivityHubView({ chats: "available", requested, signedIn: true })).toEqual({
+        tabs: ["messages", "promos", "activity"],
+        segment: requested,
+      });
+    }
   });
 
-  it("one row live or loading > the control shows and follows the URL", () => {
-    expect(
-      resolveActivityHubView({ gate: "on", requested: "messages", updates: LOADING, support: OFF }),
-    ).toEqual({ showControl: true, segment: "messages" });
-    expect(
-      resolveActivityHubView({
-        gate: "on",
-        requested: "activity",
-        updates: ready(summary(0)),
-        support: DISABLED,
-      }),
-    ).toEqual({ showControl: true, segment: "activity" });
+  it("a guest, or anyone before the session is ready (v2 /coupons), gets Promos alone: no tab that only asks for sign-in", () => {
+    for (const chats of ["available", "pending", "hidden"] as const) {
+      for (const requested of ["messages", "promos", "activity"] as const) {
+        expect(resolveActivityHubView({ chats, requested, signedIn: false })).toEqual({
+          tabs: ["promos"],
+          segment: "promos",
+        });
+      }
+    }
   });
 
   it("shows the support row now that S12 registers the /wallet/support screen", () => {
@@ -321,8 +390,16 @@ describe("feed read marking, focus and views", () => {
 describe("copy coverage", () => {
   it("every Messages and updates string resolves in Thai and Vietnamese", () => {
     const strings = [
+      "Message",
       "Messages",
+      "Message sections",
+      "Messages, {count} unread",
+      "Message, 1 unread message",
+      "Message, {count} unread messages",
+      "Promos",
+      "Activity",
       "Activity sections",
+      "Coupons and codes from partner brands",
       "GoGoCash updates",
       "GoGoCash Support",
       "Ask about missing cashback, withdrawals or coupons",
@@ -337,7 +414,6 @@ describe("copy coverage", () => {
       "Ends {date}",
       "Ends in {count}h",
       "Ends in under 1h",
-      "Messages, {count} unread",
       "Ended",
       "This offer has ended",
       "Read more",

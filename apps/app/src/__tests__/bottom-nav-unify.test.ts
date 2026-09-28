@@ -17,10 +17,10 @@ describe("CustomerMobileBottomNav unify (#1148 Phase 2)", () => {
   const shell = read("src/components/AccountPageShell.tsx");
 
   it("shared bottom nav > given tabs > then each pressable has accessibilityLabel from tc(item.label)", () => {
-    // The spoken label is tc(item.label); only the Activity tab with unread
+    // The spoken label is tc(item.label); only the Message tab with unread
     // messages (chat plan §10, S9) adds its count to that same label.
     expect(shared).toMatch(
-      /const label = tc\(item\.label\);[\s\S]*const spokenLabel = unread \? activityTabAccessibilityLabel\(tc, unread\) : label;[\s\S]*accessibilityLabel=\{spokenLabel\}/,
+      /const label = tc\(item\.label\);[\s\S]*const spokenLabel = unread \? messageTabAccessibilityLabel\(tc, unread\) : label;[\s\S]*accessibilityLabel=\{spokenLabel\}/,
     );
     expect(shared).not.toMatch(/accessibilityLabel=\{(?!spokenLabel\})[^}]*item\.label/);
     expect(shared).toContain("MotionPressable");

@@ -4,6 +4,8 @@ import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  authed: true,
+  ready: true,
   params: {} as Record<string, string | undefined>,
   chat: "live" as "live" | "hidden",
   supportChat: "hidden" as "live" | "hidden",
@@ -28,7 +30,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => ({ _id: "user-a", access_token: "user-a-token", region: "TH" }),
 }));
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
-  useAuthGuardSession: () => ({ ready: true, isAuthed: true }),
+  useAuthGuardSession: () => ({ ready: state.ready, isAuthed: state.authed }),
 }));
 vi.mock("@mobile/i18n/LocaleProvider", () => ({
   useLocale: () => ({ locale: "en", region: "TH" }),
@@ -86,7 +88,14 @@ vi.mock(
 
 import { ApiError } from "@mobile/api/client";
 import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
-import { CustomerActivityV2Screen } from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
+import {
+  BottomNavHostProvider,
+  useHostedActiveTabPressDispatch,
+} from "@mobile/navigation/bottomNavHost";
+import {
+  CustomerActivityV2Screen,
+  type MessageModuleHost,
+} from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
 
 const SUMMARY = {
   unread_count: 3,
@@ -122,29 +131,46 @@ function serve({
   });
 }
 
-function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <CustomerActivityV2Screen />
-    </QueryClientProvider>,
+/** What the hosted bar does when the member taps the tab they are on. */
+function RetapMessageTab() {
+  const dispatch = useHostedActiveTabPressDispatch();
+  return (
+    <button onClick={() => dispatch("wallet")} type="button">
+      Re-tap Message
+    </button>
   );
+}
+
+function mount(host: MessageModuleHost = "wallet") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = () => (
+    <QueryClientProvider client={client}>
+      <BottomNavHostProvider>
+        <CustomerActivityV2Screen host={host} />
+        <RetapMessageTab />
+      </BottomNavHostProvider>
+    </QueryClientProvider>
+  );
+  const view = render(tree());
   return {
     ...view,
-    rerenderScreen: () =>
-      view.rerender(
-        <QueryClientProvider client={client}>
-          <CustomerActivityV2Screen />
-        </QueryClientProvider>,
-      ),
+    rerenderScreen: () => view.rerender(tree()),
   };
 }
 
 const summaryCalls = () =>
   state.get.mock.calls.filter(([path]) => String(path).startsWith("/notifications/updates/summary"));
+const walletCalls = () =>
+  state.get.mock.calls.filter(([path]) => String(path).includes("list-check"));
+const tabNames = (tabs: HTMLElement) =>
+  within(tabs)
+    .getAllByRole("tab")
+    .map((tab) => tab.textContent);
 
 beforeEach(() => {
   resetSessionEntrances();
+  state.authed = true;
+  state.ready = true;
   vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "1");
   vi.stubEnv("EXPO_PUBLIC_ENABLE_SUPPORT_CHAT", "");
   state.params = {};
@@ -163,39 +189,193 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("Activity hub — flags off keep today's screen", () => {
-  it("given the app flag off > then no segment control, tab=messages ignored, no chat request", async () => {
+describe("Message module — without Messages it is Activity with Promos | Activity", () => {
+  it("given the app flag off (production) > then Promos | Activity, tab=messages opens Activity, no chat request", async () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "");
     state.params = { tab: "messages" };
     mount();
     expect(await screen.findByTestId("activity-balance-available")).toBeTruthy();
-    expect(screen.queryByTestId("activity-hub-tabs")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Activity" })).toBeTruthy();
+    const tabs = screen.getByTestId("activity-hub-tabs");
+    expect(tabNames(tabs)).toEqual(["Promos", "Activity"]);
+    expect(within(tabs).getByRole("tab", { name: "Activity" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("tablist", { name: "Activity sections" })).toBeTruthy();
     expect(screen.queryByTestId("activity-messages")).toBeNull();
     expect(summaryCalls()).toHaveLength(0);
   });
 
-  it("given the market slot off > then no segment control and tab=messages is ignored", async () => {
+  it("given the market slot off > then Promos | Activity and tab=messages is ignored", async () => {
     state.chat = "hidden";
     state.params = { tab: "messages" };
     mount();
     expect(await screen.findByTestId("activity-balance-available")).toBeTruthy();
-    expect(screen.queryByTestId("activity-hub-tabs")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Activity" })).toBeTruthy();
+    expect(tabNames(screen.getByTestId("activity-hub-tabs"))).toEqual(["Promos", "Activity"]);
     expect(screen.queryByTestId("activity-messages")).toBeNull();
     expect(summaryCalls()).toHaveLength(0);
   });
 
-  it("given the API switched updates off (404) and support is off > then the control disappears", async () => {
+  it("given the API switched updates off (404) and support is off > then the Messages tab disappears", async () => {
     serve({ summary: new ApiError("off", 404, "UPDATES_DISABLED") });
     state.params = { tab: "messages" };
     mount();
     await waitFor(() => expect(summaryCalls().length).toBeGreaterThan(0));
     expect(await screen.findByTestId("activity-balance-available")).toBeTruthy();
-    expect(screen.queryByTestId("activity-hub-tabs")).toBeNull();
+    await waitFor(() =>
+      expect(tabNames(screen.getByTestId("activity-hub-tabs"))).toEqual(["Promos", "Activity"]),
+    );
+    expect(screen.getByRole("heading", { name: "Activity" })).toBeTruthy();
     expect(screen.queryByTestId("activity-messages")).toBeNull();
   });
 });
 
-describe("Activity hub — segments", () => {
+describe("Message module — tabs and title", () => {
+  it("is titled Message, with Messages | Promos | Activity under the title", async () => {
+    mount();
+    expect(screen.getByRole("heading", { name: "Message" })).toBeTruthy();
+    const tabs = await screen.findByTestId("activity-hub-tabs");
+    await within(tabs).findByText("Messages 3");
+    expect(tabNames(tabs)).toEqual(["Messages 3", "Promos", "Activity"]);
+    expect(screen.getByRole("tablist", { name: "Message sections" })).toBeTruthy();
+  });
+
+  it("tab=promos shows the coupon feed, keeping Activity mounted but hidden", async () => {
+    state.params = { tab: "promos" };
+    mount();
+    expect(await screen.findByTestId("deals-v2-screen")).toBeTruthy();
+    expect(screen.getByText("Coupons and codes from partner brands")).toBeTruthy();
+    expect(window.getComputedStyle(screen.getByTestId("activity-segment")).display).toBe("none");
+    expect(screen.queryByTestId("activity-messages")).toBeNull();
+
+    fireEvent.click(within(screen.getByTestId("activity-hub-tabs")).getByText("Activity"));
+    expect(state.setParams).toHaveBeenCalledWith({ tab: undefined });
+  });
+
+  it("mounts Promos only once it is asked for", async () => {
+    mount();
+    await screen.findByTestId("activity-balance-available");
+    expect(screen.queryByTestId("promos-segment")).toBeNull();
+    fireEvent.click(within(screen.getByTestId("activity-hub-tabs")).getByText("Promos"));
+    expect(state.setParams).toHaveBeenCalledWith({ tab: "promos" });
+  });
+});
+
+describe("Message module on v2 /coupons (Promos first)", () => {
+  it("a member lands on Promos; Activity mounts, and asks for the wallet, only once chosen", async () => {
+    const view = mount("coupons");
+    expect(await screen.findByTestId("deals-v2-screen")).toBeTruthy();
+    const tabs = await screen.findByTestId("activity-hub-tabs");
+    expect(within(tabs).getByRole("tab", { name: "Promos" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.queryByTestId("activity-segment")).toBeNull();
+    expect(walletCalls()).toHaveLength(0);
+
+    // Promos is this host's own tab, so choosing Activity writes the param.
+    fireEvent.click(within(tabs).getByText("Activity"));
+    expect(state.setParams).toHaveBeenCalledWith({ tab: "activity" });
+    state.params = { tab: "activity" };
+    view.rerenderScreen();
+    expect(await screen.findByTestId("activity-balance-available")).toBeTruthy();
+    expect(walletCalls().length).toBeGreaterThan(0);
+
+    fireEvent.click(within(screen.getByTestId("activity-hub-tabs")).getByText("Promos"));
+    expect(state.setParams).toHaveBeenLastCalledWith({ tab: undefined });
+  });
+
+  it.each([
+    ["chat flag on", "1"],
+    ["chat flag off (production)", ""],
+  ])("a guest (%s) gets the Promos list alone, titled Promos: no tabs, no wallet, no chat", async (_, flag) => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", flag);
+    state.authed = false;
+    state.params = { tab: "activity" };
+    mount("coupons");
+    expect(await screen.findByTestId("deals-v2-screen")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Promos" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Message" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Activity" })).toBeNull();
+    expect(screen.queryByTestId("activity-hub-tabs")).toBeNull();
+    expect(screen.queryByTestId("activity-segment")).toBeNull();
+    expect(walletCalls()).toHaveLength(0);
+    expect(summaryCalls()).toHaveLength(0);
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.track.mock.calls.some(([event]) => event === "chat_hub_opened")).toBe(false);
+  });
+
+  it("before the session is ready it is Promos alone too, and the member's tabs appear once it is", async () => {
+    state.ready = false;
+    const view = mount("coupons");
+    expect(await screen.findByTestId("deals-v2-screen")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Promos" })).toBeTruthy();
+    expect(screen.queryByTestId("activity-hub-tabs")).toBeNull();
+    // Nothing is pushed while hydrating (no second menu screen).
+    expect(state.push).not.toHaveBeenCalled();
+
+    state.ready = true;
+    view.rerenderScreen();
+    const tabs = await screen.findByTestId("activity-hub-tabs");
+    await within(tabs).findByText("Messages 3");
+    expect(tabNames(tabs)).toEqual(["Messages 3", "Promos", "Activity"]);
+    expect(screen.getByRole("heading", { name: "Message" })).toBeTruthy();
+  });
+});
+
+describe("Message module — the bar's Message tab", () => {
+  it("a bar press into Messages (src=activity_tab) reports chat_hub_opened as activity_tab, not deep_link", async () => {
+    state.params = { tab: "messages", src: "activity_tab" };
+    mount();
+    await screen.findByTestId("activity-messages-updates");
+    await waitFor(() =>
+      expect(state.track).toHaveBeenCalledWith(
+        "chat_hub_opened",
+        expect.objectContaining({ entry_point: "activity_tab" }),
+      ),
+    );
+    expect(
+      state.track.mock.calls.some(
+        ([event, payload]) =>
+          event === "chat_hub_opened" &&
+          (payload as { entry_point?: string }).entry_point === "deep_link",
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["Activity (a bare /wallet)", {}],
+    ["Promos", { tab: "promos" }],
+  ])("re-tapping Message on %s opens Messages instead of only scrolling", async (_, params) => {
+    state.params = params;
+    mount();
+    await screen.findByTestId("activity-hub-tabs");
+    fireEvent.click(screen.getByRole("button", { name: "Re-tap Message" }));
+    expect(state.setParams).toHaveBeenCalledWith({ tab: "messages" });
+    expect(state.push).not.toHaveBeenCalled();
+  });
+
+  it("re-tapping Message on Messages keeps the scroll/refresh re-tap", async () => {
+    state.params = { tab: "messages" };
+    mount();
+    await screen.findByTestId("activity-messages-updates");
+    const before = summaryCalls().length;
+    fireEvent.click(screen.getByRole("button", { name: "Re-tap Message" }));
+    expect(state.setParams).not.toHaveBeenCalled();
+    // At the top already, so the re-tap refreshes the rows.
+    await waitFor(() => expect(summaryCalls().length).toBeGreaterThan(before));
+  });
+
+  it("without Messages, re-tapping keeps the scroll/refresh re-tap on Activity", async () => {
+    state.chat = "hidden";
+    mount();
+    await screen.findByTestId("activity-balance-available");
+    fireEvent.click(screen.getByRole("button", { name: "Re-tap Message" }));
+    expect(state.setParams).not.toHaveBeenCalled();
+  });
+});
+
+describe("Message module — Messages", () => {
   it("defaults to Activity with the server's unread total on the Messages pill", async () => {
     mount();
     const tabs = await screen.findByTestId("activity-hub-tabs");

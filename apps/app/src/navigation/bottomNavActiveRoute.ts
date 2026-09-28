@@ -29,10 +29,11 @@ export function bottomNavRouteIdFromHref(href: string): BottomNavRouteId {
 }
 
 /**
- * The v2 bar is Home / Promos / Activity. Quest and GoLink are Home services,
- * so they keep Home selected. Me is not on the bar (Profile opens from Home's
- * avatar), so Me's area — /profile, its section pages and Favorites — selects
- * no tab, like any other route outside the bar.
+ * The v2 bar is Home / GoGoLink / Quest / Message (Message's route id stays
+ * `wallet`). Quest and GoLink are Home services, so they keep Home selected.
+ * Me is not on the bar (Profile opens from Home's avatar), so Me's area —
+ * /profile, its section pages and Favorites — selects no tab, like any other
+ * route outside the bar.
  */
 function toV2RouteId(
   routeId: BottomNavRouteId | undefined,
@@ -61,7 +62,9 @@ export function bottomNavRouteIdFromPathname(
 ): BottomNavRouteId | undefined {
   const path = normalizePathname(pathname ?? "");
   if (shellVariant === "v2") {
-    if (path === "/coupons" || path.startsWith("/coupons/")) return "coupons";
+    // /coupons is the Message module on its Promos tab (owner 2026-09-28),
+    // so the bar's Message tab (`/wallet`) stays selected there.
+    if (path === "/coupons" || path.startsWith("/coupons/")) return "wallet";
     if (["/quest", "/golink", "/services", "/shops", "/category"].some((href) => path === href || path.startsWith(`${href}/`))) return "home";
     return toV2RouteId(bottomNavRouteIdFromPathname(path, bottomNav4));
   }

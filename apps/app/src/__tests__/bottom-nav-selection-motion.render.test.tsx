@@ -203,9 +203,11 @@ describe("CustomerMobileBottomNav selection motion", () => {
     pathnameState.pathname = "/coupons";
     view.rerender(v2Dock());
     expect(timingSpy).not.toHaveBeenCalled();
+    // v2 /coupons is the Message module on Promos: the module's tab (named
+    // Activity while the chat flag is off) is selected.
     expect(
       screen
-        .getByRole("button", { name: "Promos" })
+        .getByRole("button", { name: "Activity" })
         .getAttribute("aria-selected"),
     ).toBe("true");
   });
