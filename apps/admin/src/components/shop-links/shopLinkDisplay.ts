@@ -84,7 +84,7 @@ export function formatShopRate(rate: number): string {
 }
 
 /** `2026-10-01T00:00:00.000Z` → `2026-10-01` for a date input; UTC day. */
-export function dateInputValue(value: string | null): string {
+function dateInputValue(value: string | null): string {
   return value ? value.slice(0, 10) : "";
 }
 

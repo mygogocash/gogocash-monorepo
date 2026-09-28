@@ -56,12 +56,7 @@ const MARKETPLACE_HOSTS: Record<ShopMarketplace, Record<string, string>> = {
   },
 };
 
-/** Countries a shop link can be created for, per marketplace. */
-export function marketplaceCountries(marketplace: ShopMarketplace): string[] {
-  return Object.keys(MARKETPLACE_HOSTS[marketplace]);
-}
-
-export function marketplaceLabel(marketplace: ShopMarketplace): string {
+function marketplaceLabel(marketplace: ShopMarketplace): string {
   return MARKETPLACE_LABEL[marketplace];
 }
 
