@@ -109,6 +109,12 @@ export interface AffiliateNetworkProvider {
 export interface RefreshOfferOptions {
   /** Throw a failed partner request instead of resolving `null`. */
   surfaceRequestErrors?: boolean;
+  /**
+   * The caller is a background job, not a request: a partner with a shared
+   * account-wide rate budget (Optimise) may wait for a slot instead of failing
+   * fast, and takes only the background share of that budget.
+   */
+  background?: boolean;
 }
 
 /** Options for a network service's single-offer lookup. */
@@ -118,6 +124,8 @@ export interface OfferLookupOptions {
    * auth failure). A partner answer of "no such offer" still resolves `null`.
    */
   throwOnRequestError?: boolean;
+  /** See {@link RefreshOfferOptions.background}. */
+  background?: boolean;
 }
 
 /** The lookup options a provider forwards for {@link RefreshOfferOptions}. */
@@ -125,9 +133,10 @@ export function offerLookupOptions(
   options: RefreshOfferOptions | undefined,
 ): [] | [OfferLookupOptions] {
   // Forward nothing by default so existing callers keep their exact contract.
-  return options?.surfaceRequestErrors === true
-    ? [{ throwOnRequestError: true }]
-    : [];
+  const lookup: OfferLookupOptions = {};
+  if (options?.surfaceRequestErrors === true) lookup.throwOnRequestError = true;
+  if (options?.background === true) lookup.background = true;
+  return Object.keys(lookup).length > 0 ? [lookup] : [];
 }
 
 /**

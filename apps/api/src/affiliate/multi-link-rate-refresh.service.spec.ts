@@ -275,7 +275,9 @@ describe('MultiLinkRateRefreshService', () => {
     await service.refreshAll(NOW);
 
     for (const [, options] of refreshOffer.mock.calls) {
-      expect(options).toEqual({ surfaceRequestErrors: true });
+      expect(options).toEqual(
+        expect.objectContaining({ surfaceRequestErrors: true }),
+      );
     }
   });
 
@@ -354,8 +356,11 @@ describe('MultiLinkRateRefreshService', () => {
   });
 
   // #2881 gap 6 — Optimise caps the whole account at 5 requests a minute, and
-  // customer taps share that budget; the job takes at most one a minute.
-  it('given several Optimise links > then spaces their lookups a minute apart', async () => {
+  // customer taps on every process share that budget. The job no longer paces
+  // itself per process: each lookup is a background caller of the shared
+  // Mongo gateway bucket, which waits and caps background use below the
+  // customer share (see optimise-gateway-throttle.ts).
+  it('given several Optimise links > then asks for each as a background lookup and never sleeps itself', async () => {
     const model = offerModelWith([
       link('opt-1', { source: 'optimise' }),
       link('opt-2', { source: 'optimise' }),
@@ -371,43 +376,40 @@ describe('MultiLinkRateRefreshService', () => {
         partner('involve', involveRefresh),
       ) as never,
     );
-    const wait = jest
-      .spyOn(
-        service as never as { wait: (ms: number) => Promise<void> },
-        'wait',
-      )
-      .mockResolvedValue(undefined);
+    const timeout = jest.spyOn(global, 'setTimeout');
 
     await service.refreshAll(NOW);
 
     expect(optimiseRefresh).toHaveBeenCalledTimes(3);
-    expect(involveRefresh).toHaveBeenCalledTimes(1);
-    // No wait before the first Optimise lookup, one before each later one.
-    expect(wait).toHaveBeenCalledTimes(2);
-    for (const [ms] of wait.mock.calls) {
-      expect(ms).toBeGreaterThan(55_000);
-      expect(ms).toBeLessThanOrEqual(60_000);
+    for (const [, options] of optimiseRefresh.mock.calls) {
+      expect(options).toEqual({ surfaceRequestErrors: true, background: true });
     }
+    expect(involveRefresh).toHaveBeenCalledWith(expect.anything(), {
+      surfaceRequestErrors: true,
+      background: true,
+    });
+    expect(timeout).not.toHaveBeenCalled();
+    timeout.mockRestore();
   });
 
-  it('given an Optimise link that is not connected > then does not wait for it', async () => {
+  it('given the shared gateway budget stays exhausted > then records the link as a request failure', async () => {
     const model = offerModelWith([
       link('opt-1', { source: 'optimise' }),
       link('opt-2', { source: 'optimise' }),
     ]);
+    const optimiseRefresh = jest
+      .fn()
+      .mockRejectedValue(new Error('Bad Gateway Exception'));
     const service = new MultiLinkRateRefreshService(
       model as never,
-      registryWith(partner('optimise', jest.fn(), false)) as never,
+      registryWith(partner('optimise', optimiseRefresh)) as never,
     );
-    const wait = jest
-      .spyOn(
-        service as never as { wait: (ms: number) => Promise<void> },
-        'wait',
-      )
-      .mockResolvedValue(undefined);
 
-    await service.refreshAll(NOW);
+    const report = await service.refreshAll(NOW);
 
-    expect(wait).not.toHaveBeenCalled();
+    expect(report.failed.map((f) => f.code)).toEqual([
+      'provider_request_failed',
+      'provider_request_failed',
+    ]);
   });
 });

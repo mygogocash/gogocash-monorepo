@@ -24,11 +24,13 @@ import {
   mapOptimiseCampaignToOffer,
   mapOptimiseConversionToConversionPayload,
 } from './optimise.mappers';
+import {
+  OptimiseGatewayThrottle,
+  type OptimiseGatewayPriority,
+} from './optimise-gateway-throttle';
 
 const OPTIMISE_TIMEOUT_MS = 10_000;
 const OPTIMISE_PAGE_LIMIT = 50;
-/** Optimise's Kong gateway hard-caps every account at 5 requests/minute. */
-const OPTIMISE_MIN_CALL_INTERVAL_MS = 12_000;
 const OPTIMISE_DEFAULT_BASE = 'https://public.api.optimisemedia.com/v1';
 /** Deeplink identity hash sentinel for a general (no-destination) mint. */
 const GENERAL_DESTINATION_SENTINEL = 'optimise-general-destination';
@@ -47,7 +49,12 @@ type OptimiseCampaign = Record<string, unknown>;
 @Injectable()
 export class OptimiseService {
   private readonly logger = new Logger(OptimiseService.name);
-  private lastCallAt = 0;
+  /**
+   * Account-wide 5 req/min budget shared by every replica and the worker
+   * (Mongo `optimise:gateway`). See optimise-gateway-throttle.ts for the
+   * interactive/background split and the per-process fallback.
+   */
+  private readonly gateway = new OptimiseGatewayThrottle();
 
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
@@ -76,25 +83,22 @@ export class OptimiseService {
     return process.env.OPTIMISE_AGENCY_ID ?? '';
   }
 
-  /** Space outbound calls to respect the 5 req/min gateway ceiling. */
-  private async throttle(): Promise<void> {
-    const wait = OPTIMISE_MIN_CALL_INTERVAL_MS - (Date.now() - this.lastCallAt);
-    if (wait > 0) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-    this.lastCallAt = Date.now();
-  }
-
   /**
    * Authenticated GET. The key rides in the lowercase `apikey` header (verified
    * against the live Kong gateway — `x-api-key` / `Authorization` are rejected).
    * Never rethrow the raw axios error — its config echoes the apikey header.
+   *
+   * Every call first takes a slot from the shared gateway budget. An
+   * `interactive` caller is a request (Shop Now mint, admin lookup) and gets
+   * the retryable 502 at once when the bucket is empty; a `background` caller
+   * (sync, conversions, rate refresh) may wait for a slot.
    */
   private async httpGet<T = unknown>(
     path: string,
     params: Record<string, unknown>,
+    priority: OptimiseGatewayPriority,
   ): Promise<{ data: T; headers: Record<string, unknown> }> {
-    await this.throttle();
+    await this.gateway.acquire(priority);
     try {
       const res = await axios.get<T>(`${this.base()}${path}`, {
         params,
@@ -129,6 +133,7 @@ export class OptimiseService {
           limit: OPTIMISE_PAGE_LIMIT,
           offset,
         },
+        'background',
       );
       const page = Array.isArray(data) ? data : [];
       all.push(...page);
@@ -190,7 +195,12 @@ export class OptimiseService {
     return { upserted: ids.length };
   }
 
-  /** Live single-campaign lookup for the admin commission refresh. */
+  /**
+   * Live single-campaign lookup: interactive by default (admin commission
+   * refresh, brand integration sync), background for the daily rate refresh.
+   * A busy gateway is a request error like any other: a non-fatal miss unless
+   * the caller asked to see request errors.
+   */
   async findOfferByOfferId(
     offerId: number,
     options: OfferLookupOptions = {},
@@ -200,6 +210,7 @@ export class OptimiseService {
       const { data } = await this.httpGet<OptimiseCampaign>(
         `/campaigns/${offerId}`,
         { contactId: this.contactId(), agencyId: this.agencyId() },
+        options.background ? 'background' : 'interactive',
       );
       if (!data || typeof data !== 'object') return null;
       return mapOptimiseCampaignToOffer(data);
@@ -307,9 +318,11 @@ export class OptimiseService {
     };
     if (targetUrl) params.url = targetUrl;
     else params.pid = offerId;
+    // Shop Now request path: never wait for the gateway, fail fast instead.
     const { data } = await this.httpGet<{ deeplinkUrl?: string }>(
       '/campaigns/deeplink',
       params,
+      'interactive',
     );
     return typeof data?.deeplinkUrl === 'string' ? data.deeplinkUrl : '';
   }
@@ -333,6 +346,7 @@ export class OptimiseService {
       const { data, headers } = await this.httpGet<Record<string, unknown>[]>(
         '/conversions/',
         { ...params, offset },
+        'background',
       );
       const page = Array.isArray(data) ? data : [];
       for (const item of page) {

@@ -49,6 +49,15 @@ export function setSharedRateLimitStore(
   processStore = store;
 }
 
+/**
+ * The cross-replica store RateLimitSharedModule installed, or `undefined`
+ * before `onModuleInit` and under NODE_ENV=test. Non-guard budgets (the
+ * Optimise gateway throttle) read it per call and pick their own fallback.
+ */
+export function sharedRateLimitStore(): RateLimitHitStore | undefined {
+  return processStore;
+}
+
 export function rateLimitStoreFor(reflector: object): RateLimitHitStore {
   if (processStore) return processStore;
   const existing = MEMORY_BY_REFLECTOR.get(reflector);
