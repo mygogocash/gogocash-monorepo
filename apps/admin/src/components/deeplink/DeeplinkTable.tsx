@@ -3,7 +3,8 @@
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
-import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import React, { useEffect, useState } from "react";
 import {
   Table,
   TableBody,
@@ -14,25 +15,36 @@ import {
 import { Modal } from "@/components/ui/modal";
 import Button from "@/components/ui/button/Button";
 import NoData from "@/components/common/NoData";
-import type { MockDeeplinkRow } from "@/data/mockDeeplinks";
-import { MOCK_DEEPLINKS } from "@/data/mockDeeplinks";
+import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
+import { AdminQueryError } from "@/components/common/AdminQueryError";
+import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
+import { getTrackingLinks } from "@/lib/api/adminModulesApi";
+import { formatDateTime } from "@/lib/dateFormat";
+import { trackingLinkSourceLabel } from "@/lib/trackingLinkSource";
+import type { TrackingLinkRow } from "@/types/adminModules";
+
+const PAGE_SIZE = 20;
 
 export default function DeeplinkTable() {
   const cardList = useAdminCardList();
-  const [deeplinks] = useState(MOCK_DEEPLINKS);
+  const [page, setPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
-  const [detailRow, setDetailRow] = useState<MockDeeplinkRow | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [detailRow, setDetailRow] = useState<TrackingLinkRow | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
-  const filtered = searchQuery.trim()
-    ? deeplinks.filter(
-        (d) =>
-          d.userId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          d.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          d.sourceType.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          d.offerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          d.deeplink.toLowerCase().includes(searchQuery.toLowerCase()),
-      )
-    : deeplinks;
+  const linksQ = useQuery({
+    queryKey: ["admin", "tracking-links", page, debouncedSearch],
+    queryFn: () =>
+      getTrackingLinks({ page, limit: PAGE_SIZE, search: debouncedSearch }),
+  });
+  const rows = linksQ.data?.data ?? [];
 
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
@@ -42,30 +54,43 @@ export default function DeeplinkTable() {
             Tracking link records
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Total: {filtered.length}
-            {searchQuery.trim() ? ` (filtered from ${deeplinks.length})` : ""}
+            Total: {linksQ.data?.total ?? "—"}
           </p>
         </div>
         <div className="min-w-0 sm:max-w-xs">
           <input
             type="search"
-            placeholder="Search by User ID, Email, Source, Offer, or tracking link..."
+            placeholder="Search by User ID, email, or source..."
+            aria-label="Search tracking links"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="focus:border-brand-300 focus:ring-brand-500/20 dark:focus:ring-brand-400/30 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400"
           />
         </div>
       </div>
-      {cardList ? (
+      {linksQ.isLoading ? (
+        <AdminTableSkeleton rows={5} />
+      ) : linksQ.isError ? (
+        <AdminQueryError
+          title="Could not load tracking links"
+          onRetry={() => void linksQ.refetch()}
+        />
+      ) : rows.length === 0 ? (
+        <NoData>
+          {debouncedSearch
+            ? "No tracking links match your search."
+            : "No tracking links yet."}
+        </NoData>
+      ) : cardList ? (
         <div className="flex flex-col gap-3 p-4">
-          {filtered.map((d, idx) => (
+          {rows.map((d) => (
             <AdminListCard
-              key={idx}
-              title={d.offerName}
+              key={d.id}
+              title={d.offerName || `Offer ${d.offerId ?? "—"}`}
               subtitle={d.email}
               facts={[
                 { label: "User ID", value: d.userId },
-                { label: "Source", value: d.sourceType },
+                { label: "Source", value: trackingLinkSourceLabel(d.source) },
                 { label: "Tracking link", value: d.deeplink },
               ]}
               onClick={() => setDetailRow(d)}
@@ -130,9 +155,9 @@ export default function DeeplinkTable() {
               </TableRow>
             </TableHeader>
             <TableBody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {filtered.map((d, idx) => (
+              {rows.map((d) => (
                 <TableRow
-                  key={idx}
+                  key={d.id}
                   title="Click row for quick view"
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/80"
                   onClick={() => setDetailRow(d)}
@@ -155,7 +180,7 @@ export default function DeeplinkTable() {
                   </TableCell>
                   <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
                     <span className="text-theme-xs inline-flex rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
-                      {d.sourceType}
+                      {trackingLinkSourceLabel(d.source)}
                     </span>
                   </TableCell>
                   <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
@@ -177,10 +202,10 @@ export default function DeeplinkTable() {
                     {d.clicks}
                   </TableCell>
                   <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
-                    {d.createDate}
+                    {formatDateTime(d.createDate)}
                   </TableCell>
                   <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
-                    {d.updateDate}
+                    {formatDateTime(d.updateDate)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -188,8 +213,14 @@ export default function DeeplinkTable() {
           </Table>
         </div>
       )}
-      {filtered.length === 0 && (
-        <NoData>No tracking links match your search.</NoData>
+      {linksQ.data && linksQ.data.totalPages > 1 && (
+        <AdminPaginationBar
+          page={linksQ.data.page}
+          totalPages={linksQ.data.totalPages}
+          total={linksQ.data.total}
+          limit={linksQ.data.limit}
+          onPageChange={(p) => setPage(p)}
+        />
       )}
 
       <Modal
@@ -203,7 +234,7 @@ export default function DeeplinkTable() {
               Tracking link record
             </h4>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Read-only snapshot of this row.
+              Read-only view of this tracking link.
             </p>
             <dl className="mt-4 space-y-3 text-sm">
               <div>
@@ -227,7 +258,7 @@ export default function DeeplinkTable() {
                   Source
                 </dt>
                 <dd className="mt-0.5 text-gray-900 dark:text-gray-100">
-                  {detailRow.sourceType}
+                  {trackingLinkSourceLabel(detailRow.source)}
                 </dd>
               </div>
               <div>
@@ -266,7 +297,8 @@ export default function DeeplinkTable() {
                   Create / update
                 </dt>
                 <dd className="mt-0.5 text-gray-900 dark:text-gray-100">
-                  {detailRow.createDate} · {detailRow.updateDate}
+                  {formatDateTime(detailRow.createDate)} ·{" "}
+                  {formatDateTime(detailRow.updateDate)}
                 </dd>
               </div>
             </dl>
