@@ -29,6 +29,14 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+// The inviter repair panel (#2608) has its own tests; here it only has to
+// render without reaching a network.
+vi.mock("@/lib/api/referralRepairApi", () => ({
+  getAttributionRepairs: vi.fn().mockResolvedValue([]),
+  previewAttributionRepair: vi.fn(),
+  applyAttributionRepair: vi.fn(),
+  undoAttributionRepair: vi.fn(),
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
