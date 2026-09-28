@@ -3,6 +3,7 @@
  * Routed from `handleMockApiRequest` when path starts with `admin/<feature>/...`.
  */
 import { mockUsers, setManualCashbackStatus } from "@/app/api/mock/data";
+import { MOCK_TRACKING_LINKS } from "@/data/mockDeeplinks";
 import { tierFromScore } from "@/lib/creditTier";
 import { sortMembers, type MemberSortKey } from "@/lib/memberSort";
 import type { MissingOrderStatus } from "@/types/adminModules";
@@ -762,6 +763,21 @@ export function tryMockAdminFeaturesRequest(
   const page = parseInt(searchParams.get("page") || "1", 10);
   const limit = parseInt(searchParams.get("limit") || "10", 10);
   const search = (searchParams.get("search") || "").trim();
+
+  /* ---------- Member tracking links (#2882) ---------- */
+  if (path[1] === "tracking-links" && m === "GET" && path.length === 2) {
+    const userId = searchParams.get("userId");
+    const s = search.toLowerCase();
+    const rows = MOCK_TRACKING_LINKS.filter(
+      (r) =>
+        (!userId || r.user_id === userId) &&
+        (!s ||
+          r.user_id === search ||
+          r.source === s ||
+          r.email.toLowerCase().includes(s)),
+    );
+    return ok(paginate(rows, page, limit));
+  }
 
   /* ---------- Tracking liveness ---------- */
   if (path[1] === "tracking-liveness") {

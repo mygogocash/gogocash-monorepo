@@ -18,6 +18,8 @@ export const ADMIN_READ_ACTIONS = [
   'withdraw.list_viewed',
   'withdraw.user_summary_viewed',
   'notification.email_list_viewed',
+  // Member tracking links (#2882): which members' Shop Now links staff read.
+  'tracking_link.list_viewed',
   // GoGoPass admin console (brief slice C1): member billing state, the
   // billing ledger and waiver redemptions are personal financial data.
   'gogopass.members_viewed',

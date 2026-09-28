@@ -1,93 +1,57 @@
-export type MockDeeplinkRow = {
-  userId: string;
+/**
+ * Mock-mode rows for GET /admin/tracking-links, in the API's own shape so the
+ * admin client maps them exactly as it maps production responses (#2882).
+ * Emails are example.com only; sample data must never hold a real address.
+ */
+export type MockTrackingLinkApiRow = {
+  _id: string;
+  user_id: string;
   email: string;
-  offerName: string;
-  /** Whether this tracking link targets an offer, shop, or brand surface */
-  sourceType: "Offer" | "Shop" | "Brand";
+  source: string;
+  offer_id: number;
+  offer_name: string;
   deeplink: string;
-  createDate: string;
-  updateDate: string;
   clicks: number;
+  last_click_at: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
-const ROTATING_USERS: MockDeeplinkRow[] = Array.from(
-  { length: 20 },
-  (_, i) => ({
-    userId: [
-      "68bf99fed9667685c1637607",
-      "68bf99fed9667685c1637608",
-      "68bf99fed9667685c1637609",
-    ][i % 3],
-    email: ["jaibun.s89@gmail.com", "user2@example.com", "user3@example.com"][
-      i % 3
-    ],
-    offerName: [
-      "Banana IT TH - CPS",
-      "Adidas TH - CPS",
-      "AirAsia Travel - CPS",
-      "Banana IT TH Food - CPS",
-    ][i % 4],
-    sourceType: (["Offer", "Shop", "Brand"] as const)[i % 3],
-    deeplink: `https://invl.me/cln6cd${i}`,
-    createDate: "1/18/2026 8:46:52",
-    updateDate: "1/19/2026 10:30:00",
-    clicks: 10 + i * 7 + (i % 5),
-  }),
+const SOURCES = ["involve", "involve_xtra_click", "optimise", "accesstrade"];
+const OFFERS: [number, string][] = [
+  [101, "Banana IT TH - CPS"],
+  [102, "Adidas TH - CPS"],
+  [103, "AirAsia Travel - CPS"],
+  [104, "Banana IT TH Food - CPS"],
+];
+
+/** `u1` is the mock withdraw-detail user, so its Tracking links tab has rows. */
+const MOCK_USERS: [string, string][] = [
+  ["u1", "alice@example.com"],
+  ["68bf99fed9667685c1637608", "user2@example.com"],
+  ["68bf99fed9667685c1637609", "user3@example.com"],
+];
+
+export const MOCK_TRACKING_LINKS: MockTrackingLinkApiRow[] = Array.from(
+  { length: 23 },
+  (_, i) => {
+    const [userId, email] = MOCK_USERS[i % MOCK_USERS.length];
+    const [offerId, offerName] = OFFERS[i % OFFERS.length];
+    const created = new Date(Date.UTC(2026, 8, 1 + i, 2, 41));
+    const updated = new Date(created.getTime() + 3_600_000);
+    const clicks = 1 + ((i * 7) % 40);
+    return {
+      _id: `mock-tracking-link-${i + 1}`,
+      user_id: userId,
+      email,
+      source: SOURCES[i % SOURCES.length],
+      offer_id: offerId,
+      offer_name: offerName,
+      deeplink: `https://invol.co/mock${i + 1}`,
+      clicks,
+      last_click_at: updated.toISOString(),
+      createdAt: created.toISOString(),
+      updatedAt: updated.toISOString(),
+    };
+  },
 );
-
-/** Rows for mock withdraw detail user (`mockWithdrawDetail` — alice@example.com, user_id u1) */
-const WITHDRAW_DETAIL_USER_DEEPLINKS: MockDeeplinkRow[] = [
-  {
-    userId: "u1",
-    email: "alice@example.com",
-    offerName: "Banana IT TH - CPS",
-    sourceType: "Offer",
-    deeplink:
-      "https://gogocash.app/open/offer/banana-it-th?user=u1&src=withdraw-detail",
-    createDate: "3/10/2026 9:12:00",
-    updateDate: "3/14/2026 11:00:00",
-    clicks: 42,
-  },
-  {
-    userId: "u1",
-    email: "alice@example.com",
-    offerName: "Adidas TH - CPS",
-    sourceType: "Shop",
-    deeplink: "https://gogocash.app/shop/adidas-thailand?user=u1",
-    createDate: "3/8/2026 14:22:00",
-    updateDate: "3/12/2026 8:05:00",
-    clicks: 18,
-  },
-  {
-    userId: "u1",
-    email: "alice@example.com",
-    offerName: "AirAsia",
-    sourceType: "Brand",
-    deeplink: "https://gogocash.app/brand/airasia?user=u1",
-    createDate: "3/5/2026 10:00:00",
-    updateDate: "3/5/2026 10:00:00",
-    clicks: 7,
-  },
-];
-
-export const MOCK_DEEPLINKS: MockDeeplinkRow[] = [
-  ...WITHDRAW_DETAIL_USER_DEEPLINKS,
-  ...ROTATING_USERS,
-];
-
-export function filterDeeplinksForUser(
-  rows: MockDeeplinkRow[],
-  userId: string | undefined,
-  userEmails: string[] | undefined,
-): MockDeeplinkRow[] {
-  const uid = (userId ?? "").trim();
-  const emailSet = new Set(
-    (userEmails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean),
-  );
-  if (!uid && emailSet.size === 0) return [];
-  return rows.filter((d) => {
-    const idMatch = Boolean(uid && d.userId === uid);
-    const emailMatch = emailSet.size > 0 && emailSet.has(d.email.toLowerCase());
-    return idMatch || emailMatch;
-  });
-}

@@ -53,6 +53,26 @@ export interface UserMembership {
   status: "active" | "expired" | "cancelled" | "pending" | "paused";
 }
 
+/**
+ * One member tracking link, as GET /admin/tracking-links returns it (#2882).
+ * `source` is the affiliate network that issued the link (`involve`,
+ * `optimise`, `accesstrade`), or `involve_xtra_click` for an Involve Xtra
+ * Shop Now tap, which is recorded without minting a new link.
+ */
+export interface TrackingLinkRow {
+  id: string;
+  userId: string;
+  email: string;
+  source: string;
+  offerId: number | null;
+  offerName: string;
+  deeplink: string;
+  clicks: number;
+  lastClickAt: string;
+  createDate: string;
+  updateDate: string;
+}
+
 export interface SubscriptionPlan {
   id: string;
   name: string;
