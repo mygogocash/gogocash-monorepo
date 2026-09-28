@@ -2162,10 +2162,10 @@ class ApiClient {
   }
 
   /** Reject an offer awaiting review. `POST /admin/offer/:id/reject`. */
-  async rejectOffer(id: string, reason?: string): Promise<unknown> {
+  async rejectOffer(id: string, reason: string): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/reject`,
-      { method: "POST", body: JSON.stringify(reason ? { reason } : {}) },
+      { method: "POST", body: JSON.stringify({ reason: reason.trim() }) },
     );
   }
 

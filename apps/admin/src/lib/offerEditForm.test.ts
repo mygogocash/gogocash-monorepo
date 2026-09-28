@@ -4,6 +4,26 @@ import { offerToEditForm } from "./offerEditForm";
 import type { Offer } from "@/types/api";
 
 describe("offerToEditForm", () => {
+  it("prefills a synced draft from the partner name without publishing it", () => {
+    const draft = {
+      _id: "draft",
+      partner_display_name: "Big C (TH)",
+      disabled: true,
+      status: "pending_review",
+    } as unknown as Offer;
+    expect(offerToEditForm(draft)).toMatchObject({
+      offer_name_display: "Big C (TH)",
+      disabled: true,
+    });
+    expect(draft).not.toHaveProperty("offer_name_display");
+  });
+
+  it("seeds a safe empty string when every name is missing", () => {
+    expect(offerToEditForm({ _id: "draft" } as Offer).offer_name_display).toBe(
+      "",
+    );
+  });
+
   it("seeds competitor_rates from the offer, defaulting to []", () => {
     const withRates = offerToEditForm({
       _id: "offer-rates",

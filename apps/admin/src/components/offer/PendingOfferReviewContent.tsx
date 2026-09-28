@@ -15,8 +15,9 @@ import { pathImage } from "@/utils/helper";
 import { hasNonEmptyString, OFFER_REVIEW_MEDIA_SIZES } from "./offerMedia";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
-import { ControlButton } from "@/components/ui/control/Control";
+import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import { formatMaxCap, maxCapCurrency } from "@/lib/offerMaxCap";
+import { getOfferDisplayName } from "@/lib/offerDisplay";
 
 const PENDING_OFFER_JUMP_LINKS = [
   { id: "pending-offer-section-basic", label: "Basic info" },
@@ -122,11 +123,13 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
         <div>
           <FieldLabel
             label="Display name"
-            description="Display name shown to users in the app."
+            description={
+              offer.offer_name_display?.trim()
+                ? "Display name shown to users in the app."
+                : "Suggested name from the network. Edit and save it on the brand page."
+            }
           />
-          <ReadOnlyValue>
-            {offer.offer_name_display?.trim() || "—"}
-          </ReadOnlyValue>
+          <ReadOnlyValue>{getOfferDisplayName(offer)}</ReadOnlyValue>
         </div>
         <div>
           <FieldLabel
@@ -391,11 +394,13 @@ export function PendingOfferReviewPage({
   onClose,
   onApprove,
   onReject,
+  busy = false,
 }: {
   offer: PendingOfferRow;
   onClose: () => void;
   onApprove: (o: PendingOfferRow) => void;
   onReject: (o: PendingOfferRow) => void;
+  busy?: boolean;
 }) {
   return (
     <OfferFullscreenCardShell
@@ -413,23 +418,38 @@ export function PendingOfferReviewPage({
             </h3>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               Check basic info, policy source, promo period, and media. Partner
-              commission details below are read-only (from the network). Approve
-              to publish or reject to send back.
+              commission details below are read-only (from the network).
+              Approval does not publish the brand or change its Active setting.
+              A Super Admin can finish the name, logo and Active setting on the
+              brand page.
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <Button size="sm" variant="outline" type="button" onClick={onClose}>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <ControlLink
+              href={`/brands/${encodeURIComponent(offer._id)}`}
+              role="secondary"
+            >
+              Open brand setup
+            </ControlLink>
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+            >
               Close
             </Button>
             <button
               type="button"
               onClick={() => onReject(offer)}
+              disabled={busy}
               className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-50 dark:border-red-800 dark:bg-gray-900 dark:text-red-400 dark:ring-red-900/50 dark:hover:bg-red-950/40"
             >
               Reject
             </button>
-            <ControlButton onClick={() => onApprove(offer)}>
-              Approve
+            <ControlButton onClick={() => onApprove(offer)} disabled={busy}>
+              Approve only
             </ControlButton>
           </div>
         </div>

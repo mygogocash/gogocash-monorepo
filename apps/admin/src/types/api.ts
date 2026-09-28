@@ -893,6 +893,8 @@ export interface Offer {
    * preview_url is wrong for that source.
    */
   source?: "involve" | "optimise" | "manual" | "accesstrade" | "impact";
+  /** Network name on synced drafts before an admin sets the display name. */
+  partner_display_name?: string;
   partner_availability?: "unknown" | "available" | "unavailable";
   tracking_hop_class?:
     "merchant" | "paused_interstitial" | "identity_remap" | "unknown";
