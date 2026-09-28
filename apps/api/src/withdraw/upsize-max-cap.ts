@@ -90,10 +90,7 @@ export const UPSIZE_MAX_CAP_FIELDS = [
   'upsize_end_time',
 ] as const;
 
-function normalizeUpsizeClock(
-  raw: string,
-  fallback: string,
-): string | null {
+function normalizeUpsizeClock(raw: string, fallback: string): string | null {
   const source = raw.trim() || fallback;
   const match = source.match(new RegExp(UPSIZE_CLOCK_PATTERN));
   if (!match) return null;
