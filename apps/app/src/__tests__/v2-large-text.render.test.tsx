@@ -21,6 +21,8 @@ const OS_FONT_SCALE = 2;
 const state = vi.hoisted(() => ({
   fontScale: 2,
   locale: "en" as "en" | "th" | "vi",
+  /** The render harness is react-native-web; a case may play native instead. */
+  os: "web" as "web" | "ios" | "android",
   pathname: "/",
   push: vi.fn(),
   width: 390,
@@ -32,6 +34,10 @@ vi.mock("react-native", async () => {
   const actual = await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
+    Platform: new Proxy(actual.Platform, {
+      get: (target, key, receiver) =>
+        key === "OS" ? state.os : Reflect.get(target, key, receiver),
+    }),
     useWindowDimensions: () => ({
       fontScale: state.fontScale,
       height: 844,
@@ -111,7 +117,11 @@ import {
   PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { PILL_TAB_FIT_MIN_FONT_SCALE, PillTabs } from "@mobile/components/v2/PillTabs";
+import {
+  PILL_TAB_FIT_MIN_FONT_SCALE,
+  PillTabs,
+  pillTabFitLabelLines,
+} from "@mobile/components/v2/PillTabs";
 import { ServiceTile } from "@mobile/components/v2/ServiceTile";
 import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
 import { translateCopy } from "@mobile/i18n/messages";
@@ -127,6 +137,7 @@ const THAI_SCRIPT = /[\u0E00-\u0E7F]/u;
 beforeEach(() => {
   state.fontScale = OS_FONT_SCALE;
   state.locale = "en";
+  state.os = "web";
   state.pathname = "/";
   state.width = 390;
   state.push.mockReset();
@@ -276,11 +287,23 @@ describe("Message module tabs at 320dp and 200% text", () => {
     },
   };
 
-  it.each([
+  const cases = [
     ["en", ["Messages 99+", "Promos", "Activity"]],
     ["vi", ["Tin nhắn 99+", "Khuyến mãi", "Hoạt động"]],
     ["th", ["ข้อความ 99+", "โปรโมชัน", "กิจกรรม"]],
-  ] as const)("%s: every tab label stays on one line, capped, shrinking before it truncates", (locale, labels) => {
+  ] as const;
+
+  function expectSpokenCount(locale: "en" | "th" | "vi") {
+    // The count is never only a number to a screen reader, on any platform.
+    expect(
+      screen.getByRole("tab", {
+        name: translateCopy("Messages, {count} unread", locale, { count: "99+" }),
+      }),
+    ).toBeTruthy();
+  }
+
+  it.each(cases)("native %s: every tab label stays on one line, capped, shrinking before it truncates", (locale, labels) => {
+    state.os = "android";
     state.width = 320;
     state.locale = locale;
     render(createElement(MessageModuleTabsV2, { hub }));
@@ -292,15 +315,42 @@ describe("Message module tabs at 320dp and 200% text", () => {
       expect(props.minimumFontScale, label).toBe(PILL_TAB_FIT_MIN_FONT_SCALE);
       expectChromeCap(props);
     }
-    // The count is never only a number to a screen reader.
-    expect(
-      screen.getByRole("tab", {
-        name: translateCopy("Messages, {count} unread", locale, { count: "99+" }),
-      }),
-    ).toBeTruthy();
+    expectSpokenCount(locale);
   });
 
-  it("other PillTabs callers keep today's uncapped text", () => {
+  // react-native-web ignores adjustsFontSizeToFit, so one line ended "Messages
+  // 99+" in an ellipsis at 320px, and every Vietnamese tab at 200% text. A
+  // phrase (or Thai) wraps between its words instead; a one-word Latin label
+  // keeps one line, so it is never split mid-word.
+  it.each([
+    ["en", { "Messages 99+": 2, Promos: 1, Activity: 1 }],
+    ["vi", { "Tin nhắn 99+": 2, "Khuyến mãi": 2, "Hoạt động": 2 }],
+    ["th", { "ข้อความ 99+": 2, "โปรโมชัน": 2, "กิจกรรม": 2 }],
+  ] as const)("web %s: a phrase wraps between its words instead of truncating", (locale, expected) => {
+    state.width = 320;
+    state.locale = locale;
+    render(createElement(MessageModuleTabsV2, { hub }));
+
+    for (const [label, lines] of Object.entries(expected)) {
+      const props = propsFor(label);
+      expect(props.numberOfLines, label).toBe(lines);
+      expect(pillTabFitLabelLines(label, "web"), label).toBe(lines);
+      const flat = StyleSheet.flatten(props.style as TextProps["style"]) as {
+        textAlign?: string;
+      };
+      expect(flat.textAlign, label).toBe(lines > 1 ? "center" : undefined);
+      expectChromeCap(props);
+    }
+    // The same labels stay on one line on native.
+    for (const label of Object.keys(expected)) {
+      expect(pillTabFitLabelLines(label, "ios"), label).toBe(1);
+      expect(pillTabFitLabelLines(label, "android"), label).toBe(1);
+    }
+    expectSpokenCount(locale);
+  });
+
+  it.each(["web", "ios"] as const)("%s: other PillTabs callers keep today's uncapped, one-line text", (os) => {
+    state.os = os;
     render(
       createElement(PillTabs<"monthly" | "yearly">, {
         accessibilityLabel: "Plan",
@@ -313,6 +363,7 @@ describe("Message module tabs at 320dp and 200% text", () => {
       }),
     );
     const props = propsFor("Monthly");
+    expect(props.numberOfLines).toBe(1);
     expect(props.maxFontSizeMultiplier).toBeUndefined();
     expect(props.adjustsFontSizeToFit).toBeUndefined();
     expect(props.minimumFontScale).toBeUndefined();
