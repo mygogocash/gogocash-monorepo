@@ -99,6 +99,17 @@ export type {
 } from "@/lib/customerInboxTypes";
 
 /** One market's recorded row, with the provenance the panel displays. */
+/** #2885 — `POST /involve/import-offer` result. Ids and names only. */
+export type InvolveOfferImportResult = {
+  outcome: "imported" | "already_in_admin";
+  offer: {
+    _id: string;
+    offer_id: number;
+    status: string | null;
+    name: string | null;
+  };
+};
+
 export type MarketAvailabilityRecord = {
   market: string;
   launched?: boolean;
@@ -2371,6 +2382,18 @@ class ApiClient {
     return this.request<Offer[]>(`/involve`, {
       method: "GET",
       headers,
+    });
+  }
+
+  /**
+   * #2885 — bring ONE Involve-approved brand into admin as a review draft.
+   * `POST /involve/import-offer`, superadmin. Insert-only: a brand admin
+   * already has comes back as `already_in_admin`, untouched.
+   */
+  async importInvolveOffer(offerId: number): Promise<InvolveOfferImportResult> {
+    return this.request<InvolveOfferImportResult>(`/involve/import-offer`, {
+      method: "POST",
+      body: JSON.stringify({ offer_id: offerId }),
     });
   }
 

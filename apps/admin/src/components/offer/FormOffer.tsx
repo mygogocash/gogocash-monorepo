@@ -1563,7 +1563,14 @@ const FormOffer = ({
       toast.success("Brand info updated successfully");
     } catch (err) {
       devError("Failed to update brand info:", err);
-      setBrandSaveError("Could not update brand info. Please try again.");
+      // Show the API's reason (validation, role, switched-off feature) rather
+      // than a generic retry prompt the admin cannot act on.
+      setBrandSaveError(
+        getApiErrorMessage(
+          err,
+          "Could not update brand info. Please try again.",
+        ),
+      );
     } finally {
       setSavingBrand(false);
     }
@@ -1576,7 +1583,7 @@ const FormOffer = ({
     !inBrand &&
     !offer?.offer_name_display?.trim() &&
     !offer?.offer_name?.trim() &&
-    Boolean(form.offer_name_display.trim());
+    Boolean(form.offer_name_display?.trim());
   const brandDirty =
     unsavedDraftName ||
     isBrandSectionDirty(

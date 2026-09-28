@@ -3,6 +3,7 @@ import {
   BadGatewayException,
   HttpException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
@@ -4666,6 +4667,173 @@ describe('InvolveService', () => {
 
       await expect(service.findOfferByOfferId(4341)).resolves.toBeNull();
       expect(mockedAxios.post.mock.calls.length).toBeLessThanOrEqual(4);
+    });
+  });
+  // #2885 — an admin brings in ONE brand Involve has approved, without the
+  // full catalogue sync. The full sync marks every brand missing from its feed
+  // unavailable and relinks identities by uniqueness across the whole feed, so
+  // this path must do neither: one insert-only draft, or nothing.
+  describe('importOfferFromFeed (#2885)', () => {
+    const feedRow = {
+      offer_id: 5120,
+      merchant_id: 9120,
+      offer_name: 'Makro PRO (TH)',
+      description: 'Wholesale',
+      tracking_link: 'https://invol.co/makro',
+      preview_url: 'https://www.makro.pro',
+      currency: 'THB',
+      commissions: [{ Commission: '3%' }],
+      countries: 'Thailand',
+    };
+
+    function primeFeed(rows: Record<string, unknown>[]) {
+      offerModel.updateMany = jest.fn().mockResolvedValue({});
+      return jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: { data: rows, nextPage: null },
+      } as never);
+    }
+
+    it('importOfferFromFeed > given an id that is not a positive whole number > then it refuses before any read or write', async () => {
+      const getOfferAll = primeFeed([feedRow]);
+      for (const bad of [0, -3, 1.5, Number.NaN]) {
+        await expect(service.importOfferFromFeed(bad)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      }
+      expect(getOfferAll).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given admin already has the brand > then it returns that brand and writes nothing', async () => {
+      const getOfferAll = primeFeed([feedRow]);
+      offerModel.findOne.mockReturnValue(
+        query({
+          _id: new Types.ObjectId('64b000000000000000005120'),
+          offer_id: 5120,
+          status: 'pending_review',
+          partner_display_name: 'Makro PRO (TH)',
+        }),
+      );
+
+      const result = await service.importOfferFromFeed(5120);
+
+      expect(result).toEqual({
+        outcome: 'already_in_admin',
+        offer: {
+          _id: '64b000000000000000005120',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: 'Makro PRO (TH)',
+        },
+      });
+      const [filter] = offerModel.findOne.mock.calls[0];
+      expect(filter).toEqual({
+        source: { $in: ['involve', null] },
+        $or: [{ offer_id: 5120 }, { provider_offer_id: 5120 }],
+      });
+      expect(getOfferAll).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given Involve does not list the offer > then it says so and writes nothing', async () => {
+      primeFeed([{ ...feedRow, offer_id: 1 }]);
+
+      const error = await service.importOfferFromFeed(5120).catch((e) => e);
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect(String(error.message)).toContain('5120');
+      expect(String(error.message)).toMatch(/Involve/);
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given Involve cannot be reached > then it reports a retryable outage and writes nothing', async () => {
+      offerModel.updateMany = jest.fn();
+      jest
+        .spyOn(service, 'getOfferAll')
+        .mockRejectedValue(new Error('timeout of 20000ms exceeded'));
+
+      await expect(service.importOfferFromFeed(5120)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given an approved brand admin lacks > then it inserts exactly one review draft and touches no other brand', async () => {
+      primeFeed([{ ...feedRow, offer_id: 1, offer_name: 'Other' }, feedRow]);
+      const createdId = new Types.ObjectId('64b000000000000000009999');
+      offerModel.findOne.mockReturnValueOnce(query(null)).mockReturnValueOnce(
+        query({
+          _id: createdId,
+          offer_id: 5120,
+          status: 'pending_review',
+          partner_display_name: 'Makro PRO (TH)',
+        }),
+      );
+
+      const result = await service.importOfferFromFeed(5120);
+
+      expect(result).toEqual({
+        outcome: 'imported',
+        offer: {
+          _id: '64b000000000000000009999',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: 'Makro PRO (TH)',
+        },
+      });
+      expect(categoryIntegrity.withNormalWrite).toHaveBeenCalledTimes(1);
+      expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+      const [filter, update, options] = offerModel.updateOne.mock.calls[0];
+      expect(filter).toEqual({
+        source: { $in: ['involve', null] },
+        offer_id: 5120,
+      });
+      expect(options).toEqual(
+        expect.objectContaining({
+          upsert: true,
+          session: { id: 'integrity-session' },
+        }),
+      );
+      expect(update.$setOnInsert).toEqual(
+        expect.objectContaining({
+          offer_id: 5120,
+          merchant_id: 9120,
+          status: 'pending_review',
+          disabled: true,
+          partner_display_name: 'Makro PRO (TH)',
+          tracking_link: 'https://invol.co/makro',
+        }),
+      );
+      expect(update.$set).not.toHaveProperty('status');
+      expect(update.$set).not.toHaveProperty('disabled');
+      expect(update.$set).not.toHaveProperty('tracking_link');
+      // No catalogue-wide sweep: other brands keep their availability.
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    it('importOfferFromFeed > given a concurrent import won the insert > then it returns the existing brand instead of failing', async () => {
+      primeFeed([feedRow]);
+      offerModel.findOne.mockReturnValueOnce(query(null)).mockReturnValueOnce(
+        query({
+          _id: new Types.ObjectId('64b000000000000000005120'),
+          offer_id: 5120,
+          status: 'pending_review',
+        }),
+      );
+      offerModel.updateOne.mockRejectedValueOnce(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(service.importOfferFromFeed(5120)).resolves.toEqual({
+        outcome: 'already_in_admin',
+        offer: {
+          _id: '64b000000000000000005120',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: null,
+        },
+      });
     });
   });
 });

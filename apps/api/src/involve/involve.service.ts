@@ -110,6 +110,17 @@ import {
 
 export { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 
+/** #2885 — result of `POST /involve/import-offer`. Ids and names only. */
+export type InvolveOfferImportResult = {
+  outcome: 'imported' | 'already_in_admin';
+  offer: {
+    _id: string;
+    offer_id: number;
+    status: string | null;
+    name: string | null;
+  };
+};
+
 function omitAvailabilityRevive(
   update: NonNullable<ReturnType<typeof buildManagedAffiliateSyncUpdate>>,
 ) {
@@ -3052,6 +3063,150 @@ export class InvolveService implements OnModuleInit {
     // Hop probes are HTTP. Keep them outside the integrity transaction.
     await this.hidePausedInvolveTrackingHops();
     return persisted;
+  }
+
+  /**
+   * #2885 — bring ONE Involve-approved brand into admin as a review draft,
+   * without the catalogue-wide sync.
+   *
+   * Deliberately narrower than `persistInvolveCommercialData`:
+   *  - no missing-from-feed sweep: with a one-row feed that sweep would mark
+   *    every other Involve brand unavailable;
+   *  - no identity relink: `relinkMissingInvolveTrackingIdentities` retargets a
+   *    brand when its match is UNIQUE in the feed, and uniqueness in a one-row
+   *    feed proves nothing about the real catalogue;
+   *  - insert-only: an offer admin already holds (by `offer_id` or a relinked
+   *    `provider_offer_id`) is returned untouched, so this can never overwrite
+   *    an admin's approval, name, tracking link or rates.
+   *
+   * The insert uses the same `buildManagedAffiliateSyncUpdate` shape as the
+   * monthly sync, so the draft is born `pending_review` + `disabled` and still
+   * needs a name, review and the Active switch before customers see it. It sets
+   * no rates or caps of its own: commissions are the partner feed's values.
+   *
+   * Involve's `/offers/all` has no per-offer route and ignores its filter (see
+   * `loadOfferIndex`), so the catalogue is read in full and matched locally. The
+   * read is fresh rather than the 5-minute index cache, because the admin is
+   * typically acting on an approval that happened minutes ago.
+   */
+  async importOfferFromFeed(
+    offerId: number,
+  ): Promise<InvolveOfferImportResult> {
+    if (!Number.isInteger(offerId) || offerId <= 0) {
+      throw new BadRequestException(
+        'Enter the Involve offer ID as a whole number, for example 5116.',
+      );
+    }
+
+    const existing = await this.findImportedInvolveOffer(offerId);
+    if (existing) {
+      return { outcome: 'already_in_admin', offer: existing };
+    }
+
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await this.fetchInvolveCommercialOffers();
+    } catch (error) {
+      console.error(
+        '[involve] single-offer import could not read the catalogue:',
+        error instanceof Error ? error.message : error,
+      );
+      throw new ServiceUnavailableException(
+        'Could not reach Involve to look up this brand. Nothing was saved. Please try again in a few minutes.',
+      );
+    }
+
+    const row = rows.find(
+      (candidate) => Number(candidate?.offer_id) === offerId,
+    );
+    if (!row) {
+      throw new NotFoundException(
+        `Involve does not list offer ${offerId} for our account. Check the offer ID in Involve, and that Involve has approved our application and the offer is active. Nothing was saved.`,
+      );
+    }
+
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      row,
+      new Date(),
+      resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET),
+    );
+    if (!update) {
+      throw new UnprocessableEntityException(
+        `Involve returned offer ${offerId} without a usable merchant ID, so it cannot be imported. Nothing was saved.`,
+      );
+    }
+
+    const insert = (session?: import('mongoose').ClientSession) =>
+      this.offerModel.updateOne(
+        { source: { $in: ['involve', null] }, offer_id: offerId },
+        update,
+        { upsert: true, ...(session ? { session } : {}) },
+      );
+    try {
+      await this.categoryIntegrity.withNormalWrite({
+        legacy: () => insert(),
+        enforced: () =>
+          this.categoryIntegrity.withIntegrityMutation((session) =>
+            insert(session),
+          ),
+      });
+    } catch (error) {
+      // Two admins importing the same offer: the unique (source, offer_id)
+      // index lets exactly one insert win. The loser reports the winner's row.
+      if ((error as { code?: unknown })?.code === 11000) {
+        const winner = await this.findImportedInvolveOffer(offerId);
+        if (winner) return { outcome: 'already_in_admin', offer: winner };
+      }
+      throw error;
+    }
+
+    const created = await this.findImportedInvolveOffer(offerId);
+    if (!created) {
+      throw new ServiceUnavailableException(
+        `Offer ${offerId} was sent to the database but could not be read back. Refresh the Brands list before trying again.`,
+      );
+    }
+    return { outcome: 'imported', offer: created };
+  }
+
+  private async findImportedInvolveOffer(
+    offerId: number,
+  ): Promise<InvolveOfferImportResult['offer'] | null> {
+    const row = await this.offerModel
+      .findOne(
+        {
+          source: { $in: ['involve', null] },
+          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+        },
+        {
+          _id: 1,
+          offer_id: 1,
+          status: 1,
+          offer_name_display: 1,
+          offer_name: 1,
+          partner_display_name: 1,
+        },
+      )
+      .lean<{
+        _id: Types.ObjectId;
+        offer_id?: number;
+        status?: string | null;
+        offer_name_display?: string;
+        offer_name?: string;
+        partner_display_name?: string;
+      }>();
+    if (!row) return null;
+    const name =
+      [row.offer_name_display, row.offer_name, row.partner_display_name]
+        .map((value) => (typeof value === 'string' ? value.trim() : ''))
+        .find(Boolean) ?? null;
+    return {
+      _id: String(row._id),
+      offer_id: Number(row.offer_id ?? offerId),
+      status: row.status ?? null,
+      name,
+    };
   }
 
   /**
