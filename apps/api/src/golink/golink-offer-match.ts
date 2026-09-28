@@ -77,7 +77,7 @@ export async function findBrandTokenOffer<T extends NamedOffer>(
 }
 
 /** The exact hosts a reviewed `merchant_domains` entry may name for a paste. */
-export function merchantDomainCandidates(hostname: string): string[] {
+function merchantDomainCandidates(hostname: string): string[] {
   const host = hostname
     .replace(/\.$/, '')
     .replace(/^www\./i, '')
