@@ -79,6 +79,7 @@ changing. Add or remove the matching row in the same PR.
 | 47  | `daily-checkin/testing/fake-mongo.ts:210` FakeSession.withTransaction (spec-only in-memory test doubl…                              | test double / none        | n/a          | Emulated only: an insert that collides with another session's uncommitted write, or an up… | Not ported. When the Daily Rewards claim moves to Postgres, prove it with concurrency tests against a real Po… | none                |
 | 48  | `point/referral-programme.service.ts:603` ReferralProgrammeService settings save (#2598)                                            | referral / W6             | yes          | WriteConflict on the referralprogrammes singleton                                          | SELECT ... FOR UPDATE, diff, UPDATE, audit INSERT                                                              | none                |
 | 49  | `admin/referrals/referral-attribution-repair.service.ts:184` inviter repair and undo (#2608)                                        | referral / W6             | yes          | Conditional update of the referee + unique repair-chain index                              | Referee FOR UPDATE, conditional UPDATE, chained INSERT                                                         | none                |
+| 50  | `admin/money-operations/admin-money-operations.service.ts:1185` held-conversion keep and MyCashback owner link (#2889)              | money-core / W7           | yes          | Conditional updates + uniq_user_mycashback_linked_id                                       | Row FOR UPDATE, conditional UPDATE, unique link table                                                          | none                |
 
 ## Site details
 
@@ -719,6 +720,19 @@ changing. Add or remove the matching row in the same PR.
 - **Concurrency test to write first:** attribution_repair_race: two admins repair the same referee with different inviters at once. Invariant: exactly one repair commits, the other is refused; the repair log stays a valid hash chain; exactly one audit row per committed repair.
 - **Risks:** (a) The paid-reward check reads the bonus ledger; a bonus paid between the check and the commit is not covered unless the ledger write takes the same referee lock. (b) admin_activity_events is written inside the transaction; see couplings.
 
+### 50. `apps/api/src/admin/money-operations/admin-money-operations.service.ts:1185` — AdminMoneyOperationsService.inTransaction (callers: held-conversion keep 356, MyCashback owner link 577; #2889)
+
+- **Protects:** An admin money decision and its admin activity row commit together. Keep: a held conversion's hold decision is recorded (no money or status moves). Link: a contested MyCashback account is linked to exactly one member.
+- **Cluster / wave:** money-core / W7
+- **Reads:** `admin_money_operations (preview and idempotency record, read before the transaction)`, `conversions` and `users` (preview state, re-checked against the preview hash before the transaction)
+- **Writes:** Keep: `conversions (recordQuarantineKeep, conditional on the row still being held)`, `admin_activity_events (appendRequired)`. Link: `users (updateOne onto an EMPTY mycashback_linked_ids only)`, `admin_activity_events (appendRequired)`.
+- **Serializes today on:** Keep: the conversion document (conditional update). Link: the member document (the empty-link-set filter) plus the partial unique index uniq_user_mycashback_linked_id, which rejects a second member taking the same account. Outside the transaction, the unique `lock_key` on admin_money_operations (while running) allows one run per record, and the unique `idempotency_key` replays a repeat.
+- **Mongo semantics relied on:** Conditional updates that match nothing when the record changed (answered as refused or "user gained link"), WriteConflict plus the driver's withTransaction retry, and the unique partial index for cross-member exclusivity.
+- **External I/O inside the transaction:** none. The Involve read for the stuck-pending refresh runs outside any transaction, and that apply reuses the existing syncConversion path.
+- **Postgres approach:** READ COMMITTED. Keep: UPDATE conversions SET hold_kept_by=... WHERE id=$1 AND quarantined RETURNING, then the audit INSERT. Link: user_mycashback_links(mycashback_id UNIQUE, user_id), where the INSERT fails on a taken account, plus SELECT the member FOR UPDATE to enforce the empty-set rule, then the audit INSERT.
+- **Concurrency test to write first:** mycashback_link_race: two admins link the same account to different members at once, and one admin links two accounts to one member at once. Invariant: at most one member per account, a member only gains a link onto an empty set, and exactly one audit row per committed link.
+- **Risks:** (a) The preview hash check runs before the transaction, so a change between the check and the conditional write is caught by the write's filter (it matches nothing), not by the hash. (b) admin_activity_events is written inside the transaction; see couplings.
+
 ## Cross-wave couplings (wave-plan implications)
 
 A transaction that writes or reads another wave's collection cannot split across stores. Each item below needs an explicit decision (move the tables together, or change the operation) before its waves are scheduled.
@@ -773,6 +787,7 @@ These scripts under `apps/api/scripts/` also open Mongo transactions. Each is po
 {
   "apps/api/src/admin/admin-invite.service.ts": 1,
   "apps/api/src/admin/admin.service.ts": 2,
+  "apps/api/src/admin/money-operations/admin-money-operations.service.ts": 1,
   "apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts": 1,
   "apps/api/src/admin/referrals/referral-attribution-repair.service.ts": 1,
   "apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts": 2,
