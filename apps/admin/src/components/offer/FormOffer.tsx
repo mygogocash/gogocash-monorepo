@@ -506,6 +506,22 @@ const FormOffer = ({
     return brandsRes?.data?.find((b) => b.id === offer._id) ?? null;
   }, [brandsRes?.data, offer]);
 
+  // When per-row product types are in play ("All product types" off), the single
+  // offer commission isn't hand-entered — it tracks the highest per-row cashback
+  // %. It is derived here rather than written into `form` while rendering: `form`
+  // is the parent's state, so a render-time write can never settle inside this
+  // component and React gives up with #301 (#2884). A cashback Save persists it.
+  const highestRowCashback = useMemo(
+    () => highestCashbackPercent(form.product_types ?? []),
+    [form.product_types],
+  );
+  // The single-commission controls are read-only when per-row rates drive the
+  // value ("All product types" off) — it's auto-filled from the highest line.
+  const commissionLockedToRows = !form.all_product_types;
+  const rowCommissionStore = commissionLockedToRows ? highestRowCashback : null;
+  /** The net offer commission shown and saved: the highest row when rows drive it. */
+  const commissionStore = rowCommissionStore ?? form.commission_store;
+
   const partnerPreviewDeeplink = useMemo(() => {
     if (!offer) return "";
     const nw =
@@ -514,13 +530,13 @@ const FormOffer = ({
     return buildSuggestedAppDeeplink(
       offer,
       nw,
-      form.commission_store,
+      commissionStore,
       form.deeplink_store_id,
     );
   }, [
     offer,
     form.affiliate_network_id,
-    form.commission_store,
+    commissionStore,
     form.deeplink_store_id,
   ]);
 
@@ -737,28 +753,16 @@ const FormOffer = ({
       }));
     }
   }
-
-  // When per-row product types are in play ("All product types" off), the single
-  // offer commission isn't hand-entered — it tracks the highest per-row cashback
-  // %. Keep commission_store (and the raw display) synced to that max.
-  const highestRowCashback = useMemo(
-    () => highestCashbackPercent(form.product_types ?? []),
-    [form.product_types],
-  );
-  if (
-    !form.all_product_types &&
-    highestRowCashback != null &&
-    form.commission_store !== highestRowCashback
-  ) {
-    setForm((prev) => ({ ...prev, commission_store: highestRowCashback }));
-    setCommissionRaw(
-      String(reversePlatformFee(highestRowCashback, feePercent)),
-    );
-  }
-
-  // The single-commission controls are read-only when per-row rates drive the
-  // value ("All product types" off) — it's auto-filled from the highest line.
-  const commissionLockedToRows = !form.all_product_types;
+  // What the Raw % and Manual boxes show: the highest row's figures while rows
+  // drive the commission, otherwise the text the admin typed.
+  const commissionRawShown =
+    rowCommissionStore != null
+      ? formatPercentAmount(reversePlatformFee(rowCommissionStore, feePercent))
+      : commissionRaw;
+  const commissionManualShown =
+    rowCommissionStore != null
+      ? formatPercentAmount(rowCommissionStore)
+      : commissionManualText;
 
   const applyPartnerCommissionToForm = useCallback(
     (rawPercent: number): boolean => {
@@ -1664,6 +1668,11 @@ const FormOffer = ({
         competitor_rates: cashbackSnapshot.competitor_rates,
       }));
       setCommissionRaw(cashbackSnapshot.commissionRaw);
+      setCommissionManualText(
+        cashbackSnapshot.commission_store != null
+          ? formatPercentAmount(cashbackSnapshot.commission_store)
+          : "",
+      );
     }
     setCashbackSaveError(null);
     setMaxCapSwitch(null);
@@ -1707,7 +1716,7 @@ const FormOffer = ({
     try {
       const fd = new FormData();
       appendCashbackPatchFields(fd, {
-        commission_store: form.commission_store,
+        commission_store: commissionStore,
         max_cap: savedMaxCap,
         all_product_types: form.all_product_types,
         product_types: form.product_types,
@@ -1720,6 +1729,7 @@ const FormOffer = ({
       });
       setForm((prev) => ({
         ...prev,
+        commission_store: commissionStore,
         max_cap: savedMaxCap,
         competitor_rates: competitorRates,
       }));
@@ -1727,7 +1737,7 @@ const FormOffer = ({
         ...prev,
         snapshot: {
           ...prev.snapshot,
-          commission_store: form.commission_store,
+          commission_store: commissionStore,
           all_product_types: form.all_product_types,
           max_cap: savedMaxCap,
           product_types: form.product_types,
@@ -1739,7 +1749,7 @@ const FormOffer = ({
         prev && typeof prev === "object"
           ? {
               ...prev,
-              commission_store: form.commission_store,
+              commission_store: commissionStore,
               max_cap: savedMaxCap,
               all_product_types: form.all_product_types,
               product_types: form.product_types,
@@ -1764,11 +1774,13 @@ const FormOffer = ({
   const cashbackShopbackSnapshot = shopbackRateFromList(
     cashbackSnapshot?.competitor_rates,
   );
+  // Compares what Save would send with what was loaded, so a brand whose saved
+  // commission disagrees with its highest row opens Save ready to correct it.
   const cashbackDirty =
     !!cashbackSnapshot &&
     (isDirty(
       {
-        commission_store: form.commission_store,
+        commission_store: commissionStore,
         all_product_types: form.all_product_types,
         max_cap: form.max_cap,
         product_types: form.product_types,
@@ -1785,6 +1797,19 @@ const FormOffer = ({
       shopbackAsOfDraft !== (cashbackShopbackSnapshot?.as_of ?? "") ||
       shopbackCaveatDraft !==
         (cashbackShopbackSnapshot?.caveat ?? "in_app_only"));
+  // Older brands can hold a saved rate that no row matches. Customers see the
+  // saved rate, so say so rather than let a Cashback save move it silently.
+  // While editing, `form` is the working copy, so read the rate from Edit time.
+  const savedCommission =
+    editingCashback && cashbackSnapshot
+      ? cashbackSnapshot.commission_store
+      : form.commission_store;
+  const savedCommissionNotice =
+    rowCommissionStore != null &&
+    savedCommission != null &&
+    savedCommission !== rowCommissionStore
+      ? ` Customers still see the saved ${formatPercentAmount(savedCommission)}% until Cashback is saved.`
+      : "";
 
   // Upsize event edit toggle — mirrors Cashback (section Save persists via PATCH).
   const [editingUpsize, setEditingUpsize] = useState(false);
@@ -2952,9 +2977,22 @@ const FormOffer = ({
                       <Switch
                         key={`${form.id}-all-product-types`}
                         label=""
-                        onChange={(e) =>
-                          setForm({ ...form, all_product_types: e })
-                        }
+                        ariaLabel="All product types"
+                        onChange={(e) => {
+                          // Switching to one rate starts from the rate the
+                          // rows were showing.
+                          if (e && rowCommissionStore != null) {
+                            setCommissionRaw(commissionRawShown);
+                            setCommissionManualText(commissionManualShown);
+                            setForm({
+                              ...form,
+                              all_product_types: e,
+                              commission_store: rowCommissionStore,
+                            });
+                            return;
+                          }
+                          setForm({ ...form, all_product_types: e });
+                        }}
                         defaultChecked={form.all_product_types}
                         disabled={isLoading || !editingCashback}
                       />
@@ -3024,7 +3062,7 @@ const FormOffer = ({
                               <Input
                                 type="text"
                                 name="commission_raw"
-                                value={commissionRaw}
+                                value={commissionRawShown}
                                 onChange={(e) => {
                                   const v = e.target.value;
                                   setCommissionRawEdited(true);
@@ -3043,7 +3081,9 @@ const FormOffer = ({
                               />
                             ) : (
                               <p className={CASHBACK_READONLY_VALUE}>
-                                {commissionRaw.trim() ? commissionRaw : "—"}
+                                {commissionRawShown.trim()
+                                  ? commissionRawShown
+                                  : "—"}
                               </p>
                             )}
                           </div>
@@ -3056,8 +3096,8 @@ const FormOffer = ({
                                 type="text"
                                 name="commission_store"
                                 value={
-                                  form.commission_store != null
-                                    ? formatPercentAmount(form.commission_store)
+                                  commissionStore != null
+                                    ? formatPercentAmount(commissionStore)
                                     : ""
                                 }
                                 disabled
@@ -3065,8 +3105,8 @@ const FormOffer = ({
                               />
                             ) : (
                               <p className={CASHBACK_READONLY_VALUE}>
-                                {form.commission_store != null
-                                  ? formatPercentAmount(form.commission_store)
+                                {commissionStore != null
+                                  ? formatPercentAmount(commissionStore)
                                   : "—"}
                               </p>
                             )}
@@ -3079,7 +3119,7 @@ const FormOffer = ({
                               type="text"
                               inputMode="decimal"
                               name="commission_store"
-                              value={commissionManualText}
+                              value={commissionManualShown}
                               onChange={(e) => {
                                 const v = e.target.value;
                                 if (
@@ -3112,8 +3152,8 @@ const FormOffer = ({
                             />
                           ) : (
                             <p className={CASHBACK_READONLY_VALUE}>
-                              {form.commission_store != null
-                                ? formatPercentAmount(form.commission_store)
+                              {commissionStore != null
+                                ? formatPercentAmount(commissionStore)
                                 : "—"}
                             </p>
                           )}
@@ -3126,7 +3166,8 @@ const FormOffer = ({
                         {highestRowCashback != null
                           ? ` (${highestRowCashback}%)`
                           : ""}
-                        . Turn on “All product types” to set a single rate.
+                        .{savedCommissionNotice} Turn on “All product types” to
+                        set a single rate.
                       </p>
                     ) : null}
                   </div>
