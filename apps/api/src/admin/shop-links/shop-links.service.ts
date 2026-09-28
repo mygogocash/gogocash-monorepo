@@ -388,7 +388,11 @@ export class ShopLinksService {
     let saved: StoredShopLink | null;
     try {
       saved = (await this.shopLinkModel
-        .findOneAndUpdate({ _id: current._id }, { $set: set }, { returnDocument: 'after' })
+        .findOneAndUpdate(
+          { _id: current._id },
+          { $set: set },
+          { returnDocument: 'after' },
+        )
         .lean()) as unknown as StoredShopLink | null;
     } catch (error) {
       if (isDuplicateKey(error)) {
