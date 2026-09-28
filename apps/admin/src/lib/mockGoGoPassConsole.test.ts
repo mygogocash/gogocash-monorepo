@@ -22,7 +22,9 @@ describe("mock GoGoPass console", () => {
       const hit = tryMockGoGoPassConsoleRequest(get(path));
       expect(hit?.status, path).toBe(200);
       expect(hit?.body, path).toMatchObject({ page: 1, limit: 20 });
-      expect(Array.isArray((hit?.body as { data: unknown[] }).data)).toBe(true);
+      expect(
+        Array.isArray((hit?.body as { data: unknown[] } | undefined)?.data),
+      ).toBe(true);
     }
     expect(
       tryMockGoGoPassConsoleRequest(get("admin/gogopass/summary"))?.body,
