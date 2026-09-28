@@ -105,6 +105,7 @@
     "migrate:missing-orders-unsent-to-new:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-missing-orders-unsent-to-new.ts --dry-run",
     "migrate:merchant-order-claims": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-merchant-order-claims.ts",
     "migrate:referred-by-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-referred-by-index.ts",
+    "migrate:hot-query-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-hot-query-indexes.ts",
     "migrate:reward-conversion-idempotency-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-reward-conversion-idempotency-index.ts",
     "migrate:conversion-user-status-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-user-status-index.ts",
     "migrate:conversion-paid-status": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-paid-status.ts",

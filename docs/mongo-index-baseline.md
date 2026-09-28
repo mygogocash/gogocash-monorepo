@@ -29,6 +29,16 @@ query plan, or "missing" index, read the live indexes.
 | `uniq_user_id_google` | `{ id_google: 1 }` | UNIQUE, partial (string `> ''`) |
 | `uniq_user_id_facebook` | `{ id_facebook: 1 }` | UNIQUE, partial (string `> ''`) |
 
+**Declared on `UserSchema` but missing from this attestation.** `UserSchema` is
+auto-indexed, so these two build on every boot where they are absent. They are
+listed here so the inventory is complete, but they are NOT attested: confirm
+them with `listIndexes` at the next re-attestation.
+
+| Index | Key | Options | Declared in |
+| --- | --- | --- | --- |
+| `uniq_user_referral_code` | `{ referral_code: 1 }` | UNIQUE, partial (string `> ''`) | `apps/api/src/user/schemas/user.schema.ts` (#1918) |
+| `uniq_user_id_password` | `{ id_password: 1 }` | UNIQUE, partial (string `> ''`) | `apps/api/src/user/schemas/user.schema.ts` (the `uniq_user_${field}` loop) |
+
 ### `conversions` (~48.9k docs)
 
 | Index | Key | Options |
@@ -76,8 +86,8 @@ despite the declaration in
 
 | Drift | Collection | Detail | Resolution |
 | --- | --- | --- | --- |
-| **Declared but ABSENT** | `conversions` | `ConversionSchema.index({ user_id: 1, conversion_status: 1 })` is declared in `conversion.schema.ts` but does not exist in production — `autoIndex: false` makes the declaration inert. The checkWithdraw hot path runs on the single-field `user_id_1` today. | Created only by the controlled migration `npm run migrate:conversion-user-status-index` (`apps/api/scripts/migrate-conversion-user-status-index.ts`; dry-run default, additive-only — it never drops `user_id_1` or `conversion_status_1`, which serve other queries). Not run as of this attestation. |
-| **Migration-owned, NOT created** | `users` | `referral_user_referred_by_v1` — `{ referred_by: 1 }`, partial (`referred_by` `$exists`). Five reads filter this field and all five scan the collection today (#2713): `findAll`, `friendTotals` and `getInsights` in `admin/referrals/referrals.service.ts`, `calculateScore` in `admin/credit-scores/credit-scores.service.ts`, and the customer-facing invited-friends list in `point/point.service.ts`. | Created only by `npm run migrate:referred-by-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default). Deliberately NOT declared on `UserSchema`, which is auto-indexed — a declaration would build it unsupervised during a deploy. Not run as of this attestation. |
+| **Declared but ABSENT** | `conversions` | `ConversionSchema.index({ user_id: 1, conversion_status: 1 })` is declared in `conversion.schema.ts` but does not exist in production — `autoIndex: false` makes the declaration inert. The checkWithdraw hot path runs on the single-field `user_id_1` today. | Created only by the controlled migration `npm run migrate:conversion-user-status-index` (`apps/api/scripts/migrate-conversion-user-status-index.ts`; dry-run default, additive-only — it never drops `user_id_1` or `conversion_status_1`, which serve other queries). Not run as of this attestation. Also covered, with the identical name and definition, by `migrate:hot-query-indexes` below. |
+| **Migration-owned, NOT created** | `users` | `referral_user_referred_by_v1` — `{ referred_by: 1 }`, partial (`referred_by` `$exists`). Five reads filter this field and all five scan the collection today (#2713): `findAll`, `friendTotals` and `getInsights` in `admin/referrals/referrals.service.ts`, `calculateScore` in `admin/credit-scores/credit-scores.service.ts`, and the customer-facing invited-friends list in `point/point.service.ts`. | Created only by `npm run migrate:referred-by-index -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default), or by the combined `migrate:hot-query-indexes` runner below, which uses the identical definition. Deliberately NOT declared on `UserSchema`, which is auto-indexed — a declaration would build it unsupervised during a deploy. Not run as of this attestation. |
 | **Present but UNDECLARED** | `users` | Four phantom prod-only UNIQUE sparse indexes: `mobile_1`, `phone_1`, `wallet_address_1`, `email_1`. `phone` and `wallet_address` are not even props on the schema. Email uniqueness IS enforced in prod despite no declaration. | Documented in `apps/api/src/user/schemas/user.schema.ts` next to the `mobile` prop. Do not declare them on the (auto-indexed) schema; do not write `''` to any of the four fields — sparse skips only MISSING fields, so `''` is a real value that the first writer claims and every later writer collides on (E11000). Registration dodges `mobile_1` and `email_1` by omitting blank values: `canonicalizeRegistrationUser` (`account-registration.service.ts`) drops any blank or non-string `email`/`mobile` for every registration caller (#2801). Clears go through `$unset`, never `''` or `null` (sparse indexes `null` too): the admin contact editor, admin `update-user`, and `UserService.update()` route blanks through `routeBlankContactsToUnset` (`src/user/unique-contact-fields.ts`, #2812). Blanks already written are reported by `npm run audit:blank-unique-contacts -w apps/api` (read-only) and removed by `npm run cleanup:blank-unique-contacts -w apps/api -- --apply --confirm-target=<hosts>/<db>` (dry-run default). Not run as of this attestation. |
 
 Everything else attested above matches its schema declaration or its
@@ -161,14 +171,89 @@ db.users.find({ referred_by: '<some inviter hex id>' })
   .explain('queryPlanner').queryPlanner.winningPlan
 ```
 
+On a throwaway local MongoDB 8.0.28 database (2026-09-28) the equality shape
+did pick `referral_user_referred_by_v1`. That is supporting evidence, not
+attestation: repeat the check on the target after applying.
+
 If that one comes back `COLLSCAN` while the `$exists` shape does not, the fix is
 to add `referred_by: { $exists: true }` alongside the equality at those three
 call sites — a semantic no-op, since equality on a non-null value already
 requires the field to exist.
 
+## Pending owner apply: 2026-09 hot-query audit
+
+**Status: pending owner apply. None of these has been created in preview or
+production.** The 2026-09 audit found the reads below scanning their
+collections. Every index is plain and non-unique except
+`referral_user_referred_by_v1`, which is partial. None is unique, so no data
+state can block a build and no duplicate audit is needed.
+
+| Collection | Index | Key | Options | Declared | Reads it serves |
+| --- | --- | --- | --- | --- | --- |
+| `favoriteoffers` | `favorite_offer_user_offer_v1` | `{ user_id: 1, offer_id: 1 }` | — | `FavoriteOfferSchema` (auto-indexed) | `OfferService.favoriteOfferByUser` `findOne`/`deleteOne` `{ user_id, offer_id }`; `getFavoriteOfferByUser` `find`/`countDocuments` `{ user_id }`. The collection had no index beyond `_id`. |
+| `offers` | `offer_provider_offer_id_source_v1` | `{ provider_offer_id: 1, source: 1 }` | — | `OfferSchema` (auto-indexed) | Postback fallback `ConversionIngestService.resolveMerchantId` and `hasIssuedMint` (`$or` branch `provider_offer_id`), and `hasManualProviderBinding`. |
+| `offers` | `offer_provider_merchant_id_source_v1` | `{ provider_merchant_id: 1, source: 1 }` | — | `OfferSchema` (auto-indexed) | The other `$or` branch of the same two reads. An `$or` is index-served only when every branch has an index. |
+| `users` | `referral_user_referred_by_v1` | `{ referred_by: 1 }` | partial (`referred_by` `$exists`) | migration-only (#2713, see above) | The five `referred_by` reads listed in the drift table. |
+| `points` | `point_user_type_v1` | `{ user_id: 1, type: 1 }` | — | `PointSchema` (auto-indexed) | `PointService.getPoint` (the `type: 'add'` and `type: 'remove'` sums), per-user quest sums, and the purchase-credit duplicate check. |
+| `points` | `point_action_type_created_at_v1` | `{ action: 1, type: 1, createdAt: 1 }` | — | `PointSchema` (auto-indexed) | Quest leaderboard referral-bonus sum `{ action: 'referral', type: 'add', createdAt: range }`. |
+| `conversions` | `user_id_1_conversion_status_1` | `{ user_id: 1, conversion_status: 1 }` | — | `ConversionSchema` (`autoIndex: false`, inert) | checkWithdraw (see the drift table). Same contract as `migrate:conversion-user-status-index`. |
+| `conversions` | `market_1_conversion_status_1` | `{ market: 1, conversion_status: 1 }` | — | `ConversionSchema` (`autoIndex: false`, inert) | Market-scoped admin ledger (#1890). Same contract as `migrate:money-collection-indexes`. |
+
+The existing `points` index `dashboard_point_created_action_v1` (`{ createdAt: 1,
+action: 1 }`, from `migrate:dashboard-indexes`) leads with the range field, so
+it does not serve the equality-first leaderboard read above.
+
+**Deploy order matters for the auto-indexed rows.** `favoriteoffers`, `offers`
+and `points` are auto-indexed, so the first deploy that contains these
+declarations builds any that are missing, unsupervised, at boot. Run the
+migration BEFORE promoting that deploy to each environment. The schema
+declarations use the same names, so after the migration the boot-time pass is
+a no-op rather than an `IndexOptionsConflict`.
+
+**Commands.** Run from a shell that can reach the target (for example
+`railway ssh` on `gogocash-api`), with `MONGO_URI` already set in the
+environment and an explicit database name in it:
+
+```sh
+# 1. Dry run (default). Prints collection, key, name, whether it exists, and
+#    approximate size for every index, then the build-impact note. Creates nothing.
+npm run migrate:hot-query-indexes -w apps/api
+
+# 2. Apply. The confirm target is printed by the dry run ("Target: ...") and by
+#    the refusal message; it is <hosts>/<database> with credentials removed.
+npm run migrate:hot-query-indexes -w apps/api -- \
+  --apply --confirm-target=<hosts>/<database>
+
+# 3. Re-run the dry run: every row must read READY (or EQUIVALENT).
+npm run migrate:hot-query-indexes -w apps/api
+```
+
+`--apply` calls `createIndex` only, one index at a time, and re-reads
+`listIndexes` after each build before starting the next. It never drops,
+hides, or rebuilds an index. It refuses, before creating anything, when any
+row is `CONFLICT` (the name is taken by a different definition) or `BLOCKED`
+(the collection has a non-simple default collation). A second run is a no-op.
+
+**Build impact.** Index builds on MongoDB 4.2+ hold an exclusive collection
+lock only briefly at the start and end, so reads and writes continue during
+the scan. Each build scans the whole collection and can use up to
+`maxIndexBuildMemoryUsageMegabytes` (200 MB default), which is why the runner
+builds one at a time. On a replica set a build commits only when every
+data-bearing voting member has finished, so a lagging secondary delays it.
+`conversions` (~48.9k docs at the 2026-08-16 attestation) is the largest and
+runs last. Run in a low-traffic window.
+
+**Rollback.** None is expected: the change is additive and no query depends on
+an index existing. If an index has to go, drop it by name in a reviewed window,
+and remove its schema declaration first so the next boot does not rebuild it.
+
+**After applying**, record the date, target and the final dry-run output here,
+and move the rows into the attested inventory above.
+
 ## How to re-attest
 
 Run `listIndexes` (or `db.<collection>.getIndexes()`) against the production
-database for `users`, `conversions`, `user_identities`, and `deeplinks`, and
-update this document with the date and any drift. Do not trust schema
+database for `users`, `conversions`, `user_identities` and `deeplinks` (plus
+`points`, `favoriteoffers` and `offers` once the pending rows above are
+applied), and update this document with the date and any drift. Do not trust schema
 declarations or code comments as a substitute.
