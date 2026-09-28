@@ -2220,6 +2220,13 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
         if (pending?.idToken) {
           clearPendingFirebaseSocialRedirect(busyProviderId);
           clearNativeReturnAutoStarted(busyProviderId);
+          // The form stays interactive while the redirect result (and, since
+          // #2920, its module chunk) loads. If the member started phone, email
+          // or another provider in that window, that flow owns the in-flight
+          // lock: exchanging this token too would run a second sign-in.
+          if (isAuthOperationInFlight()) {
+            return;
+          }
           authOperationInFlightRef.current = true;
           setSocialBusyProviderId(busyProviderId);
           setProviderError(null);
@@ -2343,8 +2350,10 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
         });
         emitLoginFailed(busyProviderId, kind);
         haptics.error();
-        authOperationInFlightRef.current = false;
-        setSocialBusyProviderId(null);
+        // Do not release the in-flight lock or busy state here. The resume
+        // only takes the lock inside the token branch, whose own finally
+        // releases it; reaching this catch means the lock (if held) belongs to
+        // a phone, email or social flow the member started meanwhile.
       }
     })();
     // Once on mount for redirect resume + optional nativeReturn auto-start.

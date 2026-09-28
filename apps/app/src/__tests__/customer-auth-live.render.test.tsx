@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import {
   act,
+  configure,
   fireEvent,
   render,
   screen,
@@ -100,6 +101,20 @@ vi.mock("@mobile/auth/session", async (importOriginal) => {
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import {
+  consumePendingAgeAttestation,
+  consumePendingPrivacyAcceptance,
+} from "@mobile/auth/pendingAgeAttestation";
+
+// The screen imports its auth modules on first use (Play age check, in-app
+// browser breakout, Firebase seams). The first test to reach each import pays
+// its transform cost inside a `waitFor`, and under machine load that exceeded
+// the 1s default. A test that timed out there left its sign-in flow running
+// into the next test, where it called the social mock (the "not to be called"
+// flake) and parked the 20+/consent flags (every later "Verification code"
+// miss). A wider budget still fails a condition that
+// never holds; it only stops cold imports from failing healthy tests.
+configure({ asyncUtilTimeout: 10_000 });
 
 function readStoredSession(): Record<string, unknown> | null {
   const raw = window.localStorage.getItem(mobileSessionStorageKey);
@@ -130,6 +145,22 @@ function submitPhone() {
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
+function submitEmailSignIn() {
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I have read and understand Privacy Notice and Terms of Service",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
+  fireEvent.change(screen.getByLabelText("Email address"), {
+    target: { value: "user@example.com" },
+  });
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "password123" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+}
+
 function advanceResendCountdown() {
   for (let elapsed = 0; elapsed < 59; elapsed += 1) {
     act(() => {
@@ -144,6 +175,16 @@ function advanceSeconds(seconds: number) {
       vi.advanceTimersByTime(1000);
     });
   }
+}
+
+// Social sign-in parks the 20+/consent flags (module memory + sessionStorage)
+// before leaving for the provider. A leftover flag pre-checks consent in the
+// next test, so the helper's checkbox click turns it off and the phone send
+// never happens.
+function clearPendingAuthFlags() {
+  consumePendingAgeAttestation();
+  consumePendingPrivacyAcceptance();
+  window.sessionStorage.clear();
 }
 
 function expectButtonDisabled(button: HTMLElement, disabled: boolean) {
@@ -162,6 +203,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     window.localStorage.clear();
+    clearPendingAuthFlags();
     routerPush.mockClear();
     routerReplace.mockClear();
     sendPhoneOtp.mockReset();
@@ -188,6 +230,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     vi.useRealTimers();
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    clearPendingAuthFlags();
   });
 
   it("backend mode > submitting a valid phone > sends a Firebase OTP to the normalized E164 number and shows the OTP step", async () => {
@@ -514,7 +557,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     fireEvent.click(socialButton);
     expect(screen.getByLabelText("Email address")).toBeTruthy();
     expect(screen.queryByPlaceholderText("Phone Number")).toBeNull();
-    expect(signInWithSocialProvider).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveEmail({ idToken: "email-id-token" });
@@ -522,6 +564,105 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(routerReplace).toHaveBeenCalledWith("/");
     });
+    // The social mock is reached only after several awaits, so a sync check
+    // right after the click cannot see a bypassed guard. A tap that got
+    // through would also have marked Google busy; that state outlives the
+    // email flow, so Google re-enabling proves the tap never started a flow.
+    await waitFor(() => {
+      expectButtonDisabled(socialButton, false);
+    });
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
+
+  it("backend mode > a redirect result that lands while email sign-in is pending > does not start a second exchange", async () => {
+    let resolveResume!: (value: { idToken: string } | null) => void;
+    completeFirebaseSocialRedirect.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResume = resolve;
+      }),
+    );
+    let resolveEmail!: (value: { idToken: string }) => void;
+    signInWithEmail.mockReturnValue(
+      new Promise((resolve) => {
+        resolveEmail = resolve;
+      }),
+    );
+    exchangeFirebaseIdToken.mockResolvedValue({ access_token: "email-token" });
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    await waitFor(() => {
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalled();
+    });
+    submitEmailSignIn();
+    await waitFor(() => {
+      expect(signInWithEmail).toHaveBeenCalled();
+    });
+
+    // The Firebase redirect result arrives after the member chose email.
+    await act(async () => {
+      resolveResume({ idToken: "redirect-id-token" });
+    });
+    await act(async () => {
+      resolveEmail({ idToken: "email-id-token" });
+    });
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/");
+    });
+
+    expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(1);
+    expect(exchangeFirebaseIdToken).toHaveBeenCalledWith(
+      expect.objectContaining({ idToken: "email-id-token" }),
+    );
+  });
+
+  it("backend mode > a redirect resume that fails while email sign-in is pending > keeps the sign-in lock held", async () => {
+    let rejectResume!: (error: Error) => void;
+    completeFirebaseSocialRedirect.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectResume = reject;
+      }),
+    );
+    let resolveEmail!: (value: { idToken: string }) => void;
+    signInWithEmail.mockReturnValue(
+      new Promise((resolve) => {
+        resolveEmail = resolve;
+      }),
+    );
+    // A tap that got through would park here, holding Google busy.
+    signInWithSocialProvider.mockReturnValue(new Promise(() => {}));
+    exchangeFirebaseIdToken.mockResolvedValue({ access_token: "email-token" });
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    await waitFor(() => {
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalled();
+    });
+    submitEmailSignIn();
+    await waitFor(() => {
+      expect(signInWithEmail).toHaveBeenCalled();
+    });
+
+    await act(async () => {
+      rejectResume(new Error("redirect resume failed"));
+    });
+    // The disabled Pressable already swallows a later tap, so probe the lock
+    // itself: form handlers keep refusing edits only while it is still held.
+    const emailInput = screen.getByLabelText("Email address") as HTMLInputElement;
+    fireEvent.change(emailInput, { target: { value: "other@example.com" } });
+    expect(emailInput.value).toBe("user@example.com");
+    const socialButton = screen.getByRole("button", { name: "Google" });
+    expectButtonDisabled(socialButton, true);
+    fireEvent.click(socialButton);
+
+    await act(async () => {
+      resolveEmail({ idToken: "email-id-token" });
+    });
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/");
+    });
+    await waitFor(() => {
+      expectButtonDisabled(socialButton, false);
+    });
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
   it("backend mode > submitting the received code > confirms it, exchanges the Firebase token, persists the session, and navigates", async () => {
