@@ -77,6 +77,8 @@ changing. Add or remove the matching row in the same PR.
 | 45  | `flash-sale/flash-sale-admin.service.ts:625` FlashSaleAdminService.inTransaction (callers: create 235, u…                           | market-config / W1        | yes          | The market's flash_sale_market_locks row {_id: market}: every enabled save bumps rev insi… | READ COMMITTED. Seed flash_sale_market_locks(market PRIMARY KEY) with INSERT ... ON CONFLICT DO NOTHING, as t… | none                |
 | 46  | `floating-widget/floating-widget.service.ts:391` FloatingWidgetService.inTransaction (caller: replaceSet 179)                       | market-config / W1        | yes          | The per-market singleton floating_widget_sets document, keyed {key: market} with a unique… | READ COMMITTED. INSERT INTO floating_widget_sets (key, market, widgets) VALUES ($1, $1, '[]') ON CONFLICT (ke… | none                |
 | 47  | `daily-checkin/testing/fake-mongo.ts:210` FakeSession.withTransaction (spec-only in-memory test doubl…                              | test double / none        | n/a          | Emulated only: an insert that collides with another session's uncommitted write, or an up… | Not ported. When the Daily Rewards claim moves to Postgres, prove it with concurrency tests against a real Po… | none                |
+| 48  | `point/referral-programme.service.ts:603` ReferralProgrammeService settings save (#2598)                                            | referral / W6             | yes          | WriteConflict on the referralprogrammes singleton                                          | SELECT ... FOR UPDATE, diff, UPDATE, audit INSERT                                                              | none                |
+| 49  | `admin/referrals/referral-attribution-repair.service.ts:184` inviter repair and undo (#2608)                                        | referral / W6             | yes          | Conditional update of the referee + unique repair-chain index                              | Referee FOR UPDATE, conditional UPDATE, chained INSERT                                                         | none                |
 
 ## Site details
 
@@ -691,6 +693,32 @@ changing. Add or remove the matching row in the same PR.
 - **Concurrency test to write first:** none; it is test infrastructure. The claim's own concurrency test is listed under site 7.
 - **Risks:** Specs that pass on this double do not prove behaviour under READ COMMITTED or under real snapshot isolation. Do not cite them as port evidence. If a production import of this file ever appears, it becomes a real site and needs a full entry.
 
+### 48. `apps/api/src/point/referral-programme.service.ts:603` — ReferralProgrammeService settings save (#2598)
+
+- **Protects:** An admin change to the referral programme singleton (ceiling, window, pause, wording) and its `referral_programme.updated` admin activity row commit together, so every applied change has exactly one audit row naming the value the payout engine used before it.
+- **Cluster / wave:** referral / W6
+- **Reads:** `referralprogrammes (current settings, read before the transaction to compute the change list)`
+- **Writes:** `referralprogrammes (updateOne {} upsert, the singleton)`, `admin_activity_events (appendRequired, only when a value changed)`
+- **Serializes today on:** The singleton `referralprogrammes` document. Two concurrent saves write the same document and hit WriteConflict; the driver's withTransaction retry re-runs the body.
+- **Mongo semantics relied on:** WriteConflict on the singleton plus withTransaction retry. The change list is computed before the transaction, so a retried save can record a "from" value that a concurrent save already replaced. Falls back to a plain upsert with no audit when no session or audit service is available (test and script contexts).
+- **External I/O inside the transaction:** none.
+- **Postgres approach:** READ COMMITTED. SELECT ... FROM referral_programme WHERE id=1 FOR UPDATE, compute the change list from that row, UPDATE, then the audit INSERT, so "from" is always the value this save replaced.
+- **Concurrency test to write first:** referral_programme_concurrent_save: two admins change the ceiling at once. Invariant: the final value is one of the two, and the two audit rows chain (the later row's "from" equals the earlier row's "to").
+- **Risks:** (a) The pre-transaction diff can mislabel "from" under a race, as noted above; the Postgres port fixes it with the row lock. (b) admin_activity_events is written inside the transaction; see couplings.
+
+### 49. `apps/api/src/admin/referrals/referral-attribution-repair.service.ts:184` — ReferralAttributionRepairService.transaction (#2608 repair and undo)
+
+- **Protects:** Adding a missing inviter to a referee (or undoing that repair) together with its hash-chained `referral_attribution_repairs` record and admin activity row. The user update only matches while the referee still has no inviter (repair) or still has the repaired inviter (undo), so a repair can never overwrite an existing inviter.
+- **Cluster / wave:** referral / W6
+- **Reads:** `users (referee and inviter)`, `referral_attribution_repairs (previous record for the hash chain)`, `referral bonus ledger (paid-reward check that blocks the repair)`
+- **Writes:** `users (conditional update of referred_by)`, `referral_attribution_repairs (append, unique chain index)`, `admin_activity_events (appendRequired)`
+- **Serializes today on:** The referee `users` document (conditional update) and the unique index on the repair chain. A concurrent append that loses the chain position raises 11000; the outer loop retries the whole transaction up to CHAIN_RETRY_LIMIT times.
+- **Mongo semantics relied on:** WriteConflict on the referee document plus withTransaction retry; duplicate-key (11000) on the chain index retried by the service's own loop with a fresh session.
+- **External I/O inside the transaction:** none.
+- **Postgres approach:** READ COMMITTED. SELECT the referee FOR UPDATE, check the paid-reward guard, UPDATE users SET referred_by=$1 WHERE id=$2 AND referred_by IS NULL (repair) or = $repaired (undo), INSERT the repair record with the chain predecessor taken under a per-chain advisory lock (or a UNIQUE (chain_seq) constraint with retry), then the audit INSERT.
+- **Concurrency test to write first:** attribution_repair_race: two admins repair the same referee with different inviters at once. Invariant: exactly one repair commits, the other is refused; the repair log stays a valid hash chain; exactly one audit row per committed repair.
+- **Risks:** (a) The paid-reward check reads the bonus ledger; a bonus paid between the check and the commit is not covered unless the ledger write takes the same referee lock. (b) admin_activity_events is written inside the transaction; see couplings.
+
 ## Cross-wave couplings (wave-plan implications)
 
 A transaction that writes or reads another wave's collection cannot split across stores. Each item below needs an explicit decision (move the tables together, or change the operation) before its waves are scheduled.
@@ -746,6 +774,7 @@ These scripts under `apps/api/scripts/` also open Mongo transactions. Each is po
   "apps/api/src/admin/admin-invite.service.ts": 1,
   "apps/api/src/admin/admin.service.ts": 2,
   "apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts": 1,
+  "apps/api/src/admin/referrals/referral-attribution-repair.service.ts": 1,
   "apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts": 2,
   "apps/api/src/admin/user-admin/user-admin-service.ts": 1,
   "apps/api/src/admin/wallets/wallets.service.ts": 2,
@@ -758,6 +787,7 @@ These scripts under `apps/api/scripts/` also open Mongo transactions. Each is po
   "apps/api/src/floating-widget/floating-widget.service.ts": 1,
   "apps/api/src/legal-documents/legal-document.service.ts": 7,
   "apps/api/src/point/point.service.ts": 1,
+  "apps/api/src/point/referral-programme.service.ts": 1,
   "apps/api/src/policy/category-integrity.service.ts": 6,
   "apps/api/src/policy/policy-aggregate.service.ts": 2,
   "apps/api/src/policy/policy-integrity-fence.service.ts": 1,
