@@ -178,6 +178,31 @@ function transactionFromApi(value: unknown): Transaction {
   } as Transaction;
 }
 
+/** `user_id` / `tier_id` arrive populated, or as a bare id if the ref is gone. */
+function refId(value: unknown): string {
+  return String(isRecord(value) ? (value._id ?? "") : (value ?? ""));
+}
+
+function userMembershipFromApi(value: unknown): UserMembership {
+  const row = isRecord(value) ? value : {};
+  const user = isRecord(row.user_id) ? row.user_id : {};
+  const tier = isRecord(row.tier_id) ? row.tier_id : {};
+  return {
+    userId: String(row.userId ?? refId(row.user_id)),
+    userName: String(row.userName ?? user.username ?? ""),
+    email: String(row.email ?? user.email ?? ""),
+    tierId: String(row.tierId ?? refId(row.tier_id)),
+    tierName: String(row.tierName ?? tier.name ?? ""),
+    startDate: String(row.startDate ?? row.start_date ?? ""),
+    expiryDate: String(row.expiryDate ?? row.end_date ?? ""),
+    autoRenew:
+      typeof row.autoRenew === "boolean"
+        ? row.autoRenew
+        : row.will_renew === true,
+    status: String(row.status ?? "") as UserMembership["status"],
+  };
+}
+
 function trackingLinkFromApi(value: unknown): TrackingLinkRow {
   const row = isRecord(value) ? value : {};
   return {
@@ -397,13 +422,11 @@ export async function getMembershipUsers(params: {
   sort?: string;
   autoRenew?: string;
 }) {
-  const { data } = await client.get<Paginated<UserMembership>>(
-    "/admin/membership/users",
-    {
-      params: qp(params),
-    },
-  );
-  return paginated<UserMembership>(data, params);
+  const { data } = await client.get<unknown>("/admin/membership/users", {
+    params: qp(params),
+  });
+  const page = paginated<unknown>(data, params);
+  return { ...page, data: page.data.map(userMembershipFromApi) };
 }
 
 export async function getTrackingLinks(params: {

@@ -43,10 +43,6 @@ const qk = {
   ) => ["admin", "membership", "users", p, s, tier, filter, status] as const,
 };
 
-// The Members table is scoped to GoGoPass Plus members who are active, paused, or
-// previously purchased (cancelled/expired) — i.e. everyone except "pending".
-const MEMBER_STATUSES = "active,paused,cancelled,expired";
-
 const emptyTier: Omit<MembershipTier, "id" | "memberCount"> = {
   name: "",
   description: "",
@@ -100,10 +96,9 @@ export default function MembershipManagement() {
         limit: 10,
         search: debouncedSearch,
         tierId: plusTierId,
+        // The API takes one status, or none for every status (#2887).
         status:
-          memberFilter === "status"
-            ? memberStatus || MEMBER_STATUSES
-            : MEMBER_STATUSES,
+          memberFilter === "status" ? memberStatus || undefined : undefined,
         autoRenew:
           memberFilter === "autorenew-yes"
             ? "true"
@@ -300,7 +295,6 @@ export default function MembershipManagement() {
               >
                 <option value="">All statuses</option>
                 <option value="active">Active</option>
-                <option value="paused">Paused</option>
                 <option value="cancelled">Cancelled</option>
                 <option value="expired">Expired</option>
               </SortByDropdown>
