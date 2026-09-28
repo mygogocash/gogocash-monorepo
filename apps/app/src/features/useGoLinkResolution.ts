@@ -4,6 +4,7 @@ import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
   trackCashbackActivationStarted,
+  trackGoLinkPasteResolved,
   type CashbackActivationDetailArgs,
 } from "@mobile/analytics/events";
 // #1464 — the one navigation primitive on the click-out money path. On web it
@@ -149,6 +150,25 @@ export function useGoLinkResolution(
     let active = true;
     setMatch({ offer: null, status: "loading" });
     setProductPreview(EMPTY_PRODUCT_PREVIEW);
+    // #2587 slice 0 — measured once per settled paste, never per render. Only
+    // the live run reports: a run superseded by a newer href stays silent.
+    let brandToken: string | null = null;
+    let wasShortLink = false;
+    const reportSettled = (
+      status: Exclude<GoLinkResolutionState["status"], "loading">,
+      extra: {
+        unmatchedReason?: "no_brand_token" | "no_catalog_match" | "resolution_error";
+        isXtra?: boolean;
+      } = {},
+    ) => {
+      if (!active) return;
+      try {
+        trackGoLinkPasteResolved({ status, brandToken, wasShortLink, ...extra });
+      } catch {
+        // Best-effort: a telemetry failure must never reach the resolver's
+        // catch and turn an earning paste into "not supported".
+      }
+    };
     (async () => {
       try {
         // #1410 — the paste validator accepts scheme-less values, but every
@@ -158,15 +178,17 @@ export function useGoLinkResolution(
         const targetHref = normalizeGoLinkUrl(href) ?? href;
         // Brand token first — without one there is nothing to match, and we
         // must not scrape an unscoped page-1 catalog (Shopee TH is on page 2).
-        const brandToken = goLinkBrandTokenFromUrl(targetHref);
+        brandToken = goLinkBrandTokenFromUrl(targetHref);
         if (!brandToken) {
           if (active) {
             setMatch({ offer: null, status: "unmatched" });
           }
+          reportSettled("unmatched", { unmatchedReason: "no_brand_token" });
           return;
         }
 
         const catalogParams = buildGoLinkCatalogQuery({ brandToken, region: catalogCountry });
+        const token = brandToken;
         const catalogPromise = fetch(
           `${env.apiUrl}/offer?${catalogParams.toString()}`,
           { headers: { Accept: "application/json" } },
@@ -194,6 +216,7 @@ export function useGoLinkResolution(
         let preResolvedPreview: GoLinkProductPreview | null = null;
         let matchUrl = targetHref;
         if (goLinkTargetRequiresResolution(targetHref)) {
+          wasShortLink = true;
           preResolvedPreview = await fetchGoLinkPreview({
             apiUrl: env.apiUrl,
             url: targetHref,
@@ -212,6 +235,7 @@ export function useGoLinkResolution(
               // still the short host.
               setProductPreview(preResolvedPreview);
             }
+            reportSettled("link_unresolved");
             // The catalog fetch raced ahead of this walk and nothing below
             // will await it now — detach it so its rejection (offline, API
             // outage) is consumed instead of surfacing as unhandled.
@@ -232,7 +256,7 @@ export function useGoLinkResolution(
         const shopId = parseShopeeShopIdFromUrl(matchUrl);
         if (
           shopId &&
-          shouldLookupGoLinkXtraShop({ brandToken, region: catalogCountry }) &&
+          shouldLookupGoLinkXtraShop({ brandToken: token, region: catalogCountry }) &&
           isInvolveXtraShopsEnabled()
         ) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
@@ -277,7 +301,7 @@ export function useGoLinkResolution(
          * Xtra rows are empty. That exception is explicit and shop-scoped.
          */
         const requiresCoverage = goLinkProductRequiresXtraCoverage({
-          brandToken,
+          brandToken: token,
           // The expanded destination, never the pasted short form — judging
           // the pasted form is how the reported short link bypassed the gate.
           url: matchUrl,
@@ -297,17 +321,23 @@ export function useGoLinkResolution(
           xtraOffer ??
           (requiresCoverage && !allowParentProductMint ? null : parentOffer);
 
+        const status = offer
+          ? "matched"
+          : requiresCoverage
+            ? xtraLookup.failed
+              ? "coverage_check_failed"
+              : "product_not_covered"
+            : "unmatched";
+        reportSettled(
+          status,
+          status === "matched"
+            ? { isXtra: offer?.isXtra === true }
+            : status === "unmatched"
+              ? { unmatchedReason: "no_catalog_match" }
+              : {},
+        );
         if (active) {
-          setMatch({
-            offer,
-            status: offer
-              ? "matched"
-              : requiresCoverage
-                ? xtraLookup.failed
-                  ? "coverage_check_failed"
-                  : "product_not_covered"
-                : "unmatched",
-          });
+          setMatch({ offer, status });
           // GGC-331 — a fail-closed coverage verdict used to drop the walk, so
           // the modal footer cited the pasted short host after a successful
           // expand and read as a host-mismatch bug. Keep the destination that
@@ -332,6 +362,7 @@ export function useGoLinkResolution(
           setMatch({ offer: null, status: "unmatched" });
           setProductPreview(EMPTY_PRODUCT_PREVIEW);
         }
+        reportSettled("unmatched", { unmatchedReason: "resolution_error" });
       }
     })();
     return () => {

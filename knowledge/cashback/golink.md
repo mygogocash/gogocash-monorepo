@@ -44,6 +44,20 @@ Do **not** use `host.includes(needle)` — that over-matches
 `golink-host-alias-parity.test.ts` (lists stay in two apps because the API does
 not runtime-load `@gogocash/contracts`).
 
+A preview walk that redirected and then got a non-2xx at the destination still
+returns `resolvedUrl` (Open Graph fields null), so the client judges the real
+destination instead of failing as `link_unresolved` (#2587). A non-2xx on the
+first request, with no redirect, still returns all-null.
+
+## Funnel measure (#2587 slice 0)
+
+Every settled paste emits one `golink_paste_resolved` event: `status`
+(`matched`, `unmatched`, `product_not_covered`, `coverage_check_failed`,
+`link_unresolved`, or `invalid_url` for a paste rejected before resolution),
+`brand_token`, `unmatched_reason` (`no_brand_token`, `no_catalog_match`,
+`resolution_error`), `is_xtra` and `was_short_link`. No URL rides on it. The
+emit is best-effort and cannot change the resolution.
+
 ## Live-flow requirements
 
 Resolution is skipped unless `accountDataSource === "backend"`. Minting needs an
