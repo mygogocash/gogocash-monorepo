@@ -56,6 +56,17 @@ vi.mock("@mobile/hooks/useReducedMotion", () => ({
   useReducedMotion: () => true,
 }));
 
+// #2587 slice 0 — a paste rejected before resolution is still a paste the
+// funnel must count, as `invalid_url`.
+const { trackGoLinkPasteResolved } = vi.hoisted(() => ({
+  trackGoLinkPasteResolved: vi.fn(),
+}));
+
+vi.mock("@mobile/analytics/events", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/analytics/events")>()),
+  trackGoLinkPasteResolved,
+}));
+
 const routerMock = vi.hoisted(() => ({
   back: vi.fn(),
   canGoBack: () => false,
@@ -102,6 +113,7 @@ beforeEach(() => {
   clipboardState.calls = 0;
   routerMock.push.mockClear();
   routerMock.replace.mockClear();
+  trackGoLinkPasteResolved.mockClear();
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -169,6 +181,23 @@ describe("CustomerGoLinkScreen v2 > the screen's own paste handler and errors", 
     expect(screen.getByTestId("golink-v2-paste-value").textContent).toBe("agoda");
     expect(screen.queryByTestId("golink-v2-result")).toBeNull();
     expect(clipboardState.calls).toBe(1);
+  });
+
+  it("given a value that is not a link > when Paste and Go is tapped > then the paste is counted as invalid_url", async () => {
+    renderScreen("v2");
+    await pasteAndGo("agoda");
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.brandNameError)).toBeTruthy());
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledTimes(1);
+    expect(trackGoLinkPasteResolved).toHaveBeenCalledWith({ status: "invalid_url" });
+  });
+
+  it("given an empty clipboard > when Paste and Go is tapped > then nothing is counted as a paste", async () => {
+    renderScreen("v2");
+    await pasteAndGo(null);
+
+    await waitFor(() => expect(screen.getByText(webGoLinkFeature.emptyError)).toBeTruthy());
+    expect(trackGoLinkPasteResolved).not.toHaveBeenCalled();
   });
 });
 

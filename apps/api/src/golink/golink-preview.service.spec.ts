@@ -160,6 +160,36 @@ describe('fetchGoLinkPreview', () => {
     );
   });
 
+  /*
+   * #2587 slice 2 — a walk that redirected to its destination and then got a
+   * non-2xx there (a marketplace bot wall, a 404 product page) has still learned
+   * where the link lands. Discarding that turned a resolvable short link into
+   * `link_unresolved`. Only the Open Graph fields are unknown.
+   */
+  it('keeps the resolved destination when the final hop answers non-2xx (#2587)', async () => {
+    const redirect = response(302, {
+      location: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+    });
+    const blocked = response(403);
+    const previewNetwork = network({ responses: [redirect, blocked] });
+
+    await expect(
+      fetchGoLinkPreview('https://s.shopee.co.th/3LPkLZg1iP', previewNetwork),
+    ).resolves.toEqual({
+      ...EMPTY_PREVIEW,
+      resolvedUrl: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+    });
+    expect(blocked.dispose).toHaveBeenCalled();
+  });
+
+  it('still reports nothing when the first request answers non-2xx without redirecting (#2587)', async () => {
+    const previewNetwork = network({ responses: [response(404)] });
+
+    await expect(
+      fetchGoLinkPreview('https://s.shopee.co.th/3LPkLZg1iP', previewNetwork),
+    ).resolves.toEqual(EMPTY_PREVIEW);
+  });
+
   it('reports the requested URL as resolved when nothing redirected (#1410)', async () => {
     const success = response(200, {
       chunks: [Buffer.from('<meta property="og:title" content="Direct" />')],

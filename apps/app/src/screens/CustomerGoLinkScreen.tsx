@@ -39,6 +39,7 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
+import { trackGoLinkPasteResolved } from "@mobile/analytics/events";
 import { readClipboardResult } from "@mobile/lib/clipboard";
 import {
   getGoLinkSourceHost,
@@ -367,6 +368,7 @@ export function CustomerGoLinkScreen({
     setGoLinkInput(nextGoLinkInput);
 
     if (!isValidGoLinkUrl(nextGoLinkInput)) {
+      trackGoLinkPasteResolved({ status: "invalid_url" });
       setGoLinkError(
         looksLikeGoLinkBrandName(nextGoLinkInput)
           ? webGoLinkFeature.brandNameError
