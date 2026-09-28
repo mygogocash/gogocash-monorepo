@@ -430,7 +430,8 @@ function ActivitySegmentV2({
  * total ("Messages 3", spoken "Messages, 3 unread"); no count when the server
  * has not answered. Switching is instant: menu-root content never slides.
  * Labels fit like chrome (`fitLabels`): three tabs with "Messages 99+" (or
- * "Tin nhắn 99+") are tight at 320dp, and more so at large text.
+ * "Tin nhắn 99+") are tight at 320dp, and more so at large text. Native
+ * shrinks a label to fit; web wraps a phrase between its words.
  */
 export function MessageModuleTabsV2({ hub }: { readonly hub: ActivityHub }) {
   const tc = useCopy();

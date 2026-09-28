@@ -18,10 +18,25 @@ import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { springConfig } from "@mobile/theme/reanimatedMotion";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
-import { v2ChromeLabelMaxFontScale, v2Shape } from "@mobile/theme/v2Tokens";
+import {
+  v2ChromeLabelLines,
+  v2ChromeLabelMaxFontScale,
+  v2Shape,
+} from "@mobile/theme/v2Tokens";
 
 /** The smallest a `fitLabels` label shrinks to before it truncates (native). */
 export const PILL_TAB_FIT_MIN_FONT_SCALE = 0.75;
+
+/**
+ * Lines a `fitLabels` label may take. Native keeps one line and shrinks it to
+ * fit. react-native-web ignores `adjustsFontSizeToFit`, so on web a phrase
+ * ("Messages 99+", "Tin nhắn 99+") or a Thai label wraps between its words
+ * instead of ending in an ellipsis, following the chrome convention in
+ * `v2ChromeLabelLines`. A single Latin word stays on one line either way.
+ */
+export function pillTabFitLabelLines(label: string, os: string = Platform.OS): 1 | 2 {
+  return os === "web" ? v2ChromeLabelLines(label) : 1;
+}
 
 export type PillTabOption<T extends string> = {
   readonly id: T;
@@ -50,9 +65,10 @@ export function PillTabs<T extends string>({
   readonly accessibilityLabel: string;
   /**
    * Chrome-style labels for a crowded control (three tabs with a count at
-   * 320dp): capped like the bottom bar's labels at large text, and shrunk to
-   * fit on native before they truncate. Off by default, so other callers keep
-   * today's text.
+   * 320dp): capped like the bottom bar's labels at large text, shrunk to fit
+   * on native before they truncate, and wrapped between words on web (see
+   * `pillTabFitLabelLines`). Off by default, so other callers keep today's
+   * text.
    */
   readonly fitLabels?: boolean;
   readonly testID?: string;
@@ -98,6 +114,7 @@ export function PillTabs<T extends string>({
       ) : null}
       {options.map((option) => {
         const selected = option.id === value;
+        const lines = fitLabels ? pillTabFitLabelLines(option.label) : 1;
         return (
           <Pressable
             key={option.id}
@@ -119,9 +136,10 @@ export function PillTabs<T extends string>({
               adjustsFontSizeToFit={fitLabels || undefined}
               maxFontSizeMultiplier={fitLabels ? v2ChromeLabelMaxFontScale : undefined}
               minimumFontScale={fitLabels ? PILL_TAB_FIT_MIN_FONT_SCALE : undefined}
-              numberOfLines={1}
+              numberOfLines={lines}
               style={[
                 styles.label,
+                lines > 1 ? styles.wrappedLabel : null,
                 { color: selected ? colors.onPrimary : colors.ink },
               ]}
             >
@@ -159,5 +177,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "700",
+  },
+  // A label that wraps on web stays centred under the sliding pill.
+  wrappedLabel: {
+    textAlign: "center",
   },
 });
