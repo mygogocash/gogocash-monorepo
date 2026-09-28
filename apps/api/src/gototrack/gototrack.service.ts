@@ -3,6 +3,7 @@ import {
   BadRequestException,
   HttpException,
   Injectable,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -17,6 +18,10 @@ import { activationDetailProperties } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { InvolveService } from 'src/involve/involve.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import {
+  TrackingTapContext,
+  TrackingTapService,
+} from 'src/tracking-tap/tracking-tap.service';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
@@ -266,6 +271,8 @@ export class GototrackService {
     private readonly userSettingsModel: Model<GototrackUserSettingsDocument>,
     private readonly involveService: InvolveService,
     private readonly analytics: AnalyticsService,
+    // #2873 — optional: unwired means "not recorded", never a failed activate.
+    @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
 
   async listMerchants() {
@@ -510,9 +517,47 @@ export class GototrackService {
     };
   }
 
+  /**
+   * #2873 — records one tracking-tap row per activation attempt (success or
+   * failure) and returns the untouched outcome. The offer identity is filled
+   * in once the server resolves it, so a refusal before that point is still
+   * recorded, just without an offer.
+   */
   async activate(
     userId: string,
     request: ActivationRequestDto,
+  ): Promise<ActivationResponse> {
+    const tap: TrackingTapContext = {
+      flow: 'gototrack_activate',
+      partner: 'involve',
+      userId,
+      offerId: null,
+      merchantId: null,
+      startedAtMs: Date.now(),
+    };
+    let response: ActivationResponse;
+    try {
+      response = await this.activateUnrecorded(userId, request, tap);
+    } catch (error) {
+      try {
+        this.trackingTaps?.recordFailure(tap, error);
+      } catch {
+        // Telemetry only; the caller gets the original error.
+      }
+      throw error;
+    }
+    try {
+      this.trackingTaps?.recordSuccess(tap);
+    } catch {
+      // Telemetry only; the caller gets the link.
+    }
+    return response;
+  }
+
+  private async activateUnrecorded(
+    userId: string,
+    request: ActivationRequestDto,
+    tap: TrackingTapContext,
   ): Promise<ActivationResponse> {
     assertGototrackEnabled();
     const validatedUserId = this.validatedUserId(userId);
@@ -528,6 +573,8 @@ export class GototrackService {
       throw new BadRequestException('GoGoTrack tracking is disabled');
     }
     const mintIdentity = await this.resolveMintIdentity(request.merchantId);
+    tap.offerId = mintIdentity.offer_id;
+    tap.merchantId = mintIdentity.network_merchant_id;
     await this.assertDetectionEventMatchesActivation(
       validatedUserId,
       request,

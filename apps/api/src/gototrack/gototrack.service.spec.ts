@@ -51,7 +51,7 @@ function makeQueryResult<T>(value: T) {
   };
 }
 
-function makeService() {
+function makeService(trackingTaps?: unknown) {
   const merchantModel = {
     find: jest
       .fn()
@@ -122,10 +122,12 @@ function makeService() {
       userSettingsModel as any,
       involveService as any,
       analytics as any,
+      trackingTaps as any,
     ),
     activationEventModel,
     detectionEventModel,
     involveService,
+    userSettingsModel,
   };
 }
 
@@ -1964,5 +1966,84 @@ describe('GototrackService activate — Phase D aff_sub2 per-click linkage', () 
     expect(new URL(second.deeplink).searchParams.get('aff_sub2')).toBe(
       second.activationEventId,
     );
+  });
+});
+
+// #2873 — GoGoTrack activate records one tap row per attempt, with the
+// server-derived offer identity, and the recorder never changes the answer.
+describe('GototrackService.activate tracking taps (#2873)', () => {
+  const request = {
+    detectionEventId: TEST_DETECTION_EVENT_ID,
+    merchantId: 'merchant-shopee',
+    offerId: 101,
+    networkMerchantId: 201,
+    source: 'gototrack',
+  } satisfies ActivationRequestDto;
+
+  function taps() {
+    return { recordSuccess: jest.fn(), recordFailure: jest.fn() };
+  }
+
+  it('records a success with the resolved offer and merchant', async () => {
+    const recorder = taps();
+    const { service } = makeService(recorder);
+    await service.activate(TEST_USER_ID, request);
+    expect(recorder.recordSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        flow: 'gototrack_activate',
+        partner: 'involve',
+        userId: TEST_USER_ID,
+        offerId: 101,
+        merchantId: 201,
+      }),
+    );
+    expect(recorder.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it('records a partner failure and rethrows the same shaped error', async () => {
+    const recorder = taps();
+    const { service, involveService } = makeService(recorder);
+    const upstream = Object.assign(new Error('500'), {
+      response: { status: 500, data: { status_code: 500 } },
+    });
+    involveService.createAffiliate.mockRejectedValueOnce(upstream);
+    const error = await service
+      .activate(TEST_USER_ID, request)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(502);
+    expect(recorder.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 101, merchantId: 201 }),
+      error,
+    );
+  });
+
+  it('records a refusal that happens before the offer is resolved', async () => {
+    const recorder = taps();
+    const { service, userSettingsModel } = makeService(recorder);
+    userSettingsModel.findOne.mockReturnValueOnce(
+      makeQueryResult({ user_id: TEST_USER_ID, enabled: false }),
+    );
+    await expect(service.activate(TEST_USER_ID, request)).rejects.toThrow(
+      'GoGoTrack tracking is disabled',
+    );
+    expect(recorder.recordFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ flow: 'gototrack_activate', offerId: null }),
+      expect.anything(),
+    );
+  });
+
+  it('a throwing recorder cannot fail the activation', async () => {
+    const { service } = makeService({
+      recordSuccess: () => {
+        throw new Error('recorder broke');
+      },
+      recordFailure: () => {
+        throw new Error('recorder broke');
+      },
+    });
+    await expect(
+      service.activate(TEST_USER_ID, request),
+    ).resolves.toMatchObject({ deeplink: expect.any(String) });
   });
 });

@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -12,6 +13,10 @@ import { Model } from 'mongoose';
 
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AffiliateTrackingService } from 'src/affiliate/affiliate-tracking.service';
+import {
+  TrackingTapContext,
+  TrackingTapService,
+} from 'src/tracking-tap/tracking-tap.service';
 
 import {
   AttributionEvent,
@@ -67,7 +72,19 @@ export class SponsorGoService {
     @InjectModel(AttributionEvent.name)
     private readonly eventModel: Model<AttributionEventDocument>,
     private readonly tracking: AffiliateTrackingService,
+    // #2873 — optional: unwired means "not recorded", never a failed redirect.
+    @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
+
+  /** Best-effort: the recorder can never throw into the redirect. */
+  private recordTap(tap: TrackingTapContext, error?: unknown): void {
+    try {
+      if (error === undefined) this.trackingTaps?.recordSuccess(tap);
+      else this.trackingTaps?.recordFailure(tap, error);
+    } catch {
+      // Telemetry only; the member's redirect is unaffected.
+    }
+  }
 
   /**
    * Authed path only. Caller must refuse guests before invoking (no event write).
@@ -116,14 +133,29 @@ export class SponsorGoService {
       dest.searchParams.set('sponsor_campaign_id', String(campaign._id));
       location = dest.toString();
     } else {
-      location = await this.mintAndOverlay(
-        link,
-        campaign,
-        mission,
+      // #2873 — one tap row per mint attempt, success or failure.
+      const tap: TrackingTapContext = {
+        flow: 'sponsor_go',
+        partner: String(link.affiliate_network || campaign.source || 'unknown'),
         userId,
-        clickId,
-        code,
-      );
+        offerId: campaign.offer_id ?? null,
+        merchantId: campaign.merchant_id ?? null,
+        startedAtMs: Date.now(),
+      };
+      try {
+        location = await this.mintAndOverlay(
+          link,
+          campaign,
+          mission,
+          userId,
+          clickId,
+          code,
+        );
+      } catch (error) {
+        this.recordTap(tap, error);
+        throw error;
+      }
+      this.recordTap(tap);
     }
 
     // Persist click only after a successful redirect target exists.
