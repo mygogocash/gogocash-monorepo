@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { evaluateLanes, evaluatePush } from "./check-commit-provenance.mjs";
+import { evaluateLanes, evaluatePush, githubApi } from "./check-commit-provenance.mjs";
 
 const script = fileURLToPath(new URL("./check-commit-provenance.mjs", import.meta.url));
 
@@ -351,4 +351,54 @@ test("check-commit-provenance > CLI > given a lane push with no token > then it 
 
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.match(result.stderr, /refusing to report a pass/);
+});
+
+/*
+ * GitHub answers "diff temporarily unavailable due to heavy server load"
+ * (HTTP 500) on compare intermittently. A single transient answer must not
+ * fail the lane check, but a persistent one still has to fail closed.
+ */
+function scriptedFetch(statuses, body = { status: "identical", total_commits: 0, commits: [] }) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const status = statuses[Math.min(calls.length - 1, statuses.length - 1)];
+    return { ok: status >= 200 && status < 300, status, json: async () => body };
+  };
+  return { fetchImpl, calls };
+}
+
+test("githubApi > given a transient HTTP 500 then 200 > then it retries once and returns the compare", async () => {
+  const { fetchImpl, calls } = scriptedFetch([500, 200]);
+  const slept = [];
+  const api = githubApi({ repository: "o/r", token: "t", fetchImpl, sleep: async (ms) => slept.push(ms), retryDelaysMs: [1, 2, 3] });
+  const result = await api.compare("a", "main");
+  assert.equal(result.status, "identical");
+  assert.equal(calls.length, 2);
+  assert.deepEqual(slept, [1]);
+});
+
+test("githubApi > given HTTP 500 on every attempt > then it fails closed after the retries", async () => {
+  const { fetchImpl, calls } = scriptedFetch([500]);
+  const slept = [];
+  const api = githubApi({ repository: "o/r", token: "t", fetchImpl, sleep: async (ms) => slept.push(ms), retryDelaysMs: [1, 2, 3] });
+  await assert.rejects(api.compare("a", "main"), /HTTP 500/);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(slept, [1, 2, 3]);
+});
+
+test("githubApi > given HTTP 429 then 200 > then it retries", async () => {
+  const { fetchImpl, calls } = scriptedFetch([429, 200]);
+  const api = githubApi({ repository: "o/r", token: "t", fetchImpl, sleep: async () => {}, retryDelaysMs: [1, 2, 3] });
+  await api.compare("a", "main");
+  assert.equal(calls.length, 2);
+});
+
+test("githubApi > given HTTP 404 > then it throws at once without retrying", async () => {
+  const { fetchImpl, calls } = scriptedFetch([404]);
+  const slept = [];
+  const api = githubApi({ repository: "o/r", token: "t", fetchImpl, sleep: async (ms) => slept.push(ms), retryDelaysMs: [1, 2, 3] });
+  await assert.rejects(api.commit("deadbeef"), /HTTP 404/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(slept, []);
 });

@@ -185,21 +185,40 @@ export async function evaluateLanes(api) {
   return { violations, notes };
 }
 
-/** Minimal GitHub REST client over fetch; throws on any non-2xx. */
-export function githubApi({ repository, token, fetchImpl = fetch }) {
+/** GitHub answers 5xx ("diff temporarily unavailable due to heavy server load") and 429 transiently. */
+const RETRYABLE_STATUS = (status) => status >= 500 || status === 429;
+export const GITHUB_API_RETRY_DELAYS_MS = [1_000, 3_000, 9_000];
+
+/**
+ * Minimal GitHub REST client over fetch. A transient 5xx/429 is retried with
+ * backoff (GITHUB_API_RETRY_DELAYS_MS); any other non-2xx, and a transient
+ * error that outlasts the retries, still throws, so the check fails closed.
+ */
+export function githubApi({
+  repository,
+  token,
+  fetchImpl = fetch,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  retryDelaysMs = GITHUB_API_RETRY_DELAYS_MS,
+}) {
   const get = async (path) => {
-    const response = await fetchImpl(`https://api.github.com/repos/${repository}/${path}`, {
-      headers: {
-        accept: "application/vnd.github+json",
-        authorization: `Bearer ${token}`,
-        "x-github-api-version": "2022-11-28",
-        "user-agent": "gogocash-commit-provenance",
-      },
-    });
-    if (!response.ok) {
+    for (let attempt = 0; ; attempt += 1) {
+      const response = await fetchImpl(`https://api.github.com/repos/${repository}/${path}`, {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${token}`,
+          "x-github-api-version": "2022-11-28",
+          "user-agent": "gogocash-commit-provenance",
+        },
+      });
+      if (response.ok) return response.json();
+      if (RETRYABLE_STATUS(response.status) && attempt < retryDelaysMs.length) {
+        console.log(`check-commit-provenance: GET ${path} → HTTP ${response.status}; retrying (${attempt + 1}/${retryDelaysMs.length})`);
+        await sleep(retryDelaysMs[attempt]);
+        continue;
+      }
       throw new Error(`GET ${path} → HTTP ${response.status}`);
     }
-    return response.json();
   };
   const toCommit = (c) => ({
     sha: c.sha,
