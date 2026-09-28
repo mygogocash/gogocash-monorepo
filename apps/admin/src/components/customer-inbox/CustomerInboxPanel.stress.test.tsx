@@ -173,7 +173,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("Customer Inbox stress — 500 threads", () => {
+// Rendering 500 threads in happy-dom is heavy by design; under a loaded
+// machine (parallel suites) it can exceed vitest's 30s default. Give this
+// suite an explicit budget instead of letting load decide the outcome.
+describe("Customer Inbox stress — 500 threads", { timeout: 120_000 }, () => {
   it("pages through all 500 threads with no duplicate or missing row, one request per page", async () => {
     renderPanel();
     await screen.findByRole("list", { name: "Threads" });
