@@ -25,9 +25,16 @@ export default function ConversionSubNav() {
   const isAddPage = pathname === "/conversion/add";
   const isTransactionsPage = pathname === "/transactions";
   const isPayoutsPage = pathname === "/referral-payouts";
+  const isHeldPage = pathname === "/conversion/held";
+  const isRefreshPage = pathname === "/conversion/refresh";
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
-  const onList = !isAddPage && !isTransactionsPage && !isPayoutsPage;
+  const onList =
+    !isAddPage &&
+    !isTransactionsPage &&
+    !isPayoutsPage &&
+    !isHeldPage &&
+    !isRefreshPage;
   const listsActive = onList && listTab === "lists";
   const createdActive = onList && listTab === "created";
   const addActive = isAddPage;
@@ -61,6 +68,29 @@ export default function ConversionSubNav() {
         }}
       >
         Created Conversion
+      </Link>
+      {/* #2889: money decisions that used to need a developer script. */}
+      <Link
+        href="/conversion/held"
+        role="tab"
+        aria-selected={isHeldPage}
+        className={tabButtonClass(isHeldPage)}
+        ref={(node) => {
+          if (isHeldPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Held
+      </Link>
+      <Link
+        href="/conversion/refresh"
+        role="tab"
+        aria-selected={isRefreshPage}
+        className={tabButtonClass(isRefreshPage)}
+        ref={(node) => {
+          if (isRefreshPage) scrollAdminSubnavTabIntoView(node);
+        }}
+      >
+        Refresh from partner
       </Link>
       {canAddConversion ? (
         <Link

@@ -50,35 +50,20 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 
+import {
+  classifyQuarantineEvidence,
+  collectionQuarantineEvidenceLookups,
+  maskQuarantineRef,
+  type QuarantineEvidenceBucket,
+} from '../src/involve/quarantine-evidence';
+
 const QUARANTINE_STATUS = 'quarantined';
 const FLAG_REASON = 'unmatched_attribution';
 
-type EvidenceBucket =
-  | 'same_offer'
-  | 'same_brand_other_offer'
-  | 'other_brand_only'
-  | 'no_deeplink'
-  | 'no_user';
-
-/** Last 6 of the id — enough to look up, not enough to identify. */
-function maskId(id: unknown): string {
-  const raw = String(id ?? '');
-  return raw.length <= 6 ? raw : `...${raw.slice(-6)}`;
-}
-
-/**
- * The member behind a quarantined row. `user_id` when the ingest resolved one,
- * otherwise the `user_id:<hex>` tag the network echoes back on `aff_sub1` —
- * the tag whose presence is why #1874 says attribution is not in doubt.
- */
-function resolveUserId(row: {
-  user_id?: unknown;
-  aff_sub1?: unknown;
-}): string | null {
-  if (row.user_id) return String(row.user_id);
-  const match = /user_id[:=]([0-9a-fA-F]{24})/.exec(String(row.aff_sub1 ?? ''));
-  return match ? match[1] : null;
-}
+// The bucketing now lives in src/involve/quarantine-evidence.ts so this review
+// and the admin Held-conversions screen (#2889) classify rows identically.
+type EvidenceBucket = QuarantineEvidenceBucket;
+const maskId = maskQuarantineRef;
 
 async function main(): Promise<void> {
   const uri = process.env.MONGO_URI;
@@ -128,16 +113,17 @@ async function main(): Promise<void> {
       currency: string | null;
     }[] = [];
 
+    const lookups = collectionQuarantineEvidenceLookups({
+      deeplinks,
+      offers,
+    });
+
     for (const row of rows) {
-      const userId = resolveUserId(row as { user_id?: unknown; aff_sub1?: unknown });
       const record = {
         ref: maskId(row._id),
         // The release target. NOT masked, and deliberately so: `conversion_id`
         // identifies the conversion, not the member, and
         // POST /admin/release-quarantined-conversion takes exactly this value.
-        // Masking it left an operator with no path from "the review named
-        // these rows" to "here are the ids to release" — the review half was
-        // unusable by the release half.
         conversion_id: row.conversion_id ?? null,
         offer_id: row.offer_id ?? null,
         quarantined_at: row.createdAt
@@ -145,62 +131,10 @@ async function main(): Promise<void> {
           : null,
         currency: (row.currency as string) ?? null,
       };
-
-      if (!userId) {
-        buckets.no_user += 1;
-        detail.push({ ...record, bucket: 'no_user' });
-        continue;
-      }
-
-      const candidateIds: unknown[] = [userId];
-      try {
-        candidateIds.push(new mongoose.Types.ObjectId(userId));
-      } catch {
-        // Tag was not an ObjectId; the string form is the only lookup key.
-      }
-
-      const links = await deeplinks
-        .find(
-          {
-            $or: [
-              { user_id: { $in: candidateIds } },
-              { owner_id: { $in: candidateIds } },
-            ],
-          },
-          { projection: { offer_id: 1 } },
-        )
-        .toArray();
-
-      if (links.length === 0) {
-        buckets.no_deeplink += 1;
-        detail.push({ ...record, bucket: 'no_deeplink' });
-        continue;
-      }
-      if (links.some((link) => String(link.offer_id) === String(row.offer_id))) {
-        buckets.same_offer += 1;
-        detail.push({ ...record, bucket: 'same_offer' });
-        continue;
-      }
-
-      const convertingOffer = await offers.findOne(
-        { offer_id: row.offer_id },
-        { projection: { brand_id: 1 } },
+      const bucket = await classifyQuarantineEvidence(
+        row as Record<string, unknown>,
+        lookups,
       );
-      const linkedOffers = await offers
-        .find(
-          { offer_id: { $in: [...new Set(links.map((l) => l.offer_id))] } },
-          { projection: { brand_id: 1 } },
-        )
-        .toArray();
-      const sameBrand =
-        convertingOffer?.brand_id != null &&
-        linkedOffers.some(
-          (offer) => String(offer.brand_id) === String(convertingOffer.brand_id),
-        );
-
-      const bucket: EvidenceBucket = sameBrand
-        ? 'same_brand_other_offer'
-        : 'other_brand_only';
       buckets[bucket] += 1;
       detail.push({ ...record, bucket });
     }

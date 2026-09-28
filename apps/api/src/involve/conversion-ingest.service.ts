@@ -5,7 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -1636,6 +1636,41 @@ export class ConversionIngestService {
       restored_status: originalStatus,
       lifecycle_outcome: outcome.outcome,
     };
+  }
+
+  /**
+   * Record an operator's decision to KEEP an `unmatched_attribution` hold
+   * (#2889). Moves no money and no status: the row stays `quarantined`, and a
+   * later reviewed release is still possible, so the decision is reversible.
+   *
+   * Dotted `$set` only, like `persistReleaseRefusal` — never replace `raw`
+   * (it holds `original_conversion_status` and the release record) and never
+   * touch `conversion_status` / `flag_reason`. Conditional on the row still
+   * being an unreleased attribution hold, so a keep can never land on a row
+   * that was released in the meantime. Returns whether it matched.
+   */
+  async recordQuarantineKeep(
+    conversionId: string,
+    keep: { keptBy: string; note: string; now: Date },
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const result = await this.conversionModel.updateOne(
+      {
+        conversion_id: conversionId,
+        conversion_status: QUARANTINE_STATUS,
+        flag_reason: UNMATCHED_ATTRIBUTION_REASON,
+        'raw.released_at': { $exists: false },
+      } as never,
+      {
+        $set: {
+          'raw.hold_kept_at': keep.now.toISOString(),
+          'raw.hold_kept_by': keep.keptBy,
+          'raw.hold_kept_note': keep.note,
+        },
+      } as never,
+      session ? { session } : {},
+    );
+    return result.matchedCount === 1;
   }
 
   /**

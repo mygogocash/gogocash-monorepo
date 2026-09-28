@@ -5,6 +5,28 @@ import { OptimiseService } from 'src/optimise/optimise.service';
 import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 
+/**
+ * `YYYY-MM` → the first and last calendar day of that month (UTC), the range
+ * the Involve cohort reconciliation pulls. Shared by the monthly backstop and
+ * the admin "Refresh from partner" action (#2889) so both pull the same days.
+ */
+export function involveCohortRange(cohort: string): {
+  start_date: string;
+  end_date: string;
+} {
+  const match = /^(\d{4})-(\d{2})$/.exec(cohort);
+  const month = match ? Number(match[2]) : 0;
+  if (!match || month < 1 || month > 12) {
+    throw new Error(`INVALID_COHORT: expected YYYY-MM, got "${cohort}"`);
+  }
+  const year = Number(match[1]);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start_date: `${cohort}-01`,
+    end_date: `${cohort}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
 @Injectable()
 export class JobService {
   private readonly logger = new Logger(JobService.name);
@@ -24,16 +46,16 @@ export class JobService {
     this.end = new Date(this.end_date).toISOString().split('T')[0];
   }
 
-  async syncConversion(
+  /**
+   * Every Involve conversion reported for a date range, all pages. Read-only:
+   * the admin "Refresh from partner" preview (#2889) diffs this against stored
+   * rows before anything is written, and `syncConversion` ingests it.
+   */
+  async fetchInvolveConversionRange(
+    range: { start_date: string; end_date: string },
     conversion_ids?: string,
-    dateRange?: { start_date: string; end_date: string },
-  ) {
-    const defaultStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0];
-    const defaultEnd = new Date().toISOString().split('T')[0];
-    const start = dateRange?.start_date || defaultStart;
-    const end = dateRange?.end_date || defaultEnd;
+  ): Promise<Array<Record<string, unknown>>> {
+    const { start_date: start, end_date: end } = range;
     const allOffers = await this.involveService.getConversionRange(
       {
         page: 1,
@@ -71,6 +93,23 @@ export class JobService {
     }
     this.logger.log(
       `allConversions count [${start}..${end}]: ${allConversions?.length}`,
+    );
+    return allConversions;
+  }
+
+  async syncConversion(
+    conversion_ids?: string,
+    dateRange?: { start_date: string; end_date: string },
+  ) {
+    const defaultStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
+    const defaultEnd = new Date().toISOString().split('T')[0];
+    const start = dateRange?.start_date || defaultStart;
+    const end = dateRange?.end_date || defaultEnd;
+    const allConversions = await this.fetchInvolveConversionRange(
+      { start_date: start, end_date: end },
+      conversion_ids,
     );
 
     if (allConversions?.length === 0) return { ingested: 0 };
@@ -121,15 +160,8 @@ export class JobService {
       const d = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1),
       );
-      const year = d.getUTCFullYear();
-      const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-      const cohort = `${year}-${month}`;
-
-      const start = `${cohort}-01`;
-      const lastDay = new Date(
-        Date.UTC(year, d.getUTCMonth() + 1, 0),
-      ).getUTCDate();
-      const end = `${cohort}-${String(lastDay).padStart(2, '0')}`;
+      const cohort = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      const { start_date: start, end_date: end } = involveCohortRange(cohort);
 
       this.logger.log(
         `Reconciling Involve cohort ${cohort} [${start}..${end}]...`,
