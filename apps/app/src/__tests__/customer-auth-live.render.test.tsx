@@ -82,7 +82,7 @@ vi.mock("@mobile/auth/emailPasswordAuth", () => ({
 // Issue #250: genuine OTP-flow failures must be logged with the step that
 // failed. Issue #1162: expected invalid/expired code outcomes must not become
 // application exceptions. Mock the redacting telemetry client so both sides
-// of that boundary stay testable (and keep Sentry out of the render suite).
+// of that boundary stay testable (and keep telemetry out of the render suite).
 const captureHandledException = vi.fn();
 vi.mock("@mobile/observability/client", () => ({
   captureHandledException: (...args: unknown[]) =>

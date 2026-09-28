@@ -298,13 +298,11 @@ now"* is banned — show the output or it didn't happen.
 
 - **PostHog** — product telemetry, first-party proxied through nginx `/ingest`.
   Also OTLP logs behind `POSTHOG_LOGS_ENABLED` and consent-gated web heatmaps.
-- **Sentry** — installed and wired, deliberately dormant. `@sentry/react-native`
-  ~7.11.0 ships in `apps/app`, and `src/observability/client.ts` calls
-  `Sentry.init()` — but only when `EXPO_PUBLIC_SENTRY_DSN` resolves non-empty
-  (`env.ts:37`, `app.config.js:364`). Founder policy (#1142,
-  [`docs/sentry-native-eas.md`](docs/sentry-native-eas.md)) keeps that DSN unset
-  in every EAS and Railway profile, so nothing is captured today. Do not delete
-  the SDK, and do not switch it on without the reviewed follow-up.
+- **Crash and error reporting** — PostHog Error Tracking captures handled JS
+  exceptions (`captureHandledException` in `apps/app/src/observability/client.ts`).
+  Native crash reports come from EAS Observe (`expo-observe`, native builds
+  only) and from Play Console (Android vitals) and App Store Connect / Xcode
+  Organizer; they do not reach PostHog.
 - **Firebase** — auth (admin SDK 14). `EXPO_PUBLIC_*` is inlined into the client
   bundle at build time, so **nothing secret may ever carry that prefix**.
 - **Stripe 22** — commerce checkout. `price_amount` is in **satang** (minor

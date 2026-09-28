@@ -11,8 +11,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Same seams as customer-profile.render.test.tsx: device locale and the Sentry
-// transport are not under test.
+// Same seams as customer-profile.render.test.tsx: device locale and the
+// observability client are not under test.
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));

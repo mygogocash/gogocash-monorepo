@@ -38,7 +38,7 @@ const TEARDOWN_MODULE = "auth/session.ts";
  * providers, so that sentence names none of the four candidates.
  *
  * The cause is structural rather than local. `AggregateError.errors` is a
- * non-enumerable own property, so neither Sentry nor PostHog serialises it;
+ * non-enumerable own property, so PostHog does not serialise it;
  * every report site has to flatten the causes by hand. A previous fix did that
  * in explicit logout only, leaving the two credential-scoped paths — the 401
  * teardown in the shared API client and the auth guard's stale-session sweep —

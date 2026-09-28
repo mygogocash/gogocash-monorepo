@@ -143,7 +143,7 @@ describe("useMobileLogout (render)", () => {
 
   // clearMobileAppSession tears down four providers (Firebase sign-out, the
   // Firebase id-token cache, the GoGoTrack monitor, LINE/LIFF) and reports
-  // failures as an AggregateError. Neither Sentry nor PostHog serialises
+  // failures as an AggregateError. PostHog does not serialise
   // AggregateError.errors, so production only ever saw the generic parent
   // message — four candidate providers and no way to tell which one broke.
   // Flatten the causes into the telemetry context so it is diagnosable.

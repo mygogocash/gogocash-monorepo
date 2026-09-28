@@ -86,7 +86,6 @@ vi.mock("@mobile/config/env", () => ({
     frontendUrl: "https://app-staging.gogocash.co",
     posthogHost: "",
     posthogKey: "",
-    sentryDsn: "",
   }),
 }));
 

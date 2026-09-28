@@ -9,9 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // CustomerHomeScreen reaches expo-localization (via the desktop header ->
 // CustomerLocaleRegionControl -> i18n/LocaleProvider) and statically pulls in
-// @mobile/observability/client (-> @sentry/react-native -> the real Flow-typed
-// react-native that the render harness aliases away everywhere EXCEPT that
-// un-aliased Sentry path). Neither device locale nor observability is the
+// @mobile/observability/client. Neither device locale nor observability is the
 // behavior under test, so mock both at the seam — the same pattern the
 // customer-auth / customer-profile render tests use.
 vi.mock("expo-localization", () => ({

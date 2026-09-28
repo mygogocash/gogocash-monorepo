@@ -27,9 +27,8 @@ removed. Until then, re-hash the GTG bootstraps if Cloudflare rotates them.
 The Firebase auth domain is build-configured. The policy includes the currently
 verified production domain; a different built
 `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN` needs an evidence-backed policy update. Do
-not replace that check with a `*.firebaseapp.com` wildcard. Sentry ingest is
-omitted because founder policy requires `EXPO_PUBLIC_SENTRY_DSN` to remain
-unset.
+not replace that check with a `*.firebaseapp.com` wildcard. There is no
+Sentry ingest host: the app ships no Sentry SDK.
 
 ## Enforcement canary (#1247)
 

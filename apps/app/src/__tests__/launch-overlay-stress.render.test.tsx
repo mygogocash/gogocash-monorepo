@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /*
  * Launch V2 stress: the overlay under the things a real cold start throws at
  * it — backgrounding in every phase, fatal errors, remounts (PostHogRoot adds
- * its survey provider once consent hydrates) with Sentry wrapping the global
- * error handler in between, late deep links, intro callbacks fired twice, and
+ * its survey provider once consent hydrates) with a crash reporter wrapping the
+ * global error handler in between, late deep links, intro callbacks fired twice, and
  * the OTA reload hold. The contract under test: content is never left hidden,
  * the one-shot intro is never spent on a launch that did not show it, and
  * each launch event leaves exactly once.
@@ -95,8 +95,8 @@ function installErrorUtils() {
   };
   return {
     base,
-    /** What Sentry's ReactNativeErrorHandlers does in `Sentry.init`. */
-    wrapLikeSentry() {
+    /** What a crash reporter does when it installs its global error handler. */
+    wrapLikeCrashReporter() {
       const wrapped = current;
       current = (error, isFatal) => wrapped?.(error, isFatal);
     },
@@ -306,7 +306,7 @@ describe("stress: fatal JS errors", () => {
     const { FakeIntro } = makeIntro();
     render(<LaunchOverlay {...FIRST_RUN} Intro={FakeIntro} />);
     await flush();
-    errors.wrapLikeSentry();
+    errors.wrapLikeCrashReporter();
     errors.throwFatal();
     errors.throwFatal();
     expectLaunchOver();
@@ -315,14 +315,14 @@ describe("stress: fatal JS errors", () => {
     expect(analytics.completed).toHaveBeenCalledTimes(1);
   });
 
-  it("after a remount that Sentry wrapped in between > still completes exactly once", async () => {
+  it("after a remount that a crash reporter wrapped in between > still completes exactly once", async () => {
     const errors = installErrorUtils();
     const { FakeIntro } = makeIntro();
     const first = render(<LaunchOverlay {...FIRST_RUN} Intro={FakeIntro} />);
     await flush();
-    // AppProviders' initObservability runs after the overlay's effects, so
-    // Sentry wraps the overlay's handler; then PostHogRoot remounts the tree.
-    errors.wrapLikeSentry();
+    // A crash reporter that initialises after the overlay's effects wraps the
+    // overlay's handler; then PostHogRoot remounts the tree.
+    errors.wrapLikeCrashReporter();
     first.unmount();
     render(<LaunchOverlay {...FIRST_RUN} Intro={FakeIntro} />);
     await flush();
@@ -339,7 +339,7 @@ describe("stress: fatal JS errors", () => {
     const errors = installErrorUtils();
     const first = render(<LaunchOverlay {...MEMBER} />);
     await flush();
-    errors.wrapLikeSentry();
+    errors.wrapLikeCrashReporter();
     first.unmount();
     render(<LaunchOverlay {...MEMBER} />);
     await flush();

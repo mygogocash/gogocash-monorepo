@@ -18,17 +18,6 @@ export default defineConfig({
   },
   resolve: {
     alias: [
-      // Auth-session invalidation reports handled teardown failures through the
-      // real observability wrapper. Stub only its native Sentry transport here:
-      // the externalized package imports an un-aliased React Native deep path
-      // that Node cannot resolve, while wrapper behavior has dedicated tests.
-      {
-        find: "@sentry/react-native",
-        replacement: path.resolve(
-          __dirname,
-          "./src/test-support/sentryReactNativeStub.ts",
-        ),
-      },
       // react-native is Flow-typed; node tests alias to react-native-web (compiled JS).
       // Reanimated is externalized here, so both its real entry and its official
       // mock import an un-aliased "react-native" Node cannot resolve — the

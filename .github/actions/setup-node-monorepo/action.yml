@@ -21,9 +21,8 @@ runs:
 
     # Cache the fully-installed + postinstall-patched workspace node_modules.
     # `cache: npm` above only restores the tarball store; the extract + symlink +
-    # native rebuild (bcrypt/sharp) AND the workspace postinstall patches
-    # (admin patch-apexcharts / patch-firebase-tools, mobile
-    # patch-sentry-react-native — all write INTO node_modules)
+    # native rebuild (bcrypt/sharp) AND the admin postinstall patch
+    # (patch-apexcharts-border-radius, which writes INTO node_modules)
     # still cost ~1-2 min in every job. Caching node_modules itself skips all of
     # that on an exact-lockfile hit. Key includes the Node major because native
     # addons are ABI-locked to the runtime.
@@ -35,11 +34,11 @@ runs:
           node_modules
           apps/*/node_modules
           packages/*/node_modules
-        # Key on the lockfile AND the admin + mobile postinstall patch scripts (and the
+        # Key on the lockfile AND the admin postinstall patch scripts (and the
         # admin manifest): those patches write INTO node_modules, so a patch change
         # without a lockfile change must invalidate the cache or CI tests a stale,
         # differently-patched tree.
-        key: nm-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json', 'apps/app/scripts/patch-*.mjs') }}
+        key: nm-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
     # Node 26.5.1 may arrive with a bootstrap npm older than the repository pin.
     # The root devEngines range admits it because setup-node itself invokes npm before

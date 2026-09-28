@@ -1340,7 +1340,6 @@ export interface UpdateCtaTappedProps {
 // Friction & Errors
 export interface ExceptionProps {
   exception_type: string;
-  sentry_event_id?: string;
   page_type?: string;
   is_fatal?: boolean;
 }

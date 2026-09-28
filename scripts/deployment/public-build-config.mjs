@@ -36,42 +36,30 @@ const REQUIRED_KEYS = [
 
 const OPTIONAL_KEYS = [
   "EXPO_PUBLIC_GA4_MEASUREMENT_ID",
-  "EXPO_PUBLIC_SENTRY_DSN",
   "EXPO_PUBLIC_TELEGRAM_BOT_USERNAME",
   "EXPO_PUBLIC_TELEGRAM_BOT_ID",
 ];
 
-const ALLOWED_KEYS = new Set([...REQUIRED_KEYS, ...OPTIONAL_KEYS]);
+// Keys the web build no longer reads. A stored lane secret may still carry
+// them, so they are accepted and then dropped: they never reach GITHUB_ENV, the
+// image build or the receipt. Delete an entry once no lane secret contains it.
+const RETIRED_KEYS = ["EXPO_PUBLIC_SENTRY_DSN"];
+
+const ALLOWED_KEYS = new Set([
+  ...REQUIRED_KEYS,
+  ...OPTIONAL_KEYS,
+  ...RETIRED_KEYS,
+]);
 
 function scalar(value, key) {
-  // `@` is required by standard Sentry DSNs. Newlines and shell metacharacters
-  // remain excluded before these values are appended to GITHUB_ENV.
+  // Newlines and shell metacharacters are excluded before these values are
+  // appended to GITHUB_ENV.
   return safeScalar(value, key, /^[A-Za-z0-9._:@+/-]{1,512}$/);
 }
 
 function optionalScalar(value, key) {
   if (value === undefined || value === null || value === "") return "";
   return scalar(value, key);
-}
-
-function requireHostedSentryDsn(value) {
-  let parsed;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error("EXPO_PUBLIC_SENTRY_DSN must be a valid hosted Sentry DSN.");
-  }
-  const trustedHost =
-    parsed.hostname === "sentry.io" || parsed.hostname.endsWith(".sentry.io");
-  if (
-    parsed.protocol !== "https:" ||
-    !trustedHost ||
-    !parsed.username ||
-    parsed.password ||
-    parsed.hash
-  ) {
-    throw new Error("EXPO_PUBLIC_SENTRY_DSN must be a valid hosted Sentry DSN.");
-  }
 }
 
 function parseObject(raw) {
@@ -137,10 +125,6 @@ export function validatePublicBuildConfig(environment, rawConfig) {
       "Telegram public bot username and id must be provided together.",
     );
   }
-  if (config.EXPO_PUBLIC_SENTRY_DSN) {
-    requireHostedSentryDsn(config.EXPO_PUBLIC_SENTRY_DSN);
-  }
-
   config.EXPO_PUBLIC_POSTHOG_HOST = "https://us.i.posthog.com";
   config.EXPO_PUBLIC_EAS_PROJECT_ID = EAS_PROJECT_ID;
 

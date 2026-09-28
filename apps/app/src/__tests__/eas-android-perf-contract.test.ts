@@ -114,9 +114,8 @@ describe("EAS Android perf contract (#1131)", () => {
     const pkg = JSON.parse(readMobile("package.json")) as {
       scripts?: Record<string, string>;
     };
-    // The workspace postinstall now runs the Sentry iOS header patch
-    // (patch-sentry-react-native.test.ts); it must never bring back the
-    // expo-firebase-core Gradle patch.
+    // The workspace postinstall must never bring back the expo-firebase-core
+    // Gradle patch.
     expect(pkg.scripts?.postinstall ?? "").not.toMatch(
       /expo-firebase-core|patch-expo-firebase-core-gradle/,
     );

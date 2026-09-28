@@ -85,7 +85,7 @@ User story: As a GoGoCash customer, I can install a native iOS or Android app th
 Tasks:
 
 - [x] Create independent Expo app in `apps/mobile`.
-- [x] Configure Expo Router, TypeScript, SecureStore, React Query, Sentry, PostHog, icons, splash, and EAS profiles.
+- [x] Configure Expo Router, TypeScript, SecureStore, React Query, PostHog, icons, splash, and EAS profiles.
 - [x] Add staging env defaults for API, app env, and frontend URL.
 - [x] Configure iOS bundle ID `co.gogocash.app`, Android package `co.gogocash.app`, and URL scheme `gogocash`.
 - [x] Add route files for the current customer web route catalog.
@@ -168,7 +168,7 @@ Tasks:
 
 - [x] Add fetch-based API client and secure session storage tests.
 - [x] Clear secure session on `401`.
-- [x] Add app config placeholders for Sentry and PostHog public env.
+- [x] Add app config placeholders for PostHog public env.
 - [ ] Add Firebase public config once app ownership is confirmed.
 - [x] Add full deep-link tests for `gogocash://login`, `gogocash://auth/callback`, `gogocash://shop/:id`, `gogocash://quest`, `gogocash://profile`, `gogocash://wallet`, and `gogocash://withdraw`.
 - [ ] Add Maestro device E2E for first launch, locale switch, home, shop detail, auth, profile, wallet, withdrawal method flow, deep links, offline error, and logout.
@@ -179,4 +179,4 @@ Acceptance criteria:
 
 - No secrets are committed.
 - Staging is the default mobile backend until an explicit production switch is approved.
-- Sentry and PostHog smoke events work before store submission.
+- PostHog analytics and Error Tracking smoke events work before store submission.

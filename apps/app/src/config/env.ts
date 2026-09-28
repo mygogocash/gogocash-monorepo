@@ -35,7 +35,6 @@ export type MobileEnv = {
   posthogKey: string;
   /** GA4 web measurement id (G-…). Empty = client GA stays dark. */
   gaMeasurementId: string;
-  sentryDsn: string;
   /** Immutable expo-updates lane; unavailable in Expo Go/local web. */
   updateChannel?: string;
 };
@@ -76,8 +75,6 @@ export function getMobileEnv(): MobileEnv {
       process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID?.trim() ||
       expoExtra.gaMeasurementId ||
       "",
-    sentryDsn:
-      process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
     updateChannel: getMobileUpdateChannel(),
   });
 }
@@ -214,8 +211,6 @@ function getExpoRuntimeExtra(): Partial<MobileEnv> {
       typeof extra.gaMeasurementId === "string"
         ? extra.gaMeasurementId.trim()
         : undefined,
-    sentryDsn:
-      typeof extra.sentryDsn === "string" ? extra.sentryDsn.trim() : undefined,
   };
 }
 

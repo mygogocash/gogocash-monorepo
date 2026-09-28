@@ -344,8 +344,8 @@ Core cashback payout. Highest financial risk.
 - Maestro E2E (first launch, locale switch, auth, shop detail, wallet, withdraw,
   deep links, offline, logout); EAS preview + production build smoke; iOS sim +
   Android emulator + real-device smoke.
-- App Store privacy answers + Google Play data-safety; Sentry + PostHog smoke
-  events; confirm Firebase prod project ownership; no secrets committed.
+- App Store privacy answers + Google Play data-safety; PostHog analytics + Error
+  Tracking smoke events; confirm Firebase prod project ownership; no secrets committed.
 
 ---
 

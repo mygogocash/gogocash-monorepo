@@ -123,8 +123,8 @@ After changing the file:
 
 ## 5–6. Build & CI contract (handled in this PR)
 
-- `eas.json` production: `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend` and
-  `SENTRY_DISABLE_AUTO_UPLOAD=true`. Founder policy keeps Sentry disabled.
+- `eas.json` production: `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend`. The app
+  ships no Sentry SDK.
 - Target API pinned to 36 via expo-build-properties (Play requires 35+).
 - Depot CI runs repository gates. Native builds and submissions are explicit
   EAS operator actions, recorded by exact source SHA and build ID in
@@ -200,7 +200,7 @@ Copy drafts (edit freely):
 and
 [`apps/app/store/play/DECLARATIONS.md`](../apps/app/store/play/DECLARATIONS.md).
 Pinned by `apps/app/src/__tests__/play-data-safety-declarations.test.ts` to
-`eas.json` store flags (GoGoTrack/GoGoPass off, Sentry unused).
+`eas.json` store flags (GoGoTrack/GoGoPass off); the app ships no Sentry SDK.
 
 Summary (re-derive from the exact AAB before submit):
 
@@ -213,7 +213,7 @@ Summary (re-derive from the exact AAB before submit):
 - App activity / Usage Access: only if GoGoTrack ships (it does NOT in this
   first build — `PACKAGE_USAGE_STATS` absent).
 - Analytics: PostHog is configured for production and remains consent-gated.
-- Crash data: Sentry is disabled by founder policy, but EAS Observe collects
+- Crash data: the app ships no Sentry SDK, but EAS Observe collects
   crash, diagnostic and performance data, so those rows are **Yes**.
 - Device or other IDs: includes the advertising ID, **shared with Google**
   (AdMob), and Play Integrity device attestation from `1.0.10`
@@ -267,7 +267,7 @@ from the installed artifact.
 ## 13. Observability
 
 The production EAS environment must provide `EXPO_PUBLIC_POSTHOG_KEY` and
-`EXPO_PUBLIC_POSTHOG_HOST`. Sentry stays disabled. Before inviting the cohort,
+`EXPO_PUBLIC_POSTHOG_HOST`. The app ships no Sentry SDK. Before inviting the cohort,
 prove on an installed artifact that consent granted produces events in the
 production PostHog project, consent denied produces none, and Firebase phone
 OTP reaches `gogocash-7518f`.

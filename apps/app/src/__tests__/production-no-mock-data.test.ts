@@ -29,7 +29,6 @@ const prod = {
   posthogHost: "",
   posthogKey: "",
   gaMeasurementId: "",
-  sentryDsn: "",
 };
 
 describe("production must not serve mock data", () => {

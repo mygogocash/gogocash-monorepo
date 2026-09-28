@@ -120,7 +120,7 @@ args): `NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co`. **Runtime sealed:*
 **`app-web` — build-time** `EXPO_PUBLIC_*` (already declared as `ARG` in
 `Dockerfile.web.railway`): `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_APP_ENV`,
 `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE`, `EXPO_PUBLIC_FRONTEND_URL`, `EXPO_PUBLIC_FIREBASE_*`,
-`EXPO_PUBLIC_POSTHOG_*`, `EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_EAS_PROJECT_ID`.
+`EXPO_PUBLIC_POSTHOG_*`, `EXPO_PUBLIC_EAS_PROJECT_ID`.
 
 > **Sealed-variable caveat:** sealed vars are NOT copied to duplicated/PR environments.
 > When you later add beta/prod, re-enter secrets — they don't clone.

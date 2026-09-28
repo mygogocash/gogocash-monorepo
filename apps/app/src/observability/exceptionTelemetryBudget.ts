@@ -7,9 +7,12 @@
  * `finally`. `apiTelemetryBudget` already solved this for `api_request_failed`;
  * this is the equivalent for the exception path.
  *
- * PostHog only. Sentry is emitted before this runs and keeps 100% of
- * occurrences, so a damped event is always still reconstructable there via
- * `sentry_event_id`. Nothing goes dark.
+ * PostHog is the only exception sink, so a damped occurrence is not recorded
+ * anywhere else: suppressed duplicates are counted only by this budget and
+ * reported as `suppressed_count` on the next emit for the same key. The first
+ * occurrence of every key always emits, so no failure goes dark. Once a key
+ * reaches `EXCEPTION_PER_KEY_SESSION_CAP`, later duplicates in that session are
+ * dropped and never reported.
  */
 
 export const EXCEPTION_DEDUPE_WINDOW_MS = 60_000;

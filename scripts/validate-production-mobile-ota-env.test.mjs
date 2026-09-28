@@ -35,7 +35,6 @@ function validEnv(overrides = {}) {
       "production-web.apps.googleusercontent.com",
     EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
     EXPO_PUBLIC_POSTHOG_KEY: "phc_public_project_key",
-    EXPO_PUBLIC_SENTRY_DSN: "",
     ...overrides,
   };
 }

@@ -219,8 +219,8 @@ export function didClearAuthoritativeMobileSession(error: unknown): boolean {
 /**
  * Flatten a teardown error's causes into strings safe to attach to telemetry.
  *
- * `AggregateError.errors` is a non-enumerable own property, so neither Sentry
- * nor PostHog serialises it — a report carries only the generic parent message
+ * `AggregateError.errors` is a non-enumerable own property, so PostHog does
+ * not serialise it — a report carries only the generic parent message
  * and a partial logout is undiagnosable in production. Teardown touches four
  * providers (Firebase sign-out, the Firebase id-token cache, the GoGoTrack
  * monitor, LINE/LIFF); without this the operator sees four candidates and no

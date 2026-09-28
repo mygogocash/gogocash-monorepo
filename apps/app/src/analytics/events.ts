@@ -733,7 +733,6 @@ export function resetIdentity(
 /** Handled / unhandled exception at the observability choke point. */
 export function trackException(args: {
   exceptionType: string;
-  sentryEventId?: string;
   pageType?: string;
   isFatal?: boolean;
 }): void {
@@ -741,7 +740,6 @@ export function trackException(args: {
     ANALYTICS_EVENTS.exception,
     compact({
       exception_type: args.exceptionType,
-      sentry_event_id: args.sentryEventId,
       page_type: args.pageType,
       is_fatal: args.isFatal,
     }),

@@ -23,9 +23,6 @@ describe("Play Store launch readiness", () => {
     const prod = easJson.build.production.env;
     // Launch decision: production users see live account data (staging parity).
     expect(prod.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
-    // No Sentry upload creds exist yet — a production build must not fail on
-    // source-map upload. Remove once SENTRY_AUTH_TOKEN lives in EAS secrets.
-    expect(prod.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
     expect(prod.EXPO_PUBLIC_API_URL).toBe("https://api.gogocash.co");
     // GoGoTrack must be pinned OFF explicitly, not left unset. The two readers
     // disagree on what "unset" means: src/config/featureFlags.ts:12-14 treats it
@@ -59,9 +56,6 @@ describe("Play Store launch readiness", () => {
     expect(productionClosed.channel).toBe("production-closed");
     expect(productionClosed.distribution).toBeUndefined();
     expect(productionClosed.env).toBeUndefined();
-    expect(easJson.build.production.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
-      "true",
-    );
     // Closed testing lives on Play's default closed track, whose ID is
     // `alpha`. Console shows it renamed to "GoGoCash Alpha" — that label is
     // NOT addressable: submitting it returns
@@ -99,7 +93,6 @@ describe("Play Store launch readiness", () => {
     expect(ct.env.EXPO_PUBLIC_API_URL).toBe("https://api-preview.gogocash.co");
     expect(ct.env.EXPO_PUBLIC_APP_ENV).toBe("staging");
     expect(ct.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
-    expect(ct.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
     // The closed-test build is store-distributed, so it must ship the SAME
     // permission surface as production — GoGoTrack (PACKAGE_USAGE_STATS +
     // foreground-service) gated OFF. Otherwise the closed-test review hits
@@ -245,7 +238,7 @@ describe("Play Store launch readiness", () => {
     // Railway beta (2026-07): store-distributed build so existing users can
     // exercise the new stack at beta.gogocash.co before the canonical
     // app/api.gogocash.co cutover. Same store-safe surface as closedtest
-    // (GoGoTrack OFF, no Sentry upload); its own OTA channel so beta JS
+    // (GoGoTrack OFF); its own OTA channel so beta JS
     // updates never reach staging-channel testers. APP_ENV is "production":
     // the *-beta hosts are the Railway production services, so the declared
     // env now matches where the build actually points instead of relying on
@@ -258,7 +251,6 @@ describe("Play Store launch readiness", () => {
     expect(beta.env.EXPO_PUBLIC_FRONTEND_URL).toBe("https://beta.gogocash.co");
     expect(beta.env.EXPO_PUBLIC_APP_ENV).toBe("production");
     expect(beta.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
-    expect(beta.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
     expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     // GoGoPass (membership/subscription) is hidden for the beta rollout. The
     // flag is default-ON and ONLY the literal "0" hides (see

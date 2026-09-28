@@ -447,7 +447,7 @@ railway variables --set 'EXPO_PUBLIC_FIREBASE_API_KEY=<SET_ME: public web key>' 
 railway variables --set 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=<SET_ME>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_PROJECT_ID=<SET_ME>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_APP_ID=<SET_ME>' --service app-web
-# optional: EXPO_PUBLIC_POSTHOG_KEY/HOST, EXPO_PUBLIC_SENTRY_DSN, EXPO_PUBLIC_EAS_PROJECT_ID
+# optional: EXPO_PUBLIC_POSTHOG_KEY/HOST, EXPO_PUBLIC_EAS_PROJECT_ID
 # Client GA4 (web gtag) — public measurement id only. Rebuild required (build ARG).
 # railway variables --set 'EXPO_PUBLIC_GA4_MEASUREMENT_ID=G-XXXXXXXX' --service app-web
 # Web PostHog uses same-origin /ingest (nginx → us.i.posthog.com); EXPO_PUBLIC_POSTHOG_HOST

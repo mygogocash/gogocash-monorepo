@@ -184,7 +184,6 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
   assert.deepEqual(manifest.allowScripts, {
     "@firebase/util": false,
     "@scarf/scarf": false,
-    "@sentry/cli@2.58.4": true,
     "@swc/core@1.16.2": true,
     "bcrypt@6.0.0": true,
     "core-js": false,

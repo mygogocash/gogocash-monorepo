@@ -29,7 +29,6 @@
 ### 2. Expo SDK 57 compatibility
 
 - SDK-managed packages are aligned with Expo 57:
-  - `@sentry/react-native ~7.11.0`
   - `@shopify/flash-list 2.0.2`
   - `react-native-safe-area-context ~5.7.0`
   - `react-native-screens 4.25.2`

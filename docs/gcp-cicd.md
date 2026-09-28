@@ -156,7 +156,7 @@ Required repository/environment configuration:
 - all four staging `EXPO_PUBLIC_FIREBASE_*` secrets listed in
   `docs/firebase-native-eas.md`; missing or blank values fail before any EAS
   build/update and values are never printed;
-- any configured staging native OAuth, PostHog, and Sentry `EXPO_PUBLIC_*`
+- any configured staging native OAuth and PostHog `EXPO_PUBLIC_*`
   secrets used by the app;
 - EAS credentials already configured for a native build; and
 - for optional Android artifact archiving, `GCP_EAS_ARTIFACT_BUCKET` plus the

@@ -89,7 +89,7 @@ describe("CustomerCatalogScreens", () => {
    * `window.open(...)` and discards the result, and a blocked `window.open`
    * returns null rather than throwing — so `openURL` resolves and the catch
    * never fires. On the money path that is a member who paid nothing, saw no
-   * error, and left no Sentry event.
+   * error, and left no exception telemetry.
    */
   it("checkout > no Linking.openURL survives anywhere in this module (#1517)", () => {
     expect(catalogCode).not.toMatch(/Linking\.openURL\(/);
@@ -106,7 +106,8 @@ describe("CustomerCatalogScreens", () => {
     // Both halves: the member sees it AND it is observable.
     expect(checkout).toContain("toastErrorMessages.checkoutOpenFailed");
     expect(checkout).toContain("captureHandledException");
-    // The reason has to reach Sentry, or every failure looks identical.
+    // The reason has to reach exception telemetry, or every failure looks
+    // identical.
     expect(checkout).toMatch(/Commerce checkout open failed: \$\{outcome\.reason\}/);
   });
 

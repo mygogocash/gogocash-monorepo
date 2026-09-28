@@ -12,8 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // route tree touches expo-localization (-> expo-modules-core, which references the
 // native `expo` global that does not exist under happy-dom: "__DEV__ is not defined").
 // Device locale is not under test, so mock the module at the seam — the same pattern the
-// wallet/quest/auth render tests use. (No @mobile/observability mock needed: this screen
-// does not import Sentry — verified in source.)
+// wallet/quest/auth render tests use.
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));

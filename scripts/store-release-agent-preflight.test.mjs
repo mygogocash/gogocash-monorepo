@@ -40,7 +40,7 @@ function writePng(filePath, width, height) {
   );
 }
 
-test("store-release agent preflight > given required EAS production names > then lists Firebase/PostHog gates and never Sentry DSN", () => {
+test("store-release agent preflight > given required EAS production names > then lists Firebase/PostHog gates", () => {
   assert.ok(
     REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("GOOGLE_SERVICES_JSON"),
   );
@@ -54,9 +54,6 @@ test("store-release agent preflight > given required EAS production names > then
   );
   assert.ok(
     REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("EXPO_PUBLIC_POSTHOG_KEY"),
-  );
-  assert.ok(
-    !REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("EXPO_PUBLIC_SENTRY_DSN"),
   );
 });
 

@@ -91,7 +91,6 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_POSTHOG_KEY: testPosthogKey,
     GOOGLE_SERVICES_JSON: "/secrets/google-services.json",
     IOS_FIREBASE_API_FINGERPRINT_SHA256: testNativeFirebaseApiFingerprintSha256,
-    SENTRY_DISABLE_AUTO_UPLOAD: "true",
     ...overrides,
   };
 }
@@ -384,25 +383,6 @@ test("rejects shaped placeholders injected through the EAS environment", () => {
         readFile,
       }),
     /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must not contain a release placeholder/,
-  );
-});
-
-test("enforces the founder no-Sentry policy", () => {
-  assert.throws(
-    () =>
-      validateProductionMobileBuildEnv({
-        env: validEnv({
-          EXPO_PUBLIC_SENTRY_DSN: "https://public-key@o1.ingest.sentry.io/123",
-          SENTRY_DISABLE_AUTO_UPLOAD: "false",
-        }),
-        readFile,
-      }),
-    (error) => {
-      assert.match(error.message, /EXPO_PUBLIC_SENTRY_DSN must remain unset/);
-      assert.match(error.message, /SENTRY_DISABLE_AUTO_UPLOAD must equal true/);
-      assert.doesNotMatch(error.message, /public-key/);
-      return true;
-    },
   );
 });
 

@@ -250,7 +250,7 @@ export function CustomerCartScreen() {
    * never ran. (RNW's own docblock claims the promise rejects when the URL does
    * not open. It does not, for this case.) The member paid nothing, saw no
    * error, and `finally` cleared the spinner — indistinguishable from a no-op
-   * tap, and invisible in Sentry too.
+   * tap, and invisible in exception telemetry too.
    *
    * `openTrackedDestination` navigates the CURRENT tab on web (`location.assign`)
    * so there is no popup to block, and returns a typed outcome instead of

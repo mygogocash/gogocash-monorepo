@@ -10,7 +10,7 @@ import { router } from "expo-router";
 
 // CustomerCategoryDetailScreen reaches CustomerMobileBottomNav -> useCopy and
 // expo-router (both aliased to stubs by vitest.render.config). It does NOT import
-// Sentry/observability. Device locale is not under test, so mock expo-localization
+// observability. Device locale is not under test, so mock expo-localization
 // at the seam — the same defensive pattern customer-wallet/customer-auth render
 // tests use — so a stray native-module load can't break the mount under happy-dom.
 vi.mock("expo-localization", () => ({

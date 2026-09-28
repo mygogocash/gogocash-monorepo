@@ -1,7 +1,6 @@
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
-import * as Sentry from "@sentry/react-native";
 
 import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { resolveAnalyticsEnv } from "@mobile/analytics/bus";
@@ -11,8 +10,6 @@ import {
   exceptionIdentityKey,
 } from "./exceptionTelemetryBudget";
 import { silenceVerboseConsoleInProduction } from "./productionConsole";
-
-let sentryStarted = false;
 
 /**
  * Matched as substrings of the key with case and separators removed, so
@@ -37,18 +34,6 @@ const sensitiveTelemetryKeys = [
   "wallet",
 ];
 
-/** Sentry's own identifier fields; never masked as if they were numbers. */
-const telemetryIdentifierKeys = new Set([
-  "dist",
-  "event_id",
-  "parent_span_id",
-  "profile_id",
-  "replay_id",
-  "sentry_event_id",
-  "span_id",
-  "trace_id",
-]);
-
 // Thai phone numbers: +66 or a leading 0, grouped with optional spaces or
 // hyphens (081-234-5678, 08-1234-5678, 02-123-4567, +66 81 234 5678).
 const THAI_PHONE_NUMBER =
@@ -65,66 +50,104 @@ export function getObservabilityConfig() {
     posthogHost: env.posthogHost,
     posthogKey: env.posthogKey,
     gaMeasurementId: env.gaMeasurementId,
-    sentryDsn: env.sentryDsn,
     appEnv: env.appEnv,
   };
 }
 
 export function initObservability() {
-  // Before Sentry wraps the console, so its breadcrumbs behave as before.
   silenceVerboseConsoleInProduction();
-  const env = getObservabilityConfig();
+  installGlobalErrorReporter();
+}
 
-  if (!sentryStarted && env.sentryDsn) {
-    const nativeVersion =
-      Application.nativeApplicationVersion ||
-      Constants.expoConfig?.version ||
-      "unknown";
-    const nativeBuild = Application.nativeBuildVersion || undefined;
-    Sentry.init({
-      beforeSend: redactTelemetryEvent,
-      dsn: env.sentryDsn,
-      environment: env.appEnv,
-      release: `${Application.applicationId || "co.gogocash.app"}@${nativeVersion}`,
-      ...(nativeBuild ? { dist: nativeBuild } : {}),
-      sendDefaultPii: false,
-    });
-    sentryStarted = true;
+type GlobalErrorHandler = (error: unknown, isFatal?: boolean) => void;
+
+type ErrorUtilsLike = {
+  getGlobalHandler?: () => GlobalErrorHandler | null | undefined;
+  setGlobalHandler?: (handler: GlobalErrorHandler) => void;
+};
+
+let globalErrorReporterInstalled = false;
+
+/**
+ * Reports uncaught JavaScript errors from the React Native global handler
+ * through `captureHandledException`, so they get the same redaction, damping
+ * and consent gate as handled failures: nothing is captured until analytics
+ * consent registers the PostHog adapter. The previous handler always runs
+ * afterwards with the original arguments, so React Native's own fatal handling
+ * and any other reporter in the chain are unchanged. Web has no `ErrorUtils`,
+ * so this does nothing there.
+ *
+ * A fatal error is queued rather than flushed: the app can terminate before
+ * PostHog delivers it.
+ */
+function installGlobalErrorReporter(): void {
+  if (globalErrorReporterInstalled) {
+    return;
   }
+  const errorUtils = (globalThis as { ErrorUtils?: ErrorUtilsLike })
+    .ErrorUtils;
+  if (
+    typeof errorUtils?.getGlobalHandler !== "function" ||
+    typeof errorUtils.setGlobalHandler !== "function"
+  ) {
+    return;
+  }
+
+  const previous = errorUtils.getGlobalHandler();
+  let reporting = false;
+  errorUtils.setGlobalHandler((error, isFatal) => {
+    // An error raised while reporting is passed on but not reported again.
+    if (!reporting) {
+      reporting = true;
+      try {
+        captureHandledException(error, {
+          surface: "global_error_handler",
+          is_fatal: isFatal === true,
+        });
+      } catch {
+        // Reporting must never stop the previous handler from running.
+      } finally {
+        reporting = false;
+      }
+    }
+    previous?.(error, isFatal);
+  });
+  globalErrorReporterInstalled = true;
 }
 
-export function resetObservabilityIdentity() {
-  Sentry.setUser(null);
-}
+/**
+ * Sign-out hook for exception telemetry identity. PostHog, the only exception
+ * sink, carries the member identity through the analytics bus, and
+ * `AnalyticsIdentityBridge` resets it when the session ends. No other sink
+ * holds a member identity, so there is nothing further to clear here; logout
+ * keeps calling this so any future sink resets at the same point.
+ */
+export function resetObservabilityIdentity(): void {}
 
 /** Log a handled failure for diagnostics while showing canonical user copy. */
 export function captureHandledException(
   error: unknown,
   context?: Record<string, unknown>,
 ): void {
-  if (error instanceof Error) {
-    const sentryEventId = Sentry.captureException(error, { extra: context });
-    emitExceptionTelemetry(error, sentryEventId, context);
-    return;
-  }
-
-  const sentryEventId = Sentry.captureMessage(String(error), {
-    extra: context,
-    level: "error",
-  });
-  emitExceptionTelemetry(new Error(String(error)), sentryEventId, context);
+  emitExceptionTelemetry(
+    error instanceof Error ? error : new Error(String(error)),
+    context,
+  );
 }
 
 /**
- * PostHog Error Tracking via the PH adapter's SDK captureException.
- * Sentry remains authoritative for native crashes / API stacks.
+ * PostHog Error Tracking via the PH adapter's SDK captureException. PostHog is
+ * the only exception sink, for handled failures and API stacks alike.
  */
 function emitExceptionTelemetry(
-  error: Error,
-  sentryEventId: string | undefined,
+  rawError: Error,
   context?: Record<string, unknown>,
 ): void {
   try {
+    // PostHog serializes the message, stack and cause as they are, so they are
+    // masked before capture just like the forwarded context below.
+    const error = redactTelemetryError(rawError);
+
     const routeGroup =
       typeof context?.route_group === "string"
         ? context.route_group
@@ -143,11 +166,11 @@ function emitExceptionTelemetry(
     const platform =
       Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
 
-    // PostHog-only damping. Sentry already captured this occurrence above and
-    // keeps every one of them, so a suppressed duplicate stays reconstructable
-    // there via `sentry_event_id` — nothing goes dark. Suppressed duplicates
-    // ride the next emit for the same key as `suppressed_count`, the same
-    // contract `api_request_failed` already uses.
+    // Damping. A suppressed duplicate is not sent anywhere: it is counted only
+    // by the budget and rides the next emit for the same key as
+    // `suppressed_count`, the same contract `api_request_failed` already uses.
+    // The first occurrence of every key always emits, so no failure goes dark;
+    // after the per-key session cap, later duplicates are dropped unreported.
     const budget = decideExceptionEmit({
       key: exceptionIdentityKey(error, context, routeGroup),
     });
@@ -159,9 +182,9 @@ function emitExceptionTelemetry(
     // the properties the call sites attach (e.g. affiliate mint fallback's
     // status/offerId/merchantId and its $exception_fingerprint grouping key).
     // Previously only the fixed allow-list below was forwarded, so `status` was
-    // null on every event and per-reason grouping never reached PostHog. Redact
-    // it the same way the Sentry path does so the zero-secret-leak contract
-    // holds; the derived fields below still win on key collision.
+    // null on every event and per-reason grouping never reached PostHog. It is
+    // redacted first so the zero-secret-leak contract holds; the derived fields
+    // below still win on key collision.
     const forwardedContext =
       context && typeof context === "object"
         ? (redactTelemetryValue(context) as Record<string, unknown>)
@@ -187,22 +210,20 @@ function emitExceptionTelemetry(
       ...(budget.suppressedCount > 0
         ? { suppressed_count: budget.suppressedCount }
         : {}),
-      ...(typeof sentryEventId === "string" && sentryEventId.length > 0
-        ? { sentry_event_id: sentryEventId }
-        : {}),
     });
   } catch {
-    // Telemetry must never break the Sentry path.
+    // Telemetry must never break the caller's error handling.
   }
 }
 
-export function redactTelemetryEvent(
-  event: Sentry.ErrorEvent,
-): Sentry.ErrorEvent {
-  return redactTelemetryValue(event) as Sentry.ErrorEvent;
-}
-
-function redactTelemetryValue(value: unknown, key = ""): unknown {
+/**
+ * Masks secrets and personal data in a telemetry payload before it leaves the
+ * device: sensitive keys (in any casing or separator style) become
+ * `[Filtered]`, and free-text strings lose bearer tokens, token query
+ * parameters, email addresses, Thai phone numbers and digit runs of 10 or more.
+ * Arrays and nested objects are walked recursively.
+ */
+export function redactTelemetryValue(value: unknown, key = ""): unknown {
   if (isSensitiveTelemetryKey(key)) {
     return "[Filtered]";
   }
@@ -221,13 +242,49 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
   }
 
   if (typeof value === "string") {
-    if (telemetryIdentifierKeys.has(key) && /^[0-9a-f-]+$/i.test(value)) {
-      return value;
-    }
     return redactTelemetryString(value);
   }
 
   return value;
+}
+
+/** Cause chains deeper than this are dropped rather than walked. */
+const MAX_REDACTED_CAUSE_DEPTH = 3;
+
+/**
+ * Masks an error's message, stack and cause chain with the same free-text
+ * rules as `redactTelemetryValue`. Returns the error itself when there is
+ * nothing to mask, and otherwise a copy with the same name, so the caller's
+ * error is never modified.
+ */
+function redactTelemetryError(error: Error, depth = 0): Error {
+  const message = redactTelemetryString(String(error.message));
+  const stack =
+    typeof error.stack === "string"
+      ? redactTelemetryString(error.stack)
+      : error.stack;
+  const cause =
+    error.cause === undefined || depth >= MAX_REDACTED_CAUSE_DEPTH
+      ? undefined
+      : error.cause instanceof Error
+        ? redactTelemetryError(error.cause, depth + 1)
+        : redactTelemetryValue(error.cause);
+
+  if (
+    message === error.message &&
+    stack === error.stack &&
+    cause === error.cause
+  ) {
+    return error;
+  }
+
+  const redacted = new Error(message);
+  redacted.name = error.name;
+  redacted.stack = stack;
+  if (cause !== undefined) {
+    redacted.cause = cause;
+  }
+  return redacted;
 }
 
 function isSensitiveTelemetryKey(key: string): boolean {
