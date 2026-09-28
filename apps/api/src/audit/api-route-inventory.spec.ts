@@ -588,6 +588,10 @@ describe('API route inventory', () => {
     //   `viewer`; booleans and fixed copy only, never a variable's value.
     // 2026-09-28: #2885 adds POST /involve/import-offer (+1 path, +1 total,
     //   +1 role_gated) — `superadmin` write, one Involve brand as a draft.
+    // 2026-09-28: #2875 adds BrandGroupingController (+1 controller) with
+    //   GET + POST /admin/brand-grouping, POST /admin/brand-grouping/preview
+    //   and POST /admin/brand-grouping/{id}/undo (+3 paths, +4 total, +4
+    //   role_gated) — all `superadmin`, no catalog permission.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -597,12 +601,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 599,
-      controllers: 97,
-      paths: 518,
+      total: 603,
+      controllers: 98,
+      paths: 521,
       public: 96,
       authenticated: 136,
-      role_gated: 360,
+      role_gated: 364,
       partner_scoped: 1,
       internal: 6,
     });

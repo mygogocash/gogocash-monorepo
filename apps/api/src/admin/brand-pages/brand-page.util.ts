@@ -254,7 +254,7 @@ export type OfferMediaFields = {
 
 /** Brand fields the list and page read; media names stay in this read-only module. */
 export const BRAND_PAGE_BRAND_FIELDS =
-  '_id brand_name logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
+  '_id brand_name is_global default_country logo logo_circle banner logo_asset logo_circle_asset banner_asset main_links';
 
 export type BrandPageMedia = Partial<
   Pick<

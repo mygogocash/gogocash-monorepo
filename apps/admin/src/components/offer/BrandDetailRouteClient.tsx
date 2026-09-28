@@ -151,8 +151,15 @@ export default function BrandDetailRouteClient({
           brand={brandPage}
           // Brand media saves on `brands:manage`; a loose link's media goes
           // through `PATCH /admin/update-offer/:id`, which is superadmin-only.
+          // The brand page also says which brand-wide media this admin may
+          // change (#2876: a country admin gets a worldwide brand's logo only).
           canEdit={
-            brandPage ? can("brands:manage") : isSuperadminApiRole(apiRole)
+            brandPage
+              ? can("brands:manage") && brandPage.media_edit?.logo !== false
+              : isSuperadminApiRole(apiRole)
+          }
+          canEditCover={
+            brandPage ? brandPage.media_edit?.cover !== false : true
           }
           onSaveMedia={async (files) => {
             if (brandPage) {

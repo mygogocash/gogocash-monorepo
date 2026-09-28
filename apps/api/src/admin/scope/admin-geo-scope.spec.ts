@@ -14,6 +14,7 @@ import {
   assertOfferWritable,
   brandIsMutable,
   brandIsReadable,
+  brandMediaEditRights,
   clampRequestedCountry,
   clampRequestedMarket,
   canMutateGlobalBrand,
@@ -166,6 +167,65 @@ describe('admin geo scope helpers', () => {
     it('lets a TH team edit a TH-only offer and not a global one', () => {
       expect(offerIsWritable(['TH'], thAccess)).toBe(true);
       expect(offerIsWritable(['INTERNATIONAL'], thAccess)).toBe(false);
+    });
+
+    describe('brandMediaEditRights (#2876)', () => {
+      const vnAccess = resolveAccessFromUser(
+        { scope: { kind: 'country', countryCodes: ['VN'] } },
+        sea,
+      );
+      const agoda = {
+        isGlobal: true,
+        defaultCountry: 'Thailand',
+        variantTokens: ['INTERNATIONAL'],
+      };
+
+      it('given a TH country admin on a worldwide brand sold in TH > then the logo is editable but the cover is not', () => {
+        expect(brandMediaEditRights({ ...agoda, access: thAccess })).toEqual({
+          logo: true,
+          cover: false,
+        });
+      });
+
+      it('given a worldwide brand with only a Singapore link > then a TH country admin can edit neither', () => {
+        expect(
+          brandMediaEditRights({
+            isGlobal: true,
+            defaultCountry: 'Singapore',
+            variantTokens: ['SG'],
+            access: thAccess,
+          }),
+        ).toEqual({ logo: false, cover: false });
+      });
+
+      it('given a country brand in their own country > then a country admin keeps logo and cover', () => {
+        expect(
+          brandMediaEditRights({
+            isGlobal: false,
+            defaultCountry: 'Thailand',
+            variantTokens: ['TH'],
+            access: thAccess,
+          }),
+        ).toEqual({ logo: true, cover: true });
+      });
+
+      it('given a country brand in another country > then a country admin can edit neither', () => {
+        expect(
+          brandMediaEditRights({
+            isGlobal: false,
+            defaultCountry: 'Thailand',
+            variantTokens: ['TH'],
+            access: vnAccess,
+          }),
+        ).toEqual({ logo: false, cover: false });
+      });
+
+      it('given HQ > then a worldwide brand is fully editable', () => {
+        expect(brandMediaEditRights({ ...agoda, access: HQ_ACCESS })).toEqual({
+          logo: true,
+          cover: true,
+        });
+      });
     });
 
     it('lets HQ mutate global brands', () => {
