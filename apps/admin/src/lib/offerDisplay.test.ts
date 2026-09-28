@@ -12,6 +12,24 @@ import {
 } from "./offerDisplay";
 
 describe("offerDisplay", () => {
+  it("uses the network name for drafts and preserves the editorial name when set", () => {
+    const draft = {
+      _id: "draft",
+      offer_name: "",
+      countries: "TH",
+      partner_display_name: "Big C (TH)",
+    };
+    expect(getOfferDisplayName(draft)).toBe("Big C (TH)");
+    expect(getOfferDisplayName({ ...draft, offer_name_display: "Big C" })).toBe(
+      "Big C",
+    );
+    expect(
+      getOfferDisplayName(
+        { ...draft, partner_display_name: "", offer_name_display: "  " },
+        "",
+      ),
+    ).toBe("");
+  });
   it("formatOfferCountries > given comma codes > joins trimmed values", () => {
     expect(formatOfferCountries("TH, US")).toBe("TH, US");
   });

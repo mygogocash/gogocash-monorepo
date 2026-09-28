@@ -4,6 +4,7 @@ import {
   Controller,
   INestApplication,
   Patch,
+  Post,
   Param,
   UploadedFiles,
   UseInterceptors,
@@ -12,11 +13,16 @@ import {
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { UpdateOfferAdminDto } from './update-admin.dto';
+import { RejectOfferDto, UpdateOfferAdminDto } from './update-admin.dto';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../../common/validation-pipe.options';
 
 @Controller('offer-test')
 class OfferValidationController {
+  @Post('offer/:id/reject')
+  rejectOffer(@Body() body: RejectOfferDto) {
+    return body;
+  }
+
   @Patch('update-offer/:id')
   @UseInterceptors(
     FileFieldsInterceptor([
@@ -53,6 +59,24 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it.each([{}, { reason: '' }, { reason: 123 }])(
+    'rejects an invalid offer rejection body: %j',
+    async (body) => {
+      await request(app.getHttpServer())
+        .post('/offer-test/offer/draft/reject')
+        .send(body)
+        .expect(400);
+    },
+  );
+
+  it('accepts the reason submitted by the pending-brand review form', async () => {
+    await request(app.getHttpServer())
+      .post('/offer-test/offer/draft/reject')
+      .send({ reason: 'Not suitable for this market' })
+      .expect(201)
+      .expect({ reason: 'Not suitable for this market' });
   });
 
   it('given brand-info multipart fields > then accepts disabled=false and extra_store=true as strings', async () => {

@@ -4,7 +4,7 @@ import type { OfferID } from "@/types/coupon";
 type OfferLike = Pick<
   Offer | OfferID,
   "_id" | "offer_name" | "offer_name_display" | "countries"
->;
+> & { partner_display_name?: string };
 
 export type AdminOfferLogoFields = {
   logo_desktop?: string | null;
@@ -125,9 +125,15 @@ export function conversionDisplayName(
 
 export function getOfferDisplayName(
   offer: OfferLike | null | undefined,
+  fallback = "—",
 ): string {
-  if (!offer) return "—";
-  return offer.offer_name_display || offer.offer_name || "—";
+  if (!offer) return fallback;
+  return (
+    trimRef(offer.offer_name_display) ||
+    trimRef(offer.offer_name) ||
+    trimRef(offer.partner_display_name) ||
+    fallback
+  );
 }
 
 /**

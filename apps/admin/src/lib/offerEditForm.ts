@@ -5,6 +5,7 @@ import {
   type OfferRequestForm,
 } from "@/types/api";
 import { resolveDeeplinkStoreId } from "@/data/deeplinkStores";
+import { getOfferDisplayName } from "@/lib/offerDisplay";
 import { resolveAffiliateNetworkIdForOffer } from "@/data/affiliateNetworks";
 import {
   DEFAULT_CONFIRM_SUBTITLE,
@@ -80,7 +81,7 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
     logo_desktop: null,
     logo_mobile: null,
     id: offer._id,
-    offer_name_display: offer.offer_name_display || offer.offer_name,
+    offer_name_display: getOfferDisplayName(offer, ""),
     lookup_value: offer.lookup_value ?? "",
     banner: null,
     logo_circle: null,

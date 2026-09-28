@@ -16,5 +16,10 @@ export function toPendingOfferRow(offer: Offer): PendingOfferRow {
     (offer as { createdAt?: string; created_at?: string }).createdAt ??
     (offer as { createdAt?: string; created_at?: string }).created_at ??
     "";
-  return { ...offer, submitted_at: created };
+  return {
+    ...offer,
+    offer_name:
+      offer.offer_name?.trim() || offer.partner_display_name?.trim() || "",
+    submitted_at: created,
+  };
 }

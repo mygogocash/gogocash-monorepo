@@ -1565,20 +1565,28 @@ const FormOffer = ({
     }
   };
 
-  // Whether the Brand Info fields changed since Edit was opened (drives the
-  // section Save button: disabled + "No changes" until something is edited).
-  const brandDirty = isBrandSectionDirty(
-    {
-      offer_name_display: form.offer_name_display,
-      lookup_value: form.lookup_value ?? "",
-      disabled: form.disabled,
-      extra_store: form.extra_store,
-      is_platform: form.is_platform ?? false,
-      offer_display_tags: form.offer_display_tags,
-      syncLookup: syncLookupFromBrandCountry,
-    },
-    brandSnapshot,
-  );
+  // A synced draft's suggested partner name has not been saved yet, even if
+  // the admin accepts it without retyping. Opening Edit must allow that save.
+  const unsavedDraftName =
+    editingBrand &&
+    !inBrand &&
+    !offer?.offer_name_display?.trim() &&
+    !offer?.offer_name?.trim() &&
+    Boolean(form.offer_name_display.trim());
+  const brandDirty =
+    unsavedDraftName ||
+    isBrandSectionDirty(
+      {
+        offer_name_display: form.offer_name_display,
+        lookup_value: form.lookup_value ?? "",
+        disabled: form.disabled,
+        extra_store: form.extra_store,
+        is_platform: form.is_platform ?? false,
+        offer_display_tags: form.offer_display_tags,
+        syncLookup: syncLookupFromBrandCountry,
+      },
+      brandSnapshot,
+    );
 
   // Cashback Management edit toggle — locks/unlocks the fields. Save persists
   // commission/max-cap/product-type lines via a partial PATCH (mirrors Brand Info).
