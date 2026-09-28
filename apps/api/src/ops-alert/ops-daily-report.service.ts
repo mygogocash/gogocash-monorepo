@@ -33,7 +33,7 @@ import { OpsAlertService } from './ops-alert.service';
  * Rows listed in the email. The counts above the table are never trimmed.
  * The catalog copy says "the first 60 rows"; change both together.
  */
-export const MAX_TABLE_ROWS = 60;
+const MAX_TABLE_ROWS = 60;
 
 /** Bangkok is UTC+7 all year (no daylight saving). */
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
