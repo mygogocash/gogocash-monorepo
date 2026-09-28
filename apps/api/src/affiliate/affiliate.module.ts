@@ -19,6 +19,8 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { BackupPartnerResolver } from './backup-partner';
 
 /**
  * The affiliate provider seam.
@@ -43,6 +45,8 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
+      // #2880: the backup partner reads the brand's main links.
+      { name: Brand.name, schema: BrandSchema },
     ]),
   ],
   controllers: [AffiliateController],
@@ -68,6 +72,7 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     },
     AffiliateProviderRegistry,
     AffiliateTrackingService,
+    BackupPartnerResolver,
     MultiLinkRateRefreshService,
     MultiLinkRateRefreshCron,
     JwtService,

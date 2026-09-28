@@ -25,6 +25,17 @@ import {
   isUnverifiedProductDeeplinkRequest,
 } from './product-deeplink-policy';
 import { reviewedMerchantAuthorities } from './merchant-authorities';
+import {
+  BACKUP_MIN_REMAINING_MS,
+  BACKUP_STATUS_WINDOW_MS,
+  BackupMintRequest,
+  BackupPartnerResolver,
+  isBackupPartnerEnabled,
+  qualifiesForBackup,
+} from './backup-partner';
+
+/** Cap on the backup lookup during a status poll (cache-only path). */
+const BACKUP_STATUS_LOOKUP_MS = 500;
 
 // Re-exported: this module was its home before #1835 moved it somewhere loadable without the
 // service, and the mint's own suite still imports it from here.
@@ -144,7 +155,18 @@ export class AffiliateTrackingService {
     // #2873 — optional: an unwired recorder means "not recorded", never a
     // failed click-out.
     @Optional() private readonly trackingTaps?: TrackingTapService,
+    // #2880 — optional: unwired (or BACKUP_PARTNER_ENABLED off) means no
+    // backup partner, exactly the pre-#2880 behaviour.
+    @Optional() private readonly backupPartners?: BackupPartnerResolver,
   ) {}
+
+  /**
+   * #2880 — backup mints in flight in this process, keyed by member + backup
+   * link + destination. A duplicate tap joins the running mint instead of
+   * starting a second one. Across instances the providers' own per-member
+   * link reuse (Involve ledger, AccessTrade/Optimise deeplink rows) applies.
+   */
+  private readonly backupMints = new Map<string, Promise<string>>();
 
   /** Best-effort: the recorder can never throw into the mint path. */
   private recordTapFailure(tap: TrackingTapContext, error: unknown): void {
@@ -198,35 +220,51 @@ export class AffiliateTrackingService {
     // #2873 — one tap row per attempt. A catalogue refusal is recorded here;
     // the mint's own outcome is recorded whenever it settles, including after
     // this request has already answered `pending`.
+    const startedAtMs = Date.now();
+    // #2880 — a backup attempt must answer by this instant, so the backup
+    // never pushes the response past the budget the primary alone had.
+    const backupDeadline = startedAtMs + budgetMs;
     const tap: TrackingTapContext = {
       flow: 'affiliate_tracking_link',
       partner: request.source,
       userId,
       offerId: request.offer_id,
       merchantId: request.merchant_id,
-      startedAtMs: Date.now(),
+      startedAtMs,
     };
     let target: ResolvedMintTarget;
     try {
       target = await this.resolveMintTarget(request);
     } catch (error) {
       this.recordTapFailure(tap, error);
-      throw error;
+      return this.backupOrThrow(request, userId, error, backupDeadline);
     }
     const mint = this.mintWithResolvedTarget(target, userId);
     this.observeTap(tap, mint);
     if (typeof target.provider.readCachedTrackingLink !== 'function') {
-      return { status: 'ready', deeplink: await mint };
+      try {
+        return { status: 'ready', deeplink: await mint };
+      } catch (error) {
+        return this.backupOrThrow(request, userId, error, backupDeadline);
+      }
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const outcome = await Promise.race<MintAttemptOutcome>([
-        mint.then((deeplink) => ({ status: 'ready' as const, deeplink })),
-        new Promise<MintAttemptOutcome>((resolve) => {
-          timer = setTimeout(() => resolve({ status: 'pending' }), budgetMs);
-        }),
-      ]);
+      let outcome: MintAttemptOutcome;
+      try {
+        outcome = await Promise.race<MintAttemptOutcome>([
+          mint.then((deeplink) => ({ status: 'ready' as const, deeplink })),
+          new Promise<MintAttemptOutcome>((resolve) => {
+            timer = setTimeout(() => resolve({ status: 'pending' }), budgetMs);
+          }),
+        ]);
+      } catch (error) {
+        // The primary failed while the member was still waiting. A pending
+        // mint never reaches here, so a backup can never race a primary that
+        // might still succeed.
+        return await this.backupOrThrow(request, userId, error, backupDeadline);
+      }
       if (outcome.status === 'pending') {
         // We stop awaiting here, so a LATER failure has no request to surface
         // on. Log it: without this a background mint failure is invisible, and
@@ -256,7 +294,36 @@ export class AffiliateTrackingService {
     request: CreateTrackingLinkDto,
     userId: string,
   ): Promise<MintAttemptOutcome> {
+    let primary: MintAttemptOutcome;
+    try {
+      primary = await this.readPrimaryMintStatus(request, userId);
+    } catch (error) {
+      // #2880 — the primary may be paused or unpollable while the backup this
+      // tap started is still minting. Only a recent primary failure opens it.
+      const backup = await this.readBackupMintStatus(request, userId);
+      if (backup) return backup;
+      throw error;
+    }
+    if (primary.status === 'ready') return primary;
+    return (
+      (await this.readBackupMintStatus(request, userId)) ?? {
+        status: 'pending',
+      }
+    );
+  }
+
+  private async readPrimaryMintStatus(
+    request: CreateTrackingLinkDto,
+    userId: string,
+  ): Promise<MintAttemptOutcome> {
     const target = await this.resolveMintTarget(request);
+    return this.readCachedStatus(target, userId);
+  }
+
+  private async readCachedStatus(
+    target: ResolvedMintTarget,
+    userId: string,
+  ): Promise<MintAttemptOutcome> {
     const readCached = target.provider.readCachedTrackingLink;
     if (typeof readCached !== 'function') {
       throw new ServiceUnavailableException(
@@ -274,6 +341,145 @@ export class AffiliateTrackingService {
       status: 'ready',
       deeplink: this.assertTrustedMintedLink(target, cached.deeplink),
     };
+  }
+
+  /**
+   * #2880 — the backup's cached link for a status poll, or `null` to keep the
+   * poll's pre-#2880 answer. Cache-only like the primary read: no provider
+   * call, no mint. Gated on the member's latest primary tap on this link
+   * having failed within {@link BACKUP_STATUS_WINDOW_MS}, so an older backup
+   * link is never handed out while a primary mint is merely slow.
+   */
+  private async readBackupMintStatus(
+    request: CreateTrackingLinkDto,
+    userId: string,
+  ): Promise<MintAttemptOutcome | null> {
+    if (!isBackupPartnerEnabled() || !this.backupPartners) return null;
+    try {
+      const failedRecently = await this.trackingTaps?.hasRecentFailure(
+        userId,
+        request.source,
+        request.offer_id,
+        BACKUP_STATUS_WINDOW_MS,
+      );
+      if (!failedRecently) return null;
+      const backup = await this.backupPartners.findBackup(
+        request,
+        BACKUP_STATUS_LOOKUP_MS,
+      );
+      if (!backup) return null;
+      const target = await this.resolveMintTarget(backup);
+      if (typeof target.provider.readCachedTrackingLink !== 'function') {
+        return null;
+      }
+      const outcome = await this.readCachedStatus(target, userId);
+      return outcome.status === 'ready' ? outcome : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * #2880 — the same tap, retried ONCE through the backup partner.
+   *
+   * Throws `primaryError` unchanged (the member's pre-#2880 answer) unless the
+   * flag is on, the failure is the partner's (see `qualifiesForBackup`),
+   * enough of the budget remains, a backup link exists and the backup mints in
+   * time. A pollable backup that outlives the budget answers `pending`; the
+   * status poll then finds its link through {@link readBackupMintStatus}.
+   */
+  private async backupOrThrow(
+    request: CreateTrackingLinkDto,
+    userId: string,
+    primaryError: unknown,
+    deadline: number,
+  ): Promise<MintAttemptOutcome> {
+    if (
+      !isBackupPartnerEnabled() ||
+      !this.backupPartners ||
+      !qualifiesForBackup(primaryError)
+    ) {
+      throw primaryError;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining < BACKUP_MIN_REMAINING_MS) throw primaryError;
+    const backup = await this.backupPartners.findBackup(request, remaining);
+    if (!backup) throw primaryError;
+
+    const tap: TrackingTapContext = {
+      flow: 'affiliate_tracking_link_backup',
+      partner: backup.source,
+      userId,
+      offerId: backup.offer_id,
+      merchantId: backup.merchant_id,
+      startedAtMs: Date.now(),
+    };
+    let pollable = false;
+    const attempt = (async () => {
+      const target = await this.resolveMintTarget(backup);
+      pollable = typeof target.provider.readCachedTrackingLink === 'function';
+      return this.singleFlightBackupMint(backup, userId, target);
+    })();
+    this.observeTap(tap, attempt);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race<'late' | { deeplink: string }>([
+        attempt.then((deeplink) => ({ deeplink })),
+        new Promise<'late'>((resolve) => {
+          timer = setTimeout(
+            () => resolve('late'),
+            Math.max(0, deadline - Date.now()),
+          );
+        }),
+      ]);
+      if (outcome === 'late') {
+        attempt.catch((error: unknown) => {
+          this.logger.warn(
+            `Background backup mint failed after the response budget (offer_id=${backup.offer_id}, source=${backup.source}): ${
+              error instanceof Error ? error.message : 'unknown error'
+            }`,
+          );
+        });
+        if (pollable) return { status: 'pending' };
+        throw primaryError;
+      }
+      this.logger.log(
+        `Backup partner used (primary ${request.source}:${request.offer_id} -> ${backup.source}:${backup.offer_id}). #2880`,
+      );
+      return { status: 'ready', deeplink: outcome.deeplink };
+    } catch (error) {
+      if (error === primaryError) throw error;
+      this.logger.warn(
+        `Backup partner mint failed (primary ${request.source}:${request.offer_id} -> ${backup.source}:${backup.offer_id}): ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+      throw primaryError;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private singleFlightBackupMint(
+    backup: BackupMintRequest,
+    userId: string,
+    target: ResolvedMintTarget,
+  ): Promise<string> {
+    const key = [
+      userId,
+      backup.source,
+      backup.offer_id,
+      backup.merchant_id,
+      target.providerTargetUrl ?? '',
+    ].join('|');
+    const running = this.backupMints.get(key);
+    if (running) return running;
+    const mint = this.mintWithResolvedTarget(target, userId).finally(() => {
+      this.backupMints.delete(key);
+    });
+    this.backupMints.set(key, mint);
+    return mint;
   }
 
   /** The provider call + trust check, once a target is resolved. */
@@ -299,9 +505,11 @@ export class AffiliateTrackingService {
       !safe ||
       !target.provider.isTrustedTrackingLink(safe, target.offer.tracking_link)
     ) {
-      throw new ServiceUnavailableException(
-        'Affiliate provider returned an invalid tracking link',
-      );
+      throw new ServiceUnavailableException({
+        message: 'Affiliate provider returned an invalid tracking link',
+        // #2880: a stable code so the backup-partner switch can recognise it.
+        code: 'PROVIDER_INVALID_LINK',
+      });
     }
     return safe;
   }
@@ -495,9 +703,11 @@ export class AffiliateTrackingService {
 
     const provider = this.providers.providerFor(request.source);
     if (!provider || !provider.isEnabled()) {
-      throw new ServiceUnavailableException(
-        'Affiliate tracking is temporarily unavailable',
-      );
+      throw new ServiceUnavailableException({
+        message: 'Affiliate tracking is temporarily unavailable',
+        // #2880: a stable code so the backup-partner switch can recognise it.
+        code: 'AFFILIATE_PROVIDER_DISABLED',
+      });
     }
 
     return { provider, offer, providerTargetUrl };
