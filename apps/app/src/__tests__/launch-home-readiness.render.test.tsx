@@ -113,17 +113,61 @@ describe("CustomerMenuScreen reports the home destination once painted", () => {
     expect(isLaunchDestinationReady("welcome")).toBe(false);
   });
 
-  it("v2 shell > reports home only once the deferred content has replaced the skeleton", async () => {
-    shell.variant = "v2";
-    renderWithProviders(
-      <CustomerMenuScreen title="Home">
-        <Text>home content</Text>
-      </CustomerMenuScreen>,
-    );
-    expect(await screen.findByTestId("customer-menu-skeleton")).toBeTruthy();
-    expect(isLaunchDestinationReady("home")).toBe(false);
+  // The deferral is frame-driven (two rAFs before the content mounts, one more
+  // before the paint is reported). Real rAF keeps ticking while an async query
+  // polls, so under suite load the content could replace the skeleton before
+  // the "not ready" assertion ran. Queue frames and hand them out one by one.
+  describe("v2 shell", () => {
+    let frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    beforeEach(() => {
+      frames = new Map();
+      vi.stubGlobal(
+        "requestAnimationFrame",
+        (callback: FrameRequestCallback) => {
+          frames.set(++nextFrame, callback);
+          return nextFrame;
+        },
+      );
+      vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+        frames.delete(id);
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
 
-    await waitFor(() => expect(screen.getByText("home content")).toBeTruthy());
-    await waitFor(() => expect(isLaunchDestinationReady("home")).toBe(true));
+    function paintFrame() {
+      act(() => {
+        const callbacks = [...frames.values()];
+        frames.clear();
+        callbacks.forEach((callback) => callback(performance.now()));
+      });
+    }
+
+    it("reports home only once the deferred content has replaced the skeleton", () => {
+      shell.variant = "v2";
+      renderWithProviders(
+        <CustomerMenuScreen title="Home">
+          <Text>home content</Text>
+        </CustomerMenuScreen>,
+      );
+      expect(screen.getByTestId("customer-menu-skeleton")).toBeTruthy();
+      expect(isLaunchDestinationReady("home")).toBe(false);
+
+      // Frame 1: the skeleton reaches the display; content still deferred.
+      paintFrame();
+      expect(screen.getByTestId("customer-menu-skeleton")).toBeTruthy();
+      expect(isLaunchDestinationReady("home")).toBe(false);
+
+      // Frame 2: content replaces the skeleton, but its frame is not painted yet.
+      paintFrame();
+      expect(screen.queryByTestId("customer-menu-skeleton")).toBeNull();
+      expect(screen.getByText("home content")).toBeTruthy();
+      expect(isLaunchDestinationReady("home")).toBe(false);
+
+      // Frame 3: the content frame is on screen, so home is reported.
+      paintFrame();
+      expect(isLaunchDestinationReady("home")).toBe(true);
+      expect(frames.size).toBe(0);
+    });
   });
 });
