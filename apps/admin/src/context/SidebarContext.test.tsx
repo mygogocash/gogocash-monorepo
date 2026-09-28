@@ -91,9 +91,11 @@ describe("SidebarContext", () => {
     expect(document.body.style.overflow).toBe("hidden");
 
     setViewportWidth(1100);
+    // The body scroll lock is released in an effect after the close renders,
+    // so wait for both rather than checking overflow on the next line.
     await waitFor(() => {
       expect(screen.getByTestId("overlay-open")).toHaveTextContent("false");
+      expect(document.body.style.overflow).not.toBe("hidden");
     });
-    expect(document.body.style.overflow).not.toBe("hidden");
   });
 });
