@@ -15,7 +15,6 @@ import {
   resolveMaxCapEnforceFrom,
 } from '../src/withdraw/withdraw-conversion-cap';
 import { friendNetCashbackFrom } from '../src/point/referral-bonus-hook';
-import { resolveUpsizeMaxCapEnforceFrom } from '../src/withdraw/upsize-max-cap';
 
 /**
  * Parity between the ONE aggregation rule for what a conversion pays
@@ -41,9 +40,9 @@ const FEE = { system: 30, max_cap: 1000 };
 const CUTOFF = resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM);
 const POST = new Date(CUTOFF.getTime() + 37 * 24 * 60 * 60 * 1000);
 const PRE = new Date(CUTOFF.getTime() - 25 * 24 * 60 * 60 * 1000);
-const UPSIZE_FROM = resolveUpsizeMaxCapEnforceFrom(
-  process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
-);
+// #2845: pinned rather than read from the environment, so the pins below
+// hold whatever the machine running this has set.
+const UPSIZE_FROM = new Date('2026-09-28T17:00:00.000Z');
 const UPSIZE_EVENT = {
   upsize_max_cap: 500,
   upsize_start_date: '2026-10-10',
@@ -344,6 +343,30 @@ const ROWS: Row[] = [
     payout,
     ...(datetime_conversion ? { datetime_conversion } : {}),
   })),
+  // Saved decisions win over the live offer, whatever it says now.
+  {
+    _id: 'upsize-snapshot-wins-over-edited-offer',
+    offer_id: 307, // live upsize cap is now 150
+    upsize_window_matched: true,
+    upsize_max_cap_snapshot: 500,
+    payout: 2000,
+    datetime_conversion: U_INSIDE,
+  },
+  {
+    _id: 'upsize-decided-outside-ignores-widened-window',
+    offer_id: 301, // live window now covers the purchase
+    upsize_window_matched: false,
+    payout: 2000,
+    datetime_conversion: U_INSIDE,
+  },
+  {
+    _id: 'upsize-snapshot-corrupt-falls-to-base',
+    offer_id: 301,
+    upsize_window_matched: true,
+    upsize_max_cap_snapshot: 0,
+    payout: 2000,
+    datetime_conversion: U_INSIDE,
+  },
   {
     _id: 'upsize-manual-keeps-snapshot',
     offer_id: 555,
@@ -379,7 +402,9 @@ function jsPayout(row: Row, index: OfferMaxCapIndex): number {
     effectiveMaxCap({
       datetimeConversion: row.datetime_conversion as Date | undefined,
       cutoff: CUTOFF,
-      offerMaxCap: conversionConfiguredMaxCap(row, index),
+      offerMaxCap: conversionConfiguredMaxCap(row, index, {
+        upsizeEnforceFrom: UPSIZE_FROM,
+      }),
       feeMaxCap: FEE.max_cap,
     }),
   );
@@ -437,6 +462,7 @@ suite('conversion payoutNew parity — real Mongo', () => {
           feeSystemPercent: FEE.system,
           feeMaxCap: FEE.max_cap,
           maxCapEnforceFrom: CUTOFF,
+          upsizeEnforceFrom: UPSIZE_FROM,
         }),
         { $project: { payoutNew: 1, catalog_policy_resolved: 1 } },
       ])
@@ -477,7 +503,9 @@ suite('conversion payoutNew parity — real Mongo', () => {
       expect(
         friendNetCashbackFrom(FEE, {
           sourceRawPayout: Number(row.payout),
-          sourceMaxCap: conversionConfiguredMaxCap(row, index),
+          sourceMaxCap: conversionConfiguredMaxCap(row, index, {
+            upsizeEnforceFrom: UPSIZE_FROM,
+          }),
           sourceDatetimeConversion: row.datetime_conversion as Date | undefined,
         }),
       ).toBe(staged.get(_id)?.payoutNew);
@@ -517,33 +545,32 @@ suite('conversion payoutNew parity — real Mongo', () => {
     expect(pay('usd-pre-cutoff')).toBe(pay('usd-under-cap'));
   });
 
-  // The pins below assume the default upsize cutoff (29 Sep 2026 Bangkok).
-  (process.env.UPSIZE_MAX_CAP_ENFORCE_FROM ? it.skip : it)(
-    '#2845 pins the upsize figures: 2,000 raw -> 1,400 after fee, base cap 200, upsize cap 500',
-    () => {
-      const pay = (id: string) => staged.get(id)?.payoutNew;
-      expect(pay('upsize-inside-above')).toBe(500);
-      expect(pay('upsize-inside-below')).toBe(420);
-      expect(pay('upsize-at-start')).toBe(500);
-      expect(pay('upsize-at-end')).toBe(500);
-      expect(pay('upsize-1ms-before')).toBe(200);
-      expect(pay('upsize-1ms-after')).toBe(200);
-      expect(pay('upsize-no-datetime')).toBe(1400);
-      expect(pay('upsize-zero')).toBe(200);
-      expect(pay('upsize-base-off')).toBe(500);
-      expect(pay('upsize-open-window')).toBe(500);
-      expect(pay('upsize-open-at-cutoff')).toBe(500);
-      expect(pay('upsize-open-1ms-before-cutoff')).toBe(200);
-      expect(pay('upsize-impossible-start-day')).toBe(500);
-      expect(pay('upsize-lenient-clocks')).toBe(500);
-      expect(pay('upsize-lenient-clocks-early')).toBe(200);
-      expect(pay('upsize-bad-end-clock-open')).toBe(500);
-      expect(pay('upsize-below-base')).toBe(150);
-      expect(pay('upsize-decimal-cap')).toBe(99.99);
-      expect(pay('upsize-string-cap')).toBe(200);
-      expect(pay('upsize-manual-keeps-snapshot')).toBe(50);
-    },
-  );
+  it('#2845 pins the upsize figures: 2,000 raw -> 1,400 after fee, base cap 200, upsize cap 500', () => {
+    const pay = (id: string) => staged.get(id)?.payoutNew;
+    expect(pay('upsize-inside-above')).toBe(500);
+    expect(pay('upsize-inside-below')).toBe(420);
+    expect(pay('upsize-at-start')).toBe(500);
+    expect(pay('upsize-at-end')).toBe(500);
+    expect(pay('upsize-1ms-before')).toBe(200);
+    expect(pay('upsize-1ms-after')).toBe(200);
+    expect(pay('upsize-no-datetime')).toBe(1400);
+    expect(pay('upsize-zero')).toBe(200);
+    expect(pay('upsize-base-off')).toBe(500);
+    expect(pay('upsize-open-window')).toBe(500);
+    expect(pay('upsize-open-at-cutoff')).toBe(500);
+    expect(pay('upsize-open-1ms-before-cutoff')).toBe(200);
+    expect(pay('upsize-impossible-start-day')).toBe(500);
+    expect(pay('upsize-lenient-clocks')).toBe(500);
+    expect(pay('upsize-lenient-clocks-early')).toBe(200);
+    expect(pay('upsize-bad-end-clock-open')).toBe(500);
+    expect(pay('upsize-below-base')).toBe(150);
+    expect(pay('upsize-decimal-cap')).toBe(99.99);
+    expect(pay('upsize-string-cap')).toBe(200);
+    expect(pay('upsize-manual-keeps-snapshot')).toBe(50);
+    expect(pay('upsize-snapshot-wins-over-edited-offer')).toBe(500);
+    expect(pay('upsize-decided-outside-ignores-widened-window')).toBe(200);
+    expect(pay('upsize-snapshot-corrupt-falls-to-base')).toBe(200);
+  });
 
   it('totals per currency the same way on both sides', () => {
     const totals = (payoutOf: (row: Row) => number) =>

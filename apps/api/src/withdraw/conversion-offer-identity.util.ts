@@ -1,8 +1,8 @@
 import {
   buildUpsizeMaxCapExpression,
-  resolveUpsizeMaxCapEnforceFrom,
+  resolveConversionUpsizeMaxCap,
   UPSIZE_MAX_CAP_FIELDS,
-  upsizeMaxCapForConversion,
+  upsizeMaxCapEnforceFromEnv,
   type UpsizeMaxCapFields,
 } from './upsize-max-cap';
 
@@ -32,16 +32,24 @@ export function buildConversionOfferLookupVariables() {
  * switch is Off, and the global safety limit applies, the same rule as
  * `effectiveMaxCap`.
  *
- * #2845: a non-manual purchase made inside the offer's upsize window, on or
- * after `upsizeEnforceFrom`, is capped at a positive `offer.upsize_max_cap`
- * instead of `offer.max_cap` (`buildUpsizeMaxCapExpression`).
+ * #2845: when the upsize cap is enforced (`upsizeEnforceFrom` set), a
+ * non-manual purchase's saved upsize snapshot, or for a purchase with no
+ * snapshot a live upsize window it falls in, replaces `offer.max_cap`
+ * (`buildUpsizeMaxCapExpression`). Not enforced: exactly the pre-#2845 rule.
  */
 export function buildConversionMaxCapExpression(
   globalMaxCap: number,
-  upsizeEnforceFrom: Date = resolveUpsizeMaxCapEnforceFrom(
-    process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
-  ),
+  upsizeEnforceFrom: Date | null = upsizeMaxCapEnforceFromEnv(),
 ) {
+  const baseCap = {
+    $cond: [
+      {
+        $and: [{ $isNumber: '$offer.max_cap' }, { $gt: ['$offer.max_cap', 0] }],
+      },
+      '$offer.max_cap',
+      globalMaxCap,
+    ],
+  };
   return {
     $cond: [
       {
@@ -63,23 +71,9 @@ export function buildConversionMaxCapExpression(
           null,
         ],
       },
-      {
-        $ifNull: [
-          buildUpsizeMaxCapExpression(upsizeEnforceFrom),
-          {
-            $cond: [
-              {
-                $and: [
-                  { $isNumber: '$offer.max_cap' },
-                  { $gt: ['$offer.max_cap', 0] },
-                ],
-              },
-              '$offer.max_cap',
-              globalMaxCap,
-            ],
-          },
-        ],
-      },
+      upsizeEnforceFrom
+        ? { $ifNull: [buildUpsizeMaxCapExpression(upsizeEnforceFrom), baseCap] }
+        : baseCap,
     ],
   };
 }
@@ -148,6 +142,9 @@ export type ConversionCapIdentity = {
   catalog_max_cap?: unknown;
   /** Purchase time: decides whether the offer's upsize cap applies (#2845). */
   datetime_conversion?: unknown;
+  /** The upsize decision saved at first ingest (#2845). */
+  upsize_window_matched?: unknown;
+  upsize_max_cap_snapshot?: unknown;
 };
 
 /** Projection that carries every `ConversionCapIdentity` field. */
@@ -159,6 +156,8 @@ export const CONVERSION_CAP_IDENTITY_FIELDS = [
   'attribution_source',
   'catalog_max_cap',
   'datetime_conversion',
+  'upsize_window_matched',
+  'upsize_max_cap_snapshot',
 ] as const;
 
 /** The manual-row test both expressions above open with. */
@@ -183,7 +182,7 @@ function offerJoinKey(source: unknown, offerId: unknown): string | null {
   return `${String(source)}\u0000${offerId}`;
 }
 
-function conversionOfferJoin(
+export function conversionOfferJoin(
   conversion: ConversionCapIdentity,
 ): { offerId: number; key: string } | null {
   const offerId = conversion.catalog_offer_id ?? conversion.offer_id;
@@ -303,7 +302,7 @@ export class OfferMaxCapIndexMissingError extends Error {
 export function conversionConfiguredMaxCap(
   conversion: ConversionCapIdentity,
   offerMaxCaps: OfferMaxCapIndex | undefined,
-  options: { upsizeEnforceFrom?: Date } = {},
+  options: { upsizeEnforceFrom?: Date | null } = {},
 ): number | null {
   if (isManualCatalogConversion(conversion)) {
     return typeof conversion.catalog_max_cap === 'number'
@@ -313,13 +312,13 @@ export function conversionConfiguredMaxCap(
   if (!offerMaxCaps) throw new OfferMaxCapIndexMissingError();
   const join = conversionOfferJoin(conversion);
   const offer = join === null ? undefined : offerMaxCaps.get(join.key);
-  const upsizeCap = upsizeMaxCapForConversion({
+  const upsizeCap = resolveConversionUpsizeMaxCap({
+    conversion,
     offer,
-    datetimeConversion: conversion.datetime_conversion as
-      Date | string | number | null | undefined,
     enforceFrom:
-      options.upsizeEnforceFrom ??
-      resolveUpsizeMaxCapEnforceFrom(process.env.UPSIZE_MAX_CAP_ENFORCE_FROM),
+      'upsizeEnforceFrom' in options
+        ? (options.upsizeEnforceFrom ?? null)
+        : upsizeMaxCapEnforceFromEnv(),
   });
   if (upsizeCap !== null) return upsizeCap;
   const raw = offer?.max_cap;

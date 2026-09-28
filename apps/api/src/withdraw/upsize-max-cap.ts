@@ -12,23 +12,28 @@
  *  - `upsize_max_cap` is a positive number. 0, a negative number or no value
  *    means there is no upsize cap, and the base Max cap rule applies
  *    unchanged (#2837: only a positive cap is a cap).
- *  - The purchase was made on or after `UPSIZE_MAX_CAP_ENFORCE_FROM`, so
- *    amounts worked out before this rule shipped do not move.
+ *  - The purchase was made on or after `UPSIZE_MAX_CAP_ENFORCE_FROM`, which
+ *    the owner sets to the production release time. Unset or unreadable means
+ *    the upsize cap is not enforced at all: every Max cap is worked out
+ *    exactly as before #2845. That makes the variable the kill switch.
  *
  * When all three hold, the upsize cap REPLACES the base cap for that purchase;
  * the fee and the pre-disclosure cutoff (#998) are untouched. The cap is
  * chosen, never accumulated, so working it out again gives the same amount.
+ *
+ * Snapshot. The window lives on the offer and admin edits or reuses it for the
+ * next event, so the decision is saved on the purchase when it is first
+ * ingested (`upsizeSnapshotFor`, written once by the ingest service):
+ * `upsize_window_matched` and, when it matched, `upsize_max_cap_snapshot`.
+ * A purchase with a snapshot is paid on it whatever the offer says later; only
+ * a purchase with no snapshot (ingested before the snapshot existed) reads the
+ * live offer (`resolveConversionUpsizeMaxCap`).
  *
  * `buildUpsizeMaxCapExpression` is the aggregation twin, used by the wallet,
  * both conversion lists and the withdrawal check through
  * `buildConversionMaxCapExpression`; test/conversion-payout-parity.e2e-spec.ts
  * checks the two against a real MongoDB.
  */
-
-/** Default first purchase time the upsize cap applies to: 29 Sep 2026 00:00 Bangkok. */
-export const DEFAULT_UPSIZE_MAX_CAP_ENFORCE_FROM = new Date(
-  '2026-09-28T17:00:00.000Z',
-);
 
 /** Bangkok, the clock admin enters upsize windows in. */
 const UPSIZE_WINDOW_TIMEZONE = '+07:00';
@@ -37,19 +42,35 @@ const UPSIZE_CLOCK_PATTERN = '^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$';
 const START_FALLBACK_CLOCK = '00:00:00';
 const END_FALLBACK_CLOCK = '23:59:59';
 
-export function resolveUpsizeMaxCapEnforceFrom(envValue?: string | null): Date {
+const ISO_INSTANT_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * `UPSIZE_MAX_CAP_ENFORCE_FROM` as a Date, or null when the upsize cap is not
+ * enforced. Only an ISO instant with an explicit offset counts: a bare date
+ * would be read in the host timezone and shift the start by hours.
+ */
+export function resolveUpsizeMaxCapEnforceFrom(
+  envValue?: string | null,
+): Date | null {
   const raw = typeof envValue === 'string' ? envValue.trim() : '';
-  if (!raw) {
-    return new Date(DEFAULT_UPSIZE_MAX_CAP_ENFORCE_FROM.getTime());
-  }
-  const parsed = new Date(raw);
-  if (!Number.isFinite(parsed.getTime())) {
+  if (!raw) return null;
+  const parsed = ISO_INSTANT_PATTERN.test(raw) ? new Date(raw) : null;
+  if (!parsed || !Number.isFinite(parsed.getTime())) {
+    // Fail safe: an unreadable value must not start paying on a guessed date.
     console.warn(
-      `[upsize-max-cap] UPSIZE_MAX_CAP_ENFORCE_FROM=${JSON.stringify(raw)} is not a valid ISO date; using default ${DEFAULT_UPSIZE_MAX_CAP_ENFORCE_FROM.toISOString()}`,
+      `[upsize-max-cap] UPSIZE_MAX_CAP_ENFORCE_FROM=${JSON.stringify(raw)} is not an ISO instant with an offset; the upsize Max cap is NOT enforced`,
     );
-    return new Date(DEFAULT_UPSIZE_MAX_CAP_ENFORCE_FROM.getTime());
+    return null;
   }
   return parsed;
+}
+
+/** The enforce-from time the running process reads. */
+export function upsizeMaxCapEnforceFromEnv(): Date | null {
+  return resolveUpsizeMaxCapEnforceFrom(
+    process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
+  );
 }
 
 /** The offer fields that decide whether its upsize cap applies. */
@@ -155,6 +176,73 @@ export function upsizeMaxCapForConversion(args: {
   return upsizeWindowContains(offer, atMs) ? cap : null;
 }
 
+/** The purchase fields that carry the saved upsize decision. */
+export type ConversionUpsizeSnapshot = {
+  upsize_window_matched?: unknown;
+  upsize_max_cap_snapshot?: unknown;
+};
+
+export const UPSIZE_SNAPSHOT_FIELDS = [
+  'upsize_window_matched',
+  'upsize_max_cap_snapshot',
+  'upsize_snapshot_at',
+] as const;
+
+/**
+ * The decision to save on a purchase at first ingest. Always a decision:
+ * `upsize_window_matched: false` is saved too, so extending a window later
+ * cannot reach back to a purchase already decided outside it.
+ */
+export function upsizeSnapshotFor(args: {
+  offer: UpsizeMaxCapFields | null | undefined;
+  datetimeConversion: Date | string | number | null | undefined;
+  enforceFrom: Date;
+  now: Date;
+}): {
+  upsize_window_matched: boolean;
+  upsize_max_cap_snapshot?: number;
+  upsize_snapshot_at: Date;
+} {
+  const cap = upsizeMaxCapForConversion(args);
+  return cap === null
+    ? { upsize_window_matched: false, upsize_snapshot_at: args.now }
+    : {
+        upsize_window_matched: true,
+        upsize_max_cap_snapshot: cap,
+        upsize_snapshot_at: args.now,
+      };
+}
+
+function positiveNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+/**
+ * The upsize cap that replaces the base cap for one purchase, or null. Not
+ * enforced (`enforceFrom` null): always null. A saved decision wins; only a
+ * purchase with no decision reads the live offer.
+ */
+export function resolveConversionUpsizeMaxCap(args: {
+  conversion: ConversionUpsizeSnapshot & { datetime_conversion?: unknown };
+  offer: UpsizeMaxCapFields | null | undefined;
+  enforceFrom: Date | null;
+}): number | null {
+  if (!args.enforceFrom) return null;
+  const matched = args.conversion.upsize_window_matched;
+  if (matched === true) {
+    return positiveNumber(args.conversion.upsize_max_cap_snapshot);
+  }
+  if (matched === false) return null;
+  return upsizeMaxCapForConversion({
+    offer: args.offer,
+    datetimeConversion: args.conversion.datetime_conversion as
+      Date | string | number | null | undefined,
+    enforceFrom: args.enforceFrom,
+  });
+}
+
 /*
  * Aggregation twin. Reads `$offer.*` (the source-pinned offers `$lookup`) and
  * `$datetime_conversion`; evaluates to the upsize cap or null.
@@ -258,7 +346,35 @@ function mongoUpsizeBound(
   };
 }
 
+/**
+ * `resolveConversionUpsizeMaxCap` in aggregation form (enforced case only:
+ * callers leave it out entirely when `enforceFrom` is null).
+ */
 export function buildUpsizeMaxCapExpression(enforceFrom: Date) {
+  const snapshot = '$upsize_max_cap_snapshot';
+  return {
+    $switch: {
+      branches: [
+        {
+          case: { $eq: ['$upsize_window_matched', true] },
+          then: {
+            $cond: [
+              {
+                $and: [{ $isNumber: snapshot }, { $gt: [snapshot, 0] }],
+              },
+              snapshot,
+              null,
+            ],
+          },
+        },
+        { case: { $eq: ['$upsize_window_matched', false] }, then: null },
+      ],
+      default: buildLiveUpsizeMaxCapExpression(enforceFrom),
+    },
+  };
+}
+
+function buildLiveUpsizeMaxCapExpression(enforceFrom: Date) {
   const cap = '$offer.upsize_max_cap';
   const at = '$datetime_conversion';
   return {

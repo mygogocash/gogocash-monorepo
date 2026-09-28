@@ -64,6 +64,23 @@ describe('buildConversionOfferLookupVariables', () => {
     });
   });
 
+  it('#2845: with the upsize cap not enforced, the expression is exactly the pre-#2845 rule', () => {
+    const upsizeFrom = new Date('2026-10-01T00:00:00.000Z');
+    const enforced = buildConversionMaxCapExpression(500, upsizeFrom) as {
+      $cond: [unknown, unknown, { $ifNull: [unknown, unknown] }];
+    };
+    expect(buildConversionMaxCapExpression(500, null)).toEqual({
+      $cond: [
+        enforced.$cond[0],
+        enforced.$cond[1],
+        enforced.$cond[2].$ifNull[1],
+      ],
+    });
+    expect(
+      JSON.stringify(buildConversionMaxCapExpression(500, null)),
+    ).not.toContain('upsize');
+  });
+
   it('requires a complete same-currency manual policy snapshot', () => {
     expect(buildConversionPolicyResolvedExpression()).toEqual({
       $cond: [

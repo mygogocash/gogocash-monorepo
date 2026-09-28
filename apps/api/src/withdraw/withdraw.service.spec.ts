@@ -12,10 +12,6 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { WithdrawService } from './withdraw.service';
-import {
-  buildUpsizeMaxCapExpression,
-  resolveUpsizeMaxCapEnforceFrom,
-} from './upsize-max-cap';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from './schemas/withdraw.schema';
@@ -6774,25 +6770,15 @@ describe('WithdrawService', () => {
                   ],
                 },
                 {
-                  // #2845: the upsize cap for purchases inside its window.
-                  $ifNull: [
-                    buildUpsizeMaxCapExpression(
-                      resolveUpsizeMaxCapEnforceFrom(
-                        process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
-                      ),
-                    ),
+                  $cond: [
                     {
-                      $cond: [
-                        {
-                          $and: [
-                            { $isNumber: '$offer.max_cap' },
-                            { $gt: ['$offer.max_cap', 0] },
-                          ],
-                        },
-                        '$offer.max_cap',
-                        5,
+                      $and: [
+                        { $isNumber: '$offer.max_cap' },
+                        { $gt: ['$offer.max_cap', 0] },
                       ],
                     },
+                    '$offer.max_cap',
+                    5,
                   ],
                 },
               ],

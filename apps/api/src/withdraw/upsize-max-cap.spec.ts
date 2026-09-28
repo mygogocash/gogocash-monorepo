@@ -4,10 +4,11 @@ import {
   type ConversionCapIdentity,
 } from './conversion-offer-identity.util';
 import {
-  DEFAULT_UPSIZE_MAX_CAP_ENFORCE_FROM,
   parseUpsizeBound,
+  resolveConversionUpsizeMaxCap,
   resolveUpsizeMaxCapEnforceFrom,
   upsizeMaxCapForConversion,
+  upsizeSnapshotFor,
   upsizeWindowContains,
 } from './upsize-max-cap';
 import {
@@ -50,13 +51,19 @@ function offerModel(offers: Record<string, unknown>[]) {
 /** What the wallet pays a member for one purchase, via the JS twin. */
 async function walletNet(
   offer: Record<string, unknown>,
-  row: { payout: number; datetime_conversion: Date },
-  enforceFrom: Date = ENFORCE_FROM,
+  row: {
+    payout: number;
+    datetime_conversion: Date;
+    upsize_window_matched?: boolean;
+    upsize_max_cap_snapshot?: number;
+  },
+  enforceFrom: Date | null = ENFORCE_FROM,
 ): Promise<number> {
+  const { payout: _payout, ...rest } = row;
   const conversion: ConversionCapIdentity & { datetime_conversion: Date } = {
     offer_id: offer.offer_id,
     source: offer.source,
-    datetime_conversion: row.datetime_conversion,
+    ...rest,
   };
   const index = await loadOfferMaxCapIndex(offerModel([offer]), [conversion]);
   const configured = conversionConfiguredMaxCap(conversion, index, {
@@ -71,19 +78,64 @@ async function walletNet(
   return cappedConversionNet(row.payout, FEE.system, maxCap);
 }
 
-describe('resolveUpsizeMaxCapEnforceFrom', () => {
-  it('defaults to 29 Sep 2026 00:00 Bangkok and accepts a valid override only', () => {
-    expect(resolveUpsizeMaxCapEnforceFrom(undefined).toISOString()).toBe(
-      '2026-09-28T17:00:00.000Z',
-    );
-    expect(
-      resolveUpsizeMaxCapEnforceFrom('2026-10-05T03:00:00.000Z').toISOString(),
-    ).toBe('2026-10-05T03:00:00.000Z');
+describe('UPSIZE_MAX_CAP_ENFORCE_FROM (the kill switch)', () => {
+  it('unset: not enforced', () => {
+    expect(resolveUpsizeMaxCapEnforceFrom(undefined)).toBeNull();
+    expect(resolveUpsizeMaxCapEnforceFrom(null)).toBeNull();
+    expect(resolveUpsizeMaxCapEnforceFrom('   ')).toBeNull();
+  });
+
+  it('invalid: not enforced, and says so', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(resolveUpsizeMaxCapEnforceFrom('soon').toISOString()).toBe(
-      DEFAULT_UPSIZE_MAX_CAP_ENFORCE_FROM.toISOString(),
-    );
+    for (const raw of ['soon', '2026-13-01T00:00:00Z', '2026-10-05']) {
+      expect(resolveUpsizeMaxCapEnforceFrom(raw)).toBeNull();
+    }
+    // A bare date would be read in the host timezone, so it is refused.
+    expect(warn).toHaveBeenCalledTimes(3);
     warn.mockRestore();
+  });
+
+  it('set to an ISO instant: enforced from exactly that time', () => {
+    expect(
+      resolveUpsizeMaxCapEnforceFrom('2026-10-05T03:00:00.000Z')?.toISOString(),
+    ).toBe('2026-10-05T03:00:00.000Z');
+    expect(
+      resolveUpsizeMaxCapEnforceFrom(
+        '2026-10-05T10:00:00+07:00',
+      )?.toISOString(),
+    ).toBe('2026-10-05T03:00:00.000Z');
+  });
+
+  it('unset or invalid pays exactly the base cap, even inside a live window with a snapshot', async () => {
+    for (const enforceFrom of [null]) {
+      expect(
+        await walletNet(
+          EVENT_OFFER,
+          { payout: 1000, datetime_conversion: INSIDE },
+          enforceFrom,
+        ),
+      ).toBe(200);
+      expect(
+        await walletNet(
+          EVENT_OFFER,
+          {
+            payout: 1000,
+            datetime_conversion: INSIDE,
+            upsize_window_matched: true,
+            upsize_max_cap_snapshot: 500,
+          },
+          enforceFrom,
+        ),
+      ).toBe(200);
+    }
+  });
+
+  it('set: purchases at or after it get the upsize cap, earlier ones do not', async () => {
+    const row = { payout: 1000, datetime_conversion: INSIDE };
+    expect(await walletNet(EVENT_OFFER, row, INSIDE)).toBe(500);
+    expect(
+      await walletNet(EVENT_OFFER, row, new Date(INSIDE.getTime() + 1)),
+    ).toBe(200);
   });
 });
 
@@ -283,5 +335,88 @@ describe('what the wallet pays with an upsize cap (JS twin)', () => {
         { payout: 100, datetime_conversion: INSIDE },
       ),
     ).toBe(12.34);
+  });
+});
+
+describe('saved upsize snapshot', () => {
+  it('records the decision: the cap when inside the window, false otherwise', () => {
+    const now = new Date('2026-10-11T06:00:00.000Z');
+    expect(
+      upsizeSnapshotFor({
+        offer: EVENT_OFFER,
+        datetimeConversion: INSIDE,
+        enforceFrom: ENFORCE_FROM,
+        now,
+      }),
+    ).toEqual({
+      upsize_window_matched: true,
+      upsize_max_cap_snapshot: 500,
+      upsize_snapshot_at: now,
+    });
+    expect(
+      upsizeSnapshotFor({
+        offer: EVENT_OFFER,
+        datetimeConversion: AFTER,
+        enforceFrom: ENFORCE_FROM,
+        now,
+      }),
+    ).toEqual({ upsize_window_matched: false, upsize_snapshot_at: now });
+  });
+
+  it('a snapshot wins over the live offer; only a row without one reads the offer', () => {
+    const resolve = (conversion: Record<string, unknown>, offer: object) =>
+      resolveConversionUpsizeMaxCap({
+        conversion: { datetime_conversion: INSIDE, ...conversion },
+        offer,
+        enforceFrom: ENFORCE_FROM,
+      });
+    const matched = {
+      upsize_window_matched: true,
+      upsize_max_cap_snapshot: 500,
+    };
+    const outside = { upsize_window_matched: false };
+    const noEvent = { max_cap: 200 };
+    expect(resolve(matched, noEvent)).toBe(500);
+    expect(resolve(outside, EVENT_OFFER)).toBeNull();
+    expect(resolve({}, EVENT_OFFER)).toBe(500);
+    expect(resolve({}, noEvent)).toBeNull();
+    // A corrupt snapshot pays the base rule rather than a guessed cap.
+    expect(
+      resolve(
+        { upsize_window_matched: true, upsize_max_cap_snapshot: 0 },
+        EVENT_OFFER,
+      ),
+    ).toBeNull();
+  });
+
+  it("editing or reusing the offer's upsize fields never changes a snapshotted purchase", async () => {
+    const snapshotted = {
+      payout: 1000,
+      datetime_conversion: INSIDE,
+      upsize_window_matched: true,
+      upsize_max_cap_snapshot: 500,
+    };
+    const decidedOutside = {
+      payout: 1000,
+      datetime_conversion: INSIDE,
+      upsize_window_matched: false,
+    };
+    const edits = [
+      // Next event reuses the fields with a new window and cap.
+      {
+        ...EVENT_OFFER,
+        upsize_max_cap: 900,
+        upsize_start_date: '2026-11-11',
+        upsize_end_date: '2026-11-12',
+      },
+      // Cap lowered and the window widened to cover the old purchase.
+      { ...EVENT_OFFER, upsize_max_cap: 50, upsize_start_date: '2026-01-01' },
+      // Upsize removed entirely.
+      { ...EVENT_OFFER, upsize_max_cap: null, upsize_start_date: null },
+    ];
+    for (const offer of edits) {
+      expect(await walletNet(offer, snapshotted)).toBe(500);
+      expect(await walletNet(offer, decidedOutside)).toBe(200);
+    }
   });
 });
