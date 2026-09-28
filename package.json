@@ -140,7 +140,7 @@
     "csv-parse": "7.0.2",
     "happy-dom": "^20.14.5",
     "js-yaml": "4.3.2",
-    "knip": "^6.36.0",
+    "knip": "^6.37.0",
     "morgan": "1.12.1",
     "mongoose": "9.9.5",
     "react-native-screens": "4.27.0",
@@ -150,7 +150,7 @@
     "repomix": "^1.18.0",
     "rxjs": "7.8.2",
     "svgo": "3.3.5",
-    "turbo": "^2.10.13",
+    "turbo": "^2.11.2",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
