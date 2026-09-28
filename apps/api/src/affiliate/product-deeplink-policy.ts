@@ -30,7 +30,8 @@ const UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS = new Set(['involve:5031:103877']);
 const SHOPEE_HOST =
   /(^|\.)shopee\.(?:com(?:\.[a-z]{2})?|co\.[a-z]{2}|[a-z]{2})$/i;
 
-function isShopeeProductDestination(value: string): boolean {
+/** Shared with the admin shop-link rules (#2835) so both refuse the same product URLs. */
+export function isShopeeProductDestination(value: string): boolean {
   let url: URL;
   try {
     url = new URL(value);
