@@ -5,9 +5,10 @@
  *   endpoint and stores the returned token in localStorage; subsequent `session` calls return
  *   that token. When unset, returns a synthetic mock session.
  * - `/api/mock/*` — only shimmed when `NEXT_PUBLIC_API_URL` is NOT set (real API mode
- *   bypasses mock entirely).
+ *   bypasses mock entirely). The mock core is loaded with a dynamic import on
+ *   the first intercepted request, so it stays out of every page's root client
+ *   bundle (this module is imported by ClientProviders).
  */
-import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import {
@@ -273,6 +274,7 @@ export function installFirebaseStaticShims(): void {
             body = undefined;
           }
         }
+        const { handleMockApiRequest } = await import("@/lib/mockApiCore");
         const result = await handleMockApiRequest({
           method,
           path: pathSegments,

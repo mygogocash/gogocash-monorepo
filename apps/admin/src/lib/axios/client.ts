@@ -1,4 +1,3 @@
-import { handleMockApiRequest } from "@/lib/mockApiCore";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { resolveAdminApiBaseURL } from "@/lib/backendProxy";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
@@ -42,6 +41,9 @@ const firebaseStaticMockAdapter: AxiosAdapter = async (
       /* non-JSON body */
     }
   }
+  // Dynamic import keeps the mock core out of the root client bundle; it is
+  // fetched only when static mock hosting actually routes a request here.
+  const { handleMockApiRequest } = await import("@/lib/mockApiCore");
   const result = await handleMockApiRequest({
     method,
     path: pathSegments,
