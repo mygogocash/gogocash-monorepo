@@ -113,7 +113,7 @@ function baseForm(overrides: Partial<OfferRequestForm> = {}): OfferRequestForm {
         description: "Base phone line",
       },
     ],
-    // Keep true so FormOffer's render-time commission sync does not loop.
+    // The shop keeps one rate; only the Upsize section goes per-row here.
     all_product_types: true,
     admin_commission_info: [],
     policy_category_id: "",
