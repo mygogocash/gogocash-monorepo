@@ -81,6 +81,15 @@ const OFFER_PUBLIC_MAX_LIMIT = 100;
 const OFFER_PUBLIC_DEFAULT_LIMIT = 10;
 const OFFER_PUBLIC_MAX_PAGE = 1000;
 
+/**
+ * Admin list (`GET /offer/admin`) page-size ceiling. The console's largest
+ * request is 300 (QuestTable brand list; pending review asks for 200), so 500
+ * leaves headroom. Clamped rather than rejected, like the public list, so a
+ * future larger console request is truncated instead of failing outright.
+ */
+const OFFER_ADMIN_MAX_LIMIT = 500;
+const OFFER_ADMIN_DEFAULT_LIMIT = 10;
+
 /** Clamp to [1, max], mapping NaN/0/negative to `fallback`. */
 function clampPositiveInt(raw: unknown, fallback: number, max: number): number {
   const parsed = Math.floor(Number(raw));
@@ -413,7 +422,11 @@ export class OfferController {
   })
   findAllAdmin(@Req() request: Request) {
     const page = request.query.page ? Number(request.query.page) : 1;
-    const limit = request.query.limit ? Number(request.query.limit) : 10;
+    const limit = clampPositiveInt(
+      request.query.limit,
+      OFFER_ADMIN_DEFAULT_LIMIT,
+      OFFER_ADMIN_MAX_LIMIT,
+    );
     const search = request.query.search ? request.query.search?.toString() : '';
     const category = request.query.category
       ? request.query.category?.toString()

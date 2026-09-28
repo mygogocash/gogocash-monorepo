@@ -2169,8 +2169,11 @@ export class OfferService implements OnApplicationBootstrap {
       MY_OFFERS_MAX_LIMIT,
       Math.max(1, Math.trunc(Number(payload.limit)) || MY_OFFERS_DEFAULT_LIMIT),
     );
+    // `_id` desc gives newest-first paging a stable order; without a sort,
+    // skip/limit pages over natural order and can repeat or drop rows.
     const list = await this.deeplinkModel
       .find({ user_id: user._id })
+      .sort({ _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();
