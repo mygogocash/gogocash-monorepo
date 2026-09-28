@@ -2870,9 +2870,11 @@ describe('OfferService', () => {
       const userId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userId });
       deeplinkModel.find.mockReturnValue(
-        makeQuery([{ offer_id: 'off-1', user_id: userId }]),
+        makeQuery([{ offer_id: 101, user_id: userId }]),
       );
-      offerModel.findOne.mockResolvedValue({ offer_name: 'Shopee' });
+      offerModel.find.mockReturnValue(
+        makeQuery([{ offer_id: 101, offer_name: 'Shopee' }]),
+      );
 
       const result = await service.findMyOffer(userId.toHexString(), {
         page: 1,
@@ -2880,8 +2882,124 @@ describe('OfferService', () => {
       });
 
       expect(result).toEqual([
-        { offer_id: 'off-1', user_id: userId, offer_name: 'Shopee' },
+        { offer_id: 101, user_id: userId, offer_name: 'Shopee' },
       ]);
+    });
+
+    // Code-health audit 2026-09: the page used to run one un-lean
+    // `offerModel.findOne` per deeplink — and `offer_id` has no index of its
+    // own, so each was a collection scan. One `$in` query replaces all of them.
+    it('findMyOffer > given a page of deeplinks > then offer names come from ONE lean $in query with a projection', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 3, user_id: userId },
+          { offer_id: 1, user_id: userId },
+          { offer_id: 3, user_id: userId },
+        ]),
+      );
+      const offerQuery = makeQuery([
+        { offer_id: 1, offer_name: 'Lazada' },
+        { offer_id: 3, offer_name: 'Shopee' },
+      ]);
+      offerModel.find.mockReturnValue(offerQuery);
+
+      await service.findMyOffer(userId.toHexString(), { page: 1, limit: 10 });
+
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.find).toHaveBeenCalledTimes(1);
+      expect(offerModel.find).toHaveBeenCalledWith(
+        { offer_id: { $in: [3, 1] } },
+        { _id: 0, offer_id: 1, offer_name: 1 },
+      );
+      expect(offerQuery.lean).toHaveBeenCalledTimes(1);
+    });
+
+    it('findMyOffer > given offers returned in a different order > then rows keep deeplink order and shape, and an unknown offer keeps an undefined offer_name', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      const rows = [
+        { _id: 'd3', offer_id: 3, user_id: userId, deeplink: 'https://a' },
+        { _id: 'd2', offer_id: 2, user_id: userId, deeplink: 'https://b' },
+        { _id: 'd1', offer_id: 1, user_id: userId, deeplink: 'https://c' },
+      ];
+      deeplinkModel.find.mockReturnValue(makeQuery(rows));
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { offer_id: 1, offer_name: 'Lazada' },
+          { offer_id: 3, offer_name: 'Shopee' },
+        ]),
+      );
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(result).toEqual([
+        { ...rows[0], offer_name: 'Shopee' },
+        { ...rows[1], offer_name: undefined },
+        { ...rows[2], offer_name: 'Lazada' },
+      ]);
+      // Same keys as the per-row version: offer_name is present even when no
+      // offer matched, so the serialized JSON is unchanged.
+      expect(Object.keys(result[1])).toEqual([
+        '_id',
+        'offer_id',
+        'user_id',
+        'deeplink',
+        'offer_name',
+      ]);
+    });
+
+    it('findMyOffer > given two offers sharing an offer_id (different sources) > then the first one returned wins, like findOne did', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(
+        makeQuery([{ offer_id: 7, user_id: userId }]),
+      );
+      const offerQuery = makeQuery([
+        { offer_id: 7, offer_name: 'Oldest' },
+        { offer_id: 7, offer_name: 'Newer' },
+      ]);
+      offerModel.find.mockReturnValue(offerQuery);
+
+      const result = await service.findMyOffer(userId.toHexString(), {
+        page: 1,
+        limit: 10,
+      });
+
+      expect(offerQuery.sort).toHaveBeenCalledWith({ _id: 1 });
+      expect(result).toEqual([
+        { offer_id: 7, user_id: userId, offer_name: 'Oldest' },
+      ]);
+    });
+
+    it('findMyOffer > given paging > then deeplinks are sorted newest first by _id before skip/limit', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      const deeplinkQuery = makeQuery([]);
+      deeplinkModel.find.mockReturnValue(deeplinkQuery);
+
+      await service.findMyOffer(userId.toHexString(), { page: 3, limit: 20 });
+
+      expect(deeplinkModel.find).toHaveBeenCalledWith({ user_id: userId });
+      expect(deeplinkQuery.sort).toHaveBeenCalledWith({ _id: -1 });
+      expect(deeplinkQuery.skip).toHaveBeenCalledWith(40);
+      expect(deeplinkQuery.limit).toHaveBeenCalledWith(20);
+    });
+
+    it('findMyOffer > given no deeplinks > then it returns [] without querying offers', async () => {
+      const userId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userId });
+      deeplinkModel.find.mockReturnValue(makeQuery([]));
+
+      await expect(
+        service.findMyOffer(userId.toHexString(), { page: 1, limit: 10 }),
+      ).resolves.toEqual([]);
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(offerModel.findOne).not.toHaveBeenCalled();
     });
   });
 

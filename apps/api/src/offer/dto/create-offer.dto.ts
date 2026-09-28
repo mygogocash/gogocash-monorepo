@@ -1,5 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
 
 /**
@@ -9,8 +16,18 @@ import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
  */
 export class CreateOfferDto {}
 
+/**
+ * Page-size ceiling for the member's own list bodies (`POST /offer/my-offers`,
+ * `POST /offer/missing-order`). Without it one request could read a member's
+ * whole history, and `limit: 0` reaches Mongo as "no limit". The customer app
+ * sends 10 (both lists) or 20 (support claim picker), so 100 is headroom.
+ */
+export const CUSTOMER_LIST_MAX_LIMIT = 100;
+
 export class GetMyOfferDto {
   @IsNumber()
+  @Min(1)
+  @Max(CUSTOMER_LIST_MAX_LIMIT)
   limit: number;
 
   @IsNumber()
@@ -44,8 +61,15 @@ export class SaveMissingOrderDto {
 }
 
 export class GetMissingOrderDto {
-  @ApiProperty({ required: true, default: 10 })
+  @ApiProperty({
+    required: true,
+    default: 10,
+    minimum: 1,
+    maximum: CUSTOMER_LIST_MAX_LIMIT,
+  })
   @IsNumber()
+  @Min(1)
+  @Max(CUSTOMER_LIST_MAX_LIMIT)
   limit: number;
 
   @ApiProperty({ required: true, default: 1 })
