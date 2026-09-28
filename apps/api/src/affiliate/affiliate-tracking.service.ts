@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -11,6 +12,10 @@ import { getDomain } from 'tldts';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+import {
+  TrackingTapContext,
+  TrackingTapService,
+} from 'src/tracking-tap/tracking-tap.service';
 
 import { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
@@ -136,7 +141,27 @@ export class AffiliateTrackingService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly providers: AffiliateProviderRegistry,
+    // #2873 — optional: an unwired recorder means "not recorded", never a
+    // failed click-out.
+    @Optional() private readonly trackingTaps?: TrackingTapService,
   ) {}
+
+  /** Best-effort: the recorder can never throw into the mint path. */
+  private recordTapFailure(tap: TrackingTapContext, error: unknown): void {
+    try {
+      this.trackingTaps?.recordFailure(tap, error);
+    } catch {
+      // Recording is telemetry; the member's answer is unaffected.
+    }
+  }
+
+  private observeTap(tap: TrackingTapContext, work: Promise<unknown>): void {
+    try {
+      this.trackingTaps?.observe(tap, work).catch(() => undefined);
+    } catch {
+      // Recording is telemetry; the member's answer is unaffected.
+    }
+  }
 
   async mintForUser(
     request: CreateTrackingLinkDto,
@@ -170,8 +195,26 @@ export class AffiliateTrackingService {
     userId: string,
     budgetMs: number,
   ): Promise<MintAttemptOutcome> {
-    const target = await this.resolveMintTarget(request);
+    // #2873 — one tap row per attempt. A catalogue refusal is recorded here;
+    // the mint's own outcome is recorded whenever it settles, including after
+    // this request has already answered `pending`.
+    const tap: TrackingTapContext = {
+      flow: 'affiliate_tracking_link',
+      partner: request.source,
+      userId,
+      offerId: request.offer_id,
+      merchantId: request.merchant_id,
+      startedAtMs: Date.now(),
+    };
+    let target: ResolvedMintTarget;
+    try {
+      target = await this.resolveMintTarget(request);
+    } catch (error) {
+      this.recordTapFailure(tap, error);
+      throw error;
+    }
     const mint = this.mintWithResolvedTarget(target, userId);
+    this.observeTap(tap, mint);
     if (typeof target.provider.readCachedTrackingLink !== 'function') {
       return { status: 'ready', deeplink: await mint };
     }

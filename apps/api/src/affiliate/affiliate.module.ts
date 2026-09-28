@@ -18,6 +18,7 @@ import { AffiliateController } from './affiliate.controller';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
+import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 
 /**
  * The affiliate provider seam.
@@ -38,6 +39,7 @@ import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
     OptimiseModule,
     AccesstradeModule,
     ImpactModule,
+    TrackingTapModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },

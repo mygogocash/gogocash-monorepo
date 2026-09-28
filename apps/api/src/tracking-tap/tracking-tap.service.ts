@@ -1,0 +1,273 @@
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { isValidObjectId, Model, Types } from 'mongoose';
+
+import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  TrackingTap,
+  TrackingTapFlow,
+  TrackingTapResult,
+} from './schemas/tracking-tap.schema';
+
+/**
+ * Upper bound on tap writes waiting on Mongo at once. Beyond it a tap is
+ * dropped (and counted in a throttled warn) rather than queued: a slow or
+ * disconnected database must never grow memory in proportion to member
+ * traffic. Sized well above the mint rate limits (20/min/member).
+ */
+export const TRACKING_TAP_MAX_IN_FLIGHT = 200;
+
+/** Country lookups are an indexed findOne on `{source, offer_id}`; cap them. */
+const COUNTRY_LOOKUP_MAX_TIME_MS = 1_500;
+const COUNTRY_CACHE_TTL_MS = 10 * 60 * 1000;
+const COUNTRY_CACHE_MAX_ENTRIES = 1_000;
+const DROP_WARN_INTERVAL_MS = 60_000;
+
+/** A code is stored only when it is a plain machine token (no URL, no text). */
+const SAFE_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+export type TrackingTapContext = {
+  flow: TrackingTapFlow;
+  partner: string;
+  userId?: string | null;
+  offerId?: number | null;
+  merchantId?: number | null;
+  /** Xtra shop id; stored as a string. */
+  shopId?: string | number | null;
+  /** `Date.now()` when the tap started; defaults to the moment of recording. */
+  startedAtMs?: number;
+};
+
+export type TapFailureDescription = {
+  failure_code: string;
+  http_status: number;
+  upstream_status?: number;
+};
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * Reduce an error to what the tap record may keep: a stable code and the HTTP
+ * statuses. The message is deliberately dropped — provider and validation
+ * messages can quote the member's product URL.
+ */
+export function describeTapFailure(error: unknown): TapFailureDescription {
+  if (error instanceof HttpException) {
+    const status = error.getStatus();
+    const body = error.getResponse();
+    const record =
+      typeof body === 'object' && body !== null
+        ? (body as Record<string, unknown>)
+        : {};
+    const code =
+      typeof record.code === 'string' && SAFE_CODE.test(record.code)
+        ? record.code
+        : `HTTP_${status}`;
+    const upstream = finiteNumber(record.upstreamStatusCode);
+    return {
+      failure_code: code,
+      http_status: status,
+      ...(upstream !== undefined ? { upstream_status: upstream } : {}),
+    };
+  }
+  const upstream = finiteNumber(
+    (error as { response?: { status?: unknown } } | null)?.response?.status,
+  );
+  return {
+    failure_code: 'UNEXPECTED_ERROR',
+    http_status: 500,
+    ...(upstream !== undefined ? { upstream_status: upstream } : {}),
+  };
+}
+
+/**
+ * #2873 — records every tracking-link tap (success or failure) into the
+ * append-only `tracking_taps` collection.
+ *
+ * Contract for callers: every method is fire-and-forget and NEVER throws or
+ * rejects into the redirect path. The write happens after the caller has its
+ * answer; a Mongo outage costs a log line, not a customer's click-out.
+ *
+ * Callers: InvolveController (create-affiliate, create-affiliate-ai,
+ * xtra-click, manual-click), AffiliateTrackingService (/affiliate/tracking-link),
+ * GototrackService.activate, SponsorGoService (/go mint).
+ */
+@Injectable()
+export class TrackingTapService {
+  private readonly logger = new Logger(TrackingTapService.name);
+  private readonly inFlight = new Set<Promise<void>>();
+  private readonly countryCache = new Map<
+    string,
+    { at: number; countries: string[] | undefined }
+  >();
+  private droppedSinceWarn = 0;
+  private lastDropWarnAt = 0;
+
+  constructor(
+    @InjectModel(TrackingTap.name)
+    private readonly tapModel: Model<TrackingTap>,
+    @InjectModel(Offer.name)
+    private readonly offerModel: Model<Offer>,
+  ) {}
+
+  recordSuccess(context: TrackingTapContext): void {
+    this.enqueue(context, 'success', undefined);
+  }
+
+  recordFailure(context: TrackingTapContext, error: unknown): void {
+    this.enqueue(context, 'failure', error);
+  }
+
+  /**
+   * Record the outcome of `work` and hand back the SAME settlement: the value
+   * on success, the original error (unchanged) on failure.
+   */
+  observe<T>(
+    context: TrackingTapContext,
+    work: PromiseLike<T> | T,
+  ): Promise<T> {
+    const startedAtMs = context.startedAtMs ?? Date.now();
+    return Promise.resolve(work).then(
+      (value) => {
+        this.recordSuccess({ ...context, startedAtMs });
+        return value;
+      },
+      (error: unknown) => {
+        this.recordFailure({ ...context, startedAtMs }, error);
+        throw error;
+      },
+    );
+  }
+
+  /** Resolves once every accepted write has settled. For tests and shutdown. */
+  async flush(): Promise<void> {
+    while (this.inFlight.size > 0) {
+      await Promise.all(this.inFlight);
+    }
+  }
+
+  private enqueue(
+    context: TrackingTapContext,
+    result: TrackingTapResult,
+    error: unknown,
+  ): void {
+    try {
+      if (this.inFlight.size >= TRACKING_TAP_MAX_IN_FLIGHT) {
+        this.noteDropped();
+        return;
+      }
+      const now = Date.now();
+      const occurredAt = new Date(context.startedAtMs ?? now);
+      const latency = context.startedAtMs
+        ? Math.max(0, now - context.startedAtMs)
+        : undefined;
+      const failure =
+        result === 'failure' ? describeTapFailure(error) : undefined;
+      const write = this.write(context, result, occurredAt, latency, failure)
+        .catch((writeError: unknown) => {
+          this.logger.warn(
+            `Tracking tap not recorded (flow=${context.flow}, partner=${context.partner}, result=${result}): ${
+              writeError instanceof Error ? writeError.message : 'unknown error'
+            }`,
+          );
+        })
+        .finally(() => {
+          this.inFlight.delete(write);
+        });
+      this.inFlight.add(write);
+    } catch (unexpected) {
+      // Belt and braces: building the row must not throw into a redirect.
+      this.logger.warn(
+        `Tracking tap skipped (flow=${context.flow}): ${
+          unexpected instanceof Error ? unexpected.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  private async write(
+    context: TrackingTapContext,
+    result: TrackingTapResult,
+    occurredAt: Date,
+    latencyMs: number | undefined,
+    failure: TapFailureDescription | undefined,
+  ): Promise<void> {
+    const offerId = finiteNumber(context.offerId);
+    const merchantId = finiteNumber(context.merchantId);
+    const countries =
+      offerId !== undefined
+        ? await this.countriesFor(context.partner, offerId)
+        : undefined;
+    const row: Record<string, unknown> = {
+      occurred_at: occurredAt,
+      flow: context.flow,
+      partner: context.partner || 'unknown',
+      result,
+    };
+    if (context.userId && isValidObjectId(context.userId)) {
+      row.user_id = new Types.ObjectId(context.userId);
+    }
+    if (offerId !== undefined) row.offer_id = offerId;
+    if (merchantId !== undefined) row.merchant_id = merchantId;
+    const shopId =
+      context.shopId === null || context.shopId === undefined
+        ? ''
+        : String(context.shopId).trim();
+    if (shopId) row.shop_id = shopId.slice(0, 128);
+    if (countries?.length) row.countries = countries;
+    if (latencyMs !== undefined) row.latency_ms = latencyMs;
+    if (failure) Object.assign(row, failure);
+    await this.tapModel.create(row);
+  }
+
+  private async countriesFor(
+    partner: string,
+    offerId: number,
+  ): Promise<string[] | undefined> {
+    const key = `${partner}:${offerId}`;
+    const cached = this.countryCache.get(key);
+    if (cached && Date.now() - cached.at < COUNTRY_CACHE_TTL_MS) {
+      return cached.countries;
+    }
+    try {
+      const sourceFilter: Record<string, unknown> =
+        partner === 'involve'
+          ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
+          : { source: partner };
+      const offer = (await this.offerModel
+        .findOne({ ...sourceFilter, offer_id: offerId })
+        .select('countries_iso')
+        .maxTimeMS(COUNTRY_LOOKUP_MAX_TIME_MS)
+        .lean()) as { countries_iso?: unknown } | null;
+      const countries = Array.isArray(offer?.countries_iso)
+        ? offer.countries_iso.filter(
+            (c): c is string => typeof c === 'string' && /^[A-Z]{2}$/.test(c),
+          )
+        : undefined;
+      if (this.countryCache.size >= COUNTRY_CACHE_MAX_ENTRIES) {
+        this.countryCache.clear();
+      }
+      this.countryCache.set(key, { at: Date.now(), countries });
+      return countries;
+    } catch {
+      // Country is enrichment. A failed lookup still records the tap.
+      return undefined;
+    }
+  }
+
+  private noteDropped(): void {
+    this.droppedSinceWarn += 1;
+    const now = Date.now();
+    if (now - this.lastDropWarnAt >= DROP_WARN_INTERVAL_MS) {
+      this.logger.warn(
+        `Tracking tap writes saturated; dropped ${this.droppedSinceWarn} tap record(s) since the last warning.`,
+      );
+      this.droppedSinceWarn = 0;
+      this.lastDropWarnAt = now;
+    }
+  }
+}
