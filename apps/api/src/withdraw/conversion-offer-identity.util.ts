@@ -1,3 +1,11 @@
+import {
+  buildUpsizeMaxCapExpression,
+  resolveUpsizeMaxCapEnforceFrom,
+  UPSIZE_MAX_CAP_FIELDS,
+  upsizeMaxCapForConversion,
+  type UpsizeMaxCapFields,
+} from './upsize-max-cap';
+
 /**
  * Resolve the GoGoCash catalogue row whose customer-facing rules apply to a
  * conversion.
@@ -23,8 +31,17 @@ export function buildConversionOfferLookupVariables() {
  * #2837: only a positive cap is a cap. A cap of 0 or below means the Max cap
  * switch is Off, and the global safety limit applies, the same rule as
  * `effectiveMaxCap`.
+ *
+ * #2845: a non-manual purchase made inside the offer's upsize window, on or
+ * after `upsizeEnforceFrom`, is capped at a positive `offer.upsize_max_cap`
+ * instead of `offer.max_cap` (`buildUpsizeMaxCapExpression`).
  */
-export function buildConversionMaxCapExpression(globalMaxCap: number) {
+export function buildConversionMaxCapExpression(
+  globalMaxCap: number,
+  upsizeEnforceFrom: Date = resolveUpsizeMaxCapEnforceFrom(
+    process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
+  ),
+) {
   return {
     $cond: [
       {
@@ -47,15 +64,20 @@ export function buildConversionMaxCapExpression(globalMaxCap: number) {
         ],
       },
       {
-        $cond: [
+        $ifNull: [
+          buildUpsizeMaxCapExpression(upsizeEnforceFrom),
           {
-            $and: [
-              { $isNumber: '$offer.max_cap' },
-              { $gt: ['$offer.max_cap', 0] },
+            $cond: [
+              {
+                $and: [
+                  { $isNumber: '$offer.max_cap' },
+                  { $gt: ['$offer.max_cap', 0] },
+                ],
+              },
+              '$offer.max_cap',
+              globalMaxCap,
             ],
           },
-          '$offer.max_cap',
-          globalMaxCap,
         ],
       },
     ],
@@ -124,6 +146,8 @@ export type ConversionCapIdentity = {
   catalog_offer_source?: unknown;
   attribution_source?: unknown;
   catalog_max_cap?: unknown;
+  /** Purchase time: decides whether the offer's upsize cap applies (#2845). */
+  datetime_conversion?: unknown;
 };
 
 /** Projection that carries every `ConversionCapIdentity` field. */
@@ -134,6 +158,7 @@ export const CONVERSION_CAP_IDENTITY_FIELDS = [
   'catalog_offer_source',
   'attribution_source',
   'catalog_max_cap',
+  'datetime_conversion',
 ] as const;
 
 /** The manual-row test both expressions above open with. */
@@ -169,8 +194,14 @@ function conversionOfferJoin(
   return key === null ? null : { offerId: offerId as number, key };
 }
 
-/** Live `offer.max_cap` per joined offer, as stored (not yet interpreted). */
-export type OfferMaxCapIndex = ReadonlyMap<string, unknown>;
+/**
+ * The live cap fields of one joined offer, as stored (not yet interpreted):
+ * `max_cap` and, since #2845, the upsize cap and its window.
+ */
+export type OfferCapFields = UpsizeMaxCapFields & { max_cap?: unknown };
+
+/** Live cap fields per joined offer. */
+export type OfferMaxCapIndex = ReadonlyMap<string, OfferCapFields>;
 
 /** The one read `loadOfferMaxCapIndex` makes; a Mongoose Offer model fits. */
 export type OfferMaxCapReader = {
@@ -194,18 +225,32 @@ export async function loadOfferMaxCapIndex(
     const join = conversionOfferJoin(conversion);
     if (join) offerIds.add(join.offerId);
   }
-  const index = new Map<string, unknown>();
+  const index = new Map<string, OfferCapFields>();
   if (offerIds.size === 0) return index;
   const offers = (await offerModel
     .find(
       { offer_id: { $in: [...offerIds] } },
-      { offer_id: 1, source: 1, max_cap: 1 },
+      {
+        offer_id: 1,
+        source: 1,
+        max_cap: 1,
+        ...Object.fromEntries(
+          UPSIZE_MAX_CAP_FIELDS.map((field) => [field, 1 as const]),
+        ),
+      },
     )
-    .lean()) as { offer_id?: unknown; source?: unknown; max_cap?: unknown }[];
+    .lean()) as ({
+    offer_id?: unknown;
+    source?: unknown;
+  } & OfferCapFields)[];
   for (const offer of offers ?? []) {
     const key = offerJoinKey(offer.source ?? 'involve', offer.offer_id);
     // First match wins, like the wallet's `{ $limit: 1 }`.
-    if (key !== null && !index.has(key)) index.set(key, offer.max_cap);
+    if (key !== null && !index.has(key)) {
+      const fields: OfferCapFields = { max_cap: offer.max_cap };
+      for (const field of UPSIZE_MAX_CAP_FIELDS) fields[field] = offer[field];
+      index.set(key, fields);
+    }
   }
   return index;
 }
@@ -250,12 +295,15 @@ export class OfferMaxCapIndexMissingError extends Error {
 /**
  * The cap configured for this conversion, chosen as the wallet chooses it:
  * a manual row's click-time snapshot, otherwise the joined offer's live
- * `max_cap`. Returns null when there is no numeric cap to offer. Feed the
- * result to `effectiveMaxCap`, which decides whether it is a cap at all.
+ * `max_cap` — or its positive `upsize_max_cap` when the purchase falls in the
+ * upsize window (#2845, as `buildConversionMaxCapExpression`). Returns null
+ * when there is no numeric cap to offer. Feed the result to `effectiveMaxCap`,
+ * which decides whether it is a cap at all.
  */
 export function conversionConfiguredMaxCap(
   conversion: ConversionCapIdentity,
   offerMaxCaps: OfferMaxCapIndex | undefined,
+  options: { upsizeEnforceFrom?: Date } = {},
 ): number | null {
   if (isManualCatalogConversion(conversion)) {
     return typeof conversion.catalog_max_cap === 'number'
@@ -264,6 +312,16 @@ export function conversionConfiguredMaxCap(
   }
   if (!offerMaxCaps) throw new OfferMaxCapIndexMissingError();
   const join = conversionOfferJoin(conversion);
-  const raw = join === null ? undefined : offerMaxCaps.get(join.key);
+  const offer = join === null ? undefined : offerMaxCaps.get(join.key);
+  const upsizeCap = upsizeMaxCapForConversion({
+    offer,
+    datetimeConversion: conversion.datetime_conversion as
+      Date | string | number | null | undefined,
+    enforceFrom:
+      options.upsizeEnforceFrom ??
+      resolveUpsizeMaxCapEnforceFrom(process.env.UPSIZE_MAX_CAP_ENFORCE_FROM),
+  });
+  if (upsizeCap !== null) return upsizeCap;
+  const raw = offer?.max_cap;
   return typeof raw === 'number' ? raw : null;
 }

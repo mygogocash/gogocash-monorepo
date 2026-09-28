@@ -15,6 +15,7 @@ import {
   resolveMaxCapEnforceFrom,
 } from '../src/withdraw/withdraw-conversion-cap';
 import { friendNetCashbackFrom } from '../src/point/referral-bonus-hook';
+import { resolveUpsizeMaxCapEnforceFrom } from '../src/withdraw/upsize-max-cap';
 
 /**
  * Parity between the ONE aggregation rule for what a conversion pays
@@ -40,6 +41,21 @@ const FEE = { system: 30, max_cap: 1000 };
 const CUTOFF = resolveMaxCapEnforceFrom(process.env.MAX_CAP_ENFORCE_FROM);
 const POST = new Date(CUTOFF.getTime() + 37 * 24 * 60 * 60 * 1000);
 const PRE = new Date(CUTOFF.getTime() - 25 * 24 * 60 * 60 * 1000);
+const UPSIZE_FROM = resolveUpsizeMaxCapEnforceFrom(
+  process.env.UPSIZE_MAX_CAP_ENFORCE_FROM,
+);
+const UPSIZE_EVENT = {
+  upsize_max_cap: 500,
+  upsize_start_date: '2026-10-10',
+  upsize_end_date: '2026-10-12',
+  upsize_start_time: '09:00',
+  upsize_end_time: '18:00',
+};
+const U_INSIDE = new Date('2026-10-11T05:00:00.000Z');
+const U_AT_START = new Date('2026-10-10T02:00:00.000Z');
+const U_AT_END = new Date('2026-10-12T11:00:00.000Z');
+const U_BEFORE = new Date('2026-10-10T01:59:59.999Z');
+const U_AFTER = new Date('2026-10-12T11:00:00.001Z');
 
 type Row = ConversionCapIdentity & {
   _id: string;
@@ -65,6 +81,58 @@ const OFFERS: Record<string, unknown>[] = [
   { offer_id: 109, source: 'involve', max_cap: 2 },
   // The live cap of a manual offer, which a manual row must NOT use.
   { offer_id: 201, source: 'manual', max_cap: 900 },
+  // #2845 upsize caps: a 10-12 Oct 2026 event, Bangkok clock.
+  { offer_id: 301, source: 'involve', max_cap: 200, ...UPSIZE_EVENT },
+  {
+    offer_id: 302,
+    source: 'involve',
+    max_cap: 200,
+    ...UPSIZE_EVENT,
+    upsize_max_cap: 0,
+  },
+  { offer_id: 303, source: 'involve', max_cap: 0, ...UPSIZE_EVENT },
+  { offer_id: 304, source: 'involve', max_cap: 200, upsize_max_cap: 500 },
+  {
+    offer_id: 305,
+    source: 'involve',
+    max_cap: 200,
+    upsize_max_cap: 500,
+    upsize_start_date: '2026-02-30',
+    upsize_end_date: '2026-10-12',
+  },
+  {
+    offer_id: 306,
+    source: 'involve',
+    max_cap: 200,
+    upsize_max_cap: 500,
+    upsize_start_date: ' 2026-10-10 ',
+    upsize_start_time: '9:05',
+    upsize_end_date: '2026-10-12',
+    upsize_end_time: '25:00',
+  },
+  {
+    offer_id: 307,
+    source: 'involve',
+    max_cap: 200,
+    ...UPSIZE_EVENT,
+    upsize_max_cap: 150,
+  },
+  {
+    offer_id: 308,
+    source: 'involve',
+    max_cap: 200,
+    ...UPSIZE_EVENT,
+    upsize_max_cap: 99.99,
+  },
+  {
+    offer_id: 309,
+    source: 'involve',
+    max_cap: 200,
+    ...UPSIZE_EVENT,
+    upsize_max_cap: '500',
+  },
+  // The upsize cap of a manual offer, which a manual row must NOT use.
+  { offer_id: 202, source: 'manual', max_cap: 900, upsize_max_cap: 5 },
 ];
 
 const manualPolicy = (catalog_max_cap: unknown) => ({
@@ -226,6 +294,63 @@ const ROWS: Row[] = [
     currency: 'USD',
     payout: 3.33,
     datetime_conversion: PRE,
+  },
+  // #2845 upsize caps.
+  ...(
+    [
+      ['upsize-inside-above', 301, 2000, U_INSIDE],
+      ['upsize-inside-below', 301, 600, U_INSIDE],
+      ['upsize-at-start', 301, 2000, U_AT_START],
+      ['upsize-at-end', 301, 2000, U_AT_END],
+      ['upsize-1ms-before', 301, 2000, U_BEFORE],
+      ['upsize-1ms-after', 301, 2000, U_AFTER],
+      ['upsize-no-datetime', 301, 2000, undefined],
+      ['upsize-zero', 302, 2000, U_INSIDE],
+      ['upsize-base-off', 303, 2000, U_INSIDE],
+      ['upsize-open-window', 304, 2000, U_INSIDE],
+      ['upsize-open-at-cutoff', 304, 2000, UPSIZE_FROM],
+      [
+        'upsize-open-1ms-before-cutoff',
+        304,
+        2000,
+        new Date(UPSIZE_FROM.getTime() - 1),
+      ],
+      ['upsize-impossible-start-day', 305, 2000, UPSIZE_FROM],
+      [
+        'upsize-lenient-clocks',
+        306,
+        2000,
+        new Date('2026-10-10T02:05:00.000Z'),
+      ],
+      [
+        'upsize-lenient-clocks-early',
+        306,
+        2000,
+        new Date('2026-10-10T02:04:59.999Z'),
+      ],
+      [
+        'upsize-bad-end-clock-open',
+        306,
+        2000,
+        new Date('2026-12-01T00:00:00.000Z'),
+      ],
+      ['upsize-below-base', 307, 2000, U_INSIDE],
+      ['upsize-decimal-cap', 308, 142.85, U_INSIDE],
+      ['upsize-string-cap', 309, 2000, U_INSIDE],
+    ] as const
+  ).map(([_id, offer_id, payout, datetime_conversion]) => ({
+    _id,
+    offer_id,
+    payout,
+    ...(datetime_conversion ? { datetime_conversion } : {}),
+  })),
+  {
+    _id: 'upsize-manual-keeps-snapshot',
+    offer_id: 555,
+    ...manualPolicy(50),
+    catalog_offer_id: 202,
+    payout: 2000,
+    datetime_conversion: U_INSIDE,
   },
 ].map((row) => ({ currency: 'THB', ...row }));
 
@@ -391,6 +516,34 @@ suite('conversion payoutNew parity — real Mongo', () => {
     expect(pay('usd-capped')).toBe(2);
     expect(pay('usd-pre-cutoff')).toBe(pay('usd-under-cap'));
   });
+
+  // The pins below assume the default upsize cutoff (29 Sep 2026 Bangkok).
+  (process.env.UPSIZE_MAX_CAP_ENFORCE_FROM ? it.skip : it)(
+    '#2845 pins the upsize figures: 2,000 raw -> 1,400 after fee, base cap 200, upsize cap 500',
+    () => {
+      const pay = (id: string) => staged.get(id)?.payoutNew;
+      expect(pay('upsize-inside-above')).toBe(500);
+      expect(pay('upsize-inside-below')).toBe(420);
+      expect(pay('upsize-at-start')).toBe(500);
+      expect(pay('upsize-at-end')).toBe(500);
+      expect(pay('upsize-1ms-before')).toBe(200);
+      expect(pay('upsize-1ms-after')).toBe(200);
+      expect(pay('upsize-no-datetime')).toBe(1400);
+      expect(pay('upsize-zero')).toBe(200);
+      expect(pay('upsize-base-off')).toBe(500);
+      expect(pay('upsize-open-window')).toBe(500);
+      expect(pay('upsize-open-at-cutoff')).toBe(500);
+      expect(pay('upsize-open-1ms-before-cutoff')).toBe(200);
+      expect(pay('upsize-impossible-start-day')).toBe(500);
+      expect(pay('upsize-lenient-clocks')).toBe(500);
+      expect(pay('upsize-lenient-clocks-early')).toBe(200);
+      expect(pay('upsize-bad-end-clock-open')).toBe(500);
+      expect(pay('upsize-below-base')).toBe(150);
+      expect(pay('upsize-decimal-cap')).toBe(99.99);
+      expect(pay('upsize-string-cap')).toBe(200);
+      expect(pay('upsize-manual-keeps-snapshot')).toBe(50);
+    },
+  );
 
   it('totals per currency the same way on both sides', () => {
     const totals = (payoutOf: (row: Row) => number) =>
