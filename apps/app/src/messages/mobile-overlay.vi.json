@@ -1813,5 +1813,6 @@
   "shellV2MessageTab": "Tin nhắn",
   "shellV2MessageSections": "Các mục tin nhắn",
   "shellV2MessageTabUnreadOne": "Tin nhắn, 1 tin nhắn chưa đọc",
-  "shellV2MessageTabUnreadMany": "Tin nhắn, {count} tin nhắn chưa đọc"
+  "shellV2MessageTabUnreadMany": "Tin nhắn, {count} tin nhắn chưa đọc",
+  "shopDetailUnnamedShop": "Cửa hàng chưa có tên"
 }
