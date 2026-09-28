@@ -93,10 +93,17 @@ type Row = NotificationCampaign;
 
 function listOf(
   campaigns: Row[],
-  flags: { inbox_enabled?: boolean; promo_updates_enabled?: boolean } = {},
+  flags: {
+    sending_enabled?: boolean;
+    inbox_enabled?: boolean;
+    promo_updates_enabled?: boolean;
+  } = {},
 ) {
   return {
     campaigns,
+    // Every other case models an environment that can send; the #2886 case
+    // below turns it off.
+    sendingEnabled: flags.sending_enabled !== false,
     inboxEnabled: flags.inbox_enabled === true,
     promoUpdatesEnabled: flags.promo_updates_enabled === true,
   };
@@ -673,7 +680,11 @@ const CLAIM_DRAFT: Row = {
 
 async function openCampaign(
   row: Row,
-  flags: { inbox_enabled?: boolean; promo_updates_enabled?: boolean } = {},
+  flags: {
+    sending_enabled?: boolean;
+    inbox_enabled?: boolean;
+    promo_updates_enabled?: boolean;
+  } = {},
 ) {
   api.fetchAdminNotificationCampaigns.mockResolvedValue(listOf([row], flags));
   return selectDraft();
@@ -687,6 +698,25 @@ async function reachConfirmation(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByRole("button", { name: /Send to 1420 member/ }),
   );
 }
+
+describe("NotificationCampaignComposer — sending switched off (#2886)", () => {
+  it("explains that sending is off instead of offering a send the API refuses", async () => {
+    const user = await openCampaign(DRAFT, { sending_enabled: false });
+    await user.click(
+      screen.getByRole("button", { name: "Check recipient count" }),
+    );
+
+    expect(
+      await screen.findByText(/Sending campaigns is switched off/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Send to 1420 member/ }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Save draft without sending" }),
+    ).toBeTruthy();
+  });
+});
 
 describe("NotificationCampaignComposer — GoGoCash updates (in-app)", () => {
   afterEach(() => {

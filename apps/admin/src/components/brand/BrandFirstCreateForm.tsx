@@ -10,6 +10,10 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { apiClient, type AffiliateIntegrationCandidate } from "@/lib/api";
+import {
+  featureReportedOff,
+  useFeatureStatus,
+} from "@/lib/api/featureStatusApi";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 
 const COUNTRIES = [
@@ -49,8 +53,15 @@ export default function BrandFirstCreateForm() {
     scopedCountrySet,
   ).map((option) => option.value as (typeof COUNTRIES)[number]);
   const canManageBrands = can("brands:manage");
+  const featureStatus = useFeatureStatus();
+  // The API refuses every integration write until its one-time index
+  // migration ran (#2886). Offer "Create Brand only" instead of a 503.
+  const routingOff = featureReportedOff(
+    featureStatus.data,
+    "brand_affiliate_linking",
+  );
   const canManageAffiliateRoutes =
-    apiRole === "superadmin" || apiRole === "super_admin";
+    (apiRole === "superadmin" || apiRole === "super_admin") && !routingOff;
   const [submitting, setSubmitting] = useState(false);
   const [brandName, setBrandName] = useState("");
   const [categories, setCategories] = useState("Shopping");
@@ -93,7 +104,9 @@ export default function BrandFirstCreateForm() {
     }
     if (integrationMode !== "none" && !canManageAffiliateRoutes) {
       toast.error(
-        "Affiliate integrations and country routes require a Super Admin.",
+        routingOff
+          ? "Linking a brand is not available yet. Choose Create Brand only."
+          : "Affiliate integrations and country routes require a Super Admin.",
       );
       return;
     }
@@ -356,13 +369,13 @@ export default function BrandFirstCreateForm() {
 
           {!canManageAffiliateRoutes ? (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
-              A Super Admin attaches affiliate integrations and controls country
-              route priority. You can create the canonical Brand now and hand
-              off the integration step safely.
+              {routingOff
+                ? `Linking a brand is not available yet. ${routingOff.whenOff}`
+                : "A Super Admin attaches affiliate integrations and controls country route priority. You can create the canonical Brand now and hand off the integration step safely."}
             </p>
           ) : null}
 
-          {integrationMode !== "none" ? (
+          {integrationMode !== "none" && !routingOff ? (
             <>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                 Partner

@@ -82,11 +82,16 @@ const CHANNEL_OPTIONS: ReadonlyArray<
 
 type Confirmation = "send" | "schedule" | "cancel" | "approve" | "retract";
 
-/** "GoGoCash updates" switches the API reported with the campaign list. */
-type InAppSwitches = { inboxEnabled: boolean; promoUpdatesEnabled: boolean };
+/** Server switches the API reported with the campaign list. */
+type InAppSwitches = {
+  sendingEnabled: boolean;
+  inboxEnabled: boolean;
+  promoUpdatesEnabled: boolean;
+};
 
-/** Both off until the API says otherwise (fail closed). */
+/** All off until the API says otherwise (fail closed). */
 const SWITCHES_OFF: InAppSwitches = {
+  sendingEnabled: false,
   inboxEnabled: false,
   promoUpdatesEnabled: false,
 };
@@ -223,6 +228,7 @@ function CampaignComposer({
       if (requestId !== listRequestRef.current) return null;
       setCampaigns(next.campaigns);
       setSwitches({
+        sendingEnabled: next.sendingEnabled,
         inboxEnabled: next.inboxEnabled,
         promoUpdatesEnabled: next.promoUpdatesEnabled,
       });
@@ -492,13 +498,15 @@ function CampaignComposer({
    * gates so the operator is told before confirming; the API still decides.
    */
   const sendBlocker = selected
-    ? (selected.channels ?? []).includes("inbox") && !switches.inboxEnabled
-      ? "In-app updates are switched off on this environment, so this campaign cannot be sent with In-app ticked. Untick In-app and save to send by push or email only, or keep the draft until in-app updates are switched on."
-      : selected.category === "promotional" && !switches.promoUpdatesEnabled
-        ? "Promotional updates are locked until the legal review is complete. Switch the category to Service and save, or keep the draft."
-        : needsApproval(selected) && !selected.approved_by
-          ? "A second admin must approve this campaign before it can be sent."
-          : null
+    ? !switches.sendingEnabled
+      ? "Sending campaigns is switched off on this environment, so nothing can be sent yet. You can still write, preview and save drafts. Engineering turns sending on; see Feature status for the current state."
+      : (selected.channels ?? []).includes("inbox") && !switches.inboxEnabled
+        ? "In-app updates are switched off on this environment, so this campaign cannot be sent with In-app ticked. Untick In-app and save to send by push or email only, or keep the draft until in-app updates are switched on."
+        : selected.category === "promotional" && !switches.promoUpdatesEnabled
+          ? "Promotional updates are locked until the legal review is complete. Switch the category to Service and save, or keep the draft."
+          : needsApproval(selected) && !selected.approved_by
+            ? "A second admin must approve this campaign before it can be sent."
+            : null
     : null;
   const inboxConfirmCopy =
     preview && draft.channels.inbox
