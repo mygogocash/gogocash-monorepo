@@ -607,7 +607,6 @@ describe('API route inventory', () => {
       public: 96,
       authenticated: 136,
       role_gated: 360,
->>>>>>> cacbb8988 (feat(admin): group links into a brand with preview and undo; country admins edit worldwide brand logos)
       partner_scoped: 1,
       internal: 6,
     });
