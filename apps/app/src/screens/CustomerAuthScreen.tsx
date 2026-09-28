@@ -12,7 +12,6 @@ import {
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
-import { completeFirebaseSocialRedirect } from "@mobile/auth/firebaseSocialAuth";
 import {
   AGE_ATTESTATION_ROW_TEST_ID,
   LEGAL_CONSENT_ROW_TEST_ID,
@@ -2207,6 +2206,12 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
           : "google");
       const providerLabel = socialProviderLabel(busyProviderId);
       try {
+        // Dynamic, like the other Firebase auth calls on this screen: a static
+        // import put the Firebase social-auth module on /login's load path
+        // for every visitor, although only a returning redirect needs it.
+        const { completeFirebaseSocialRedirect } = await import(
+          "@mobile/auth/firebaseSocialAuth"
+        );
         const pending = await completeFirebaseSocialRedirect({
           clearUnboundUser: nativeReturnRequested,
           providerId: busyProviderId,
