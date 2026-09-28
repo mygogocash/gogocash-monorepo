@@ -21,7 +21,11 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import type { FloatingWidget } from "@gogocash/contracts";
+import {
+  floatingWidgetBorderRadius,
+  resolveFloatingWidgetAppearance,
+  type FloatingWidget,
+} from "@gogocash/contracts";
 
 import { trackClientEvent } from "@mobile/analytics/bus";
 import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
@@ -39,12 +43,13 @@ import { v2Shape, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 import { FLOATING_WIDGET_COPY } from "./floatingWidgetCopy";
 import {
-  FLOATING_WIDGET_BUBBLE_SIZE,
+  FLOATING_WIDGET_CLOSE_HIT,
   FLOATING_WIDGET_MOTION_REST_MS,
   FLOATING_WIDGET_MOTION_RISE_MS,
   FLOATING_WIDGET_MOTION_SETTLE_MS,
   clampDragPoint,
   clampToBounds,
+  defaultFloatingWidgetPlacement,
   claimFloatingWidgetView,
   floatingWidgetMotionTransform,
   hasUsableFloatingWidgetBounds,
@@ -69,7 +74,7 @@ import {
 
 /** The × badge is 20dp to look at and 44dp to hit. */
 const DISMISS_GLYPH = 20;
-const DISMISS_HIT = 44;
+const DISMISS_HIT = FLOATING_WIDGET_CLOSE_HIT;
 /** The glyph's centre sits this far inside the bubble's top-left corner, on its rim. */
 const DISMISS_GLYPH_INSET = 8;
 /**
@@ -85,18 +90,12 @@ const DISMISS_GLYPH_INSET = 8;
 const FRAME_PAD = DISMISS_HIT / 2;
 /** Where the glyph starts inside the hit box, so it lands on the rim. */
 const DISMISS_GLYPH_OFFSET = FRAME_PAD + DISMISS_GLYPH_INSET - DISMISS_GLYPH / 2;
-const FRAME_SIZE = FLOATING_WIDGET_BUBBLE_SIZE + FRAME_PAD;
 const LIFT_SCALE = 1.06;
 /** A second tap inside this window is the same tap bouncing: one open, one event. */
 const OPEN_REPEAT_MS = 1_000;
 const SHADOW_REST = "0 4px 12px rgba(0, 0, 0, 0.18)";
 const SHADOW_LIFTED = "0 12px 28px rgba(0, 0, 0, 0.26)";
 const isWeb = Platform.OS === "web";
-/** A fresh member has no drop yet: bottom-right, following `overlayBottom`. */
-const DEFAULT_POSITION: FloatingWidgetPosition = {
-  side: "right",
-  y: Number.POSITIVE_INFINITY,
-};
 
 export type HomeV2FloatingWidgetProps = {
   /**
@@ -125,6 +124,8 @@ export function HomeV2FloatingWidget({
 }: HomeV2FloatingWidgetProps) {
   const enabled = isFloatingWidgetEnabled();
   const widget = useFloatingWidget(enabled);
+  const appearance = resolveFloatingWidgetAppearance(widget?.appearance);
+  const sizedBounds = { ...bounds, size: appearance.size };
   const appActive = useAppActive();
   const prefs = useFloatingWidgetPrefs(widget?.id ?? null, appActive);
   const target = useMemo(
@@ -139,7 +140,7 @@ export function HomeV2FloatingWidget({
     hidden ||
     !prefs.ready ||
     prefs.dismissed ||
-    !hasUsableFloatingWidgetBounds(bounds)
+    !hasUsableFloatingWidgetBounds(sizedBounds)
   ) {
     return null;
   }
@@ -147,7 +148,7 @@ export function HomeV2FloatingWidget({
   return (
     <FloatingWidgetBubble
       appActive={appActive}
-      bounds={bounds}
+      bounds={sizedBounds}
       key={widget.id}
       onDismiss={prefs.dismiss}
       onMoved={prefs.savePosition}
@@ -184,6 +185,11 @@ export function FloatingWidgetBubble({
   onDismiss,
   onMoved,
 }: FloatingWidgetBubbleProps) {
+  const appearance = resolveFloatingWidgetAppearance(widget.appearance);
+  const { size, shape, corner } = appearance;
+  const frameDimensions = { width: size + FRAME_PAD, height: size + FRAME_PAD };
+  const bubbleDimensions = { width: size, height: size };
+  const artwork = shape === "artwork";
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const tc = useCopy();
@@ -197,12 +203,13 @@ export function FloatingWidgetBubble({
   );
 
   // Desired = the member's last drop; placed = desired clamped to the frame.
-  const desiredRef = useRef<FloatingWidgetPosition>(
-    savedPosition ?? DEFAULT_POSITION,
-  );
+  // Null is intentional: an unsaved widget keeps following admin corners.
+  const desiredRef = useRef<FloatingWidgetPosition | null>(savedPosition);
   const [initial] = useState<FloatingWidgetPlacement>(
     () =>
-      clampToBounds(desiredRef.current, bounds) ?? {
+      (savedPosition
+        ? clampToBounds(savedPosition, { ...bounds, size })
+        : defaultFloatingWidgetPlacement({ ...bounds, size }, corner)) ?? {
         side: "right",
         x: 0,
         y: 0,
@@ -235,7 +242,7 @@ export function FloatingWidgetBubble({
   const dismissedRef = useRef(false);
 
   const boundsRef = useRef(bounds);
-  boundsRef.current = bounds;
+  boundsRef.current = { ...bounds, size };
   const reducedRef = useRef(reduced);
   reducedRef.current = reduced;
   const onMovedRef = useRef(onMoved);
@@ -251,12 +258,13 @@ export function FloatingWidgetBubble({
   // hiding) re-places the remembered side and height inside it.
   const { width, height, top, bottom } = bounds;
   useEffect(() => {
-    const next = clampToBounds(desiredRef.current, {
-      width,
-      height,
-      top,
-      bottom,
-    });
+    desiredRef.current = savedPosition;
+  }, [savedPosition]);
+  useEffect(() => {
+    const frame = { width, height, top, bottom, size };
+    const next = desiredRef.current
+      ? clampToBounds(desiredRef.current, frame)
+      : defaultFloatingWidgetPlacement(frame, corner);
     if (!next) return;
     const previous = placedRef.current;
     placedRef.current = next;
@@ -264,7 +272,7 @@ export function FloatingWidgetBubble({
     const still = reducedRef.current;
     translateX.value = still ? next.x : withSpring(next.x, springConfig("gentle"));
     translateY.value = still ? next.y : withSpring(next.y, springConfig("gentle"));
-  }, [bottom, height, top, translateX, translateY, width]);
+  }, [bottom, corner, height, savedPosition, size, top, translateX, translateY, width]);
 
   const loop = shouldLoopFloatingWidgetMotion({
     motion: widget.motion,
@@ -422,13 +430,13 @@ export function FloatingWidgetBubble({
 
   return (
     <Animated.View
-      style={[styles.frame, frameStyle]}
+      style={[styles.frame, frameDimensions, frameStyle]}
       testID="home-v2-floating-widget"
       {...panResponder.panHandlers}
     >
-      <Animated.View style={[styles.fill, entrance]}>
-        <Animated.View style={[styles.fill, liftStyle]}>
-          <Animated.View style={[styles.fill, motionStyle]}>
+      <Animated.View style={[styles.fill, frameDimensions, entrance]}>
+        <Animated.View style={[styles.fill, frameDimensions, liftStyle]}>
+          <Animated.View style={[styles.fill, frameDimensions, motionStyle]}>
             <SpringPressable
               accessibilityActions={[
                 {
@@ -440,22 +448,25 @@ export function FloatingWidgetBubble({
               accessibilityRole="link"
               contentStyle={[
                 styles.bubble,
+                bubbleDimensions,
                 {
-                  backgroundColor: colors.card,
+                  borderRadius: floatingWidgetBorderRadius(appearance),
+                  borderWidth: artwork ? 0 : 1,
+                  backgroundColor: artwork ? "transparent" : colors.card,
                   borderColor: surfaces.borderSubtle,
-                  boxShadow: lifted ? SHADOW_LIFTED : SHADOW_REST,
+                  boxShadow: artwork ? "none" : lifted ? SHADOW_LIFTED : SHADOW_REST,
                 },
               ]}
               onAccessibilityAction={onAccessibilityAction}
               onPress={open}
               pressScale={motion.scale.subtlePress}
-              style={styles.bubbleSlot}
+              style={[styles.bubbleSlot, bubbleDimensions]}
               testID="home-v2-floating-widget-open"
             >
               <Image
                 accessible={false}
                 autoplay={autoplay}
-                contentFit="cover"
+                contentFit={artwork ? "contain" : "cover"}
                 source={{ uri: imageUri }}
                 style={styles.image}
                 testID="home-v2-floating-widget-image"
@@ -499,28 +510,18 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     top: 0,
-    width: FRAME_SIZE,
-    height: FRAME_SIZE,
     zIndex: 60,
     pointerEvents: "box-none",
   },
   fill: {
-    width: FRAME_SIZE,
-    height: FRAME_SIZE,
     pointerEvents: "box-none",
   },
   bubbleSlot: {
     position: "absolute",
     left: FRAME_PAD,
     top: FRAME_PAD,
-    width: FLOATING_WIDGET_BUBBLE_SIZE,
-    height: FLOATING_WIDGET_BUBBLE_SIZE,
   },
   bubble: {
-    width: FLOATING_WIDGET_BUBBLE_SIZE,
-    height: FLOATING_WIDGET_BUBBLE_SIZE,
-    borderRadius: v2Shape.pill,
-    borderWidth: 1,
     overflow: "hidden",
   },
   image: {

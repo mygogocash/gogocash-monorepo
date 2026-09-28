@@ -6,6 +6,7 @@ import {
   FLASH_SALE_TITLE_MAX_LENGTH,
   FLASH_SALE_UPCOMING_LEAD_HOURS,
   isDisplayablePromoValue,
+  normalizeFlashSaleAppearance,
   parseIsoInstantMs,
   type EngagementPromoValue,
   type FlashSaleCampaign,
@@ -220,6 +221,7 @@ function parseCampaign(raw: unknown): FlashSaleCampaign | null {
   if (!id || !title || startsAtMs === null || endsAtMs === null) return null;
   if (endsAtMs <= startsAtMs) return null;
   const campaign: FlashSaleCampaign = {
+    appearance: normalizeFlashSaleAppearance(record.appearance),
     id,
     title,
     subtitle: nonEmptyString(record.subtitle, FLASH_SALE_SUBTITLE_MAX_LENGTH),

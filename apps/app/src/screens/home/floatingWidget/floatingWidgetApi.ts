@@ -3,6 +3,7 @@ import {
   isBannerAppDestination,
   isFloatingWidgetHttpsUrl,
   isFloatingWidgetMotion,
+  normalizeFloatingWidgetAppearance,
   parseIsoInstantMs,
   type FloatingWidget,
   type FloatingWidgetLink,
@@ -95,6 +96,7 @@ export function parseFloatingWidgetResponse(
   }
 
   return {
+    appearance: normalizeFloatingWidgetAppearance(raw.appearance),
     id,
     label,
     imageUrl: raw.imageUrl,

@@ -15,6 +15,9 @@ import {
   parseIso2,
   parseIsoInstantMs,
   validateFlashSaleWindow,
+  validateFlashSaleAppearance,
+  normalizeFlashSaleAppearance,
+  type FlashSaleAppearance,
   type FlashSaleAdminCampaign,
   type FlashSaleAdminListResponse,
   type FlashSaleRefKind,
@@ -61,6 +64,7 @@ const WINDOW_MESSAGES: Record<FlashSaleWindowInvalidReason, string> = {
 };
 
 type StoredCampaign = {
+  appearance?: unknown;
   _id: unknown;
   market?: unknown;
   title?: unknown;
@@ -74,6 +78,7 @@ type StoredCampaign = {
 };
 
 type PreparedCampaign = {
+  appearance?: FlashSaleAppearance | null;
   market: string;
   title: string;
   subtitle: string | null;
@@ -114,6 +119,9 @@ function storedItems(
 /** Storage row -> admin wire shape (camelCase, instants with `Z`). */
 function toAdminCampaign(doc: StoredCampaign): FlashSaleAdminCampaign {
   return {
+    ...(doc.appearance !== undefined
+      ? { appearance: normalizeFlashSaleAppearance(doc.appearance) }
+      : {}),
     id: objectIdHex(doc._id) ?? '',
     market: marketOf(doc),
     title: typeof doc.title === 'string' ? doc.title : '',
@@ -387,6 +395,10 @@ export class FlashSaleAdminService {
     assertCanMutateGlobal(access);
     assertInScope([market], access.countrySet);
 
+    const appearanceCheck = validateFlashSaleAppearance(dto.appearance);
+    if (appearanceCheck.ok === false)
+      throw new BadRequestException(appearanceCheck.message);
+
     const title = typeof dto.title === 'string' ? dto.title.trim() : '';
     if (!title) throw new BadRequestException('A title is required.');
     if (title.length > FLASH_SALE_TITLE_MAX_LENGTH) {
@@ -447,6 +459,7 @@ export class FlashSaleAdminService {
       market,
       title,
       subtitle,
+      ...(dto.appearance !== undefined ? { appearance: dto.appearance } : {}),
       starts_at: startsAt,
       ends_at: endsAt,
       enabled: dto.enabled === true,

@@ -8,6 +8,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
+import { resolveFlashSaleAppearance } from "@gogocash/contracts";
 
 import { trackClientEvent } from "@mobile/analytics/bus";
 import { LinearGradientFill, type GradientFillStop } from "@mobile/components/GradientFill";
@@ -22,7 +23,6 @@ import { elevationCss } from "@mobile/theme/elevation";
 import { ArrowRight, X } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
-import { getServiceTone, mixHex } from "@mobile/theme/serviceColors";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
 
@@ -179,11 +179,13 @@ function FlashSaleBarBody({
 }) {
   const tc = useCopy();
   const { locale } = useLocale();
+  const { fontScale } = useWindowDimensions();
+  const largeText = fontScale > 1.3;
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const reducedMotion = useReducedMotion();
   const openLink = useOpenCustomerV2Link();
-  const deals = getServiceTone(colors, "deals");
+  const appearance = resolveFlashSaleAppearance(view.campaign.appearance, colors.isDark);
   const live = view.kind === "live";
   const endsAtMs = view.endsAtMs;
   // Minute-precise for the label: a screen reader never hears a ticking clock.
@@ -249,15 +251,10 @@ function FlashSaleBarBody({
     Platform.OS === "web" ? [] : undefined,
   );
 
-  const stops: ReadonlyArray<GradientFillStop> = colors.isDark
-    ? [
-        ["0", deals.tint],
-        ["1", mixHex(deals.tint, "#000000", 0.25)],
-      ]
-    : [
-        ["0", deals.tint],
-        ["1", mixHex(deals.tint, deals.gradient[0], 0.32)],
-      ];
+  const stops: ReadonlyArray<GradientFillStop> = [
+    ["0", appearance.background],
+    ["1", appearance.backgroundEnd],
+  ];
   const lifted = colors.isDark ? null : { boxShadow: elevationCss(colors, "raised") };
 
   const onDismiss = () => {
@@ -276,7 +273,7 @@ function FlashSaleBarBody({
       <SpringPressable
         accessibilityLabel={label}
         accessibilityRole="link"
-        contentStyle={[styles.plate, { borderColor: surfaces.borderSubtle }, lifted]}
+        contentStyle={[styles.plate, { borderColor: surfaces.borderSubtle, backgroundColor: appearance.background }, lifted]}
         onPress={() => openLink(FLASH_SALE_PAGE_HREF)}
         pressScale={motion.scale.subtlePress}
         testID="home-v2-flash-sale-open"
@@ -288,7 +285,7 @@ function FlashSaleBarBody({
           onLayout={onPlateLayout}
           style={styles.plateArt}
         >
-          {plateSize ? (
+          {plateSize && !appearance.solid ? (
             <>
               <LinearGradientFill direction="diagonal135" size={plateSize} stops={stops} />
               <Svg height={plateSize.height} style={styles.stripe} width={plateSize.width}>
@@ -307,16 +304,17 @@ function FlashSaleBarBody({
             aria-hidden
             importantForAccessibility="no-hide-descendants"
           >
-            <FlashSaleLightningGlyph color={deals.fg} size={GLYPH} />
+            <FlashSaleLightningGlyph color={appearance.accent} size={GLYPH} />
           </View>
         </Animated.View>
         <View style={styles.copy}>
-          <View style={styles.titleRow}>
-            <Text numberOfLines={1} style={[styles.title, { color: surfaces.inkStrong }]}>
+          <View style={[styles.titleRow, largeText && styles.titleStack]}>
+            <Text numberOfLines={largeText ? 2 : 1} style={[styles.title, { color: appearance.text }]}>
               {tc(FLASH_SALE_COPY.barTitle)}
             </Text>
             {live ? (
               <FlashSaleCountdown
+                appearance={appearance}
                 endsAtMs={endsAtMs}
                 offsetMs={offsetMs}
                 paused={!active}
@@ -325,8 +323,8 @@ function FlashSaleBarBody({
             ) : null}
           </View>
           <Text
-            numberOfLines={1}
-            style={[styles.promise, { color: colors.ink }]}
+            numberOfLines={largeText ? 2 : 1}
+            style={[styles.promise, { color: appearance.text }]}
             testID="home-v2-flash-sale-promise"
           >
             {secondLine}
@@ -336,10 +334,10 @@ function FlashSaleBarBody({
           accessibilityElementsHidden
           aria-hidden
           importantForAccessibility="no-hide-descendants"
-          style={[styles.arrow, { backgroundColor: colors.card, borderColor: surfaces.borderSubtle }]}
+          style={[styles.arrow, { backgroundColor: appearance.accent, borderColor: appearance.accent }]}
           testID="home-v2-flash-sale-arrow"
         >
-          <ArrowRight color={deals.fg} size={20} weight="bold" />
+          <ArrowRight color={appearance.onAccent} size={20} weight="bold" />
         </View>
       </SpringPressable>
       <SpringPressable
@@ -439,6 +437,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: v2Space.xs,
+  },
+  titleStack: {
+    flexDirection: "column",
+    alignItems: "flex-start",
   },
   title: {
     flexShrink: 1,

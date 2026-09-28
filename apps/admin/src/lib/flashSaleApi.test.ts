@@ -15,9 +15,15 @@ import {
   updateAdminFlashSale,
 } from "@/lib/flashSaleApi";
 import type {
+  FlashSaleAppearance,
   FlashSaleAdminCampaign,
   FlashSaleCampaignInput,
 } from "@gogocash/contracts";
+import {
+  draftFromCampaign,
+  flashSaleDraftToInput,
+  flashSaleMarketClock,
+} from "@/components/flash-sale/flashSaleEditorModel";
 
 vi.mock("@/lib/axios/client", () => ({
   default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
@@ -126,6 +132,18 @@ describe("fetchAdminFlashSales", () => {
 });
 
 describe("createAdminFlashSale", () => {
+  it("refuses an invalid appearance before a request and preserves the shared validation detail", async () => {
+    const appearance = {
+      preset: "custom",
+      light: { background: "transparent", text: "#111111", accent: "#005500" },
+      dark: { background: "#111111", text: "#FFFFFF", accent: "#66FF99" },
+    } as const;
+    await expect(createAdminFlashSale(input({ appearance }))).rejects.toThrow(
+      /light colors must be opaque #RRGGBB/,
+    );
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
   it("POSTs only the allowlisted input fields and returns the server-confirmed campaign", async () => {
     const saved = campaign({ id: "srv-9" });
     postMock.mockResolvedValue({ data: saved });
@@ -172,6 +190,45 @@ describe("createAdminFlashSale", () => {
 });
 
 describe("updateAdminFlashSale", () => {
+  it.each<FlashSaleAppearance | null | undefined>([
+    { preset: "green" },
+    {
+      preset: "custom",
+      light: { background: "#FFFFFF", text: "#111111", accent: "#005500" },
+      dark: { background: "#111111", text: "#FFFFFF", accent: "#66FF99" },
+    },
+    null,
+    undefined,
+  ])(
+    "retains appearance %j through load, edit, save and reload",
+    async (appearance) => {
+      let stored = campaign(appearance === undefined ? {} : { appearance });
+      getMock.mockImplementation(async () => ({
+        data: { campaigns: [stored] },
+      }));
+      putMock.mockImplementation(async (_url, body) => {
+        stored = { ...stored, ...(body as FlashSaleCampaignInput) };
+        return { data: stored };
+      });
+      const clock = flashSaleMarketClock("TH");
+      const [loaded] = await fetchAdminFlashSales("TH");
+      const draft = draftFromCampaign(loaded, clock);
+      const body = flashSaleDraftToInput(
+        { ...draft, title: "Updated" },
+        "TH",
+        clock,
+      )!;
+      const confirmed = await updateAdminFlashSale(loaded.id, body);
+      const [reloaded] = await fetchAdminFlashSales("TH");
+      expect(body.appearance).toEqual(appearance);
+      expect(confirmed.appearance).toEqual(appearance);
+      expect(reloaded.appearance).toEqual(appearance);
+      if (appearance === undefined)
+        expect(body).not.toHaveProperty("appearance");
+      expect(putMock).toHaveBeenCalledWith("/admin/flash-sales/fs-1", body);
+    },
+  );
+
   it("PUTs the encoded campaign path with the allowlisted body", async () => {
     putMock.mockResolvedValue({ data: campaign({ id: "a/b" }) });
 

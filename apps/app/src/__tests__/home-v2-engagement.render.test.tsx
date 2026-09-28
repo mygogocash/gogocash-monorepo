@@ -594,10 +594,10 @@ describe("v2 Home engagement: pull to refetch", () => {
     return counts;
   }
 
-  it("re-reads Daily Rewards, the feed (from page 1), Flash Sale and the widget", async () => {
+  it("re-reads Daily Rewards, the feed and widget while fresh Flash Sale data stays cached", async () => {
     const counts = await mountObservers(true);
     fireEvent.click(screen.getByRole("button", { name: "Pull" }));
-    await waitFor(() => expect(counts).toEqual({ flash: 2, widget: 2, daily: 2, feed: 2 }));
+    await waitFor(() => expect(counts).toEqual({ flash: 1, widget: 2, daily: 2, feed: 2 }));
   });
 
   it("leaves them alone for callers that did not opt in (Search)", async () => {

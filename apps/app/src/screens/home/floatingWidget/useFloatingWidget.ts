@@ -23,12 +23,10 @@ import {
   type FloatingWidgetPosition,
 } from "./floatingWidgetModel";
 
-/** Server data is admin-scheduled; five minutes keeps a session current. */
+/** Cached data stays usable; Home activation explicitly revalidates it. */
 const FLOATING_WIDGET_STALE_MS = 5 * 60_000;
-/** Refetch at `endsAt` only when it falls within a day (setTimeout range). */
-const ENDS_AT_REFETCH_WINDOW_MS = 24 * 60 * 60_000;
-/** Land just after the server's window closes, not on its edge. */
-const ENDS_AT_REFETCH_GRACE_MS = 1_000;
+/** Long deadlines rearm in bounded chunks, below setTimeout's 32-bit ceiling. */
+const EXPIRY_TIMER_MAX_MS = 24 * 60 * 60_000;
 
 /**
  * The single active widget for the member's market, or null.
@@ -39,8 +37,9 @@ const ENDS_AT_REFETCH_GRACE_MS = 1_000;
  * and a missing API URL never fetch. The server kill switch returns
  * `{ widget: null }`, so rollback needs no client build.
  *
- * When the widget's `endsAt` arrives while Home is open, the query runs again
- * so an ended campaign disappears (or the next one appears) without a restart.
+ * At `endsAt`, hide locally and independently ask for the next widget. An
+ * expired cached response never stays visible while the network is pending.
+ * This contract has no server-clock offset, so expiry uses the device clock.
  */
 export function useFloatingWidget(enabled: boolean): FloatingWidget | null {
   const env = useMemo(() => getMobileEnv(), []);
@@ -59,19 +58,39 @@ export function useFloatingWidget(enabled: boolean): FloatingWidget | null {
   const widget = canFetch ? (query.data ?? null) : null;
   const endsAtMs = widget ? parseIsoInstantMs(widget.endsAt) : null;
   const { refetch } = query;
+  const focused = useScreenFocused();
+  const appActive = useAppActive();
+  const active = focused && appActive;
+  const [, setNowMs] = useState(Date.now);
+
+  // No server cache: an admin edit should appear on the next Home visit,
+  // even with fresh cached data. Join mount/pull/foreground reads in flight.
+  useEffect(() => {
+    if (canFetch && active) void refetch({ cancelRefetch: false });
+  }, [active, canFetch, refetch]);
 
   useEffect(() => {
-    if (endsAtMs === null) return undefined;
-    const delay = endsAtMs - Date.now();
-    if (delay > ENDS_AT_REFETCH_WINDOW_MS) return undefined;
-    const timer = setTimeout(
-      () => void refetch(),
-      Math.max(0, delay) + ENDS_AT_REFETCH_GRACE_MS,
-    );
+    if (!active || endsAtMs === null) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const checkExpiry = () => {
+      const now = Date.now();
+      const remaining = endsAtMs - now;
+      if (remaining <= 0) {
+        setNowMs(now);
+        void refetch({ cancelRefetch: false });
+        return;
+      }
+      // No intermediate network reads or render ticks. Recheck the clock
+      // when a bounded chunk ends and arm the remaining deadline.
+      timer = setTimeout(checkExpiry, Math.min(remaining, EXPIRY_TIMER_MAX_MS));
+    };
+    checkExpiry();
     return () => clearTimeout(timer);
-  }, [endsAtMs, refetch]);
+  }, [active, endsAtMs, refetch]);
 
-  return widget;
+  // Focus/foreground changes render with the current clock immediately,
+  // before either their refresh or the expiry effect can finish.
+  return endsAtMs !== null && endsAtMs > Date.now() ? widget : null;
 }
 
 /**
@@ -107,6 +126,7 @@ export function useScreenFocused(): boolean {
   const [focused, setFocused] = useState(() => navigation?.isFocused() ?? true);
   useEffect(() => {
     if (!navigation) return undefined;
+    setFocused(navigation.isFocused());
     const offFocus = navigation.addListener("focus", () => setFocused(true));
     const offBlur = navigation.addListener("blur", () => setFocused(false));
     return () => {

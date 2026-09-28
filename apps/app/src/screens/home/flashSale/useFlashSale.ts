@@ -25,7 +25,7 @@ import {
 export const FLASH_SALE_QUERY_KEY = "flash-sale";
 
 /** The server caches `current` for 30s per market; re-reading sooner is waste. */
-const FLASH_SALE_STALE_MS = 30_000;
+export const FLASH_SALE_STALE_MS = 30_000;
 /** setTimeout's signed 32-bit ceiling (~24.8 days). */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -121,8 +121,9 @@ export function useFlashSale({ enabled = true }: { readonly enabled?: boolean } 
   const { refetch: queryRefetch, dataUpdatedAt, error } = query;
 
   const refetch = useCallback(async () => {
-    await queryRefetch();
-  }, [queryRefetch]);
+    if (!canFetch || (dataUpdatedAt > 0 && Date.now() - dataUpdatedAt < FLASH_SALE_STALE_MS)) return;
+    await queryRefetch({ cancelRefetch: false });
+  }, [canFetch, dataUpdatedAt, queryRefetch]);
 
   // A new response or a return to the screen re-reads the clock.
   useEffect(() => {
@@ -151,7 +152,7 @@ export function useFlashSale({ enabled = true }: { readonly enabled?: boolean } 
       setNowMs(Date.now());
       if (boundaryAskedRef.current === key) return;
       boundaryAskedRef.current = key;
-      void queryRefetch();
+      void queryRefetch({ cancelRefetch: false });
     };
     const delay = boundary - Date.now();
     if (delay <= 0) {

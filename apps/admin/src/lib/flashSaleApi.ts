@@ -26,6 +26,8 @@ import type { Offer } from "@/types/api";
 import type { CouponData } from "@/types/coupon";
 import {
   FLASH_SALE_REF_KINDS,
+  normalizeFlashSaleAppearance,
+  validateFlashSaleAppearance,
   parseIsoInstantMs,
   type FlashSaleAdminCampaign,
   type FlashSaleCampaignInput,
@@ -106,6 +108,9 @@ function parseCampaign(value: unknown): FlashSaleAdminCampaign | null {
   if (refs.some((ref) => ref === null)) return null;
   return {
     id,
+    ...(value.appearance !== undefined
+      ? { appearance: normalizeFlashSaleAppearance(value.appearance) }
+      : {}),
     market,
     title,
     subtitle: typeof subtitle === "string" ? subtitle : null,
@@ -132,7 +137,10 @@ function confirmedCampaign(data: unknown): FlashSaleAdminCampaign {
  * happens to carry (a forged `id`, a picker label) never reaches the server.
  */
 function toRequestBody(input: FlashSaleCampaignInput): FlashSaleCampaignInput {
+  const appearance = validateFlashSaleAppearance(input.appearance);
+  if (!appearance.ok) throw new Error(appearance.message);
   return {
+    ...(input.appearance !== undefined ? { appearance: input.appearance } : {}),
     market: input.market,
     title: input.title,
     subtitle: input.subtitle,

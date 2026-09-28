@@ -1,4 +1,10 @@
-import type { FloatingWidgetMotion } from "@gogocash/contracts";
+import {
+  floatingWidgetBorderRadius,
+  resolveFloatingWidgetAppearance,
+  type FloatingWidgetAppearance,
+  type FloatingWidgetMotion,
+} from "@gogocash/contracts";
+import EngagementPhonePreview from "@/components/common/EngagementPhonePreview";
 
 /**
  * In-browser preview of the v2 Home floating bubble and its motion preset.
@@ -67,6 +73,7 @@ const MOTION_WORDS: Record<FloatingWidgetMotion, string> = {
 };
 
 type Props = {
+  appearance?: FloatingWidgetAppearance | null;
   label: string;
   imageUrl: string;
   animatedImageUrl: string;
@@ -74,6 +81,7 @@ type Props = {
 };
 
 export default function FloatingWidgetMotionPreview({
+  appearance: value,
   label,
   imageUrl,
   animatedImageUrl,
@@ -82,45 +90,76 @@ export default function FloatingWidgetMotionPreview({
   const still = imageUrl.trim();
   const loop = animatedImageUrl.trim();
   const name = label.trim() || "this widget";
+  const appearance = resolveFloatingWidgetAppearance(value);
+  const borderRadius = floatingWidgetBorderRadius(appearance);
+  const artwork = appearance.shape === "artwork";
 
   return (
-    <div
-      role="img"
-      aria-label={`Motion preview of ${name} with ${MOTION_WORDS[motion]}`}
-      data-testid="floating-widget-motion-preview"
-      data-motion={motion}
-      className="relative flex h-40 w-full items-end justify-end overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]"
-    >
-      <style>{PREVIEW_CSS}</style>
-      <span
-        data-motion={motion}
-        className="gc-fw-bubble relative block h-16 w-16 rounded-full bg-white shadow-lg dark:bg-gray-900"
-      >
-        {still ? (
-          <picture>
-            {loop ? (
-              <source media="(prefers-reduced-motion: reduce)" srcSet={still} />
-            ) : null}
-            {/* eslint-disable-next-line @next/next/no-img-element -- a preview of the exact file the app will load; next/image would re-encode an animated GIF/WebP into a still. */}
-            <img
-              src={loop || still}
-              alt=""
-              className="h-16 w-16 rounded-full object-cover"
-            />
-          </picture>
-        ) : (
-          <span className="text-head-sm-desc flex h-16 w-16 items-center justify-center rounded-full text-center text-gray-600 dark:text-gray-400">
-            No image
-          </span>
-        )}
-        {/* The app's 20dp dismiss badge sits on the top-left corner. */}
-        <span
-          aria-hidden="true"
-          className="text-head-sm-desc absolute -top-1 -left-1 flex h-5 w-5 items-center justify-center rounded-full bg-gray-800 text-white dark:bg-gray-600"
+    <EngagementPhonePreview>
+      {(isDark) => (
+        <div
+          role="img"
+          aria-label={`Motion preview of ${name} with ${MOTION_WORDS[motion]}`}
+          data-testid="floating-widget-motion-preview"
+          data-motion={motion}
+          className="relative h-72 w-full"
         >
-          ×
-        </span>
-      </span>
-    </div>
+          <style>{PREVIEW_CSS}</style>
+          <span
+            data-motion={motion}
+            data-testid="floating-widget-bubble-preview"
+            className="gc-fw-bubble absolute block"
+            style={{
+              width: appearance.size,
+              height: appearance.size,
+              borderRadius,
+              top: appearance.corner.startsWith("top") ? 16 : undefined,
+              bottom: appearance.corner.startsWith("bottom") ? 16 : undefined,
+              left: appearance.corner.endsWith("left") ? 16 : undefined,
+              right: appearance.corner.endsWith("right") ? 16 : undefined,
+              background: artwork
+                ? "transparent"
+                : isDark
+                  ? "#18271F"
+                  : "#FFFFFF",
+              boxShadow: artwork ? "none" : "0 4px 12px #00000026",
+            }}
+          >
+            {still ? (
+              <picture>
+                {loop ? (
+                  <source
+                    media="(prefers-reduced-motion: reduce)"
+                    srcSet={still}
+                  />
+                ) : null}
+                {/* eslint-disable-next-line @next/next/no-img-element -- a preview of the exact file the app will load; next/image would re-encode an animated GIF/WebP into a still. */}
+                <img
+                  src={loop || still}
+                  alt=""
+                  className="h-full w-full"
+                  style={{
+                    borderRadius,
+                    objectFit: artwork ? "contain" : "cover",
+                  }}
+                />
+              </picture>
+            ) : (
+              <span className="text-head-sm-desc flex h-full w-full items-center justify-center text-center">
+                No image
+              </span>
+            )}
+            {/* The app's 20dp dismiss badge sits on the top-left corner. */}
+            <span
+              aria-hidden="true"
+              className="text-head-sm-desc absolute -top-1 -left-1 flex h-5 w-5 items-center justify-center rounded-full"
+              style={{ background: "#28382E", color: "#FFFFFF" }}
+            >
+              ×
+            </span>
+          </span>
+        </div>
+      )}
+    </EngagementPhonePreview>
   );
 }

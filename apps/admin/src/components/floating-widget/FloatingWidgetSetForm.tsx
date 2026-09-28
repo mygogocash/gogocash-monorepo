@@ -45,6 +45,7 @@ import { parseMarketFilter } from "@/lib/marketFilter";
 
 import FloatingWidgetDestinationPicker from "./FloatingWidgetDestinationPicker";
 import FloatingWidgetMotionPreview from "./FloatingWidgetMotionPreview";
+import FloatingWidgetAppearanceEditor from "./FloatingWidgetAppearanceEditor";
 import {
   emptyFloatingWidgetFormItem,
   floatingWidgetFormItemProblem,
@@ -110,7 +111,7 @@ const MEDIA_SLOTS: ReadonlyArray<{
     field: "imageStaticUrl",
     label: "Static image (PNG or WebP)",
     accept: "image/png,image/webp",
-    hint: "Required. Square works best; shown in a 64dp circle, and alone for members who turn on Reduce Motion.",
+    hint: "Required. Square works best for Circle and Rounded square; Artwork keeps the full image. Shown alone for members who turn on Reduce Motion.",
   },
   {
     variant: "animated",
@@ -550,6 +551,14 @@ export default function FloatingWidgetSetForm() {
                     })}
                   </div>
 
+                  <FloatingWidgetAppearanceEditor
+                    value={item.appearance}
+                    disabled={locked}
+                    onChange={(appearance) =>
+                      updateItem(item.key, { appearance })
+                    }
+                  />
+
                   <fieldset>
                     <legend className={LABEL_CLASS}>Motion</legend>
                     <div className="flex flex-wrap gap-2">
@@ -642,14 +651,15 @@ export default function FloatingWidgetSetForm() {
                 <div>
                   <p className={LABEL_CLASS}>Preview</p>
                   <FloatingWidgetMotionPreview
+                    appearance={item.appearance}
                     label={item.label}
                     imageUrl={item.imageStaticUrl}
                     animatedImageUrl={item.imageAnimatedUrl}
                     motion={item.motion}
                   />
                   <p className={HINT_CLASS}>
-                    Bottom-right is the default spot; members can drag it to
-                    either side edge.
+                    Shows the starting corner; members can drag it to either
+                    side edge.
                   </p>
                 </div>
               </div>

@@ -37,11 +37,12 @@ vi.mock("next/navigation", () => ({
 }));
 
 let canManage = true;
+let canMutateGlobal = true;
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) =>
       permission === "banner:manage" ? canManage : true,
-    canMutateGlobal: true,
+    canMutateGlobal,
     countrySet: "all",
     ready: true,
     role: "editor",
@@ -136,6 +137,7 @@ async function renderLoaded() {
 beforeEach(() => {
   searchParams = new URLSearchParams();
   canManage = true;
+  canMutateGlobal = true;
   fetchMock.mockReset();
   saveMock.mockReset();
   uploadMock.mockReset();
@@ -370,6 +372,126 @@ describe("FloatingWidgetSetForm > uploads", () => {
 });
 
 describe("FloatingWidgetSetForm > motion preview", () => {
+  it("keeps appearance drafts independent and preserves them through save and upload failures", async () => {
+    fetchMock.mockResolvedValue([
+      admin(),
+      admin({ widgetId: "fw_2", label: "Second" }),
+    ]);
+    saveMock.mockRejectedValue({
+      data: { message: "This market is read only." },
+    });
+    uploadMock.mockRejectedValue({ data: { message: "PNG upload rejected." } });
+    await renderLoaded();
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Dark" }));
+    expect(saveButton()).toBeDisabled();
+    fireEvent.change(within(card(1)).getByLabelText("Size"), {
+      target: { value: "48" },
+    });
+    fireEvent.change(within(card(1)).getByLabelText("Shape"), {
+      target: { value: "rounded-square" },
+    });
+    fireEvent.change(within(card(1)).getByLabelText("Starting corner"), {
+      target: { value: "bottom-left" },
+    });
+    expect(
+      within(card(1)).getByTestId("floating-widget-bubble-preview"),
+    ).toHaveStyle({
+      width: "48px",
+      height: "48px",
+      borderRadius: "12px",
+      bottom: "16px",
+      left: "16px",
+    });
+    expect(within(card(2)).getByLabelText("Size")).toHaveValue("64");
+    expect(
+      within(card(2)).getByTestId("engagement-phone-preview"),
+    ).toHaveAttribute("data-theme", "light");
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("This market is read only."),
+    );
+    const file = new File(["png"], "a.png", { type: "image/png" });
+    fireEvent.change(within(card(1)).getByLabelText(/static image/i), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("PNG upload rejected."),
+    );
+    expect(within(card(1)).getByLabelText("Size")).toHaveValue("48");
+    expect(within(card(1)).getByLabelText("Shape")).toHaveValue(
+      "rounded-square",
+    );
+    expect(
+      within(card(1))
+        .getByTestId("floating-widget-bubble-preview")
+        .querySelector("img"),
+    ).toHaveAttribute("src", "https://media.gogocash.co/floating-widget/a.png");
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("previews size, shape and corner locally, reloads a saved appearance and resets it without changing id", async () => {
+    let stored = admin();
+    fetchMock.mockImplementation(async () => [stored]);
+    saveMock.mockImplementation(async (_market, inputs) => {
+      stored = { ...stored, ...inputs[0] };
+      return [stored];
+    });
+    await renderLoaded();
+    fireEvent.change(screen.getByLabelText("Size"), {
+      target: { value: "80" },
+    });
+    fireEvent.change(screen.getByLabelText("Shape"), {
+      target: { value: "artwork" },
+    });
+    fireEvent.change(screen.getByLabelText("Starting corner"), {
+      target: { value: "top-left" },
+    });
+    const bubble = screen.getByTestId("floating-widget-bubble-preview");
+    expect(bubble).toHaveStyle({
+      width: "80px",
+      height: "80px",
+      borderRadius: "0px",
+      top: "16px",
+      left: "16px",
+      background: "transparent",
+    });
+    expect(bubble.querySelector("img")).toHaveStyle({ objectFit: "contain" });
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(screen.getByTestId("engagement-phone-preview")).toHaveAttribute(
+      "data-theme",
+      "dark",
+    );
+    expect(saveMock).not.toHaveBeenCalled();
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith("TH", [
+        expect.objectContaining({
+          widgetId: "fw_1",
+          appearance: { size: 80, shape: "artwork", corner: "top-left" },
+        }),
+      ]),
+    );
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+    cleanup();
+    await renderLoaded();
+    expect(screen.getByLabelText("Size")).toHaveValue("80");
+    expect(screen.getByLabelText("Shape")).toHaveValue("artwork");
+    expect(screen.getByLabelText("Starting corner")).toHaveValue("top-left");
+    fireEvent.click(screen.getByRole("button", { name: "Reset appearance" }));
+    expect(screen.getByLabelText("Size")).toHaveValue("64");
+    expect(screen.getByTestId("floating-widget-bubble-preview")).toHaveStyle({
+      borderRadius: "32px",
+      bottom: "16px",
+      right: "16px",
+    });
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenLastCalledWith("TH", [
+        expect.objectContaining({ widgetId: "fw_1", appearance: null }),
+      ]),
+    );
+  });
+
   it("previews the chosen preset", async () => {
     fetchMock.mockResolvedValue([admin({ motion: "bob" })]);
     await renderLoaded();
@@ -384,12 +506,43 @@ describe("FloatingWidgetSetForm > motion preview", () => {
 });
 
 describe("FloatingWidgetSetForm > permissions", () => {
+  it("keeps country teams read-only while allowing a local preview theme toggle", async () => {
+    canMutateGlobal = false;
+    fetchMock.mockResolvedValue([
+      admin({
+        appearance: { size: 80, shape: "artwork", corner: "top-right" },
+      }),
+    ]);
+    await renderLoaded();
+    for (const label of ["Size", "Shape", "Starting corner"])
+      expect(screen.getByLabelText(label)).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Reset appearance" }),
+    ).toBeDisabled();
+    expect(screen.getByTestId("floating-widget-bubble-preview")).toHaveStyle({
+      top: "16px",
+      right: "16px",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(screen.getByTestId("engagement-phone-preview")).toHaveAttribute(
+      "data-theme",
+      "dark",
+    );
+    expect(saveButton()).toBeDisabled();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
   it("without banner:manage > then the set is read-only", async () => {
     canManage = false;
     fetchMock.mockResolvedValue([admin()]);
     await renderLoaded();
 
     expect(within(card(1)).getByLabelText(/^label/i)).toBeDisabled();
+    for (const label of ["Size", "Shape", "Starting corner"])
+      expect(screen.getByLabelText(label)).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Reset appearance" }),
+    ).toBeDisabled();
     expect(screen.getByRole("button", { name: /add widget/i })).toBeDisabled();
     expect(saveButton()).toBeDisabled();
     expect(screen.getByText(/banner:manage/)).toBeTruthy();

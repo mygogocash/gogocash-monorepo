@@ -6,6 +6,7 @@ import {
   FLASH_SALE_REF_KINDS,
   FLASH_SALE_UPCOMING_LEAD_HOURS,
   parseIso2,
+  normalizeFlashSaleAppearance,
   type FlashSaleCampaign,
   type FlashSaleCurrentResponse,
   type FlashSaleItem,
@@ -47,6 +48,7 @@ const DEFAULT_MARKET = 'TH';
 type Row = Record<string, unknown>;
 
 type StoredCampaign = {
+  appearance?: unknown;
   _id: unknown;
   title?: unknown;
   subtitle?: unknown;
@@ -270,6 +272,9 @@ export class FlashSaleService {
     }
 
     const base: FlashSaleCampaign = {
+      ...(doc.appearance !== undefined
+        ? { appearance: normalizeFlashSaleAppearance(doc.appearance) }
+        : {}),
       id,
       title,
       subtitle:

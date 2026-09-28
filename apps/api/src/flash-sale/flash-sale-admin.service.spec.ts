@@ -90,6 +90,67 @@ function storedCampaign(overrides: Record<string, unknown> = {}) {
 }
 
 describe('FlashSaleAdminService', () => {
+  it('saves appearance, preserves omitted updates and explicitly resets to null', async () => {
+    const service = await build();
+    stubHappyRefs();
+    campaignModel.findOne.mockImplementation(() => query(null));
+    let row = storedCampaign();
+    campaignModel.create.mockImplementation(async ([value]) => {
+      row = { ...row, ...value };
+      return [{ toObject: () => row }];
+    });
+    campaignModel.findById.mockImplementation(() => query(row));
+    campaignModel.findOneAndUpdate.mockImplementation((_filter, update) => {
+      row = { ...row, ...update.$set };
+      return query(row);
+    });
+    const created = await service.create(
+      input({ appearance: { preset: 'blue' } }),
+      ACTOR,
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(created.appearance).toEqual({ preset: 'blue' });
+    const updated = await service.update(
+      created.id,
+      input(),
+      ACTOR,
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(updated.appearance).toEqual({ preset: 'blue' });
+    const reset = await service.update(
+      created.id,
+      input({ appearance: null }),
+      ACTOR,
+      HQ_ACCESS,
+      NOW,
+    );
+    expect(reset.appearance).toBeNull();
+  });
+
+  it('rejects unreadable custom appearance before writing', async () => {
+    const service = await build();
+    stubHappyRefs();
+    stubCreate();
+    campaignModel.findOne.mockImplementation(() => query(null));
+    const palette = {
+      background: '#FFFFFF',
+      text: '#CCCCCC',
+      accent: '#000000',
+    };
+    await expect(
+      service.create(
+        input({
+          appearance: { preset: 'custom', light: palette, dark: palette },
+        }),
+        ACTOR,
+        HQ_ACCESS,
+        NOW,
+      ),
+    ).rejects.toThrow('4.5:1');
+    expect(campaignModel.create).not.toHaveBeenCalled();
+  });
   const campaignModel = {
     find: jest.fn(),
     findOne: jest.fn(),

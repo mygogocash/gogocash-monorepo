@@ -4,6 +4,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { refetchPublicCatalogResources } from "@mobile/account/accountResourcePrefetch";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
 import { getMobileEnv } from "@mobile/config/env";
+import { FLASH_SALE_STALE_MS } from "@mobile/screens/home/flashSale/useFlashSale";
 
 type PublicCatalogPullToRefreshOptions = {
   /** Also refetch active GET /offer search queries (search screen). */
@@ -31,7 +32,12 @@ function refetchHomeEngagement(queryClient: QueryClient): Promise<unknown> {
     // re-request every loaded page (useHomeFeed's resetHomeFeed contract).
     queryClient.resetQueries({ queryKey: ["home-feed"] }),
     ...HOME_ENGAGEMENT_REFETCH_ROOTS.map((queryKey) =>
-      queryClient.refetchQueries({ queryKey: [...queryKey], type: "active" }),
+      queryClient.refetchQueries({
+        queryKey: [...queryKey],
+        type: "active",
+        predicate: (query) => queryKey[0] !== "flash-sale" ||
+          Date.now() - query.state.dataUpdatedAt >= FLASH_SALE_STALE_MS,
+      }, { cancelRefetch: false }),
     ),
   ]);
 }

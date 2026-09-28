@@ -936,8 +936,10 @@ suite('flash sale — real Mongo stress', () => {
         '{"market":"TH","title":"Flash","subtitle":null,"startsAt":"2026-10-01T00:00:00+07:00","endsAt":"2026-10-01T03:00:00+07:00","enabled":true,"items":[{"kind":"offer","refId":"64b000000000000000000003"}],"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}}}',
       );
       const dto = (await viaPipe(value)) as Record<string, unknown>;
+      expect(dto.appearance).toBeUndefined();
       expect(Object.keys(dto).sort()).toEqual(
         [
+          'appearance',
           'enabled',
           'endsAt',
           'items',
@@ -1561,6 +1563,55 @@ suite('flash sale — real Mongo stress', () => {
       await request(app.getHttpServer())
         .get('/flash-sale/current?country[$gt]=')
         .expect(400);
+    });
+
+    it('persists authenticated appearance edits, survives a fresh reader, preserves old payloads and resets', async () => {
+      const server = app.getHttpServer();
+      const auth = `Bearer ${token(admins.support)}`;
+      const liveBody = httpBody({
+        startsAt: new Date(Date.now() - 60_000).toISOString(),
+        endsAt: new Date(Date.now() + 2 * HOUR).toISOString(),
+      });
+      const created = await request(server)
+        .post('/admin/flash-sales')
+        .set('authorization', auth)
+        .send({ ...liveBody, appearance: { preset: 'green' } })
+        .expect(201);
+      const id = created.body.id;
+      expect(
+        (await newPublic().getCurrent(market)).campaign?.appearance,
+      ).toEqual({ preset: 'green' });
+      await request(server)
+        .put(`/admin/flash-sales/${id}`)
+        .set('authorization', auth)
+        .send(liveBody)
+        .expect(200);
+      expect((await campaignModel.findById(id).lean())?.appearance).toEqual({
+        preset: 'green',
+      });
+      await request(server)
+        .put(`/admin/flash-sales/${id}`)
+        .set('authorization', `Bearer ${token(admins.viewer)}`)
+        .send({ ...liveBody, appearance: null })
+        .expect(403);
+      await request(server)
+        .put(`/admin/flash-sales/${id}`)
+        .set('authorization', auth)
+        .send({ ...liveBody, appearance: null })
+        .expect(200);
+      expect(
+        (await newPublic().getCurrent(market)).campaign?.appearance,
+      ).toBeNull();
+      await request(server)
+        .put(`/admin/flash-sales/${id}`)
+        .set('authorization', auth)
+        .send({ ...liveBody, enabled: false })
+        .expect(200);
+      expect((await newPublic().getCurrent(market)).status).toBe('none');
+      await request(server)
+        .delete(`/admin/flash-sales/${id}`)
+        .set('authorization', auth)
+        .expect(200);
     });
   });
 });

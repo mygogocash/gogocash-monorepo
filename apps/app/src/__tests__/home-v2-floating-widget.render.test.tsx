@@ -22,6 +22,11 @@ vi.mock("@mobile/navigation/useOpenCustomerV2Link", () => ({
 vi.mock("@mobile/hooks/useReducedMotion", () => ({
   useReducedMotion: () => state.reduced,
 }));
+vi.mock("react-native-reanimated", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const React = await import("react");
+  return { ...actual, useSharedValue: <T,>(initial: T) => React.useState(() => ({ value: initial }))[0] };
+});
 vi.mock("@mobile/screens/home/floatingWidget/useFloatingWidget", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@mobile/screens/home/floatingWidget/useFloatingWidget")
@@ -30,9 +35,10 @@ vi.mock("@mobile/screens/home/floatingWidget/useFloatingWidget", async (importOr
 }));
 // Exposes what expo-image was asked to show: the source and the autoplay flag.
 vi.mock("expo-image", () => ({
-  Image: (props: { source: { uri: string }; autoplay?: boolean; testID?: string }) =>
+  Image: (props: { source: { uri: string }; autoplay?: boolean; contentFit?: string; testID?: string }) =>
     createElement("img", {
       "data-autoplay": String(props.autoplay),
+      "data-fit": props.contentFit,
       "data-testid": props.testID,
       src: props.source.uri,
     }),
@@ -114,6 +120,66 @@ describe("HomeV2FloatingWidget", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it.each([48, 64, 80] as const)("renders every shape at %idp with a 44dp dismiss target", async (size) => {
+    for (const shape of ["circle", "rounded-square", "artwork"] as const) {
+      state.widget = widget({ appearance: { size, shape, corner: "bottom-right" } });
+      const view = render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+      const open = await screen.findByTestId("home-v2-floating-widget-open");
+      expect(getComputedStyle(open).width).toBe(`${size}px`);
+      const plate = getComputedStyle(open.firstElementChild as HTMLElement);
+      expect(plate.height).toBe(`${size}px`);
+      expect(plate.borderRadius).toBe(`${shape === "circle" ? size / 2 : shape === "rounded-square" ? size / 4 : 0}px`);
+      expect(screen.getByTestId("home-v2-floating-widget-image").getAttribute("data-fit")).toBe(shape === "artwork" ? "contain" : "cover");
+      if (shape === "artwork") {
+        expect(plate.backgroundColor).toBe("rgba(0, 0, 0, 0.00)");
+        expect(plate.borderWidth).toBe("0px");
+        expect(plate.boxShadow).toBe("none");
+      }
+      const close = getComputedStyle(screen.getByTestId("home-v2-floating-widget-dismiss"));
+      expect(close.width).toBe("44px");
+      expect(close.height).toBe("44px");
+      view.unmount();
+    }
+  });
+
+  it("moves an unsaved widget through all admin corners and reclamps when size or bounds change", async () => {
+    state.reduced = true;
+    const view = render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await screen.findByTestId("home-v2-floating-widget");
+    for (const [corner, x, y] of [
+      ["top-left", 0, 106], ["top-right", 266, 106], ["bottom-left", 0, 632], ["bottom-right", 266, 632],
+    ] as const) {
+      state.widget = widget({ appearance: { size: 80, shape: "artwork", corner } });
+      view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
+      await settle();
+      view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
+      expect(screen.getByTestId("home-v2-floating-widget").style.transform).toBe(`translateX(${x}px) translateY(${y}px)`);
+    }
+    const rotated = { width: 844, height: 390, top: 100, bottom: 160 };
+    view.rerender(<HomeV2FloatingWidget bounds={rotated} />);
+    await settle();
+    view.rerender(<HomeV2FloatingWidget bounds={rotated} />);
+    expect(screen.getByTestId("home-v2-floating-widget").style.transform).toBe("translateX(720px) translateY(128px)");
+    expect(globalThis.localStorage.getItem(FLOATING_WIDGET_POSITION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("keeps the saved position and dismissal when the same widget changes appearance", async () => {
+    globalThis.localStorage.setItem(FLOATING_WIDGET_POSITION_STORAGE_KEY,
+      JSON.stringify({ v: 1, widgetId: "songkran_2026", side: "left", y: 400 }));
+    const view = render(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await screen.findByTestId("home-v2-floating-widget");
+    state.widget = widget({ appearance: { size: 80, shape: "rounded-square", corner: "top-right" } });
+    view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await settle();
+    view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    expect(screen.getByTestId("home-v2-floating-widget").style.transform).toBe("translateX(0px) translateY(378px)");
+    fireEvent.click(screen.getByTestId("home-v2-floating-widget-dismiss"));
+    state.widget = widget({ appearance: { size: 48, shape: "artwork", corner: "bottom-right" } });
+    view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
+    await settle();
+    expect(screen.queryByTestId("home-v2-floating-widget")).toBeNull();
   });
 
   it("renders nothing while the build flag is off (unset or not the literal 1)", async () => {
@@ -320,9 +386,9 @@ describe("HomeV2FloatingWidget", () => {
     );
     render(<HomeV2FloatingWidget bounds={BOUNDS} />);
     const frame = await screen.findByTestId("home-v2-floating-widget");
-    // Frame translate = bubble corner − 22dp pad: x 16 − 22, y (844 − 110 − 64) − 22.
+    // Frame translate = bubble corner − 22dp pad: x 22 − 22, y (844 − 110 − 64) − 22.
     const transform = frame.style.transform;
-    expect(transform).toContain("translateX(-6px)");
+    expect(transform).toContain("translateX(0px)");
     expect(transform).toContain("translateY(648px)");
   });
 });
@@ -362,7 +428,7 @@ describe("HomeV2FloatingWidget — stress", () => {
     pointer("mouseMove", bubble, -5_000, -5_000);
     pointer("mouseUp", bubble, -5_000, -5_000);
     await settle();
-    // Left edge (16dp inset), top of the range (headerBottom + 22 = 128).
+    // Left edge (22dp inset), top of the range (headerBottom + 22 = 128).
     expect(savedPosition()).toEqual({ v: 1, widgetId: "songkran_2026", side: "left", y: 128 });
 
     pointer("mouseDown", bubble, 40, 150);
@@ -379,7 +445,7 @@ describe("HomeV2FloatingWidget — stress", () => {
     view.unmount();
     render(<HomeV2FloatingWidget bounds={BOUNDS} />);
     await screen.findByRole("link", { name: "Songkran rewards" });
-    expect(corner()).toEqual({ x: 390 - 16 - 64, y: 670 });
+    expect(corner()).toEqual({ x: 390 - 22 - 64, y: 670 });
   });
 
   it("movement within 6dp (straight or diagonal) is a tap; anything past it is a drag", async () => {
@@ -415,7 +481,7 @@ describe("HomeV2FloatingWidget — stress", () => {
     const landscape: FloatingWidgetBounds = { width: 844, height: 390, top: 80, bottom: 90 };
     const view = render(<HomeV2FloatingWidget bounds={landscape} />);
     await screen.findByRole("link", { name: "Songkran rewards" });
-    expect(corner()).toEqual({ x: 16, y: 236 });
+    expect(corner()).toEqual({ x: 22, y: 236 });
 
     // A frame too short for the bubble hides it rather than overlapping the tab bar.
     view.rerender(<HomeV2FloatingWidget bounds={{ width: 844, height: 60, top: 0, bottom: 0 }} />);
@@ -424,7 +490,7 @@ describe("HomeV2FloatingWidget — stress", () => {
     // Back to portrait: the remembered height, not the landscape clamp.
     view.rerender(<HomeV2FloatingWidget bounds={BOUNDS} />);
     await screen.findByRole("link", { name: "Songkran rewards" });
-    expect(corner()).toEqual({ x: 16, y: 400 });
+    expect(corner()).toEqual({ x: 22, y: 400 });
     expect(savedPosition()).toEqual({ v: 1, widgetId: "songkran_2026", side: "left", y: 400 });
   });
 

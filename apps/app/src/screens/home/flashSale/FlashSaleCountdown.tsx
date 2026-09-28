@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
+import type { FlashSalePresentation } from "@gogocash/contracts";
 
 import { Text } from "@mobile/theme/AppText";
 import { v2Shape } from "@mobile/theme/v2Tokens";
@@ -56,8 +57,8 @@ export function useFlashSaleRemainingMs(
 }
 
 /**
- * The live `HH:MM:SS` chip: white tabular numerals on a deep deals red that
- * clears AA. Hidden from assistive tech — the surrounding control carries a
+ * The live `HH:MM:SS` chip uses the presentation's contrasting accent pair.
+ * Hidden from assistive tech — the surrounding control carries a
  * minute-precise label instead of a clock that changes every second.
  */
 export function FlashSaleCountdown({
@@ -66,6 +67,7 @@ export function FlashSaleCountdown({
   paused,
   size = "bar",
   testID,
+  appearance,
 }: {
   readonly endsAtMs: number;
   readonly offsetMs: number;
@@ -73,6 +75,7 @@ export function FlashSaleCountdown({
   /** `bar` 13pt on Home, `hero` 15pt on the page. */
   readonly size?: "bar" | "hero";
   readonly testID?: string;
+  readonly appearance?: Pick<FlashSalePresentation, "accent" | "onAccent">;
 }) {
   const remainingMs = useFlashSaleRemainingMs(endsAtMs, offsetMs, "second", paused);
   return (
@@ -80,12 +83,20 @@ export function FlashSaleCountdown({
       accessibilityElementsHidden
       aria-hidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.chip, size === "hero" ? styles.chipHero : null]}
+      style={[
+        styles.chip,
+        size === "hero" ? styles.chipHero : null,
+        appearance && { backgroundColor: appearance.accent },
+      ]}
       testID={testID}
     >
       <Text
         numberOfLines={1}
-        style={[styles.text, size === "hero" ? styles.textHero : null]}
+        style={[
+          styles.text,
+          size === "hero" ? styles.textHero : null,
+          appearance && { color: appearance.onAccent },
+        ]}
       >
         {formatFlashSaleCountdown(remainingMs)}
       </Text>

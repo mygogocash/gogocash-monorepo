@@ -1,9 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Schema as MongooseSchema } from 'mongoose';
 import {
   FLOATING_WIDGET_LABEL_MAX_LENGTH,
   FLOATING_WIDGET_LINK_KINDS,
   FLOATING_WIDGET_MOTIONS,
   FLOATING_WIDGET_PRIORITY_MAX,
+  type FloatingWidgetAppearance,
+  validateFloatingWidgetAppearance,
 } from '@gogocash/contracts';
 
 export const FLOATING_WIDGET_SET_COLLECTION = 'floating_widget_sets';
@@ -15,6 +18,13 @@ export const FLOATING_WIDGET_SET_COLLECTION = 'floating_widget_sets';
  */
 @Schema({ _id: false })
 export class FloatingWidgetItem {
+  @Prop({
+    type: MongooseSchema.Types.Mixed,
+    required: false,
+    validate: (value: unknown) => validateFloatingWidgetAppearance(value).ok,
+  })
+  appearance?: FloatingWidgetAppearance | null;
+
   /** Contract `id` / `widgetId`: admin-stable, keys the app's saved position. */
   @Prop({ required: true, trim: true })
   widget_id: string;

@@ -93,6 +93,52 @@ function file(buffer: Buffer, overrides: Partial<Express.Multer.File> = {}) {
 }
 
 describe('FloatingWidgetService', () => {
+  it('round trips appearance and preserves omitted values by stable id on replacement', async () => {
+    let doc = { key: 'TH', widgets: [storedRow()] };
+    findOne.mockImplementation(() => {
+      const q = { session: () => q, lean: () => ({ exec: async () => doc }) };
+      return q;
+    });
+    findOneAndUpdate.mockImplementation((_filter, update) => {
+      doc = { ...doc, ...update.$set };
+      return { lean: () => ({ exec: async () => doc }) };
+    });
+    const appearance = { size: 80, shape: 'artwork', corner: 'top-left' };
+    const save = (value: Record<string, unknown>) =>
+      service.replaceSet('TH', { widgets: [input(value)] }, ACTOR, HQ_ACCESS);
+    expect((await save({ appearance })).widgets[0].appearance).toEqual(
+      appearance,
+    );
+    expect(
+      (await save({ label: 'Updated label' })).widgets[0].appearance,
+    ).toEqual(appearance);
+    expect((await service.getActive('TH', NOW)).widget?.appearance).toEqual(
+      appearance,
+    );
+    expect((await save({ appearance: null })).widgets[0].appearance).toBeNull();
+    expect((await save({ appearance })).widgets[0].widgetId).toBe('fw-a');
+    expect(
+      (await save({ widgetId: 'fw-new' })).widgets[0].appearance ?? null,
+    ).toBeNull();
+  });
+
+  it('rejects unsupported widget geometry', async () => {
+    await expect(
+      service.replaceSet(
+        'TH',
+        {
+          widgets: [
+            input({
+              appearance: { size: 100, shape: 'circle', corner: 'top-left' },
+            }),
+          ],
+        },
+        ACTOR,
+        HQ_ACCESS,
+      ),
+    ).rejects.toThrow();
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
   const findOne = jest.fn();
   const findOneAndUpdate = jest.fn();
   const upload = jest.fn();

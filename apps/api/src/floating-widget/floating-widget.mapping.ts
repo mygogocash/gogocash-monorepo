@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import {
   FLOATING_WIDGET_PRIORITY_MAX,
   isFloatingWidgetMotion,
+  normalizeFloatingWidgetAppearance,
+  type FloatingWidgetAppearance,
   parseIsoInstantMs,
   validateFloatingWidget,
   type FloatingWidget,
@@ -24,6 +26,7 @@ import {
  * unvalidated link, so reads re-check everything.
  */
 export type StoredFloatingWidgetRow = {
+  appearance?: unknown;
   widget_id?: unknown;
   enabled?: unknown;
   priority?: unknown;
@@ -39,6 +42,7 @@ export type StoredFloatingWidgetRow = {
 
 /** The row the service writes. */
 type FloatingWidgetStoredInsert = {
+  appearance?: FloatingWidgetAppearance | null;
   widget_id: string;
   enabled: boolean;
   priority: number;
@@ -83,6 +87,7 @@ export function toStoredFloatingWidget(
   }
   return {
     widget_id: input.widgetId ?? `fw-${randomUUID()}`,
+    ...(input.appearance !== undefined ? { appearance: input.appearance } : {}),
     enabled: input.enabled,
     priority: input.priority,
     label: input.label.trim(),
@@ -111,6 +116,9 @@ export function toAdminFloatingWidget(
   const animated = stringOrEmpty(row.image_animated_url);
   return {
     widgetId: stringOrEmpty(row.widget_id).trim() || `fw-${index + 1}`,
+    ...(row.appearance !== undefined
+      ? { appearance: normalizeFloatingWidgetAppearance(row.appearance) }
+      : {}),
     enabled: row.enabled === true,
     priority:
       typeof priority === 'number' &&
@@ -188,6 +196,9 @@ function toPublicCandidate(
   return {
     widget: {
       id: input.widgetId,
+      ...(row.appearance !== undefined
+        ? { appearance: normalizeFloatingWidgetAppearance(row.appearance) }
+        : {}),
       label: input.label.trim(),
       imageUrl: input.imageStaticUrl,
       animatedImageUrl: input.imageAnimatedUrl,
