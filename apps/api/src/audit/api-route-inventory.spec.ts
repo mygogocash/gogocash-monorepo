@@ -607,6 +607,10 @@ describe('API route inventory', () => {
     //   and POST /admin/shop-links/xtra-import/preview (+2 paths, +2 total,
     //   +2 role_gated), both `superadmin`. Preview writes nothing; apply
     //   needs the preview's plan_hash and confirm: true.
+    // 2026-09-29: #2586 adds GET /point/quest-tasks/{questId}/referral-earnings
+    //   (+1 path, +1 total, +1 role_gated) — `viewer`, like the insights route
+    //   beside it and under the same country scope: a quest's referral rules
+    //   and who earned what. Read only.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
