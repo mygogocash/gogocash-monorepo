@@ -3,7 +3,6 @@ import { Schema as MongooseSchema, Types } from 'mongoose';
 
 import type { CategoryMediaAsset } from 'src/offer/schemas/category.schema';
 
-
 export type BrandGroupingStatus = 'applied' | 'undone';
 
 export type BrandGroupingActor = { id: string; label: string };
