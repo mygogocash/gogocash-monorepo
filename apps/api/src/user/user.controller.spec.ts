@@ -4,7 +4,8 @@ import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import sharp from 'sharp';
 import { crc32, deflateSync } from 'node:zlib';
-import { Request, Response } from 'express';
+import { Response } from 'express';
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
 import { MyCashbackClaimService } from './mycashback-claim.service';
@@ -90,7 +91,7 @@ describe('UserController', () => {
     it('findAll > writes a user.list_viewed audit row without the search term', async () => {
       const req = {
         user: { sub: 'admin-1', email: 'ops@gogocash.com' },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
 
       await controller.findAll(10, 1, 'alice@example.com', undefined, req);
 
@@ -115,7 +116,7 @@ describe('UserController', () => {
       adminActivity.appendRead.mockRejectedValueOnce(new Error('mongo down'));
       const req = {
         user: { sub: 'admin-1', email: 'ops@gogocash.com' },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
 
       await expect(
         controller.findAll(10, 1, undefined, undefined, req),
@@ -127,7 +128,7 @@ describe('UserController', () => {
     it('balanceMyCashbackAdmin > writes a user.balance_viewed audit row for the subject', async () => {
       const req = {
         user: { sub: 'admin-1', email: 'ops@gogocash.com' },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
 
       await controller.balanceMyCashbackAdmin('user-9', req);
 
@@ -186,7 +187,9 @@ describe('UserController', () => {
   describe('PATCH /user/:id', () => {
     it('update > given a different user id in the URL > then it edits the callers own record, not the targeted one (no IDOR)', async () => {
       const selfId = new Types.ObjectId();
-      const req = { user: { sub: selfId.toString() } } as unknown as Request;
+      const req = {
+        user: { sub: selfId.toString() },
+      } as unknown as AuthenticatedRequest;
 
       await controller.update(
         '0123456789abcdef01234567', // a DIFFERENT user's id
@@ -211,7 +214,7 @@ describe('UserController', () => {
         user: { sub: selfId },
         // A hostile client may add anything; only the token subject is read.
         body: { _id: '0123456789abcdef01234567' },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
 
       await expect(
         controller.updateLocale(req, { locale: 'th' } as never),
@@ -221,7 +224,7 @@ describe('UserController', () => {
     });
 
     it('updateLocale > given no token subject > then it passes no identity for the service to reject', async () => {
-      const req = { user: undefined } as unknown as Request;
+      const req = { user: undefined } as unknown as AuthenticatedRequest;
 
       await controller.updateLocale(req, { locale: 'en' } as never);
 
@@ -243,7 +246,7 @@ describe('UserController', () => {
 
   describe('POST /user/profile/avatar', () => {
     const reqFor = (id = new Types.ObjectId()) =>
-      ({ user: { sub: id.toString() } }) as unknown as Request;
+      ({ user: { sub: id.toString() } }) as unknown as AuthenticatedRequest;
     const upload = (
       buffer: Buffer | undefined,
       mimetype: string,
@@ -417,7 +420,7 @@ describe('UserController', () => {
     it('streamProfileAvatar > given empty ref > then rejects with BadRequestException', async () => {
       const req = {
         user: { sub: new Types.ObjectId().toString() },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
       const res = { setHeader: jest.fn() } as unknown as Response;
 
       await expect(
@@ -428,7 +431,9 @@ describe('UserController', () => {
 
     it('streamProfileAvatar > given a stored ref > then pipes the stream with content type', async () => {
       const id = new Types.ObjectId();
-      const req = { user: { sub: id.toString() } } as unknown as Request;
+      const req = {
+        user: { sub: id.toString() },
+      } as unknown as AuthenticatedRequest;
       const pipe = jest.fn();
       userService.streamProfileAvatar.mockResolvedValue({
         contentType: 'image/png',

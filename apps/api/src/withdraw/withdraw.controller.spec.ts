@@ -9,6 +9,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { Request } from 'express';
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
@@ -84,13 +85,13 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
   } as jest.Mocked<Partial<WithdrawService>>;
 }
 
-function reqWithUser(sub: string | undefined): Request {
+function reqWithUser(sub: string | undefined): AuthenticatedRequest {
   return {
     user: sub === undefined ? undefined : { sub },
     // Real Express requests always carry a headers object; analytics context
     // extraction reads it, so the fixture must model that.
     headers: {},
-  } as unknown as Request;
+  } as unknown as AuthenticatedRequest;
 }
 
 describe('CreateWithdrawMethod account-number boundary', () => {
@@ -898,7 +899,7 @@ describe('WithdrawController', () => {
           email: 'operator@gogocash.co',
           role: 'superadmin',
         },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
 
       await controller.createConversionReward(
         req,
@@ -928,7 +929,7 @@ describe('WithdrawController', () => {
             email: 'operator@gogocash.co',
             role: 'superadmin',
           },
-        } as unknown as Request;
+        } as unknown as AuthenticatedRequest;
 
         await expect(
           controller.createConversionReward(
@@ -965,7 +966,7 @@ describe('WithdrawController', () => {
           email: 'operator@gogocash.co',
           role: 'superadmin',
         },
-      } as unknown as Request;
+      } as unknown as AuthenticatedRequest;
 
       await controller.distributeQuestRank(
         req,

@@ -19,6 +19,10 @@ import { SaveReferralProgrammeDto } from './dto/save-referral-programme.dto';
 import { AdminCreatePointDto, CreatePointDto } from './dto/create-point.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
+import {
+  AdminAuthenticatedRequest,
+  AuthenticatedRequest,
+} from 'src/auth/authenticated-request';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
@@ -60,10 +64,6 @@ import { requireAdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
-interface AuthenticatedCustomerRequest extends Request {
-  user: { sub: string };
-}
-
 @Controller('point')
 @TermsAccess('current_required')
 export class PointController {
@@ -96,8 +96,8 @@ export class PointController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get()
-  findOne(@Req() req: Request) {
-    const user = req['user'] as any;
+  findOne(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.pointService.getPoint(id);
   }
@@ -107,8 +107,8 @@ export class PointController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('referral-list')
-  getListReferral(@Req() req: Request) {
-    const user = req['user'] as any;
+  getListReferral(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.pointService.getListReferral(id);
   }
@@ -150,11 +150,11 @@ export class PointController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('my-quest-list/:startDate/:endDate')
   getMyQuestRank(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     // return this.pointService.getMyQuestRankList(id);
     return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
@@ -173,7 +173,7 @@ export class PointController {
   @Header('Cache-Control', 'private, no-store')
   @Get('quest-live-rank/:startDate/:endDate')
   getQuestLiveRank(
-    @Req() req: AuthenticatedCustomerRequest,
+    @Req() req: AuthenticatedRequest,
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
   ) {
@@ -205,7 +205,7 @@ export class PointController {
   @Header('Cache-Control', 'private, no-store')
   @Get('quest-rank/:questId')
   getQuestRankForQuest(
-    @Req() req: AuthenticatedCustomerRequest,
+    @Req() req: AuthenticatedRequest,
     @Param('questId') questId: string,
   ) {
     return this.pointService.getQuestLiveRankBundleForQuest(
@@ -501,14 +501,14 @@ export class PointController {
   @Roles('superadmin')
   @Post('admin-quest/:id/revisions')
   createQuestRevision(
-    @Req() req: Request,
+    @Req() req: AdminAuthenticatedRequest,
     @Param('id') id: string,
     @Body() input: CreateQuestRevisionDto,
   ) {
     return this.questRevision.createRevision(
       id,
       input,
-      String((req['user'] as any)?.sub ?? ''),
+      String(req.user?.sub ?? ''),
     );
   }
 
@@ -518,14 +518,14 @@ export class PointController {
   @Roles('superadmin')
   @Post('admin-quest/:id/publish')
   publishQuestRevision(
-    @Req() req: Request,
+    @Req() req: AdminAuthenticatedRequest,
     @Param('id') id: string,
     @Body() input: PublishQuestRevisionDto,
   ) {
     return this.questRevision.publishRevision(
       id,
       input,
-      String((req['user'] as any)?.sub ?? ''),
+      String(req.user?.sub ?? ''),
     );
   }
 
@@ -586,8 +586,8 @@ export class PointController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-quest-social')
-  getQuestSocial(@Req() req: Request) {
-    const user = req['user'] as any;
+  getQuestSocial(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.pointService.getQuestSocial(id);
   }
@@ -621,11 +621,11 @@ export class PointController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Patch('quest-social/:type/:action')
   questSocial(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Param('type') type: string,
     @Param('action') action: string,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     return this.pointService.questSocial(id, type, action);
   }
@@ -635,8 +635,8 @@ export class PointController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Patch('update-quest-social/:id')
-  updateQuestSocial(@Req() req: Request, @Param('id') id: string) {
-    const user = req['user'] as any;
+  updateQuestSocial(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const user = req.user;
     const userId = user?.sub;
     return this.pointService.updateQuestSocial(userId, id);
   }
@@ -646,8 +646,8 @@ export class PointController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-my-point-sum-all-month')
-  getMyPointSumAllMonth(@Req() req: Request) {
-    const user = req['user'] as any;
+  getMyPointSumAllMonth(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.pointService.getMyPointSumEveryMonth(id);
   }
