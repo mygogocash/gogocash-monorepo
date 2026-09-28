@@ -1835,22 +1835,39 @@ export class OfferService implements OnApplicationBootstrap {
     if (!user) {
       throw new Error('User not found');
     }
+    // `_id` desc gives newest-first paging a stable order; without a sort,
+    // skip/limit pages over natural order and can repeat or drop rows.
     const list = await this.deeplinkModel
       .find({ user_id: user._id })
+      .sort({ _id: -1 })
       .skip((payload.page - 1) * payload.limit)
       .limit(payload.limit)
       .lean();
+    if (list.length === 0) return [];
 
-    const dt = await Promise.all(
-      list.map(async (item) => {
-        const offer = await this.offerModel.findOne({
-          offer_id: item.offer_id,
-        });
-        return { ...item, offer_name: offer?.offer_name };
-        // item['offer_name'] = offer?.offer_name;
-      }),
-    );
-    return dt;
+    // One `$in` lookup for the whole page instead of one `findOne` per row
+    // (`offer_id` has no index of its own, so each of those was a scan).
+    // `offer_id` is unique only per `source`, so several offers can share
+    // one; the oldest wins, which is what the unsorted findOne returned in
+    // practice.
+    const offerIds = [...new Set(list.map((item) => item.offer_id))];
+    const offers = await this.offerModel
+      .find(
+        { offer_id: { $in: offerIds } },
+        { _id: 0, offer_id: 1, offer_name: 1 },
+      )
+      .sort({ _id: 1 })
+      .lean<Array<{ offer_id: number; offer_name?: string }>>();
+    const offerNameById = new Map<string, string | undefined>();
+    for (const offer of offers) {
+      const key = String(offer.offer_id);
+      if (!offerNameById.has(key)) offerNameById.set(key, offer.offer_name);
+    }
+
+    return list.map((item) => ({
+      ...item,
+      offer_name: offerNameById.get(String(item.offer_id)),
+    }));
   }
 
   async favoriteOfferByUser(
