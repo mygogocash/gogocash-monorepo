@@ -5,7 +5,7 @@
 // deliberately NOT touched by this sync. Run: `npm run sync:i18n`.
 //
 // NOTE: srcDir points at the future apps/landing web source (not yet imported
-// into the monorepo — see MONOREPO_MIGRATION_PLAN); until then this script has
+// into the monorepo — see docs/archive/MONOREPO_MIGRATION_PLAN.md); until then this script has
 // no source to copy from and exits with a clear error.
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";

@@ -108,7 +108,7 @@ flowchart TB
 
 **Depends on:** Phase 0
 
-**Maps to:** `MONOREPO_EXECUTION_PLAN` P3-APPNATIVE-1 (OTA half), `MIGRATION_PLAN` release track
+**Maps to:** `docs/archive/MONOREPO_EXECUTION_PLAN.md` P3-APPNATIVE-1 (OTA half), `MIGRATION_PLAN` release track
 
 ### P1-T01 · Add `expo-updates` dependency
 
@@ -437,7 +437,7 @@ flowchart TB
 
 **Depends on:** Phase 1–2, owner store credentials
 
-**Maps to:** `MONOREPO_EXECUTION_PLAN` P3-APPNATIVE-1
+**Maps to:** `docs/archive/MONOREPO_EXECUTION_PLAN.md` P3-APPNATIVE-1
 
 ### P7-T01 · `eas.json` submit profile
 
