@@ -39,7 +39,7 @@ export function nullValueFilter(field: BlankUniqueContactField) {
 }
 
 /** Empty or whitespace-only string. */
-export function blankStringFilter(field: BlankUniqueContactField) {
+function blankStringFilter(field: BlankUniqueContactField) {
   return { [field]: { $type: 'string', $regex: '^\\s*$' } };
 }
 
