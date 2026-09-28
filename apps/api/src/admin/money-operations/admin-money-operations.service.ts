@@ -61,9 +61,9 @@ import {
 
 export const MONEY_OPERATIONS_HQ_ONLY =
   'Money and attribution decisions are HQ-only.';
-export const PREVIEW_TTL_MS = 15 * 60 * 1000;
+const PREVIEW_TTL_MS = 15 * 60 * 1000;
 /** A `running` lock older than this is treated as a crashed run. */
-export const OPERATION_LOCK_STALE_MS = 30 * 60 * 1000;
+const OPERATION_LOCK_STALE_MS = 30 * 60 * 1000;
 const HELD_LIST_LIMIT = 500;
 const STRANDED_LIST_LIMIT = 200;
 const QUARANTINED = 'quarantined';

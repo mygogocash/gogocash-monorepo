@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/moneyOperationsApi";
 import ConfirmMoneyOperation from "./ConfirmMoneyOperation";
 
-export const EVIDENCE_LABEL: Record<EvidenceBucket, string> = {
+const EVIDENCE_LABEL: Record<EvidenceBucket, string> = {
   same_offer: "Clicked this shop",
   same_brand_other_offer: "Clicked another link of this brand",
   other_brand_only: "Clicked other brands only",

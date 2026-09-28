@@ -9,7 +9,7 @@ import {
   type ConfirmFields,
 } from "@/lib/api/moneyOperationsApi";
 
-export const MIN_REASON_LENGTH = 10;
+const MIN_REASON_LENGTH = 10;
 
 type Props = {
   /** The preview this confirm acts on. Without one the form stays locked. */
