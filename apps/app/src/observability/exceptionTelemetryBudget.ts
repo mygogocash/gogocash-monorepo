@@ -53,6 +53,12 @@ function safeToken(value: unknown): string {
 /**
  * Never keys on `error.message`: messages interpolate ids, amounts and provider
  * text, which would give every occurrence its own bucket and defeat the budget.
+ *
+ * `scope` is part of the key because several call sites (for example
+ * `commerce.checkout.open` and `commerce.banner.open`) pass only `{ scope }`
+ * with a generic Error; without it, unrelated failures would share one bucket
+ * and damp each other. Like every other token it must pass
+ * `SAFE_EXCEPTION_KEY_TOKEN`, so free text never reaches the key.
  */
 export function exceptionIdentityKey(
   error: Error,
@@ -66,6 +72,7 @@ export function exceptionIdentityKey(
     safeToken(routeGroup),
     typeof context?.status === "number" ? String(context.status) : "",
     safeToken(context?.code),
+    safeToken(context?.scope),
   ].join("|");
 }
 

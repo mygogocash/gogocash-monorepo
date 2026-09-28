@@ -104,7 +104,16 @@ describe("exception telemetry budget", () => {
 
     expect(key).not.toContain("has spaces");
     expect(key).not.toContain("9leading-digit");
-    expect(key).toBe("ApiError||send|withdraw|0|NETWORK_ERROR");
+    expect(key).toBe("ApiError||send|withdraw|0|NETWORK_ERROR|");
+  });
+
+  it("given an unsafe scope > then it is dropped from the key", () => {
+    const key = exceptionIdentityKey(new Error("boom"), {
+      scope: "checkout for somchai@example.com",
+    });
+
+    expect(key).not.toContain("somchai");
+    expect(key).toBe("Error||||||");
   });
 
   it("given two different failures > then each keeps its own budget", () => {
@@ -188,6 +197,35 @@ describe("captureHandledException > damping on the PostHog exception sink", () =
     });
 
     expect(captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it("given two failures that differ only by scope > then both emit", async () => {
+    // Call sites such as CustomerCatalogScreens pass only `{ scope }` with a
+    // generic Error. Without the scope in the key, a checkout failure would
+    // damp an unrelated banner failure for the rest of the window.
+    const captureException = vi.fn();
+    const { captureHandledException } = await import(
+      "@mobile/observability/client"
+    );
+
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: vi.fn(),
+      captureException,
+    });
+
+    captureHandledException(new Error("checkout failed"), {
+      scope: "commerce.checkout.open",
+    });
+    captureHandledException(new Error("banner failed"), {
+      scope: "commerce.banner.open",
+    });
+
+    expect(captureException).toHaveBeenCalledTimes(2);
+    expect(captureException.mock.calls.map((call) => call[1]?.scope)).toEqual([
+      "commerce.checkout.open",
+      "commerce.banner.open",
+    ]);
   });
 });
 

@@ -10,6 +10,10 @@ import {
   exceptionIdentityKey,
 } from "./exceptionTelemetryBudget";
 import { silenceVerboseConsoleInProduction } from "./productionConsole";
+import {
+  getDefaultRejectionTrackingOptions,
+  type RejectionTrackingOptions,
+} from "./rejectionTrackingDefaults";
 
 /**
  * Matched as substrings of the key with case and separators removed, so
@@ -57,6 +61,7 @@ export function getObservabilityConfig() {
 export function initObservability() {
   silenceVerboseConsoleInProduction();
   installGlobalErrorReporter();
+  installUnhandledRejectionReporter();
 }
 
 type GlobalErrorHandler = (error: unknown, isFatal?: boolean) => void;
@@ -110,9 +115,90 @@ function installGlobalErrorReporter(): void {
         reporting = false;
       }
     }
+    if (isFatal === true) {
+      flushExceptionTelemetry();
+    }
     previous?.(error, isFatal);
   });
   globalErrorReporterInstalled = true;
+}
+
+/**
+ * Starts a send of the PostHog SDK queue without waiting for it. Never throws,
+ * and a rejected flush is swallowed so it cannot surface as an unhandled
+ * rejection. Without analytics consent there is no adapter and nothing to send.
+ */
+function flushExceptionTelemetry(): void {
+  try {
+    const pending = getRegisteredAnalyticsAdapter("PH")?.flush?.();
+    if (
+      pending &&
+      typeof (pending as { catch?: unknown }).catch === "function"
+    ) {
+      (pending as Promise<unknown>).catch(() => undefined);
+    }
+  } catch {
+    // A failed flush must never block or break the fatal path.
+  }
+}
+
+type HermesInternalLike = {
+  hasPromise?: () => boolean;
+  enablePromiseRejectionTracker?: (options: RejectionTrackingOptions) => void;
+};
+
+let unhandledRejectionReporterInstalled = false;
+
+/**
+ * Reports unhandled promise rejections through `captureHandledException` with
+ * `surface: "unhandled_rejection"`, under the same redaction, damping and
+ * consent gate as every other exception.
+ *
+ * React Native on Hermes tracks rejections only in development, where it shows
+ * a LogBox warning. Enabling a Hermes tracker replaces the current one, so this
+ * tracker calls React Native's own options afterwards to keep that warning;
+ * release builds have none and only report. `allRejections` is set because
+ * Hermes otherwise tracks only ReferenceError, TypeError and RangeError.
+ *
+ * Web has no `HermesInternal`, so this does nothing there. It deliberately
+ * does not listen for `unhandledrejection`: posthog-js can autocapture
+ * exceptions from project settings, which would report them twice.
+ */
+function installUnhandledRejectionReporter(): void {
+  if (unhandledRejectionReporterInstalled) {
+    return;
+  }
+  const hermes = (globalThis as { HermesInternal?: HermesInternalLike })
+    .HermesInternal;
+  if (
+    typeof hermes?.enablePromiseRejectionTracker !== "function" ||
+    hermes.hasPromise?.() === false
+  ) {
+    return;
+  }
+
+  const defaults = getDefaultRejectionTrackingOptions();
+  try {
+    hermes.enablePromiseRejectionTracker({
+      allRejections: true,
+      onUnhandled: (id, rejection) => {
+        try {
+          captureHandledException(rejection, {
+            surface: "unhandled_rejection",
+          });
+        } catch {
+          // Reporting must never stop React Native's own warning.
+        }
+        defaults?.onUnhandled?.(id, rejection);
+      },
+      onHandled: (id) => {
+        defaults?.onHandled?.(id);
+      },
+    });
+    unhandledRejectionReporterInstalled = true;
+  } catch {
+    // An unavailable tracker leaves React Native's default in place.
+  }
 }
 
 /**
