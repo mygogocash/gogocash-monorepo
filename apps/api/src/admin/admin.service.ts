@@ -77,6 +77,7 @@ import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { isConversionMerchantOrderClaimsReady } from 'src/quest-task-engine/merchant-order-claim';
 
 import { User } from 'src/user/schemas/user.schema';
+import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -2817,20 +2818,45 @@ export class AdminService {
 
   async updateUser(id: string, mobile: string) {
     const userId = requireObjectId(id);
-    const normalizedMobile = mobile.trim();
+    const normalizedMobile = String(mobile ?? '').trim();
+    if (!normalizedMobile) {
+      // #2812 — a blank mobile is a clear, and a clear removes the field.
+      // Production's UNIQUE sparse `mobile_1` indexes '' as a real key, so
+      // writing it would collide with the first account already holding ''.
+      // No ownership lookup either: `findOne({ mobile: '' })` would match that
+      // legacy holder and report "already in use".
+      return this.userModel
+        .findByIdAndUpdate(
+          userId,
+          { $unset: { mobile: '' } },
+          { returnDocument: 'after' },
+        )
+        .exec();
+    }
     const userMobile = await this.userModel
       .findOne({ mobile: normalizedMobile })
       .lean();
     if (userMobile?._id && String(userMobile._id) !== String(userId)) {
       throw new HttpException({ message: 'Mobile number already in use' }, 400);
     }
-    return this.userModel
-      .findByIdAndUpdate(
-        userId,
-        { mobile: normalizedMobile },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    try {
+      return await this.userModel
+        .findByIdAndUpdate(
+          userId,
+          { mobile: normalizedMobile },
+          { returnDocument: 'after' },
+        )
+        .exec();
+    } catch (error) {
+      // Lost a race with another write between the lookup and this update.
+      if (isDuplicateKeyError(error)) {
+        throw new HttpException(
+          { message: 'Mobile number already in use' },
+          400,
+        );
+      }
+      throw error;
+    }
   }
 
   /**

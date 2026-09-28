@@ -5860,6 +5860,41 @@ describe('AdminService', () => {
         { returnDocument: 'after' },
       );
     });
+
+    // #2812 — a blank mobile must leave the document. `mobile_1` is UNIQUE
+    // sparse in production and indexes '' as a real value, so blanking it made
+    // the second blank an E11000. The ownership lookup is skipped as well:
+    // `findOne({ mobile: '' })` would match the legacy '' holder and wrongly
+    // report "already in use".
+    it("updateUser > given a whitespace-only mobile > then it unsets mobile instead of writing ''", async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: userId }));
+
+      await service.updateUser(userId, '   ');
+
+      expect(userModel.findOne).not.toHaveBeenCalledWith({ mobile: '' });
+      expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.any(Types.ObjectId),
+        { $unset: { mobile: '' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('updateUser > given the write loses a race on mobile_1 > then 400 already in use, not a raw 500', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockReturnValue(makeQuery(null));
+      userModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+          ),
+      });
+
+      await expect(
+        service.updateUser(userId, '0899999999'),
+      ).rejects.toMatchObject({ status: 400 });
+    });
   });
 
   describe('saveTopBrands', () => {
