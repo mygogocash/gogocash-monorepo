@@ -9,8 +9,12 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
   CreateAffiliateDto,
   CreateAffiliateAiDto,
+  ImportInvolveOfferDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { RolesGuard } from 'src/admin/roles.guard';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
 import {
   ADMIN_WRITE_OPERATION_KEY,
@@ -55,6 +59,7 @@ describe('InvolveController', () => {
     registerXtraClick: jest.Mock;
     getConversion: jest.Mock;
     getConversationAllPage: jest.Mock;
+    importOfferFromFeed: jest.Mock;
   };
   let conversionIngestService: { upsertFromPostback: jest.Mock };
   let analytics: { capture: jest.Mock };
@@ -87,6 +92,15 @@ describe('InvolveController', () => {
       }),
       getConversion: jest.fn().mockResolvedValue({ page: 1, rows: [] }),
       getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
+      importOfferFromFeed: jest.fn().mockResolvedValue({
+        outcome: 'imported',
+        offer: {
+          _id: 'o1',
+          offer_id: 5120,
+          status: 'pending_review',
+          name: 'Makro PRO',
+        },
+      }),
     };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     conversionIngestService = {
@@ -238,6 +252,38 @@ describe('InvolveController', () => {
         max: 20,
         authenticatedPrincipal: { maxPerClient: 100 },
       });
+    });
+  });
+
+  // #2885 — one-brand import is a catalogue write: same tier and audit
+  // classification as the full sync it replaces for a single brand.
+  describe('importOffer (#2885)', () => {
+    it('importOffer > is an audited superadmin write behind the admin guards', () => {
+      const handler = InvolveController.prototype.importOffer;
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+        AuthAdminGuard,
+        RolesGuard,
+      ]);
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['superadmin']);
+      expect(Reflect.getMetadata(ADMIN_WRITE_OPERATION_KEY, handler)).toBe(
+        true,
+      );
+    });
+
+    it('importOffer > passes only the validated offer id to the service', async () => {
+      const result = await controller.importOffer({ offer_id: 5120 });
+
+      expect(involveService.importOfferFromFeed).toHaveBeenCalledWith(5120);
+      expect(result).toEqual(expect.objectContaining({ outcome: 'imported' }));
+    });
+
+    it('importOffer > rejects a missing, zero, negative, fractional or text id', async () => {
+      for (const offer_id of [undefined, 0, -1, 1.5, '5116abc']) {
+        const dto = plainToInstance(ImportInvolveOfferDto, { offer_id });
+        expect(await validate(dto)).not.toHaveLength(0);
+      }
+      const ok = plainToInstance(ImportInvolveOfferDto, { offer_id: 5116 });
+      expect(await validate(ok)).toHaveLength(0);
     });
   });
 

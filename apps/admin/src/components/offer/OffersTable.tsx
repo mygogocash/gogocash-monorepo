@@ -26,6 +26,8 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import FormOffer from "./FormOffer";
+import ImportInvolveBrandDialog from "./ImportInvolveBrandDialog";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
@@ -107,7 +109,11 @@ export default function OffersTable({
   // "Now" captured once at mount — drives the live "Upsize" status tag.
   const [nowMs] = useState(() => Date.now());
   const [isLoading, setIsLoading] = useState(false);
-  const { countrySet = "all" } = usePermissions();
+  const { countrySet = "all", apiRole } = usePermissions();
+  // #2885 — `POST /involve/import-offer` is superadmin-only; the API enforces
+  // it, the option is hidden for roles it would refuse.
+  const canImportInvolveBrand = isSuperadminApiRole(apiRole);
+  const [importInvolveOpen, setImportInvolveOpen] = useState(false);
   const countryFilterOptions = filterCountryOptions(
     OFFERS_COUNTRY_FILTER_OPTIONS,
     countrySet,
@@ -395,6 +401,8 @@ export default function OffersTable({
                     e.currentTarget.value = "";
                     if (v === "create") router.push("/brands/create-brand");
                     else if (v === "sync") updateListMutation.mutate();
+                    else if (v === "import" && canImportInvolveBrand)
+                      setImportInvolveOpen(true);
                   }}
                   className="bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 h-11 w-full cursor-pointer appearance-none rounded-lg px-4 pr-10 text-center text-sm font-medium text-white shadow-sm transition disabled:cursor-not-allowed sm:w-auto"
                 >
@@ -413,6 +421,14 @@ export default function OffersTable({
                   >
                     Sync brand list
                   </option>
+                  {canImportInvolveBrand ? (
+                    <option
+                      value="import"
+                      className="bg-white text-gray-800 dark:bg-gray-900 dark:text-white/90"
+                    >
+                      Import one brand from Involve
+                    </option>
+                  ) : null}
                 </select>
                 <svg
                   className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-white"
@@ -1032,6 +1048,12 @@ export default function OffersTable({
         }
         tone="danger"
       />
+      {canImportInvolveBrand ? (
+        <ImportInvolveBrandDialog
+          isOpen={importInvolveOpen}
+          onClose={() => setImportInvolveOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }
