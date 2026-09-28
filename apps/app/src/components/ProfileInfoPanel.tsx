@@ -68,7 +68,11 @@ import {
   buildProfileUpdatePayload,
   type ProfileFormValues,
 } from "@mobile/account/profileUpdatePayload";
-import { lookupThaiPostcode } from "@mobile/data/thaiPostalLookup";
+import {
+  getLoadedThaiPostcodeLookup,
+  loadThaiPostcodeLookup,
+  type ThaiPostcodeLookup,
+} from "@mobile/data/thaiPostalLookupLoader";
 import {
   mobileShellLayout,
   webAuthPage,
@@ -877,9 +881,53 @@ function ProfilePersonalInformationPanel({
   // A manual pick afterwards stands until the postcode changes again, which is
   // the rule people already expect from address forms.
   const isThailand = country === webAuthPage.defaultCountry.label;
+  // The postcode dataset loads on first use (see thaiPostalLookupLoader).
+  // Until it arrives, State and City stay blank with no options, which is the
+  // same state an incomplete postcode shows, so there is nothing to mistake.
+  const [postcodeLookup, setPostcodeLookup] =
+    useState<ThaiPostcodeLookup | null>(getLoadedThaiPostcodeLookup);
+  // The latest postcode typed before the dataset arrived, derived on arrival.
+  const pendingPostcodeRef = useRef<string | null>(null);
+  const applyPostcodeRef = useRef<(lookup: ThaiPostcodeLookup, postcode: string) => void>(
+    () => undefined,
+  );
+  const panelMountedRef = useRef(true);
+  useEffect(() => {
+    panelMountedRef.current = true;
+    return () => {
+      panelMountedRef.current = false;
+    };
+  }, []);
+  const ensurePostcodeLookup = () => {
+    void loadThaiPostcodeLookup().then(
+      (lookup) => {
+        if (!panelMountedRef.current) return;
+        setPostcodeLookup(() => lookup);
+        const pending = pendingPostcodeRef.current;
+        pendingPostcodeRef.current = null;
+        if (pending !== null) {
+          applyPostcodeRef.current(lookup, pending);
+        }
+      },
+      () => {
+        // Leave the fields blank; the next keystroke retries the load.
+        pendingPostcodeRef.current = null;
+      },
+    );
+  };
+  // A saved Thai postcode needs its State/City options as soon as the form
+  // opens for editing, not only after the member types again.
+  const needsPostcodeLookup = isEditing && isThailand && zip.trim() !== "";
+  useEffect(() => {
+    if (needsPostcodeLookup && postcodeLookup === null) {
+      ensurePostcodeLookup();
+    }
+    // ensurePostcodeLookup only touches refs and a state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsPostcodeLookup, postcodeLookup]);
   const postcodeMatch = useMemo(
-    () => (isThailand ? lookupThaiPostcode(zip) : null),
-    [isThailand, zip],
+    () => (isThailand && postcodeLookup ? postcodeLookup(zip) : null),
+    [isThailand, postcodeLookup, zip],
   );
   const cityOptions = useMemo(
     () =>
@@ -895,11 +943,9 @@ function ProfilePersonalInformationPanel({
         })),
     [postcodeMatch, state],
   );
-  const deriveRegionForInput = (nextCountry: string, nextZip: string) => {
-    const nextMatch =
-      nextCountry === webAuthPage.defaultCountry.label
-        ? lookupThaiPostcode(nextZip)
-        : null;
+  const applyRegionMatch = (
+    nextMatch: ReturnType<ThaiPostcodeLookup>,
+  ) => {
     if (!nextMatch) {
       setState("");
       setCity("");
@@ -911,6 +957,29 @@ function ProfilePersonalInformationPanel({
     setCity(
       nextMatch.districts.length === 1 ? nextMatch.districts[0].en : "",
     );
+  };
+  applyPostcodeRef.current = (lookup, postcode) => {
+    applyRegionMatch(lookup(postcode));
+  };
+  const deriveRegionForInput = (nextCountry: string, nextZip: string) => {
+    // No postcode yet means no match, so there is nothing worth loading.
+    if (
+      nextCountry !== webAuthPage.defaultCountry.label ||
+      nextZip.trim() === ""
+    ) {
+      pendingPostcodeRef.current = null;
+      applyRegionMatch(null);
+      return;
+    }
+    const lookup = postcodeLookup ?? getLoadedThaiPostcodeLookup();
+    if (lookup) {
+      applyRegionMatch(lookup(nextZip));
+      return;
+    }
+    // First postcode input: clear the old region now, fill it on arrival.
+    pendingPostcodeRef.current = nextZip;
+    applyRegionMatch(null);
+    ensurePostcodeLookup();
   };
 
   const countryOptions = useMemo(

@@ -23,7 +23,7 @@ import {
 } from "@mobile/i18n/locales";
 import { readStoredLocale, readStoredLocaleSync, writeStoredLocale } from "@mobile/i18n/localeStorage";
 import { syncUserLocale } from "@mobile/i18n/localeSync";
-import { MESSAGES } from "@mobile/i18n/messages";
+import { getLocaleMessages } from "@mobile/i18n/messages";
 import { readStoredRegion, readStoredRegionSync, writeStoredRegion } from "@mobile/i18n/regionStorage";
 import {
   isSupportedRegion,
@@ -201,7 +201,7 @@ export function LocaleProvider({ children, fallback = null }: PropsWithChildren<
       <IntlProvider
         defaultLocale={DEFAULT_LOCALE}
         locale={value.locale}
-        messages={MESSAGES[value.locale]}
+        messages={getLocaleMessages(value.locale)}
         onError={(err) => {
           // Incremental i18n: un-keyed strings are expected while screens are migrated, so
           // swallow only the missing-translation noise and surface any real formatting error.

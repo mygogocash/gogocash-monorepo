@@ -1,9 +1,5 @@
 import enCatalog from "@gogocash/i18n/messages/en.json";
-import thCatalog from "@gogocash/i18n/messages/th.json";
-import viCatalog from "@gogocash/i18n/messages/vi.json";
 import overlayEn from "@mobile/messages/mobile-overlay.en.json";
-import overlayTh from "@mobile/messages/mobile-overlay.th.json";
-import overlayVi from "@mobile/messages/mobile-overlay.vi.json";
 import type { Locale } from "@mobile/i18n/locales";
 
 export type FlatMessages = Record<string, string>;
@@ -24,35 +20,82 @@ function flattenMessages(catalog: Record<string, unknown>, prefix = ""): FlatMes
   return out;
 }
 
+type CatalogPair = {
+  readonly base: unknown;
+  readonly overlay: unknown;
+};
+
 // Web catalogs are synced read-only from the Next.js app (single source of truth); `sync:i18n`
 // overwrites them. Mobile-only copy that has no web equivalent (back buttons, image alts, native-only
-// states) lives in `mobile-overlay.{en,th}.json` and is merged on TOP here so it survives the sync.
+// states) lives in `mobile-overlay.{en,th,vi}.json` and is merged on TOP here so it survives the sync.
 // Overlay keys are spread last; the reverse index below is first-key-wins, so any web value still
 // takes precedence over an overlay duplicate.
-export const MESSAGES: Record<Locale, FlatMessages> = {
-  en: {
-    ...flattenMessages(enCatalog as Record<string, unknown>),
-    ...flattenMessages(overlayEn as Record<string, unknown>),
-  },
-  th: {
-    ...flattenMessages(thCatalog as Record<string, unknown>),
-    ...flattenMessages(overlayTh as Record<string, unknown>),
-  },
+//
+// Cold start: the six catalogs are ~850 KB of JSON, and parsing plus flattening all of them at module
+// load made every launch pay for two locales nobody was reading. `en` is imported statically because
+// it is always needed (it is the fallback and feeds the reverse index). `th` and `vi` are required
+// and flattened the first time something asks for them, then cached. `require` is synchronous, so a
+// locale switch still renders its new copy in the same commit. Keep the require paths literal: Metro
+// bundles by static analysis and would not bundle a computed path at all.
+const CATALOG_LOADERS: Record<Locale, () => CatalogPair> = {
+  en: () => ({ base: enCatalog, overlay: overlayEn }),
+  th: () => ({
+    base: require("@gogocash/i18n/messages/th.json"),
+    overlay: require("../messages/mobile-overlay.th.json"),
+  }),
   // vi is in the shared chooser (#1896). Until apps/landing is imported,
   // packages/i18n/messages/vi.json is the catalog this repo owns; sync:i18n
   // will copy landing's vi.json over it the moment that source exists.
-  vi: {
-    ...flattenMessages(viCatalog as Record<string, unknown>),
-    ...flattenMessages(overlayVi as Record<string, unknown>),
-  },
+  vi: () => ({
+    base: require("@gogocash/i18n/messages/vi.json"),
+    overlay: require("../messages/mobile-overlay.vi.json"),
+  }),
 };
+
+const loadedMessages: Partial<Record<Locale, FlatMessages>> = {};
+
+/**
+ * The flat id -> string map for one locale. The first call for a locale loads
+ * and flattens its catalogs; later calls return the cached map. Synchronous by
+ * design: `LocaleProvider` calls it during render, so a locale switch never
+ * paints a frame in the previous language.
+ */
+export function getLocaleMessages(locale: Locale): FlatMessages {
+  const cached = loadedMessages[locale];
+  if (cached) {
+    return cached;
+  }
+  const { base, overlay } = CATALOG_LOADERS[locale]();
+  const flat: FlatMessages = {
+    ...flattenMessages(base as Record<string, unknown>),
+    ...flattenMessages(overlay as Record<string, unknown>),
+  };
+  loadedMessages[locale] = flat;
+  return flat;
+}
+
+/** Whether a locale's catalogs have been loaded yet. Lets tests pin the lazy path. */
+export function isLocaleMessagesLoaded(locale: Locale): boolean {
+  return loadedMessages[locale] !== undefined;
+}
+
+// Kept for callers that index by locale (`MESSAGES.th[key]`). Each property is a
+// getter over `getLocaleMessages`, so reading one locale never loads another.
+export const MESSAGES: Readonly<Record<Locale, FlatMessages>> = Object.defineProperties(
+  {} as Record<Locale, FlatMessages>,
+  {
+    en: { enumerable: true, get: () => getLocaleMessages("en") },
+    th: { enumerable: true, get: () => getLocaleMessages("th") },
+    vi: { enumerable: true, get: () => getLocaleMessages("vi") },
+  },
+);
 
 // Reverse index (English value -> first catalog key) so screens can reuse the web translations by
 // looking up a shared English string instead of hand-authoring per-string ids. ~92% of catalog values
 // are unique; ambiguous ones resolve to the same Thai for display, so first-key-wins is safe here.
 export const EN_VALUE_TO_KEY: ReadonlyMap<string, string> = (() => {
   const index = new Map<string, string>();
-  for (const [key, value] of Object.entries(MESSAGES.en)) {
+  for (const [key, value] of Object.entries(getLocaleMessages("en"))) {
     if (!index.has(value)) {
       index.set(value, key);
     }
@@ -106,6 +149,6 @@ export function translateCopy(
   values?: CopyValues,
 ): string {
   const id = EN_VALUE_TO_KEY.get(english);
-  const resolved = id ? (MESSAGES[locale][id] ?? english) : english;
+  const resolved = id ? (getLocaleMessages(locale)[id] ?? english) : english;
   return values ? formatCopyValues(resolved, values) : resolved;
 }
