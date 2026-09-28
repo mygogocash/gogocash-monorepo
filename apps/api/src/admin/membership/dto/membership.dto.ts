@@ -4,6 +4,7 @@ import {
   IsNumber,
   IsBoolean,
   IsArray,
+  IsIn,
   IsNumberString,
   Min,
 } from 'class-validator';
@@ -37,6 +38,14 @@ export class MembershipQueryDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional({
+    description: 'Filter by whether the membership renews on its own',
+    enum: ['true', 'false'],
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  autoRenew?: 'true' | 'false';
 }
 
 export class CreateMembershipTierDto {
