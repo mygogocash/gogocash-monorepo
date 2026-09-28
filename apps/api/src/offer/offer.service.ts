@@ -24,6 +24,7 @@ import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
+import { type PublicCategory, toPublicCategory } from './public-category';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { Category } from './schemas/category.schema';
@@ -1784,7 +1785,34 @@ export class OfferService implements OnApplicationBootstrap {
     return created;
   }
 
-  async getCategoryList(search: string) {
+  /**
+   * Public, no-login category list (#2842): the allowlisted `PublicCategory`
+   * DTO only. Admin screens read `getAdminCategoryList` instead.
+   */
+  async getCategoryList(search: string): Promise<PublicCategory[]> {
+    const categories = await this.findActiveCategories(search);
+    return categories
+      .map((category) =>
+        toPublicCategory(category as unknown as Record<string, unknown>),
+      )
+      .filter((category): category is PublicCategory => Boolean(category));
+  }
+
+  /**
+   * Admin category list: the stored record (revision, lifecycle, banner,
+   * timestamps) that the Categories and Policy screens edit against, with
+   * media assets reduced to their public fields.
+   */
+  async getAdminCategoryList(search: string) {
+    const categories = await this.findActiveCategories(search);
+    return categories.map((category) => ({
+      ...category,
+      image_asset: toPublicMediaAsset(category.image_asset),
+      banner_asset: toPublicMediaAsset(category.banner_asset),
+    }));
+  }
+
+  private async findActiveCategories(search: string) {
     const filter: Record<string, unknown> = {
       $or: [
         { lifecycle_status: 'active' },
@@ -1797,12 +1825,7 @@ export class OfferService implements OnApplicationBootstrap {
         $options: 'i',
       };
     }
-    const categoriesAll = await this.categoryModel.find(filter).lean();
-    return categoriesAll.map((category) => ({
-      ...category,
-      image_asset: toPublicMediaAsset(category.image_asset),
-      banner_asset: toPublicMediaAsset(category.banner_asset),
-    }));
+    return this.categoryModel.find(filter).lean();
   }
 
   async findMyOffer(user_id: string, payload: GetMyOfferDto) {

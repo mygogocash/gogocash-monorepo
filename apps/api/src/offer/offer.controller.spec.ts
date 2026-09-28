@@ -70,6 +70,7 @@ function createOfferServiceMock(): OfferServiceMock {
       merchant_domains: ['merchant.example'],
     }),
     getCategoryList: jest.fn().mockResolvedValue([]),
+    getAdminCategoryList: jest.fn().mockResolvedValue([]),
     findMyOffer: jest.fn().mockResolvedValue([]),
     favoriteOfferByUser: jest.fn().mockResolvedValue({ favorited: true }),
     getFavoriteOfferByUser: jest.fn().mockResolvedValue({ data: [] }),
@@ -567,6 +568,34 @@ describe('OfferController', () => {
       controller.getCategoryList(makeRequest({}));
 
       expect(service.getCategoryList).toHaveBeenCalledWith('');
+    });
+
+    it('getCategoryList > stays public and never serves the admin list', () => {
+      const method = OfferController.prototype.getCategoryList;
+
+      controller.getCategoryList(makeRequest({}));
+
+      expect(Reflect.getMetadata(GUARDS_METADATA, method) ?? []).toEqual([]);
+      expect(Reflect.getMetadata(ROLES_KEY, method)).toBeUndefined();
+      expect(service.getAdminCategoryList).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAdminCategoryList (#2842)', () => {
+    it('getAdminCategoryList > requires an admin session with viewer rank', () => {
+      const method = OfferController.prototype.getAdminCategoryList;
+
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+      expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['viewer']);
+    });
+
+    it('getAdminCategoryList > given a search query > then forwards it to the admin list', () => {
+      controller.getAdminCategoryList(makeRequest({ search: 'beauty' }));
+
+      expect(service.getAdminCategoryList).toHaveBeenCalledWith('beauty');
+      expect(service.getCategoryList).not.toHaveBeenCalled();
     });
   });
 

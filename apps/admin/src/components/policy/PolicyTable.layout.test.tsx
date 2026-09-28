@@ -51,7 +51,7 @@ function setViewport(widthPx: number) {
 
 beforeEach(() => {
   apiMock.fetcher.mockImplementation(async (path: string) => {
-    if (path === "/offer/get-category/list") {
+    if (path === "/offer/admin/category/list") {
       return [
         {
           _id: "507f1f77bcf86cd799439011",

@@ -161,7 +161,7 @@ function CategoryPicker({
   // filtered server-side), so every option here is one the app can open.
   const { data: categories, isFetching } = useQuery<ResCategoryList[]>({
     queryKey: ["banner-destination", "categories"],
-    queryFn: () => fetcher("/offer/get-category/list"),
+    queryFn: () => fetcher("/offer/admin/category/list"),
     staleTime: 5 * 60_000,
   });
 
