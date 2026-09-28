@@ -442,6 +442,107 @@ describe('OfferService', () => {
       expect(JSON.stringify(result.data)).not.toContain('partner.example/acme');
     });
 
+    // #2839 — customers see the shop's name, not the partner programme text.
+    it('findAll > given a public call > then offer_name_display is the customer name and offer_name stays raw', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'offer-adidas',
+            offer_id: 4751,
+            offer_name: 'Adidas MY - CPS',
+            offer_name_display: 'Adidas MY - CPS',
+          },
+          {
+            _id: 'offer-gother',
+            offer_id: 4942,
+            offer_name: 'Gother (TH) - CPS',
+            offer_name_display: '',
+          },
+        ]),
+      );
+
+      const result = await service.findAll(1, 10, '', '');
+
+      expect(result.data).toEqual([
+        expect.objectContaining({
+          offer_name_display: 'Adidas',
+          offer_name: 'Adidas MY - CPS',
+        }),
+        expect.objectContaining({
+          offer_name_display: 'Gother',
+          offer_name: 'Gother (TH) - CPS',
+        }),
+      ]);
+    });
+
+    it('findAll > given an admin call > then the stored display name is shown unchanged', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'offer-adidas',
+            offer_id: 4751,
+            offer_name: 'Adidas MY - CPS',
+            offer_name_display: 'Adidas MY - CPS',
+          },
+        ]),
+      );
+
+      const result = await service.findAll(1, 10, '', '', undefined, true);
+
+      expect(result.data).toEqual([
+        expect.objectContaining({ offer_name_display: 'Adidas MY - CPS' }),
+      ]);
+    });
+
+    // #2839 — one card per shop per market; the losing programme is excluded in
+    // the query so pages and totals stay consistent.
+    it('findAll > given a market with the same shop twice > then the losing programme is excluded from the page and the total', async () => {
+      const kol = {
+        _id: 'offer-kol',
+        offer_id: 5030,
+        merchant_id: 103876,
+        source: 'involve',
+        offer_name: 'Shopee TH (KOL) - CPS',
+        offer_name_display: 'Shopee TH (KOL) - CPS',
+        commission_store: 18.13,
+      };
+      const main = {
+        _id: 'offer-main',
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'involve',
+        offer_name: 'Shopee TH - CPS',
+        offer_name_display: 'Shopee',
+        commission_store: 0.29,
+      };
+      offerModel.find
+        .mockReturnValueOnce(makeQuery([kol, main]))
+        .mockReturnValueOnce(makeQuery([main]));
+      offerModel.countDocuments.mockResolvedValue(1);
+
+      const result = await service.findAll(1, 10, '', '', 'TH');
+
+      const [dedupeFilter] = offerModel.find.mock.calls[0];
+      const [pageFilter] = offerModel.find.mock.calls[1];
+      expect(dedupeFilter._id).toBeUndefined();
+      expect(pageFilter._id).toEqual({ $nin: ['offer-kol'] });
+      expect(offerModel.countDocuments).toHaveBeenCalledWith(pageFilter);
+      expect(result.data.map((o: any) => o._id)).toEqual(['offer-main']);
+    });
+
+    it('findAll > given no market > then nothing is deduplicated', async () => {
+      await service.findAll(1, 10, '', '');
+
+      expect(offerModel.find).toHaveBeenCalledTimes(1);
+      expect(offerModel.find.mock.calls[0][0]._id).toBeUndefined();
+    });
+
+    it('findAll > given an admin call with a market > then nothing is deduplicated', async () => {
+      await service.findAll(1, 10, '', '', 'TH', true);
+
+      expect(offerModel.find).toHaveBeenCalledTimes(1);
+    });
+
     // #1093 — the Missing Conversions claim form needs the opposite visibility
     // rule from browse: a claim is filed against a past purchase, so a brand that
     // has since been disabled must still be selectable.
@@ -1404,6 +1505,31 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('reviewed_by');
       expect(result).not.toHaveProperty('reviewed_at');
       expect(result).not.toHaveProperty('rejection_reason');
+    });
+
+    // #2839 — the shop page shows the same customer name as the list card.
+    it('findOne > given a partner programme name > then offer_name_display is the customer name', async () => {
+      const offerId = new Types.ObjectId().toHexString();
+      offerModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          offer_id: 4942,
+          merchant_id: 103788,
+          offer_name: 'Gother (TH) - CPS',
+          offer_name_display: '',
+          tracking_link: 'https://track.example/gother',
+        }),
+      );
+
+      const result = await service.findOne(offerId);
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          offer_name_display: 'Gother',
+          offer_name: 'Gother (TH) - CPS',
+          tracking_link: 'https://track.example/gother',
+        }),
+      );
     });
 
     it('findOne > given an invalid offer id > then it returns null without querying Mongo', async () => {
@@ -3199,7 +3325,8 @@ describe('OfferService', () => {
           {
             _id: 'legacy-offer',
             offer_id: 4648,
-            brand: 'Lazada Talent (TH)',
+            // #2839 — the card shows the shop name without the market tag.
+            brand: 'Lazada Talent',
           },
         ],
       });
