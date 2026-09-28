@@ -495,6 +495,33 @@ describe('BrandPagesService', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
+    it('given a TH country admin on a worldwide brand > then the page offers the logo but not the cover (#2876)', async () => {
+      const thOnly: AdminGeoAccess = {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      brandModel.findById.mockImplementation(() =>
+        lean({
+          _id: TAOBAO,
+          brand_name: 'Taobao',
+          is_global: true,
+          default_country: 'Thailand',
+        }),
+      );
+
+      const page = await service.get(String(TAOBAO), 'TH', thOnly);
+      const hq = await service.get(String(TAOBAO), 'TH', HQ_ACCESS);
+
+      expect(page.media_edit).toEqual({ logo: true, cover: false });
+      expect(hq.media_edit).toEqual({ logo: true, cover: true });
+    });
+
+    it('given a country brand in their own country > then a country admin may change logo and cover', async () => {
+      const page = await service.get(String(SHOPEE), 'SG', SG_ONLY);
+
+      expect(page.media_edit).toEqual({ logo: true, cover: true });
+    });
+
     it('given the brand has its own cover > then the page shows it, as the app does', async () => {
       brandModel.findById.mockImplementation(() =>
         lean({

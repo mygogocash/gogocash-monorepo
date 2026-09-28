@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -67,9 +68,12 @@ import {
   activityGeoMetadata,
   assertBrandMutable,
   assertBrandReadable,
+  ADMIN_GEO_OUT_OF_SCOPE,
+  ADMIN_GEO_WORLDWIDE_COVER_REFUSED,
   assertCanMutateGlobal,
   assertInScope,
   brandIsReadable,
+  brandMediaEditRights,
   clampRequestedCountry,
   countrySetInClause,
   isHqCountrySet,
@@ -348,6 +352,35 @@ export class BrandService {
     });
   }
 
+  /**
+   * Brand-wide media (#2876): a country team may replace the logo of a
+   * worldwide brand sold in its country, but not the cover.
+   */
+  private async assertExistingBrandMediaMutable(
+    id: string,
+    access: AdminGeoAccess,
+    changes: { cover: boolean },
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    const brandId = requireObjectId(id, 'brand id');
+    const brand = await this.brandModel.findById(brandId).lean();
+    if (!brand) throw new NotFoundException('Brand not found.');
+    const variants = await this.offerModel
+      .find({ brand_id: brand._id })
+      .select('countries_iso countries')
+      .lean();
+    const rights = brandMediaEditRights({
+      isGlobal: brand.is_global,
+      defaultCountry: brand.default_country,
+      variantTokens: variants.flatMap((variant) => tokensFromOffer(variant)),
+      access,
+    });
+    if (!rights.logo) throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    if (changes.cover && !rights.cover) {
+      throw new ForbiddenException(ADMIN_GEO_WORLDWIDE_COVER_REFUSED);
+    }
+  }
+
   private requireMutationActor(actor: BrandMutationActor): BrandMutationActor {
     const id = actor?.id?.trim();
     if (!id) {
@@ -586,11 +619,13 @@ export class BrandService {
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: BrandMutationActor,
   ): Promise<Brand> {
-    await this.assertExistingBrandMutable(id, access);
-    const brandId = requireObjectId(id, 'brand id');
     const logoFile = files.logo?.[0];
     const logoCircleFile = files.logo_circle?.[0];
     const bannerFile = files.banner?.[0];
+    await this.assertExistingBrandMediaMutable(id, access, {
+      cover: Boolean(bannerFile),
+    });
+    const brandId = requireObjectId(id, 'brand id');
     if (!logoFile && !logoCircleFile && !bannerFile) {
       throw new BadRequestException(
         'At least one Brand media file is required.',

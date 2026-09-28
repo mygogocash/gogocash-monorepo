@@ -69,6 +69,7 @@ export default function BrandCover({
   footer,
   savedWhere,
   canEdit = false,
+  canEditCover = true,
   onSaveMedia,
 }: {
   /** For image descriptions. */
@@ -84,6 +85,8 @@ export default function BrandCover({
   /** Says where a save lands, shown above the upload boxes. */
   savedWhere: string;
   canEdit?: boolean;
+  /** False when this admin may change the logo only (#2876). */
+  canEditCover?: boolean;
   onSaveMedia?: (files: BrandMediaFiles) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -180,7 +183,7 @@ export default function BrandCover({
           <ControlButton
             role="secondary"
             onClick={begin}
-            aria-label="Edit logo and cover"
+            aria-label={canEditCover ? "Edit logo and cover" : "Edit logo"}
           >
             Edit
           </ControlButton>
@@ -227,36 +230,45 @@ export default function BrandCover({
               ) : null}
             </div>
           </div>
-          <div>
-            <MediaFieldLabel
-              htmlFor="brand-media-cover"
-              label="Cover"
-              description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
-            />
-            <div className="flex flex-wrap items-start gap-4">
-              <div className="w-[320px] max-w-full shrink-0">
-                <Input
-                  id="brand-media-cover"
-                  type="file"
-                  name="banner"
-                  accept="image/*"
-                  onChange={(e) => pick("banner")(e.target.files?.[0] || null)}
-                />
-                <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
-                  Requested size: 1,200 × 410 px (W × H).
-                </p>
+          {canEditCover ? (
+            <div>
+              <MediaFieldLabel
+                htmlFor="brand-media-cover"
+                label="Cover"
+                description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
+              />
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="w-[320px] max-w-full shrink-0">
+                  <Input
+                    id="brand-media-cover"
+                    type="file"
+                    name="banner"
+                    accept="image/*"
+                    onChange={(e) =>
+                      pick("banner")(e.target.files?.[0] || null)
+                    }
+                  />
+                  <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
+                    Requested size: 1,200 × 410 px (W × H).
+                  </p>
+                </div>
+                {pickedCover || cover ? (
+                  <RemoteOrBlobImage
+                    src={pickedCover ?? cover}
+                    alt="Cover preview"
+                    width={1200}
+                    height={410}
+                    className="aspect-[1200/410] h-auto w-[250px] shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                  />
+                ) : null}
               </div>
-              {pickedCover || cover ? (
-                <RemoteOrBlobImage
-                  src={pickedCover ?? cover}
-                  alt="Cover preview"
-                  width={1200}
-                  height={410}
-                  className="aspect-[1200/410] h-auto w-[250px] shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
-                />
-              ) : null}
             </div>
-          </div>
+          ) : (
+            <p className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+              Only HQ or a region lead can change the cover of a worldwide
+              brand.
+            </p>
+          )}
         </div>
       ) : (
         <div className="text-head-sm-desc flex flex-wrap gap-x-8 gap-y-1 border-t border-gray-200 px-6 py-3 text-gray-600 dark:border-gray-800 dark:text-gray-400">

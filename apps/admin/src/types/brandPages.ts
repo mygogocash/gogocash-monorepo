@@ -105,6 +105,12 @@ export type BrandPageView = {
    * API without it still renders.
    */
   link_suggestions?: LinkSuggestion[];
+  /**
+   * Brand-wide media this admin may replace, as the API decides it (#2876):
+   * a country admin gets the logo of a worldwide brand but not its cover.
+   * Absent on an older API: fall back to the permission check alone.
+   */
+  media_edit?: { logo: boolean; cover: boolean };
 };
 
 export type LinkSuggestionReason =

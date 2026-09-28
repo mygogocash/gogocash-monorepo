@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/control/controlTokens";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import { pathImage } from "@/utils/helper";
 import type { BrandListRow, BrandPagesQuery } from "@/types/brandPages";
 
@@ -41,7 +42,7 @@ const PAGE_SIZE = 20;
 export default function BrandsByCountry() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { countrySet = "all" } = usePermissions();
+  const { apiRole, countrySet = "all" } = usePermissions();
   const tabs = brandCountryTabs(countrySet);
   const fromUrl = searchParams.get("country")?.toUpperCase();
   const [country, setCountry] = useState<string>(
@@ -102,6 +103,9 @@ export default function BrandsByCountry() {
               >
                 All tracking links
               </Link>
+              {isSuperadminApiRole(apiRole) ? (
+                <ControlLink href="/brands/grouping">Group links</ControlLink>
+              ) : null}
               <ControlButton
                 role="primary"
                 onClick={() => router.push("/brands/create-brand")}

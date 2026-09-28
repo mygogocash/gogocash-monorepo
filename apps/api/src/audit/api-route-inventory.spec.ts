@@ -588,6 +588,10 @@ describe('API route inventory', () => {
     //   `viewer`; booleans and fixed copy only, never a variable's value.
     // 2026-09-28: #2885 adds POST /involve/import-offer (+1 path, +1 total,
     //   +1 role_gated) — `superadmin` write, one Involve brand as a draft.
+    // 2026-09-28: #2875 adds BrandGroupingController (+1 controller) with
+    //   GET + POST /admin/brand-grouping, POST /admin/brand-grouping/preview
+    //   and POST /admin/brand-grouping/{id}/undo (+3 paths, +4 total, +4
+    //   role_gated) — all `superadmin`, no catalog permission.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -603,6 +607,7 @@ describe('API route inventory', () => {
       public: 96,
       authenticated: 136,
       role_gated: 360,
+>>>>>>> cacbb8988 (feat(admin): group links into a brand with preview and undo; country admins edit worldwide brand logos)
       partner_scoped: 1,
       internal: 6,
     });

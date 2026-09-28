@@ -92,6 +92,7 @@ import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { AdminGoGoPassModule } from './gogopass/admin-gogopass.module';
+import { BrandGroupingModule } from './brand-grouping/brand-grouping.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -382,6 +383,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminNotificationModule,
     // Read-only GoGoPass console (brief slice C1): /admin/gogopass/*.
     AdminGoGoPassModule,
+    // Group links into a brand with preview and undo (#2875): /admin/brand-grouping/*.
+    BrandGroupingModule,
   ],
   controllers: [
     AdminController,
