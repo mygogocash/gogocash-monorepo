@@ -34,7 +34,8 @@ beforeEach(() => {
   state.authed = false;
   state.ready = true;
   state.session = null;
-  delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+  // GoGoPass fails closed: only "1" shows member rings (brief section 9).
+  process.env.EXPO_PUBLIC_ENABLE_GOGOPASS = "1";
 });
 afterEach(() => {
   if (GOGOPASS_FLAG === undefined) delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;

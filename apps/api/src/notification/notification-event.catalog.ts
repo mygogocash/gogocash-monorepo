@@ -13,12 +13,15 @@
 import { renderNotificationCopy } from './notification-copy.catalog';
 
 /**
- * Delivery channels. Only `email` has a transport today.
+ * Outbound delivery channels. `email` and `push` have transports; `line`
+ * remains declared-but-not-delivering.
  *
- * `line` remains declared-but-not-delivering. Push is listed only on the six
- * transactional triggers already firing in production; listing it is still not
- * authority to send. The member preference, server kill switch, device
- * registry, and fail-closed internal/market rollout gate all have to agree.
+ * `channels` is the list of transports an event MAY use. Email is sent only
+ * for events that list it. Push is listed on the transactional triggers
+ * already firing in production plus the GoGoPass trial reminder; listing it is
+ * still not authority to send. The member preference, server kill switch,
+ * device registry, and fail-closed internal/market rollout gate all have to
+ * agree. The in-app Activity row is not a transport and is not listed here.
  */
 export type NotificationChannel = 'email' | 'line' | 'push';
 
@@ -41,6 +44,7 @@ export const NOTIFICATION_EVENT_KEYS = [
   'referral.bonus_credited',
   'security.email_changed',
   'security.new_sign_in',
+  'gogopass.trial_ending',
 ] as const;
 
 export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
@@ -62,6 +66,18 @@ export interface NotificationEventVars {
   readonly reason?: string;
   readonly occurredAt?: string;
   readonly detail?: string;
+  /**
+   * ISO-8601 UTC instant a GoGoPass free trial ends. The one var that is not
+   * pre-formatted: the copy formats it per locale on the Bangkok clock, because
+   * the Activity row re-renders it in whatever language the member reads later.
+   */
+  readonly endsAt?: string;
+  /**
+   * Who bills the subscription, as the closed `GoGoPassStore` kind
+   * (`app_store` | `play_store` | `web`). The copy maps it to the place the
+   * member cancels; an unknown value gets a generic instruction.
+   */
+  readonly store?: string;
 }
 
 export interface RenderedNotification {
@@ -87,6 +103,7 @@ export interface NotificationEventDefinition {
 
 const EMAIL_ONLY: readonly NotificationChannel[] = ['email'];
 const EMAIL_AND_PUSH: readonly NotificationChannel[] = ['email', 'push'];
+const PUSH_ONLY: readonly NotificationChannel[] = ['push'];
 
 const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
   'cashback.tracked': {
@@ -165,6 +182,17 @@ const definitions: Record<NotificationEventKey, NotificationEventDefinition> = {
     channels: EMAIL_ONLY,
     alwaysSend: true,
     label: 'New sign-in',
+  },
+  // Brief slice C2: push plus the in-app Activity row, 3 days before a free
+  // trial turns into a paid subscription. `money` because it is about an
+  // upcoming charge. Not always-send: a member who turned push off still gets
+  // the in-app row, which is written whatever their preferences say.
+  'gogopass.trial_ending': {
+    key: 'gogopass.trial_ending',
+    category: 'money',
+    channels: PUSH_ONLY,
+    alwaysSend: false,
+    label: 'GoGoPass free trial ending',
   },
 };
 

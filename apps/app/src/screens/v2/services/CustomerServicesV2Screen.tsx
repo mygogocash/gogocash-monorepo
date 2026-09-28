@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { trackGoGoPassEntryTapped } from "@mobile/billing/gogopassTelemetry";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { ListRowV2 } from "@mobile/components/v2/ListRowV2";
@@ -42,6 +43,8 @@ function useOpenService() {
   return useCallback(
     (service: CustomerServiceEntry) => {
       if (service.state !== "available") return;
+      // GoGoPass funnel (brief section 8): the More tile is an entry surface.
+      if (service.id === "membership") trackGoGoPassEntryTapped("more_tile");
       const href =
         ready && isAuthed
           ? service.href

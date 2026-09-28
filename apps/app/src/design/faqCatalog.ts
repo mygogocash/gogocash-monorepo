@@ -25,6 +25,18 @@ import { webMissingOrdersPage, webReferralPage } from "@mobile/design/webDesignP
  * Lived as a private `faqItems` inside CustomerMembershipScreen until this page needed
  * them too; moved here rather than copied, so the two lists cannot drift apart.
  */
+/**
+ * Names web subscription billing. The iOS and Android paywall must not point at
+ * another way to pay (brief section 4: TH is IAP / Play Billing only, no
+ * steering), so {@link membershipFaqItemsForPlatform} leaves it out there. The
+ * account deletion screen keeps its own warning on every platform.
+ */
+const ACCOUNT_DELETION_BILLING_FAQ: CustomerFaqItem = {
+  answer:
+    "No. Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel the subscription first.",
+  question: "Does account deletion cancel my subscription?",
+};
+
 export const MEMBERSHIP_FAQ_ITEMS: readonly CustomerFaqItem[] = [
   {
     answer:
@@ -41,12 +53,18 @@ export const MEMBERSHIP_FAQ_ITEMS: readonly CustomerFaqItem[] = [
       "Membership benefits start after checkout completes and follow the in-app eligibility rules.",
     question: "When do member benefits start?",
   },
-  {
-    answer:
-      "No. Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel the subscription first.",
-    question: "Does account deletion cancel my subscription?",
-  },
+  ACCOUNT_DELETION_BILLING_FAQ,
 ] as const;
+
+/**
+ * The GoGoPass FAQ for the paywall on this platform (`Platform.OS`): the web
+ * gets every answer; iOS and Android drop the one that names web billing.
+ */
+export function membershipFaqItemsForPlatform(os: string): readonly CustomerFaqItem[] {
+  return os === "ios" || os === "android"
+    ? MEMBERSHIP_FAQ_ITEMS.filter((item) => item !== ACCOUNT_DELETION_BILLING_FAQ)
+    : MEMBERSHIP_FAQ_ITEMS;
+}
 
 /** The GoGoPass group's heading, byte-exact with the one that page renders. */
 const MEMBERSHIP_FAQ_HEADING = "Billing & membership FAQ";
@@ -72,11 +90,16 @@ export type CustomerFaqGroup = {
  * just because the copy had moved to a different page. The reward is gone from
  * the payout engine now, so `referralFaqItems` drops those answers in every
  * build and there is no flag left to pass.
+ *
+ * `os` (`Platform.OS`) picks the GoGoPass answers the same way the paywall
+ * does ({@link membershipFaqItemsForPlatform}): iOS and Android never name web
+ * subscription billing (no steering). Omitted, the list is the web one; only
+ * callers that read headings and ids, never the answers, may omit it.
  */
 export function customerFaqGroups(
-  options: { referralLive?: boolean } = {},
+  options: { os?: string; referralLive?: boolean } = {},
 ): readonly CustomerFaqGroup[] {
-  const { referralLive = true } = options;
+  const { os = "web", referralLive = true } = options;
   const groups: CustomerFaqGroup[] = [
     {
       heading: webMissingOrdersPage.faqTitle,
@@ -98,7 +121,7 @@ export function customerFaqGroups(
   groups.push({
     heading: MEMBERSHIP_FAQ_HEADING,
     id: "membership",
-    items: MEMBERSHIP_FAQ_ITEMS,
+    items: membershipFaqItemsForPlatform(os),
     subLabel: MEMBERSHIP_FAQ_HEADING,
   });
   return groups;

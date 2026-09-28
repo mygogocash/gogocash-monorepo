@@ -21,6 +21,7 @@
 
 import { LEGITIMATE_INTEREST_EVENTS } from "./consent.ts";
 import type { ConsentPurpose } from "./consent.ts";
+import { GOGOPASS_CLIENT_EVENTS } from "./gogopass.ts";
 import type {
   EventDestination,
   EventMetadata,
@@ -139,6 +140,10 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "quest_task_viewed",
   "leaderboard_viewed",
   "quest_task_clicked",
+  // apps/app/src/billing/gogopassTelemetry.ts (GoGoPass brief section 8).
+  // The planned GoGoPass events (GOGOPASS_PLANNED_EVENTS) stay out until
+  // their producers land.
+  ...GOGOPASS_CLIENT_EVENTS,
   // v2 Home engagement (docs/superpowers/plans/2026-09-27-v2-engagement.md).
   // Producers land in the same stacked PR, each behind a default-off flag:
   //  - server: apps/api/src/daily-checkin/daily-checkin.service.ts
@@ -1061,6 +1066,106 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "GoGoPass subscription cancelled",
+  },
+  gogopass_entry_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "A GoGoPass entry offered to a non-member came into view (Me card promo or win-back, withdrawal-fee or Quest-award upsell row)",
+  },
+  gogopass_entry_tapped: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "A GoGoPass entry was tapped (More tile, Me card offer, upsell row); attributes the next paywall view",
+  },
+  gogopass_paywall_viewed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "The GoGoPass paywall showed store prices, with the entry surface, trial eligibility and whether the personal value card showed",
+  },
+  gogopass_period_toggled: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Monthly | Yearly toggle changed on the GoGoPass paywall",
+  },
+  gogopass_purchase_started: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "GoGoPass subscribe CTA pressed (period, and whether it starts a free trial); no price",
+  },
+  gogopass_purchase_result: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "Client view of a GoGoPass purchase outcome (active, pending, cancelled, error with a closed code); the server events are the revenue truth",
+  },
+  gogopass_restore_result: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Restore purchases outcome (restored, not_found, error)",
+  },
+  gogopass_manage_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "An active member opened subscription management (Customer Center or the web manage page), by store",
+  },
+  gogopass_plan_change_result: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Monthly and yearly plan change outcome, from and to period",
+  },
+  gogopass_precancel_choice: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "Pre-cancel screen choice (keep or continue); planned, the screen is not built",
+  },
+  gogopass_upsell_dismissed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "A GoGoPass upsell row was dismissed (withdrawal fee or Quest award)",
+  },
+  gogopass_state_changed: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "GoGoPass membership state transition from the entitlement projection; revenue and churn source of truth",
+  },
+  gogopass_benefit_redeemed: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "A GoGoPass benefit was spent (withdrawal-fee waiver, Quest boost, rating boost), amount bucketed",
   },
   app_backgrounded: {
     source: "client",

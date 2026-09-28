@@ -981,6 +981,131 @@ describe('ops.account.erasure_incomplete', () => {
 });
 
 /**
+ * GoGoPass daily reconciliation (billing ledger slice A4). The reader is an
+ * operator: who is affected in money terms, what the system already fixed,
+ * and what is left. Counts only — never an app user id or a store receipt.
+ */
+describe('ops.gogopass.paid_not_member', () => {
+  it('given paid purchases without a membership > then it leads with the count and splits fixed from not fixed', () => {
+    const rendered = renderOpsAlertEvent('ops.gogopass.paid_not_member', {
+      count: '3',
+      healed: '2',
+      occurredAt: '2026-09-26T21:20:00.000Z',
+      unresolved: '1',
+    });
+
+    expect(rendered.subject).toBe(
+      'GoGoPass — 3 member(s) paid but did not have their membership',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Fixed automatically', value: '2' }),
+        expect.objectContaining({ label: 'Still not fixed', value: '1' }),
+        expect.objectContaining({
+          label: 'Checked at',
+          value: '27-09-2026 (04:20)',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('developer');
+    expect(rendered.text).not.toMatch(
+      /revenuecat|app_user_id|webhook|[0-9a-f]{8}-[0-9a-f]{4}-/i,
+    );
+  });
+
+  it('given nothing left to fix > then it says so instead of asking for a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.gogopass.paid_not_member', {
+      count: '1',
+      healed: '1',
+      unresolved: '0',
+    });
+
+    expect(rendered.text).toContain('Nothing is left to fix');
+    expect(rendered.text).not.toContain('Send this email to a developer');
+  });
+});
+
+describe('ops.gogopass.member_not_paid', () => {
+  it('given memberships the store says ended > then it reports them as ended and lists what could not be checked', () => {
+    const rendered = renderOpsAlertEvent('ops.gogopass.member_not_paid', {
+      count: '2',
+      occurredAt: '2026-09-26T21:20:00.000Z',
+      unresolved: '1',
+    });
+
+    expect(rendered.subject).toBe(
+      'GoGoPass — 2 membership(s) were still on after payment stopped',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Ended now', value: '2' }),
+        expect.objectContaining({ label: 'Could not check', value: '1' }),
+      ]),
+    );
+    expect(rendered.text).not.toMatch(/revenuecat|app_user_id|webhook/i);
+  });
+
+  it('given only memberships it could not check > then the headline says that, not "0 memberships"', () => {
+    const rendered = renderOpsAlertEvent('ops.gogopass.member_not_paid', {
+      count: '0',
+      unresolved: '4',
+    });
+
+    expect(rendered.subject).toBe(
+      'GoGoPass — 4 membership(s) could not be checked against the store',
+    );
+  });
+});
+
+/**
+ * Owner rule: 2+ refunds = no future trial benefits + ops review. Sent once
+ * per account when its net refunds reach 2. The reader needs the account to
+ * review and the count, never a store receipt, an app user id or contact data.
+ */
+describe('ops.gogopass.refund_abuse_review', () => {
+  it('given a member with 2 refunds > then it names the count and the internal member id and says what already changed', () => {
+    const rendered = renderOpsAlertEvent('ops.gogopass.refund_abuse_review', {
+      count: '2',
+      occurredAt: '2026-09-27T21:20:00.000Z',
+      reference: '65f0c0ffee1234567890abcd',
+      userRef: '90abcd',
+    });
+
+    expect(rendered.subject).toBe(
+      'GoGoPass — a member has been refunded 2 times; review the account',
+    );
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Refunds', value: '2' }),
+        expect.objectContaining({
+          label: 'Member id',
+          value: '65f0c0ffee1234567890abcd',
+        }),
+        expect.objectContaining({
+          label: 'Recorded at',
+          value: '28-09-2026 (04:20)',
+        }),
+      ]),
+    );
+    expect(rendered.text).toContain('free-trial benefits');
+    expect(rendered.text).toContain('Nothing already used is taken back');
+    expect(rendered.cta?.href).toContain('/gogopass');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+    expect(rendered.text).not.toMatch(
+      /revenuecat|app_user_id|webhook|transaction|receipt|[0-9a-f]{8}-[0-9a-f]{4}-/i,
+    );
+  });
+
+  it('given no count > then the subject still reads as a sentence', () => {
+    expect(
+      renderOpsAlertEvent('ops.gogopass.refund_abuse_review', {}).subject,
+    ).toBe(
+      'GoGoPass — a member has been refunded 2 or more times; review the account',
+    );
+  });
+});
+
+/**
  * D8 (owner decision 2026-09-27): more Daily Rewards free-withdrawal coupons
  * in one Bangkok day than the limit. Each redeemed coupon is a withdrawal fee
  * GoGoCash pays, so the reader needs the numbers, the time, and the two brakes

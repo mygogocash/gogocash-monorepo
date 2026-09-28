@@ -194,4 +194,78 @@ describe("Customer billing mobile API wrapper", () => {
       ).rejects.toThrow("invalid GoGoPass subscription status");
     },
   );
+
+  it.each(["get", "sync"] as const)(
+    "customer billing api > reads a %s status with an admission reason this binary does not know, failing closed to unavailable",
+    async (operation) => {
+      const baseClient = createBaseClient();
+      const newerServerPayload = {
+        ...GOGOPASS_STATUS,
+        admissionReason: "future_code",
+      };
+      if (operation === "get") {
+        baseClient.get.mockResolvedValueOnce(newerServerPayload);
+      } else {
+        baseClient.post.mockResolvedValueOnce(newerServerPayload);
+      }
+      const api = createCustomerBillingApi(baseClient);
+
+      const status =
+        operation === "get"
+          ? await api.getGoGoPassStatus()
+          : await api.syncGoGoPassStatus();
+      expect(status.admissionReason).toBe("unavailable");
+      expect(status.appUserId).toBe(GOGOPASS_STATUS.appUserId);
+    },
+  );
+
+  it("customer billing api > reads the value preview bound to the session and parses it", async () => {
+    const baseClient = createBaseClient();
+    const expectedSessionIdentity: MobileSessionIdentity = {
+      accessToken: "account-a-token",
+      accountId: "account-a",
+    };
+    const preview = {
+      currency: "THB",
+      questAwardCount: 3,
+      questBonusPoints: 340,
+      windowDays: 90,
+      windowEndAt: "2026-09-27T00:00:00.000Z",
+      windowStartAt: "2026-06-29T00:00:00.000Z",
+      withdrawFeeSavingsSatang: 6_000,
+      withdrawFeeWaiverCount: 3,
+    };
+    baseClient.get.mockResolvedValueOnce({ preview, untrusted: "dropped" });
+    const api = createCustomerBillingApi(baseClient, expectedSessionIdentity);
+
+    await expect(api.getGoGoPassValuePreview()).resolves.toEqual(preview);
+    expect(baseClient.get).toHaveBeenCalledWith(
+      "/customer-billing/gogopass/value-preview",
+      { expectedSessionIdentity },
+    );
+  });
+
+  it.each([
+    ["no history", { preview: null }],
+    ["a malformed body", { preview: { currency: "USD" } }],
+    ["a body without preview", {}],
+    ["a zero-value history", {
+      preview: {
+        currency: "THB",
+        questAwardCount: 0,
+        questBonusPoints: 0,
+        windowDays: 90,
+        windowEndAt: "2026-09-27T00:00:00.000Z",
+        windowStartAt: "2026-06-29T00:00:00.000Z",
+        withdrawFeeSavingsSatang: 0,
+        withdrawFeeWaiverCount: 0,
+      },
+    }],
+  ])("customer billing api > reads %s as no value preview", async (_label, body) => {
+    const baseClient = createBaseClient();
+    baseClient.get.mockResolvedValueOnce(body);
+    const api = createCustomerBillingApi(baseClient);
+
+    await expect(api.getGoGoPassValuePreview()).resolves.toBeNull();
+  });
 });

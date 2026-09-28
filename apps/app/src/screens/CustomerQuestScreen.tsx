@@ -12,7 +12,7 @@ import {
 } from "@mobile/theme/icons";
 import { Text } from "@mobile/theme/AppText";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -45,6 +45,16 @@ import { SponsoredMissionsSection } from "@mobile/components/SponsoredMissionsSe
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
+import { GoGoPassQuestMoments } from "@mobile/billing/upsell/GoGoPassMoments";
+import {
+  GoGoPassQuestBonusLine,
+  GoGoPassQuestUpsellCard,
+} from "@mobile/billing/upsell/GoGoPassUpsellRows";
+import {
+  EMPTY_GOGOPASS_QUEST_MOMENT,
+  type GoGoPassQuestMoment,
+} from "@mobile/billing/upsell/gogoPassUpsellModel";
+import { isGoGoPassUpsellBuildEnabled } from "@mobile/billing/upsell/useGoGoPassUpsellAudience";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   getAccountShellFrameMetrics,
@@ -497,6 +507,24 @@ function QuestTaskPanel({ questId }: { questId?: string }) {
   // render nothing instead of inventing a reset time.
   const dailyResetTime = formatQuestDailyResetTime(deviceUtcOffsetMinutes());
 
+  // GoGoPass Quest moment (slice B4): a member's real bonus on each completed
+  // task, and at most one prospect row under the completed award it describes.
+  const renderTaskRows = (moment: GoGoPassQuestMoment) =>
+    rows.map((task, index) => (
+      <Fragment key={task.key}>
+        <QuestTaskListRow
+          gogopassBonusPoints={moment.bonusByKey.get(task.key)}
+          index={index}
+          requestIdentity={requestIdentity}
+          surface={surface}
+          task={task}
+        />
+        {moment.prospect?.taskKey === task.key ? (
+          <GoGoPassQuestUpsellCard prospect={moment.prospect} />
+        ) : null}
+      </Fragment>
+    ));
+
   return (
     <View style={styles.taskPanel}>
       <Text style={styles.taskTitle}>{tc("Let’s Get the Tasks Done!")}</Text>
@@ -513,15 +541,11 @@ function QuestTaskPanel({ questId }: { questId?: string }) {
         onRetry={catalog.retry}
         status={catalog.status}
       />
-      {rows.map((task, index) => (
-        <QuestTaskListRow
-          key={task.key}
-          index={index}
-          requestIdentity={requestIdentity}
-          surface={surface}
-          task={task}
-        />
-      ))}
+      {isGoGoPassUpsellBuildEnabled() ? (
+        <GoGoPassQuestMoments rows={rows}>{renderTaskRows}</GoGoPassQuestMoments>
+      ) : (
+        renderTaskRows(EMPTY_GOGOPASS_QUEST_MOMENT)
+      )}
       {catalogReady && rows.length === 0 ? (
         <Text style={styles.taskResourceMessage}>
           {tc("No active quest tasks right now.")}
@@ -585,11 +609,14 @@ function QuestTaskResourceState({
 }
 
 function QuestTaskListRow({
+  gogopassBonusPoints,
   task,
   index,
   requestIdentity,
   surface,
 }: {
+  /** The GoGoPass bonus the server awarded on this task, when proven. */
+  gogopassBonusPoints?: number;
   task: QuestTaskRow;
   index: number;
   requestIdentity: MobileSessionIdentity | null;
@@ -624,6 +651,9 @@ function QuestTaskListRow({
           >
             {task.stateLabel}
           </Text>
+        ) : null}
+        {gogopassBonusPoints ? (
+          <GoGoPassQuestBonusLine points={gogopassBonusPoints} />
         ) : null}
         {task.capReached && task.capLabel ? (
           <Text numberOfLines={1} style={styles.taskCapState}>

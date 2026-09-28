@@ -4,6 +4,12 @@ import { HydratedDocument, Types } from 'mongoose';
 export const GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY =
   'withdraw_fee_waiver_v1' as const;
 
+const satangInteger = {
+  message: '{PATH} must be a whole number of satang.',
+  validator: (value: unknown) =>
+    value === undefined || value === null || Number.isSafeInteger(value),
+};
+
 export type GoGoPassBenefitRedemptionDocument =
   HydratedDocument<GoGoPassBenefitRedemption>;
 
@@ -51,6 +57,27 @@ export class GoGoPassBenefitRedemption {
 
   @Prop({ type: Number, required: true, min: 0 })
   final_fee!: number;
+
+  /*
+   * Integer satang (1 THB = 100), expand phase of brief §5.4: written beside
+   * the float fields above on every new redemption and backfilled by
+   * `migrate:gogopass-billing-ledger`. Optional until the backfill has run
+   * everywhere; the float fields stay authoritative until the switch.
+   */
+  @Prop({ type: Number, required: false, min: 0, validate: satangInteger })
+  base_fee_minor?: number;
+
+  @Prop({
+    type: Number,
+    required: false,
+    min: 0,
+    max: 2_000,
+    validate: satangInteger,
+  })
+  discount_minor?: number;
+
+  @Prop({ type: Number, required: false, min: 0, validate: satangInteger })
+  final_fee_minor?: number;
 
   @Prop({ type: String, required: true, default: 'gogopass-v1' })
   policy_version!: 'gogopass-v1';

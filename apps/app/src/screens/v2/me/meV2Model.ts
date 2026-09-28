@@ -1,3 +1,10 @@
+import {
+  isSafeGoGoPassManagementUrl,
+  normalizeGoGoPassStore,
+  resolveGoGoPassPlanChangeScope,
+  type GoGoPassClientPlatform,
+} from "@gogocash/contracts";
+
 import type { GoGoPassSubscriptionStatusResponse } from "@mobile/api/billingTypes";
 import { supportChatHref } from "@mobile/chat/supportChatLinks";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -328,25 +335,47 @@ export type MeBenefitLine = {
   readonly values: Readonly<Record<string, string>>;
 };
 
-export type MeGoGoPassRenewal = {
-  readonly kind: "renews" | "ends";
-  readonly iso: string;
-};
+/** Stores the card can name in "Fix payment in {store}". */
+export type MeGoGoPassManageStore = "app_store" | "play_store" | "web";
 
 export type MeGoGoPassView =
   | { readonly kind: "hidden" }
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
+  | { readonly kind: "promo"; readonly benefits: readonly MeBenefitLine[] }
   | {
       readonly kind: "active";
       readonly benefits: readonly MeBenefitLine[];
-      readonly renewal: MeGoGoPassRenewal | null;
+      /** Next renewal; null when the API does not say it renews or gives no date. */
+      readonly renewsIso: string | null;
+      /** A store-deferred plan change (a downgrade at renewal). */
+      readonly pendingChangeIso: string | null;
     }
-  | { readonly kind: "promo"; readonly benefits: readonly MeBenefitLine[] };
+  | { readonly kind: "trial"; readonly endsIso: string | null }
+  | {
+      readonly kind: "billingIssue";
+      readonly store: MeGoGoPassManageStore | null;
+      /** The store's own page, only when this client may open it directly. */
+      readonly manageUrl: string | null;
+    }
+  | { readonly kind: "cancelled"; readonly endsIso: string | null }
+  | {
+      readonly kind: "winback";
+      readonly endedIso: string;
+      readonly benefits: readonly MeBenefitLine[];
+    };
 
 export type MeGoGoPassQueryState = "idle" | "loading" | "error" | "ready";
 
+/** Where pressing the card goes. */
+export type MeGoGoPassTarget =
+  | { readonly kind: "route"; readonly href: typeof ME_V2_FIXED_DESTINATIONS.membership }
+  | { readonly kind: "external"; readonly url: string };
+
 type Benefits = NonNullable<GoGoPassSubscriptionStatusResponse["benefits"]>;
+
+/** A lapsed member sees the win-back card for this long after expiry (brief section 2). */
+const WINBACK_WINDOW_MS = 30 * 86_400_000;
 
 /*
  * Benefit lines come ONLY from the numbers the billing API returned, through
@@ -386,48 +415,143 @@ function isValidDate(value: string | undefined): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
+/** Runtime OS to billing platform; anything else never gets a direct store link. */
+export function toGoGoPassClientPlatform(os: string): GoGoPassClientPlatform | null {
+  return os === "ios" || os === "android" || os === "web" ? os : null;
+}
+
+/*
+ * A purchase can start from the card only when the server admits it. The
+ * real reason is `admissionReason`; an older server sends only the frozen
+ * legacy `purchaseBlockedReason`, which is still a block. With no reason the
+ * enrollment must be explicitly open, so a missing field fails closed.
+ * `terms_required` is the one blocker the paywall itself resolves (terms
+ * re-acceptance), so it still leads there. Everything else, including
+ * `not_in_region`, hides the card rather than open a dead end.
+ */
+function canOfferGoGoPass(status: GoGoPassSubscriptionStatusResponse): boolean {
+  const reason = status.admissionReason ?? status.purchaseBlockedReason;
+  if (reason === undefined) return status.enrollment?.enrollmentOpen === true;
+  return reason === "terms_required";
+}
+
+/*
+ * "Fix payment" goes straight to the store's page only when this client is
+ * on that store: an App Store subscription from iOS, a Play subscription from
+ * Android, a Web Billing subscription from the web. A native app never links
+ * out to the web page (no steering); every other case uses the manage view,
+ * which explains where the subscription lives.
+ */
+function directManageUrl(
+  status: GoGoPassSubscriptionStatusResponse,
+  platform: GoGoPassClientPlatform | null,
+): string | null {
+  if (!platform || !isSafeGoGoPassManagementUrl(status.managementUrl)) return null;
+  const scope = resolveGoGoPassPlanChangeScope(status.store, platform);
+  const direct = scope === "this_store" || (scope === "web" && platform === "web");
+  return direct ? status.managementUrl.trim() : null;
+}
+
+function manageStore(store: string | undefined): MeGoGoPassManageStore | null {
+  const kind = normalizeGoGoPassStore(store);
+  return kind === "app_store" || kind === "play_store" || kind === "web" ? kind : null;
+}
+
+function resolveMemberView(
+  status: GoGoPassSubscriptionStatusResponse,
+  platform: GoGoPassClientPlatform | null,
+): MeGoGoPassView {
+  const periodEnd = isValidDate(status.currentPeriodEnd) ? status.currentPeriodEnd : null;
+  if (status.billingIssue === true) {
+    return {
+      kind: "billingIssue",
+      store: manageStore(status.store),
+      manageUrl: directManageUrl(status, platform),
+    };
+  }
+  if (status.willRenew === false) return { kind: "cancelled", endsIso: periodEnd };
+  // Trial benefits follow the server's trial policy, which the generic
+  // benefits summary does not describe, so the trial card lists none.
+  if (status.periodType === "trial") return { kind: "trial", endsIso: periodEnd };
+  const pendingChangeIso =
+    status.planChange?.pendingProductId && isValidDate(status.planChange.effectiveAt)
+      ? status.planChange.effectiveAt
+      : null;
+  return {
+    kind: "active",
+    benefits:
+      status.benefits?.active === true ? buildMeBenefitLines(status.benefits).slice(0, 2) : [],
+    renewsIso: status.willRenew === true ? periodEnd : null,
+    pendingChangeIso,
+  };
+}
+
 /**
- * Card state from the GET /customer-billing/gogopass response.
- * - active: status pill, benefit lines only while `benefits.active === true`,
- *   renew/end line only when the API says which one and gives a date.
- * - promo: enrollment is open and nothing blocks a purchase. No price here —
- *   the store product owns it.
- * - hidden: flag/visibility off, fixtures mode, billing disabled, or closed.
- * Never a tier or XP bar: there is no tier-threshold data.
+ * Card state from the GET /customer-billing/gogopass response (brief section 2).
+ * Members: billing issue, then cancelled-still-active, then trial, then active.
+ * Non-members, only when the server admits a purchase: win-back for 30 days
+ * after an expiry, otherwise the promo. Anything else is hidden: flag or
+ * visibility off, fixtures mode, billing disabled, not in region, or closed.
+ * Never a price (the store owns it), a trial promise (the store decides
+ * eligibility), a tier or an XP bar.
+ *
+ * `visible`: the build may show GoGoPass at all (flag on, outside LINE).
+ * `offerVisible` (default true): the market's app-chrome gate lets the OFFER
+ * show. A rollback turns it off (brief section 10); that hides the promo and
+ * win-back only, never a paying member's card or its billing-issue warning.
+ * While it is off, loading and error hide too: the reader may not be a
+ * member, so no skeleton or retry card flashes for nothing.
  */
 export function resolveMeGoGoPassView(input: {
   readonly visible: boolean;
+  readonly offerVisible?: boolean;
   readonly state: MeGoGoPassQueryState;
   readonly data: GoGoPassSubscriptionStatusResponse | null;
+  readonly platform: GoGoPassClientPlatform | null;
+  readonly now: number;
 }): MeGoGoPassView {
+  const offerVisible = input.offerVisible !== false;
   if (!input.visible || input.state === "idle") return { kind: "hidden" };
-  if (input.state === "loading") return { kind: "loading" };
-  if (input.state === "error") return { kind: "error" };
+  if (input.state === "loading") return offerVisible ? { kind: "loading" } : { kind: "hidden" };
+  if (input.state === "error") return offerVisible ? { kind: "error" } : { kind: "hidden" };
   const status = input.data;
   if (!status || !status.enabled) return { kind: "hidden" };
-  if (status.isActive === true) {
-    const renewal: MeGoGoPassRenewal | null =
-      isValidDate(status.currentPeriodEnd) && typeof status.willRenew === "boolean"
-        ? { kind: status.willRenew ? "renews" : "ends", iso: status.currentPeriodEnd }
-        : null;
+  if (status.isActive === true) return resolveMemberView(status, input.platform);
+  if (!offerVisible || !canOfferGoGoPass(status)) return { kind: "hidden" };
+  const endedIso =
+    status.status === "expired" && isValidDate(status.currentPeriodEnd)
+      ? status.currentPeriodEnd
+      : null;
+  const sinceEnd = endedIso ? input.now - Date.parse(endedIso) : Number.NaN;
+  if (endedIso && sinceEnd >= 0 && sinceEnd <= WINBACK_WINDOW_MS) {
     return {
-      kind: "active",
-      benefits:
-        status.benefits?.active === true
-          ? buildMeBenefitLines(status.benefits).slice(0, 2)
-          : [],
-      renewal,
+      kind: "winback",
+      endedIso,
+      benefits: buildMeBenefitLines(status.benefits).slice(0, 1),
     };
   }
-  if (status.enrollment?.enrollmentOpen === true && !status.purchaseBlockedReason) {
-    return { kind: "promo", benefits: buildMeBenefitLines(status.benefits).slice(0, 1) };
-  }
-  return { kind: "hidden" };
+  return { kind: "promo", benefits: buildMeBenefitLines(status.benefits).slice(0, 1) };
 }
 
-/** Whether the card itself opens /membership (or holds its place loading). */
+/**
+ * Where the card goes: the store's own page for a billing issue this client
+ * can fix directly, otherwise /membership (paywall for non-members, manage
+ * view for members). Loading holds the card's place. Hidden and error: none.
+ */
+export function resolveMeGoGoPassTarget(view: MeGoGoPassView): MeGoGoPassTarget | null {
+  if (view.kind === "hidden" || view.kind === "error") return null;
+  if (view.kind === "billingIssue" && view.manageUrl) {
+    return { kind: "external", url: view.manageUrl };
+  }
+  return { kind: "route", href: ME_V2_FIXED_DESTINATIONS.membership };
+}
+
+/**
+ * Whether the card itself opens /membership (or holds its place loading).
+ * When it does not, the GoGoPass row stays so the destination never vanishes.
+ */
 export function isMeGoGoPassCardNavigable(view: MeGoGoPassView): boolean {
-  return view.kind === "active" || view.kind === "promo" || view.kind === "loading";
+  return resolveMeGoGoPassTarget(view)?.kind === "route";
 }
 
 /*

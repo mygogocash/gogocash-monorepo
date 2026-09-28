@@ -155,8 +155,9 @@ describe("filterHiddenProfileMenuItems", () => {
     expect(hrefs).not.toContain("/gototrack");
   });
 
-  it("returns everything unchanged when all flags default-on", () => {
-    delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+  it("returns everything unchanged when every flag is on", () => {
+    // GoGoPass fails closed (only "1" shows it); the rest are default-on.
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     delete process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK;
     delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
     vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
@@ -177,7 +178,7 @@ describe("filterHiddenProfileMenuItems", () => {
   });
 
   it("chrome hidden drops GoGoPass even when the env flag is on", () => {
-    delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     const hrefs = filterHiddenProfileMenuItems(profileHubMenuItems, {
       gogopass: "hidden",
       gototrack: "live",

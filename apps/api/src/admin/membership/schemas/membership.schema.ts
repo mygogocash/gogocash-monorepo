@@ -1,7 +1,16 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type MembershipDocument = HydratedDocument<Membership>;
+
+/*
+ * Id paths use `MongooseSchema.Types.ObjectId`, never the bson class
+ * `Types.ObjectId`: @nestjs/mongoose 12 turns the class into an empty nested
+ * definition, so the path silently becomes Mixed and a string id in a filter
+ * (every GoGoPass benefit filter holds the tier id as a string) matches no
+ * stored ObjectId. Stored values are ObjectIds either way; only query and
+ * write casting change. membership.schema.spec.ts pins it.
+ */
 
 @Schema({ _id: false })
 export class MembershipEntitlementPeriod {
@@ -11,7 +20,11 @@ export class MembershipEntitlementPeriod {
   @Prop({ type: Date, required: true })
   end_date: Date;
 
-  @Prop({ type: Types.ObjectId, required: true, ref: 'MembershipTier' })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    required: true,
+    ref: 'MembershipTier',
+  })
   tier_id: Types.ObjectId;
 
   @Prop({ type: String, required: true, trim: true })
@@ -38,13 +51,17 @@ const MembershipEntitlementPeriodSchema = SchemaFactory.createForClass(
 @Schema({ timestamps: true, autoIndex: false })
 export class Membership {
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     required: true,
     ref: 'User',
   })
   user_id: Types.ObjectId;
 
-  @Prop({ type: Types.ObjectId, required: true, ref: 'MembershipTier' })
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    required: true,
+    ref: 'MembershipTier',
+  })
   tier_id: Types.ObjectId;
 
   @Prop({ type: Date, required: true, default: Date.now })
@@ -96,6 +113,22 @@ export class Membership {
 
   @Prop({ type: Boolean, required: false })
   will_renew?: boolean;
+
+  /*
+   * GoGoPass store period and deferred plan change (brief section 5.2 and
+   * 5.6). Expand-only optional fields with no backfill: absent means a paid
+   * period and no pending change, and the hourly refresh fills them in.
+   */
+  @Prop({ type: String, required: false, enum: ['trial', 'intro', 'normal'] })
+  provider_period_type?: 'trial' | 'intro' | 'normal';
+
+  /** Allowlisted product a store-deferred change (a downgrade) switches to. */
+  @Prop({ type: String, required: false, trim: true })
+  provider_pending_product_id?: string;
+
+  /** When the deferred change takes effect: the current period end. */
+  @Prop({ type: Date, required: false })
+  provider_pending_change_at?: Date;
 
   @Prop({ type: Date, required: false })
   original_purchase_at?: Date;

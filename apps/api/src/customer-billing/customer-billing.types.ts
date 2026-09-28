@@ -26,6 +26,9 @@ export type CreateBillingPortalSessionInput = {
   returnUrl: string;
 };
 
+// Internal legacy Stripe provider result. The customer-facing wire DTOs (this
+// status and the GoGoPass status returned by CustomerEntitlementService) live
+// in @gogocash/contracts `customer-billing.ts`, shared with the customer app.
 export type CustomerSubscriptionStatus = {
   enabled: boolean;
   status: string;

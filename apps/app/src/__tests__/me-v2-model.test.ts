@@ -128,6 +128,7 @@ describe("resolveMeV2Menu — FE-080 reachability", () => {
   }
 
   it("keeps the GoGoPass row when the card is not navigable, and drops it when the card opens /membership", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     const legacy = legacyVisible(SESSIONS[0]);
     const rows = (navigable: boolean) =>
       resolveMeV2Menu({ ...legacy, membershipCardNavigable: navigable }).groups.flatMap((group) =>
@@ -138,6 +139,7 @@ describe("resolveMeV2Menu — FE-080 reachability", () => {
   });
 
   it("maps tiles, groups and order the way the spec lays them out", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     const legacy = legacyVisible(SESSIONS[0]);
     const menu = resolveMeV2Menu({ ...legacy, membershipCardNavigable: false });
     expect(menu.invite?.href).toBe("/referral");
@@ -247,15 +249,19 @@ const BASE_STATUS: GoGoPassSubscriptionStatusResponse = {
   allowedProductIds: ["gogopass_monthly"],
 };
 
+/** Runtime inputs the card resolver needs; states are covered in me-gogopass-card.test.ts. */
+const RUNTIME = { platform: "ios", now: Date.parse("2026-09-27T05:00:00.000Z") } as const;
+
 describe("resolveMeGoGoPassView — billing response only", () => {
   it("hides when not visible, idle (fixtures/no session), disabled, or closed", () => {
-    expect(resolveMeGoGoPassView({ visible: false, state: "ready", data: BASE_STATUS }).kind).toBe("hidden");
-    expect(resolveMeGoGoPassView({ visible: true, state: "idle", data: null }).kind).toBe("hidden");
+    expect(resolveMeGoGoPassView({ ...RUNTIME, visible: false, state: "ready", data: BASE_STATUS }).kind).toBe("hidden");
+    expect(resolveMeGoGoPassView({ ...RUNTIME, visible: true, state: "idle", data: null }).kind).toBe("hidden");
     expect(
-      resolveMeGoGoPassView({ visible: true, state: "ready", data: { ...BASE_STATUS, enabled: false } }).kind,
+      resolveMeGoGoPassView({ ...RUNTIME, visible: true, state: "ready", data: { ...BASE_STATUS, enabled: false } }).kind,
     ).toBe("hidden");
     expect(
       resolveMeGoGoPassView({
+        ...RUNTIME,
         visible: true,
         state: "ready",
         data: { ...BASE_STATUS, isActive: false, enrollment: { enrollmentOpen: false, maxMembers: 10 } },
@@ -263,6 +269,7 @@ describe("resolveMeGoGoPassView — billing response only", () => {
     ).toBe("hidden");
     expect(
       resolveMeGoGoPassView({
+        ...RUNTIME,
         visible: true,
         state: "ready",
         data: {
@@ -275,9 +282,59 @@ describe("resolveMeGoGoPassView — billing response only", () => {
     ).toBe("hidden");
   });
 
+  it("rollback (offer gated off by app-chrome) > a paying member keeps the card; only offers hide", () => {
+    const hidden = { ...RUNTIME, visible: true, offerVisible: false } as const;
+    // Billing issue: the one card a paying member must still see.
+    expect(
+      resolveMeGoGoPassView({
+        ...hidden,
+        state: "ready",
+        data: {
+          ...BASE_STATUS,
+          billingIssue: true,
+          managementUrl: "https://apps.apple.com/account/subscriptions",
+          store: "app_store",
+        },
+      }),
+    ).toEqual({
+      kind: "billingIssue",
+      store: "app_store",
+      manageUrl: "https://apps.apple.com/account/subscriptions",
+    });
+    expect(
+      resolveMeGoGoPassView({
+        ...hidden,
+        state: "ready",
+        data: { ...BASE_STATUS, currentPeriodEnd: "2026-10-27T00:00:00.000Z", periodType: "trial" },
+      }).kind,
+    ).toBe("trial");
+    // Non-members: promo and win-back are offers, so they stay hidden.
+    const prospect = {
+      ...BASE_STATUS,
+      isActive: false,
+      status: "none",
+      enrollment: { enrollmentOpen: true, maxMembers: 10 },
+    };
+    expect(resolveMeGoGoPassView({ ...hidden, state: "ready", data: prospect }).kind).toBe("hidden");
+    expect(
+      resolveMeGoGoPassView({
+        ...hidden,
+        state: "ready",
+        data: { ...prospect, status: "expired", currentPeriodEnd: "2026-09-20T00:00:00.000Z" },
+      }).kind,
+    ).toBe("hidden");
+    // Unknown yet (may be a non-member): no skeleton or retry card flashes.
+    expect(resolveMeGoGoPassView({ ...hidden, state: "loading", data: null }).kind).toBe("hidden");
+    expect(resolveMeGoGoPassView({ ...hidden, state: "error", data: null }).kind).toBe("hidden");
+    // Offer visible: the promo is back.
+    expect(
+      resolveMeGoGoPassView({ ...RUNTIME, visible: true, offerVisible: true, state: "ready", data: prospect }).kind,
+    ).toBe("promo");
+  });
+
   it("maps loading and error, and treats loading as holding the card's place", () => {
-    const loading = resolveMeGoGoPassView({ visible: true, state: "loading", data: null });
-    const error = resolveMeGoGoPassView({ visible: true, state: "error", data: null });
+    const loading = resolveMeGoGoPassView({ ...RUNTIME, visible: true, state: "loading", data: null });
+    const error = resolveMeGoGoPassView({ ...RUNTIME, visible: true, state: "error", data: null });
     expect(loading.kind).toBe("loading");
     expect(error.kind).toBe("error");
     expect(isMeGoGoPassCardNavigable(loading)).toBe(true);
@@ -293,6 +350,7 @@ describe("resolveMeGoGoPassView — billing response only", () => {
       withdrawFeeWaiversPerMonth: 2,
     };
     const view = resolveMeGoGoPassView({
+      ...RUNTIME,
       visible: true,
       state: "ready",
       data: { ...BASE_STATUS, benefits, currentPeriodEnd: "2026-10-27T00:00:00.000Z", willRenew: true },
@@ -303,33 +361,38 @@ describe("resolveMeGoGoPassView — billing response only", () => {
         { template: "{percent}% boost for GoGoQuest", values: { percent: "20" } },
         { template: "{percent}% boost for My Rating Score", values: { percent: "15" } },
       ],
-      renewal: { kind: "renews", iso: "2026-10-27T00:00:00.000Z" },
+      renewsIso: "2026-10-27T00:00:00.000Z",
+      pendingChangeIso: null,
     });
     const paused = resolveMeGoGoPassView({
+      ...RUNTIME,
       visible: true,
       state: "ready",
       data: { ...BASE_STATUS, benefits: { ...benefits, active: false } },
     });
-    expect(paused).toEqual({ kind: "active", benefits: [], renewal: null });
+    expect(paused).toEqual({ kind: "active", benefits: [], renewsIso: null, pendingChangeIso: null });
   });
 
-  it("active: ends line when willRenew is false; nothing when the API does not say", () => {
+  it("willRenew false is the cancelled-still-active state; no renew line when the API does not say", () => {
     const ends = resolveMeGoGoPassView({
+      ...RUNTIME,
       visible: true,
       state: "ready",
       data: { ...BASE_STATUS, currentPeriodEnd: "2026-10-27T00:00:00.000Z", willRenew: false },
     });
-    expect(ends.kind === "active" && ends.renewal).toEqual({ kind: "ends", iso: "2026-10-27T00:00:00.000Z" });
+    expect(ends).toEqual({ kind: "cancelled", endsIso: "2026-10-27T00:00:00.000Z" });
     const unknown = resolveMeGoGoPassView({
+      ...RUNTIME,
       visible: true,
       state: "ready",
       data: { ...BASE_STATUS, currentPeriodEnd: "2026-10-27T00:00:00.000Z" },
     });
-    expect(unknown.kind === "active" && unknown.renewal).toBeNull();
+    expect(unknown.kind === "active" && unknown.renewsIso).toBeNull();
   });
 
   it("promo: open enrollment, one benefit line from the returned numbers, no price", () => {
     const view = resolveMeGoGoPassView({
+      ...RUNTIME,
       visible: true,
       state: "ready",
       data: {
@@ -494,5 +557,29 @@ describe("Me v2 source guards", () => {
     const card = read(`${dir}/MeGoGoPassCard.tsx`);
     expect(card).toContain("useReducedMotion");
     expect(card).toContain('Platform.OS === "web" ? [width] : undefined');
+  });
+});
+
+describe("resolveMeGoGoPassView — a trial the trial policy grants nothing", () => {
+  it("keeps the neutral trial card (no benefit lines) when the server turns benefits off", () => {
+    const trial = {
+      ...BASE_STATUS,
+      benefits: {
+        active: false,
+        questBoostPercent: 20,
+        ratingBoostPercent: 20,
+        withdrawFeeWaiverCapThb: 20,
+        withdrawFeeWaiversPerMonth: 2,
+      },
+      currentPeriodEnd: "2026-10-27T00:00:00.000Z",
+      lastVerifiedAt: "2026-09-27T04:59:00.000Z",
+      periodType: "trial" as const,
+      trialFeeWaiverAllowance: 0,
+      willRenew: true,
+    };
+    expect(resolveMeGoGoPassView({ ...RUNTIME, visible: true, state: "ready", data: trial })).toEqual({
+      kind: "trial",
+      endsIso: "2026-10-27T00:00:00.000Z",
+    });
   });
 });

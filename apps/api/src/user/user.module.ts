@@ -59,6 +59,10 @@ import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
@@ -93,6 +97,8 @@ import {
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
       },
+      // Erasure drops the member link from GoGoPass billing ledger rows.
+      { name: GoGoPassBillingEvent.name, schema: GoGoPassBillingEventSchema },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
       // #2345 — claimVerifiedPhone enqueues a recovery QuestOutbox without
       // importing QuestTaskEngineModule (avoids a user↔quest cycle). Same

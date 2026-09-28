@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/adminModulesApi";
 import type { MembershipTier, UserMembership } from "@/types/adminModules";
 import { formatDate } from "@/lib/dateFormat";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import StatusTag from "@/components/ui/StatusTag";
 import { ControlButton } from "@/components/ui/control/Control";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
@@ -126,9 +127,14 @@ export default function MembershipManagement() {
       void qc.invalidateQueries({ queryKey: qk.tiers });
       setTierModal(false);
     },
-    onError: () =>
+    // The API refuses to switch off the GoGoPass tier (brief §5.9) and says
+    // why; show that reason rather than a generic failure.
+    onError: (err) =>
       toast.error(
-        "Couldn't save the membership tier. Please try again, or contact an administrator if it continues.",
+        getApiErrorMessage(
+          err,
+          "Couldn't save the membership tier. Please try again, or contact an administrator if it continues.",
+        ),
       ),
   });
 
@@ -138,9 +144,13 @@ export default function MembershipManagement() {
       toast.success("Tier removed");
       void qc.invalidateQueries({ queryKey: qk.tiers });
     },
-    onError: () =>
+    // The API refuses to delete the GoGoPass tier or a tier members are on.
+    onError: (err) =>
       toast.error(
-        "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.",
+        getApiErrorMessage(
+          err,
+          "Couldn't remove the membership tier. Please try again, or contact an administrator if it continues.",
+        ),
       ),
   });
 
@@ -249,7 +259,7 @@ export default function MembershipManagement() {
               }}
               onDelete={(tier) => {
                 if (confirm(`Delete tier “${tier.name}”?`))
-                  void delTier.mutateAsync(tier.id);
+                  delTier.mutate(tier.id);
               }}
             />
           ))}
@@ -553,7 +563,7 @@ export default function MembershipManagement() {
             Active
           </label>
           <ControlButton
-            onClick={() => void saveTier.mutateAsync()}
+            onClick={() => saveTier.mutate()}
             disabled={saveTier.isPending}
           >
             Save

@@ -16,6 +16,11 @@ export type CustomerBillingRedirectResponse = {
   url: string;
 };
 
+import {
+  parseGoGoPassValuePreviewResponse,
+  type GoGoPassValuePreview,
+} from "@gogocash/contracts";
+
 import type {
   CustomerSubscriptionStatusResponse,
   GoGoPassEnrollmentPermitRequest,
@@ -24,7 +29,7 @@ import type {
   GoGoPassEnrollmentPermitStartResponse,
   GoGoPassSubscriptionStatusResponse,
 } from "@mobile/api/billingTypes";
-import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
+import { parseGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import type { MobileApiRequestOptions } from "@mobile/api/client";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 
@@ -44,15 +49,22 @@ export type CustomerBillingBaseClient = {
   ): Promise<TResponse>;
 };
 
-function parseGoGoPassSubscriptionStatus(
+/**
+ * Reads a live status with the contract's forward-compatible parser: an
+ * admission reason, period type or plan change a newer server adds degrades
+ * (fails closed) instead of rejecting the whole status. Identity, allowlist,
+ * management URL and dates stay strict, so an unsafe payload still throws.
+ */
+function readGoGoPassSubscriptionStatus(
   payload: unknown,
 ): GoGoPassSubscriptionStatus {
-  if (!isGoGoPassSubscriptionStatus(payload)) {
+  const status = parseGoGoPassSubscriptionStatus(payload);
+  if (!status) {
     throw new Error(
       "Customer billing API returned an invalid GoGoPass subscription status.",
     );
   }
-  return payload;
+  return status;
 }
 
 export function createCustomerBillingApi(
@@ -99,9 +111,20 @@ export function createCustomerBillingApi(
       );
     },
     async getGoGoPassStatus() {
-      return parseGoGoPassSubscriptionStatus(
+      return readGoGoPassSubscriptionStatus(
         await getGoGoPass<unknown>("/customer-billing/gogopass"),
       );
+    },
+    /**
+     * The member's own trailing history for the paywall's value card (slice
+     * A5). `null` means no card: no real history, or a body that does not
+     * pass the shared contract's checks.
+     */
+    async getGoGoPassValuePreview(): Promise<GoGoPassValuePreview | null> {
+      const response = parseGoGoPassValuePreviewResponse(
+        await getGoGoPass<unknown>("/customer-billing/gogopass/value-preview"),
+      );
+      return response?.preview ?? null;
     },
     reserveGoGoPassEnrollment(request: GoGoPassEnrollmentPermitRequest) {
       return postGoGoPass<GoGoPassEnrollmentPermitResponse>(
@@ -122,7 +145,7 @@ export function createCustomerBillingApi(
       );
     },
     async syncGoGoPassStatus() {
-      return parseGoGoPassSubscriptionStatus(
+      return readGoGoPassSubscriptionStatus(
         await postGoGoPass<unknown>("/customer-billing/gogopass/sync"),
       );
     },

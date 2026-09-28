@@ -96,9 +96,36 @@ railway variables --set 'REVENUECAT_RESTORE_BEHAVIOR=keep_original' --service go
 # railway variables --set 'REVENUECAT_GOGOPASS_PRODUCT_IDS=gogopass_annual_thb_v2,gogopass_monthly_thb_v2,gogopass_annual_thb,gogopass_monthly_thb' --service gogocash-api
 # railway variables --set 'REVENUECAT_GOGOPASS_TIER_ID=<SET_ME: MembershipTier ObjectId>' --service gogocash-api
 # railway variables --set 'REVENUECAT_GOGOPASS_PILOT_USER_IDS=<SET_ME: comma ObjectIds, max 100>' --service gogocash-api
+# App Review only: sandbox purchases of these accounts show active in production, money benefits off. Unset = none.
+# railway variables --set 'REVENUECAT_REVIEW_SANDBOX_USER_IDS=<SET_ME: review account ObjectIds, max 5>' --service gogocash-api
 # railway variables --set 'REVENUECAT_SECRET_API_KEY=<SET_ME: secret — never commit>' --service gogocash-api
 # railway variables --set 'REVENUECAT_WEBHOOK_AUTHORIZATION=<SET_ME: 32+ bytes entropy>' --service gogocash-api
 # railway variables --set 'REVENUECAT_WEBHOOK_HMAC_SECRET=<SET_ME: 64 hex chars from RC>' --service gogocash-api
+# GoGoPass subscribe launch (RUNTIME-LAZY, every one fail-closed; spellings 1/true/yes unless noted).
+# None of these ever stops honouring a member who already paid.
+# Admission: false = pilot (invite list + 100-seat permit); true = any Thai-market account.
+railway variables --set 'GOGOPASS_PUBLIC_ADMISSION_ENABLED=false' --service gogocash-api
+# New-sales kill switch; rollback = false. false/typo = closed in pilot AND public mode.
+# Unset = closed under public admission, no effect in pilot mode — always set it explicitly.
+railway variables --set 'GOGOPASS_SALES_OPEN=false' --service gogocash-api
+# Trial benefits: limited (1 waiver per trial, one trial waiver per payout account, plus boosts) unless exactly `full`.
+# No trial benefit at all (waiver, Quest boost, rating boost) while the billing ledger is off,
+# or (limited) while the fingerprint key below is unset. Paid members are never affected.
+railway variables --set 'GOGOPASS_TRIAL_BENEFIT_POLICY=limited' --service gogocash-api
+# Payout-account fingerprint HMAC key (>= 32 chars) for the one-trial-waiver-per-bank-account rule.
+# REQUIRED before trial benefits under `limited`: unset = no trial waiver and no trial boosts.
+# Canonical account (digits only, Thai bank code for any spelling). Per environment; rotating it resets every claim — ops review first.
+# railway variables --set 'GOGOPASS_PAYOUT_FINGERPRINT_SECRET=<SET_ME: secret — never commit; openssl rand -hex 32>' --service gogocash-api
+# Trial-ending reminder push/Activity (hourly, CRON_ENABLED owner only, 09:00-21:00 Bangkok).
+railway variables --set 'GOGOPASS_TRIAL_REMINDER_ENABLED=false' --service gogocash-api
+# Shadow billing ledger on the stack that serves the RevenueCat webhook (true|shadow).
+# Run `npm run migrate:gogopass-billing-ledger -w gogocash-api` (dry-run, then --apply) FIRST:
+# writes are refused until its indexes exist. Charges/refunds carry satang; other events record 0.
+# At 2 net refunds per member: one ops.gogopass.refund_abuse_review alert (super admins, OPS_ALERT_EMAIL).
+railway variables --set 'GOGOPASS_BILLING_LEDGER_ENABLED=false' --service gogocash-api
+# Daily reconciliation (04:20 Bangkok) on the CRON_ENABLED owner only, needs REVENUECAT_ENTITLEMENTS_ENABLED.
+# P1 ops.gogopass.paid_not_member + ops.gogopass.member_not_paid alerts (super admins).
+railway variables --set 'GOGOPASS_RECONCILIATION_ENABLED=false' --service gogocash-api
 
 # secrets for full functionality (user-entered)
 railway variables --set 'FIREBASE_PROJECT_ID=<SET_ME: e.g. gogocash-staging-637d5>' --service gogocash-api
@@ -434,8 +461,20 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
 
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
-# Fail-open: unset ≠ "0" reveals membership UI — always set explicitly.
+# Fail-closed since the subscribe launch: ONLY the literal "1" reveals the
+# membership UI; unset and every other value hide it. Still set it explicitly.
 railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
+# GoGoPass upsell moments (BUILD-TIME, fail-closed): the withdraw-fee row, the
+# Quest-award row and the member waiver/bonus lines. ONLY literal "1" enables
+# them, and only with EXPO_PUBLIC_ENABLE_GOGOPASS on, app-chrome
+# feature.gogopass=live and a server-admitted audience. Dockerfile ARG and every
+# eas.json base profile pin 0.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL=0' --service app-web
+# GoGoPass in-app plan change (BUILD-TIME, fail-closed): monthly <-> yearly in
+# the store that sold the subscription. ONLY literal "1" enables it; web has no
+# in-app switch (Web Billing members use the RevenueCat page), so app-web keeps
+# 0. Dockerfile ARG and every eas.json base profile pin 0.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=0' --service app-web
 # Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
 # JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
 railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web

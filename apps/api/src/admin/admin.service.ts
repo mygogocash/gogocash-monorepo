@@ -54,6 +54,7 @@ import {
   isDailyCheckinCouponCode,
 } from 'src/withdraw/daily-checkin-coupon-issuer';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
+import { releaseGoGoPassTrialWaiver } from 'src/customer-billing/gogopass-trial-benefit.policy';
 import {
   isAllowedWithdrawStatusTransition,
   shouldRestoreWithdrawFeeCoupon,
@@ -969,6 +970,14 @@ export class AdminService {
             .findOneAndDelete({ withdraw_id: withdrawId }, { session })
             .exec();
           if (redemption) {
+            // The waiver was never paid out, so its free-trial claim (member
+            // and payout account) is freed with the slot, as the chain
+            // rollback does: the member keeps their one trial waiver and the
+            // bank account is not burned for other accounts.
+            const trialClaimsReleased = await releaseGoGoPassTrialWaiver(
+              this.connection,
+              { session: session!, withdrawId },
+            );
             await this.adminActivity.appendRequired(
               {
                 actor_type: 'admin',
@@ -988,6 +997,9 @@ export class AdminService {
                   discount_amount: redemption.discount_amount,
                   previous_status: previousStatus,
                   next_status: nextStatus,
+                  ...(trialClaimsReleased > 0
+                    ? { trial_claim_released: true }
+                    : {}),
                 },
               },
               session!,

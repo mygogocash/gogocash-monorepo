@@ -57,7 +57,7 @@ describe("desktop profile rail parity", () => {
 
   it("membership > given the GoGoPass page > then it renders inside AccountPageShell so it gets the rail", () => {
     const membership = readMobileFile(
-      "src/screens/CustomerMembershipScreen.tsx",
+      "src/screens/v2/membership/MembershipV2Screen.tsx",
     );
 
     expect(membership).toContain("AccountPageShell");

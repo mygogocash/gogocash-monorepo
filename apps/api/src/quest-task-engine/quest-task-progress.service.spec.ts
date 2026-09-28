@@ -690,6 +690,83 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(membershipModel.findOne).toHaveBeenCalledTimes(2);
     expect(progressModel.find).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    { environment: 'production', tierQuestShown: true },
+    { environment: 'sandbox', tierQuestShown: false },
+  ])(
+    'gates a tier quest on a $environment RevenueCat membership against the accepted production environment (App Review sandbox earns nothing)',
+    async ({ environment, tierQuestShown }) => {
+      const userId = new Types.ObjectId();
+      const tierId = new Types.ObjectId();
+      const quest = (audience: Record<string, unknown>) => ({
+        _id: new Types.ObjectId(),
+        reward_model: 'task_v2',
+        config_revision: 1,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2026-07-31T16:59:59.999Z'),
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+        audience,
+        tasks: [],
+      });
+      const allQuest = quest({ kind: 'all', tier_ids: [] });
+      const tierQuest = quest({
+        kind: 'membership_tiers',
+        tier_ids: [tierId.toHexString()],
+      });
+      const questQuery = {
+        sort: jest.fn(),
+        populate: jest.fn().mockResolvedValue([allQuest, tierQuest]),
+      };
+      questQuery.sort.mockReturnValue(questQuery);
+      const membershipModel = {
+        findOne: jest.fn().mockResolvedValue({
+          source: 'revenuecat',
+          provider_environment: environment,
+          tier_id: tierId,
+          status: 'active',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          tier_assignment_started_at: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T16:59:59.999Z'),
+          cancelled_at: null,
+        }),
+      };
+      const service = new QuestTaskProgressService(
+        { find: jest.fn().mockReturnValue(questQuery) } as never,
+        {} as never,
+        membershipModel as never,
+        {} as never,
+        {} as never,
+        { find: jest.fn().mockResolvedValue([]) } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {
+          acceptedEnvironment: 'production',
+          enabled: true,
+          entitlementId: 'gogopass',
+          productIds: ['gogopass_monthly_thb_v2'],
+          reviewSandboxUserIds: [userId.toHexString()],
+          tierId: tierId.toHexString(),
+        } as never,
+      );
+
+      const response = await service.getCustomerProgress(
+        userId.toHexString(),
+        new Date('2026-07-17T00:00:00.000Z'),
+      );
+
+      expect(response.map((entry) => entry.quest_id)).toEqual(
+        tierQuestShown
+          ? [allQuest._id.toHexString(), tierQuest._id.toHexString()]
+          : [allQuest._id.toHexString()],
+      );
+    },
+  );
 });
 
 describe('friend_referral pays in two halves (#2352)', () => {
@@ -1194,6 +1271,15 @@ function memoryEngine(
   options: {
     /** ReferralClaim rows; omitted, the engine runs without the claim model. */
     claims?: MemoryRow[];
+    /**
+     * The beneficiary's GoGoPass membership, with the RevenueCat options it
+     * qualifies under and the connection its trial context is read from.
+     */
+    gogopass?: {
+      db: unknown;
+      membership: MemoryRow;
+      revenueCatOptions: Record<string, unknown>;
+    };
   } = {},
 ) {
   const usersById = new Map(users.map((user) => [String(user._id), user]));
@@ -1216,7 +1302,12 @@ function memoryEngine(
       // The per-inviter lock (acquireAwardCapacity).
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     } as never,
-    { findOne: jest.fn().mockResolvedValue(null) } as never,
+    {
+      findOne: jest
+        .fn()
+        .mockResolvedValue(options.gogopass?.membership ?? null),
+      db: options.gogopass?.db,
+    } as never,
     points as never,
     ingestions as never,
     progress as never,
@@ -1224,7 +1315,7 @@ function memoryEngine(
     conversionStates as never,
     {} as never,
     { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
-    {} as never,
+    (options.gogopass?.revenueCatOptions ?? {}) as never,
     claims as never,
   );
   return {
@@ -2127,6 +2218,134 @@ describe('reversing a purchased half paid under the pre-#2819 key (C8)', () => {
     await reverse();
 
     expect(removals(bonusAction)).toEqual([]);
+  });
+});
+
+/*
+ * Round 2 finding: the 2+ refunds bar and the fail-closed trial rule reached
+ * the withdrawal waiver only. A trial member earns the Quest boost through
+ * the same trial policy: never after 2+ refunds, and never while the trial
+ * context cannot be loaded (billing ledger off).
+ */
+describe('GoGoPass Quest boost follows the trial benefit policy', () => {
+  const tierId = new Types.ObjectId().toHexString();
+  const revenueCatOptions = {
+    acceptedEnvironment: 'production',
+    enabled: true,
+    entitlementId: 'gogopass',
+    productIds: ['gogopass_monthly_thb_v2'],
+    tierId,
+  };
+  const trialEnv = {
+    GOGOPASS_BILLING_LEDGER_ENABLED: 'true',
+    GOGOPASS_PAYOUT_FINGERPRINT_SECRET: 'q'.repeat(32),
+    GOGOPASS_TRIAL_BENEFIT_POLICY: undefined,
+  };
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const key of Object.keys(trialEnv)) saved[key] = process.env[key];
+  });
+  afterEach(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  function useEnv(env: Record<string, string | undefined>) {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+
+  function trialDb(refunds: number) {
+    const ledger = {
+      countDocuments: jest.fn(async (filter: { event_type: string }) =>
+        filter.event_type === 'refund' ? refunds : 0,
+      ),
+    };
+    const claims = { findOne: jest.fn().mockResolvedValue(null) };
+    return {
+      collection: jest.fn((name: string) =>
+        name === 'gogopass_trial_waiver_claims' ? claims : ledger,
+      ),
+      ledger,
+    };
+  }
+
+  async function awardWithMembership(
+    periodType: 'normal' | 'trial',
+    refunds = 0,
+  ) {
+    const inviter = new Types.ObjectId();
+    const friend = {
+      _id: new Types.ObjectId(),
+      referred_by: inviter.toHexString(),
+      createdAt: IN_WINDOW_2819,
+    };
+    const db = trialDb(refunds);
+    const engine = memoryEngine(referralQuest2819({ points: 100 }), [friend], {
+      gogopass: {
+        db,
+        membership: {
+          _id: new Types.ObjectId(),
+          end_date: new Date('2099-01-01T00:00:00.000Z'),
+          last_verified_at: new Date(Date.now() - 60_000),
+          provider_entitlement_id: 'gogopass',
+          provider_environment: 'production',
+          provider_period_type: periodType,
+          provider_product_id: 'gogopass_monthly_thb_v2',
+          source: 'revenuecat',
+          start_date: new Date('2026-01-01T00:00:00.000Z'),
+          status: 'active',
+          tier_id: tierId,
+          user_id: inviter,
+        },
+        revenueCatOptions,
+      },
+    });
+    await engine.apply(signUpOutbox(friend._id, inviter));
+    const bonus = engine.points.rows
+      .filter((row) => row.action === 'quest_task_v2_gogopass_bonus')
+      .map((row) => row.point);
+    return { bonus, db, engine };
+  }
+
+  it('given a paid member > then the +20% bonus is paid without reading the trial policy', async () => {
+    useEnv(trialEnv);
+
+    const { bonus, db } = await awardWithMembership('normal');
+
+    expect(bonus).toEqual([20]);
+    expect(db.collection).not.toHaveBeenCalled();
+  });
+
+  it('given a trial member in good standing with the policy wired > then the bonus is paid', async () => {
+    useEnv(trialEnv);
+
+    const { bonus } = await awardWithMembership('trial');
+
+    expect(bonus).toEqual([20]);
+  });
+
+  it('given a trial member with 2 refunds > then no GoGoPass bonus is paid', async () => {
+    useEnv(trialEnv);
+
+    const { bonus, engine } = await awardWithMembership('trial', 2);
+
+    expect(bonus).toEqual([]);
+    // The base award itself is untouched.
+    expect(engine.ledger().map((row) => row.point)).toEqual([100]);
+  });
+
+  it('given a trial member while the billing ledger is off > then no GoGoPass bonus is paid (fail closed)', async () => {
+    useEnv({ ...trialEnv, GOGOPASS_BILLING_LEDGER_ENABLED: undefined });
+
+    const { bonus } = await awardWithMembership('trial');
+
+    expect(bonus).toEqual([]);
   });
 });
 

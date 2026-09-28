@@ -18,6 +18,7 @@ import { CustomerBillingService } from './customer-billing.service';
 import { CreateBillingPortalDto } from './dto/create-billing-portal.dto';
 import { CreateCheckoutSessionDto } from './dto/create-checkout-session.dto';
 import { GoGoPassEnrollmentAttemptDto } from './dto/gogopass-enrollment-attempt.dto';
+import { GoGoPassValuePreviewService } from './gogopass-value-preview.service';
 
 @Controller('customer-billing')
 @TermsAccess('current_required')
@@ -25,6 +26,7 @@ export class CustomerBillingController {
   constructor(
     private readonly customerBillingService: CustomerBillingService,
     private readonly customerEntitlements: CustomerEntitlementService,
+    private readonly gogopassValuePreview: GoGoPassValuePreviewService,
   ) {}
 
   @Post('checkout')
@@ -69,6 +71,25 @@ export class CustomerBillingController {
   })
   getGoGoPassStatus(@Req() req: Request) {
     return this.customerEntitlements.getSubscriptionStatus(
+      getAuthenticatedUserId(req),
+    );
+  }
+
+  /**
+   * What GoGoPass would have saved the caller over the trailing 90 days, from
+   * their own history: integer satang and points, or `{ preview: null }`.
+   * Read-only and cached per member for 24h, so the budget stays small.
+   */
+  @Get('gogopass/value-preview')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    authenticatedPrincipal: { maxPerClient: 100 },
+    key: 'gogopass-value-preview',
+    max: 10,
+    windowMs: 60_000,
+  })
+  getGoGoPassValuePreview(@Req() req: Request) {
+    return this.gogopassValuePreview.getValuePreview(
       getAuthenticatedUserId(req),
     );
   }

@@ -3,7 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { customerFaqGroups, MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
+import {
+  customerFaqGroups,
+  MEMBERSHIP_FAQ_ITEMS,
+  membershipFaqItemsForPlatform,
+} from "@mobile/design/faqCatalog";
 import {
   profileHubMenuItems,
   shortcutCardCatalog,
@@ -264,13 +268,55 @@ describe("FAQs page — the shortcut cards under the answers", () => {
   });
 });
 
+describe("GoGoPass paywall FAQ — no steering on native (brief section 4)", () => {
+  it.each(["ios", "android"])("%s drops the answer that names web subscription billing", (os) => {
+    const items = membershipFaqItemsForPlatform(os);
+    expect(items.map((item) => `${item.question} ${item.answer}`).join(" ")).not.toMatch(/\bweb\b/i);
+    // Only that one answer goes; the rest are the same shared objects.
+    expect(items).toHaveLength(MEMBERSHIP_FAQ_ITEMS.length - 1);
+    for (const item of items) expect(MEMBERSHIP_FAQ_ITEMS).toContain(item);
+  });
+
+  it("the web keeps every answer, as the same list", () => {
+    expect(membershipFaqItemsForPlatform("web")).toBe(MEMBERSHIP_FAQ_ITEMS);
+  });
+
+  /*
+   * Verify-review finding: /faqs gathered the unfiltered GoGoPass list, so the
+   * native FAQs page still named web subscription billing.
+   */
+  const membershipText = (os: string) =>
+    customerFaqGroups({ os })
+      .find((group) => group.id === "membership")!
+      .items.map((item) => `${item.question} ${item.answer}`)
+      .join(" ");
+
+  it.each(["ios", "android"])("the /faqs GoGoPass group on %s drops the web-billing answer", (os) => {
+    expect(membershipText(os)).not.toMatch(/\bweb\b/i);
+    expect(customerFaqGroups({ os }).find((group) => group.id === "membership")!.items).toEqual(
+      membershipFaqItemsForPlatform(os),
+    );
+  });
+
+  it("the /faqs GoGoPass group on the web keeps the web-billing answer", () => {
+    expect(membershipText("web")).toMatch(/web subscription billing/);
+    expect(customerFaqGroups({ os: "web" }).find((group) => group.id === "membership")!.items).toBe(
+      MEMBERSHIP_FAQ_ITEMS,
+    );
+  });
+
+  it("the FAQs screen passes this platform to the catalogue", () => {
+    expect(screenCode()).toMatch(/customerFaqGroups\(\{[^}]*\bos: Platform\.OS\b/);
+  });
+});
+
 describe("FAQs page — the pages it was gathered from keep theirs", () => {
   it.each([
     ["src/screens/CustomerMissingOrdersScreen.tsx", "<CustomerFaqAccordion"],
     ["src/screens/CustomerReferralScreen.tsx", "<CustomerFaqAccordion"],
-    ["src/screens/CustomerMembershipScreen.tsx", "faqItems.map"],
-    // The GoGoPass list keeps its own plus-sign accordion; only its DATA is shared.
-    ["src/screens/CustomerMembershipScreen.tsx", "MEMBERSHIP_FAQ_ITEMS"],
+    // The v2 GoGoPass paywall renders the shared accordion over the shared data.
+    ["src/screens/v2/membership/MembershipV2Screen.tsx", "<CustomerFaqAccordion"],
+    ["src/screens/v2/membership/MembershipV2Screen.tsx", "membershipFaqItemsForPlatform"],
   ])("%s still renders its own FAQ list", (screen, marker) => {
     expect(fs.readFileSync(path.join(mobileRoot, screen), "utf8")).toContain(marker);
   });

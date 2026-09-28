@@ -2,9 +2,15 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 import { EmailModule } from 'src/email/email.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { GoGoPassTrialReminderService } from './gogopass-trial-reminder.service';
 import { NotificationActivityService } from './notification-activity.service';
 import { NotificationController } from './notification.controller';
 import { NotificationPreferenceService } from './notification-preference.service';
@@ -35,8 +41,14 @@ import {
     // Reuses the single Resend transport (EmailService) — no second mailer.
     EmailModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    // REVENUECAT_OPTIONS only: the GoGoPass trial reminder needs the honoured
+    // entitlement, products and environment. No billing service is pulled in.
+    RevenueCatConfigurationModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
+      // Read-only here (trial reminder). Membership has autoIndex off; its
+      // indexes stay owned by the controlled GoGoPass index migration.
+      { name: Membership.name, schema: MembershipSchema },
       {
         name: NotificationPreference.name,
         schema: NotificationPreferenceSchema,
@@ -62,6 +74,9 @@ import {
     // Drains `push_outbox` on an @Interval. Gated by CRON_ENABLED (which stack
     // owns it) AND by PUSH_ENABLED (whether push happens at all).
     PushOutboxConsumerService,
+    // Hourly GoGoPass trial reminder. Gated by CRON_ENABLED (which stack owns
+    // it) AND by GOGOPASS_TRIAL_REMINDER_ENABLED (default OFF).
+    GoGoPassTrialReminderService,
     FirebaseAuthGuard,
   ],
   // Exported so money paths (withdraw, cashback reconciliation) can dispatch.

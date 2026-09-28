@@ -14,6 +14,11 @@ import {
   resolveHomeMoreFeedEnabled,
 } from "@mobile/config/featureFlags";
 
+import {
+  resolveGoGoPassEnabled,
+  resolveGoGoPassUpsellEnabled,
+} from "@mobile/config/featureFlags";
+
 /**
  * #2071 — fail-open EXPO_PUBLIC_ENABLE_* CI contract.
  *
@@ -47,6 +52,10 @@ const FAIL_CLOSED = new Set([
   "EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E",
   // Kill activation is fail-closed (`=== "1"`); unset means not killed (#2466).
   "EXPO_PUBLIC_ENABLE_SPONSOR_KILL_ALL",
+  // GoGoPass sells real subscriptions: fail-closed since the subscribe launch
+  // (brief section 9). Both web Dockerfiles still pin ARG=0 explicitly.
+  "EXPO_PUBLIC_ENABLE_GOGOPASS",
+  "EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL",
   // Launch V2 overlay (owner decision 4, 2026-09-27): opt-in `=== "1"`.
   "EXPO_PUBLIC_ENABLE_LAUNCH_V2",
 ]);
@@ -107,6 +116,16 @@ describe("EXPO_PUBLIC_ENABLE_* Docker ARG contract (#2071)", () => {
       });
     },
   );
+
+  it("lists only flags whose resolver really is fail-closed", () => {
+    // A flag in FAIL_CLOSED escapes the ARG=0 check above, so its resolver must
+    // treat unset (an omitted ARG) as off.
+    for (const resolve of [resolveGoGoPassEnabled, resolveGoGoPassUpsellEnabled]) {
+      expect(resolve(undefined)).toBe(false);
+      expect(resolve("")).toBe(false);
+      expect(resolve("1")).toBe(true);
+    }
+  });
 
   it("does not fail-close launched credit-score with ARG default 0", () => {
     for (const file of WEB_DOCKERFILES) {

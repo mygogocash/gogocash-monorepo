@@ -345,4 +345,32 @@ describe('NotificationService.dispatch', () => {
     expect(result.status).toBe('failed');
     expect(h.emailService.sendEmail).not.toHaveBeenCalled();
   });
+  /**
+   * `channels[]` means "we may send this event by these transports". Every
+   * event catalogued before the GoGoPass trial reminder lists email, so the
+   * email path never had to ask; the first push-only event must not email a
+   * member who opted in to emails about their money.
+   */
+  it('given an event whose channels omit email > then no email is claimed or sent, and the in-app row is still written', async () => {
+    const h = await buildHarness();
+
+    const result = await h.service.dispatch({
+      userId: USER_ID,
+      event: 'gogopass.trial_ending',
+      occurrenceId: `gogopass-trial:${USER_ID}:1790000000000`,
+      vars: { endsAt: '2026-10-30T03:00:00.000Z', store: 'app_store' },
+    });
+
+    expect(result.status).toBe('skipped_channel');
+    expect(h.emailService.sendEmail).not.toHaveBeenCalled();
+    expect(claimsFor(h.deliveryModel.create, 'email')).toHaveLength(0);
+    const inApp = claimsFor(h.deliveryModel.create, 'in_app');
+    expect(inApp).toHaveLength(1);
+    expect(inApp[0]).toMatchObject({
+      event_key: 'gogopass.trial_ending',
+      idempotency_key: `gogopass.trial_ending:in_app:gogopass-trial:${USER_ID}:1790000000000`,
+      status: 'sent',
+      vars: { endsAt: '2026-10-30T03:00:00.000Z', store: 'app_store' },
+    });
+  });
 });

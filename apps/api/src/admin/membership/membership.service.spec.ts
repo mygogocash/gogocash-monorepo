@@ -1,7 +1,19 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  MODULE_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { model, Types } from 'mongoose';
 
-import { MembershipService } from './membership.service';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
+
+import { AdminModule } from '../admin.module';
+import {
+  GOGOPASS_TIER_LOCKED_MESSAGE,
+  MEMBERSHIP_TIER_IN_USE_MESSAGE,
+  MembershipService,
+} from './membership.service';
 import { MembershipSchema } from './schemas/membership.schema';
 
 function query(result: unknown) {
@@ -144,5 +156,115 @@ describe('MembershipService tier assignment boundary', () => {
     await expect(
       service.cancelMembership(userId.toHexString(), 'customer request'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('MembershipService GoGoPass tier guard', () => {
+  const gogopassTierId = new Types.ObjectId();
+  const otherTierId = new Types.ObjectId();
+  let membershipTierModel: {
+    findByIdAndDelete: jest.Mock;
+    findByIdAndUpdate: jest.Mock;
+  };
+  let membershipModel: { exists: jest.Mock };
+
+  function service(tierId: string | undefined = gogopassTierId.toHexString()) {
+    return new MembershipService(
+      {} as never,
+      membershipTierModel as never,
+      membershipModel as never,
+      tierId === undefined ? undefined : ({ tierId } as never),
+    );
+  }
+
+  beforeEach(() => {
+    membershipTierModel = {
+      findByIdAndDelete: jest.fn().mockReturnValue(query({ _id: otherTierId })),
+      findByIdAndUpdate: jest
+        .fn()
+        .mockReturnValue(query({ _id: gogopassTierId, name: 'GoGoPass' })),
+    };
+    membershipModel = { exists: jest.fn().mockReturnValue(query(null)) };
+  });
+
+  it('refuses to delete the tier paid GoGoPass members are projected onto', async () => {
+    await expect(
+      service().deleteTier(gogopassTierId.toHexString()),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service().deleteTier(gogopassTierId.toHexString()),
+    ).rejects.toThrow(GOGOPASS_TIER_LOCKED_MESSAGE);
+    expect(membershipTierModel.findByIdAndDelete).not.toHaveBeenCalled();
+  });
+
+  it('matches the configured tier id case-insensitively', async () => {
+    await expect(
+      service(gogopassTierId.toHexString().toUpperCase()).deleteTier(
+        gogopassTierId.toHexString(),
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses to delete any tier a membership or entitlement period still references', async () => {
+    membershipModel.exists.mockReturnValue(
+      query({ _id: new Types.ObjectId() }),
+    );
+
+    await expect(
+      service().deleteTier(otherTierId.toHexString()),
+    ).rejects.toThrow(MEMBERSHIP_TIER_IN_USE_MESSAGE);
+    expect(membershipModel.exists).toHaveBeenCalledWith({
+      $or: [
+        { tier_id: otherTierId },
+        { 'provider_entitlement_periods.tier_id': otherTierId },
+      ],
+    });
+    expect(membershipTierModel.findByIdAndDelete).not.toHaveBeenCalled();
+  });
+
+  it('still deletes an unused tier, with or without GoGoPass configured', async () => {
+    await expect(
+      service().deleteTier(otherTierId.toHexString()),
+    ).resolves.toEqual({ deleted: true });
+    await expect(
+      service(undefined).deleteTier(otherTierId.toHexString()),
+    ).resolves.toEqual({ deleted: true });
+    await expect(
+      service('').deleteTier(otherTierId.toHexString()),
+    ).resolves.toEqual({ deleted: true });
+    expect(membershipTierModel.findByIdAndDelete).toHaveBeenCalledTimes(3);
+  });
+
+  it('refuses to deactivate the GoGoPass tier', async () => {
+    await expect(
+      service().updateTier(gogopassTierId.toHexString(), { is_active: false }),
+    ).rejects.toThrow(GOGOPASS_TIER_LOCKED_MESSAGE);
+    expect(membershipTierModel.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('allows other edits to the GoGoPass tier and deactivating other tiers', async () => {
+    await service().updateTier(gogopassTierId.toHexString(), {
+      name: 'GoGoPass',
+      is_active: true,
+    });
+    await service().updateTier(otherTierId.toHexString(), {
+      is_active: false,
+    });
+    expect(membershipTierModel.findByIdAndUpdate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('MembershipService GoGoPass tier guard wiring', () => {
+  // The options are @Optional, so a lost import would silently switch the
+  // guard off rather than fail the boot.
+  it('can see the configured tier: AdminModule provides REVENUECAT_OPTIONS', () => {
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toContain(
+      RevenueCatConfigurationModule,
+    );
+    const injected = (
+      (Reflect.getMetadata(SELF_DECLARED_DEPS_METADATA, MembershipService) as
+        Array<{ index: number; param: unknown }> | undefined) ?? []
+    ).map((dep) => dep.param);
+    expect(injected).toContain(REVENUECAT_OPTIONS);
   });
 });

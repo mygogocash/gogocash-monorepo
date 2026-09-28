@@ -1,6 +1,7 @@
 import {
   createRevenueCatOptions,
   GOGOPASS_LAUNCH_PRODUCT_IDS,
+  GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS,
   GOGOPASS_REQUIRED_V2_PRODUCT_IDS,
   GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT,
 } from './revenuecat.options';
@@ -85,6 +86,7 @@ describe('createRevenueCatOptions', () => {
       productIds: [...GOGOPASS_LAUNCH_PRODUCT_IDS].sort(),
       purchaseOpensAt: null,
       restoreBehavior: 'keep_original',
+      reviewSandboxUserIds: [],
       tierId: '65f0c0ffee1234567890abcd',
       webhookAuthorization: `Bearer ${'a'.repeat(64)}`,
       webhookHmacSecret: 'b'.repeat(64),
@@ -151,6 +153,78 @@ describe('createRevenueCatOptions', () => {
         ).join(','),
       }),
     ).toThrow('at most 100');
+  });
+
+  describe('App Review sandbox allowlist (REVENUECAT_REVIEW_SANDBOX_USER_IDS)', () => {
+    const reviewer = '65f0c0ffee1234567890abd0';
+
+    it('defaults to no review accounts in both integration modes', () => {
+      expect(createRevenueCatOptions({}).reviewSandboxUserIds).toEqual([]);
+      expect(createRevenueCatOptions(complete).reviewSandboxUserIds).toEqual(
+        [],
+      );
+    });
+
+    it('normalizes the allowlist and keeps production entitlement truth in a production deployment', () => {
+      expect(
+        createRevenueCatOptions({
+          ...complete,
+          NODE_ENV: 'production',
+          REVENUECAT_REVIEW_SANDBOX_USER_IDS: ` ${reviewer.toUpperCase()}, 65f0c0ffee1234567890abcf ,${reviewer}, `,
+        }),
+      ).toMatchObject({
+        acceptedEnvironment: 'production',
+        reviewSandboxUserIds: ['65f0c0ffee1234567890abcf', reviewer],
+      });
+    });
+
+    it('parses the allowlist while the integration is disabled so a bad value fails before launch', () => {
+      expect(
+        createRevenueCatOptions({
+          REVENUECAT_REVIEW_SANDBOX_USER_IDS: reviewer,
+        }).reviewSandboxUserIds,
+      ).toEqual([reviewer]);
+      expect(() =>
+        createRevenueCatOptions({
+          REVENUECAT_REVIEW_SANDBOX_USER_IDS: 'reviewer@example.com',
+        }),
+      ).toThrow('REVENUECAT_REVIEW_SANDBOX_USER_IDS');
+    });
+
+    it('accepts only Mongo ObjectIds', () => {
+      expect(() =>
+        createRevenueCatOptions({
+          ...complete,
+          REVENUECAT_REVIEW_SANDBOX_USER_IDS: `${reviewer},11111111-2222-4333-8444-555555555555`,
+        }),
+      ).toThrow(
+        'REVENUECAT_REVIEW_SANDBOX_USER_IDS must contain only Mongo ObjectIds.',
+      );
+    });
+
+    it(`is bounded to ${GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS} review accounts`, () => {
+      expect(GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS).toBe(5);
+      expect(() =>
+        createRevenueCatOptions({
+          ...complete,
+          REVENUECAT_REVIEW_SANDBOX_USER_IDS: Array.from(
+            { length: GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS + 1 },
+            (_, index) => (index + 1).toString(16).padStart(24, '0'),
+          ).join(','),
+        }),
+      ).toThrow('at most 5');
+    });
+
+    it('never turns sandbox into the accepted environment of a production API', () => {
+      expect(() =>
+        createRevenueCatOptions({
+          ...complete,
+          NODE_ENV: 'production',
+          REVENUECAT_ACCEPTED_ENVIRONMENT: 'sandbox',
+          REVENUECAT_REVIEW_SANDBOX_USER_IDS: reviewer,
+        }),
+      ).toThrow('sandbox');
+    });
   });
 
   it('treats the Railway production environment as production even when NODE_ENV is absent', () => {
@@ -223,6 +297,8 @@ describe('createRevenueCatOptions', () => {
     }
     expect(envExample).toContain('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
     expect(railwayMatrix).toContain('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
+    expect(envExample).toMatch(/^REVENUECAT_REVIEW_SANDBOX_USER_IDS=$/m);
+    expect(railwayMatrix).toContain('REVENUECAT_REVIEW_SANDBOX_USER_IDS');
     expect(railwayMatrix).toContain('REVENUECAT_ENTITLEMENTS_ENABLED=false');
     expect(railwayMatrix).toContain('EXPO_PUBLIC_ENABLE_GOGOPASS=0');
   });

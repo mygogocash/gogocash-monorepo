@@ -103,6 +103,13 @@ ARG EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=0
 # until Play/ASC ads declarations and a dogfood profile exist. An omitted ARG
 # is undefined → enabled — the beta GoGoPass leak. AdMob has no web SDK.
 ARG EXPO_PUBLIC_ENABLE_REWARDED_ADS=0
+# GoGoPass upsell moments (withdraw fee + Quest award). Fail-CLOSED: only the
+# literal "1" enables them; ARG 0 keeps the default explicit.
+ARG EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL=0
+# In-app GoGoPass plan change (monthly <-> yearly). Fail-CLOSED: only the
+# literal "1" enables it, and it has no web surface (Web Billing members change
+# plan on the RevenueCat page). ARG 0 keeps the default explicit.
+ARG EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=0
 # v2 Home engagement: Daily Rewards, More from GoGoCash feed, Flash Sale, and
 # the Floating widget. Fail-closed: ONLY the literal "1" enables each surface.
 # Declared so Metro can see the flags; the per-request server kill switches
@@ -159,6 +166,8 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=$EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS \
     EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY=$EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY \
     EXPO_PUBLIC_ENABLE_REWARDED_ADS=$EXPO_PUBLIC_ENABLE_REWARDED_ADS \
+    EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL=$EXPO_PUBLIC_ENABLE_GOGOPASS_UPSELL \
+    EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE=$EXPO_PUBLIC_ENABLE_GOGOPASS_PLAN_CHANGE \
     EXPO_PUBLIC_ENABLE_DAILY_CHECKIN=$EXPO_PUBLIC_ENABLE_DAILY_CHECKIN \
     EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED=$EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED \
     EXPO_PUBLIC_ENABLE_FLASH_SALE=$EXPO_PUBLIC_ENABLE_FLASH_SALE \

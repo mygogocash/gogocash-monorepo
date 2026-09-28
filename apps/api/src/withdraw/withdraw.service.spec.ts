@@ -131,6 +131,14 @@ interface Mocks {
   gogopassIndexReadiness: { assertReady: jest.Mock };
   marketAvailability: { getAvailability: jest.Mock };
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
+  gogopassCollections: {
+    claims: {
+      deleteMany: jest.Mock;
+      findOne: jest.Mock;
+      insertMany: jest.Mock;
+    };
+    ledger: { countDocuments: jest.Mock };
+  };
 }
 
 async function buildService(): Promise<Mocks> {
@@ -248,9 +256,26 @@ async function buildService(): Promise<Mocks> {
       ]),
     ),
   };
+  // GoGoPass trial collections read through the connection: the billing
+  // ledger (refund count) and the trial waiver claims. Nothing recorded.
+  const gogopassCollections = {
+    claims: {
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+      findOne: jest.fn().mockResolvedValue(null),
+      insertMany: jest.fn().mockResolvedValue({ insertedCount: 2 }),
+    },
+    ledger: { countDocuments: jest.fn().mockResolvedValue(0) },
+  };
   // Fake mongoose connection: withTransaction just runs the callback (the real
   // concurrency/serialization is proven in the replica-set integration test).
   const connection = {
+    collection: jest.fn((name: string) => {
+      if (name === 'gogopass_trial_waiver_claims') {
+        return gogopassCollections.claims;
+      }
+      if (name === 'gogopass_billing_events') return gogopassCollections.ledger;
+      throw new Error(`unexpected collection ${name}`);
+    }),
     startSession: jest.fn().mockResolvedValue({
       withTransaction: async (cb: () => Promise<unknown>) => {
         await cb();
@@ -344,6 +369,7 @@ async function buildService(): Promise<Mocks> {
     gogopassIndexReadiness,
     marketAvailability,
     legacyManifestCollection,
+    gogopassCollections,
   };
 }
 
@@ -2897,6 +2923,10 @@ describe('WithdrawService', () => {
             benefit_key: 'withdraw_fee_waiver_v1',
             discount_amount: 20,
             final_fee: 10,
+            // Expand phase: integer satang written beside the float fields.
+            base_fee_minor: 3_000,
+            discount_minor: 2_000,
+            final_fee_minor: 1_000,
             membership_id: membershipId,
             period_end: new Date('2026-08-15T04:00:00.000Z'),
             period_start: new Date('2026-07-15T04:00:00.000Z'),
@@ -4186,6 +4216,11 @@ describe('WithdrawService', () => {
           benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
           withdraw_id: 'w1',
         },
+        { session: expect.anything() },
+      );
+      // A released waiver frees its trial claim too, in the same rollback.
+      expect(mocks.gogopassCollections.claims.deleteMany).toHaveBeenCalledWith(
+        { withdraw_id: 'w1' },
         { session: expect.anything() },
       );
       expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
@@ -7585,5 +7620,260 @@ describe('WithdrawService notification dispatch', () => {
     expect(mocks.notifications.dispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ event: 'withdrawal.rejected' }),
     );
+  });
+});
+
+describe('WithdrawService GoGoPass trial waiver policy (G1)', () => {
+  let mocks: Mocks;
+  const trialEnv = {
+    GOGOPASS_BILLING_LEDGER_ENABLED: 'true',
+    GOGOPASS_PAYOUT_FINGERPRINT_SECRET: 'k'.repeat(32),
+  };
+  const savedEnv: Record<string, string | undefined> = {};
+  const userId = new Types.ObjectId(VALID_USER_ID);
+  const membershipId = new Types.ObjectId();
+  const trialMembership = (overrides: Record<string, unknown> = {}) => ({
+    _id: membershipId,
+    original_purchase_at: new Date('2026-08-05T04:00:00.000Z'),
+    start_date: new Date('2026-08-05T04:00:00.000Z'),
+    end_date: new Date('2026-09-05T04:00:00.000Z'),
+    last_verified_at: new Date('2026-08-10T11:00:00.000Z'),
+    provider_entitlement_id: 'gogopass',
+    provider_environment: 'production',
+    provider_period_type: 'trial',
+    provider_product_id: 'gogopass_monthly_thb',
+    source: 'revenuecat',
+    status: 'active',
+    tier_id: revenueCatOptions.tierId,
+    ...overrides,
+  });
+
+  beforeEach(async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-08-10T12:00:00.000Z'));
+    for (const [key, value] of Object.entries(trialEnv)) {
+      savedEnv[key] = process.env[key];
+      process.env[key] = value;
+    }
+    mocks = await buildService();
+    jest
+      .spyOn(mocks.service, 'reconcileExpiredSignatureReservations')
+      .mockResolvedValue(undefined);
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+    mocks.gogopassBenefitRedemptionModel.find.mockReturnValue(queryResult([]));
+  });
+
+  afterEach(() => {
+    for (const key of Object.keys(trialEnv)) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const preview = () =>
+    mocks.service.previewWithdrawFee(
+      { amount: 500, currency: 'THB', method: 'bank_transfer' },
+      VALID_USER_ID,
+    );
+
+  async function createTrialBankTransfer() {
+    const createdWithdrawId = new Types.ObjectId();
+    mocks.userModel.findOne.mockResolvedValue({
+      _id: userId,
+      username: 'member',
+    });
+    mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+    mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+    mocks.withdrawModel.create.mockResolvedValue([
+      { _id: createdWithdrawId, withdraw_fee_final: 10 },
+    ]);
+    await mocks.service.createBankTransfer(
+      {
+        account_name: 'Member',
+        account_number: '001-234-5678',
+        amount_net: 500,
+        bank_name: 'KBANK',
+        currency: 'THB',
+      } as never,
+      VALID_USER_ID,
+      'idem-gogopass-trial',
+    );
+    return {
+      createdWithdrawId,
+      persisted: mocks.withdrawModel.create.mock.calls[0][0][0],
+    };
+  }
+
+  it('previewWithdrawFee > given a trial member who never had a trial waiver > then quotes one waiver and no second one', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+
+    await expect(preview()).resolves.toMatchObject({
+      discount: 20,
+      final_fee: 10,
+      gogopass_waiver: { discount: 20, remainingAfterClaim: 0, slot: 1 },
+    });
+    // The preview has no payout account: only the member claim is checked.
+    expect(mocks.gogopassCollections.claims.findOne).toHaveBeenCalledWith(
+      { _id: { $in: [`member:${VALID_USER_ID}`] } },
+      { projection: { _id: 1 } },
+    );
+  });
+
+  it('previewWithdrawFee > given the trial waiver was already used > then no waiver is quoted (trial members do not get the paid allowance)', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+    mocks.gogopassCollections.claims.findOne.mockResolvedValue({
+      _id: `member:${VALID_USER_ID}`,
+    });
+
+    await expect(preview()).resolves.toMatchObject({
+      discount: 0,
+      final_fee: 30,
+    });
+    await expect(preview()).resolves.not.toHaveProperty('gogopass_waiver');
+  });
+
+  it('previewWithdrawFee > given two refunds on the ledger > then trial benefits are barred', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+    mocks.gogopassCollections.ledger.countDocuments.mockImplementation(
+      async (filter: { event_type: string }) =>
+        filter.event_type === 'refund' ? 2 : 0,
+    );
+
+    await expect(preview()).resolves.toMatchObject({
+      discount: 0,
+      final_fee: 30,
+    });
+  });
+
+  it('previewWithdrawFee > given the billing ledger is off > then a trial waiver fails closed', async () => {
+    delete process.env.GOGOPASS_BILLING_LEDGER_ENABLED;
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+
+    await expect(preview()).resolves.toMatchObject({
+      discount: 0,
+      final_fee: 30,
+    });
+  });
+
+  it('previewWithdrawFee > given a paid member > then the paid allowance is untouched and no trial state is read', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership({ provider_period_type: 'normal' })),
+    );
+
+    await expect(preview()).resolves.toMatchObject({
+      gogopass_waiver: { remainingAfterClaim: 1, slot: 1 },
+    });
+    expect(mocks.gogopassCollections.claims.findOne).not.toHaveBeenCalled();
+  });
+
+  it('previewWithdrawFee > given the App Review sandbox trial row > then no money benefit is quoted', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership({ provider_environment: 'sandbox' })),
+    );
+
+    await expect(preview()).resolves.toMatchObject({
+      discount: 0,
+      final_fee: 30,
+    });
+    expect(mocks.gogopassCollections.claims.findOne).not.toHaveBeenCalled();
+  });
+
+  it('createBankTransfer > given an unclaimed trial and payout account > then applies one waiver and claims the member and the account fingerprint in the transaction', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+
+    const { createdWithdrawId, persisted } = await createTrialBankTransfer();
+
+    expect(persisted).toMatchObject({
+      gogopass_benefit_slot: 1,
+      gogopass_fee_waiver: 20,
+      withdraw_fee_final: 10,
+    });
+    const findOneCall = mocks.gogopassCollections.claims.findOne.mock.calls[0];
+    const [claimFilter, claimOptions] = findOneCall;
+    expect(claimFilter._id.$in).toHaveLength(2);
+    expect(claimFilter._id.$in[0]).toBe(`member:${VALID_USER_ID}`);
+    expect(claimFilter._id.$in[1]).toMatch(/^payout_account:[a-f0-9]{64}$/);
+    expect(claimOptions).toMatchObject({ session: expect.anything() });
+    expect(JSON.stringify(findOneCall)).not.toContain('2345678');
+    expect(mocks.gogopassCollections.claims.insertMany).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          _id: `member:${VALID_USER_ID}`,
+          kind: 'member',
+          membership_id: membershipId,
+          user_id: userId,
+          withdraw_id: createdWithdrawId,
+        }),
+        expect.objectContaining({
+          _id: claimFilter._id.$in[1],
+          kind: 'payout_account',
+          withdraw_id: createdWithdrawId,
+        }),
+      ],
+      expect.objectContaining({ session: expect.anything() }),
+    );
+    expect(mocks.gogopassBenefitRedemptionModel.create).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it('createBankTransfer > given the payout account already had a trial waiver on another account > then the full fee applies and nothing is claimed', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+    mocks.gogopassCollections.claims.findOne.mockResolvedValue({
+      _id: 'payout_account:taken',
+    });
+
+    const { persisted } = await createTrialBankTransfer();
+
+    expect(persisted).not.toHaveProperty('gogopass_fee_waiver');
+    expect(persisted).toMatchObject({ withdraw_fee_final: 30 });
+    expect(mocks.gogopassCollections.claims.insertMany).not.toHaveBeenCalled();
+    expect(mocks.gogopassBenefitRedemptionModel.create).not.toHaveBeenCalled();
+  });
+
+  it('createBankTransfer > given the fingerprint key is missing > then no trial waiver can be claimed', async () => {
+    delete process.env.GOGOPASS_PAYOUT_FINGERPRINT_SECRET;
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership()),
+    );
+
+    const { persisted } = await createTrialBankTransfer();
+
+    expect(persisted).toMatchObject({ withdraw_fee_final: 30 });
+    expect(mocks.gogopassCollections.claims.insertMany).not.toHaveBeenCalled();
+  });
+
+  it('createBankTransfer > given a paid member > then no trial claim is written', async () => {
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult(trialMembership({ provider_period_type: 'normal' })),
+    );
+
+    const { persisted } = await createTrialBankTransfer();
+
+    expect(persisted).toMatchObject({ gogopass_fee_waiver: 20 });
+    expect(mocks.gogopassCollections.claims.insertMany).not.toHaveBeenCalled();
   });
 });

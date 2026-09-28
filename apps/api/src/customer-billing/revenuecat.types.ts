@@ -16,6 +16,14 @@ export type RevenueCatOptions = {
    */
   purchaseOpensAt: Date | null;
   restoreBehavior: 'keep_original';
+  /**
+   * `REVENUECAT_REVIEW_SANDBOX_USER_IDS`: GoGoCash accounts (Mongo ids) whose
+   * sandbox purchases are recorded on a production-truth API, for App Store
+   * and Play review. They show as active but never qualify for a money
+   * benefit, because every benefit path still requires `acceptedEnvironment`.
+   * Absent or empty means none (see gogopass-review-sandbox.ts).
+   */
+  reviewSandboxUserIds?: readonly string[];
   tierId: string;
   webhookAuthorization: string;
   webhookHmacSecret: string;

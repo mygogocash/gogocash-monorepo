@@ -181,18 +181,6 @@
       "count": 10
     },
     {
-      "file": "src/app/(admin)/(others-pages)/gogopass/page.tsx",
-      "rule": "size",
-      "token": "text-lg",
-      "count": 1
-    },
-    {
-      "file": "src/app/(admin)/(others-pages)/gogopass/page.tsx",
-      "rule": "size",
-      "token": "text-sm",
-      "count": 1
-    },
-    {
       "file": "src/app/(admin)/(others-pages)/markets/page.tsx",
       "rule": "color",
       "token": "text-gray-500",

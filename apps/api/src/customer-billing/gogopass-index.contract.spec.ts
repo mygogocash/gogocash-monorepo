@@ -2,9 +2,23 @@ import { UserSchema } from 'src/user/schemas/user.schema';
 import {
   GOGOPASS_REQUIRED_INDEXES,
   gogopassIndexMatches,
+  revenueCatAppUserIdLookup,
 } from './gogopass-index.contract';
 
 describe('GoGoPass index contract', () => {
+  it('given an app user id lookup > then it restates the identity index partial filter, which MongoDB needs to plan that index', () => {
+    const identity = GOGOPASS_REQUIRED_INDEXES.find(
+      ({ name }) => name === 'uniq_user_revenuecat_app_user_id',
+    );
+    const lookup = revenueCatAppUserIdLookup(['a', 'b']);
+
+    expect(lookup.$in).toEqual(['a', 'b']);
+    const { $in: _ids, ...restated } = lookup;
+    expect(restated).toEqual(
+      identity?.partialFilterExpression?.revenuecat_app_user_id,
+    );
+  });
+
   it('keeps the RevenueCat identity index out of the legacy auto-indexed User schema', () => {
     expect(
       UserSchema.indexes().some(

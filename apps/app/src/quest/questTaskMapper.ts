@@ -18,6 +18,13 @@ export type QuestTaskProgressUnit =
   "purchase" | "referral" | "thb_minor" | "quest_points" | "partner_event";
 
 export type QuestTaskRow = {
+  /**
+   * Points the server has on the ledger for this task right now
+   * (`progress.active_awarded_points`): the base award plus any GoGoPass
+   * bonus, 0 once reversed. Only a non-negative integer is kept; absent means
+   * the server did not say. Read by the GoGoPass Quest moment, never shown as is.
+   */
+  activeAwardedPoints?: number;
   capLabel?: string;
   /**
    * The referral task's completion rule, when the server states a known one.
@@ -64,6 +71,7 @@ type CanonicalQuestTask = {
 };
 
 type CanonicalTaskProgress = {
+  active_awarded_points?: unknown;
   cap_reached?: unknown;
   cap_reason?: unknown;
   current?: unknown;
@@ -161,8 +169,14 @@ function mapQuestTask(
       : undefined;
   const href = resolveProgressTaskHref(taskType, offerId);
   const completionRule = readCompletionRule(task.completion_rule);
+  const awarded = progress.active_awarded_points;
+  const activeAwardedPoints =
+    typeof awarded === "number" && Number.isSafeInteger(awarded) && awarded >= 0
+      ? awarded
+      : undefined;
 
   return {
+    ...(activeAwardedPoints !== undefined ? { activeAwardedPoints } : {}),
     ...(capReached
       ? {
           capLabel:

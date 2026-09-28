@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import {
   findNodeHandle,
+  Platform,
   StyleSheet,
   View,
   type ScrollView,
@@ -50,7 +51,9 @@ export function CustomerFaqsScreen() {
   // Same per-market switch the Referral screen reads: a market with referral
   // hidden should not answer questions about a programme it does not run.
   const chrome = useSessionAppChrome();
+  // This platform's GoGoPass answers: native never names web billing.
   const groups = customerFaqGroups({
+    os: Platform.OS,
     referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
   });
   // Rail submenu deep-links (?section=): scroll to the group, or stay at the

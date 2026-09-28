@@ -1097,6 +1097,49 @@ export interface SubscriptionProps {
   cancel_reason?: string;
 }
 
+// GoGoPass subscribe and upgrade (brief section 8) — definitions in gogopass.ts.
+export type {
+  GoGoPassAnalyticsPeriod,
+  GoGoPassAnalyticsStore,
+  GoGoPassBenefitRedeemedProps,
+  GoGoPassEntryProps,
+  GoGoPassEntrySurface,
+  GoGoPassManageOpenedProps,
+  GoGoPassPaywallSurface,
+  GoGoPassPaywallViewedProps,
+  GoGoPassPeriodToggledProps,
+  GoGoPassPlanChangeResultOutcome,
+  GoGoPassPlanChangeResultProps,
+  GoGoPassPrecancelChoiceProps,
+  GoGoPassPurchaseResultOutcome,
+  GoGoPassPurchaseResultProps,
+  GoGoPassPurchaseStartedProps,
+  GoGoPassRestoreResultOutcome,
+  GoGoPassRestoreResultProps,
+  GoGoPassStateChangedProps,
+  GoGoPassUpsellDismissedProps,
+  GoGoPassUpsellSurface,
+} from "./gogopass.ts";
+export {
+  GOGOPASS_CLIENT_EVENTS,
+  GOGOPASS_ENTRY_SURFACES,
+  GOGOPASS_PLANNED_EVENTS,
+} from "./gogopass.ts";
+import type {
+  GoGoPassBenefitRedeemedProps,
+  GoGoPassEntryProps,
+  GoGoPassManageOpenedProps,
+  GoGoPassPaywallViewedProps,
+  GoGoPassPeriodToggledProps,
+  GoGoPassPlanChangeResultProps,
+  GoGoPassPrecancelChoiceProps,
+  GoGoPassPurchaseResultProps,
+  GoGoPassPurchaseStartedProps,
+  GoGoPassRestoreResultProps,
+  GoGoPassStateChangedProps,
+  GoGoPassUpsellDismissedProps,
+} from "./gogopass.ts";
+
 export interface AppAppStateProps {
   session_duration_s?: number;
   screens_viewed?: number;
@@ -1654,6 +1697,19 @@ export interface EventPayloadMap {
   membership_tier_changed: MembershipTierChangedProps;
   subscription_started: SubscriptionProps;
   subscription_cancelled: SubscriptionProps;
+  gogopass_entry_viewed: GoGoPassEntryProps;
+  gogopass_entry_tapped: GoGoPassEntryProps;
+  gogopass_paywall_viewed: GoGoPassPaywallViewedProps;
+  gogopass_period_toggled: GoGoPassPeriodToggledProps;
+  gogopass_purchase_started: GoGoPassPurchaseStartedProps;
+  gogopass_purchase_result: GoGoPassPurchaseResultProps;
+  gogopass_restore_result: GoGoPassRestoreResultProps;
+  gogopass_manage_opened: GoGoPassManageOpenedProps;
+  gogopass_plan_change_result: GoGoPassPlanChangeResultProps;
+  gogopass_precancel_choice: GoGoPassPrecancelChoiceProps;
+  gogopass_upsell_dismissed: GoGoPassUpsellDismissedProps;
+  gogopass_state_changed: GoGoPassStateChangedProps;
+  gogopass_benefit_redeemed: GoGoPassBenefitRedeemedProps;
   app_backgrounded: AppAppStateProps;
   app_foregrounded: AppAppStateProps;
 
@@ -1855,6 +1911,20 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   membership_tier_changed: ["PH"],
   subscription_started: ["PH", "GA", "Ads"],
   subscription_cancelled: ["PH", "GA", "Ads"],
+  // GoGoPass: product analytics only. Nothing reaches GA or Ads.
+  gogopass_entry_viewed: ["PH"],
+  gogopass_entry_tapped: ["PH"],
+  gogopass_paywall_viewed: ["PH"],
+  gogopass_period_toggled: ["PH"],
+  gogopass_purchase_started: ["PH"],
+  gogopass_purchase_result: ["PH"],
+  gogopass_restore_result: ["PH"],
+  gogopass_manage_opened: ["PH"],
+  gogopass_plan_change_result: ["PH"],
+  gogopass_precancel_choice: ["PH"],
+  gogopass_upsell_dismissed: ["PH"],
+  gogopass_state_changed: ["PH"],
+  gogopass_benefit_redeemed: ["PH"],
   app_backgrounded: ["PH"],
   app_foregrounded: ["PH"],
 

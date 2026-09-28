@@ -417,9 +417,9 @@ export const MONEY_FIELD_INVENTORY: readonly MoneyFieldEntry[] = [
   })),
   ...(
     [
-      ['base_fee', 47],
-      ['discount_amount', 50],
-      ['final_fee', 53],
+      ['base_fee', 53],
+      ['discount_amount', 56],
+      ['final_fee', 59],
     ] as const
   ).map(([field, line]): MoneyFieldEntry => ({
     collection: 'gogopass_benefit_redemptions',

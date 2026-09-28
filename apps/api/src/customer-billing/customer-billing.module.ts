@@ -36,16 +36,35 @@ import { RevenueCatEntitlementRefreshService } from './revenuecat-entitlement-re
 import { RevenueCatConfigurationModule } from './revenuecat-configuration.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
+import { Point, PointSchema } from 'src/point/schemas/point.schema';
+import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
+import { GoGoPassValuePreviewService } from './gogopass-value-preview.service';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
+import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
+import {
+  createGoGoPassBillingLedgerOptions,
+  GOGOPASS_BILLING_LEDGER_OPTIONS,
+} from './gogopass-billing-ledger.options';
+import { GoGoPassReconciliationService } from './gogopass-reconciliation.service';
+import {
+  GoGoPassBillingEvent,
+  GoGoPassBillingEventSchema,
+} from './schemas/gogopass-billing-ledger.schema';
 
 @Module({
   imports: [
     RevenueCatConfigurationModule,
     QuestTaskEngineModule,
+    // Daily GoGoPass reconciliation alerts (paid_not_member, member_not_paid).
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: Quest.name, schema: QuestSchema },
+      // Read-only, for the value preview (the caller's own history).
+      { name: Point.name, schema: PointSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
       {
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
@@ -54,16 +73,24 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
         name: RevenueCatWebhookInbox.name,
         schema: RevenueCatWebhookInboxSchema,
       },
+      { name: GoGoPassBillingEvent.name, schema: GoGoPassBillingEventSchema },
     ]),
   ],
   controllers: [CustomerBillingController, RevenueCatWebhookController],
   providers: [
     CustomerBillingService,
     CustomerEntitlementService,
+    GoGoPassValuePreviewService,
     RevenueCatWebhookService,
     RevenueCatEntitlementRefreshService,
+    GoGoPassBillingLedgerService,
+    GoGoPassReconciliationService,
     RateLimitGuard,
     JwtService,
+    {
+      provide: GOGOPASS_BILLING_LEDGER_OPTIONS,
+      useFactory: createGoGoPassBillingLedgerOptions,
+    },
     {
       provide: CUSTOMER_BILLING_OPTIONS,
       useFactory: createCustomerBillingOptions,

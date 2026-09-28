@@ -87,7 +87,14 @@ import {
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
   localWithdrawFeePreview,
+  toThbMinorUnits,
 } from "@mobile/withdraw/withdrawFeePreview";
+import {
+  GoGoPassWithdrawMoment,
+  type GoGoPassWithdrawWaiver,
+} from "@mobile/billing/upsell/GoGoPassMoments";
+import { goGoPassWaiverLabel } from "@mobile/billing/upsell/gogoPassUpsellModel";
+import { isGoGoPassUpsellBuildEnabled } from "@mobile/billing/upsell/useGoGoPassUpsellAudience";
 import {
   clearPendingWithdrawCommand,
   fingerprintWithdrawEffect,
@@ -584,6 +591,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   );
   const [appliedFeePreview, setAppliedFeePreview] =
     useState<WithdrawFeePreviewResponse | null>(null);
+  // GoGoPass (slice B4): a member's server-quoted waiver, reported by
+  // GoGoPassWithdrawMoment. Only mounted when the upsell flag is on.
+  const [gogoPassWaiver, setGoGoPassWaiver] =
+    useState<GoGoPassWithdrawWaiver | null>(null);
+  const gogoPassMomentMounted =
+    mode === "withdraw" && isGoGoPassUpsellBuildEnabled();
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponApplying, setCouponApplying] = useState(false);
   const [couponFocused, setCouponFocused] = useState(false);
@@ -832,9 +845,27 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     knownBalance ?? 0,
     minWithdraw,
   );
+  // The THB amount in satang, only while the local quote accepts it.
+  const withdrawAmountSatang = localFeePreview
+    ? toThbMinorUnits(parsedWithdrawAmount)
+    : null;
+  // A member's GoGoPass waiver is the server's own preview for exactly this
+  // amount. A coupon wins (the two never stack), and any other amount is stale.
+  const activeGoGoPassWaiver =
+    !appliedFeePreview &&
+    !isMiniPayWithdraw &&
+    gogoPassWaiver !== null &&
+    gogoPassWaiver.quote.amountSatang === withdrawAmountSatang
+      ? gogoPassWaiver
+      : null;
+  const gogoPassWaiverLabel = activeGoGoPassWaiver
+    ? goGoPassWaiverLabel(activeGoGoPassWaiver.line)
+    : null;
   // Once a coupon is applied, its server preview is the complete, immutable quote shown to
   // the customer. Recomputing from only `discount` can disagree with changed fees or balances.
-  const feePreview = appliedFeePreview ?? localFeePreview;
+  // The GoGoPass waiver quote is the same kind of server quote.
+  const feePreview =
+    appliedFeePreview ?? activeGoGoPassWaiver?.quote.preview ?? localFeePreview;
   const gogocashYouWillReceive = feePreview?.you_will_receive ?? null;
   const ggcWithdrawFeeForMcbGate = feePreview?.final_fee ?? withdrawFee;
   const myCashbackIncludedTHB = resolveMyCashbackInclusionAmount(
@@ -2217,9 +2248,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 )}
               </View>
               {displayDiscount > 0 ? (
-                <View style={styles.totalRow}>
+                <View
+                  style={styles.totalRow}
+                  testID={
+                    activeGoGoPassWaiver
+                      ? "withdraw-gogopass-waiver-line"
+                      : undefined
+                  }
+                >
                   <Text style={styles.totalRowLabel}>
-                    {tc(withdrawCopy.couponDiscountLabel)}
+                    {gogoPassWaiverLabel
+                      ? tc(gogoPassWaiverLabel.template, gogoPassWaiverLabel.values)
+                      : tc(withdrawCopy.couponDiscountLabel)}
                   </Text>
                   <Text style={styles.totalRowValue}>
                     −{formatThb(displayDiscount)} THB
@@ -2288,6 +2328,21 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             a member who finds less here than they expected is the one who needs the
             missing-order route, but nothing may sit between the amount and its own
             submit button. */}
+        {/* GoGoPass withdrawal-fee moment (brief section 2, slice B4). Below the
+            card for the same reason as the shortcut: nothing sits between the
+            amount and its submit button. Inline and dismissible, never a gate. */}
+        {gogoPassMomentMounted ? (
+          <GoGoPassWithdrawMoment
+            amountSatang={withdrawAmountSatang}
+            baseFeeSatang={
+              localFeePreview ? toThbMinorUnits(localFeePreview.base_fee) : null
+            }
+            couponApplied={appliedCouponCode !== null}
+            currency={isMiniPayWithdraw ? manualCurrency : "THB"}
+            method={withdrawMethod}
+            onWaiver={setGoGoPassWaiver}
+          />
+        ) : null}
         <ShortcutCardGroup cards={["missingOrders"]} />
       </View>
     );

@@ -77,6 +77,37 @@ function parsePilotUserIds(
   return userIds;
 }
 
+/**
+ * App Review sandbox (owner decision 8): the few review accounts whose
+ * sandbox purchases a production API may record. Store review needs one
+ * account per store, so the list stays tiny.
+ */
+export const GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS = 5;
+
+function parseReviewSandboxUserIds(
+  env: Record<string, string | undefined>,
+): string[] {
+  const userIds = [
+    ...new Set(
+      value(env, 'REVENUECAT_REVIEW_SANDBOX_USER_IDS')
+        .split(',')
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ].sort();
+  if (userIds.length > GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS) {
+    throw new Error(
+      `REVENUECAT_REVIEW_SANDBOX_USER_IDS must contain at most ${GOGOPASS_REVIEW_SANDBOX_MAX_ACCOUNTS} accounts.`,
+    );
+  }
+  if (userIds.some((userId) => !/^[a-f0-9]{24}$/.test(userId))) {
+    throw new Error(
+      'REVENUECAT_REVIEW_SANDBOX_USER_IDS must contain only Mongo ObjectIds.',
+    );
+  }
+  return userIds;
+}
+
 function parseGoGoPassPurchaseOpensAt(
   env: Record<string, string | undefined>,
 ): Date | null {
@@ -108,6 +139,10 @@ export function createRevenueCatOptions(
   );
   const entitlementId = value(env, 'REVENUECAT_ENTITLEMENT_ID') || 'gogopass';
   const purchaseOpensAt = parseGoGoPassPurchaseOpensAt(env);
+  // Parsed in both modes so a bad value fails at boot, before launch. It
+  // never changes `acceptedEnvironment`: a production API still refuses
+  // sandbox as its entitlement truth.
+  const reviewSandboxUserIds = parseReviewSandboxUserIds(env);
   if (!integrationEnabled) {
     const pilotUserIds = parsePilotUserIds(env, false);
     const tierId = value(env, 'REVENUECAT_GOGOPASS_TIER_ID');
@@ -144,6 +179,7 @@ export function createRevenueCatOptions(
       productIds,
       purchaseOpensAt,
       restoreBehavior: 'keep_original',
+      reviewSandboxUserIds,
       tierId: tierId.toLowerCase(),
       webhookAuthorization: '',
       webhookHmacSecret: '',
@@ -238,6 +274,7 @@ export function createRevenueCatOptions(
     productIds,
     purchaseOpensAt,
     restoreBehavior: 'keep_original',
+    reviewSandboxUserIds,
     tierId: tierId.toLowerCase(),
     webhookAuthorization,
     webhookHmacSecret,

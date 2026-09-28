@@ -564,6 +564,46 @@ export type {
   SponsoredMissionStatus,
 } from "./sponsor.ts";
 export {
+  GOGOPASS_ADMISSION_REASONS,
+  GOGOPASS_PERIOD_TYPES,
+  GOGOPASS_PLAN_CHANGE_SCOPES,
+  GOGOPASS_PURCHASE_BLOCKED_REASONS,
+  GOGOPASS_STORES,
+  isCustomerSubscriptionStatus,
+  isGoGoPassSubscriptionStatus,
+  isSafeGoGoPassManagementUrl,
+  normalizeGoGoPassPeriodType,
+  normalizeGoGoPassStore,
+  parseGoGoPassSubscriptionStatus,
+  resolveGoGoPassPlanChangeScope,
+  toLegacyGoGoPassPurchaseBlockedReason,
+} from "./customer-billing.ts";
+export type {
+  CustomerSubscriptionStatusResponse,
+  GoGoPassAdmissionReason,
+  GoGoPassBenefitsSummary,
+  GoGoPassClientPlatform,
+  GoGoPassEnrollmentPermitReleaseResponse,
+  GoGoPassEnrollmentPermitRequest,
+  GoGoPassEnrollmentPermitResponse,
+  GoGoPassEnrollmentPermitStartResponse,
+  GoGoPassEnrollmentSummary,
+  GoGoPassPeriodType,
+  GoGoPassPlanChange,
+  GoGoPassPlanChangeScope,
+  GoGoPassPurchaseBlockedReason,
+  GoGoPassStore,
+  GoGoPassSubscriptionStatusResponse,
+} from "./customer-billing.ts";
+export {
+  isGoGoPassValuePreviewAboveMonthlyPrice,
+  parseGoGoPassValuePreviewResponse,
+} from "./gogopass-value-preview.ts";
+export type {
+  GoGoPassValuePreview,
+  GoGoPassValuePreviewResponse,
+} from "./gogopass-value-preview.ts";
+export {
   DAILY_CHECKIN_BOOST_PLACEMENT_ID,
   DAILY_CHECKIN_COUPON_INELIGIBLE_REASONS,
   DAILY_CHECKIN_COUPON_STATUSES,

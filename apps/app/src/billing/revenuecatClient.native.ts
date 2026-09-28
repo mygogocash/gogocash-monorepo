@@ -1,14 +1,20 @@
+import { Platform } from "react-native";
+
 import { isSupportedLocale } from "@mobile/i18n/locales";
 import { readStoredLocaleSync } from "@mobile/i18n/localeStorage";
 
 import {
   assertRevenueCatIdentityMatches,
+  assertRevenueCatPlanChangeMatches,
   assertRevenueCatProductMatches,
   isRevenueCatCancellation,
+  isRevenueCatPaymentPending,
   RevenueCatClientError,
+  RevenueCatPaymentPendingError,
   RevenueCatPurchaseCancelledError,
   type GoGoPassBillingPeriod,
   type RevenueCatPlatformClient,
+  type RevenueCatReplacementMode,
 } from "./revenuecatClient.types";
 
 type NativePackage = {
@@ -18,6 +24,8 @@ type NativePackage = {
     identifier: string;
     price: number;
     priceString: string;
+    /** ISO 8601 billing period ("P1M", "P1Y"); null where the store omits it. */
+    subscriptionPeriod?: string | null;
   };
 };
 type NativePurchasesSdk = {
@@ -38,7 +46,18 @@ type NativePurchasesSdk = {
     } | null;
   }>;
   logIn(appUserId: string): Promise<unknown>;
-  purchasePackage(rcPackage: NativePackage): Promise<unknown>;
+  /**
+   * The third argument is the SDK's `StoreProductChangeInfo` (Android only);
+   * the second is the deprecated `UpgradeInfo`, always null here.
+   */
+  purchasePackage(
+    rcPackage: NativePackage,
+    upgradeInfo?: null,
+    productChangeInfo?: {
+      oldProductIdentifier: string;
+      replacementMode: RevenueCatReplacementMode;
+    },
+  ): Promise<unknown>;
   restorePurchases(): Promise<unknown>;
 };
 
@@ -68,10 +87,21 @@ function readAppLocale(): string | null {
   return stored && isSupportedLocale(stored) ? stored : null;
 }
 
+/**
+ * Google Play keys a subscription purchase by its subscription id; RevenueCat
+ * may report the product as `subscriptionId:basePlanId`. The product-change
+ * info names the purchase being replaced, so it carries the subscription id.
+ */
+function playSubscriptionId(productId: string): string {
+  return productId.trim().split(":")[0] ?? productId.trim();
+}
+
 export function createRevenueCatPlatformClient(
   loadSdk: LoadNativeRevenueCatSdk = loadNativeRevenueCatSdk,
   resolvePreferredUILocale: ResolvePreferredUILocale = readAppLocale,
+  platformOS: string = Platform.OS,
 ): RevenueCatPlatformClient {
+  const isAndroid = platformOS === "android";
   let sdk: NativePurchasesSdk | null = null;
   let apiKey: string | null = null;
   let appUserId: string | null = null;
@@ -175,7 +205,12 @@ export function createRevenueCatPlatformClient(
       return settled;
     },
 
-    purchase(period: GoGoPassBillingPeriod, guard, beginPurchase) {
+    purchase(
+      period: GoGoPassBillingPeriod,
+      guard,
+      beginPurchase,
+      productChange,
+    ) {
       return runOperation(async () => {
         const configuredSdk = requireConfiguredSdk();
         assertRevenueCatIdentityMatches(appUserId, guard.expectedAppUserId);
@@ -187,13 +222,38 @@ export function createRevenueCatPlatformClient(
             `RevenueCat ${period} package is unavailable.`,
           );
         }
-        assertRevenueCatProductMatches(rcPackage.product, guard);
+        assertRevenueCatProductMatches(rcPackage.product, guard, period);
+        if (productChange) {
+          const otherPeriod = period === "annual" ? "monthly" : "annual";
+          assertRevenueCatPlanChangeMatches({
+            change: productChange,
+            currentPackageProductId:
+              offerings.current?.[otherPeriod]?.product.identifier,
+            targetProductId: rcPackage.product.identifier,
+          });
+        }
         await beginPurchase();
         try {
-          await configuredSdk.purchasePackage(rcPackage);
+          if (productChange && isAndroid) {
+            // Without this Play would sell a second, parallel subscription.
+            await configuredSdk.purchasePackage(rcPackage, null, {
+              oldProductIdentifier: playSubscriptionId(
+                productChange.fromProductId,
+              ),
+              replacementMode: productChange.replacementMode,
+            });
+          } else {
+            // A first purchase, or an App Store switch: StoreKit moves the
+            // member within the subscription group by its ranking (annual
+            // above monthly: upgrade now, downgrade at renewal).
+            await configuredSdk.purchasePackage(rcPackage);
+          }
         } catch (error) {
           if (isRevenueCatCancellation(error)) {
             throw new RevenueCatPurchaseCancelledError();
+          }
+          if (isRevenueCatPaymentPending(error)) {
+            throw new RevenueCatPaymentPendingError();
           }
           throw error;
         }
@@ -206,6 +266,7 @@ export function createRevenueCatPlatformClient(
       });
     },
 
+    supportsPlanChange: true,
     supportsRestore: true,
   };
 }

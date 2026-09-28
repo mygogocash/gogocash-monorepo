@@ -25,6 +25,10 @@ import { NotificationPreference } from './schemas/notification-preference.schema
 import { PushDevice } from './schemas/push-device.schema';
 import { PushOutbox } from './schemas/push-outbox.schema';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
+import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
+import { GoGoPassTrialReminderService } from './gogopass-trial-reminder.service';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -145,6 +149,14 @@ describe('NotificationModule wiring', () => {
       .useValue(model)
       .overrideProvider(getModelToken(ExpoPushReceipt.name))
       .useValue(model)
+      // The GoGoPass trial reminder reads Membership rows and the RevenueCat
+      // scope (entitlement, products, environment) it may remind about.
+      .overrideProvider(getModelToken(Membership.name))
+      .useValue(model)
+      .overrideProvider(REVENUECAT_OPTIONS)
+      .useValue({ enabled: false })
+      .overrideProvider(GoGoPassIndexReadinessService)
+      .useValue({})
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -157,6 +169,9 @@ describe('NotificationModule wiring', () => {
     );
     expect(moduleRef.get(NotificationController)).toBeInstanceOf(
       NotificationController,
+    );
+    expect(moduleRef.get(GoGoPassTrialReminderService)).toBeInstanceOf(
+      GoGoPassTrialReminderService,
     );
   });
 });

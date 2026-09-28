@@ -1,3 +1,8 @@
+import {
+  normalizeGoGoPassPeriodType,
+  type GoGoPassPeriodType,
+} from '@gogocash/contracts';
+
 type UnknownRecord = Record<string, unknown>;
 
 export type RevenueCatEntitlementSnapshot =
@@ -18,6 +23,12 @@ export type RevenueCatEntitlementSnapshot =
       managementUrl?: string;
       originalAppUserId: string;
       originalPurchaseAt?: Date;
+      /**
+       * Store period of the entitlement's own subscription (`trial`, `intro`
+       * or `normal`; a Play `prepaid` plan is `normal`). Absent when the
+       * subscription or a known `period_type` is missing: never guessed.
+       */
+      periodType?: GoGoPassPeriodType;
       productId: string;
       providerObservedAt: Date;
       purchasedAt?: Date;
@@ -128,6 +139,10 @@ export function mapRevenueCatSubscriber(
 
   const sandbox = subscription?.is_sandbox;
   const managementUrl = safeManagementUrl(subscriber.management_url);
+  // Read from the subscription that backs the entitlement's current product,
+  // so after a plan switch (monthly to annual, legacy to v2) the replaced
+  // subscription's trial or cancellation state never leaks onto the new one.
+  const periodType = normalizeGoGoPassPeriodType(subscription?.period_type);
   return {
     ...(sandbox === true
       ? { environment: 'sandbox' as const }
@@ -146,6 +161,7 @@ export function mapRevenueCatSubscriber(
             date(entitlement.original_purchase_date),
         }
       : {}),
+    ...(periodType ? { periodType } : {}),
     productId,
     providerObservedAt,
     ...(date(subscription?.purchase_date) || date(entitlement.purchase_date)

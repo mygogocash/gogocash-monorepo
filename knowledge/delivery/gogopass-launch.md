@@ -135,6 +135,29 @@ Never paste keys or webhook secrets into a ticket or this repository.
       batches, isolates subscriber failures, and does not overlap itself.
 - [ ] Quest publication/purchase readiness rejects legacy-v1 and live/frozen
       provisional scoring paths that cannot rank or reverse the 20% bonus.
+- [ ] Billing ledger expand migration: run
+      `npm run migrate:gogopass-billing-ledger -w gogocash-api` (dry-run, the
+      default), review it, then re-run with
+      `-- --apply --confirm-audit-reviewed --confirm-target=<hosts>/<database>`
+      until it reports `ready: true`: every `gogopass_billing_events` index plus
+      the `memberships.provider_app_user_id` and webhook-inbox
+      `{status, updatedAt}` support indexes exist, and every convertible waiver
+      redemption carries integer satang. `satang.needsReview` counts legacy
+      rows whose float amounts are not exact satang or disagree with stored
+      satang; they are quarantined (never rounded, never overwritten), listed
+      for finance review, and do not block `ready`. Exit code 1 means apply
+      still has work, an index needs a reviewed repair, or the run failed.
+- [ ] `GOGOPASS_PAYOUT_FINGERPRINT_SECRET` (at least 32 characters, generated
+      per environment, never copied between environments) is set before trial
+      waivers are expected; without it no trial waiver can be claimed.
+- [ ] Every GoGoPass launch flag is set explicitly at its fail-closed value
+      before sales open (`docs/railway-env-matrix.md`, `apps/api/.env.example`):
+      `GOGOPASS_PUBLIC_ADMISSION_ENABLED=false`, `GOGOPASS_SALES_OPEN=false`,
+      `GOGOPASS_TRIAL_BENEFIT_POLICY=limited`,
+      `GOGOPASS_TRIAL_REMINDER_ENABLED=false`,
+      `GOGOPASS_BILLING_LEDGER_ENABLED=false`,
+      `GOGOPASS_RECONCILIATION_ENABLED=false`, and an empty
+      `REVENUECAT_REVIEW_SANDBOX_USER_IDS` until the App Review accounts exist.
 
 ## 5. Acceptance gate
 
@@ -180,16 +203,32 @@ timestamps, and redacted screenshots for each receipt.
 1. Keep customer visibility off.
 2. Deploy the reviewed API revision with RevenueCat configured but disabled;
    verify boot, indexes, route inventory, and ownership receipts.
-3. Enable `REVENUECAT_ENTITLEMENTS_ENABLED=true` on the single intended runtime,
+3. Run the billing ledger migration (section 4) until it reports
+   `ready: true`. The ledger writer refuses to write until its indexes exist.
+4. Enable `REVENUECAT_ENTITLEMENTS_ENABLED=true` on the single intended runtime,
    then repeat signed webhook and refresh smoke tests.
-4. Complete the real-money acceptance accounts and reconcile RevenueCat, Stripe
-   (web), stores, Mongo projections, benefits, and finance reserve.
-5. Publish/reaccept legal documents.
-6. Release store/web builds with `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after the
+5. Set `GOGOPASS_BILLING_LEDGER_ENABLED=true` on the stack that serves the
+   RevenueCat webhook and confirm one signed test event writes exactly one
+   `gogopass_billing_events` row. Then set
+   `GOGOPASS_RECONCILIATION_ENABLED=true` on the single `CRON_ENABLED` owner.
+   The 04:20 Bangkok run logs `gogopass_reconciliation ...` counts; a
+   `budget_exhausted=true` warning means candidates were deferred to a later
+   run. Route the P1 `ops.gogopass.paid_not_member` alert (target 0) and the
+   `ops.gogopass.member_not_paid` alert to the named on-call owner.
+6. Complete the real-money acceptance accounts and reconcile RevenueCat, Stripe
+   (web), stores, Mongo projections, benefits, and finance reserve. Monthly
+   finance sums of `price_minor` count `environment: production` rows only;
+   events that move no money record 0.
+7. Publish/reaccept legal documents.
+8. Open sales with `GOGOPASS_SALES_OPEN=true` (pilot rules still apply). Set
+   `GOGOPASS_PUBLIC_ADMISSION_ENABLED=true` only after the pilot is signed off.
+   Trial fee waivers additionally need the ledger on and
+   `GOGOPASS_PAYOUT_FINGERPRINT_SECRET` set.
+9. Release store/web builds with `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after the
    named business, legal, finance, security, and release owners sign off.
-7. Observe webhook failures, refresh age, pilot permits, benefit redemptions,
-   Quest bonus/reversal rows, cancellations, and support contacts during the
-   bounded rollout.
+10. Observe webhook failures, refresh age, pilot permits, benefit redemptions,
+    Quest bonus/reversal rows, cancellations, reconciliation alerts, and
+    support contacts during the bounded rollout.
 
 ## 7. Post–quest-window sandbox gate (#1867)
 
@@ -247,19 +286,27 @@ projection id, UTC timestamps, and redacted EN + TH screenshots.
 
 ## Rollback
 
-1. Stop new visibility: set hosted web builds to
-   `EXPO_PUBLIC_ENABLE_GOGOPASS=0`; halt or supersede native rollout through the
-   store/update channel appropriate to the shipped runtime.
-2. Stop new provider reconciliation/enrolment:
-   `REVENUECAT_ENTITLEMENTS_ENABLED=false`. Confirm webhook 503, customer status
-   disabled, and `revenuecat_refresh=off` on every scheduler owner.
-3. Do not delete membership, benefit, payment, permit, webhook, or audit rows.
-   Preserve evidence for refunds, reconciliation, and legal claims.
-4. Remember that the API switch is not an instant benefit clawback: an active
+1. Stop new sales first: `GOGOPASS_SALES_OPEN=false` on the API. It takes
+   effect without a build, refuses every new purchase with `sales_closed` in
+   pilot and public mode, and keeps honouring members who already paid.
+2. Stop new visibility: set the app-chrome `feature.gogopass` gate to `hidden`
+   for the market (runtime, no build), set hosted web builds to
+   `EXPO_PUBLIC_ENABLE_GOGOPASS=0`, and halt or supersede native rollout through
+   the store/update channel appropriate to the shipped runtime.
+3. Only if provider projection itself is unsafe, stop new provider
+   reconciliation/enrolment: `REVENUECAT_ENTITLEMENTS_ENABLED=false`. Confirm
+   webhook 503, customer status disabled, and `revenuecat_refresh=off` on every
+   scheduler owner.
+4. Do not delete membership, benefit, payment, permit, webhook, billing ledger,
+   trial-claim, or audit rows. Preserve evidence for refunds, reconciliation,
+   and legal claims. `GOGOPASS_BILLING_LEDGER_ENABLED=false` and
+   `GOGOPASS_RECONCILIATION_ENABLED=false` stop new ledger rows and the daily
+   job; neither needs undoing.
+5. Remember that the API switch is not an instant benefit clawback: an active
    projection can remain spendable until expiry or the 24-hour freshness limit.
    Use the existing money/Quest surface brakes only if incident severity justifies
    their broader customer impact.
-5. Reconcile subscriptions that may still renew at Apple, Google, or web billing;
+6. Reconcile subscriptions that may still renew at Apple, Google, or web billing;
    disabling GoGoCash does not cancel provider billing. Contact affected members
    with counsel-approved instructions and record refund/cancellation receipts.
 

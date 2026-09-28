@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerAccountSettingsScreen renders through AccountPageShell ->
@@ -217,6 +217,8 @@ const renderScreenSettled = async () => {
 };
 
 beforeEach(() => {
+  // GoGoPass fails closed (brief section 9): only "1" shows the subscription card.
+  vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
   sessionState.current = activeSession;
   getSession.mockReset();
   getSession.mockImplementation(async () => sessionState.current);
@@ -1036,6 +1038,65 @@ describe("account deletion (Play policy)", () => {
     }
   });
 
+  describe("given an active GoGoPass while the sales flag is off, on a phone (no steering)", () => {
+    const originalOS = Platform.OS;
+    afterEach(() => {
+      Platform.OS = originalOS;
+      vi.unstubAllEnvs();
+    });
+
+    const serveStatus = (store: string, managementUrl: string) =>
+      clientGet.mockImplementation(async (path: string) =>
+        path === "/customer-billing/gogopass"
+          ? {
+              allowedProductIds: ["gogopass_monthly"],
+              appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+              enabled: true,
+              entitlementId: "gogopass",
+              isActive: true,
+              managementUrl,
+              status: "active",
+              store,
+            }
+          : emailOffState,
+      );
+
+    it.each(["ios", "android"] as const)(
+      "on %s a Web Billing member gets an unlinked note, never the web manage page",
+      async (os) => {
+        Platform.OS = os;
+        vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
+        const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+        // Earlier tests in this file share the spy; count only this one's calls.
+        openUrl.mockClear();
+        serveStatus("rc_billing", "https://pay.rev.cat/manage/abc");
+
+        renderScreen();
+        fireEvent.click(await screen.findByText("Request account deletion"));
+
+        expect(
+          await screen.findByText("You're already subscribed on another platform. Manage it there."),
+        ).toBeTruthy();
+        expect(screen.queryByText("Manage subscription before deleting")).toBeNull();
+        expect(openUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it("on iOS an App Store member still gets the direct link to App Store subscriptions", async () => {
+      Platform.OS = "ios";
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
+      const managementUrl = "https://apps.apple.com/account/subscriptions";
+      const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+      serveStatus("app_store", managementUrl);
+
+      renderScreen();
+      fireEvent.click(await screen.findByText("Request account deletion"));
+      fireEvent.click(await screen.findByText("Manage subscription before deleting"));
+
+      expect(openUrl).toHaveBeenCalledWith(managementUrl);
+    });
+  });
+
   it("given subscription status cannot be verified > then warns instead of assuming no active billing", async () => {
     clientGet.mockImplementation(async (path: string) => {
       if (path === "/customer-billing/gogopass") {
@@ -1333,8 +1394,14 @@ describe("CustomerAccountSettingsScreen GoGoPass rollout flag (render)", () => {
     expect(screen.getByText("Join our Community")).toBeTruthy();
   });
 
-  it("given the flag unset > then the subscription card still renders (default unchanged)", () => {
+  it("given the flag unset > then the subscription card hides (fail-closed)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    renderScreen();
+    expect(screen.queryByText("Your Subscription")).toBeNull();
+  });
+
+  it('given the flag "1" > then the subscription card renders', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
     renderScreen();
     expect(screen.getByText("Your Subscription")).toBeTruthy();
   });

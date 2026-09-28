@@ -20,7 +20,7 @@ describe("Remaining customer route parity", () => {
       },
       {
         file: "app/membership.tsx",
-        screen: "CustomerMembershipScreen",
+        screen: "MembershipV2Screen",
         oldScreen: "CustomerUtilityScreen",
       },
       {
@@ -239,30 +239,22 @@ describe("Remaining customer route parity", () => {
     expect(subscriptionScreen).not.toContain("Ready");
   });
 
-  it("membership landing > given the Next savings + social-proof sections > then Expo renders the proof card and stat row", () => {
+  it("membership paywall > given store-sourced pricing > then the fixed savings and social-proof fixture is no longer rendered", () => {
+    // The Next landing's "12 x ฿49 = ฿588, save ฿98" card and its "220+ / 16% /
+    // ฿49" stat row were literals. GoGoPass prices now come only from the store
+    // offering, and "save vs 12 monthly payments" is computed from those store
+    // prices (brief section 3), so the v2 paywall must not read the fixture.
     const membershipScreen = readMobileFile(
-      "src/screens/CustomerMembershipScreen.tsx",
+      "src/screens/v2/membership/MembershipV2Screen.tsx",
     );
-    const parityFixture = readMobileFile("src/design/webDesignParity.ts");
+    const membershipModel = readMobileFile(
+      "src/screens/v2/membership/membershipPaywallModel.ts",
+    );
 
-    expect(parityFixture).toContain("webMembershipLanding");
-    expect(parityFixture).toContain("Annual saves you real money");
-    expect(parityFixture).toContain("฿588");
-    expect(parityFixture).toContain("฿490");
-    expect(parityFixture).toContain("฿98 (~16%)");
-    expect(parityFixture).toContain("220+");
-    expect(parityFixture).toContain("Built for real shopping in Thailand");
-    expect(parityFixture).toContain("per month on the flexible monthly plan");
-
-    expect(membershipScreen).toContain("webMembershipLanding");
-    expect(membershipScreen).toContain("styles.savingsSection");
-    expect(membershipScreen).toContain("styles.socialSection");
-    expect(membershipScreen).toContain(
-      "webMembershipLanding.savings.youSaveValue",
-    );
-    expect(membershipScreen).toContain(
-      "webMembershipLanding.socialProof.stats.map",
-    );
+    expect(membershipScreen).not.toContain("webMembershipLanding");
+    expect(membershipScreen).toContain("resolveMembershipPlanPresentation");
+    expect(membershipModel).toContain("resolveAnnualSavingsMicros");
+    expect(membershipModel).toContain("Save {amount} vs 12 monthly payments");
   });
 
   it("profile detail routes > given offer and phone flows > then Expo keeps the Next data and OTP contracts visible", () => {

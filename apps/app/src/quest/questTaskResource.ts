@@ -283,6 +283,9 @@ export function mergeQuestTaskCatalogProgress(
 
     return {
       ...definition,
+      ...(progress.activeAwardedPoints !== undefined
+        ? { activeAwardedPoints: progress.activeAwardedPoints }
+        : {}),
       ...(progress.capLabel ? { capLabel: progress.capLabel } : {}),
       ...(progress.capReached ? { capReached: true } : {}),
       ...(progress.capReason ? { capReason: progress.capReason } : {}),

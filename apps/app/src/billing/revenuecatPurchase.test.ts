@@ -12,9 +12,12 @@ import {
   createGoGoPassPurchaseController,
   createGoGoPassPurchaseAttemptId,
   GoGoPassPurchaseError,
+  resolveGoGoPassClientPlatform,
+  resolveGoGoPassPlanChangeRequest,
 } from "./revenuecatPurchase";
 import {
   RevenueCatClientError,
+  RevenueCatPaymentPendingError,
   RevenueCatPurchaseCancelledError,
   type RevenueCatPlatformClient,
 } from "./revenuecatClient.types";
@@ -75,6 +78,7 @@ function setup(
         beginPurchase(),
     ),
     restore: vi.fn(async () => undefined),
+    supportsPlanChange: true,
     supportsRestore: true,
   };
   return {
@@ -147,7 +151,6 @@ describe("createGoGoPassPurchaseController", () => {
         allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
         expectedAppUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
         expectedCurrencyCode: "THB",
-        expectedPrice: 490,
       },
       expect.any(Function),
     );
@@ -914,5 +917,298 @@ describe("createGoGoPassPurchaseController > manage", () => {
 
     await expect(controller.manage({ present })).rejects.toBe(failure);
     expect(present).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * Slice B3 (brief sections 5.6 and 6): monthly <-> yearly for a member who is
+ * already paying. The server decides whether a change is allowed at all
+ * (`planChange.allowed`); the store that sold the subscription decides where
+ * it happens; owner decision 6 decides the Play replacement mode.
+ */
+function activeStatus(
+  overrides: Partial<GoGoPassSubscriptionStatus> = {},
+): GoGoPassSubscriptionStatus {
+  return status({
+    currentPeriodEnd: "2026-10-27T05:00:00.000Z",
+    isActive: true,
+    periodType: "normal",
+    planChange: { allowed: true },
+    productId: "gogopass_monthly",
+    status: "active",
+    store: "play_store",
+    willRenew: true,
+    ...overrides,
+  });
+}
+
+function setupPlanChange({
+  assertOperationOwner = vi.fn(),
+  current = activeStatus(),
+  enabled = true,
+  platform = "android" as const,
+  synced = activeStatus({ productId: "gogopass_annual" }),
+}: {
+  assertOperationOwner?: () => void;
+  current?: GoGoPassSubscriptionStatus;
+  enabled?: boolean;
+  platform?: "android" | "ios" | "web";
+  synced?: GoGoPassSubscriptionStatus;
+} = {}) {
+  const base = setup(current, synced, vi.fn(assertOperationOwner));
+  const controller = createGoGoPassPurchaseController({
+    api: base.api,
+    apiKey: "test_public_key",
+    assertOperationOwner,
+    client: base.client,
+    planChange: { enabled, platform },
+  });
+  return { ...base, controller };
+}
+
+describe("resolveGoGoPassPlanChangeRequest", () => {
+  it("upgrades to yearly immediately with the unused time credited", () => {
+    expect(
+      resolveGoGoPassPlanChangeRequest({
+        platform: "android",
+        status: activeStatus(),
+        target: "annual",
+      }),
+    ).toEqual({
+      direction: "upgrade",
+      fromProductId: "gogopass_monthly",
+      replacementMode: "WITH_TIME_PRORATION",
+    });
+  });
+
+  it("downgrades to monthly at the renewal", () => {
+    expect(
+      resolveGoGoPassPlanChangeRequest({
+        platform: "ios",
+        status: activeStatus({ productId: "gogopass_annual", store: "app_store" }),
+        target: "monthly",
+      }),
+    ).toEqual({
+      direction: "downgrade",
+      fromProductId: "gogopass_annual",
+      replacementMode: "DEFERRED",
+    });
+  });
+
+  it.each([
+    ["an App Store subscription on Android", { store: "app_store" }, "android", "plan_change_elsewhere"],
+    ["a Google Play subscription on iOS", { store: "play_store" }, "ios", "plan_change_elsewhere"],
+    ["a Web Billing subscription on a phone", { store: "rc_billing" }, "android", "plan_change_elsewhere"],
+    ["a Web Billing subscription on the web", { store: "rc_billing" }, "web", "plan_change_elsewhere"],
+    ["a promotional grant", { store: "promotional" }, "android", "plan_change_unavailable"],
+    ["a server that does not allow it (billing issue, pending change)", { planChange: { allowed: false } }, "android", "plan_change_unavailable"],
+    ["a server that says nothing about plan change", { planChange: undefined }, "android", "plan_change_unavailable"],
+    ["a status without the current product", { productId: undefined }, "android", "plan_change_unavailable"],
+    ["an inactive membership", { isActive: false }, "android", "plan_change_unavailable"],
+  ] as const)("refuses %s", (_label, overrides, platform, code) => {
+    expect(() =>
+      resolveGoGoPassPlanChangeRequest({
+        platform,
+        status: activeStatus(overrides as Partial<GoGoPassSubscriptionStatus>),
+        target: "annual",
+      }),
+    ).toThrow(expect.objectContaining({ code }));
+  });
+
+  it("maps the OS onto the contract platform", () => {
+    expect(resolveGoGoPassClientPlatform("ios")).toBe("ios");
+    expect(resolveGoGoPassClientPlatform("android")).toBe("android");
+    expect(resolveGoGoPassClientPlatform("web")).toBe("web");
+    expect(resolveGoGoPassClientPlatform("windows")).toBe("web");
+  });
+});
+
+describe("createGoGoPassPurchaseController > changePlan", () => {
+  it("switches through the store sheet with the product-change fence and re-reads the server", async () => {
+    const { api, client, controller } = setupPlanChange();
+
+    await expect(controller.changePlan("annual")).resolves.toMatchObject({
+      direction: "upgrade",
+      outcome: "changed",
+      status: { productId: "gogopass_annual" },
+    });
+
+    expect(client.purchase).toHaveBeenCalledWith(
+      "annual",
+      {
+        allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
+        expectedAppUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+        expectedCurrencyCode: "THB",
+      },
+      expect.any(Function),
+      { fromProductId: "gogopass_monthly", replacementMode: "WITH_TIME_PRORATION" },
+    );
+    expect(api.syncGoGoPassStatus).toHaveBeenCalledOnce();
+    // A plan change is not a new enrollment: no pilot permit is reserved.
+    expect(api.reserveGoGoPassEnrollment).not.toHaveBeenCalled();
+    expect(api.startGoGoPassEnrollmentPurchase).not.toHaveBeenCalled();
+  });
+
+  it("reports a downgrade as scheduled for the renewal", async () => {
+    const current = activeStatus({ productId: "gogopass_annual", store: "app_store" });
+    const { client, controller } = setupPlanChange({
+      current,
+      platform: "ios",
+      synced: current,
+    });
+
+    await expect(controller.changePlan("monthly")).resolves.toMatchObject({
+      direction: "downgrade",
+      outcome: "scheduled",
+    });
+    expect(client.purchase).toHaveBeenCalledWith(
+      "monthly",
+      {
+        allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
+        expectedAppUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+        expectedCurrencyCode: "THB",
+      },
+      expect.any(Function),
+      { fromProductId: "gogopass_annual", replacementMode: "DEFERRED" },
+    );
+  });
+
+  it("says the change is still confirming when the server has not seen the new product yet", async () => {
+    const { controller } = setupPlanChange({ synced: activeStatus() });
+
+    await expect(controller.changePlan("annual")).resolves.toMatchObject({
+      outcome: "confirming",
+    });
+  });
+
+  it("says the change is still confirming when the post-change sync fails", async () => {
+    const { api, controller } = setupPlanChange();
+    api.syncGoGoPassStatus.mockRejectedValueOnce(new Error("offline"));
+
+    await expect(controller.changePlan("annual")).resolves.toMatchObject({
+      outcome: "confirming",
+      status: { productId: "gogopass_monthly" },
+    });
+  });
+
+  it("keeps the current plan when the member closes the store sheet", async () => {
+    const { api, client, controller } = setupPlanChange();
+    vi.mocked(client.purchase).mockRejectedValueOnce(
+      new RevenueCatPurchaseCancelledError(),
+    );
+
+    await expect(controller.changePlan("annual")).resolves.toMatchObject({
+      outcome: "cancelled",
+      status: { productId: "gogopass_monthly" },
+    });
+    expect(api.syncGoGoPassStatus).not.toHaveBeenCalled();
+  });
+
+  it("reports a Play payment that is still clearing as payment_pending", async () => {
+    const { client, controller } = setupPlanChange();
+    vi.mocked(client.purchase).mockRejectedValueOnce(
+      new RevenueCatPaymentPendingError(),
+    );
+
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "payment_pending",
+    });
+  });
+
+  it("maps a same-plan request from the store fence to plan_unchanged", async () => {
+    const { client, controller } = setupPlanChange();
+    vi.mocked(client.purchase).mockRejectedValueOnce(
+      new RevenueCatClientError("plan_unchanged", "same plan"),
+    );
+
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "plan_unchanged",
+    });
+  });
+
+  it.each([
+    ["the flag is off", { enabled: false }],
+    ["the platform cannot switch in its store sheet", {}],
+  ] as const)("never opens a store sheet when %s", async (label, options) => {
+    const { client, controller } = setupPlanChange(options);
+    if (label.startsWith("the platform")) client.supportsPlanChange = false;
+
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "plan_change_unavailable",
+    });
+    expect(client.configure).not.toHaveBeenCalled();
+    expect(client.purchase).not.toHaveBeenCalled();
+  });
+
+  it("blocks a subscription from another store before configuring the SDK", async () => {
+    const { client, controller } = setupPlanChange({
+      current: activeStatus({ store: "app_store" }),
+    });
+
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "plan_change_elsewhere",
+    });
+    expect(client.configure).not.toHaveBeenCalled();
+    expect(client.purchase).not.toHaveBeenCalled();
+  });
+
+  it("is refused when no controller plan-change config was given", async () => {
+    const { client, controller } = setup(activeStatus(), activeStatus());
+
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "plan_change_unavailable",
+    });
+    expect(client.purchase).not.toHaveBeenCalled();
+  });
+
+  it("aborts before the store sheet when the account changes mid-operation", async () => {
+    const owner = vi.fn();
+    const { client, controller } = setupPlanChange({ assertOperationOwner: owner });
+    vi.mocked(client.purchase).mockImplementationOnce(
+      async (_period, _guard, beginPurchase) => {
+        owner.mockImplementation(() => {
+          throw new GoGoPassPurchaseError("identity_unavailable", "changed");
+        });
+        await beginPurchase();
+      },
+    );
+
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "identity_unavailable",
+    });
+  });
+
+  it("does not overlap with another billing operation", async () => {
+    let release!: () => void;
+    const { client, controller } = setupPlanChange();
+    vi.mocked(client.purchase).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+
+    const first = controller.changePlan("annual");
+    await vi.waitFor(() => expect(client.purchase).toHaveBeenCalledOnce());
+    await expect(controller.changePlan("annual")).rejects.toMatchObject({
+      code: "operation_in_progress",
+    });
+    release();
+    await first;
+  });
+});
+
+describe("createGoGoPassPurchaseController > payment pending on a first purchase", () => {
+  it("reports payment_pending and keeps the started permit for the webhook", async () => {
+    const { api, client, controller } = setup();
+    vi.mocked(client.purchase).mockImplementationOnce(
+      async (_period, _guard, beginPurchase) => {
+        await beginPurchase();
+        throw new RevenueCatPaymentPendingError();
+      },
+    );
+
+    await expect(controller.purchase("monthly")).rejects.toMatchObject({
+      code: "payment_pending",
+    });
+    expect(api.startGoGoPassEnrollmentPurchase).toHaveBeenCalledOnce();
+    expect(api.releaseGoGoPassEnrollment).not.toHaveBeenCalled();
   });
 });

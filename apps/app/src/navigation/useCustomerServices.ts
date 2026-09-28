@@ -1,3 +1,4 @@
+import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { resolveMarketGoLinkMode, useSessionAppChrome } from "./appChrome";
@@ -20,5 +21,6 @@ export function useCustomerServices() {
       chrome.features,
       access,
     ).map((service) => service.href),
+    inLineMiniApp: detectLineMiniAppRuntime(),
   });
 }

@@ -1,6 +1,6 @@
 import { createElement, type ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -48,6 +48,10 @@ function renderPill(tier?: string) {
 }
 
 describe("profile hero status pill (render)", () => {
+  // GoGoPass fails closed (brief section 9): only "1" shows member wording.
+  beforeEach(() => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "1");
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
   });

@@ -72,6 +72,23 @@ describe('audienceForOpsAlert', () => {
     ]);
   });
 
+  it('sends GoGoPass billing mismatches to super admins only', () => {
+    // Money owed to or by a paying member; only super admins can act on the
+    // store and billing side.
+    for (const key of [
+      'ops.gogopass.paid_not_member',
+      'ops.gogopass.member_not_paid',
+    ] as const) {
+      expect(audienceForOpsAlert(key)).toEqual(['superadmin']);
+    }
+  });
+
+  it('routes the GoGoPass refund review (2+ refunds, owner rule) to super admins, as the other GoGoPass billing alerts', () => {
+    expect(audienceForOpsAlert('ops.gogopass.refund_abuse_review')).toEqual([
+      'superadmin',
+    ]);
+  });
+
   it('sends the Daily Rewards coupon budget alert to super admins only (D8)', () => {
     // Only a super admin may disable system-issued Daily Rewards coupons
     // (owner decision 2026-09-27), and the other brake is a service setting.

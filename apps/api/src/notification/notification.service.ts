@@ -26,6 +26,8 @@ export type NotificationDispatchStatus =
   | 'skipped_opted_out'
   | 'skipped_no_verified_email'
   | 'skipped_unknown_user'
+  /** The event does not list `email` in its catalog `channels`. */
+  | 'skipped_channel'
   | 'failed';
 
 export interface NotificationDispatchResult {
@@ -45,6 +47,19 @@ export interface NotificationDispatchInput {
 }
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+/**
+ * The delivery ledger's per-channel claim key. Exported so a scheduled sender
+ * (the GoGoPass trial reminder) can ask "was this occurrence already recorded?"
+ * with exactly the key this service writes, instead of a second copy of it.
+ */
+export function notificationDeliveryIdempotencyKey(
+  event: NotificationEventKey,
+  channel: string,
+  occurrenceId: string,
+): string {
+  return `${event}:${channel}:${occurrenceId}`;
+}
 
 function isDuplicateKeyError(err: unknown): boolean {
   return (
@@ -178,7 +193,11 @@ export class NotificationService {
         user_id: new Types.ObjectId(userId),
         event_key: input.event,
         channel: NOTIFICATION_ACTIVITY_CHANNEL,
-        idempotency_key: `${input.event}:${NOTIFICATION_ACTIVITY_CHANNEL}:${occurrenceId}`,
+        idempotency_key: notificationDeliveryIdempotencyKey(
+          input.event,
+          NOTIFICATION_ACTIVITY_CHANNEL,
+          occurrenceId,
+        ),
         status: 'sent',
         sent_at: new Date(),
         // Stored so the list can re-render this sentence later, in whatever
@@ -253,7 +272,11 @@ export class NotificationService {
       return;
     }
 
-    const idempotencyKey = `${input.event}:push:${occurrenceId}`;
+    const idempotencyKey = notificationDeliveryIdempotencyKey(
+      input.event,
+      'push',
+      occurrenceId,
+    );
     try {
       await this.deliveryModel.create({
         user_id: userObjectId,
@@ -309,6 +332,11 @@ export class NotificationService {
       this.logger.error(`Unknown notification event key: ${input.event}`);
       return { status: 'failed' };
     }
+    // `channels` lists the transports an event may use. A push-only event must
+    // not email a member just because they opted in to emails.
+    if (!definition.channels.includes('email')) {
+      return { status: 'skipped_channel' };
+    }
 
     const occurrenceId = input.occurrenceId?.trim() ?? '';
     if (!occurrenceId) {
@@ -349,7 +377,11 @@ export class NotificationService {
       }
     }
 
-    const idempotencyKey = `${input.event}:email:${occurrenceId}`;
+    const idempotencyKey = notificationDeliveryIdempotencyKey(
+      input.event,
+      'email',
+      occurrenceId,
+    );
     try {
       await this.deliveryModel.create({
         user_id: userObjectId,

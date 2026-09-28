@@ -47,6 +47,40 @@ import {
   WalletAdjustmentSchema,
 } from '../src/admin/wallets/schemas/wallet-adjustment.schema';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
+import {
+  GoGoPassBenefitRedemption,
+  GoGoPassBenefitRedemptionSchema,
+} from '../src/withdraw/schemas/gogopass-benefit-redemption.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from '../src/admin/membership/schemas/membership.schema';
+import { GoGoPassIndexReadinessService } from '../src/customer-billing/gogopass-index-readiness.service';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from '../src/customer-billing/revenuecat.types';
+
+/**
+ * GoGoPass switched off: no tier and no products make
+ * `revenueCatBenefitMembershipFilter` match nothing, so no membership is found
+ * and no fee waiver is ever applied (fail closed). This spec asserts balance
+ * aggregation; the waiver paths are covered by the gogopass-*.e2e-spec.ts files.
+ */
+const gogopassDisabledOptions: RevenueCatOptions = {
+  acceptedEnvironment: 'production',
+  apiBaseUrl: 'https://api.revenuecat.invalid/v1',
+  apiKey: '',
+  enabled: false,
+  entitlementId: '',
+  pilotUserIds: [],
+  productIds: [],
+  purchaseOpensAt: null,
+  restoreBehavior: 'keep_original',
+  tierId: '',
+  webhookAuthorization: '',
+  webhookHmacSecret: '',
+};
 
 /**
  * Integration test for the withdraw balance aggregation (checkWithdraw) against
@@ -105,6 +139,13 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             name: WalletAdjustment.name,
             schema: WalletAdjustmentSchema,
           },
+          // The GoGoPass withdrawal fee waiver reads the member's row and the
+          // month's redemptions (withdraw.service.ts resolveGoGoPassWithdrawalBenefit).
+          {
+            name: GoGoPassBenefitRedemption.name,
+            schema: GoGoPassBenefitRedemptionSchema,
+          },
+          { name: Membership.name, schema: MembershipSchema },
         ]),
       ],
       providers: [
@@ -151,6 +192,14 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
               .fn()
               .mockResolvedValue(resolveMarketAvailability([])),
           },
+        },
+        // The GoGoPass fee waiver added two more required dependencies. With
+        // the options above no membership ever matches, so the readiness check
+        // is never reached; the double only lets Nest construct the service.
+        { provide: REVENUECAT_OPTIONS, useValue: gogopassDisabledOptions },
+        {
+          provide: GoGoPassIndexReadinessService,
+          useValue: { assertReady: jest.fn().mockResolvedValue(undefined) },
         },
       ],
     }).compile();

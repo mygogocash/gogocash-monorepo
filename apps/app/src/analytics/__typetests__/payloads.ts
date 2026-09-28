@@ -229,6 +229,54 @@ const coupon_copied = {
   source_section: "shop_detail",
 } satisfies EventPayloadMap["coupon_copied"];
 
+// GoGoPass (billing/gogopassTelemetry.ts) — closed values only, no price or ids.
+const gogopass_entry_viewed = {
+  surface: "withdraw_fee",
+} satisfies EventPayloadMap["gogopass_entry_viewed"];
+
+const gogopass_entry_tapped = {
+  surface: "more_tile",
+} satisfies EventPayloadMap["gogopass_entry_tapped"];
+
+const gogopass_paywall_viewed = {
+  surface: "direct",
+  trial_eligible: true,
+  value_card_shown: false,
+} satisfies EventPayloadMap["gogopass_paywall_viewed"];
+
+const gogopass_period_toggled = {
+  period: "annual",
+} satisfies EventPayloadMap["gogopass_period_toggled"];
+
+const gogopass_purchase_started = {
+  period: "monthly",
+  trial: true,
+} satisfies EventPayloadMap["gogopass_purchase_started"];
+
+const gogopass_purchase_result = {
+  outcome: "pending",
+  error_code: "payment_pending",
+} satisfies EventPayloadMap["gogopass_purchase_result"];
+
+const gogopass_restore_result = {
+  outcome: "not_found",
+  error_code: "entitlement_pending",
+} satisfies EventPayloadMap["gogopass_restore_result"];
+
+const gogopass_manage_opened = {
+  store: "app_store",
+} satisfies EventPayloadMap["gogopass_manage_opened"];
+
+const gogopass_plan_change_result = {
+  from: "monthly",
+  to: "annual",
+  outcome: "changed",
+} satisfies EventPayloadMap["gogopass_plan_change_result"];
+
+const gogopass_upsell_dismissed = {
+  surface: "quest_award",
+} satisfies EventPayloadMap["gogopass_upsell_dismissed"];
+
 void [
   page_view,
   merchant_category_select,
@@ -268,4 +316,14 @@ void [
   referral_invite_landed,
   coupon_viewed,
   coupon_copied,
+  gogopass_entry_viewed,
+  gogopass_entry_tapped,
+  gogopass_paywall_viewed,
+  gogopass_period_toggled,
+  gogopass_purchase_started,
+  gogopass_purchase_result,
+  gogopass_restore_result,
+  gogopass_manage_opened,
+  gogopass_plan_change_result,
+  gogopass_upsell_dismissed,
 ];
