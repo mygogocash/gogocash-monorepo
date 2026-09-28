@@ -300,6 +300,102 @@ describe('OptimiseService', () => {
     });
   });
 
+  describe('shared gateway budget', () => {
+    function withGateway(service: OptimiseService, acquire: jest.Mock) {
+      Object.assign(service, { gateway: { acquire } });
+      return acquire;
+    }
+    const busy = () =>
+      new BadGatewayException({
+        code: 'OPTIMISE_UPSTREAM_ERROR',
+        upstreamStatusCode: 429,
+      });
+    const mintReq = {
+      userId: '5f9d5510aaaaaaaaaaaaaaaa',
+      offerId: 1001,
+      merchantId: 778,
+      targetUrl: 'https://acme.example',
+    };
+
+    it('given a Shop Now mint > then takes an interactive slot', async () => {
+      const { service, deeplinkModel } = makeService();
+      const acquire = withGateway(
+        service,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      mockedAxios.get.mockResolvedValue({
+        data: { deeplinkUrl: 'https://track.optimise/c/1001' },
+        headers: {},
+      });
+      deeplinkModel.create.mockImplementation(async (doc) => doc);
+
+      await service.createTrackingLink(mintReq);
+
+      expect(acquire).toHaveBeenCalledWith('interactive');
+    });
+
+    it('given an empty gateway bucket > then a mint fails fast with the retryable 502 and never calls Optimise', async () => {
+      const { service, deeplinkModel } = makeService();
+      withGateway(service, jest.fn().mockRejectedValue(busy()));
+
+      await expect(service.createTrackingLink(mintReq)).rejects.toMatchObject({
+        response: { code: 'OPTIMISE_UPSTREAM_ERROR', upstreamStatusCode: 429 },
+      });
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+
+    it('given the catalogue sync > then pages as a background caller', async () => {
+      const { service } = makeService();
+      const acquire = withGateway(
+        service,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      mockedAxios.get.mockResolvedValue({ data: [], headers: {} });
+
+      await service.fetchAllCampaigns();
+
+      expect(acquire).toHaveBeenCalledWith('background');
+    });
+
+    it('given the conversions pull > then pages as a background caller', async () => {
+      const { service } = makeService();
+      const acquire = withGateway(
+        service,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      mockedAxios.get.mockResolvedValue({ data: [], headers: {} });
+
+      await service.getConversions('2026-09-01', '2026-09-02');
+
+      expect(acquire).toHaveBeenCalledWith('background');
+    });
+
+    it('given an admin single-offer lookup > then it is interactive and a busy bucket is a non-fatal miss', async () => {
+      const { service } = makeService();
+      const acquire = withGateway(service, jest.fn().mockRejectedValue(busy()));
+
+      await expect(service.findOfferByOfferId(1001)).resolves.toBeNull();
+      expect(acquire).toHaveBeenCalledWith('interactive');
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it('given a background lookup > then waits as a background caller and surfaces a give-up when asked', async () => {
+      const { service } = makeService();
+      const acquire = withGateway(service, jest.fn().mockRejectedValue(busy()));
+
+      await expect(
+        service.findOfferByOfferId(1001, {
+          background: true,
+          throwOnRequestError: true,
+        }),
+      ).rejects.toMatchObject({
+        response: { code: 'OPTIMISE_UPSTREAM_ERROR', upstreamStatusCode: 429 },
+      });
+      expect(acquire).toHaveBeenCalledWith('background');
+    });
+  });
+
   describe('httpGet auth + error safety', () => {
     it('sends the api key in the lowercase apikey header', async () => {
       const { service } = makeService();

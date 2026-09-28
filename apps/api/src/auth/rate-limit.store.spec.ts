@@ -15,6 +15,7 @@ import {
   MemoryRateLimitHitStore,
   RateLimitHitStore,
   setSharedRateLimitStore,
+  sharedRateLimitStore,
 } from './rate-limit.store';
 
 afterEach(() => {
@@ -338,5 +339,14 @@ describe('RateLimitSharedModule', () => {
     ).toThrow(HttpException);
 
     module.onModuleDestroy();
+  });
+});
+
+describe('sharedRateLimitStore', () => {
+  it('is undefined until RateLimitSharedModule installs a store, then returns that store', () => {
+    expect(sharedRateLimitStore()).toBeUndefined();
+    const store = new MemoryRateLimitHitStore();
+    setSharedRateLimitStore(store);
+    expect(sharedRateLimitStore()).toBe(store);
   });
 });

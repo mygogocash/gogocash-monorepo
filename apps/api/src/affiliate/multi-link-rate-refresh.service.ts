@@ -35,19 +35,6 @@ type RefreshFailure =
 const PARTNER_SOURCES: OfferSource[] = ['involve', 'optimise', 'accesstrade'];
 
 /**
- * Minimum gap between this job's own lookups, per partner (#2881).
- *
- * Optimise's gateway caps the whole account at 5 requests a minute, and the
- * cap is shared with customer Shop Now taps on every process (the per-process
- * throttle in OptimiseService cannot see the other service). Taking at most
- * one request a minute leaves four for customers. Partners without such a cap
- * are not paced.
- */
-const PARTNER_LOOKUP_MIN_INTERVAL_MS: Partial<Record<string, number>> = {
-  optimise: 60_000,
-};
-
-/**
  * Daily rate refresh for shops with more than one live partner link — the
  * inputs a partner auto-pick compares. Each link is refreshed through its own
  * partner's single-link lookup and the outcome is saved on the link
@@ -76,11 +63,9 @@ export class MultiLinkRateRefreshService {
       ).values(),
     ];
 
-    // Per run: when this job last called each paced partner.
-    const lastLookupAt = new Map<string, number>();
     const failed: MultiLinkRefreshReport['failed'] = [];
     for (const link of links) {
-      const code = await this.refreshLink(link, now, lastLookupAt);
+      const code = await this.refreshLink(link, now);
       if (code) {
         failed.push({
           offerId: String(link._id),
@@ -109,9 +94,8 @@ export class MultiLinkRateRefreshService {
   private async refreshLink(
     link: MultiLinkCandidate,
     now: Date,
-    lastLookupAt: Map<string, number>,
   ): Promise<RefreshFailure | null> {
-    const outcome = await this.fetchRates(link, now, lastLookupAt);
+    const outcome = await this.fetchRates(link, now);
     // `partner_last_synced_at` is the last SUCCESS (#2881). A failure records
     // only its state and code, so a link that fails every day does not look
     // freshly synced, and its stored rates keep their real age.
@@ -140,18 +124,24 @@ export class MultiLinkRateRefreshService {
   private async fetchRates(
     link: MultiLinkCandidate,
     now: Date,
-    lastLookupAt: Map<string, number>,
   ): Promise<{ patch: Record<string, unknown> } | { failure: RefreshFailure }> {
     const source = String(link.source);
     const provider = this.providers.providerFor(source);
     if (!provider || !provider.isEnabled()) {
       return { failure: 'provider_not_configured' };
     }
-    await this.paceLookup(source, lastLookupAt);
     try {
       const refreshed = await provider.refreshOffer(lookupOffer(link), {
         // #2881: an outage must not be saved as "partner has no rates".
         surfaceRequestErrors: true,
+        // #2881 gap 6: Optimise caps the whole account at 5 requests a minute,
+        // shared with customer Shop Now taps on every process. This job is a
+        // background caller of that shared Mongo budget: it waits (with
+        // backoff) for a slot and takes at most the background share, 2 a
+        // minute across all background work, so customers keep at least 3
+        // (optimise-gateway-throttle.ts). A budget that stays exhausted is a
+        // request failure. Partners without such a cap ignore the flag.
+        background: true,
       });
       if (!refreshed)
         return { failure: 'provider_no_confirmed_commercial_data' };
@@ -170,25 +160,6 @@ export class MultiLinkRateRefreshService {
       );
       return { failure: 'provider_request_failed' };
     }
-  }
-
-  /** Waits until this job may call `source` again (see the interval table). */
-  private async paceLookup(
-    source: string,
-    lastLookupAt: Map<string, number>,
-  ): Promise<void> {
-    const interval = PARTNER_LOOKUP_MIN_INTERVAL_MS[source];
-    if (!interval) return;
-    const last = lastLookupAt.get(source);
-    if (last !== undefined) {
-      const remaining = interval - (Date.now() - last);
-      if (remaining > 0) await this.wait(remaining);
-    }
-    lastLookupAt.set(source, Date.now());
-  }
-
-  private wait(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }
 

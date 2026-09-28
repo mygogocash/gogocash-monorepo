@@ -134,6 +134,22 @@ describe('OptimiseAffiliateProvider', () => {
       });
     });
 
+    it('given a background refresh > then asks the lookup to wait for the shared gateway budget', async () => {
+      const service = makeService();
+      service.findOfferByOfferId.mockResolvedValue(null);
+      const provider = new OptimiseAffiliateProvider(service as never);
+
+      await provider.refreshOffer(
+        { offer_id: 1001 },
+        { surfaceRequestErrors: true, background: true },
+      );
+
+      expect(service.findOfferByOfferId).toHaveBeenCalledWith(1001, {
+        throwOnRequestError: true,
+        background: true,
+      });
+    });
+
     it('returns null when the live lookup misses', async () => {
       const service = makeService();
       service.findOfferByOfferId.mockResolvedValue(null);
