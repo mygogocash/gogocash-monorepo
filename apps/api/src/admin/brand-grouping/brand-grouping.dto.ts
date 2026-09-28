@@ -17,7 +17,7 @@ import {
 } from 'class-validator';
 
 /** Largest grouping one request may make; a brand rarely has more links. */
-export const BRAND_GROUPING_MAX_LINKS = 50;
+const BRAND_GROUPING_MAX_LINKS = 50;
 
 export class PreviewBrandGroupingDto {
   @ApiProperty({ description: 'Market being grouped (ISO-2, e.g. TH)' })

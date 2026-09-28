@@ -1,9 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import { Schema as MongooseSchema, Types } from 'mongoose';
 
 import type { CategoryMediaAsset } from 'src/offer/schemas/category.schema';
 
-export type BrandGroupingDocument = HydratedDocument<BrandGrouping>;
 
 export type BrandGroupingStatus = 'applied' | 'undone';
 
