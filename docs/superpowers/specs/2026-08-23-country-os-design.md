@@ -500,7 +500,7 @@ Today `APP_CHROME_SLOTS` is four cells. `app-chrome.ts` says "GoGoPass / GoGoTra
 | --- | --- | --- |
 | `feature.gogopass` | `hidden` / `live` | `EXPO_PUBLIC_ENABLE_GOGOPASS === "0"` hides in every market |
 | `feature.gototrack` | `hidden` / `live` | `resolveGoGoTrackMode` (iOS always hidden; production Android catalog-only unless `EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG=1`) |
-| `feature.referral` | `hidden` / `live` | `EXPO_PUBLIC_ENABLE_REFERRAL_REWARD` (reward surface, not invite) |
+| `feature.referral` | `hidden` / `live` | none — the build-time referral-reward flag gated nothing after the ฿20 reward was retired and was removed 2026-09-29 |
 | `feature.credit_score` | `hidden` / `live` | `EXPO_PUBLIC_ENABLE_CREDIT_SCORE` |
 | `feature.missing_order` | `hidden` / `live` | `EXPO_PUBLIC_MISSING_ORDER_EVIDENCE === "1"` **and** web (fail-closed) |
 

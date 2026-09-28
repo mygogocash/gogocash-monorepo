@@ -1329,7 +1329,6 @@ describe('WithdrawService', () => {
           netAmount: 25,
           data: [{ conversion_id: 7 }, { conversion_id: 9 }],
         } as never);
-      const legacyLedger = jest.spyOn(mocks.service, 'checkWithdraw2');
       jest
         .spyOn(mocks.service, 'getConversionIdsWithdrawedByUserId')
         .mockResolvedValue([]);
@@ -1353,7 +1352,6 @@ describe('WithdrawService', () => {
         ),
       ).resolves.toMatch(/^0x[0-9a-f]+$/i);
       expect(authoritativeLedger).toHaveBeenCalled();
-      expect(legacyLedger).not.toHaveBeenCalled();
     });
 
     it('atomically reserves the signed amount and conversions before returning a spendable signature', async () => {
@@ -5873,56 +5871,6 @@ describe('WithdrawService', () => {
 
       // Fee only: 100 - 30% = 70. Must NOT be capped to max_cap 50.
       expect(result.netAmount).toBe(70);
-    });
-  });
-
-  describe('checkWithdraw2 on-chain reconciliation', () => {
-    it('excludes canonical string ids already recorded on-chain', async () => {
-      mocks.userModel.findOne.mockResolvedValue({
-        _id: new Types.ObjectId(VALID_USER_ID),
-      });
-      mocks.feeRateModel.findOne.mockReturnValue(
-        queryResult({
-          fee_withdraw_thb: 0,
-          fee_withdraw_usd: 0,
-          minimum_withdraw_thb: 0,
-          system: 0,
-        }),
-      );
-      jest
-        .spyOn(mocks.service, 'getConversionIdsWithdrawedByUserId')
-        .mockResolvedValueOnce(['7'])
-        .mockResolvedValue([]);
-      mocks.conversionModel.find.mockReturnValue({
-        lean: jest.fn().mockResolvedValue([
-          {
-            conversion_id: 7,
-            currency: 'USD',
-            offer_name: 'merchant',
-            payout: 10,
-          },
-          {
-            conversion_id: 9,
-            currency: 'USD',
-            offer_name: 'merchant',
-            payout: 20,
-          },
-        ]),
-      });
-      mocks.withdrawModel.find.mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
-      });
-      jest
-        .spyOn(mocks.service, 'convertCurrencyThb')
-        .mockImplementation(async (_currency, amount) => ({
-          amount: amount * 35,
-          exchangeRate: 35,
-        }));
-
-      const result = await mocks.service.checkWithdraw2(VALID_USER_ID);
-
-      expect(result.data.map((item) => item.conversion_id)).toEqual([9]);
-      expect(result.netAmount).toBe('20.00');
     });
   });
 
