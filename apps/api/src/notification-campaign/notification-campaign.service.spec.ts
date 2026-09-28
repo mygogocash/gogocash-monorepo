@@ -276,6 +276,25 @@ describe('campaign contract projection', () => {
   });
 });
 
+describe('list switches (#2886)', () => {
+  it('reports sending as off unless the flag is exactly 1', async () => {
+    const h = harness();
+    await expect(h.service.list('TH')).resolves.toMatchObject({
+      sending_enabled: false,
+    });
+
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = 'true';
+    await expect(h.service.list('TH')).resolves.toMatchObject({
+      sending_enabled: false,
+    });
+
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    await expect(h.service.list('TH')).resolves.toMatchObject({
+      sending_enabled: true,
+    });
+  });
+});
+
 describe('audience scoping', () => {
   it('refuses an audience naming a market other than the CMS scope', async () => {
     const h = harness();

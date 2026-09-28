@@ -85,6 +85,24 @@ not-a-kill-switch with a reason in `apps/api/src/audit/kill-switch-inventory.spe
 That guard exists because this table silently missed six switches, three of
 which describe themselves as kill switches in their own doc comments.
 
+## What admins see: the Feature status page
+
+Admin → **Feature status** (`GET /admin/feature-status`, every admin role,
+read-only) lists the server switches an admin runs into, in plain words:
+campaign sending (`NOTIFICATION_CAMPAIGNS_ENABLED`), quest revisions
+(`QUEST_REVISION_WORKFLOW_ENABLED`), brand affiliate linking
+(`BRAND_AFFILIATE_INDEXES_READY`) and missing-order proof uploads
+(`MISSING_ORDER_EVIDENCE_ENABLED`). The screens those switches gate read the
+same view and disable their controls with a reason instead of answering 503
+(#2886).
+
+Each entry calls the owning module's own predicate, never the variable, because
+the spellings differ (`1` for campaigns and evidence, `true` for the other
+two). When you add a switch that disables an admin control, add it to
+`FEATURES` in `apps/api/src/admin/feature-status/feature-status.service.ts`
+too. This view shows state only; switching is still an engineering step with
+the prerequisites in the table above.
+
 ## Referral payouts — two gates, and only one can start them
 
 Referral bonus payouts are gated **twice**. Both must allow a payout; either

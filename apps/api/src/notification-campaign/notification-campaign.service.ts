@@ -309,6 +309,7 @@ export class NotificationCampaignService {
       .lean()) as unknown as CampaignRow[];
     return {
       campaigns: (rows ?? []).map(toContract),
+      sending_enabled: areNotificationCampaignsEnabled(),
       inbox_enabled: isCampaignInboxEnabled(),
       promo_updates_enabled: arePromoUpdatesEnabled(),
     };

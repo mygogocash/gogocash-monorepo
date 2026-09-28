@@ -353,6 +353,11 @@ export type NotificationCampaignRetractInput = {
 
 export type NotificationCampaignListResponse = {
   campaigns: NotificationCampaign[];
+  /**
+   * `NOTIFICATION_CAMPAIGNS_ENABLED` on this API. The composer disables Send
+   * with a reason when false, instead of letting the send answer 503 (#2886).
+   */
+  sending_enabled?: boolean;
   /** `CAMPAIGN_INBOX_ENABLED` on this API. The composer locks In-app when false. */
   inbox_enabled?: boolean;
   /** `PROMO_UPDATES_ENABLED` on this API. The composer locks Promotional when false. */

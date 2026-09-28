@@ -34,12 +34,14 @@ describe("fetchAdminNotificationCampaigns", () => {
     client.get.mockResolvedValue({
       data: {
         campaigns: [CAMPAIGN],
+        sending_enabled: true,
         inbox_enabled: true,
         promo_updates_enabled: false,
       },
     });
     await expect(fetchAdminNotificationCampaigns("VN")).resolves.toEqual({
       campaigns: [CAMPAIGN],
+      sendingEnabled: true,
       inboxEnabled: true,
       promoUpdatesEnabled: false,
     });
@@ -50,10 +52,11 @@ describe("fetchAdminNotificationCampaigns", () => {
 
   it("reads a missing or non-boolean switch as off (fail closed)", async () => {
     client.get.mockResolvedValue({
-      data: { campaigns: "nope", inbox_enabled: "1" },
+      data: { campaigns: "nope", sending_enabled: "1", inbox_enabled: "1" },
     });
     await expect(fetchAdminNotificationCampaigns()).resolves.toEqual({
       campaigns: [],
+      sendingEnabled: false,
       inboxEnabled: false,
       promoUpdatesEnabled: false,
     });

@@ -19,6 +19,20 @@ const api = vi.hoisted(() => ({
 const fetchOffersListMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+const featureStatus = vi.hoisted(() => ({ evidenceEnabled: true }));
+vi.mock("@/lib/api/featureStatusApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/featureStatusApi")>()),
+  useFeatureStatus: () => ({
+    data: [
+      {
+        key: "missing_order_evidence",
+        label: "Customer proof on missing-order claims",
+        enabled: featureStatus.evidenceEnabled,
+        whenOff: "Customers cannot attach proof yet.",
+      },
+    ],
+  }),
+}));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     countrySet: "all",
