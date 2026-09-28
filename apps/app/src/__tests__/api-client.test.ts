@@ -220,6 +220,83 @@ describe("GoGoCash mobile API client", () => {
     });
   });
 
+  // #2760 — a GET against an API that accepts the connection but never answers
+  // used to hang forever, leaving the screen on its loading state with no retry.
+  it("mobile api client > given a GET that never answers > then it fails as a NETWORK_ERROR after the request timeout", async () => {
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      requestTimeoutMs: 20,
+      sessionStore: createSessionStore(null),
+    });
+
+    const error = await client.get("/user/profile").catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "NETWORK_ERROR", status: 0 });
+    expect((error as ApiError).cause).toMatchObject({ name: "TimeoutError" });
+    // The caller's init is untouched: no signal is injected into the request.
+    expect((fetchImpl.mock.calls[0] as unknown[])[1]).not.toHaveProperty(
+      "signal",
+    );
+  });
+
+  it("mobile api client > given a GET whose body never finishes > then it also times out", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        text: () => new Promise<string>(() => {}),
+      })) as unknown as typeof fetch,
+      requestTimeoutMs: 20,
+      sessionStore: createSessionStore(null),
+    });
+
+    await expect(client.get("/user/profile")).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+    });
+  });
+
+  it("mobile api client > given a slow POST > then it is never cut off by the read timeout", async () => {
+    // A client-side timeout cannot tell whether a mutation landed, so writes
+    // keep waiting for the server instead of inviting a duplicate submit.
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            setTimeout(() => resolve(Response.json({ ok: true })), 60);
+          }),
+      ) as unknown as typeof fetch,
+      requestTimeoutMs: 20,
+      sessionStore: createSessionStore(null),
+    });
+
+    await expect(client.post("/withdraw", { amount: 1 })).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it("mobile api client > given a GET that answers inside the timeout > then no timer is left behind", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = createMobileApiClient({
+        baseUrl: "https://api-staging.gogocash.co",
+        fetchImpl: vi.fn(async () => Response.json({ ok: true })),
+        requestTimeoutMs: 20,
+        sessionStore: createSessionStore(null),
+      });
+
+      await expect(client.get("/offers")).resolves.toEqual({ ok: true });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("mobile api client > given a form-data upload whose fetch rejects > then the NETWORK_ERROR keeps the original cause", async () => {
     const transportFailure = new TypeError("Load failed");
     const client = createMobileApiClient({

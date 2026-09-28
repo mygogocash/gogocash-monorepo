@@ -225,6 +225,46 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     });
   });
 
+  // #2760 — an unreachable API must answer the screen's service-unavailable
+  // state, not a raw transport TypeError the screen can only call "system".
+  it("given the API is unreachable > then rejects with the service-unavailable kind", async () => {
+    const transportFailure = new TypeError("Failed to fetch");
+    const error = await exchangeFirebaseIdToken({
+      apiUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn().mockRejectedValue(transportFailure),
+      idToken: "firebase-id-token",
+    }).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(FirebaseLoginExchangeError);
+    expect(error).toMatchObject({ kind: "service-unavailable", status: 0 });
+    expect((error as Error).cause).toBe(transportFailure);
+  });
+
+  it("given the caller aborts > then the AbortError is rethrown untouched", async () => {
+    const abort = new Error("aborted");
+    abort.name = "AbortError";
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl: vi.fn().mockRejectedValue(abort),
+        idToken: "firebase-id-token",
+      }),
+    ).rejects.toBe(abort);
+  });
+
+  it("given a 200 whose body is JSON null > then fails as a missing session, not a TypeError", async () => {
+    const error = await exchangeFirebaseIdToken({
+      apiUrl: "https://api-staging.gogocash.co",
+      fetchImpl: okFetch(null as never),
+      idToken: "firebase-id-token",
+    }).catch((caught) => caught);
+
+    expect(error).not.toBeInstanceOf(TypeError);
+    expect((error as Error).message).toBe(
+      "Backend login response is missing the session token.",
+    );
+  });
+
   it("returns the mapped session on success", async () => {
     const session = await exchangeFirebaseIdToken({
       apiUrl: "https://api-staging.gogocash.co",
