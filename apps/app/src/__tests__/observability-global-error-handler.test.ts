@@ -116,6 +116,91 @@ describe("observability global error handler", () => {
     expect(errors.base).toHaveBeenCalledWith(error, true);
   });
 
+  it("given a fatal error > then the PostHog SDK queue is flushed before the previous handler runs", async () => {
+    const errors = installErrorUtils();
+    const { initObservability, registerAnalyticsAdapter } =
+      await loadObservability();
+    const { createPostHogAdapter } = await import(
+      "@mobile/analytics/destinations/posthog"
+    );
+    const order: string[] = [];
+    const client = {
+      capture: vi.fn(),
+      captureException: vi.fn(() => order.push("capture")),
+      identify: vi.fn(),
+      reset: vi.fn(),
+      flush: vi.fn(() => {
+        order.push("flush");
+      }),
+    };
+    errors.base.mockImplementation(() => {
+      order.push("previous");
+    });
+    registerAnalyticsAdapter(createPostHogAdapter(client));
+
+    initObservability();
+    errors.raise(new Error("fatal"), true);
+
+    expect(client.flush).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["capture", "flush", "previous"]);
+  });
+
+  it("given a non-fatal error > then the queue is not flushed", async () => {
+    const errors = installErrorUtils();
+    const { initObservability, registerAnalyticsAdapter } =
+      await loadObservability();
+    const flush = vi.fn();
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: vi.fn(),
+      captureException: vi.fn(),
+      flush,
+    });
+
+    initObservability();
+    errors.raise(new Error("soft"), false);
+
+    expect(flush).not.toHaveBeenCalled();
+  });
+
+  it("given the flush throws or rejects > then the previous handler still runs and nothing escapes", async () => {
+    const errors = installErrorUtils();
+    const { initObservability, registerAnalyticsAdapter } =
+      await loadObservability();
+    const flush = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error("flush threw");
+      })
+      .mockImplementationOnce(() => Promise.reject(new Error("flush rejected")));
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: vi.fn(),
+      captureException: vi.fn(),
+      flush,
+    });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+
+    try {
+      initObservability();
+      const first = new Error("fatal one");
+      const second = new Error("fatal two");
+      expect(() => errors.raise(first, true)).not.toThrow();
+      expect(() => errors.raise(second, true)).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(flush).toHaveBeenCalledTimes(2);
+      expect(errors.base.mock.calls).toEqual([
+        [first, true],
+        [second, true],
+      ]);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
   it("given web (no ErrorUtils) > then observability starts without a global handler", async () => {
     delete globals.ErrorUtils;
     const { initObservability } = await loadObservability();

@@ -37,5 +37,7 @@ export function createPostHogAdapter(
         client.reset();
       }
     },
+    flush: () =>
+      typeof client.flush === "function" ? client.flush() : undefined,
   };
 }
