@@ -65,6 +65,8 @@ import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
+import { FeatureStatusController } from './feature-status/feature-status.controller';
+import { FeatureStatusService } from './feature-status/feature-status.service';
 
 // Phase 5: Subscriptions
 import { SubscriptionsController } from './subscriptions/subscriptions.controller';
@@ -381,6 +383,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CreditScoresController,
     MembershipController,
     TrackingLinksController,
+    FeatureStatusController,
     SubscriptionsController,
     DiscoverController,
     SearchController,
@@ -410,6 +413,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     ReferralsService,
     MembershipService,
     TrackingLinksService,
+    FeatureStatusService,
     SubscriptionsService,
     DiscoverService,
     SearchService,

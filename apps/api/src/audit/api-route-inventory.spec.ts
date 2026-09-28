@@ -583,6 +583,9 @@ describe('API route inventory', () => {
     //   GET /admin/tracking-links (+1 path, +1 total, +1 role_gated) —
     //   `viewer` + RateLimitGuard like withdraw-all, market-scoped, every
     //   read audited as tracking_link.list_viewed.
+    // 2026-09-28: #2886 adds FeatureStatusController (+1 controller) with
+    //   GET /admin/feature-status (+1 path, +1 total, +1 role_gated) —
+    //   `viewer`; booleans and fixed copy only, never a variable's value.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -592,12 +595,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 592,
-      controllers: 95,
-      paths: 512,
+      total: 593,
+      controllers: 96,
+      paths: 513,
       public: 96,
       authenticated: 136,
-      role_gated: 353,
+      role_gated: 354,
       partner_scoped: 1,
       internal: 6,
     });
