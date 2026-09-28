@@ -589,6 +589,74 @@ describe('BrandPagesService', () => {
       expect(page.info.top_brands).toBe(true);
     });
 
+    it('given Lazada TH with two live links > then the page suggests the higher rate, reads the rate-check fields, and saves nothing', async () => {
+      useOffers((o) =>
+        String(o._id) === String(LAZ_AT)
+          ? {
+              commission_store: 2.4,
+              partner_last_sync_state: 'failed',
+              partner_last_sync_error: 'provider_request_failed',
+            }
+          : {},
+      );
+
+      const page = await service.get(String(LAZADA), 'TH', HQ_ACCESS);
+
+      expect(page.link_suggestions).toHaveLength(1);
+      expect(page.link_suggestions[0]).toMatchObject({
+        country: 'TH',
+        suggested_offer_id: String(LAZ_AT),
+        current_main_offer_id: null,
+        matches_main: false,
+        reason: 'highest_rate',
+        rates_comparable: false,
+      });
+      expect(page.link_suggestions[0].candidates[0].warnings).toEqual([
+        'rate_check_failed',
+      ]);
+      const calls = offerModel.find.mock.calls;
+      const projection = calls[calls.length - 1]?.[1] as string;
+      expect(projection).toContain('partner_last_sync_state');
+      expect(projection).toContain('consecutive_mint_failures');
+      expect(brandModel.updateOne).not.toHaveBeenCalled();
+      expect(offerModel.updateMany).not.toHaveBeenCalled();
+      expect(adminService.updateOffer).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    });
+
+    it('given Shopee TH where the switched-off KOL link has the top rate > then the live main link is the suggestion', async () => {
+      const page = await service.get(String(SHOPEE), 'TH', HQ_ACCESS);
+
+      expect(page.link_suggestions[0]).toMatchObject({
+        suggested_offer_id: String(CPS),
+        matches_main: true,
+        reason: 'only_eligible_link',
+      });
+      const kol = page.link_suggestions[0].candidates.find(
+        (c) => c.offer_id === String(KOL),
+      );
+      expect(kol?.excluded_reason).toBe('not_live');
+    });
+
+    it('given the All tab > then there is one suggestion per country with more than one link', async () => {
+      const page = await service.get(String(SHOPEE), 'ALL', HQ_ACCESS);
+
+      expect(page.link_suggestions.map((s) => s.country)).toEqual(['TH']);
+    });
+
+    it('given a country with one link > then no suggestion is shown', async () => {
+      const page = await service.get(String(SHOPEE), 'SG', HQ_ACCESS);
+
+      expect(page.link_suggestions).toEqual([]);
+    });
+
+    it('given the brands list > then the rate-check fields are not loaded for every offer', async () => {
+      await service.list({ country: 'TH' }, HQ_ACCESS);
+
+      const projection = offerModel.find.mock.calls[0]?.[1] as string;
+      expect(projection).not.toContain('partner_last_sync_state');
+    });
+
     it('given a brand with no programme in that country > then it is not found', async () => {
       await expect(
         service.get(String(LAZADA), 'SG', HQ_ACCESS),

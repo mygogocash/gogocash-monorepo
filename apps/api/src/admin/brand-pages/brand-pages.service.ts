@@ -43,6 +43,12 @@ import {
   type ProgrammeState,
   type ProgrammeView,
 } from './brand-page.util';
+import {
+  LINK_HEALTH_FIELDS,
+  suggestMainLink,
+  type LinkHealth,
+  type LinkSuggestion,
+} from './link-suggestion.util';
 
 const BRAND_FIELDS = BRAND_PAGE_BRAND_FIELDS;
 
@@ -59,7 +65,8 @@ type PageOffer = ProgrammeOffer & {
   offer_display_tags?: unknown;
   extra_store?: boolean;
   is_platform?: boolean;
-} & OfferMediaFields;
+} & OfferMediaFields &
+  LinkHealth;
 
 type PageBrand = BrandPageMedia & {
   _id: Types.ObjectId;
@@ -683,7 +690,10 @@ export class BrandPagesService {
     if (!brand) throw new NotFoundException('Brand not found.');
 
     const allOffers = (await this.offerModel
-      .find({ brand_id: new Types.ObjectId(brandId) }, OFFER_FIELDS)
+      .find(
+        { brand_id: new Types.ObjectId(brandId) },
+        `${OFFER_FIELDS} ${LINK_HEALTH_FIELDS}`,
+      )
       .lean()) as unknown as PageOffer[];
     const plain = allOffers.map((o) => programmeView(o));
     const countries = brandCountries(plain);
@@ -775,12 +785,34 @@ export class BrandPagesService {
       main_link: mainId ? this.mainLinkInfo(brand, country, mainId) : null,
       customer_rate:
         views.find((v) => v.offer_id === mainId)?.highest_rate ?? null,
+      link_suggestions: this.suggestions(ctx),
       countries_without_main: ctx.visible.filter(
         (c) =>
           !ctx.mainByCountry.get(c) &&
           serving(views, c).filter((v) => v.state === 'live').length > 1,
       ),
     };
+  }
+
+  /**
+   * The suggested main link (#2879) for this tab's country, or for every
+   * visible country on the All tab, wherever the brand has two or more links
+   * to choose from. Read-only: switching stays the admin's "Make main link".
+   */
+  private suggestions(ctx: PageContext): LinkSuggestion[] {
+    const byId = new Map(ctx.allOffers.map((o) => [idOf(o), o]));
+    const countries = ctx.country === ALL_VIEW ? ctx.visible : [ctx.country];
+    return countries
+      .map((c) => ({ country: c, links: serving(ctx.views, c) }))
+      .filter(({ links }) => links.length > 1)
+      .map(({ country, links }) =>
+        suggestMainLink({
+          country,
+          links,
+          currentMainId: ctx.mainByCountry.get(country) ?? null,
+          healthOf: (id) => byId.get(id) ?? {},
+        }),
+      );
   }
 
   private tabs(ctx: PageContext) {

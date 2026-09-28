@@ -11,7 +11,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { BrandPageView } from "@/types/brandPages";
+import type {
+  BrandPageView,
+  LinkSuggestionCandidate,
+} from "@/types/brandPages";
 
 const mocks = vi.hoisted(() => ({
   getBrandPage: vi.fn(),
@@ -562,5 +565,182 @@ describe("BrandCountryPageClient", () => {
     expect(
       screen.getByText("Comes with the shop-links work"),
     ).toBeInTheDocument();
+  });
+
+  describe("suggested main link (#2879)", () => {
+    const candidate = (
+      over: Partial<LinkSuggestionCandidate>,
+    ): LinkSuggestionCandidate => ({
+      offer_id: "o-talent",
+      name: "Lazada Talent (TH)",
+      partner: "Involve Asia",
+      source: "involve",
+      rate: 1.12,
+      total_approval_days: 75,
+      approval_is_default: false,
+      eligible: true,
+      excluded_reason: null,
+      warnings: [],
+      last_rate_check: {
+        state: "succeeded",
+        error: null,
+        last_success_at: "2026-09-28T05:00:00.000Z",
+      },
+      recent_tap_failures: 0,
+      last_tap_failure_at: null,
+      ...over,
+    });
+
+    const LAZADA_SUGGESTED: BrandPageView = {
+      ...LAZADA,
+      link_suggestions: [
+        {
+          country: "TH",
+          suggested_offer_id: "o-talent",
+          current_main_offer_id: null,
+          matches_main: false,
+          reason: "close_call_shorter_approval",
+          rates_comparable: false,
+          candidates: [
+            candidate({}),
+            candidate({
+              offer_id: "o-cps-l",
+              name: "Lazada - CPS",
+              partner: "Manual link",
+              source: "manual",
+              total_approval_days: 90,
+              warnings: ["rate_check_failed", "recent_tap_failures"],
+              last_rate_check: {
+                state: "failed",
+                error: "provider_request_failed",
+                last_success_at: null,
+              },
+              recent_tap_failures: 3,
+            }),
+            candidate({
+              offer_id: "o-kol",
+              name: "Lazada KOL",
+              rate: 9.5,
+              eligible: false,
+              excluded_reason: "not_live",
+            }),
+          ],
+        },
+      ],
+    };
+
+    const suggestionPanel = async () =>
+      within(
+        (
+          await screen.findByRole("heading", {
+            name: /Suggested main link · TH/,
+          })
+        ).closest("[data-link-suggestion]") as HTMLElement,
+      );
+
+    it("given a suggestion > then it names the link with its rate, approval and why, and marks its row, without saving anything", async () => {
+      mocks.getBrandPage.mockResolvedValue(LAZADA_SUGGESTED);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+
+      expect(
+        panel.getByText("Lazada Talent (TH)", { selector: "b" }),
+      ).toBeInTheDocument();
+      expect(
+        panel.getByText(/\(Involve Asia\) · 1\.12% · 75 days approval/),
+      ).toBeInTheDocument();
+      expect(
+        panel.getByText(/within 0\.1 point.*shorter total approval wins/i),
+      ).toBeInTheDocument();
+      expect(panel.getByText(/No main link for TH yet/)).toBeInTheDocument();
+      expect(
+        panel.getByText(/Nothing changes until an admin uses “Make main link”/),
+      ).toBeInTheDocument();
+      expect(
+        within(await programmeRow("Lazada Talent (TH)")).getByText("Suggested"),
+      ).toBeInTheDocument();
+      expect(
+        within(await programmeRow("Lazada - CPS")).queryByText("Suggested"),
+      ).toBeNull();
+      expect(mocks.setBrandMainLink).not.toHaveBeenCalled();
+    });
+
+    it("given links from different partners > then it warns the rates may not compare", async () => {
+      mocks.getBrandPage.mockResolvedValue(LAZADA_SUGGESTED);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+
+      expect(
+        panel.getByText(/partners report rates differently/i),
+      ).toBeInTheDocument();
+      expect(panel.getByText(/highest rate \(Max %\)/)).toBeInTheDocument();
+    });
+
+    it("given compared links > then each shows whether it was left out, and its rate check and failed taps", async () => {
+      mocks.getBrandPage.mockResolvedValue(LAZADA_SUGGESTED);
+      renderPage("b-lazada");
+      const panel = await suggestionPanel();
+      const row = (name: string) =>
+        within(
+          panel
+            .getByText(name, { selector: "[data-candidate-name]" })
+            .closest("[data-candidate]") as HTMLElement,
+        );
+
+      expect(
+        row("Lazada KOL").getByText(/Left out: switched off/),
+      ).toBeInTheDocument();
+      expect(
+        row("Lazada - CPS").getByText(
+          /Last rate check failed \(partner did not answer\)/,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        row("Lazada - CPS").getByText(/3 failed taps in a row/),
+      ).toBeInTheDocument();
+      expect(
+        row("Lazada Talent (TH)").getByText(/Rate checked 28 Sep 2026/),
+      ).toBeInTheDocument();
+    });
+
+    it("given the suggestion is already the main link > then it says so", async () => {
+      mocks.getBrandPage.mockResolvedValue({
+        ...SHOPEE,
+        link_suggestions: [
+          {
+            country: "TH",
+            suggested_offer_id: "o-cps",
+            current_main_offer_id: "o-cps",
+            matches_main: true,
+            reason: "only_eligible_link",
+            rates_comparable: true,
+            candidates: [
+              candidate({
+                offer_id: "o-cps",
+                name: "Shopee TH - CPS",
+                rate: 0.29,
+                total_approval_days: 105,
+              }),
+            ],
+          },
+        ],
+      });
+      renderPage();
+      const panel = await suggestionPanel();
+
+      expect(panel.getByText(/Already the main link/)).toBeInTheDocument();
+      expect(
+        panel.queryByText(/partners report rates differently/i),
+      ).toBeNull();
+    });
+
+    it("given no suggestion > then no suggestion panel shows", async () => {
+      renderPage();
+      await programmeRow("Shopee TH - CPS");
+
+      expect(
+        screen.queryByRole("heading", { name: /Suggested main link/ }),
+      ).toBeNull();
+    });
   });
 });
