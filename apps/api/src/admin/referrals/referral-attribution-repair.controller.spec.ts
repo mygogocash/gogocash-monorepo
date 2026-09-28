@@ -1,0 +1,51 @@
+import { ROLES_KEY } from '../roles.decorator';
+import { ReferralAttributionRepairController } from './referral-attribution-repair.controller';
+
+/**
+ * #2608 — who may repair a friend's inviter. Pinned by metadata because the
+ * failure this guards against is a role quietly dropped in a refactor.
+ */
+describe('attribution repair routes > who can reach them', () => {
+  const roleOf = (method: keyof ReferralAttributionRepairController) =>
+    Reflect.getMetadata(
+      ROLES_KEY,
+      ReferralAttributionRepairController.prototype[method],
+    );
+
+  it('keeps both writes at approver, like settling a claim', () => {
+    expect(roleOf('apply')).toEqual(['approver']);
+    expect(roleOf('undo')).toEqual(['approver']);
+  });
+
+  it('lets a viewer read history and preview, which write nothing', () => {
+    expect(roleOf('history')).toEqual(['viewer']);
+    expect(roleOf('preview')).toEqual(['viewer']);
+  });
+
+  it('takes the operator from the session, never the body', async () => {
+    const repairs = {
+      apply: jest.fn(async () => ({ status: 'applied' })),
+      undo: jest.fn(async () => ({ status: 'undone' })),
+    };
+    const controller = new ReferralAttributionRepairController(
+      repairs as never,
+    );
+    const req = { user: { sub: 'admin-7', username: 'ops' } } as never;
+
+    await controller.apply(
+      '507f1f77bcf86cd799439022',
+      { inviter: 'CODE1', reason: 'Ticket 1234' },
+      req,
+    );
+
+    expect(repairs.apply).toHaveBeenCalledWith(
+      '507f1f77bcf86cd799439022',
+      { inviter: 'CODE1', reason: 'Ticket 1234' },
+      { id: 'admin-7', label: 'ops' },
+      expect.anything(),
+    );
+    await expect(
+      controller.undo('r1', { reason: 'Wrong member' }, {} as never),
+    ).rejects.toThrow('missing an identity');
+  });
+});

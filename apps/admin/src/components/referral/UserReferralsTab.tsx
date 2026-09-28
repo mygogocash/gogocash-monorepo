@@ -27,6 +27,7 @@ import {
 } from "@/components/referral/referralTableStyle";
 import CopyButton from "@/components/ui/CopyButton";
 import ReferralReceiptPanel from "@/components/referral/ReferralReceiptPanel";
+import InviterRepairPanel from "@/components/referral/InviterRepairPanel";
 import { Modal } from "@/components/ui/modal";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
@@ -340,6 +341,9 @@ export default function UserReferralsTab({ userId }: { userId: string }) {
           />
         )}
       </section>
+
+      {/* Adding a missing inviter for THIS member (#2608). */}
+      <InviterRepairPanel friendId={userId} />
 
       <Modal
         isOpen={Boolean(openFriend)}

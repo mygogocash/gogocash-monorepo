@@ -55,6 +55,12 @@ import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partne
 
 // Phase 3B: Referrals
 import { ReferralsController } from './referrals/referrals.controller';
+import { ReferralAttributionRepairController } from './referrals/referral-attribution-repair.controller';
+import { ReferralAttributionRepairService } from './referrals/referral-attribution-repair.service';
+import {
+  ReferralAttributionRepair,
+  ReferralAttributionRepairSchema,
+} from './referrals/schemas/referral-attribution-repair.schema';
 import { ReferralsService } from './referrals/referrals.service';
 
 // Phase 4A: Credit Scores
@@ -334,6 +340,10 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: ReferralFunnelDay.name, schema: ReferralFunnelDaySchema },
       { name: ReferralVisit.name, schema: ReferralVisitSchema },
       { name: ReferralClaim.name, schema: ReferralClaimSchema },
+      {
+        name: ReferralAttributionRepair.name,
+        schema: ReferralAttributionRepairSchema,
+      },
       { name: ReferralLinkOpen.name, schema: ReferralLinkOpenSchema },
       // Written, not read: an approved missing-inviter claim queues the
       // inviter's quest join points here (#2819).
@@ -380,6 +390,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     WalletsController,
     MissingOrdersController,
     ReferralsController,
+    ReferralAttributionRepairController,
     CreditScoresController,
     MembershipController,
     TrackingLinksController,
@@ -411,6 +422,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     MissingOrdersService,
     MissingOrderPartnerTracer,
     ReferralsService,
+    ReferralAttributionRepairService,
     MembershipService,
     TrackingLinksService,
     FeatureStatusService,

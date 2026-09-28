@@ -597,12 +597,12 @@ describe('API route inventory', () => {
       // Merge of main (584/93/504/96/135/346, above) and the GoGoPass delta
       // (value preview + admin console: +7 total, +1 controller, +7 paths,
       // +0 public, +1 authenticated, +6 role_gated).
-      total: 595,
-      controllers: 96,
-      paths: 515,
+      total: 599,
+      controllers: 97,
+      paths: 518,
       public: 96,
       authenticated: 136,
-      role_gated: 356,
+      role_gated: 360,
       partner_scoped: 1,
       internal: 6,
     });
