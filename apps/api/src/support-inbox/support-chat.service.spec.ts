@@ -480,6 +480,7 @@ describe('member support chat (SupportChatService)', () => {
     });
 
     it('moves retain_until before writing the message, so a racing retention sweep keeps the thread and the message', async () => {
+      const now = new Date('2026-09-28T03:00:00Z');
       const fake = makeFakes();
       const member = String(oid());
       const due = new Date('2024-01-01T00:00:00Z');
@@ -499,9 +500,9 @@ describe('member support chat (SupportChatService)', () => {
           (row) => row._id === thread._id && same(row.retain_until, due),
         );
         if (index >= 0) fake.threads.splice(index, 1);
-        return create(doc);
+        // Keep fake persistence timestamps on the injected service clock.
+        return create({ ...doc, createdAt: now });
       };
-      const now = new Date('2026-09-28T03:00:00Z');
 
       const { created } = await fake.chat.send(
         member,
