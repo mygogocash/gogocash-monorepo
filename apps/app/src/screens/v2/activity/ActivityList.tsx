@@ -1,3 +1,4 @@
+import { memo, useCallback } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -70,8 +71,12 @@ export function ActivityDayHeader({
  * One transaction: hue plate, brand, info line, and a right column with the
  * signed amount (strong ink — colour lives only on the status chip) above a
  * chip that names the real status. Pressing opens the detail sheet.
+ *
+ * Memoised: the list passes a stable row object, its position, the locale and
+ * a stable `onPress`, so paging in more rows ("Show more") renders only the new
+ * ones instead of every row already on screen.
  */
-export function ActivityTxRow({
+export const ActivityTxRow = memo(function ActivityTxRow({
   index,
   locale,
   onPress,
@@ -94,6 +99,7 @@ export function ActivityTxRow({
   const subtitle = [info, time].filter(Boolean).join(" · ");
   const ended = resolveActivityStatus(row) === "failed";
   const amountLabel = `${row.amount} ${row.currency}`;
+  const handlePress = useCallback(() => onPress(row), [onPress, row]);
   return (
     <Animated.View style={entrance.style}>
       <ListRowV2
@@ -101,7 +107,7 @@ export function ActivityTxRow({
           .filter(Boolean)
           .join(", ")}
         icon={activityRowIcon(row)}
-        onPress={() => onPress(row)}
+        onPress={handlePress}
         subtitle={subtitle || undefined}
         testID={`activity-row-${row.id}`}
         title={brand}
@@ -124,7 +130,7 @@ export function ActivityTxRow({
       />
     </Animated.View>
   );
-}
+});
 
 /** Six shape-matched rows; decorative (the screen owns the progressbar). */
 export function ActivityListSkeleton() {

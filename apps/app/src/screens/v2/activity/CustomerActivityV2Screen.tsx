@@ -540,8 +540,14 @@ function ActivityReady({
     () => filterActivityRows(state.rows, filters, Date.now(), visibleBrand),
     [filters, state.rows, visibleBrand],
   );
-  const shown = filtered.slice(0, visibleCount);
-  const sections = groupActivityRows(shown, Date.now());
+  const shown = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
+  const sections = useMemo(() => groupActivityRows(shown, Date.now()), [shown]);
+  // Each row's position in the shown list (it staggers the entrance), looked
+  // up in O(1) instead of an indexOf scan per row.
+  const shownIndex = useMemo(
+    () => new Map<WalletTxRow, number>(shown.map((row, index) => [row, index])),
+    [shown],
+  );
 
   const corrections = useMemo(
     () => selectAwaitingPayoutCorrections(transactionsPayload),
@@ -722,7 +728,7 @@ function ActivityReady({
               <ActivityDayHeader dayKey={section.key} locale={locale} />
               {section.rows.map((row) => (
                 <ActivityTxRow
-                  index={shown.indexOf(row)}
+                  index={shownIndex.get(row) ?? 0}
                   key={row.id}
                   locale={locale}
                   onPress={setSelected}
