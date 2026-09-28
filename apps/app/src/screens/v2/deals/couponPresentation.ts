@@ -1,3 +1,8 @@
+import {
+  bangkokDayStartUtcMs,
+  nextBangkokMidnight as contractsNextBangkokMidnight,
+} from "@gogocash/contracts";
+
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import { formatUpsizeEndDate } from "@mobile/api/upsizeEndDate";
 
@@ -32,22 +37,19 @@ export const URGENT_DAYS = 3;
 /** The featured rail shows at most this many real coupons. */
 export const FEATURED_MAX = 5;
 
-const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Today in Asia/Bangkok (UTC+7, no DST) as a UTC-midnight timestamp. */
+/**
+ * Today in Asia/Bangkok (UTC+7, no DST) as a UTC-midnight timestamp. An
+ * invalid clock yields NaN, as it always has.
+ */
 export function bangkokDay(now: number): number {
-  const shifted = new Date(now + BANGKOK_OFFSET_MS);
-  return Date.UTC(
-    shifted.getUTCFullYear(),
-    shifted.getUTCMonth(),
-    shifted.getUTCDate(),
-  );
+  return bangkokDayStartUtcMs(now) ?? Number.NaN;
 }
 
 /** The instant the Bangkok calendar day next turns over, strictly after `now`. */
 export function nextBangkokMidnight(now: number): number {
-  return bangkokDay(now) + DAY_MS - BANGKOK_OFFSET_MS;
+  return contractsNextBangkokMidnight(now) ?? Number.NaN;
 }
 
 /**
