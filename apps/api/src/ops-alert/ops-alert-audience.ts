@@ -61,6 +61,9 @@ const AUDIENCE_BY_EVENT: Record<
   // D8. Only a super admin may disable system-issued Daily Rewards coupons
   // (owner decision 2026-09-27); the other brake is a service setting.
   'ops.rewards.daily_checkin_coupon_budget': ['superadmin'],
+  // #2878 — the morning queue: Admins send claims to partners, so they get it
+  // with the super admins.
+  'ops.daily.report': ['superadmin', 'approver'],
 };
 
 export function audienceForOpsAlert(
