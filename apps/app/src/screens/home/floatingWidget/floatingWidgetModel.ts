@@ -1,4 +1,5 @@
 import {
+  bangkokDayKey as contractsBangkokDayKey,
   isFloatingWidgetHttpsUrl,
   resolveBannerAppDestinationPath,
   type FloatingWidget,
@@ -270,19 +271,14 @@ export function floatingWidgetMotionTransform(
   return [];
 }
 
-const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
-
 /**
  * `YYYY-MM-DD` in Asia/Bangkok (UTC+7, no DST). The dismissal is a cosmetic,
  * per-device preference, so the device clock is the right clock here; no
- * points or money depend on it.
+ * points or money depend on it. An invalid clock keeps the historical
+ * `"NaN-NaN-NaN"` key, which never matches a real day.
  */
 export function bangkokDayKey(nowMs: number): string {
-  const shifted = new Date(nowMs + BANGKOK_OFFSET_MS);
-  const year = shifted.getUTCFullYear();
-  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(shifted.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return contractsBangkokDayKey(nowMs) ?? "NaN-NaN-NaN";
 }
 
 /*

@@ -1,3 +1,5 @@
+import { bangkokDayKey } from "@gogocash/contracts";
+
 export type SpendAutologCandidate = {
   amount_minor: number;
   type: "income";
@@ -96,8 +98,9 @@ export function spendOccurredOn(value: unknown): string {
         : value instanceof Date
           ? value.getTime()
           : NaN;
-  const stamp = Number.isFinite(ms) ? ms : Date.now();
-  return new Date(stamp + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // The Bangkok day (`YYYY-MM-DD`) of the conversion; an unreadable time
+  // falls back to today in Bangkok.
+  return bangkokDayKey(ms) ?? bangkokDayKey(Date.now()) ?? "";
 }
 
 function stringify(value: unknown): string {

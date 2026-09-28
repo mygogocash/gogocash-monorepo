@@ -21,6 +21,7 @@
  * the failing field path, never a value.
  */
 import {
+  bangkokDayKey,
   DAILY_CHECKIN_COUPON_INELIGIBLE_REASONS,
   DAILY_CHECKIN_COUPON_STATUSES,
   DAILY_CHECKIN_CYCLE_LENGTH,
@@ -456,8 +457,6 @@ export function dailyRewardsIneligibleCopy(reason: DailyCheckinCouponIneligibleR
   }
 }
 
-const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
-
 /**
  * The Bangkok calendar day (`YYYY-MM-DD`) a coupon's `expires_at` falls on.
  * Coupons end at 23:59:59.999 Bangkok; one millisecond is taken off first so
@@ -466,11 +465,7 @@ const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 export function dailyRewardsExpiryDayKey(expiresAt: string): string | null {
   const ms = parseIsoInstantMs(expiresAt);
   if (ms === null) return null;
-  const bangkok = new Date(ms - 1 + BANGKOK_OFFSET_MS);
-  const year = bangkok.getUTCFullYear();
-  const month = String(bangkok.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(bangkok.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return bangkokDayKey(ms - 1);
 }
 
 /** The screen-reader line after a successful claim. */

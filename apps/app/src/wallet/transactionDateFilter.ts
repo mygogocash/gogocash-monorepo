@@ -13,9 +13,10 @@
  * reporting-timezone contract; never infer one from browser locale.
  */
 
+import { bangkokMidnight } from "@gogocash/contracts";
+
 export const WALLET_REPORTING_TIMEZONE = "Asia/Bangkok";
 
-const BANGKOK_OFFSET_MS = 7 * 3_600_000;
 const CALENDAR_DAY_MS = 86_400_000;
 
 /**
@@ -23,13 +24,8 @@ const CALENDAR_DAY_MS = 86_400_000;
  * as epoch ms. `dateDays <= 0` means "All time" (0, like the screen state).
  */
 export function getDateWindowStartMs(nowMs: number, dateDays: number): number {
-  const bangkokNow = new Date(nowMs + BANGKOK_OFFSET_MS);
-  const todayMidnightUtc = Date.UTC(
-    bangkokNow.getUTCFullYear(),
-    bangkokNow.getUTCMonth(),
-    bangkokNow.getUTCDate(),
-  );
-  const todayMidnightBangkok = todayMidnightUtc - BANGKOK_OFFSET_MS;
+  // An invalid clock yields NaN, which admits no row under an active filter.
+  const todayMidnightBangkok = bangkokMidnight(nowMs) ?? Number.NaN;
   return todayMidnightBangkok - (dateDays - 1) * CALENDAR_DAY_MS;
 }
 

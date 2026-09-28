@@ -11,6 +11,8 @@
  * Coupon codes are bearer secrets bound to a member. Nothing here logs them.
  */
 
+import { bangkokDayKey } from "@gogocash/contracts";
+
 export const WITHDRAW_FEE_COUPON_SOURCE_VIEWS = [
   "admin",
   "daily_checkin",
@@ -138,9 +140,6 @@ export function selectableForBulkDisable<T extends SourceFilterCouponRow>(
   );
 }
 
-const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
-const pad2 = (n: number): string => String(n).padStart(2, "0");
-
 /**
  * `dd/mm/yyyy` on the Bangkok calendar (UTC+7, no DST), whatever the
  * operator's browser timezone. Daily Rewards expiries are Bangkok end of day,
@@ -148,10 +147,9 @@ const pad2 = (n: number): string => String(n).padStart(2, "0");
  */
 export function formatBangkokDate(input: string | null | undefined): string {
   if (!input) return "—";
-  const ms = new Date(input).getTime();
-  if (Number.isNaN(ms)) return "—";
-  const bangkok = new Date(ms + BANGKOK_UTC_OFFSET_MS);
-  return `${pad2(bangkok.getUTCDate())}/${pad2(bangkok.getUTCMonth() + 1)}/${bangkok.getUTCFullYear()}`;
+  return (
+    bangkokDayKey(new Date(input).getTime(), { format: "DD/MM/YYYY" }) ?? "—"
+  );
 }
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;

@@ -6,6 +6,8 @@
 //   GET /point/check-points/:start/:end    -> leaderboard rows sorted desc by point, public
 //   GET /point/my-quest-list/:start/:end   -> current user's rank + points + breakdown, auth
 //   GET /point/get-my-point-sum-all-month  -> per-quest-window point totals for the authed user
+import { bangkokDayKey } from "@gogocash/contracts";
+
 import { formatQuestPeriodYearMonth } from "./questHistoryPeriods";
 
 export const questWindowEndpoint = "/point/get-quest-open";
@@ -416,13 +418,7 @@ function formatQuestDate(value: unknown): string | null {
 // timezone. `offsetMs=-1` converts an exclusive midnight boundary to the prior
 // inclusive Bangkok calendar date.
 function formatBangkokQuestDate(value: string, offsetMs = 0): string | null {
-  const instant = new Date(value);
-  if (Number.isNaN(instant.getTime())) return null;
-  const bangkok = new Date(instant.getTime() + offsetMs + 7 * 60 * 60 * 1000);
-  const year = bangkok.getUTCFullYear();
-  const month = String(bangkok.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(bangkok.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return bangkokDayKey(new Date(value).getTime() + offsetMs);
 }
 
 function optional<K extends string>(
