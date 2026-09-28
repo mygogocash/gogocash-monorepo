@@ -24,6 +24,7 @@
  */
 
 import type { EngagementPromoValue } from "./home-feed.ts";
+import type { FlashSaleAppearance } from "./engagement-appearance.ts";
 
 export const FLASH_SALE_STATUSES = ["none", "upcoming", "live"] as const;
 export type FlashSaleStatus = (typeof FLASH_SALE_STATUSES)[number];
@@ -73,6 +74,7 @@ export interface FlashSaleItem {
 }
 
 export interface FlashSaleCampaign {
+  appearance?: FlashSaleAppearance | null;
   id: string;
   title: string;
   /** Admin one-liner (max 60), or null for the app's fallback copy. */
@@ -101,6 +103,8 @@ export interface FlashSaleItemRef {
 
 /** `POST /admin/flash-sales` and `PUT /admin/flash-sales/:id` body. */
 export interface FlashSaleCampaignInput {
+  /** Omit on update to preserve; null resets to the default presentation. */
+  appearance?: FlashSaleAppearance | null;
   /** ISO 3166-1 alpha-2. */
   market: string;
   title: string;
@@ -146,8 +150,7 @@ export function parseIsoInstantMs(value: unknown): number | null {
 
   const [year, month, day, hour, minute] = match.slice(1, 6).map(Number);
   const second = match[6] === undefined ? 0 : Number(match[6]);
-  const millis =
-    match[7] === undefined ? 0 : Number(match[7].padEnd(3, "0"));
+  const millis = match[7] === undefined ? 0 : Number(match[7].padEnd(3, "0"));
   if (hour > 23 || minute > 59 || second > 59) return null;
 
   let offsetMinutes = 0;
@@ -183,8 +186,7 @@ export type FlashSaleWindowInvalidReason =
   | "duplicate_item";
 
 export type FlashSaleWindowValidation =
-  | { ok: true }
-  | { ok: false; reason: FlashSaleWindowInvalidReason };
+  { ok: true } | { ok: false; reason: FlashSaleWindowInvalidReason };
 
 function isFlashSaleRefKind(value: unknown): value is FlashSaleRefKind {
   return (

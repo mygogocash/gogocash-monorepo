@@ -22,6 +22,7 @@ import {
   popupUtcOffsetMinutes,
   validateFloatingWidget,
   type FloatingWidgetAdmin,
+  type FloatingWidgetAppearance,
   type FloatingWidgetInput,
   type FloatingWidgetLink,
   type FloatingWidgetLinkKind,
@@ -35,6 +36,7 @@ const WALL_TIME_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 /** One widget as the form edits it. */
 export interface FloatingWidgetFormItem {
+  appearance?: FloatingWidgetAppearance | null;
   /** Local identity for React keys and in-flight uploads. */
   key: string;
   /** Server id; "" for a widget that has never been saved. */
@@ -147,6 +149,9 @@ export function floatingWidgetToFormItem(
       : { appKey: "", appId: "" };
   return {
     key: widget.widgetId,
+    ...(widget.appearance !== undefined
+      ? { appearance: widget.appearance }
+      : {}),
     widgetId: widget.widgetId,
     enabled: widget.enabled,
     priority: String(widget.priority),
@@ -195,6 +200,7 @@ export function floatingWidgetFormItemToInput(
 ): FloatingWidgetInput {
   return {
     ...(item.widgetId ? { widgetId: item.widgetId } : {}),
+    ...(item.appearance !== undefined ? { appearance: item.appearance } : {}),
     enabled: item.enabled,
     priority: parsePriority(item.priority),
     label: item.label.trim(),

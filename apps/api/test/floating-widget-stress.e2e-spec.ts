@@ -167,6 +167,35 @@ suite('floating widget — real Mongo stress', () => {
     await connection.close();
   }, SETUP_TIMEOUT_MS);
 
+  it('persists appearance by stable id across old-client updates and a fresh reader; null resets', async () => {
+    const service = newService();
+    const appearance = {
+      size: 80,
+      shape: 'rounded-square',
+      corner: 'top-left',
+    } as const;
+    const save = (overrides: Partial<FloatingWidgetInput>) =>
+      service.replaceSet(
+        'PH',
+        { widgets: [widget(overrides)] },
+        ACTOR,
+        HQ_ACCESS,
+      );
+    await save({ appearance });
+    expect(
+      (await newService().getSet('PH', HQ_ACCESS)).widgets[0].appearance,
+    ).toEqual(appearance);
+    await save({ label: 'Old client edit' });
+    expect(
+      (await newService().getSet('PH', HQ_ACCESS)).widgets[0].appearance,
+    ).toEqual(appearance);
+    await save({ appearance: null });
+    expect(
+      (await newService().getSet('PH', HQ_ACCESS)).widgets[0].appearance,
+    ).toBeNull();
+    await service.replaceSet('PH', { widgets: [] }, ACTOR, HQ_ACCESS);
+  });
+
   describe('link safety at save time', () => {
     async function save(link: unknown): Promise<number | 'saved'> {
       try {

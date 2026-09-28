@@ -16,7 +16,12 @@ import {
   FLOATING_WIDGET_ANIMATED_MAX_BYTES,
   type FloatingWidgetAdmin,
   type FloatingWidgetInput,
+  type FloatingWidgetAppearance,
 } from "@gogocash/contracts";
+import {
+  floatingWidgetToFormItem,
+  floatingWidgetFormItemToInput,
+} from "@/components/floating-widget/floatingWidgetForm";
 
 vi.mock("@/lib/axios/client", () => ({
   default: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
@@ -99,6 +104,50 @@ describe("fetchAdminFloatingWidgets > given the admin set endpoint > then return
 });
 
 describe("saveAdminFloatingWidgets > given an edited set > then replaces the market's server set", () => {
+  it("explains invalid appearance without sending a request", async () => {
+    const appearance = {
+      size: 100,
+      shape: "circle",
+      corner: "bottom-right",
+    } as unknown as FloatingWidgetAppearance;
+    await expect(
+      saveAdminFloatingWidgets("TH", [input({ appearance })]),
+    ).rejects.toThrow(/Widget 1:.*48.*64.*80/);
+    expect(putMock).not.toHaveBeenCalled();
+  });
+
+  it.each<FloatingWidgetAppearance | null | undefined>([
+    { size: 80, shape: "artwork", corner: "top-left" },
+    null,
+    undefined,
+  ])(
+    "keeps appearance %j and identity through edit, save and reload",
+    async (appearance) => {
+      let stored = saved(appearance === undefined ? {} : { appearance });
+      getMock.mockImplementation(async () => ({
+        data: { market: "TH", widgets: [stored] },
+      }));
+      putMock.mockImplementation(async (_url, body) => {
+        stored = (body as { widgets: FloatingWidgetAdmin[] }).widgets[0];
+        return { data: { market: "TH", widgets: [stored] } };
+      });
+      const [loaded] = await fetchAdminFloatingWidgets("TH");
+      const draft = floatingWidgetToFormItem(loaded, "Asia/Bangkok");
+      const body = floatingWidgetFormItemToInput(
+        { ...draft, label: "Updated" },
+        "Asia/Bangkok",
+      );
+      const [confirmed] = await saveAdminFloatingWidgets("TH", [body]);
+      const [reloaded] = await fetchAdminFloatingWidgets("TH");
+      expect(body.appearance).toEqual(appearance);
+      expect(confirmed.appearance).toEqual(appearance);
+      expect(reloaded).toMatchObject({ widgetId: "fw_1", label: "Updated" });
+      expect(reloaded.appearance).toEqual(appearance);
+      if (appearance === undefined)
+        expect(body).not.toHaveProperty("appearance");
+    },
+  );
+
   it("PUTs { widgets } to the market path and returns the server-confirmed set", async () => {
     putMock.mockResolvedValue({
       data: { market: "TH", widgets: [saved({ widgetId: "srv-1" })] },

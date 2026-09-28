@@ -74,6 +74,8 @@ const REASON_MESSAGES: Record<WidgetReason, (field: string) => string> = {
     `${w}.imageAnimatedUrl must be an https URL, or null for no animation`,
   invalid_motion: (w) =>
     `${w}.motion must be one of: ${FLOATING_WIDGET_MOTIONS.join(', ')}`,
+  invalid_appearance: (w) =>
+    `${w}.appearance requires a 48, 64 or 80 dp size, a supported shape and a starting corner`,
   invalid_link: (w) =>
     `${w}.link must be a known in-app destination (for example quest or shop:<id>) or an https URL`,
   invalid_window: (w) =>
@@ -178,10 +180,21 @@ export class FloatingWidgetService {
     // `previous_widget_ids` is the set this write actually replaced.
     const doc = await this.inTransaction(async (session) => {
       const previous = await this.findSet(code, session);
+      // Legacy clients replace the set without appearance. Preserve by stable
+      // id inside the same transaction; explicit null remains a reset.
+      const previousById = new Map(
+        rowsOf(previous).map((row) => [row.widget_id, row]),
+      );
+      const merged = stored.map((row) => {
+        const old = previousById.get(row.widget_id);
+        return row.appearance === undefined && old?.appearance !== undefined
+          ? { ...row, appearance: old.appearance }
+          : row;
+      });
       const saved = await this.setModel
         .findOneAndUpdate(
           { key: code },
-          { $set: { key: code, market: code, widgets: stored } },
+          { $set: { key: code, market: code, widgets: merged } },
           {
             session,
             upsert: true,

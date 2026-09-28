@@ -109,6 +109,8 @@ const REASON_MESSAGES: Record<
   invalid_animated_image:
     "the animated image must be an https:// URL. Upload it again, or remove it.",
   invalid_motion: "pick a motion preset.",
+  invalid_appearance:
+    "choose a 48, 64 or 80 dp size, a supported shape and a starting corner.",
   invalid_link:
     "the destination is not one the app can open. Pick an in-app page (and its id where asked), or enter an https:// link.",
   invalid_window: "set a start and an end, with the end after the start.",

@@ -22,15 +22,25 @@
 
 import { isBannerAppDestination } from "./banner-destination.ts";
 import { parseIsoInstantMs } from "./flash-sale.ts";
+import {
+  validateFloatingWidgetAppearance,
+  type FloatingWidgetAppearance,
+} from "./engagement-appearance.ts";
 
 export const MAX_FLOATING_WIDGETS = 3;
 
 /** Transform-only loops. `none` = static bubble. Reduce Motion forces `none`. */
-export const FLOATING_WIDGET_MOTIONS = ["none", "bob", "pulse", "wiggle"] as const;
+export const FLOATING_WIDGET_MOTIONS = [
+  "none",
+  "bob",
+  "pulse",
+  "wiggle",
+] as const;
 export type FloatingWidgetMotion = (typeof FLOATING_WIDGET_MOTIONS)[number];
 
 export const FLOATING_WIDGET_LINK_KINDS = ["app", "external"] as const;
-export type FloatingWidgetLinkKind = (typeof FLOATING_WIDGET_LINK_KINDS)[number];
+export type FloatingWidgetLinkKind =
+  (typeof FLOATING_WIDGET_LINK_KINDS)[number];
 
 /** Upper bound for the optional animated WebP/GIF upload. */
 export const FLOATING_WIDGET_ANIMATED_MAX_BYTES = 300 * 1024;
@@ -43,11 +53,11 @@ export const FLOATING_WIDGET_URL_MAX_LENGTH = 2048;
 const WIDGET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export type FloatingWidgetLink =
-  | { kind: "app"; destination: string }
-  | { kind: "external"; url: string };
+  { kind: "app"; destination: string } | { kind: "external"; url: string };
 
 /** `GET /floating-widget?country=` item. */
 export interface FloatingWidget {
+  appearance?: FloatingWidgetAppearance | null;
   id: string;
   label: string;
   imageUrl: string;
@@ -67,6 +77,8 @@ export interface FloatingWidgetResponse {
 
 /** One widget in `PUT /admin/floating-widget/:market`. */
 export interface FloatingWidgetInput {
+  /** Omit on update to preserve; null resets appearance without changing id. */
+  appearance?: FloatingWidgetAppearance | null;
   /** Omit to have the server mint one. Stable across edits. */
   widgetId?: string;
   enabled: boolean;
@@ -154,12 +166,12 @@ export type FloatingWidgetInvalidReason =
   | "invalid_image"
   | "invalid_animated_image"
   | "invalid_motion"
+  | "invalid_appearance"
   | "invalid_link"
   | "invalid_window";
 
 export type FloatingWidgetValidation =
-  | { ok: true }
-  | { ok: false; reason: FloatingWidgetInvalidReason };
+  { ok: true } | { ok: false; reason: FloatingWidgetInvalidReason };
 
 /**
  * One widget's save-time rules: an optional id of 1–64 `[A-Za-z0-9_-]`, a
@@ -175,6 +187,9 @@ export function validateFloatingWidget(
     return { ok: false, reason: "not_object" };
   }
   const widget = input as Record<string, unknown>;
+  if (!validateFloatingWidgetAppearance(widget.appearance).ok) {
+    return { ok: false, reason: "invalid_appearance" };
+  }
 
   if (
     widget.widgetId !== undefined &&

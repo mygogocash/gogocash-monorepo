@@ -17,7 +17,12 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { FlashSaleItem } from "@gogocash/contracts";
+import {
+  opaqueHexContrast,
+  resolveFlashSaleAppearance,
+  type FlashSaleItem,
+  type FlashSalePresentation,
+} from "@gogocash/contracts";
 
 import { trackClientEvent } from "@mobile/analytics/bus";
 import { deriveCatalogTint } from "@mobile/api/catalogMapper";
@@ -60,11 +65,10 @@ import {
 import { FlashSaleLightningGlyph } from "@mobile/screens/home/flashSale/HomeV2FlashSaleBar";
 import { useFlashSale, type UseFlashSaleResult } from "@mobile/screens/home/flashSale/useFlashSale";
 import { Text } from "@mobile/theme/AppText";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { elevationCss } from "@mobile/theme/elevation";
 import { ChevronLeft, Ticket, WifiOff } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
-import { getServiceTone, mixHex } from "@mobile/theme/serviceColors";
+import { getServiceTone } from "@mobile/theme/serviceColors";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
 
@@ -108,6 +112,10 @@ export function FlashSaleScreenV2() {
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const sale = useFlashSale();
+  const appearance = resolveFlashSaleAppearance(
+    sale.view.kind === "none" ? null : sale.view.campaign.appearance,
+    colors.isDark,
+  );
   const [pulling, setPulling] = useState(false);
   const reducedMotion = useReducedMotion();
   const scrollY = useSharedValue(0);
@@ -144,6 +152,7 @@ export function FlashSaleScreenV2() {
   return (
     <View style={[styles.screen, { backgroundColor: surfaces.page }]} testID="flash-sale-v2-screen">
       <FlashSaleTopBar
+        appearance={appearance}
         insetTop={insets.top}
         onBack={onBack}
         reducedMotion={reducedMotion}
@@ -171,12 +180,6 @@ export function FlashSaleScreenV2() {
 
 /* ------------------------------------------------------------- top bar */
 
-/** The hero's top colour: the pinned bar wears it, so bar and hero read as one band. */
-function heroTopColor(colors: ThemeColors): string {
-  const deals = getServiceTone(colors, "deals");
-  return colors.isDark ? deals.tint : mixHex(deals.tint, deals.gradient[0], 0.32);
-}
-
 /*
  * The back button is always there. The page name repeats the hero title, so
  * it stays hidden until that title scrolls under the bar, then fades and rises
@@ -185,12 +188,14 @@ function heroTopColor(colors: ThemeColors): string {
  * page's one header: the bar's copy never joins the accessibility tree.
  */
 function FlashSaleTopBar({
+  appearance,
   insetTop,
   onBack,
   reducedMotion,
   scrollY,
   titleRange,
 }: {
+  readonly appearance: FlashSalePresentation;
   readonly insetTop: number;
   readonly onBack: () => void;
   readonly reducedMotion: boolean;
@@ -198,8 +203,6 @@ function FlashSaleTopBar({
   readonly titleRange: readonly [start: number, end: number];
 }) {
   const tc = useCopy();
-  const { colors } = useTheme();
-  const surfaces = v2Surfaces(colors);
   const [titleStart, titleEnd] = titleRange;
   const titleStyle = useAnimatedStyle(
     () => {
@@ -210,11 +213,10 @@ function FlashSaleTopBar({
   );
   return (
     <View
-      style={[styles.topBar, { paddingTop: insetTop, backgroundColor: heroTopColor(colors) }]}
+      style={[styles.topBar, { paddingTop: insetTop, backgroundColor: appearance.background }]}
       testID="flash-sale-v2-top-bar"
     >
-      {/* Glyphs that read on the bar: dark on the light deals tint, light in dark mode. */}
-      <StatusBar style={colors.isDark ? "light" : "dark"} />
+      <StatusBar style={opaqueHexContrast("#FFFFFF", appearance.background) > opaqueHexContrast("#000000", appearance.background) ? "light" : "dark"} />
       <View style={[styles.column, styles.topBarRow]}>
         <V2HeaderCircleButton
           accessibilityLabel={tc(FLASH_SALE_COPY.back)}
@@ -230,7 +232,7 @@ function FlashSaleTopBar({
           style={[styles.topBarTitleBox, titleStyle]}
           testID="flash-sale-v2-bar-title"
         >
-          <Text numberOfLines={1} style={[styles.topBarTitle, { color: surfaces.inkStrong }]}>
+          <Text numberOfLines={1} style={[styles.topBarTitle, { color: appearance.text }]}>
             {tc(FLASH_SALE_COPY.barTitle)}
           </Text>
         </Animated.View>
@@ -252,8 +254,6 @@ function FlashSaleHero({
   const tc = useCopy();
   const { locale } = useLocale();
   const { colors } = useTheme();
-  const surfaces = v2Surfaces(colors);
-  const deals = getServiceTone(colors, "deals");
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -263,6 +263,7 @@ function FlashSaleHero({
   }, []);
   const { view, offsetMs, active } = sale;
   const campaign = view.kind === "none" ? null : view.campaign;
+  const appearance = resolveFlashSaleAppearance(campaign?.appearance, colors.isDark);
   const live = view.kind === "live";
   const minuteRemainingMs = useFlashSaleRemainingMs(
     live ? view.endsAtMs : null,
@@ -280,12 +281,12 @@ function FlashSaleHero({
   );
   const serverNowMs = Date.now() + offsetMs;
   const stops: ReadonlyArray<GradientFillStop> = [
-    ["0", heroTopColor(colors)],
-    ["1", surfaces.page],
+    ["0", appearance.background],
+    ["1", appearance.backgroundEnd],
   ];
 
   return (
-    <View style={styles.hero} testID="flash-sale-v2-hero">
+    <View style={[styles.hero, { backgroundColor: appearance.background }]} testID="flash-sale-v2-hero">
       <View
         accessibilityElementsHidden
         aria-hidden
@@ -293,7 +294,7 @@ function FlashSaleHero({
         onLayout={onLayout}
         style={styles.heroArt}
       >
-        {size ? <LinearGradientFill direction="toBottom" size={size} stops={stops} /> : null}
+        {size && !appearance.solid ? <LinearGradientFill direction="toBottom" size={size} stops={stops} /> : null}
       </View>
       <View style={[styles.column, styles.heroBody]}>
         <View onLayout={onTitleLayout} style={styles.heroTitleRow}>
@@ -302,12 +303,12 @@ function FlashSaleHero({
             aria-hidden
             importantForAccessibility="no-hide-descendants"
           >
-            <FlashSaleLightningGlyph color={deals.fg} size={32} />
+            <FlashSaleLightningGlyph color={appearance.accent} size={32} />
           </View>
           <Text
             accessibilityRole="header"
             numberOfLines={2}
-            style={[styles.heroTitle, { color: surfaces.inkStrong }]}
+            style={[styles.heroTitle, { color: appearance.text }]}
             testID="flash-sale-v2-title"
           >
             {campaign?.title ?? tc(FLASH_SALE_COPY.barTitle)}
@@ -322,10 +323,11 @@ function FlashSaleHero({
             style={styles.heroCountdownRow}
             testID="flash-sale-v2-ends-in"
           >
-            <Text style={[styles.heroCaption, { color: colors.ink }]}>
+            <Text style={[styles.heroCaption, { color: appearance.text }]}>
               {tc(FLASH_SALE_COPY.endsIn)}
             </Text>
             <FlashSaleCountdown
+              appearance={appearance}
               endsAtMs={view.endsAtMs}
               offsetMs={offsetMs}
               paused={!active}
@@ -335,12 +337,12 @@ function FlashSaleHero({
           </View>
         ) : null}
         {view.kind === "upcoming" ? (
-          <Text style={[styles.heroCaption, { color: colors.ink }]} testID="flash-sale-v2-starts">
+          <Text style={[styles.heroCaption, { color: appearance.text }]} testID="flash-sale-v2-starts">
             {formatFlashSaleStart(view.startsAtMs, serverNowMs, locale, undefined, tc, "short")}
           </Text>
         ) : null}
         {campaign && view.kind !== "ended" ? (
-          <Text style={[styles.heroPromise, { color: colors.ink }]} testID="flash-sale-v2-promise">
+          <Text style={[styles.heroPromise, { color: appearance.text }]} testID="flash-sale-v2-promise">
             {flashSalePromise(campaign, serverNowMs, undefined, tc)}
           </Text>
         ) : null}

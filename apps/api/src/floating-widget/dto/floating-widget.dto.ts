@@ -21,9 +21,11 @@ import {
   FLOATING_WIDGET_URL_MAX_LENGTH,
   MAX_FLOATING_WIDGETS,
   type FloatingWidgetInput,
+  type FloatingWidgetAppearance,
   type FloatingWidgetLink,
   type FloatingWidgetMotion,
 } from '@gogocash/contracts';
+import { IsEngagementAppearance } from 'src/common/engagement-appearance.validator';
 
 import {
   FLOATING_WIDGET_UPLOAD_KINDS,
@@ -69,6 +71,15 @@ export class FloatingWidgetMediaQueryDto {
 
 /** One widget as the admin form sends it (`FloatingWidgetInput`). */
 class FloatingWidgetInputDto implements FloatingWidgetInput {
+  @ApiPropertyOptional({
+    type: Object,
+    nullable: true,
+    description:
+      'Omit to preserve by widgetId; null resets size, shape and corner.',
+  })
+  @IsEngagementAppearance('widget')
+  appearance?: FloatingWidgetAppearance | null;
+
   @ApiPropertyOptional({
     description:
       'Stable id. Omit to have the server mint one; keep it to preserve the app-side saved position.',

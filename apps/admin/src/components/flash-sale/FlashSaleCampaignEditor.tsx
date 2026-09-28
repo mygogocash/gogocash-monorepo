@@ -25,6 +25,7 @@ import {
 import FlashSaleItemLabel from "./FlashSaleItemLabel";
 import FlashSaleItemPicker from "./FlashSaleItemPicker";
 import FlashSalePreview from "./FlashSalePreview";
+import FlashSaleAppearanceEditor from "./FlashSaleAppearanceEditor";
 import {
   draftFromCampaign,
   emptyFlashSaleDraft,
@@ -180,6 +181,12 @@ export default function FlashSaleCampaignEditor({
               {draft.subtitle.trim().length}/{FLASH_SALE_SUBTITLE_MAX_LENGTH}
             </p>
           </div>
+
+          <FlashSaleAppearanceEditor
+            value={draft.appearance}
+            disabled={saving}
+            onChange={(appearance) => patch({ appearance })}
+          />
 
           <fieldset className="grid gap-4 sm:grid-cols-2">
             <legend className="text-head-sm mb-2 font-medium text-gray-800 dark:text-gray-300">

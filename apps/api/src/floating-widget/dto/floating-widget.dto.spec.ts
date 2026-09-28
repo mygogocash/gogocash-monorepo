@@ -52,6 +52,30 @@ async function expectRejected(
 }
 
 describe('ReplaceFloatingWidgetSetDto', () => {
+  it('accepts optional appearance and null reset but rejects unsupported geometry and extra keys', async () => {
+    const appearance = {
+      size: 48,
+      shape: 'rounded-square',
+      corner: 'bottom-left',
+    };
+    await expect(
+      body({ widgets: [widget({ appearance })] }),
+    ).resolves.toMatchObject({ widgets: [{ appearance }] });
+    await expect(
+      body({ widgets: [widget({ appearance: null })] }),
+    ).resolves.toMatchObject({ widgets: [{ appearance: null }] });
+    for (const invalid of [
+      { ...appearance, size: 49 },
+      { ...appearance, css: 'position:fixed' },
+      { ...appearance, corner: null },
+      'large',
+    ]) {
+      await expectRejected(
+        () => body({ widgets: [widget({ appearance: invalid })] }),
+        /appearance/,
+      );
+    }
+  });
   it('accepts an empty set (clears the market) and a full set of three', async () => {
     await expect(body({ widgets: [] })).resolves.toMatchObject({
       widgets: [],

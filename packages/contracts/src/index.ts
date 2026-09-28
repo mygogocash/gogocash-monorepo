@@ -776,3 +776,4 @@ export type {
   SupportThreadStatus,
   SupportTopic,
 } from "./support-chat.ts";
+export * from "./engagement-appearance.ts";

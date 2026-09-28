@@ -2,6 +2,7 @@ import {
   isFloatingWidgetHttpsUrl,
   resolveBannerAppDestinationPath,
   type FloatingWidget,
+  type FloatingWidgetAppearance,
   type FloatingWidgetLink,
   type FloatingWidgetMotion,
 } from "@gogocash/contracts";
@@ -22,8 +23,9 @@ import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 
 /** The visible bubble; the hit target is the whole bubble (≥ 48dp). */
 export const FLOATING_WIDGET_BUBBLE_SIZE = 64;
-/** Resting distance from the left or right edge after a snap. */
-export const FLOATING_WIDGET_EDGE_INSET = 16;
+/** Keep the entire 44dp close target, centred on the corner, in the frame. */
+export const FLOATING_WIDGET_CLOSE_HIT = 44;
+export const FLOATING_WIDGET_EDGE_INSET = FLOATING_WIDGET_CLOSE_HIT / 2;
 /** Movement of this many dp or less between touch-down and release is a tap. */
 export const FLOATING_WIDGET_TAP_SLOP = 6;
 
@@ -48,9 +50,10 @@ const WIGGLE_HALF_SWINGS = 3;
  * - `bottom` is `overlayBottom`: tab bar + safe-area inset + 12, plus the
  *   Flash Sale bar and its gap while the bar shows.
  *
- * The lowest top edge is therefore `height − bottom − 64`.
+ * The lowest top edge is therefore `height − bottom − size`.
  */
 export type FloatingWidgetBounds = {
+  readonly size?: FloatingWidgetAppearance["size"];
   readonly width: number;
   readonly height: number;
   readonly top: number;
@@ -84,29 +87,31 @@ function clamp(value: number, min: number, max: number): number {
 /**
  * Null when the frame cannot hold a bubble plus both insets (unmeasured,
  * zero-size or non-finite): the caller hides the widget rather than guess.
- * An inverted vertical range (a squat frame) collapses onto `top`.
+ * An inverted vertical range hides the widget instead of covering a bar.
  */
 function verticalRange(bounds: FloatingWidgetBounds): VerticalRange | null {
   const { width, height, top, bottom } = bounds;
+  const size = bounds.size ?? FLOATING_WIDGET_BUBBLE_SIZE;
   if (
     !isFiniteNumber(width) ||
     !isFiniteNumber(height) ||
     !isFiniteNumber(top) ||
     !isFiniteNumber(bottom) ||
-    width < FLOATING_WIDGET_BUBBLE_SIZE + FLOATING_WIDGET_EDGE_INSET * 2 ||
-    height < FLOATING_WIDGET_BUBBLE_SIZE
+    width < size + FLOATING_WIDGET_EDGE_INSET * 2 ||
+    height < size
   ) {
     return null;
   }
-  const minY = Math.max(0, top);
-  const maxY = Math.max(minY, height - bottom - FLOATING_WIDGET_BUBBLE_SIZE);
+  const minY = Math.max(FLOATING_WIDGET_CLOSE_HIT / 2, top);
+  const maxY = height - Math.max(0, bottom) - size;
+  if (maxY < minY) return null;
   return { minY, maxY };
 }
 
-function edgeX(side: FloatingWidgetSide, width: number): number {
+function edgeX(side: FloatingWidgetSide, bounds: FloatingWidgetBounds): number {
   return side === "left"
     ? FLOATING_WIDGET_EDGE_INSET
-    : width - FLOATING_WIDGET_EDGE_INSET - FLOATING_WIDGET_BUBBLE_SIZE;
+    : bounds.width - FLOATING_WIDGET_EDGE_INSET - (bounds.size ?? FLOATING_WIDGET_BUBBLE_SIZE);
 }
 
 /** Whether the frame is measured and large enough to show the bubble at all. */
@@ -131,14 +136,18 @@ export function clampToBounds(
   const y = Number.isNaN(position.y)
     ? range.maxY
     : clamp(position.y, range.minY, range.maxY);
-  return { side, x: edgeX(side, bounds.width), y };
+  return { side, x: edgeX(side, bounds), y };
 }
 
-/** Bottom-right, just above `overlayBottom`. */
+/** Admin starting corner, used only until the member saves a position. */
 export function defaultFloatingWidgetPlacement(
   bounds: FloatingWidgetBounds,
+  corner: FloatingWidgetAppearance["corner"] = "bottom-right",
 ): FloatingWidgetPlacement | null {
-  return clampToBounds({ side: "right", y: Number.POSITIVE_INFINITY }, bounds);
+  return clampToBounds({
+    side: corner.endsWith("left") ? "left" : "right",
+    y: corner.startsWith("top") ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY,
+  }, bounds);
 }
 
 /**
@@ -151,7 +160,7 @@ export function snapToEdge(
   bounds: FloatingWidgetBounds,
 ): FloatingWidgetPlacement | null {
   if (!verticalRange(bounds)) return null;
-  const centre = point.x + FLOATING_WIDGET_BUBBLE_SIZE / 2;
+  const centre = point.x + (bounds.size ?? FLOATING_WIDGET_BUBBLE_SIZE) / 2;
   const side: FloatingWidgetSide = centre < bounds.width / 2 ? "left" : "right";
   return clampToBounds({ side, y: point.y }, bounds);
 }
@@ -164,7 +173,7 @@ export function clampDragPoint(
   const range = verticalRange(bounds);
   if (!range) return point;
   return {
-    x: clamp(point.x, 0, bounds.width - FLOATING_WIDGET_BUBBLE_SIZE),
+    x: clamp(point.x, FLOATING_WIDGET_CLOSE_HIT / 2, bounds.width - (bounds.size ?? FLOATING_WIDGET_BUBBLE_SIZE)),
     y: clamp(point.y, range.minY, range.maxY),
   };
 }

@@ -58,6 +58,37 @@ function validBody(overrides: Record<string, unknown> = {}) {
 }
 
 describe('flash-sale HTTP boundary', () => {
+  it('accepts presets and reset, rejects malformed and low-contrast appearance through the real pipe', async () => {
+    for (const appearance of [undefined, null, { preset: 'green' }]) {
+      await request(app.getHttpServer())
+        .post('/flash-sale-validation-probe')
+        .send(validBody({ appearance }))
+        .expect(201);
+    }
+    const palette = {
+      background: '#FFFFFF',
+      text: '#000000',
+      accent: '#000000',
+    };
+    for (const appearance of [
+      { preset: 'green', style: 'arbitrary' },
+      {
+        preset: 'custom',
+        light: { ...palette, text: '#999999' },
+        dark: palette,
+      },
+      {
+        preset: 'custom',
+        light: palette,
+        dark: { ...palette, accent: '#FFFFFF00' },
+      },
+    ]) {
+      await request(app.getHttpServer())
+        .post('/flash-sale-validation-probe')
+        .send(validBody({ appearance }))
+        .expect(400);
+    }
+  });
   let app: INestApplication;
   const previousFlag = process.env.FLASH_SALE_ENABLED;
   const adminService = {

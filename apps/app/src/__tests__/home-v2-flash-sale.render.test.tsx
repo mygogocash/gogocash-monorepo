@@ -1,12 +1,19 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveFlashSaleAppearance } from "@gogocash/contracts";
 
 const state = vi.hoisted(() => ({
+  fontScale: 1,
   flag: true,
   openLink: vi.fn(),
   track: vi.fn(),
   fetch: vi.fn(),
 }));
+
+vi.mock("react-native", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-native")>();
+  return { ...actual, useWindowDimensions: () => ({ ...actual.useWindowDimensions(), fontScale: state.fontScale }) };
+});
 
 vi.mock("@mobile/config/featureFlags", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/config/featureFlags")>();
@@ -108,6 +115,7 @@ function respondWith(...bodies: Array<unknown | Error>) {
 
 describe("HomeV2FlashSaleBar", () => {
   beforeEach(() => {
+    state.fontScale = 1;
     state.flag = true;
     state.openLink.mockClear();
     state.track.mockClear();
@@ -120,6 +128,36 @@ describe("HomeV2FlashSaleBar", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it.each(["light", "dark"])("uses shared presets and solid custom palettes in %s mode", async (mode) => {
+    globalThis.localStorage.setItem("gogocash.theme.preference", mode);
+    const custom = { preset: "custom", light: { background: "#FFFFFF", text: "#111111", accent: "#005500" }, dark: { background: "#000000", text: "#FFFFFF", accent: "#FFFF00" } };
+    for (const appearance of [{ preset: "coral" }, { preset: "green" }, { preset: "blue" }, custom]) {
+      const payload = livePayload();
+      respondWith({ ...payload, campaign: { ...payload.campaign, appearance } });
+      const view = render(<HomeV2FlashSaleBar bottom={90} />);
+      const open = await screen.findByTestId("home-v2-flash-sale-open");
+      const theme = resolveFlashSaleAppearance(appearance, mode === "dark");
+      const css = (color: string) => `rgba(${[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)).join(", ")}, 1.00)`;
+      expect(getComputedStyle(open.firstElementChild as HTMLElement).backgroundColor).toBe(css(theme.background));
+      expect(getComputedStyle(screen.getByText("Flash Sale")).color).toBe(css(theme.text));
+      const badge = screen.getByTestId("home-v2-flash-sale-countdown");
+      expect(getComputedStyle(badge).backgroundColor).toBe(css(theme.accent));
+      expect(getComputedStyle(badge.firstElementChild as HTMLElement).color).toBe(css(theme.onAccent));
+      if (appearance.preset === "custom") expect(open.querySelector("linearGradient")).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("stacks the title and countdown at accessibility text sizes", async () => {
+    state.fontScale = 3.12;
+    respondWith(livePayload());
+    render(<HomeV2FlashSaleBar bottom={90} />);
+    const title = await screen.findByText("Flash Sale");
+    expect(getComputedStyle(title.parentElement!).flexDirection).toBe("column");
+    // RN Web uses a multiline box rather than the single-line nowrap rule.
+    expect(title.className).toContain("r-WebkitBoxOrient-");
   });
 
   it("renders nothing and fetches nothing with the flag off", async () => {

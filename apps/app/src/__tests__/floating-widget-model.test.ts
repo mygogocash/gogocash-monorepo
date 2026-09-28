@@ -77,7 +77,7 @@ describe("floating widget geometry", () => {
     });
   });
 
-  it("snapToEdge picks the nearest side edge by the bubble centre (16dp inset)", () => {
+  it("snapToEdge picks the nearest side edge while keeping the close target in bounds", () => {
     expect(snapToEdge({ x: 40, y: 400 }, PHONE)).toEqual({
       side: "left",
       x: LEFT_X,
@@ -116,9 +116,9 @@ describe("floating widget geometry", () => {
     expect(clampToBounds({ side: "right", y: MAX_Y }, withBar)?.y).toBe(MAX_Y - 64);
   });
 
-  it("collapses to the top edge when the vertical range is inverted", () => {
+  it("hides when the vertical range is inverted instead of covering the bottom overlay", () => {
     const squat: FloatingWidgetBounds = { width: 390, height: 300, top: 200, bottom: 120 };
-    expect(clampToBounds({ side: "left", y: 999 }, squat)?.y).toBe(200);
+    expect(clampToBounds({ side: "left", y: 999 }, squat)).toBeNull();
   });
 
   it("returns null for unusable bounds so the widget hides", () => {
@@ -128,7 +128,7 @@ describe("floating widget geometry", () => {
   });
 
   it("clampDragPoint keeps a lifted bubble inside the frame", () => {
-    expect(clampDragPoint({ x: -40, y: -40 }, PHONE)).toEqual({ x: 0, y: MIN_Y });
+    expect(clampDragPoint({ x: -40, y: -40 }, PHONE)).toEqual({ x: 22, y: MIN_Y });
     expect(clampDragPoint({ x: 999, y: 9999 }, PHONE)).toEqual({
       x: PHONE.width - FLOATING_WIDGET_BUBBLE_SIZE,
       y: MAX_Y,
@@ -363,7 +363,7 @@ describe("parseFloatingWidgetResponse (strict)", () => {
       parseFloatingWidgetResponse({
         widget: { ...WIDGET, tracking_link: "https://track.example/x", priority: 9 },
       }),
-    ).toEqual(WIDGET);
+    ).toEqual({ ...WIDGET, appearance: null });
     expect(
       parseFloatingWidgetResponse({
         widget: {
@@ -375,6 +375,7 @@ describe("parseFloatingWidgetResponse (strict)", () => {
       }),
     ).toEqual({
       ...WIDGET,
+      appearance: null,
       animatedImageUrl: null,
       motion: "none",
       link: { kind: "external", url: "https://gogocash.co/songkran" },
@@ -418,7 +419,7 @@ describe("fetchFloatingWidget (never throws)", () => {
     const fetchImpl = vi.fn(async () => okResponse({ widget: WIDGET }));
     await expect(
       fetchFloatingWidget("https://api.example.test/", fetchImpl as never, "VN"),
-    ).resolves.toEqual(WIDGET);
+    ).resolves.toEqual({ ...WIDGET, appearance: null });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`https://api.example.test${FLOATING_WIDGET_PATH}?country=VN`);

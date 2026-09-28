@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react";
 import { AppState } from "react-native";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveFlashSaleAppearance } from "@gogocash/contracts";
 
 import type { UseFlashSaleResult } from "@mobile/screens/home/flashSale/useFlashSale";
 
@@ -213,6 +214,33 @@ describe("FlashSaleScreenV2", () => {
     state.fetch.mockReset();
     vi.stubGlobal("fetch", state.fetch);
     resetSessionEntrances();
+    globalThis.localStorage.clear();
+  });
+
+  it.each(["light", "dark"])("shares the appearance across the page header and countdown in %s mode", async (mode) => {
+    globalThis.localStorage.setItem("gogocash.theme.preference", mode);
+    state.fontScale = 2;
+    for (const appearance of [{ preset: "coral" }, { preset: "green" }, { preset: "blue" }, {
+      preset: "custom", light: { background: "#FFFFFF", text: "#111111", accent: "#005500" },
+      dark: { background: "#000000", text: "#FFFFFF", accent: "#FFFF00" },
+    }]) {
+      const payload = livePayload();
+      respondWith({ ...payload, campaign: { ...payload.campaign, appearance } });
+      const view = render(<FlashSaleScreenV2 />);
+      const title = await screen.findByTestId("flash-sale-v2-title");
+      await screen.findByTestId("flash-sale-v2-countdown");
+      const theme = resolveFlashSaleAppearance(appearance, mode === "dark");
+      const css = (color: string) => `rgba(${[1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)).join(", ")}, 1.00)`;
+      expect(getComputedStyle(screen.getByTestId("flash-sale-v2-top-bar")).backgroundColor).toBe(css(theme.background));
+      expect(getComputedStyle(screen.getByTestId("flash-sale-v2-hero")).backgroundColor).toBe(css(theme.background));
+      expect(getComputedStyle(title).color).toBe(css(theme.text));
+      const badge = screen.getByTestId("flash-sale-v2-countdown");
+      expect(getComputedStyle(badge).backgroundColor).toBe(css(theme.accent));
+      expect(getComputedStyle(badge.firstElementChild as HTMLElement).color).toBe(css(theme.onAccent));
+      if (appearance.preset === "custom") expect(screen.getByTestId("flash-sale-v2-hero").querySelector("linearGradient")).toBeNull();
+      expect(screen.getByText("฿20 off orders over ฿300")).toBeTruthy();
+      view.unmount();
+    }
   });
 
   it("live: the campaign hero with a server countdown, and a grid of real items that open their shop", async () => {

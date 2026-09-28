@@ -216,6 +216,11 @@ describe("FlashSaleManager > list", () => {
       screen.queryByRole("button", { name: "Delete Payday flash" }),
     ).toBeNull();
     expect(screen.getByText(/banner:manage/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Theme")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reset appearance" }),
+    ).toBeNull();
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   it("deletes a campaign only after confirmation, then reloads the list", async () => {
@@ -237,6 +242,128 @@ describe("FlashSaleManager > list", () => {
 });
 
 describe("FlashSaleManager > editor", () => {
+  it("validates all six custom colors and retains them after a failed save and retry", async () => {
+    fetchListMock.mockResolvedValue([campaign()]);
+    updateMock.mockRejectedValueOnce({
+      data: { message: "Appearance rejected by policy." },
+    });
+    renderManager();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit Payday flash" }),
+    );
+    fireEvent.change(screen.getByLabelText("Theme"), {
+      target: { value: "custom" },
+    });
+    const values = {
+      "Light background": "#FFFFFF",
+      "Light text": "#111111",
+      "Light accent": "#005500",
+      "Dark background": "#111111",
+      "Dark text": "#FFFFFF",
+      "Dark accent": "#66FF99",
+    };
+    for (const [label, value] of Object.entries(values))
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const save = screen.getByRole("button", { name: "Save flash sale" });
+    fireEvent.change(screen.getByLabelText("Light text"), {
+      target: { value: "#11111180" },
+    });
+    expect(save).toBeDisabled();
+    expect(screen.getAllByText(/opaque #RRGGBB/).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText("Light text"), {
+      target: { value: "#FFFFFF" },
+    });
+    expect(save).toBeDisabled();
+    expect(screen.getAllByText(/at least 4.5:1/).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText("Light text"), {
+      target: { value: "#111111" },
+    });
+    expect(screen.getByTestId("flash-sale-bar-preview")).toHaveStyle({
+      background: "#FFFFFF",
+      color: "#111111",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(screen.getByTestId("flash-sale-hero-preview")).toHaveStyle({
+      background: "#111111",
+      color: "#FFFFFF",
+    });
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Appearance rejected by policy.",
+    );
+    for (const [label, value] of Object.entries(values))
+      expect(screen.getByLabelText(label)).toHaveValue(value);
+    const appearance = {
+      preset: "custom",
+      light: { background: "#FFFFFF", text: "#111111", accent: "#005500" },
+      dark: { background: "#111111", text: "#FFFFFF", accent: "#66FF99" },
+    } as const;
+    updateMock.mockResolvedValue(campaign({ appearance }));
+    fetchListMock.mockResolvedValue([campaign({ appearance })]);
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByLabelText("Theme")).toBeNull());
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit Payday flash" }),
+    );
+    expect(screen.getByLabelText("Theme")).toHaveValue("custom");
+    for (const [label, value] of Object.entries(values))
+      expect(screen.getByLabelText(label)).toHaveValue(value);
+  });
+
+  it("edits a local appearance preview, saves it, reloads it, and resets with null", async () => {
+    let stored = campaign();
+    fetchListMock.mockImplementation(async () => [stored]);
+    updateMock.mockImplementation(async (_id, input) => {
+      stored = { ...stored, ...input };
+      return stored;
+    });
+    renderManager();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit Payday flash" }),
+    );
+    expect(screen.getByLabelText("Theme")).toHaveValue("coral");
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(
+      screen.getByRole("button", { name: "Save flash sale" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
+    fireEvent.change(screen.getByLabelText("Theme"), {
+      target: { value: "green" },
+    });
+    expect(screen.getByTestId("flash-sale-bar-preview")).toHaveStyle({
+      color: "#172D25",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
+    expect(screen.getByTestId("flash-sale-bar-preview")).toHaveStyle({
+      color: "#F1FFF9",
+    });
+    expect(updateMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save flash sale" }));
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith(
+        "fs-1",
+        expect.objectContaining({ appearance: { preset: "green" } }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByLabelText("Theme")).toBeNull());
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit Payday flash" }),
+    );
+    expect(screen.getByLabelText("Theme")).toHaveValue("green");
+    fireEvent.click(screen.getByRole("button", { name: "Reset appearance" }));
+    expect(screen.getByLabelText("Theme")).toHaveValue("coral");
+    fireEvent.click(screen.getByRole("button", { name: "Save flash sale" }));
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenLastCalledWith(
+        "fs-1",
+        expect.objectContaining({
+          appearance: null,
+          startsAt: "2026-09-28T10:00:00+07:00",
+        }),
+      ),
+    );
+  });
+
   it("creates a campaign with offset instants and the picked items, then reloads", async () => {
     fetchListMock.mockResolvedValue([]);
     createMock.mockResolvedValue(campaign({ id: "srv-1" }));

@@ -185,6 +185,41 @@ brands.
 
 ## Preview and rollout
 
+### Admin-managed appearance
+
+Banner → Flash Sale and Banner → Floating widget retain their existing
+permissions, market rules and publishing behavior: **Save publishes enabled
+content**. Appearance controls and phone previews are local drafts until Save
+is confirmed by the API. The preview can switch between light and dark without
+changing the admin dashboard theme. Reset appearance is also a draft until Save.
+
+- Flash Sale offers Current coral, GoGoCash green, Blue and Custom. Custom
+  uses solid backgrounds and separate background, text and accent colors for
+  light and dark mode. Colors must be opaque `#RRGGBB`; text/background
+  contrast must be at least 4.5:1 and accent/background at least 3:1. Themes
+  affect the Home bar and page header, not product cards or money figures.
+- Widgets support 48, 64 or 80 dp, Circle, Rounded square or Original artwork,
+  and four starting corners. Defaults remain 64 dp, circular, bottom-right.
+  A customer's saved drag position wins over the starting corner and is
+  clamped to the available space when the viewport or Flash Sale height changes.
+- Both existing contracts carry optional nullable `appearance`. Omission on
+  update preserves stored appearance (widgets match by stable `widgetId`);
+  explicit `null` resets. No backfill is needed. Appearance changes do not
+  change IDs or clear customer dismissal choices.
+- Validation and presentation come from
+  `packages/contracts/src/engagement-appearance.ts`. Invalid admin input is
+  rejected; malformed appearance on a public read falls back to defaults.
+- Home re-entry, foreground return and pull-to-refresh revalidate configuration
+  without polling; Flash Sale still respects its 30-second cache. Expired
+  widgets hide on the device clock even if the next request stalls, with long
+  expiry deadlines re-armed locally. At large text sizes the bar stacks its
+  title and countdown and reports its measured height to the widget bounds.
+
+Release the API support before the admin and customer bundles. A client update
+is needed once to understand appearance; later supported appearance edits do
+not require another rebuild. Keep local validation separate from authorized
+preview and production deployment.
+
 1. Set the server flags to `1` on the preview API.
 2. Turn the client flags on only in a dogfood EAS profile or a preview web
    build.

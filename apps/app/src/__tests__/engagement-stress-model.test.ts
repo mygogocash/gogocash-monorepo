@@ -554,7 +554,7 @@ describe("Floating widget geometry at the extremes", () => {
       const maxY = bounds.height - bounds.bottom - 64;
       for (const point of points) {
         const placed = snapToEdge(point, bounds)!;
-        expect([16, bounds.width - 16 - 64]).toContain(placed.x);
+        expect([22, bounds.width - 22 - 64]).toContain(placed.x);
         expect(placed.y).toBeGreaterThanOrEqual(bounds.top);
         expect(placed.y).toBeLessThanOrEqual(maxY);
         const lifted = clampDragPoint(point, bounds);
@@ -568,9 +568,9 @@ describe("Floating widget geometry at the extremes", () => {
 
   it("a remembered spot survives portrait → landscape → portrait", () => {
     const saved = { side: "left" as const, y: 600 };
-    expect(clampToBounds(saved, landscape)).toEqual({ side: "left", x: 16, y: 236 });
-    expect(clampToBounds(saved, portrait)).toEqual({ side: "left", x: 16, y: 600 });
-    expect(clampToBounds({ side: "right", y: Number.NaN }, landscape)).toEqual({ side: "right", x: 844 - 80, y: 236 });
+    expect(clampToBounds(saved, landscape)).toEqual({ side: "left", x: 22, y: 236 });
+    expect(clampToBounds(saved, portrait)).toEqual({ side: "left", x: 22, y: 600 });
+    expect(clampToBounds({ side: "right", y: Number.NaN }, landscape)).toEqual({ side: "right", x: 844 - 86, y: 236 });
   });
 
   it("the tap slop is 6dp by distance, straight or diagonal, and junk deltas are never a tap", () => {

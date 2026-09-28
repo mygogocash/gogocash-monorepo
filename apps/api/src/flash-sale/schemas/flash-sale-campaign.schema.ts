@@ -6,6 +6,8 @@ import {
   FLASH_SALE_SUBTITLE_MAX_LENGTH,
   FLASH_SALE_TITLE_MAX_LENGTH,
   type FlashSaleRefKind,
+  type FlashSaleAppearance,
+  validateFlashSaleAppearance,
 } from '@gogocash/contracts';
 
 export const FLASH_SALE_CAMPAIGN_COLLECTION = 'flash_sale_campaigns';
@@ -48,6 +50,13 @@ const FlashSaleCampaignItemSchema = SchemaFactory.createForClass(
  */
 @Schema({ timestamps: true, collection: FLASH_SALE_CAMPAIGN_COLLECTION })
 export class FlashSaleCampaignRecord {
+  @Prop({
+    type: MongooseSchema.Types.Mixed,
+    required: false,
+    validate: (value: unknown) => validateFlashSaleAppearance(value).ok,
+  })
+  appearance?: FlashSaleAppearance | null;
+
   /** ISO 3166-1 alpha-2, upper case, registered in the market registry. */
   @Prop({ type: String, required: true, match: /^[A-Z]{2}$/ })
   market: string;

@@ -22,6 +22,8 @@ import {
   countryTimezone,
   parseIsoInstantMs,
   validateFlashSaleWindow,
+  validateFlashSaleAppearance,
+  type FlashSaleAppearance,
   type FlashSaleAdminCampaign,
   type FlashSaleCampaignInput,
   type FlashSaleRefKind,
@@ -50,6 +52,7 @@ export interface FlashSaleDraftItem {
 
 /** The editor's working copy: wall-clock strings in the market timezone. */
 export interface FlashSaleDraft {
+  appearance?: FlashSaleAppearance | null;
   title: string;
   subtitle: string;
   /** `YYYY-MM-DD` */
@@ -198,6 +201,9 @@ export function draftFromCampaign(
   const end = isoInstantToWallClock(campaign.endsAt, clock.offsetMinutes);
   return {
     title: campaign.title,
+    ...(campaign.appearance !== undefined
+      ? { appearance: campaign.appearance }
+      : {}),
     subtitle: campaign.subtitle ?? "",
     startDate: start?.date ?? "",
     startTime: start?.time ?? "",
@@ -225,6 +231,8 @@ export function flashSaleDraftProblems(
   clock: FlashSaleMarketClock,
 ): string[] {
   const problems: string[] = [];
+  const appearance = validateFlashSaleAppearance(draft.appearance);
+  if (!appearance.ok) problems.push(appearance.message);
   const title = draft.title.trim();
   if (!title) problems.push("Enter a title.");
   if (title.length > FLASH_SALE_TITLE_MAX_LENGTH) {
@@ -293,6 +301,7 @@ export function flashSaleDraftToInput(
   const subtitle = draft.subtitle.trim();
   return {
     market,
+    ...(draft.appearance !== undefined ? { appearance: draft.appearance } : {}),
     title: draft.title.trim(),
     subtitle: subtitle || null,
     startsAt,

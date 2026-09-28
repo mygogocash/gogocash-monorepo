@@ -20,9 +20,11 @@ import {
   FLASH_SALE_SUBTITLE_MAX_LENGTH,
   FLASH_SALE_TITLE_MAX_LENGTH,
   type FlashSaleCampaignInput,
+  type FlashSaleAppearance,
   type FlashSaleItemRef,
   type FlashSaleRefKind,
 } from '@gogocash/contracts';
+import { IsEngagementAppearance } from 'src/common/engagement-appearance.validator';
 
 /** `2026-10-01T18:00:00.000+07:00` is 29 characters; leave slack, stay bounded. */
 const MAX_INSTANT_LENGTH = 40;
@@ -55,6 +57,15 @@ export class FlashSaleItemRefDto implements FlashSaleItemRef {
  * with a message the admin form shows verbatim.
  */
 export class FlashSaleCampaignDto implements FlashSaleCampaignInput {
+  @ApiPropertyOptional({
+    type: Object,
+    nullable: true,
+    description:
+      'Omit to preserve; null resets. Presets or accessible light/dark custom palettes.',
+  })
+  @IsEngagementAppearance('flash-sale')
+  appearance?: FlashSaleAppearance | null;
+
   @ApiProperty({
     description: 'ISO 3166-1 alpha-2, registered in Markets.',
     example: 'TH',
