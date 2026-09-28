@@ -32,6 +32,8 @@ describe("mock core stays out of the root client bundle", () => {
   it.each([
     "./installFirebaseStaticShims.ts",
     "./axios/client.ts",
+    "./axios/requestCore.ts",
+    "./api.ts",
     "../components/providers/ClientProviders.tsx",
   ])("%s has no static import of @/lib/mockApiCore", (rel) => {
     expect(src(rel)).not.toMatch(STATIC_IMPORT);

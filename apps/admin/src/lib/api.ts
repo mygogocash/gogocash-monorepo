@@ -61,9 +61,10 @@ import {
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 import {
-  shouldRedirectToSignInOn401,
-  signInHrefFor,
-} from "@/lib/axios/sessionRedirect";
+  runStaticMockRequest,
+  sendAdminRequest,
+  shouldUseStaticMock,
+} from "@/lib/axios/requestCore";
 import {
   resolveAdminApiBaseURL,
   resolveAdminRuntimeApiUrl,
@@ -72,11 +73,7 @@ import {
   isAdminDirectApiEnabled,
   resolveAdminTransportBaseURL,
 } from "@/lib/adminDirectApi";
-import {
-  logoutAdminSession,
-  refreshAccessToken,
-  withAccessToken,
-} from "@/lib/adminSession";
+import { logoutAdminSession } from "@/lib/adminSession";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { AxiosRequestConfig } from "axios";
@@ -860,55 +857,19 @@ class ApiClient {
       ...options.headers,
     } as Record<string, string>;
 
-    // Browser real-API traffic uses the BFF; never attach Bearer from getSession.
-    if (typeof window !== "undefined" && this.isRealApi) {
-      for (const key of Object.keys(headers)) {
-        if (key.toLowerCase() === "authorization") {
-          delete headers[key];
-        }
-      }
-    }
-
-    // Direct mode: the BFF is out of the path, so this layer attaches the
-    // short-lived access token itself. The token lives only in adminSession's
-    // closure — it is never read from storage, and the Authorization header
-    // above is still stripped first so a caller-supplied one cannot survive.
-    const directBrowserCall =
-      this.directApi && typeof window !== "undefined" && this.isRealApi;
-    const apiOrigin = this.getRuntimeApiUrl();
-    if (directBrowserCall && apiOrigin) {
-      Object.assign(headers, await withAccessToken({}, apiOrigin));
-    }
-
-    const config = {
-      url,
-      method,
-      headers,
-      data: parsedBody,
-      // Direct mode is cross-ORIGIN (admin.gogocash.co → api.gogocash.co) even
-      // though it is same-SITE. Without this the browser neither stores the
-      // refresh cookie that /admin/login returns nor sends it back, so the
-      // session would silently last exactly one access token and then die.
-      ...(directBrowserCall ? { withCredentials: true } : {}),
+    // Header hygiene, direct-mode auth + `withCredentials`, refresh-once-and-
+    // retry, and the sign-in redirect all live in the request core shared with
+    // lib/axios/client.ts, so a 401 recovers identically in both layers.
+    const ctx = {
+      realApi: this.isRealApi,
+      apiOrigin: this.getRuntimeApiUrl(),
     };
+    const config = { url, method, headers, data: parsedBody };
 
-    if (
-      !this.isRealApi &&
-      typeof window !== "undefined" &&
-      isStaticHostingClient()
-    ) {
-      const { handleMockApiRequest } = await import("@/lib/mockApiCore");
-      const u = new URL(url, window.location.origin);
-      const prefix = "/api/mock";
-      const pathname = u.pathname;
-      const rest = pathname.startsWith(prefix)
-        ? pathname.slice(prefix.length).replace(/^\/+/, "")
-        : pathname.replace(/^\/+/, "");
-      const pathSegments = rest ? rest.split("/").filter(Boolean) : [];
-      const result = await handleMockApiRequest({
+    if (shouldUseStaticMock(ctx.realApi)) {
+      const result = await runStaticMockRequest({
         method,
-        path: pathSegments,
-        searchParams: u.searchParams,
+        url: new URL(url, window.location.origin),
         body: parsedBody,
       });
       if (result.status >= 400) {
@@ -924,53 +885,14 @@ class ApiClient {
     }
 
     try {
-      const response = await axios.default(config as AxiosRequestConfig);
+      const response = await sendAdminRequest(
+        config as AxiosRequestConfig,
+        (prepared) => axios.default(prepared),
+        ctx,
+      );
       return response.data;
     } catch (error) {
-      // Direct mode: a 401 is the expected steady state, not a dead session —
-      // the access token lives 15 minutes. Refresh ONCE and retry before
-      // bouncing the operator to sign-in. Exactly one retry: a second 401 means
-      // the refresh cookie is spent, and looping would hammer the endpoint.
-      if (
-        directBrowserCall &&
-        apiOrigin &&
-        axios.default.isAxiosError(error) &&
-        error.response?.status === 401
-      ) {
-        try {
-          const renewed = await refreshAccessToken(apiOrigin);
-          if (renewed) {
-            const retried = await axios.default({
-              ...config,
-              headers: { ...headers, Authorization: `Bearer ${renewed}` },
-            } as AxiosRequestConfig);
-            return retried.data;
-          }
-        } catch {
-          // Fall through to the normal error path below.
-        }
-      }
       if (axios.default.isAxiosError(error) && error.response) {
-        // Session-expiry recovery: a 401 through the BFF means the NextAuth
-        // session is gone — send the browser back to sign-in (same behavior
-        // as the shared axios client) instead of stranding the user among
-        // inline error banners. The mapped error is still thrown for callers.
-        if (
-          typeof window !== "undefined" &&
-          shouldRedirectToSignInOn401({
-            status: error.response.status,
-            realApi: this.isRealApi,
-            isBrowser: true,
-            pathname: window.location.pathname,
-            data: error.response.data,
-          })
-        ) {
-          // #2263 — keep the deep link across an expired-session bounce, the
-          // same way lib/axios/client.ts does.
-          window.location.assign(
-            signInHrefFor(window.location.pathname, window.location.search),
-          );
-        }
         // Prefer the backend's own message (RolesGuard etc.); otherwise use
         // plain, status-aware copy — never a raw "HTTP Error 403".
         // Preserve Nest structured `code`/`reason` so getApiErrorMessage can

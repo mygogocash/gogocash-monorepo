@@ -1,4 +1,3 @@
-import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { resolveAdminApiBaseURL } from "@/lib/backendProxy";
 import { isAdminApiConfigured, normalizeAdminApiUrl } from "@/lib/adminApiMode";
 import { stripDefaultJsonContentTypeForFormData } from "@/lib/multipartFormHeaders";
@@ -8,6 +7,13 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios";
 import xhrAdapter from "axios/lib/adapters/xhr.js";
+import {
+  type AdminRequestContext,
+  runStaticMockRequest,
+  sendAdminRequest,
+  shouldUseStaticMock,
+  stripAuthorizationHeader,
+} from "./requestCore";
 
 // Real API in the browser goes through the same-origin BFF so the Nest JWT
 // never reaches client JS. Mock mode is unchanged.
@@ -18,21 +24,17 @@ const baseURL = resolveAdminApiBaseURL({
   isBrowser: true,
 });
 
+// Session recovery (refresh-once-and-retry, sign-in redirect) and the static
+// mock live in the request core shared with lib/api.ts.
+const requestContext: AdminRequestContext = {
+  realApi: isRealApi,
+  apiOrigin: isRealApi ? publicApiUrl : undefined,
+};
+
 const firebaseStaticMockAdapter: AxiosAdapter = async (
   config: InternalAxiosRequestConfig,
 ) => {
-  const uri = axios.getUri(config);
-  const u = new URL(uri, window.location.origin);
-  const mockMarker = "/api/mock";
-  const idx = u.pathname.indexOf(mockMarker);
-  if (idx === -1) {
-    return Promise.reject(
-      new Error("Static mock: expected URL under /api/mock"),
-    );
-  }
-  const rest = u.pathname.slice(idx + mockMarker.length).replace(/^\/+/, "");
-  const pathSegments = rest ? rest.split("/").filter(Boolean) : [];
-  const method = (config.method || "get").toUpperCase();
+  const u = new URL(axios.getUri(config), window.location.origin);
   let body: unknown = config.data;
   if (typeof body === "string") {
     try {
@@ -41,14 +43,11 @@ const firebaseStaticMockAdapter: AxiosAdapter = async (
       /* non-JSON body */
     }
   }
-  // Dynamic import keeps the mock core out of the root client bundle; it is
-  // fetched only when static mock hosting actually routes a request here.
-  const { handleMockApiRequest } = await import("@/lib/mockApiCore");
-  const result = await handleMockApiRequest({
-    method,
-    path: pathSegments,
-    searchParams: u.searchParams,
+  const result = await runStaticMockRequest({
+    method: config.method || "get",
+    url: u,
     body,
+    requireMockPrefix: true,
   });
   return {
     data: result.body,
@@ -60,14 +59,14 @@ const firebaseStaticMockAdapter: AxiosAdapter = async (
   };
 };
 
-const hybridAdapter: AxiosAdapter = (config) => {
+const transportAdapter: AxiosAdapter = (config) => {
   if (isRealApi) {
     if (typeof xhrAdapter !== "function") {
       return Promise.reject(new Error("XHR adapter unavailable"));
     }
     return xhrAdapter(config);
   }
-  if (typeof window !== "undefined" && isStaticHostingClient()) {
+  if (shouldUseStaticMock(isRealApi)) {
     return firebaseStaticMockAdapter(config);
   }
   if (typeof xhrAdapter !== "function") {
@@ -75,6 +74,10 @@ const hybridAdapter: AxiosAdapter = (config) => {
   }
   return xhrAdapter(config);
 };
+
+// The retry goes back through the adapter, so interceptors run exactly once.
+const hybridAdapter: AxiosAdapter = (config) =>
+  sendAdminRequest(config, transportAdapter, requestContext);
 
 const client = axios.create({
   baseURL,
@@ -90,20 +93,7 @@ if (typeof window !== "undefined") {
 client.interceptors.request.use(
   async (config) => {
     // Auth is attached by `/api/backend` from the NextAuth JWT cookie.
-    if (isRealApi && config.headers) {
-      const headers = config.headers as {
-        delete?: (name: string) => void;
-        Authorization?: unknown;
-        authorization?: unknown;
-      };
-      if (typeof headers.delete === "function") {
-        headers.delete("Authorization");
-        headers.delete("authorization");
-      } else {
-        delete headers.Authorization;
-        delete headers.authorization;
-      }
-    }
+    if (isRealApi) stripAuthorizationHeader(config.headers);
     stripDefaultJsonContentTypeForFormData(
       config.headers as Record<string, unknown>,
       config.data,
@@ -119,26 +109,12 @@ export {
   shouldRedirectToSignInOn401,
   signInHrefFor,
 } from "./sessionRedirect";
-import { shouldRedirectToSignInOn401, signInHrefFor } from "./sessionRedirect";
 
 client.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response) {
-      if (
-        typeof window !== "undefined" &&
-        shouldRedirectToSignInOn401({
-          status: error.response.status,
-          realApi: isRealApi,
-          isBrowser: true,
-          pathname: window.location.pathname,
-          data: error.response.data,
-        })
-      ) {
-        window.location.assign(
-          signInHrefFor(window.location.pathname, window.location.search),
-        );
-      }
+      // The request core already sent an expired session to sign-in.
       return Promise.reject(error.response);
     }
     if (error.code === "ECONNABORTED") {
