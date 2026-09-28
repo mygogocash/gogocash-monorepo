@@ -153,13 +153,10 @@ src/
 │   │   └── ConversionTable.tsx           # Conversion tracking table
 │   ├── coupon/                           # Coupon CRUD components
 │   ├── ecommerce/
-│   │   ├── EcommerceMetrics.tsx           # KPI metric cards
-│   │   ├── MonthlySalesChart.tsx          # Sales trend chart
-│   │   ├── StatisticsChart.tsx            # Statistics visualization
-│   │   ├── MonthlyTarget.tsx              # Target progress ring
-│   │   ├── DemographicCard.tsx            # User demographics
-│   │   ├── RecentOrders.tsx               # Latest orders table
-│   │   └── CountryMap.tsx                 # World map (jvectormap)
+│   │   ├── ExecutiveSummary.tsx           # Dashboard KPI summary
+│   │   ├── DashboardInsightsAnalytics.tsx # Insight analytics panels
+│   │   ├── StatisticsChart.tsx            # Statistics visualization (ApexCharts)
+│   │   └── RecentActivity.tsx             # Latest activity feed
 │   ├── fee/
 │   │   └── FeeForm.tsx                   # Fee rate settings form
 │   ├── form/
@@ -724,25 +721,22 @@ Others
 
 ## Key Libraries
 
-| Library                   | Version | Purpose                            |
-| ------------------------- | ------- | ---------------------------------- |
-| `next`                    | 16.2.10 | React framework (App Router, SSR)  |
-| `react`                   | 19.2.7  | UI library                         |
-| `next-auth`               | 4.24.13 | Authentication (JWT + Credentials) |
-| `@tanstack/react-query`   | 5.101.2 | Server state management            |
-| `axios`                   | 1.18.1  | HTTP client                        |
-| `tailwindcss`             | 4.0.0   | Utility-first CSS                  |
-| `@mui/material`           | 9.2.0   | Component library                  |
-| `apexcharts`              | 5.16.0  | Interactive charts                 |
-| `@fullcalendar/react`     | 6.1.21  | Calendar component                 |
-| `@react-jvectormap/world` | -       | World map visualization            |
-| `react-hot-toast`         | 2.6.0   | Toast notifications                |
-| `flatpickr`               | -       | Date/time picker                   |
-| `react-dropzone`          | 17.0.0  | File upload drag & drop            |
-| `react-dnd`               | 16.0.1  | Drag and drop                      |
-| `libphonenumber-js`       | 1.13.8  | Phone number formatting            |
-| `swiper`                  | 14.0.5  | Touch slider/carousel              |
-| `tailwind-merge`          | 3.6.0   | Merge Tailwind classes             |
+| Library                 | Version | Purpose                            |
+| ----------------------- | ------- | ---------------------------------- |
+| `next`                  | 16.3.5  | React framework (App Router, SSR)  |
+| `react`                 | 19.2.8  | UI library                         |
+| `next-auth`             | 4.24.13 | Authentication (JWT + Credentials) |
+| `@tanstack/react-query` | 5.103.1 | Server state management            |
+| `axios`                 | 1.20.0  | HTTP client                        |
+| `tailwindcss`           | 4.3.2   | Utility-first CSS                  |
+| `@mui/material`         | 9.4.0   | Component library                  |
+| `apexcharts`            | 7.1.0   | Interactive charts                 |
+| `react-hot-toast`       | 2.6.1   | Toast notifications                |
+| `flatpickr`             | 4.6.13  | Date/time picker                   |
+| `react-dnd`             | 16.0.1  | Drag and drop                      |
+| `libphonenumber-js`     | 1.13.13 | Phone number formatting            |
+| `swiper`                | 14.2.0  | Touch slider/carousel              |
+| `tailwind-merge`        | 3.7.0   | Merge Tailwind classes             |
 
 ---
 

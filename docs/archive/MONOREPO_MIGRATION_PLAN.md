@@ -9,7 +9,7 @@
 > single canonical branch (`mygogocash/gogocash-monorepo`). All 3 apps are
 > subtree-merged with history preserved, workspaces + Turborepo wired. Legacy
 > Next.js customer web retired (Expo Web replaces it), and **dependency
-> modernization** landed — see [`UPGRADE_PLAN.md`](UPGRADE_PLAN.md) (TS 6, NestJS
+> modernization** landed — see [`UPGRADE_PLAN.md`](../../UPGRADE_PLAN.md) (TS 6, NestJS
 > 11, jest 30, etc.). The plan body below is kept as the historical record.
 > Still pending: Phase 3 deploy lanes, Phase 4 shared packages, Phase 5 cutover.
 > Staging-only throughout; **prod cutover requires explicit approval**. Decisions

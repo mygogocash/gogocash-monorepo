@@ -346,7 +346,7 @@ When in doubt, treat it as one tier higher.
   platform, practice, rewards, surfaces, testing
 - **[`SECURITY_HARDENING.md`](SECURITY_HARDENING.md)** ·
   [`UPGRADE_PLAN.md`](UPGRADE_PLAN.md) ·
-  [`MONOREPO_EXECUTION_PLAN.md`](MONOREPO_EXECUTION_PLAN.md)
+  [`docs/archive/MONOREPO_EXECUTION_PLAN.md`](docs/archive/MONOREPO_EXECUTION_PLAN.md)
 - **[`apps/app/README.md`](apps/app/README.md)** — GoGoTrack Android
   cashback-detection internals
 

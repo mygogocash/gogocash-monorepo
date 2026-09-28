@@ -367,4 +367,4 @@ Phase 3 ──► Phase 5 (web3, R0) ──► Phase 6 (Stripe) ──► Phase 
 - `npm run mobile:test:full` + `MOBILE_PLAYWRIGHT_NO_SERVER=1 npm run mobile:design-qa`
   + `npm run validate` green after every phase.
 - No fixtures on a production critical path without a live contract test.
-- `spec.md` updated per change; example env updated for new vars.
+- `docs/archive/spec.md` updated per change; example env updated for new vars.
