@@ -65,6 +65,7 @@ import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefe
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
+import { areLaunchFontsReady } from "@mobile/theme/fontLaunchGate";
 import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
@@ -124,7 +125,11 @@ export function AppProviders({ children }: PropsWithChildren) {
       }),
     [posthogConfig, consent.product_analytics],
   );
-  const fontsReady = fontsLoaded || Boolean(fontError);
+  const fontsReady = areLaunchFontsReady({
+    platform: Platform.OS,
+    loaded: fontsLoaded,
+    error: fontError,
+  });
   // Launch 1 on a fresh install opens on the market's shell: the routed tree
   // (and CustomerShellProvider's one read per launch) waits for the shell
   // answer, at most CUSTOMER_SHELL_LAUNCH_HOLD_MS. Only a device that never
