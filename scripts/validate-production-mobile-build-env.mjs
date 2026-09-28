@@ -233,16 +233,9 @@ export function validateProductionMobileBuildEnv({
       errors.push(`${name} must match the approved production identity`);
     }
   }
-  const sentryDsn = trimmed(env, "EXPO_PUBLIC_SENTRY_DSN");
-  if (sentryDsn) {
-    errors.push("EXPO_PUBLIC_SENTRY_DSN must remain unset by founder policy");
-  }
   const authDomain = trimmed(env, "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN");
   if (authDomain && authDomain.includes("://")) {
     errors.push("EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN must be a hostname");
-  }
-  if (trimmed(env, "SENTRY_DISABLE_AUTO_UPLOAD") !== "true") {
-    errors.push("SENTRY_DISABLE_AUTO_UPLOAD must equal true");
   }
   for (const name of [
     "ANDROID_FIREBASE_API_FINGERPRINT_SHA256",

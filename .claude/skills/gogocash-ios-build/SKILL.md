@@ -5,40 +5,40 @@ description: >
   Mac. Use whenever the task is to launch, preview, smoke-test, or debug the
   mobile app in the simulator, or when an `expo run:ios`, CocoaPods,
   code-signing, or Metro failure comes up while doing so. Encodes the one
-  command chain that works and the eight failures baked into it.
+  command chain that works and the seven failures baked into it.
 ---
 
 # Run GoGoCash on the iOS Simulator
 
 The customer app is an Expo (managed-workflow) React Native app in `apps/app`
-(slug `gogocash-mobile`). Getting it onto the simulator hits eight separate
+(slug `gogocash-mobile`). Getting it onto the simulator hits seven separate
 walls; this is the sequence that clears all of them. Verified twice: an iPhone 17
 Pro simulator (Expo CLI 57.0.12, CocoaPods 1.17.0, Ruby 4.0.6), and again
 2026-09-13 from a **fresh git worktree** on an iPhone 17 Pro Max (Expo CLI
 57.0.21, Xcode 26.6, CocoaPods 1.17.0, Ruby 3.4.7) — that second run is where
-walls #7 and #8 surfaced, because a fresh worktree starts with no `ios/` at all.
+walls #6 and #7 surfaced, because a fresh worktree starts with no `ios/` at all.
 
 ## The recipe
 
-Run from **`apps/app`** — the working directory matters (wall #5):
+Run from **`apps/app`** — the working directory matters (wall #4):
 
 ```bash
 xcrun simctl boot <sim-udid>            # panel/attach only works on a booted device
 cd apps/app
-export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 SENTRY_DISABLE_AUTO_UPLOAD=true
-# Wall #8 — keep these three set for BOTH pod install and the build.
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+# Wall #7 — keep these three set for BOTH pod install and the build.
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export PATH="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin:$PATH"
 
 # First run in a fresh checkout or git worktree only — `ios/` is gitignored, so a
-# new worktree has zero native state and `--no-install` will NOT create Pods (#7).
+# new worktree has zero native state and `--no-install` will NOT create Pods (#6).
 npx expo prebuild -p ios --no-install
 /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.applesignin" \
   ios/GoGoCash/GoGoCash.entitlements                                  # wall #2
 /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.associated-domains" \
   ios/GoGoCash/GoGoCash.entitlements                                  # wall #2
-(cd ios && pod install)                                               # wall #7
+(cd ios && pod install)                                               # wall #6
 
 npx expo run:ios -d "iPhone 17 Pro" --no-install   # builds + installs, then CRASHES (harmless)
 npx expo start --port 8081              # Metro standalone, because of that crash
@@ -71,20 +71,17 @@ points there and the app shows offline cards without it.
    gitignored prebuild output, so this is **local-only, and any future
    `expo prebuild` regenerates the file and the error returns.** The error text
    says "physical iOS devices" — it is not about the device.
-3. **`SENTRY_DISABLE_AUTO_UPLOAD=true`** — otherwise the Sentry build phase tries
-   to upload source maps and dies on a missing org. Also kept in
-   `apps/app/.env.local` so local builds stay side-effect-free.
-4. **`--no-install`** — otherwise expo prompts "Install the updated
+3. **`--no-install`** — otherwise expo prompts "Install the updated
    dependencies?" (it wants to rewrite `package.json`) and dies non-interactively.
-5. **cwd must be `apps/app`.** Launched from `apps/app/ios`, expo walks up to the
+4. **cwd must be `apps/app`.** Launched from `apps/app/ios`, expo walks up to the
    monorepo root, mislabels the project `gogocashmonorepo`, and fails with a
    bogus "sandbox is not in sync with Podfile.lock" while the lockfiles are
    identical. Sanity signal: the run must print `env: load .env.local`.
-6. **The final crash is expected.** After install, expo runs AppleScript to front
+5. **The final crash is expected.** After install, expo runs AppleScript to front
    Simulator.app; that doesn't run headless and kills the process *and* Metro.
    Build + install are already done — just start Metro standalone (above).
 
-7. **`--no-install` skips `pod install`, not just the npm prompt.** On Expo CLI
+6. **`--no-install` skips `pod install`, not just the npm prompt.** On Expo CLI
    57.0.21 the flag suppresses CocoaPods too, so a checkout with no `ios/Pods`
    builds against nothing and dies with
    `ExpoWidgetsTarget/index.swift:3:17: error: Unable to resolve module
@@ -99,7 +96,7 @@ points there and the app shows offline cards without it.
    should be ~40, and `xcodebuild` must run with `-workspace GoGoCash.xcworkspace`,
    never `-project GoGoCash.xcodeproj` — the project target does not link pods.
 
-8. **Command Line Tools newer than Xcode breaks the pod build.** If
+7. **Command Line Tools newer than Xcode breaks the pod build.** If
    `/Library/Developer/CommandLineTools/SDKs` carries a higher SDK than Xcode
    (observed: CLT `MacOSX27.0.sdk` vs Xcode 26.6 topping out at `MacOSX26.5.sdk`),
    `pod install` dies in a script phase with
@@ -134,5 +131,5 @@ silently skip required companions (a missing `react-native-worklets` surfaces as
 the pod error "Failed to validate worklets version"). Instead, declare native
 deps by hand in `apps/app/package.json` using the exact pins from
 `node_modules/expo/bundledNativeModules.json`, then `npm install` at the root. Do
-**not** set `REACT_NATIVE_NODE_MODULES_DIR` to fix pod resolution — reanimated and
-Sentry read it with incompatible meanings and it breaks RNSentry.
+**not** set `REACT_NATIVE_NODE_MODULES_DIR` to fix pod resolution; declare the
+dependency in the right workspace instead.

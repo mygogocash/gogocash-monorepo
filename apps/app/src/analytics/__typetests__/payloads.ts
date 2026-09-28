@@ -167,7 +167,6 @@ const affiliate_link_failed = {
 
 const exception = {
   exception_type: "TypeError",
-  sentry_event_id: "abc",
   page_type: "wallet",
   is_fatal: false,
 } satisfies EventPayloadMap["$exception"];

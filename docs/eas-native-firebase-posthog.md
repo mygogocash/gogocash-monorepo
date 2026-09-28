@@ -2,7 +2,9 @@
 
 ## Policy
 
-- **Sentry:** unused. Never set `EXPO_PUBLIC_SENTRY_DSN` (see `docs/sentry-native-eas.md`).
+- **Errors:** PostHog Error Tracking captures handled JS exceptions. Native
+  crash reports come from EAS Observe (`expo-observe`) and from Play Console
+  (Android vitals) and App Store Connect / Xcode Organizer.
 - **PostHog:** product analytics for native + web. Production project **214303**.
 - **Firebase:** web already uses production project `gogocash-7518f` on Railway.
   Native EAS still needs the matching **google-services files** as EAS file secrets

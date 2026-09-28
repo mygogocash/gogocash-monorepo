@@ -19,8 +19,8 @@ code; several are actively asserted **off** by tests.
   `captureConsoleLogs: false` under analytics consent so `posthog.logger`
   works without scraping console output.
 - **Why gated:** cost + span/log PII risk. Sampled HTTP traces and Nest log
-  dual-write on the API answer latency/debug questions that events + Sentry
-  alone do not; full-stack OTLP is still out of scope.
+  dual-write on the API answer latency/debug questions that events + error
+  tracking alone do not; full-stack OTLP is still out of scope.
 
 ## Native session replay
 
@@ -65,7 +65,8 @@ code; several are actively asserted **off** by tests.
   `query-llm-traces-list` tools is allowed under the PH-5.1 read-only MCP
   policy if/when needed for research, but nothing writes to this surface.
 - **Graduation condition:** a production LLM feature ships and needs
-  trace-level observability beyond what Sentry + structured logs provide.
+  trace-level observability beyond what PostHog Error Tracking + structured
+  logs provide.
 
 ## Autonomous MCP mutations
 

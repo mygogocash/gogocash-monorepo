@@ -187,7 +187,9 @@ Append one row per exact artifact. Do not overwrite failed or superseded rows.
 ## Privacy and release policy
 
 - PostHog is the production analytics provider and remains consent-gated.
-- Founder policy disables Sentry; `EXPO_PUBLIC_SENTRY_DSN` must stay unset.
+- PostHog Error Tracking captures handled JS exceptions. Native crash reports
+  come from EAS Observe (`expo-observe`) and from Play Console (Android vitals)
+  and App Store Connect / Xcode Organizer.
 - Native session replay remains disabled.
 - GoGoTrack and GoGoPass are pinned off in every store-distributed v1 profile.
 - Phone number and payout data must be declared from the shipped behavior.

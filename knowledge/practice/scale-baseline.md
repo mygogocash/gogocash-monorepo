@@ -3,7 +3,7 @@ type: Policy
 title: Scale baseline
 description: Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be.
 tags: [audience:internal, practice, scale]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-09-28T00:00:00Z
 ---
 
 # Scale baseline
@@ -22,11 +22,11 @@ issues are instantly traceable without a repro. PostHog carries product
 telemetry — see [posthog-telemetry](../platform/posthog-telemetry.md) for
 consent, replay, tracing, and analytics-only boundaries.
 
-Sentry is installed in `apps/app` (`@sentry/react-native` ~7.11.0) and wired in
-`src/observability/client.ts`, but stays **dormant by policy**: `Sentry.init()`
-runs only when `EXPO_PUBLIC_SENTRY_DSN` resolves non-empty, and that DSN is unset
-in every EAS and Railway profile. Treat crash reporting as *available but off*,
-not as a live signal — nothing is captured today.
+PostHog Error Tracking captures handled JS exceptions through
+`captureHandledException` in `apps/app/src/observability/client.ts`. Native
+crash reports do not reach PostHog: they come from EAS Observe (`expo-observe`,
+configured in `apps/app/app/_layout.tsx`) and from Play Console (Android vitals)
+and App Store Connect / Xcode Organizer.
 
 ## ⚠️ Stateless — with a documented exception
 

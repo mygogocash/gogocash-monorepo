@@ -10,15 +10,6 @@ vi.mock("expo-constants", () => ({
   },
 }));
 
-vi.mock("@sentry/react-native", () => ({
-  captureException: vi.fn(() => "sentry-exc-1"),
-  captureMessage: vi.fn(() => "sentry-msg-1"),
-  init: vi.fn(),
-  setUser: vi.fn(),
-}));
-
-import * as Sentry from "@sentry/react-native";
-
 import { ApiError, createMobileApiClient } from "@mobile/api/client";
 import {
   API_REQUEST_FAILED_SESSION_CAP,
@@ -118,7 +109,6 @@ describe("D9 friction analytics helpers", () => {
     const { capture } = makeAdapter();
     trackException({
       exceptionType: "TypeError",
-      sentryEventId: "evt-1",
       pageType: "wallet",
       isFatal: false,
     });
@@ -126,7 +116,6 @@ describe("D9 friction analytics helpers", () => {
       "$exception",
       expect.objectContaining({
         exception_type: "TypeError",
-        sentry_event_id: "evt-1",
         page_type: "wallet",
         is_fatal: false,
       }),
@@ -435,21 +424,22 @@ describe("D9 friction > observability choke point", () => {
     const error = new TypeError("boom");
     captureHandledException(error, { page_type: "withdraw" });
 
-    expect(Sentry.captureException).toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalledWith(
       "$exception",
       expect.anything(),
     );
-    expect(captureException).toHaveBeenCalledWith(
-      error,
-      expect.objectContaining({
-        sentry_event_id: "sentry-exc-1",
-        route_group: "withdraw",
-        severity: "error",
-        release: expect.any(String),
-        platform: expect.stringMatching(/^(web|ios|android)$/),
-      }),
-    );
+    // PostHog is the only exception sink: exactly one capture per failure, and
+    // the context is the caller's (redacted) properties plus the derived fields.
+    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(error, {
+      page_type: "withdraw",
+      env: expect.stringMatching(/^(production|staging|development)$/),
+      app_version: "1.0.0",
+      release: "1.0.0",
+      platform: expect.stringMatching(/^(web|ios|android)$/),
+      severity: "error",
+      route_group: "withdraw",
+    });
   });
 
   it("captureHandledException > stamps env and app_version so release-quality insights can see $exception", () => {
@@ -475,20 +465,24 @@ describe("D9 friction > observability choke point", () => {
     const { capture, captureException } = makeAdapter();
     captureHandledException("string failure");
 
-    expect(Sentry.captureMessage).toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalledWith(
       "$exception",
       expect.anything(),
     );
+    // The non-Error value is wrapped so PostHog still receives a real Error
+    // carrying the original text.
+    expect(captureException).toHaveBeenCalledTimes(1);
     expect(captureException).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({
-        sentry_event_id: "sentry-msg-1",
-        severity: "error",
-        release: expect.any(String),
+      expect.objectContaining({ message: "string failure" }),
+      {
+        env: expect.stringMatching(/^(production|staging|development)$/),
+        app_version: "1.0.0",
+        release: "1.0.0",
         platform: expect.stringMatching(/^(web|ios|android)$/),
-      }),
+        severity: "error",
+      },
     );
+    expect(captureException.mock.calls[0]?.[0]).toBeInstanceOf(Error);
   });
 
   it("captureHandledException > forwards caller context (status/ids/fingerprint) to PH", () => {
@@ -520,7 +514,7 @@ describe("D9 friction > observability choke point", () => {
 
   it("captureHandledException > redacts sensitive keys in forwarded context", () => {
     // Forwarding caller context must not weaken the zero-secret-leak contract:
-    // the PH path redacts by key the same way the Sentry beforeSend hook does.
+    // the PH path redacts sensitive keys before anything leaves the device.
     const { captureException } = makeAdapter();
     captureHandledException(new Error("boom"), {
       offerId: 339,

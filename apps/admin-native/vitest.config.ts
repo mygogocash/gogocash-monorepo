@@ -15,7 +15,7 @@ export default defineConfig({
         replacement: path.resolve(__dirname, "./src/$1"),
       },
       // react-native ships Flow source vitest cannot parse; the units under
-      // test only need Platform.OS. Same approach apps/app uses for Sentry.
+      // test only need Platform.OS, so alias it to a local stub.
       {
         find: /^react-native$/,
         replacement: path.resolve(

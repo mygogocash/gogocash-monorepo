@@ -167,9 +167,6 @@ function validateEasConfig(eas: EasConfig): string[] {
   for (const name of Object.keys(eas.build)) {
     const profile = resolveProfile(name);
     if (!profile) continue;
-    if (profile.env?.EXPO_PUBLIC_SENTRY_DSN) {
-      errors.push(`build.${name}.env.EXPO_PUBLIC_SENTRY_DSN must remain unset`);
-    }
     // #1290 item 2. This used to read `if (profile.channel !== "staging")`,
     // which quietly exempted `beta`, `gototrack` and `development` — three
     // non-production profiles that could have been repointed at the production
@@ -267,17 +264,6 @@ describe("store launch configuration contract", () => {
     fixture.submit.production.ios = { ascAppId: "not-a-number" };
     expect(validateEasConfig(fixture)).toContain(
       "submit.production.ios.ascAppId must contain digits only",
-    );
-  });
-
-  it("rejects a shaped Sentry DSN even when it parses as HTTPS", () => {
-    const fixture = structuredClone(eas);
-    fixture.build.production.env = {
-      ...fixture.build.production.env,
-      EXPO_PUBLIC_SENTRY_DSN: "https://public-key@o0.ingest.sentry.io/0",
-    };
-    expect(validateEasConfig(fixture)).toContain(
-      "build.production.env.EXPO_PUBLIC_SENTRY_DSN must remain unset",
     );
   });
 

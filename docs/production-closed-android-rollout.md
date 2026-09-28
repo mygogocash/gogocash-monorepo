@@ -61,8 +61,9 @@ configuration, and never prints credential values. Native and web Firebase app
 IDs/API keys are intentionally different app registrations.
 The PostHog host and SHA-256 fingerprint of the approved public project key are
 pinned without committing the key itself.
-Founder policy disables Sentry: the DSN must stay unset and
-`SENTRY_DISABLE_AUTO_UPLOAD=true`.
+PostHog Error Tracking captures handled JS exceptions. Native crash reports
+come from EAS Observe (`expo-observe`) and from Play Console (Android vitals)
+and App Store Connect / Xcode Organizer.
 
 The committed Digital Asset Links response is deliberately empty until Play
 provides the real app-signing SHA-256. Do not replace it with placeholder text.

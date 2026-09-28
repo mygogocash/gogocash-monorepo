@@ -37,7 +37,7 @@ store updates (entitlement off, phone + email only) can ship meanwhile. GitHub
   adding App Tracking Transparency; the ASC privacy answer stays "tracking → No".
   Copy is resolved per platform in `apps/app/src/pdpa/consentBannerCopy.ts` and
   pinned by `src/__tests__/consent-banner-copy.test.ts`.
-- Sentry: disabled by founder policy
+- Sentry: not included; the app ships no Sentry SDK
 - GoGoTrack and GoGoPass: disabled
 
 ## Human prerequisites
@@ -72,7 +72,7 @@ plist, `IOS_FIREBASE_API_FINGERPRINT_SHA256`, and iOS OAuth client. It verifies:
 - plist bundle ID is `co.gogocash.app`
 - plist native API key matches the independently reviewed SHA-256 fingerprint
 - plist iOS client matches `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
-- Sentry remains disabled
+- The app ships no Sentry SDK
 
 The Expo config also refuses to fall back to committed staging Firebase files
 when `EXPO_PUBLIC_APP_ENV=production`.

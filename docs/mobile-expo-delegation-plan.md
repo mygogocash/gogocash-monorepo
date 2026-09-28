@@ -461,17 +461,16 @@ flowchart TB
 - [ ] All four `EXPO_PUBLIC_FIREBASE_*` in production + preview profiles
 - [ ] Doc: authorized domains must include Railway/custom app hosts
 
-### P7-T03 · Sentry native plugin
+### P7-T03 · Crash and error visibility
 
 | Field | Value |
 |-------|-------|
-| **Subagent** | `generalPurpose` |
-| **Files** | `apps/app/app.config.ts`, `apps/app/package.json` |
+| **Subagent** | `doc-updater` |
+| **Files** | `docs/store-release-checklist.md` |
 
 **AC:**
-- [ ] `@sentry/react-native` config plugin added if compatible with SDK 57
-- [ ] Source maps upload documented for EAS build
-- [ ] Vitest stub unchanged or updated
+- [ ] Handled JS exceptions from native builds reach PostHog Error Tracking
+- [ ] Release checklist points native crash review at EAS Observe, Play Console (Android vitals) and App Store Connect / Xcode Organizer
 
 ### P7-T04 · App Store / Play privacy checklist
 
@@ -482,7 +481,7 @@ flowchart TB
 
 **AC:**
 - [ ] GoGoTrack `PACKAGE_USAGE_STATS` disclosure
-- [ ] Data safety form pointers (Firebase phone, PostHog, Sentry)
+- [ ] Data safety form pointers (Firebase phone, PostHog)
 - [ ] Links to `apps/app/docs/security-pentest-checklist.md`
 
 ### P7-T05 · Production native build smoke

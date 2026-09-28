@@ -95,7 +95,7 @@ npm --prefix apps/app run start:dev-client   # Metro against dev-client install
 
 **OTA:** `eas update --channel staging` after `expo-updates` is configured — see [docs/ota-smoke.md](../../docs/ota-smoke.md).
 
-Set Sentry, PostHog, Firebase, and EAS values through EAS secrets or local env files. Do not commit secrets.
+Set PostHog, Firebase, and EAS values through EAS secrets or local env files. Do not commit secrets.
 
 ## More docs
 

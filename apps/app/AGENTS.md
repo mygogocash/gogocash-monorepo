@@ -44,7 +44,7 @@ npm --prefix apps/app run typecheck      # tsc --noEmit
 
 - **Two suites, two configs**, chosen by file suffix: node `*.test.ts` (logic + **source-grep parity tests**) and happy-dom `*.render.test.tsx` (mount + drive UI with `@testing-library/react`).
 - **Parity tests** assert the source contains the web-matched copy/structure/tokens (`src/__tests__/*-parity.test.ts`). For new behavior, write a render test that drives the flow **RED → GREEN**.
-- **Render-test seam:** screens that pull in the shell/header reach `expo-localization`; stub it with `vi.mock("expo-localization", …)` (pattern in `customer-wallet.render.test.tsx`). `@sentry/react-native` is aliased to a stub in `vitest.render.config.ts`.
+- **Render-test seam:** screens that pull in the shell/header reach `expo-localization`; stub it with `vi.mock("expo-localization", …)` (pattern in `customer-wallet.render.test.tsx`).
 - **Live verification (Expo web) is the real proof** for visual/interaction work: drive with real gestures (programmatic `el.focus()`/`el.click()` may not fire React synthetic handlers); the preview console buffer is **append-only** (use sentinel `console.log` markers to isolate a window); expo-router web nav updates the URL **asynchronously** (read `location.pathname` after a short wait).
 
 ## react-native-web gotchas (keep the web console clean)

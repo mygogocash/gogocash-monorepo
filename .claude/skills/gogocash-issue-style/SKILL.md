@@ -44,7 +44,7 @@ rule.)
   `security`, `dependencies`, `migration`, `performance`, `hardening`, `epic`
 - **Priority:** `p0` (critical), `p1`, `p2`
 - **Area:** `mobile`, `admin`, `api`, `database`, `devops`, `ci-cd`, `monitoring`,
-  `backups`, `railway`, `sentry`, `e2e`, `codeql`, `ux`, `customer`,
+  `backups`, `railway`, `e2e`, `codeql`, `ux`, `customer`,
   `gogocompare`, `eas-build`, `javascript`
 - **Who solves it:** `solve: claude` (repo/gh only), `solve: both` (Claude codes,
   human does an external step), `solve: human` (needs dashboard/credentials/live QA)

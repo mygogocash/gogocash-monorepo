@@ -45,7 +45,6 @@ const BACKEND_ENV = {
   posthogHost: "",
   posthogKey: "",
   gaMeasurementId: "",
-  sentryDsn: "",
 };
 
 function mockStored(state: {

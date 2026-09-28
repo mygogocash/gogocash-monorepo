@@ -299,9 +299,6 @@ describe("GoGoCash mobile launch contract", () => {
       EXPO_PUBLIC_APP_ENV: "staging",
       EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
     });
-    expect(easConfig.build.preview.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
-      "true",
-    );
   });
 
   it("EAS launch contract > given every build profile > then it inlines EXPO_PUBLIC_EAS_PROJECT_ID for OTA", () => {
@@ -327,24 +324,7 @@ describe("GoGoCash mobile launch contract", () => {
   it("EAS launch contract > given eas.json env blocks > then observability keys are not literal $ placeholders", () => {
     const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
 
-    expect(easJson).not.toMatch(/\$EXPO_PUBLIC_SENTRY_/);
     expect(easJson).not.toMatch(/\$EXPO_PUBLIC_POSTHOG_/);
-  });
-
-  it("EAS launch contract > given eas.json > then observability secrets never live in source", () => {
-    const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
-    const eas = JSON.parse(easJson) as {
-      build: Record<
-        string,
-        { environment?: string; env?: Record<string, string> }
-      >;
-    };
-
-    expect(easJson).not.toMatch(/REPLACE_WITH_YOUR_SENTRY_DSN/);
-    expect(easJson).not.toMatch(/o0\.ingest\.sentry\.io/);
-    for (const [name, profile] of Object.entries(eas.build)) {
-      expect(profile.env?.EXPO_PUBLIC_SENTRY_DSN, name).toBeUndefined();
-    }
   });
 
   // #1289 item 2. The `$`-sigil checks above only reject an UNEXPANDED
@@ -353,8 +333,7 @@ describe("GoGoCash mobile launch contract", () => {
   // damage: eas.json's inline `env` wins over the EAS environment, so a
   // committed key silently SHADOWS the expo.dev value that
   // docs/posthog-native-verification.md makes the single sanctioned carrier.
-  // Same placeholder-that-validates class as the fake Sentry DSN, just
-  // inverted — here the well-formed value is the problem.
+  // Here the well-formed value is the problem, not a placeholder.
   const posthogKeyViolations = (eas: {
     build: Record<string, { env?: Record<string, string> }>;
   }): string[] =>
@@ -419,7 +398,6 @@ describe("GoGoCash mobile launch contract", () => {
         posthogHost: "",
         posthogKey: "",
         gaMeasurementId: "",
-        sentryDsn: "",
       }),
     ).toThrow("Production Expo API URL must use HTTPS.");
 
@@ -432,7 +410,6 @@ describe("GoGoCash mobile launch contract", () => {
         posthogHost: "",
         posthogKey: "",
         gaMeasurementId: "",
-        sentryDsn: "",
       }),
     ).toThrow("Production Expo account data source cannot use fixtures.");
   });

@@ -106,7 +106,9 @@ Use `eas-update-insights` skill for interpreting rollout health.
 ## Weekly operator checklist
 
 - [ ] `eas channel:insights production` — error rate below team threshold
-- [ ] Compare crash-free sessions in Sentry (when native plugin enabled)
+- [ ] Review new handled-exception issues in PostHog Error Tracking
+- [ ] Compare native crash rates in EAS Observe, Play Console (Android vitals)
+  and App Store Connect / Xcode Organizer
 - [ ] Confirm latest staging OTA matches expected `github.sha` from CI
 - [ ] Document any rollback in incident log
 

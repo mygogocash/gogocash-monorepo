@@ -43,13 +43,13 @@ architecture on a new surface.
 | --- | --- | --- |
 | Navigation events (which admin pages/sections are used) | Prioritize admin UX investment | Needs its own event vocabulary — do not reuse `packages/analytics-schema` customer event names |
 | Form validation failures | Surface confusing forms/fields to fix | Must never log the invalid *value*, only the field + failure reason (PII/secret risk) |
-| API reliability (4xx/5xx rates per admin action) | Catch admin-facing API regressions independent of customer-app dashboards | Could reuse the API's own error logging/Sentry instead of a new client-side pipeline — evaluate that first, it may fully replace the need for a PostHog client in admin |
+| API reliability (4xx/5xx rates per admin action) | Catch admin-facing API regressions independent of customer-app dashboards | Could reuse the API's own error logging instead of a new client-side pipeline — evaluate that first, it may fully replace the need for a PostHog client in admin |
 
-Recommended next step when this is picked up: evaluate whether
-Sentry (already wired for crash reporting per
-`knowledge/practice/scale-baseline.md`) plus a lightweight server-side log
-aggregation covers navigation/validation/reliability needs before
-introducing a second vendor SDK into the admin bundle.
+Recommended next step when this is picked up: evaluate whether the API's
+structured error logging plus a lightweight server-side log aggregation
+covers navigation/validation/reliability needs before introducing a vendor SDK
+into the admin bundle. Customer-app error capture is described in
+`knowledge/practice/scale-baseline.md`.
 
 ## Marketing / Learn Web Analytics — document-only
 

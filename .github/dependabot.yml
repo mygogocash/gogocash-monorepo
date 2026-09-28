@@ -58,37 +58,6 @@ updates:
       # babel-preset-expo declares support, not before.
       - dependency-name: "@babel/core"
         update-types: ["version-update:semver-major"]
-      # @sentry/react-native majors break TWO deliberate contracts at once, both
-      # observed on #1697:
-      #
-      #   1. apps/app/src/__tests__/expo-go-compatibility.test.ts:57 —
-      #      "native packages validated by this repo keep their pins fixed":
-      #      `expected '~8.21.0' to be '~7.11.0'`. That pin records a version
-      #      validated against Expo SDK 57 / Expo Go; moving it needs that
-      #      validation redone on a device, not the assertion edited.
-      #   2. scripts/dependency-hygiene.test.mjs:511 — Sentry 8 pulls
-      #      @sentry/cli 3.6.2 while package.json approves @sentry/cli@2.58.4 in
-      #      allowScripts. Under npm 12 an unapproved install script is BLOCKED,
-      #      and for an optional native package that fails SILENTLY: a missing
-      #      binary, no error. The allowScripts key must move in the same commit
-      #      as the version.
-      #
-      # Both are fixable together by a human doing the Expo Go validation.
-      # Neither is fixable by a weekly bump.
-      # #1731 widened this from major-only after #1722 proved the guard cannot
-      # tell tiers apart: expo-go-compatibility.test.ts:65 asserts the RANGE
-      # STRING ('~7.11.0') by exact equality, so the 7.13.0 MINOR failed the
-      # same line a major would. 7.11.0 is the device-validated line from #1715
-      # and what Expo SDK 57's matrix expects; patches float inside '~' without
-      # a manifest edit, so a Dependabot patch PR is pure churn on a frozen
-      # range. Every future move is the same human ritual as react-native
-      # below: device-verify, then move the pin, the guard record, and this
-      # ignore in one commit.
-      - dependency-name: "@sentry/react-native"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
-          - "version-update:semver-patch"
       # posthog-native-config.test.ts pins posthog-js to exact 1.422.x
       # (regex /^1\.422\.\d+$/) so session_recording config keys stay
       # verifiable against a known surface. Minors are deliberate PRs (PostHog

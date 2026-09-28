@@ -586,8 +586,8 @@ function LaunchOverlayHost({
       // only pass through, or a remounted overlay's launch would be finished
       // (and reported) twice on one fatal error.
       live = false;
-      // Only unwind if nobody (Sentry) has wrapped us since; otherwise stay in
-      // the chain as a pass-through.
+      // Only unwind if nothing else (a crash reporter or another library) has
+      // wrapped us since; otherwise stay in the chain as a pass-through.
       if (errorUtils.getGlobalHandler?.() === handler && previous) {
         errorUtils.setGlobalHandler?.(previous);
       }

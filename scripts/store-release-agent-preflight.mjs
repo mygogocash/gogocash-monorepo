@@ -268,9 +268,6 @@ export function validateListingPrivacyUrl(listingMarkdown) {
       "LISTING.md must point Privacy policy at https://gogocash.co/privacy-notice",
     );
   }
-  if (/EXPO_PUBLIC_SENTRY_DSN|o0\.ingest\.sentry\.io/i.test(listingMarkdown)) {
-    errors.push("LISTING.md must not reference Sentry DSN values");
-  }
   return { ok: errors.length === 0, errors };
 }
 

@@ -34,6 +34,19 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     path.join(mobileRoot, "app.config.js"),
     "utf8",
   );
+  // Autolinking links native packages from every dependency block, so a
+  // crash SDK listed only in devDependencies would still ship in the binary.
+  const mobilePackage = JSON.parse(
+    fs.readFileSync(path.join(mobileRoot, "package.json"), "utf8"),
+  ) as Record<
+    "dependencies" | "devDependencies" | "optionalDependencies",
+    Record<string, string> | undefined
+  >;
+  const linkedPackages = Object.keys({
+    ...mobilePackage.dependencies,
+    ...mobilePackage.devDependencies,
+    ...mobilePackage.optionalDependencies,
+  });
 
   it("store kit > given production store profiles > then App Privacy denies GoGoTrack and Sentry", () => {
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
@@ -41,7 +54,11 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_REWARDED_ADS).toBe("0");
-    expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
+    // App Privacy denies Sentry, so the binary must not ship its SDK or plugin.
+    expect(
+      linkedPackages.filter((name) => name.startsWith("@sentry/")),
+    ).toEqual([]);
+    expect(appConfig).not.toContain("@sentry/");
 
     expect(appPrivacy).toMatch(/GoGoTrack.*(?:off|disabled|not)/i);
     expect(appPrivacy).toMatch(/Sentry.*(?:not|disabled|no)/i);

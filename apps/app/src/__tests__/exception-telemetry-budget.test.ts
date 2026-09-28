@@ -117,7 +117,7 @@ describe("exception telemetry budget", () => {
   });
 });
 
-describe("captureHandledException > damping applies to PostHog only", () => {
+describe("captureHandledException > damping on the PostHog exception sink", () => {
   beforeEach(() => {
     resetExceptionTelemetryBudgetForTests();
     vi.clearAllMocks();
@@ -125,14 +125,15 @@ describe("captureHandledException > damping applies to PostHog only", () => {
 
   afterEach(() => {
     unregisterAnalyticsAdapter("PH");
+    vi.restoreAllMocks();
   });
 
-  it("given a repeating failure > then Sentry keeps every occurrence while PostHog gets one", async () => {
+  it("given a repeating failure > then PostHog gets one and the next emit accounts for every suppressed duplicate", async () => {
     // The safety property the whole change rests on: damping must never make a
-    // failure invisible. Sentry stays authoritative and complete; PostHog is the
-    // only side that dedupes, and it still accounts for what it dropped.
+    // failure invisible. PostHog is the only exception sink, so a suppressed
+    // duplicate is recorded nowhere else; the budget counts it and the next
+    // emit for the same key carries that count.
     const captureException = vi.fn();
-    const Sentry = await import("@sentry/react-native");
     const { captureHandledException } = await import(
       "@mobile/observability/client"
     );
@@ -143,15 +144,26 @@ describe("captureHandledException > damping applies to PostHog only", () => {
       captureException,
     });
 
-    const sentrySpy = vi.spyOn(Sentry, "captureException");
+    let nowMs = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => nowMs);
     const failure = new ApiError("Network request failed", 0, "NETWORK_ERROR");
 
     for (let i = 0; i < 5; i += 1) {
       captureHandledException(failure, { feature: "catalog", step: "load" });
     }
 
-    expect(sentrySpy).toHaveBeenCalledTimes(5);
     expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException.mock.calls[0]?.[1]).not.toHaveProperty(
+      "suppressed_count",
+    );
+
+    nowMs += EXCEPTION_DEDUPE_WINDOW_MS;
+    captureHandledException(failure, { feature: "catalog", step: "load" });
+
+    expect(captureException).toHaveBeenCalledTimes(2);
+    expect(captureException.mock.calls[1]?.[1]).toMatchObject({
+      suppressed_count: 4,
+    });
   });
 
   it("given two distinct failures > then neither hides the other", async () => {

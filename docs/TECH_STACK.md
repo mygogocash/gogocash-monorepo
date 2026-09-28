@@ -148,7 +148,7 @@ gogocash-monorepo/
 | Auth          | **Firebase 12.16** phone OTP → `POST /auth/log-in` → API session                                            |
 | Storage       | expo-secure-store (native), localStorage (web)                                                              |
 | i18n          | react-intl 10 + web ICU catalogs                                                                            |
-| Observability | Sentry RN 7.11 (Expo-compatible), PostHog RN 4.55                                                           |
+| Observability | PostHog RN 4.55 (analytics and error tracking)                                                              |
 | Native        | **GoGoTrack** detector module (Android, EAS dev client)                                                     |
 | Testing       | Vitest 4.1.10 (logic + render), Playwright (Expo web)                                                       |
 | Builds        | **EAS** (`eas.json`: development → dev API, preview/closed-test → staging API, production → production API) |

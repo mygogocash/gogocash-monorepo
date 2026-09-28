@@ -17,10 +17,7 @@ vi.mock("expo-localization", () => ({
 }));
 
 // CustomerProfileScreen imports resetObservabilityIdentity from
-// @mobile/observability/client, which statically imports @sentry/react-native ->
-// the real (Flow-typed) react-native that the render harness aliases away
-// everywhere EXCEPT this un-aliased Sentry path (`Cannot find module .../promise/
-// setimmediate/es6-extensions`). Observability is not under test and the identity
+// @mobile/observability/client. Observability is not under test and the identity
 // reset only runs inside the confirmed-logout handler (never on a render mount), so
 // stub the module at the seam — mirroring the expo-localization mock above.
 vi.mock("@mobile/observability/client", () => ({

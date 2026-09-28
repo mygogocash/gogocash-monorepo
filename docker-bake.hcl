@@ -24,7 +24,6 @@ variable "EXPO_PUBLIC_FIREBASE_PROJECT_ID" { default = "" }
 variable "EXPO_PUBLIC_FIREBASE_APP_ID" { default = "" }
 variable "EXPO_PUBLIC_POSTHOG_KEY" { default = "" }
 variable "EXPO_PUBLIC_GA4_MEASUREMENT_ID" { default = "" }
-variable "EXPO_PUBLIC_SENTRY_DSN" { default = "" }
 variable "EXPO_PUBLIC_REVENUECAT_WEB_API_KEY" { default = "" }
 variable "EXPO_PUBLIC_TELEGRAM_BOT_USERNAME" { default = "" }
 variable "EXPO_PUBLIC_TELEGRAM_BOT_ID" { default = "" }
@@ -100,7 +99,6 @@ target "app-web" {
     EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
     EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
     EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
-    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
     EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "0"
     EXPO_PUBLIC_ENABLE_REWARDED_ADS       = "0"
@@ -195,7 +193,6 @@ target "app-web-preview" {
     EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
     EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
     EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
-    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
     EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "0"
     EXPO_PUBLIC_ENABLE_REWARDED_ADS       = "0"
@@ -290,7 +287,6 @@ target "app-web-production" {
     EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
     EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
     EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
-    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
     EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "0"
     EXPO_PUBLIC_ENABLE_REWARDED_ADS       = "0"

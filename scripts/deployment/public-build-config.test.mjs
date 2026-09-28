@@ -11,7 +11,6 @@ const BASE = {
   EXPO_PUBLIC_FIREBASE_APP_ID: "1:123456:web:abcdef",
   EXPO_PUBLIC_POSTHOG_KEY: "phc_publicprojectkey",
   EXPO_PUBLIC_GA4_MEASUREMENT_ID: "",
-  EXPO_PUBLIC_SENTRY_DSN: "",
   EXPO_PUBLIC_TELEGRAM_BOT_USERNAME: "",
   EXPO_PUBLIC_TELEGRAM_BOT_ID: "",
 };
@@ -89,23 +88,18 @@ test("Telegram public config is all-or-nothing and newline-safe", () => {
   );
 });
 
-test("accepts a standard HTTPS Sentry DSN without exposing it in the receipt", () => {
-  const result = validatePublicBuildConfig("production", {
-    ...BASE,
-    EXPO_PUBLIC_SENTRY_DSN:
-      "https://0123456789abcdef@o123456.ingest.us.sentry.io/7654321",
-  });
+test("a retired key in a stored lane secret is dropped, never forwarded to the build", () => {
+  const withoutRetired = validatePublicBuildConfig("production", BASE);
+  for (const value of ["", "https://0123456789abcdef@o1.ingest.example/7"]) {
+    const result = validatePublicBuildConfig("production", {
+      ...BASE,
+      EXPO_PUBLIC_SENTRY_DSN: value,
+    });
 
-  assert.match(result.config.EXPO_PUBLIC_SENTRY_DSN, /^https:\/\//);
-  assert.doesNotMatch(result.fingerprint, /sentry|0123456789abcdef/i);
-
-  assert.throws(
-    () =>
-      validatePublicBuildConfig("production", {
-        ...BASE,
-        EXPO_PUBLIC_SENTRY_DSN:
-          "https://0123456789abcdef@attacker.example/7654321",
-      }),
-    /hosted Sentry DSN/,
-  );
+    assert.equal(
+      Object.hasOwn(result.config, "EXPO_PUBLIC_SENTRY_DSN"),
+      false,
+    );
+    assert.equal(result.fingerprint, withoutRetired.fingerprint);
+  }
 });

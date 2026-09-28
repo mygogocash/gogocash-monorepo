@@ -30,7 +30,6 @@ vi.mock("@mobile/config/env", () => ({
     posthogHost: "",
     posthogKey: "",
     gaMeasurementId: "",
-    sentryDsn: "",
   }),
 }));
 

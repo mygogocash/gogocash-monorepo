@@ -4,9 +4,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Same seam mocks customer-profile.render.test.tsx uses: expo-localization reaches
-// expo-modules-core (no native `expo` global under happy-dom) and the observability
-// client statically imports @sentry/react-native (un-aliased Flow-typed react-native).
-// Neither is under test here.
+// expo-modules-core (no native `expo` global under happy-dom), and the observability
+// client is stubbed at the seam. Neither is under test here.
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));

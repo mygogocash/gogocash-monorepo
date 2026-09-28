@@ -14,7 +14,6 @@ vi.mock("@mobile/config/env", () => ({
     frontendUrl: "http://localhost:8081",
     posthogHost: "",
     posthogKey: "",
-    sentryDsn: "",
   }),
 }));
 

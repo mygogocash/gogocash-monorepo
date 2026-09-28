@@ -60,7 +60,6 @@ describe("mobile Expo SDK target", () => {
     // ShadowNodeFamily crash (#1715) and the INSTALL_PODS worklets mismatch.
     // They are incompatible with RN 0.88. New pins follow Expo's bundled
     // matrix. Do not advance again without a device-verified native build.
-    expect(packageJson.dependencies["@sentry/react-native"]).toBe("7.11.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
       "~5.9.1",

@@ -295,7 +295,7 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   update_cta_tapped: ["campaign_id", "category", "state"],
   $rageclick: null,
   dead_click: null,
-  $exception: ["exception_type", "sentry_event_id", "page_type", "is_fatal"],
+  $exception: ["exception_type", "page_type", "is_fatal"],
   api_request_failed: ["endpoint_group", "status_code", "error_class", "latency_ms", "retry_count", "suppressed_count"],
   api_slow_response: ["endpoint_group", "latency_ms", "threshold_ms", "suppressed_count"],
   screen_load_slow: ["page_type", "load_ms", "threshold_ms"],

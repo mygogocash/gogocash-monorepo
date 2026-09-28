@@ -566,7 +566,6 @@ const mobileExpoConfig = ({ config }) => ({
         widgets: [],
       },
     ],
-    "@sentry/react-native",
     "@react-native-community/datetimepicker",
     "expo-image",
     "expo-localization",
@@ -775,7 +774,6 @@ const mobileExpoConfig = ({ config }) => ({
       process.env.EXPO_PUBLIC_POSTHOG_API_KEY?.trim() ||
       "",
     gaMeasurementId: process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID ?? "",
-    sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN ?? "",
     eas: {
       projectId:
         process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() || EAS_PROJECT_ID,

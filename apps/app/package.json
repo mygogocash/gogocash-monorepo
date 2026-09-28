@@ -37,8 +37,7 @@
     "bug-hunt:maestro": "maestro test .maestro/flows/home.yaml .maestro/flows/auth-guard.yaml .maestro/flows/wallet-profile-auth-guard.yaml",
     "build:preview": "eas build --profile preview",
     "build:production-closed": "eas build --platform android --profile production-closed",
-    "build:production": "eas build --profile production",
-    "postinstall": "node scripts/patch-sentry-react-native.mjs"
+    "build:production": "eas build --profile production"
   },
   "dependencies": {
     "@expo-google-fonts/anuphan": "^0.4.1",
@@ -54,7 +53,6 @@
     "@react-native-firebase/auth": "^26.4.0",
     "@react-native-google-signin/google-signin": "16.1.5",
     "@revenuecat/purchases-js": "1.63.1",
-    "@sentry/react-native": "7.11.0",
     "@shopify/flash-list": "2.3.2",
     "@tanstack/react-query": "5.103.1",
     "@xmartlabs/react-native-line": "6.0.1",

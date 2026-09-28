@@ -199,10 +199,6 @@ export function validateProductionMobileOtaEnv({
       errors.push(`${name} must match the approved production identity`);
     }
   }
-  if (trimmed(env, "EXPO_PUBLIC_SENTRY_DSN")) {
-    errors.push("EXPO_PUBLIC_SENTRY_DSN must remain unset by founder policy");
-  }
-
   let config;
   try {
     config = readAppConfig();
