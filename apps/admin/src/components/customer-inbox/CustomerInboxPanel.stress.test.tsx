@@ -204,10 +204,16 @@ describe("Customer Inbox stress — 500 threads", { timeout: 120_000 }, () => {
     const list = screen.getByRole("list", { name: "Threads" });
     expect(list.textContent).not.toMatch(/66f6a1b2c3d4e5f6a7b8\d{4}/);
     // Work budget instead of a wall-clock one: a wall-clock limit measures how
-    // busy the machine is, not the panel. Each page is fetched exactly once, so
-    // paging never refetches or loops.
+    // busy the machine is, not the panel. Each later page is requested exactly
+    // once (by its own cursor), so paging never refetches or loops. First-page
+    // calls are excluded because the panel's poll also asks for the first page,
+    // and how many polls land depends on how long the run takes.
     const pages = Math.ceil(ALL.length / CUSTOMER_INBOX_PAGE_SIZE);
-    expect(api.listCustomerInboxThreads).toHaveBeenCalledTimes(pages);
+    const pagingCursors = api.listCustomerInboxThreads.mock.calls
+      .map(([query]) => (query as CustomerInboxListQuery).cursor)
+      .filter((cursor): cursor is string => Boolean(cursor));
+    expect(pagingCursors).toHaveLength(pages - 1);
+    expect(new Set(pagingCursors).size).toBe(pages - 1);
     const names = rows.map(
       (row) => row.getAttribute("aria-label") ?? row.textContent,
     );
