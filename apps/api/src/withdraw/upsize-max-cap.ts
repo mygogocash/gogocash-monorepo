@@ -90,7 +90,7 @@ export const UPSIZE_MAX_CAP_FIELDS = [
   'upsize_end_time',
 ] as const;
 
-export function normalizeUpsizeClock(
+function normalizeUpsizeClock(
   raw: string,
   fallback: string,
 ): string | null {
