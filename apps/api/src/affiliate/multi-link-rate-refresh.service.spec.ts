@@ -148,7 +148,6 @@ describe('MultiLinkRateRefreshService', () => {
 
     expect(accesstradeRefresh).not.toHaveBeenCalled();
     expect(savedPatch(model, 'at-520')).toEqual({
-      partner_last_synced_at: NOW,
       partner_last_sync_state: 'failed',
       partner_last_sync_error: 'provider_not_configured',
     });
@@ -174,7 +173,6 @@ describe('MultiLinkRateRefreshService', () => {
     await service.refreshAll(NOW);
 
     expect(savedPatch(model, 'new-5096')).toEqual({
-      partner_last_synced_at: NOW,
       partner_last_sync_state: 'failed',
       partner_last_sync_error: 'provider_no_confirmed_commercial_data',
     });
@@ -261,5 +259,155 @@ describe('MultiLinkRateRefreshService', () => {
 
     expect(refreshOffer).toHaveBeenCalledTimes(2);
     expect(report).toMatchObject({ brands: 2, links: 2 });
+  });
+
+  // #2881 gap 1 — the partner is asked to surface its transport errors, so an
+  // outage is saved as provider_request_failed and only an answered "not
+  // listed" is saved as provider_no_confirmed_commercial_data.
+  it('asks each partner to report an outage as an error, not as a missing link', async () => {
+    const model = offerModelWith([link('cps-5031'), link('kol-5030')]);
+    const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
+    const service = new MultiLinkRateRefreshService(
+      model as never,
+      registryWith(partner('involve', refreshOffer)) as never,
+    );
+
+    await service.refreshAll(NOW);
+
+    for (const [, options] of refreshOffer.mock.calls) {
+      expect(options).toEqual({ surfaceRequestErrors: true });
+    }
+  });
+
+  // #2881 gap 2 — partner_last_synced_at means the last SUCCESS.
+  it('given a refresh fails > then keeps the last successful sync time', async () => {
+    const model = offerModelWith([link('cps-5031'), link('kol-5030')]);
+    const refreshOffer = jest.fn(async (offer: { _id: string }) => {
+      if (offer._id === 'cps-5031') throw new Error('socket hang up');
+      return null;
+    });
+    const service = new MultiLinkRateRefreshService(
+      model as never,
+      registryWith(partner('involve', refreshOffer)) as never,
+    );
+
+    await service.refreshAll(NOW);
+
+    expect(savedPatch(model, 'cps-5031')).not.toHaveProperty(
+      'partner_last_synced_at',
+    );
+    expect(savedPatch(model, 'kol-5030')).not.toHaveProperty(
+      'partner_last_synced_at',
+    );
+  });
+
+  // #2881 gap 3 — a relinked Involve card keeps its catalogue offer_id, but the
+  // live campaign is provider_offer_id; the rate lookup must use the live one.
+  it('given a relinked Involve card > then looks its rates up by the live campaign id', async () => {
+    const model = offerModelWith([
+      link('cps-5031', { offer_id: 5031 }),
+      link('relinked-4001', {
+        offer_id: 4001,
+        provider_offer_id: 7002,
+        provider_merchant_id: 7003,
+      }),
+    ]);
+    const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
+    const service = new MultiLinkRateRefreshService(
+      model as never,
+      registryWith(partner('involve', refreshOffer)) as never,
+    );
+
+    await service.refreshAll(NOW);
+
+    const lookedUp = Object.fromEntries(
+      refreshOffer.mock.calls.map(([offer]) => [offer._id, offer.offer_id]),
+    );
+    expect(lookedUp).toEqual({ 'cps-5031': 5031, 'relinked-4001': 7002 });
+    // Still saved on the card itself.
+    expect(savedPatch(model, 'relinked-4001')).toMatchObject({
+      partner_last_sync_state: 'succeeded',
+    });
+  });
+
+  it('given a non-Involve link with provider ids > then keeps its own offer_id', async () => {
+    const model = offerModelWith([
+      link('at-520', {
+        source: 'accesstrade',
+        offer_id: 520,
+        provider_offer_id: 9999,
+        provider_merchant_id: 9999,
+      }),
+      link('at-521', { source: 'accesstrade', offer_id: 521 }),
+    ]);
+    const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
+    const service = new MultiLinkRateRefreshService(
+      model as never,
+      registryWith(partner('accesstrade', refreshOffer)) as never,
+    );
+
+    await service.refreshAll(NOW);
+
+    expect(refreshOffer.mock.calls.map(([offer]) => offer.offer_id)).toEqual(
+      expect.arrayContaining([520, 521]),
+    );
+  });
+
+  // #2881 gap 6 — Optimise caps the whole account at 5 requests a minute, and
+  // customer taps share that budget; the job takes at most one a minute.
+  it('given several Optimise links > then spaces their lookups a minute apart', async () => {
+    const model = offerModelWith([
+      link('opt-1', { source: 'optimise' }),
+      link('opt-2', { source: 'optimise' }),
+      link('opt-3', { source: 'optimise' }),
+      link('inv-1'),
+    ]);
+    const optimiseRefresh = jest.fn().mockResolvedValue({ commissions: [] });
+    const involveRefresh = jest.fn().mockResolvedValue({ commissions: [] });
+    const service = new MultiLinkRateRefreshService(
+      model as never,
+      registryWith(
+        partner('optimise', optimiseRefresh),
+        partner('involve', involveRefresh),
+      ) as never,
+    );
+    const wait = jest
+      .spyOn(
+        service as never as { wait: (ms: number) => Promise<void> },
+        'wait',
+      )
+      .mockResolvedValue(undefined);
+
+    await service.refreshAll(NOW);
+
+    expect(optimiseRefresh).toHaveBeenCalledTimes(3);
+    expect(involveRefresh).toHaveBeenCalledTimes(1);
+    // No wait before the first Optimise lookup, one before each later one.
+    expect(wait).toHaveBeenCalledTimes(2);
+    for (const [ms] of wait.mock.calls) {
+      expect(ms).toBeGreaterThan(55_000);
+      expect(ms).toBeLessThanOrEqual(60_000);
+    }
+  });
+
+  it('given an Optimise link that is not connected > then does not wait for it', async () => {
+    const model = offerModelWith([
+      link('opt-1', { source: 'optimise' }),
+      link('opt-2', { source: 'optimise' }),
+    ]);
+    const service = new MultiLinkRateRefreshService(
+      model as never,
+      registryWith(partner('optimise', jest.fn(), false)) as never,
+    );
+    const wait = jest
+      .spyOn(
+        service as never as { wait: (ms: number) => Promise<void> },
+        'wait',
+      )
+      .mockResolvedValue(undefined);
+
+    await service.refreshAll(NOW);
+
+    expect(wait).not.toHaveBeenCalled();
   });
 });

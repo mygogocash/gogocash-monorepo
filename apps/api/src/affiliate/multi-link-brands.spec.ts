@@ -149,4 +149,77 @@ describe('multiLinkBrands', () => {
 
     expect(ids(multiLinkBrands([a, b]))).toEqual([[a._id, b._id].sort()]);
   });
+
+  // #2881 gap 5 — the shop list shows an INTERNATIONAL / GLOBAL link in every
+  // market (#728), so in each market it competes with that market's own links.
+  it('given a worldwide link and a Thailand link to one shop > then groups them in Thailand', () => {
+    const th = offer({ merchant_domains: ['expedia.com'] });
+    const worldwide = offer({
+      merchant_domains: ['expedia.com'],
+      countries_iso: ['INTERNATIONAL'],
+    });
+
+    const groups = multiLinkBrands([th, worldwide]);
+
+    expect(ids(groups)).toEqual([[th._id, worldwide._id].sort()]);
+    expect(groups[0].country).toBe('TH');
+  });
+
+  it('given a GLOBAL-tagged or is_global link > then treats it as worldwide too', () => {
+    const th = offer({ merchant_domains: ['hotels.com'] });
+    const global = offer({
+      merchant_domains: ['hotels.com'],
+      countries_iso: ['GLOBAL'],
+    });
+    const flagged = offer({
+      merchant_domains: ['hotels.com'],
+      countries_iso: [],
+      countries: '',
+      is_global: true,
+    });
+
+    expect(ids(multiLinkBrands([th, global, flagged]))).toEqual([
+      [th._id, global._id, flagged._id].sort(),
+    ]);
+  });
+
+  it('given a worldwide link > then joins each market that has a link to the shop', () => {
+    const th = offer({
+      merchant_domains: ['agoda.com'],
+      countries_iso: ['TH'],
+    });
+    const sg = offer({
+      merchant_domains: ['agoda.com'],
+      countries_iso: ['SG'],
+    });
+    const worldwide = offer({
+      merchant_domains: ['agoda.com'],
+      countries_iso: ['INTERNATIONAL'],
+    });
+
+    const groups = multiLinkBrands([th, sg, worldwide]);
+
+    expect(groups.map((g) => g.country)).toEqual(['SG', 'TH']);
+    expect(ids(groups)).toEqual([
+      [sg._id, worldwide._id].sort(),
+      [th._id, worldwide._id].sort(),
+    ]);
+  });
+
+  it('given two worldwide links and no market link > then one worldwide brand, not one per market', () => {
+    const unrelatedTh = offer({ merchant_domains: ['ktc.co.th'] });
+    const a = offer({
+      merchant_domains: ['trip.com'],
+      countries_iso: ['INTERNATIONAL'],
+    });
+    const b = offer({
+      merchant_domains: ['trip.com'],
+      countries_iso: ['GLOBAL'],
+    });
+
+    const groups = multiLinkBrands([unrelatedTh, a, b]);
+
+    expect(groups.map((g) => g.country)).toEqual(['INTERNATIONAL']);
+    expect(ids(groups)).toEqual([[a._id, b._id].sort()]);
+  });
 });

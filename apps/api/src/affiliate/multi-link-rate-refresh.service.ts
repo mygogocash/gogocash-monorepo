@@ -7,6 +7,7 @@ import {
   type OfferSource,
 } from 'src/offer/schemas/offer.schema';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { liveInvolveGenerateIds } from 'src/involve/involve-tracking-identity-relink';
 import { buildManagedAffiliateRefreshPatch } from './affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { multiLinkBrands, type MultiLinkCandidate } from './multi-link-brands';
@@ -34,12 +35,25 @@ type RefreshFailure =
 const PARTNER_SOURCES: OfferSource[] = ['involve', 'optimise', 'accesstrade'];
 
 /**
+ * Minimum gap between this job's own lookups, per partner (#2881).
+ *
+ * Optimise's gateway caps the whole account at 5 requests a minute, and the
+ * cap is shared with customer Shop Now taps on every process (the per-process
+ * throttle in OptimiseService cannot see the other service). Taking at most
+ * one request a minute leaves four for customers. Partners without such a cap
+ * are not paced.
+ */
+const PARTNER_LOOKUP_MIN_INTERVAL_MS: Partial<Record<string, number>> = {
+  optimise: 60_000,
+};
+
+/**
  * Daily rate refresh for shops with more than one live partner link — the
  * inputs a partner auto-pick compares. Each link is refreshed through its own
  * partner's single-link lookup and the outcome is saved on the link
- * (`partner_last_synced_at` / `_state` / `_error`), so a report can say which
- * links are fresh and which failed, and why. The full monthly catalogue sync
- * is unchanged.
+ * (`partner_last_sync_state` / `_error`, and `partner_last_synced_at` on
+ * success only), so a report can say which links are fresh and which failed,
+ * and why. The full monthly catalogue sync is unchanged.
  */
 @Injectable()
 export class MultiLinkRateRefreshService {
@@ -62,9 +76,11 @@ export class MultiLinkRateRefreshService {
       ).values(),
     ];
 
+    // Per run: when this job last called each paced partner.
+    const lastLookupAt = new Map<string, number>();
     const failed: MultiLinkRefreshReport['failed'] = [];
     for (const link of links) {
-      const code = await this.refreshLink(link, now);
+      const code = await this.refreshLink(link, now, lastLookupAt);
       if (code) {
         failed.push({
           offerId: String(link._id),
@@ -93,13 +109,16 @@ export class MultiLinkRateRefreshService {
   private async refreshLink(
     link: MultiLinkCandidate,
     now: Date,
+    lastLookupAt: Map<string, number>,
   ): Promise<RefreshFailure | null> {
-    const outcome = await this.fetchRates(link, now);
+    const outcome = await this.fetchRates(link, now, lastLookupAt);
+    // `partner_last_synced_at` is the last SUCCESS (#2881). A failure records
+    // only its state and code, so a link that fails every day does not look
+    // freshly synced, and its stored rates keep their real age.
     const patch =
       'patch' in outcome
         ? outcome.patch
         : {
-            partner_last_synced_at: now,
             partner_last_sync_state: 'failed',
             partner_last_sync_error: outcome.failure,
           };
@@ -121,15 +140,19 @@ export class MultiLinkRateRefreshService {
   private async fetchRates(
     link: MultiLinkCandidate,
     now: Date,
+    lastLookupAt: Map<string, number>,
   ): Promise<{ patch: Record<string, unknown> } | { failure: RefreshFailure }> {
-    const provider = this.providers.providerFor(String(link.source));
+    const source = String(link.source);
+    const provider = this.providers.providerFor(source);
     if (!provider || !provider.isEnabled()) {
       return { failure: 'provider_not_configured' };
     }
+    await this.paceLookup(source, lastLookupAt);
     try {
-      const refreshed = await provider.refreshOffer(
-        link as unknown as Record<string, unknown>,
-      );
+      const refreshed = await provider.refreshOffer(lookupOffer(link), {
+        // #2881: an outage must not be saved as "partner has no rates".
+        surfaceRequestErrors: true,
+      });
       if (!refreshed)
         return { failure: 'provider_no_confirmed_commercial_data' };
       // Rates only. Whether a link is shown is owned by the catalogue sync,
@@ -142,10 +165,45 @@ export class MultiLinkRateRefreshService {
       // Provider adapters keep credentials out of their errors; keep only the
       // message in the log, and only the code on the link.
       this.logger.warn(
-        `Rate refresh ${String(link.source)}:${String(link._id)} failed: ` +
+        `Rate refresh ${source}:${String(link._id)} failed: ` +
           (error instanceof Error ? error.message : String(error)),
       );
       return { failure: 'provider_request_failed' };
     }
   }
+
+  /** Waits until this job may call `source` again (see the interval table). */
+  private async paceLookup(
+    source: string,
+    lastLookupAt: Map<string, number>,
+  ): Promise<void> {
+    const interval = PARTNER_LOOKUP_MIN_INTERVAL_MS[source];
+    if (!interval) return;
+    const last = lastLookupAt.get(source);
+    if (last !== undefined) {
+      const remaining = interval - (Date.now() - last);
+      if (remaining > 0) await this.wait(remaining);
+    }
+    lastLookupAt.set(source, Date.now());
+  }
+
+  private wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+}
+
+/**
+ * The offer as the partner lookup should see it. A relinked Involve card keeps
+ * its catalogue `offer_id` (so in-flight Shop Now links still resolve) while
+ * its live campaign moves to `provider_offer_id`; rates must come from the live
+ * campaign, the same pair Shop Now mints against (#2881). The result is saved
+ * on the card by `_id`, never on another row.
+ */
+function lookupOffer(link: MultiLinkCandidate): Record<string, unknown> {
+  const offer = link as unknown as Record<string, unknown>;
+  if (link.source !== 'involve') return offer;
+  const live = liveInvolveGenerateIds(link);
+  return live && live.offer_id !== Number(link.offer_id)
+    ? { ...offer, offer_id: live.offer_id }
+    : offer;
 }
