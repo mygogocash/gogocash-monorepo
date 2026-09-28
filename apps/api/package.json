@@ -21,6 +21,8 @@
     "review:quarantined-attribution": "node -r ./scripts/register-swc-runtime.cjs scripts/review-quarantined-attribution.ts",
     "audit:consent-link-gap": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-consent-link-gap.ts",
     "backfill:consent-link-gap": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts",
+    "audit:blank-unique-contacts": "node -r ./scripts/register-swc-runtime.cjs scripts/cleanup-blank-unique-contacts.ts --dry-run",
+    "cleanup:blank-unique-contacts": "node -r ./scripts/register-swc-runtime.cjs scripts/cleanup-blank-unique-contacts.ts",
     "backfill:consent-link-gap:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts --dry-run",
     "backfill:consent-link-gap:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-consent-link-gap.ts --apply",
     "audit:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-legacy-mycashback-companions.ts",
