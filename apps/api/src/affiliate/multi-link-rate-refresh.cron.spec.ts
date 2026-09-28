@@ -5,10 +5,37 @@ import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 
 describe('MultiLinkRateRefreshCron', () => {
   const OLD = process.env.CRON_ENABLED;
+  const OLD_JOB = process.env.MULTI_LINK_RATE_REFRESH_ENABLED;
   afterEach(() => {
     if (OLD === undefined) delete process.env.CRON_ENABLED;
     else process.env.CRON_ENABLED = OLD;
+    if (OLD_JOB === undefined)
+      delete process.env.MULTI_LINK_RATE_REFRESH_ENABLED;
+    else process.env.MULTI_LINK_RATE_REFRESH_ENABLED = OLD_JOB;
   });
+
+  // #2881 gap 4 — a brake for this job alone, so it can be stopped without
+  // switching off every other worker cron.
+  it('does nothing when its own switch is off, even on the cron owner', async () => {
+    process.env.CRON_ENABLED = 'true';
+    process.env.MULTI_LINK_RATE_REFRESH_ENABLED = 'false';
+    const refreshAll = jest.fn();
+    await new MultiLinkRateRefreshCron({ refreshAll } as never).run();
+    expect(refreshAll).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 'true', '1', ''])(
+    'keeps running when its own switch is %p (only the literal false stops it)',
+    async (value) => {
+      process.env.CRON_ENABLED = 'true';
+      if (value === undefined)
+        delete process.env.MULTI_LINK_RATE_REFRESH_ENABLED;
+      else process.env.MULTI_LINK_RATE_REFRESH_ENABLED = value;
+      const refreshAll = jest.fn().mockResolvedValue({ failed: [] });
+      await new MultiLinkRateRefreshCron({ refreshAll } as never).run();
+      expect(refreshAll).toHaveBeenCalledTimes(1);
+    },
+  );
 
   /**
    * Asserted from source: a bare '0 0 5 * * *' on a UTC container still fires

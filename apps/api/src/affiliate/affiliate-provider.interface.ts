@@ -94,10 +94,54 @@ export interface AffiliateNetworkProvider {
    * Live-refresh a single offer's commercial fields from the network and return
    * the patch to apply (commissions / tracking_link / commission_tracking), or
    * `null` when nothing changed. The caller persists the patch.
+   *
+   * By default a failed partner request also resolves `null`, so an outage and
+   * a delisted offer look the same. Pass `surfaceRequestErrors: true` to have
+   * the request failure thrown instead; `null` then means the partner answered
+   * and had no confirmed commercial data for the offer (#2881).
    */
   refreshOffer(
     offer: Record<string, unknown>,
+    options?: RefreshOfferOptions,
   ): Promise<Record<string, unknown> | null>;
+}
+
+export interface RefreshOfferOptions {
+  /** Throw a failed partner request instead of resolving `null`. */
+  surfaceRequestErrors?: boolean;
+}
+
+/** Options for a network service's single-offer lookup. */
+export interface OfferLookupOptions {
+  /**
+   * Throw when the partner could not be asked (transport error, timeout, 5xx,
+   * auth failure). A partner answer of "no such offer" still resolves `null`.
+   */
+  throwOnRequestError?: boolean;
+}
+
+/** The lookup options a provider forwards for {@link RefreshOfferOptions}. */
+export function offerLookupOptions(
+  options: RefreshOfferOptions | undefined,
+): [] | [OfferLookupOptions] {
+  // Forward nothing by default so existing callers keep their exact contract.
+  return options?.surfaceRequestErrors === true
+    ? [{ throwOnRequestError: true }]
+    : [];
+}
+
+/**
+ * Whether a partner request error is an answered "not found" (the offer is not
+ * listed) rather than a failure to reach the partner. Network adapters wrap
+ * upstream failures as `{ upstreamStatusCode }` without the raw axios error.
+ */
+export function isUpstreamNotFound(error: unknown): boolean {
+  const response = (error as { getResponse?: () => unknown })?.getResponse?.();
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    (response as { upstreamStatusCode?: unknown }).upstreamStatusCode === 404
+  );
 }
 
 /**

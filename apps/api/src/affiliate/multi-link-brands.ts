@@ -7,6 +7,10 @@
  * partner links in one country that share a shop domain OR the same shop name
  * once programme labels are stripped ("Shopee TH (KOL) - CPS" → "shopee").
  * The two joins chain, so A~B by domain and B~C by name is one brand of three.
+ *
+ * A worldwide link (INTERNATIONAL / GLOBAL / `is_global`) is listed in every
+ * market, so it joins each market's links; worldwide links that only match
+ * each other form one INTERNATIONAL brand (#2881).
  */
 
 import { tokensFromOffer } from 'src/admin/scope/admin-geo-scope';
@@ -21,6 +25,11 @@ export interface MultiLinkCandidate {
   countries_iso?: string[];
   /** Free-text country name(s), e.g. "Thailand"; read when there are no codes. */
   countries?: string | null;
+  /** Worldwide offer, shown in every market (see `globalOrCountryIsoClause`). */
+  is_global?: boolean;
+  /** Live Involve campaign of a relinked card (catalogue `offer_id` stays). */
+  provider_offer_id?: number;
+  provider_merchant_id?: number;
   disabled?: boolean;
   status?: string;
   partner_availability?: string;
@@ -56,6 +65,11 @@ function shopDomain(value: string): string {
     .split(/[/?#]/)[0];
 }
 
+/** Country tokens that mean "every market" rather than one country (#728). */
+const WORLDWIDE_TOKENS = new Set(['INTERNATIONAL', 'GLOBAL']);
+/** The bucket for groups made only of worldwide links. */
+const WORLDWIDE = 'INTERNATIONAL';
+
 function countriesOf(offer: MultiLinkCandidate): string[] {
   return [
     ...new Set(
@@ -64,6 +78,18 @@ function countriesOf(offer: MultiLinkCandidate): string[] {
         .map((country) => country.trim().toUpperCase()),
     ),
   ];
+}
+
+/**
+ * Worldwide links are listed in every market by the shop list (#728, the
+ * `is_global` flag or an INTERNATIONAL / GLOBAL token), so in each market they
+ * compete with that market's own links to the same shop.
+ */
+function isWorldwide(offer: MultiLinkCandidate): boolean {
+  return (
+    offer.is_global === true ||
+    countriesOf(offer).some((country) => WORLDWIDE_TOKENS.has(country))
+  );
 }
 
 /** Same rule as ACTIVE_OFFER_FILTER: shown to members and able to mint. */
@@ -112,23 +138,41 @@ function groupWithinCountry(
 export function multiLinkBrands(
   offers: readonly MultiLinkCandidate[],
 ): MultiLinkBrand[] {
+  const live = offers.filter(isLivePartnerLink);
+  const worldwide = live.filter(isWorldwide);
+  const worldwideSet = new Set(worldwide);
+
+  // Each market holds its own links plus every worldwide link.
   const byCountry = new Map<string, MultiLinkCandidate[]>();
-  for (const offer of offers.filter(isLivePartnerLink)) {
+  for (const offer of live) {
+    if (worldwideSet.has(offer)) continue;
     for (const country of countriesOf(offer)) {
       byCountry.set(country, [...(byCountry.get(country) ?? []), offer]);
     }
   }
-
+  for (const [country, links] of byCountry) {
+    byCountry.set(country, [...links, ...worldwide]);
+  }
   const brands: MultiLinkBrand[] = [];
+  const push = (country: string, group: MultiLinkCandidate[]) =>
+    brands.push({
+      country,
+      name: String(group[0].offer_name_display || group[0].offer_name || ''),
+      offers: group,
+    });
   for (const [country, links] of byCountry) {
     for (const group of groupWithinCountry(links)) {
-      if (group.length < 2) continue;
-      brands.push({
-        country,
-        name: String(group[0].offer_name_display || group[0].offer_name || ''),
-        offers: group,
-      });
+      // A group of only worldwide links is the same in every market; it is
+      // listed once, under INTERNATIONAL, below.
+      if (group.length < 2 || group.every((l) => worldwideSet.has(l))) continue;
+      push(country, group);
     }
+  }
+  const inMarketBrand = new Set(brands.flatMap((brand) => brand.offers));
+  for (const group of groupWithinCountry(worldwide)) {
+    // Skip it when a market brand already holds all of its links.
+    if (group.length < 2 || group.every((l) => inMarketBrand.has(l))) continue;
+    push(WORLDWIDE, group);
   }
   return brands.sort(
     (a, b) =>
