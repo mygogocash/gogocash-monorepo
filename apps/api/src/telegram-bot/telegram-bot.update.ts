@@ -494,7 +494,7 @@ export class TelegramBotUpdate {
         const identifier = session.email || session.mobile || '';
 
         // Store password temporarily (in production, verify immediately)
-        this.telegramBotService.updateLoginSession(ctx.from.id, {
+        await this.telegramBotService.updateLoginSession(ctx.from.id, {
           awaitingInput: null,
         });
 

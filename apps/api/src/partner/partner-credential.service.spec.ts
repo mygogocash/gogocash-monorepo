@@ -229,7 +229,7 @@ describe('PartnerCredentialService', () => {
       // the same (secret, salt) → hash mapping works both directions. A
       // future refactor that swaps in bcrypt or forgets the base64url
       // encoding would fail this immediately.
-      const { secretHash, secretSalt } = hashSecret('sk_synthetic');
+      const { secretHash, secretSalt } = await hashSecret('sk_synthetic');
       model.rows.push({
         partner_key: 'minipay',
         credential_id: 'pk_synthetic',

@@ -113,7 +113,7 @@ export class PartnerCredentialService {
     }
 
     const { credentialId, plaintextSecret } = generateCredentialIdAndSecret();
-    const { secretHash, secretSalt } = hashSecret(plaintextSecret);
+    const { secretHash, secretSalt } = await hashSecret(plaintextSecret);
     const doc = await this.credentialModel.create({
       partner_key: key,
       credential_id: credentialId,
@@ -155,7 +155,11 @@ export class PartnerCredentialService {
       .exec();
     if (!doc) return null;
     if (doc.status !== 'active') return null;
-    const ok = verifySecret(plaintextSecret, doc.secret_hash, doc.secret_salt);
+    const ok = await verifySecret(
+      plaintextSecret,
+      doc.secret_hash,
+      doc.secret_salt,
+    );
     if (!ok) return null;
     // Best-effort last_used_at bump — a failure here is not fatal and
     // must not turn a successful auth into a 5xx. The next verify will
