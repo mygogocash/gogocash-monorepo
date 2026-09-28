@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Platform } from "react-native";
 
 import {
   clearMobileAppSession,
@@ -34,7 +35,11 @@ export function useAuthGuardSession(): AuthGuardSession {
     const env = getMobileEnv();
 
     // Web: localStorage is synchronous, so the initial read is authoritative.
-    if (typeof window !== "undefined") {
+    // Checked by platform, not `typeof window`: React Native defines a global
+    // `window` too (setUpGlobals.js), and treating a phone as web answered
+    // { ready: true, isAuthed: false } before the session read, redirecting
+    // signed-in members off /wallet, /wallet/support and other guarded routes.
+    if (Platform.OS === "web") {
       return {
         isAuthed: hasUsableMobileSessionToken(session, env.accountDataSource),
         ready: true,
