@@ -39,6 +39,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.gogopass.member_not_paid',
   'ops.gogopass.refund_abuse_review',
   'ops.rewards.daily_checkin_coupon_budget',
+  'ops.daily.report',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -113,7 +114,29 @@ export interface OpsAlertVars {
   readonly unresolved?: string;
   /** The configured limit a count went past, e.g. the D8 coupons-per-day alert. */
   readonly threshold?: string;
+  /**
+   * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
+   * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
+   */
+  /** Missing-order claims still at New (not sent to the partner). */
+  readonly unsentClaims?: string;
+  /** Bangkok time the oldest of those claims was filed. */
+  readonly unsentClaimsOldest?: string;
+  /** Shop-and-country pairs with more than one live partner link. */
+  readonly refreshPairs?: string;
+  /** Distinct links in those pairs, and how the 05:00 refresh left each. */
+  readonly refreshLinks?: string;
+  readonly refreshOk?: string;
+  readonly refreshFailed?: string;
+  readonly refreshNotRun?: string;
+  /** Failed "Shop now" taps yesterday, Bangkok calendar day (#2873). */
+  readonly failedTaps?: string;
 }
+
+/** #2878: printed in place of a count whose section could not be read. */
+export const DAILY_REPORT_COULD_NOT_READ = 'Could not be read';
+/** #2878: printed while tap recording (#2873) has no data for the day. */
+export const DAILY_REPORT_NOT_AVAILABLE = 'Not available yet';
 
 /** One labelled fact, rendered as a row in the email's detail box. */
 export interface OpsAlertRow {
@@ -283,6 +306,135 @@ function countOf(value?: string): number {
   const parsed = Number(value?.trim() ?? '');
   return Number.isFinite(parsed) ? parsed : 0;
 }
+
+/** True when the daily report was handed any section at all. */
+function hasDailyReportData(vars: OpsAlertVars): boolean {
+  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
+    (v) => (v?.trim() ?? '') !== '',
+  );
+}
+
+function dailyReportUnreadable(vars: OpsAlertVars): boolean {
+  return [vars.unsentClaims, vars.refreshLinks, vars.failedTaps].some(
+    (v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ,
+  );
+}
+
+/** Links the 05:00 refresh did not leave fresh: failed plus never refreshed. */
+function staleLinks(vars: OpsAlertVars): number {
+  return countOf(vars.refreshFailed) + countOf(vars.refreshNotRun);
+}
+
+/**
+ * #2878 — the 06:00 daily ops report, owner-approved contents (26 Sep 2026):
+ *  1. missing-order claims not yet sent to a partner (still at New);
+ *  2. the 05:00 multi-partner rate refresh (#2834): which links refreshed,
+ *     which failed and why;
+ *  3. yesterday's failed taps per shop and partner (#2873).
+ *
+ * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
+ * so a missing report is itself the signal that the worker is down. Counts
+ * and shop names only, never a member.
+ */
+const dailyOpsReport: OpsAlertEventDefinition = {
+  key: 'ops.daily.report',
+  label: 'Daily ops report (ops)',
+  tag: 'Daily report',
+  // What a phone preview shows: the counts that need a person, or that none do.
+  subject: (vars) => {
+    const parts: string[] = [];
+    const claims = countOf(vars.unsentClaims);
+    if (claims > 0) parts.push(`${claims} claim(s) not sent to a partner`);
+    const stale = staleLinks(vars);
+    if (stale > 0) parts.push(`${stale} partner link(s) not refreshed`);
+    const taps = countOf(vars.failedTaps);
+    if (taps > 0) parts.push(`${taps} failed tap(s) yesterday`);
+    if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
+    if (dailyReportUnreadable(vars)) {
+      return 'Daily ops report — some numbers could not be read';
+    }
+    return hasDailyReportData(vars)
+      ? 'Daily ops report — nothing needs action'
+      : 'Daily ops report';
+  },
+  lines: (vars) => [
+    'What happened since yesterday, how many, and what needs a person today. This email only reports. It changes nothing.',
+    ...(vars.overflowCount?.trim()
+      ? [
+          `Showing the first 60 rows. ${vars.overflowCount.trim()} more are not listed.`,
+        ]
+      : []),
+  ],
+  rows: (vars) => [
+    ...optionalRow('Claims not sent to a partner', vars.unsentClaims, 1),
+    ...optionalRow('Oldest waiting since', vars.unsentClaimsOldest, 1),
+    ...optionalRow(
+      'Shops with more than one partner link',
+      vars.refreshPairs?.trim()
+        ? `${vars.refreshPairs.trim()} shop and country pairs`
+        : undefined,
+      2,
+    ),
+    ...optionalRow('Links checked', vars.refreshLinks, 2),
+    ...optionalRow('Refreshed at 05:00', vars.refreshOk, 2),
+    ...optionalRow('Failed', vars.refreshFailed, 2),
+    ...optionalRow('Not refreshed today', vars.refreshNotRun, 2),
+    ...optionalRow('Failed taps yesterday', vars.failedTaps, 3),
+  ],
+  // One table for all three sections: the first column says which.
+  tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
+  closingLines: (vars) => {
+    const out: string[] = [];
+    if (countOf(vars.unsentClaims) > 0) {
+      out.push(
+        'Claims not sent: open Missing Orders, filter by New, send each claim to the partner\'s claim tool, then press "Submit".',
+      );
+    }
+    const links = countOf(vars.refreshLinks);
+    if (
+      links > 0 &&
+      countOf(vars.refreshNotRun) === links &&
+      countOf(vars.refreshOk) === 0 &&
+      countOf(vars.refreshFailed) === 0
+    ) {
+      out.push(
+        'No link was refreshed today, so the 05:00 refresh did not run. Send this email to a developer.',
+      );
+    } else if (staleLinks(vars) > 0) {
+      out.push(
+        "Links that failed or were not refreshed may show an out-of-date rate. Check the rate on the partner's dashboard. If the same link fails two days in a row, send this email to a developer.",
+      );
+    }
+    if (vars.failedTaps?.trim() === DAILY_REPORT_NOT_AVAILABLE) {
+      out.push(
+        'Failed taps cannot be counted yet: tap recording has not started. This line fills in on its own once it has.',
+      );
+    } else if (countOf(vars.failedTaps) > 0) {
+      out.push(
+        'Failed taps: customers tapped "Shop now" and did not get a working link. If one shop or partner has many, open its link yourself and tell the partner if it does not reach the shop.',
+      );
+    }
+    if (dailyReportUnreadable(vars)) {
+      out.push(
+        'Some numbers could not be read. The worker logs say why. Send this email to a developer.',
+      );
+    }
+    if (out.length === 0 && hasDailyReportData(vars)) {
+      out.push('Nothing needs action today.');
+    }
+    return out;
+  },
+  footerRows: () => [
+    {
+      label: 'To stop this email',
+      value: 'set OPS_DAILY_REPORT_ENABLED to false on the worker service',
+    },
+  ],
+  cta: (vars) =>
+    countOf(vars.unsentClaims) > 0
+      ? { label: 'Open Missing Orders', href: adminUrl('/missing-orders') }
+      : undefined,
+};
 
 const gogopassPaidNotMember: OpsAlertEventDefinition = {
   key: 'ops.gogopass.paid_not_member',
@@ -839,6 +991,7 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       href: adminUrl('/coupon/withdraw-fee'),
     }),
   },
+  'ops.daily.report': dailyOpsReport,
 };
 
 export const OPS_ALERT_EVENT_CATALOG: Readonly<

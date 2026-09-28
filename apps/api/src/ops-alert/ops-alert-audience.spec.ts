@@ -59,6 +59,8 @@ describe('audienceForOpsAlert', () => {
       'ops.conversion.attributed_quarantine',
       'ops.scheduler.heartbeat_healthy',
       'ops.affiliate.involve_mint_quota_warn',
+      // #2878 — the daily report is the same people's morning queue.
+      'ops.daily.report',
     ] as const) {
       expect(audienceForOpsAlert(key)).toEqual(['superadmin', 'approver']);
     }
