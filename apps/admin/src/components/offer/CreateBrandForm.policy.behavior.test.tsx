@@ -99,7 +99,7 @@ describe("CreateBrandForm policy behavior", () => {
       const refreshedPolicy = deferred<unknown>();
       let policyRequest = 0;
       mocks.fetcher.mockImplementation((path: string) => {
-        if (path === "/offer/get-category/list") {
+        if (path === "/offer/admin/category/list") {
           return Promise.resolve([
             {
               _id: "shopping",

@@ -43,8 +43,8 @@ export default function CategoryTable() {
     queryFn: () =>
       fetcher(
         query?.search
-          ? `/offer/get-category/list?search=${query.search}`
-          : `/offer/get-category/list`,
+          ? `/offer/admin/category/list?search=${query.search}`
+          : `/offer/admin/category/list`,
       ),
   });
   // Handle search
