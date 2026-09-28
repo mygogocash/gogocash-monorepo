@@ -1,7 +1,7 @@
-import { createElement, forwardRef, type ComponentRef } from "react";
+import { createElement, forwardRef, useEffect, type ComponentRef } from "react";
 import { StyleSheet, type TextProps } from "react-native";
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
  * v2 at 200% system text size (owner-approved Android device pass 2026-09-27,
@@ -20,9 +20,10 @@ const OS_FONT_SCALE = 2;
 
 const state = vi.hoisted(() => ({
   fontScale: 2,
-  locale: "en" as "en" | "th",
+  locale: "en" as "en" | "th" | "vi",
   pathname: "/",
   push: vi.fn(),
+  width: 390,
 }));
 
 const textProps = vi.hoisted(() => new Map<string, Record<string, unknown>>());
@@ -35,7 +36,7 @@ vi.mock("react-native", async () => {
       fontScale: state.fontScale,
       height: 844,
       scale: 2,
-      width: 390,
+      width: state.width,
     }),
   };
 });
@@ -90,12 +91,27 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => null,
 }));
 
+// Mounted only with EXPO_PUBLIC_ENABLE_CHAT_HUB at "1": reports that the
+// market has Messages, so the bar's last tab is named Message.
+vi.mock("@mobile/chat/ActivityTabUnreadSource", () => ({
+  ActivityTabUnreadSource: ({
+    onChatsChange,
+  }: {
+    onChatsChange?: (chats: "available") => void;
+  }) => {
+    useEffect(() => onChatsChange?.("available"), [onChatsChange]);
+    return null;
+  },
+  lastReportedChatsAvailability: () => "available",
+}));
+
 import type { TopBrandCard } from "@mobile/account/topBrandResource";
 import {
   getScaledLargeBrandCardMetrics,
   PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { PILL_TAB_FIT_MIN_FONT_SCALE, PillTabs } from "@mobile/components/v2/PillTabs";
 import { ServiceTile } from "@mobile/components/v2/ServiceTile";
 import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
 import { translateCopy } from "@mobile/i18n/messages";
@@ -103,6 +119,8 @@ import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import { resolveCustomerV2PrimaryItems } from "@mobile/navigation/customerShellVariant";
 import { HOME_V2_GREETING_ROW, HomeV2Header } from "@mobile/screens/home/HomeV2Header";
 import { HomeV2BrandRail } from "@mobile/screens/home/HomeV2TopBrandsRail";
+import { MessageModuleTabsV2 } from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
+import type { ActivityHub } from "@mobile/screens/v2/activity/messages/useActivityHub";
 
 const THAI_SCRIPT = /[\u0E00-\u0E7F]/u;
 
@@ -110,6 +128,7 @@ beforeEach(() => {
   state.fontScale = OS_FONT_SCALE;
   state.locale = "en";
   state.pathname = "/";
+  state.width = 390;
   state.push.mockReset();
   textProps.clear();
   resetSessionEntrances();
@@ -155,7 +174,9 @@ describe("v2 bottom bar at 200% text", () => {
       ),
     );
 
-    for (const label of ["Home", "GoGoLink", "Promos", "Quest", "Activity"]) {
+    // The chat flag is unset here, as in production: the Message tab is named
+    // Activity (the longer of its two names).
+    for (const label of ["Home", "GoGoLink", "Quest", "Activity"]) {
       const props = propsFor(label);
       expect(props.numberOfLines, label).toBe(1);
       // Native shrinks a label that still does not fit rather than cutting it.
@@ -186,7 +207,7 @@ describe("v2 bottom bar at 200% text", () => {
       expect(THAI_SCRIPT.test(home), home).toBe(true);
       expect(propsFor(home).numberOfLines).toBe(2);
 
-      for (const item of resolveCustomerV2PrimaryItems()) {
+      for (const item of resolveCustomerV2PrimaryItems({ messages: false })) {
         const label = translateCopy(item.label, "th");
         const props = propsFor(label);
         // "GoGoLink" stays a single Latin word on one line in Thai too.
@@ -197,6 +218,105 @@ describe("v2 bottom bar at 200% text", () => {
       }
     });
   }
+});
+
+describe("v2 Message tab at 200% text (chat flag on)", () => {
+  beforeEach(() => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_CHAT_HUB", "1");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["en", "Message", 1],
+    ["th", "ข้อความ", 2],
+    ["vi", "Tin nhắn", 2],
+  ] as const)("%s: %s keeps %i line(s), capped and shrink-to-fit", (locale, label, lines) => {
+    state.locale = locale;
+    render(
+      createElement(
+        CustomerShellContext.Provider,
+        { value: "v2" },
+        createElement(CustomerMobileBottomNav, { bottomInset: 0 }),
+      ),
+    );
+    expect(
+      resolveCustomerV2PrimaryItems({ messages: true }).map((item) =>
+        translateCopy(item.label, locale),
+      ),
+    ).toContain(label);
+    const props = propsFor(label);
+    expect(props.numberOfLines, label).toBe(lines);
+    expect(props.adjustsFontSizeToFit, label).toBe(true);
+    expectChromeCap(props);
+    expect(screen.getByRole("button", { name: label })).toBeTruthy();
+  });
+});
+
+describe("Message module tabs at 320dp and 200% text", () => {
+  /** A signed-in member with Messages and a capped server count ("99+"). */
+  const hub: ActivityHub = {
+    view: { tabs: ["messages", "promos", "activity"], segment: "activity" },
+    chats: "available",
+    signedIn: true,
+    hostDefault: "activity",
+    selectSegment: () => {},
+    chat: {
+      updates: {
+        kind: "ready",
+        data: {
+          unread_count: 99,
+          has_more_unread: true,
+          latest: null,
+        } as never,
+      },
+      support: { kind: "off" },
+      refresh: async () => {},
+    },
+  };
+
+  it.each([
+    ["en", ["Messages 99+", "Promos", "Activity"]],
+    ["vi", ["Tin nhắn 99+", "Khuyến mãi", "Hoạt động"]],
+    ["th", ["ข้อความ 99+", "โปรโมชัน", "กิจกรรม"]],
+  ] as const)("%s: every tab label stays on one line, capped, shrinking before it truncates", (locale, labels) => {
+    state.width = 320;
+    state.locale = locale;
+    render(createElement(MessageModuleTabsV2, { hub }));
+
+    for (const label of labels) {
+      const props = propsFor(label);
+      expect(props.numberOfLines, label).toBe(1);
+      expect(props.adjustsFontSizeToFit, label).toBe(true);
+      expect(props.minimumFontScale, label).toBe(PILL_TAB_FIT_MIN_FONT_SCALE);
+      expectChromeCap(props);
+    }
+    // The count is never only a number to a screen reader.
+    expect(
+      screen.getByRole("tab", {
+        name: translateCopy("Messages, {count} unread", locale, { count: "99+" }),
+      }),
+    ).toBeTruthy();
+  });
+
+  it("other PillTabs callers keep today's uncapped text", () => {
+    render(
+      createElement(PillTabs<"monthly" | "yearly">, {
+        accessibilityLabel: "Plan",
+        onChange: () => {},
+        options: [
+          { id: "monthly", label: "Monthly" },
+          { id: "yearly", label: "Yearly" },
+        ],
+        value: "monthly",
+      }),
+    );
+    const props = propsFor("Monthly");
+    expect(props.maxFontSizeMultiplier).toBeUndefined();
+    expect(props.adjustsFontSizeToFit).toBeUndefined();
+    expect(props.minimumFontScale).toBeUndefined();
+  });
 });
 
 describe("v2 service tiles at 200% text", () => {

@@ -1752,8 +1752,6 @@
   "shellV2ChatUnread": "Chưa đọc",
   "shellV2ChatUpdatesMoreError": "Không tải thêm được cập nhật",
   "shellV2ChatUpdatesLoadingMore": "Đang tải thêm cập nhật",
-  "shellV2ActivityTabUnreadOne": "Hoạt động, 1 tin nhắn chưa đọc",
-  "shellV2ActivityTabUnreadMany": "Hoạt động, {count} tin nhắn chưa đọc",
   "shellV2ChatEndsSoon": "Kết thúc trong chưa đầy 1 giờ",
   "shellV2ChatMessagesUnreadLabel": "Tin nhắn, {count} chưa đọc",
   "shellV2SupportChatSent": "Đã gửi",
@@ -1811,5 +1809,9 @@
   "shellV2SupportChatEntryClaimLabel": "Trò chuyện với chúng tôi về yêu cầu này",
   "shellV2SupportChatEntryWithdrawalLabel": "Trò chuyện với chúng tôi về lần rút tiền này",
   "shellV2SupportChatWelcomeTitle": "Chúng tôi có thể giúp gì cho bạn?",
-  "shellV2SupportChatWelcomeBody": "Chọn một chủ đề hoặc nhập câu hỏi của bạn. Chúng tôi sẽ trả lời trong cuộc trò chuyện này."
+  "shellV2SupportChatWelcomeBody": "Chọn một chủ đề hoặc nhập câu hỏi của bạn. Chúng tôi sẽ trả lời trong cuộc trò chuyện này.",
+  "shellV2MessageTab": "Tin nhắn",
+  "shellV2MessageSections": "Các mục tin nhắn",
+  "shellV2MessageTabUnreadOne": "Tin nhắn, 1 tin nhắn chưa đọc",
+  "shellV2MessageTabUnreadMany": "Tin nhắn, {count} tin nhắn chưa đọc"
 }

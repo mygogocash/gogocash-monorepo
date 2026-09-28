@@ -31,11 +31,11 @@ import Reanimated, {
 import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import {
-  BadgePercent as PromosIcon,
   CircleUserRound as ProfileIcon,
   Heart as HeartIcon,
   Home as HomeIcon,
   Link2 as LinkIcon,
+  MessageCircle as MessageIcon,
   ReceiptText as ActivityIcon,
   Trophy as TrophyIcon,
   WalletCards as WalletIcon,
@@ -48,10 +48,14 @@ import { v2ChromeLabelLines, v2ChromeLabelMaxFontScale } from "@mobile/theme/v2T
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { ActivityTabBadgeV2 } from "@mobile/components/v2/ActivityTabBadgeV2";
 import {
-  activityTabAccessibilityLabel,
+  messageTabAccessibilityLabel,
   type ActivityTabUnread,
 } from "@mobile/chat/activityTabUnread";
-import { ActivityTabUnreadSource } from "@mobile/chat/ActivityTabUnreadSource";
+import {
+  ActivityTabUnreadSource,
+  lastReportedChatsAvailability,
+} from "@mobile/chat/ActivityTabUnreadSource";
+import type { ChatsAvailability } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { isChatHubEnabled } from "@mobile/config/featureFlags";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import * as Haptics from "expo-haptics";
@@ -101,6 +105,7 @@ import {
   applyGoLinkChrome,
   resolveBottomNavMarket,
   resolveMobileBottomNavItems,
+  type MobileBottomNavItem,
 } from "@mobile/navigation/bottomNavMarketItems";
 import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -156,15 +161,16 @@ const BOTTOM_NAV_PILL_BORDER = 1;
 const usesLiquidGlass = isLiquidGlassAvailable();
 
 const bottomNavIcons: Record<string, IconComponent> = {
-  // v2 only (Gojek pattern): a percent seal for Promos and a receipt for
-  // Activity, which lists transactions, not a wallet.
+  // v2 only (Gojek pattern): a speech bubble for Message, and a receipt for
+  // Activity (Message's name when the market has no Messages), which lists
+  // transactions, not a wallet.
   activity: ActivityIcon,
   coupons: TicketIcon,
   favorite: HeartIcon,
   golink: LinkIcon,
   home: HomeIcon,
+  message: MessageIcon,
   profile: ProfileIcon,
-  promos: PromosIcon,
   quest: TrophyIcon,
   wallet: WalletIcon,
 };
@@ -182,8 +188,9 @@ const V2_INDICATOR_GLOW_ALPHA = 0.12;
  *
  * Its position lives in module scope, in CELL units, because a menu switch
  * usually changes which dock instance is on screen: Home (and Profile, opened
- * from Home's avatar) share the hosted dock, but Promos, Activity and sign-in
- * are stack screens that mount their own. A per-instance value would restart the slide from the old cell
+ * from Home's avatar) share the hosted dock, but the Message module (/wallet,
+ * and /coupons on its Promos tab) and sign-in are stack screens that mount
+ * their own. A per-instance value would restart the slide from the old cell
  * the moment the new screen paints — a visible jump back. One shared value
  * lets the incoming dock pick the spring up mid-flight; cell units let docks
  * of different widths share it.
@@ -401,17 +408,23 @@ export function CustomerMobileBottomNav({
   );
   const shellVariant = useCustomerShellVariant();
   /*
-   * v2 Activity tab unread badge (in-app support chat plan §10.1). The source
-   * mounts only in the v2 shell with EXPO_PUBLIC_ENABLE_CHAT_HUB at "1"; it
-   * reports the server total, and anything else leaves the tab without one.
+   * v2 Message tab (in-app support chat plan §10.1). The source mounts only in
+   * the v2 shell with EXPO_PUBLIC_ENABLE_CHAT_HUB at "1"; it reports the
+   * server's unread total for the badge, and whether Messages exists at all
+   * (the same availability the module reads), which names the tab Message or
+   * Activity. Without the source there is no badge and the tab is Activity.
    */
   const activityBadgeEnabled = shellVariant === "v2" && isChatHubEnabled();
   const [activityUnreadReport, setActivityUnreadReport] =
     useState<ActivityTabUnread | null>(null);
   const activityUnread = activityBadgeEnabled ? activityUnreadReport : null;
+  const [chatsReport, setChatsReport] = useState<ChatsAvailability>(
+    lastReportedChatsAvailability,
+  );
+  const chats: ChatsAvailability = activityBadgeEnabled ? chatsReport : "hidden";
   const visibleNavItems =
     shellVariant === "v2"
-      ? resolveCustomerV2PrimaryItems()
+      ? resolveCustomerV2PrimaryItems({ messages: chats !== "hidden" })
       : applyGoLinkChrome(
           resolveMobileBottomNavItems(webMobileBottomNavItems, {
             ...chrome,
@@ -511,7 +524,12 @@ export function CustomerMobileBottomNav({
         )
       : -1;
 
-  function handleBottomNavPress(href: string) {
+  function handleBottomNavPress(item: MobileBottomNavItem) {
+    // `href` is the tab's identity (selection, re-tap); `landing` is where the
+    // press goes, auth guard included (v2 Message opens on its Messages tab).
+    // Legacy items have no landingHref, so for them the two are the same.
+    const href = item.href;
+    const landing = item.landingHref ?? href;
     // checklist.design mobile tab bar: a selection haptic on every tab press.
     // Fire-and-forget — navigation must never wait on the haptics engine —
     // and native-only, since expo-haptics has no web implementation.
@@ -523,19 +541,19 @@ export function CustomerMobileBottomNav({
       // the UI thread now, so the tap is answered even if the destination
       // takes a while to paint. The route change then finds it already aimed.
       const pressedIndex = visibleNavItems.findIndex(
-        (item) => item.href === href,
+        (candidate) => candidate.href === href,
       );
       if (pressedIndex >= 0) {
         moveV2Indicator(pressedIndex, { reducedMotion });
       }
     }
-    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(landing, {
       isAuthed,
       ready,
     });
     const isExactRouteReselect = normalizePathname(pathname) === href;
     const canUseProtectedRoute =
-      !protectedTarget || (ready && isAuthed && protectedTarget === href);
+      !protectedTarget || (ready && isAuthed && protectedTarget === landing);
     if (isExactRouteReselect && canUseProtectedRoute && onActiveTabPress) {
       onActiveTabPress(bottomNavRouteIdFromHref(href));
       return;
@@ -544,10 +562,10 @@ export function CustomerMobileBottomNav({
     // The auth screen renders this nav, and a login redirect keeps the tab you
     // are signing in for marked selected — so re-tapping it is expected. A
     // push() never dedupes, so without this the stack would grow one identical
-    // /login per tap. `protectedTarget !== href` isolates the resolved login
-    // redirect from the hydrating case, where the target is still the tab.
+    // /login per tap. `protectedTarget !== landing` isolates the resolved
+    // login redirect from the hydrating case, where the target is still the tab.
     const isRedirectingToLogin =
-      Boolean(protectedTarget) && protectedTarget !== href;
+      Boolean(protectedTarget) && protectedTarget !== landing;
     if (isRedirectingToLogin && normalizePathname(pathname) === "/login") {
       // Switching which tab you are signing in for is a real intent, so it
       // still navigates — replace, not push, so the depth stays at one login.
@@ -558,7 +576,7 @@ export function CustomerMobileBottomNav({
     }
 
     if (shellVariant === "v2") {
-      const destination = protectedTarget ?? href;
+      const destination = protectedTarget ?? landing;
       const action = resolveCustomerV2NavigationAction(pathname, destination);
       router[action](destination as never);
       return;
@@ -626,7 +644,10 @@ export function CustomerMobileBottomNav({
   return (
     <>
       {activityBadgeEnabled ? (
-        <ActivityTabUnreadSource onChange={setActivityUnreadReport} />
+        <ActivityTabUnreadSource
+          onChange={setActivityUnreadReport}
+          onChatsChange={setChatsReport}
+        />
       ) : null}
       <View
         style={[
@@ -724,11 +745,11 @@ export function CustomerMobileBottomNav({
             const comingSoon =
               item.href === "/golink" && goLinkMode === "comingSoon";
             const label = tc(item.label);
-            const unread = item.icon === "activity" ? activityUnread : null;
-            // The Activity tab speaks its unread count ("Activity, 3 unread
-            // messages"); every other tab, and Activity with nothing unread,
+            const unread = item.icon === "message" ? activityUnread : null;
+            // The Message tab speaks its unread count ("Message, 3 unread
+            // messages"); every other tab, and Message with nothing unread,
             // speaks the translated label as before.
-            const spokenLabel = unread ? activityTabAccessibilityLabel(tc, unread) : label;
+            const spokenLabel = unread ? messageTabAccessibilityLabel(tc, unread) : label;
             const webSelectedProps =
               Platform.OS === "web"
                 ? ({ "aria-selected": active } as const)
@@ -744,9 +765,11 @@ export function CustomerMobileBottomNav({
                 }}
                 {...webSelectedProps}
                 disabled={comingSoon}
-                key={item.label}
+                // By href, not label: v2 Message and its Activity name are one
+                // tab, so a rename must not remount it and drop focus.
+                key={item.href}
                 onPress={
-                  comingSoon ? undefined : () => handleBottomNavPress(item.href)
+                  comingSoon ? undefined : () => handleBottomNavPress(item)
                 }
                 pressScale={
                   shellVariant === "v2" ? 1 : motion.scale.subtlePress
@@ -912,7 +935,7 @@ function BottomNavBarVisual({
   styles,
   walletFabRef,
 }: BottomNavIconProps & {
-  /** v2 Activity unread badge, pinned to the glyph's top-right. */
+  /** v2 Message unread badge, pinned to the glyph's top-right. */
   badge?: ReactNode;
   label: string;
   pressed: boolean;
@@ -997,8 +1020,8 @@ function BottomNavBarVisual({
         {badge}
       </Reanimated.View>
       {/* 200% text (device pass 2026-09-27): a one-word Latin label stays on
-          one line — five cells cannot fit "Home" at 2x, and Android split it
-          "Hom / e"; a phrase ("Trang chủ") and any Thai label ("หน้าแรก")
+          one line — a crowded bar (five cells then, four now) cannot fit
+          "Home" at 2x, and Android split it "Hom / e"; a phrase ("Trang chủ") and any Thai label ("หน้าแรก")
           keep two lines and wrap between words. Capped like the Quest tabs;
           native shrinks what still does not fit. The tab's
           accessibilityLabel keeps the full name. */}

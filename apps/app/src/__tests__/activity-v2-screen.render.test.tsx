@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   authed: true,
+  params: {} as Record<string, string | undefined>,
   missingOrder: "live" as "live" | "hidden",
   supportChat: "hidden" as "live" | "hidden",
   post: vi.fn(),
@@ -62,7 +63,9 @@ vi.mock("@mobile/components/openExternalUrl", () => ({
 }));
 vi.mock("expo-router", () => ({
   Link: ({ children }: { children: ReactNode }) => children,
-  Redirect: () => null,
+  Redirect: ({ href }: { href: unknown }) => (
+    <span data-href={String(href)} data-testid="redirect" />
+  ),
   useRouter: () => ({
     back: vi.fn(),
     canGoBack: () => false,
@@ -72,7 +75,7 @@ vi.mock("expo-router", () => ({
     replace: state.push,
   }),
   usePathname: () => "/wallet",
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => state.params,
 }));
 vi.mock("@mobile/navigation/CustomerMenuScreen", () => ({
   CustomerMenuScreen: ({ children }: { children: ReactNode }) => children,
@@ -163,6 +166,7 @@ function mount(node: ReactNode = <CustomerActivityV2Screen />) {
 beforeEach(() => {
   resetSessionEntrances();
   state.authed = true;
+  state.params = {};
   state.missingOrder = "live";
   state.supportChat = "hidden";
   state.post.mockReset();
@@ -455,6 +459,41 @@ describe("Activity v2 — detail sheet", () => {
 });
 
 describe("/wallet route branch", () => {
+  it("sends a guest asking for v2 /wallet?tab=promos to public /coupons, not to sign-in", () => {
+    state.authed = false;
+    state.params = { tab: "promos" };
+    const v2 = mount(
+      <CustomerShellContext.Provider value="v2">
+        <WalletRoute />
+      </CustomerShellContext.Provider>,
+    );
+    expect(screen.getByTestId("redirect").getAttribute("data-href")).toBe("/coupons");
+    v2.unmount();
+
+    // Every other tab still signs the guest in first, and comes back to it.
+    state.params = { tab: "messages" };
+    const messages = mount(
+      <CustomerShellContext.Provider value="v2">
+        <WalletRoute />
+      </CustomerShellContext.Provider>,
+    );
+    expect(screen.getByTestId("redirect").getAttribute("data-href")).toBe(
+      "/login?callbackUrl=%2Fwallet%3Ftab%3Dmessages",
+    );
+    messages.unmount();
+
+    // Legacy is unchanged: the wallet has no Promos tab, so it is a sign-in.
+    state.params = { tab: "promos" };
+    mount(
+      <CustomerShellContext.Provider value="legacy">
+        <WalletRoute />
+      </CustomerShellContext.Provider>,
+    );
+    expect(screen.getByTestId("redirect").getAttribute("data-href")).toBe(
+      "/login?callbackUrl=%2Fwallet",
+    );
+  });
+
   it("renders Activity v2 under the v2 shell and keeps legacy otherwise", async () => {
     serve({});
     const v2 = mount(

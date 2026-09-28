@@ -18,7 +18,10 @@ import { Text } from "@mobile/theme/AppText";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { springConfig } from "@mobile/theme/reanimatedMotion";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
-import { v2Shape } from "@mobile/theme/v2Tokens";
+import { v2ChromeLabelMaxFontScale, v2Shape } from "@mobile/theme/v2Tokens";
+
+/** The smallest a `fitLabels` label shrinks to before it truncates (native). */
+export const PILL_TAB_FIT_MIN_FONT_SCALE = 0.75;
 
 export type PillTabOption<T extends string> = {
   readonly id: T;
@@ -38,12 +41,20 @@ export function PillTabs<T extends string>({
   value,
   onChange,
   accessibilityLabel,
+  fitLabels = false,
   testID,
 }: {
   readonly options: readonly PillTabOption<T>[];
   readonly value: T;
   readonly onChange: (id: T) => void;
   readonly accessibilityLabel: string;
+  /**
+   * Chrome-style labels for a crowded control (three tabs with a count at
+   * 320dp): capped like the bottom bar's labels at large text, and shrunk to
+   * fit on native before they truncate. Off by default, so other callers keep
+   * today's text.
+   */
+  readonly fitLabels?: boolean;
   readonly testID?: string;
 }) {
   const { colors } = useTheme();
@@ -105,6 +116,9 @@ export function PillTabs<T extends string>({
             style={styles.segment}
           >
             <Text
+              adjustsFontSizeToFit={fitLabels || undefined}
+              maxFontSizeMultiplier={fitLabels ? v2ChromeLabelMaxFontScale : undefined}
+              minimumFontScale={fitLabels ? PILL_TAB_FIT_MIN_FONT_SCALE : undefined}
               numberOfLines={1}
               style={[
                 styles.label,

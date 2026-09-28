@@ -6,13 +6,19 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { chatReturnPath } from "@mobile/chat/supportChatLinks";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
-import { CustomerActivityV2Screen } from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
+import {
+  CustomerActivityV2Screen,
+  messageModuleRouteTitle,
+} from "@mobile/screens/v2/activity/CustomerActivityV2Screen";
 import { CustomerMenuScreen } from "@mobile/navigation/CustomerMenuScreen";
+import { parseActivityHubTab } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import { useCustomerShellVariant } from "@mobile/navigation/CustomerShellProvider";
 
 export default function WalletRoute() {
+  // The title is the v2 first-paint skeleton's (the Message module, or
+  // Activity without Messages); legacy renders its content directly.
   return (
-    <CustomerMenuScreen title="Activity">
+    <CustomerMenuScreen title={messageModuleRouteTitle()}>
       <WalletContent />
     </CustomerMenuScreen>
   );
@@ -37,6 +43,11 @@ function WalletContent() {
   }
 
   if (!isAuthed) {
+    // v2 Promos is public (it is `/coupons`): a guest asking for it gets it
+    // there instead of a sign-in. The login allowlist is unchanged.
+    if (variant === "v2" && parseActivityHubTab(params.tab) === "promos") {
+      return <Redirect href="/coupons" />;
+    }
     return (
       <Redirect
         href={(buildProtectedLoginRedirect(chatReturnPath("/wallet", params)) ?? "/login") as never}

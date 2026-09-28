@@ -19,14 +19,11 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { SectionHeaderV2 } from "@mobile/components/v2/SectionHeaderV2";
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useOpenCustomerV2Link } from "@mobile/navigation/useOpenCustomerV2Link";
@@ -34,7 +31,7 @@ import { Text } from "@mobile/theme/AppText";
 import { motion } from "@mobile/theme/motion";
 import { timingConfig } from "@mobile/theme/reanimatedMotion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
-import { v2Space, v2Surfaces } from "@mobile/theme/v2Tokens";
+import { v2Space } from "@mobile/theme/v2Tokens";
 
 import {
   availableDealFilters,
@@ -61,21 +58,27 @@ const FIRST_PAINT_CARDS = 6;
 const FEATURED_GAP = 12;
 
 /**
- * v2 Deals (/coupons), Gojek pattern: large title, attribute filter chips, an
- * optional "Ending soon" rail, and ticket-shaped coupon cards.
+ * v2 Promos, Gojek pattern: attribute filter chips, an optional "Ending soon"
+ * rail, and ticket-shaped coupon cards. It is the Message module's Promos tab
+ * (owner 2026-09-28), which v2 `/coupons` opens, so the module owns the page:
+ * title, scroll, pull-to-refresh and the bar. `onRetryReady` hands the module
+ * this feed's retry for its pull-to-refresh.
  *
  * Same data and rules as the legacy directory (CustomerCouponDirectoryScreen):
  * the public coupon feed through `mapPublicShopCoupons`, in the server's
  * soonest-to-expire order, and browsing leads to the brand page rather than
  * redeeming here — the brand page owns terms, remaining quantity and
  * activation. Only real coupons, real expiry dates and real codes render.
+ * Public: a guest sees the same list.
  */
-export function CustomerDealsV2Screen() {
+export function DealsV2Content({
+  onRetryReady,
+}: {
+  readonly onRetryReady?: (retry: () => unknown) => void;
+} = {}) {
   const router = useRouter();
   const tc = useCopy();
   const { colors } = useTheme();
-  const surfaces = v2Surfaces(colors);
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const engagement = useCouponEngagement();
@@ -88,6 +91,10 @@ export function CustomerDealsV2Screen() {
     () => mapPublicShopCoupons(couponResource.data),
     [couponResource.data],
   );
+  const retry = couponResource.retry;
+  useEffect(() => {
+    onRetryReady?.(retry);
+  }, [onRetryReady, retry]);
   // One clock for the screen, so every card agrees on what "today" is — and
   // it advances at Bangkok midnight, on focus and on return to the foreground.
   const now = useBangkokDayClock();
@@ -216,36 +223,12 @@ export function CustomerDealsV2Screen() {
   }
 
   return (
-    <AccountPageShell
-      activeRouteId="coupons"
-      contentEdgeToEdge
-      onRefresh={couponResource.retry}
-      title={tc("Promos")}
-    >
-      <View
-        style={[
-          styles.page,
-          {
-            backgroundColor: surfaces.page,
-            paddingTop: insets.top + v2Space.md,
-          },
-        ]}
-        testID="deals-v2-screen"
-      >
-        <View style={styles.header}>
-          <Text
-            accessibilityRole="header"
-            style={[styles.title, { color: surfaces.inkStrong }]}
-          >
-            {tc("Promos")}
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.muted }]}>
-            {tc("Coupons and codes from partner brands")}
-          </Text>
-        </View>
-        {body}
-      </View>
-    </AccountPageShell>
+    <View style={styles.page} testID="deals-v2-screen">
+      <Text style={[styles.subtitle, styles.gutter, { color: colors.muted }]}>
+        {tc("Coupons and codes from partner brands")}
+      </Text>
+      {body}
+    </View>
   );
 }
 
@@ -261,18 +244,7 @@ function DealsBrowseShopsEmptyState() {
 
 const styles = StyleSheet.create({
   page: {
-    flexGrow: 1,
     gap: v2Space.module,
-    paddingBottom: mobileShellLayout.bottomNavClearance + 18,
-  },
-  header: {
-    gap: 4,
-    paddingHorizontal: v2Space.gutter,
-  },
-  title: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: "800",
   },
   subtitle: {
     fontSize: 15,

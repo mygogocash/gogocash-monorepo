@@ -22,11 +22,11 @@ export function activityTabBadgeInk(colors: Pick<ThemeColors, "isDark" | "card" 
 }
 
 /**
- * The unread count on the v2 Activity bottom-bar tab (in-app support chat plan
+ * The unread count on the v2 Message bottom-bar tab (in-app support chat plan
  * §10.1): a danger disc with a 2dp ring in the bar colour, "1"–"9" then "9+".
  * Sits at the top-right of the 24dp tab glyph.
  *
- * Decorative for assistive tech: the tab's own label says "Activity, N unread
+ * Decorative for assistive tech: the tab's own label says "Message, N unread
  * messages", so the badge is hidden rather than read twice. No motion: it
  * appears and updates in place, which is also the Reduce Motion behaviour.
  */

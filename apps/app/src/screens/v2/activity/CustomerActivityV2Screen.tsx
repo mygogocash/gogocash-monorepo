@@ -96,15 +96,21 @@ import {
 import { useActivityWallet } from "@mobile/screens/v2/activity/useActivityWallet";
 import { ActivityMessagesSegmentV2 } from "@mobile/screens/v2/activity/messages/ActivityMessagesSegmentV2";
 import {
-  ACTIVITY_HUB_SEGMENTS,
+  ACTIVITY_HUB_SEGMENT_LABELS,
   formatUnreadCount,
+  messageModuleLabel,
+  messageModuleSectionsLabel,
+  messageModuleTitle,
   messagesUnreadTotal,
   type ActivityHubSegment,
 } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 import {
   useActivityHub,
+  useMessageModuleWithoutChats,
   type ActivityHub,
 } from "@mobile/screens/v2/activity/messages/useActivityHub";
+import { DealsV2Content } from "@mobile/screens/v2/deals/DealsV2Content";
+import { lastReportedChatsAvailability } from "@mobile/chat/ActivityTabUnreadSource";
 
 const TAB_LABELS: Record<ActivityTabId, string> = {
   all: "All",
@@ -112,64 +118,109 @@ const TAB_LABELS: Record<ActivityTabId, string> = {
   withdraw: "Withdrawals",
 };
 
-const HUB_SEGMENT_LABELS: Record<ActivityHubSegment, string> = {
-  activity: "Activity",
-  messages: "Messages",
-};
+/** The module's two v2 hosts: `/wallet` (Activity first), `/coupons` (Promos first). */
+export type MessageModuleHost = "wallet" | "coupons";
 
 /*
- * Activity — the v2 (Gojek-pattern) /wallet tab root. No back chevron: it is a
- * dock destination. Data, money mapping, filters and the Withdraw gate are the
- * legacy wallet's own (see activityModel); only the presentation is new.
+ * The Message module — the v2 (Gojek-pattern) /wallet tab root, and v2
+ * /coupons on its Promos tab (owner decision 2026-09-28). No back chevron: it
+ * is a dock destination. Tabs Messages | Promos | Activity sit under the
+ * title; Activity's data, money mapping, filters and the Withdraw gate are the
+ * legacy wallet's own (see activityModel), Promos is the coupon feed
+ * (DealsV2Content), and Messages is the chat module.
  *
- * With `EXPO_PUBLIC_ENABLE_CHAT_HUB` at "1" the tab is also the chat hub
- * (owner decision 2026-09-27): an Activity | Messages control above today's
- * screen. The flag is read once here, so a build without it renders exactly
- * today's screen and mounts none of the hub.
+ * `EXPO_PUBLIC_ENABLE_CHAT_HUB` is read once here, so a build without it (as
+ * in production) mounts none of the chat hub: the module is "Activity" with
+ * Promos | Activity.
  */
-export function CustomerActivityV2Screen() {
-  return isChatHubEnabled() ? <ActivityHubScreenV2 /> : <ActivityScreenV2 />;
+export function CustomerActivityV2Screen({
+  host = "wallet",
+}: {
+  readonly host?: MessageModuleHost;
+} = {}) {
+  const hostDefault: ActivityHubSegment = host === "coupons" ? "promos" : "activity";
+  return isChatHubEnabled() ? (
+    <MessageModuleWithChatsV2 hostDefault={hostDefault} />
+  ) : (
+    <MessageModuleWithoutChatsV2 hostDefault={hostDefault} />
+  );
 }
 
-function ActivityHubScreenV2() {
-  const hub = useActivityHub();
-  return <ActivityScreenV2 hub={hub} />;
+/**
+ * The module's title before its content mounts (the v2 menu skeleton), named
+ * like the bar: from the last availability a bar reported, so the two agree
+ * once the market has answered. Before any report the build flag decides.
+ */
+export function messageModuleRouteTitle(): "Message" | "Activity" {
+  return messageModuleLabel(isChatHubEnabled() ? lastReportedChatsAvailability() : "hidden");
 }
 
-function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
+function MessageModuleWithChatsV2({ hostDefault }: { readonly hostDefault: ActivityHubSegment }) {
+  const hub = useActivityHub(hostDefault);
+  return <MessageModuleScreenV2 hub={hub} />;
+}
+
+function MessageModuleWithoutChatsV2({
+  hostDefault,
+}: {
+  readonly hostDefault: ActivityHubSegment;
+}) {
+  const hub = useMessageModuleWithoutChats(hostDefault);
+  return <MessageModuleScreenV2 hub={hub} />;
+}
+
+type SegmentRefresh = () => unknown;
+
+function MessageModuleScreenV2({ hub }: { readonly hub: ActivityHub }) {
   const tc = useCopy();
-  const locale = useActiveLocale();
-  const router = useRouter();
   const { colors } = useTheme();
   const surfaces = v2Surfaces(colors);
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
-  const wallet = useActivityWallet();
-  const { retry, state } = wallet;
 
   const scrollRef = useRef<ScrollView>(null);
   const scrollOffsetRef = useRef(0);
   const correctionYRef = useRef<number | null>(null);
   const refreshInFlightRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
-  const segment = hub?.view.segment ?? "activity";
-  const refreshHub = hub?.refresh;
+  const segment = hub.view.segment;
+  const chatRefresh = hub.chat?.refresh;
+  // Each tab body hands over its own retry once it has mounted.
+  const refreshersRef = useRef<Partial<Record<"activity" | "promos", SegmentRefresh>>>({});
+  const registerActivityRefresh = useCallback((retry: SegmentRefresh) => {
+    refreshersRef.current.activity = retry;
+  }, []);
+  const registerPromosRefresh = useCallback((retry: SegmentRefresh) => {
+    refreshersRef.current.promos = retry;
+  }, []);
+
+  /*
+   * A tab body mounts the first time it shows and then stays mounted (hidden),
+   * so filters, scroll anchors and the once-per-mount wallet_viewed survive a
+   * switch. The host's own tab mounts from the start: `/wallet?tab=messages`
+   * keeps today's Activity underneath. Activity needs a member: a guest on
+   * `/coupons` never mounts it, so no wallet request is made.
+   */
+  const seenRef = useRef(new Set<ActivityHubSegment>([hub.hostDefault]));
+  if (segment !== "pending") seenRef.current.add(segment);
+  const activityMounted = hub.signedIn && seenRef.current.has("activity");
+  const promosMounted = seenRef.current.has("promos");
 
   const onRefresh = useCallback(async () => {
     if (refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
     setRefreshing(true);
     try {
-      // Pull-to-refresh follows the segment on screen.
-      if (segment !== "activity" && refreshHub) await refreshHub();
-      else await retry();
+      // Pull-to-refresh follows the tab on screen.
+      if (segment === "messages" || segment === "pending") await chatRefresh?.();
+      else await refreshersRef.current[segment]?.();
     } catch {
       // The resource state renders its own retry; never leak a rejection.
     } finally {
       refreshInFlightRef.current = false;
       setRefreshing(false);
     }
-  }, [refreshHub, retry, segment]);
+  }, [chatRefresh, segment]);
 
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
@@ -177,10 +228,19 @@ function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
     bottomNavScrollProps.onScroll(event);
   }, []);
 
-  // Re-pressing the Activity tab: back to top first, then a refresh.
+  // Re-pressing the Message tab: from Promos or Activity it opens Messages
+  // (the tab's own landing); on Messages, back to top first, then a refresh.
+  const chats = hub.chats;
+  const selectSegment = hub.selectSegment;
   const onActiveTabPress = useCallback(
     (routeId: string) => {
       if (routeId !== "wallet") return;
+      if (chats === "available" && segment !== "messages") {
+        selectSegment("messages");
+        scrollRef.current?.scrollTo({ animated: false, y: 0 });
+        scrollOffsetRef.current = 0;
+        return;
+      }
       const action = resolveBottomNavReselectAction({
         canRefresh: true,
         offsetY: scrollOffsetRef.current,
@@ -193,67 +253,24 @@ function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
         void onRefresh();
       }
     },
-    [onRefresh, reducedMotion, refreshing],
+    [chats, onRefresh, reducedMotion, refreshing, segment, selectSegment],
   );
   useHostedActiveTabPress(onActiveTabPress, "wallet");
 
-  // With the hub, the Activity body sits in a wrapper, so child layout y is
-  // relative to it; add the wrapper's own offset back.
+  // The Activity body sits in a wrapper, so child layout y is relative to it;
+  // add the wrapper's own offset back.
   const segmentOffsetRef = useRef(0);
   const scrollToCorrection = useCallback(() => {
     const y = correctionYRef.current;
     if (y == null) return;
-    const offset = hub ? segmentOffsetRef.current : 0;
     scrollRef.current?.scrollTo({
       animated: !reducedMotion,
-      y: Math.max(0, y + offset - v2Space.md),
+      y: Math.max(0, y + segmentOffsetRef.current - v2Space.md),
     });
-  }, [hub, reducedMotion]);
-
-  const activityBody =
-    state.kind === "loading" ? (
-      <View
-        accessibilityLabel={tc("Loading your activity")}
-        accessibilityRole="progressbar"
-        style={styles.stack}
-        testID="activity-loading"
-      >
-        <ActivityBalanceSkeleton />
-        <ActivityListSkeleton />
-      </View>
-    ) : state.kind === "unavailable" ? (
-      <SurfaceCard style={styles.unavailable} testID="activity-unavailable">
-        <Text style={[styles.unavailableTitle, { color: surfaces.inkStrong }]}>
-          {tc("We couldn't load your activity")}
-        </Text>
-        <Text style={[styles.unavailableBody, { color: colors.muted }]}>
-          {tc("Check your connection and try again.")}
-        </Text>
-        <SpringPressable
-          accessibilityLabel={tc("Try again")}
-          accessibilityRole="button"
-          contentStyle={[styles.primaryPill, { backgroundColor: colors.primary }]}
-          onPress={() => void retry()}
-        >
-          <Text style={[styles.primaryPillText, { color: colors.onPrimary }]}>
-            {tc("Try again")}
-          </Text>
-        </SpringPressable>
-      </SurfaceCard>
-    ) : (
-      <ActivityReady
-        locale={locale}
-        myCashbackLinked={wallet.myCashbackLinked}
-        onCorrectionLayout={(y) => {
-          correctionYRef.current = y;
-        }}
-        onScrollToCorrection={scrollToCorrection}
-        router={router}
-        state={state}
-        transactionsPayload={wallet.transactionsPayload}
-        visible={segment === "activity"}
-      />
-    );
+  }, [reducedMotion]);
+  const onCorrectionLayout = useCallback((y: number) => {
+    correctionYRef.current = y;
+  }, []);
 
   return (
     <View style={[styles.root, { backgroundColor: surfaces.page }]} testID="activity-v2-screen">
@@ -281,14 +298,19 @@ function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
         showsVerticalScrollIndicator={false}
       >
         <Text accessibilityRole="header" style={[styles.title, { color: surfaces.inkStrong }]}>
-          {tc("Activity")}
+          {tc(messageModuleTitle({ chats: hub.chats, signedIn: hub.signedIn }))}
         </Text>
-        {hub?.view.showControl ? <ActivityHubControl hub={hub} /> : null}
-        {segment === "messages" && hub ? (
+        {/* No control with a single tab (a guest's Promos), nor while the
+            market has not said whether Messages exists: it would show two
+            tabs and then three. */}
+        {hub.view.tabs.length > 1 && hub.chats !== "pending" ? (
+          <MessageModuleTabsV2 hub={hub} />
+        ) : null}
+        {segment === "messages" && hub.chat ? (
           <ActivityMessagesSegmentV2
-            onRetry={() => void hub.refresh()}
-            support={hub.support}
-            updates={hub.updates}
+            onRetry={() => void hub.chat?.refresh()}
+            support={hub.chat.support}
+            updates={hub.chat.updates}
           />
         ) : segment === "pending" ? (
           <View
@@ -301,9 +323,15 @@ function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
             <ShimmerBlock height={72} radius={v2Shape.card} />
           </View>
         ) : null}
-        {hub ? (
-          // Kept mounted while Messages shows, so filters, scroll anchors and
-          // the once-per-mount wallet_viewed survive a segment switch.
+        {promosMounted ? (
+          <View
+            style={[styles.promosSegment, segment !== "promos" && styles.hiddenSegment]}
+            testID="promos-segment"
+          >
+            <DealsV2Content onRetryReady={registerPromosRefresh} />
+          </View>
+        ) : null}
+        {activityMounted ? (
           <View
             onLayout={(event: LayoutChangeEvent) => {
               segmentOffsetRef.current = event.nativeEvent.layout.y;
@@ -311,39 +339,118 @@ function ActivityScreenV2({ hub }: { readonly hub?: ActivityHub }) {
             style={[styles.segmentBody, segment !== "activity" && styles.hiddenSegment]}
             testID="activity-segment"
           >
-            {activityBody}
+            <ActivitySegmentV2
+              onCorrectionLayout={onCorrectionLayout}
+              onRetryReady={registerActivityRefresh}
+              onScrollToCorrection={scrollToCorrection}
+              visible={segment === "activity"}
+            />
           </View>
-        ) : (
-          activityBody
-        )}
+        ) : null}
       </ScrollView>
     </View>
   );
 }
 
-/**
- * The top-level Activity | Messages control. The Messages label carries the
- * server's unread total ("Messages 3", spoken "Messages, 3 unread"); no count
- * when the server has not answered. Switching is instant: menu-root content
- * never slides.
- */
-function ActivityHubControl({ hub }: { readonly hub: ActivityHub }) {
+/** The Activity tab: the member's balance and cashback history. */
+function ActivitySegmentV2({
+  onCorrectionLayout,
+  onRetryReady,
+  onScrollToCorrection,
+  visible,
+}: {
+  readonly onCorrectionLayout: (y: number) => void;
+  readonly onRetryReady: (retry: SegmentRefresh) => void;
+  readonly onScrollToCorrection: () => void;
+  /** False while another tab shows over this (still mounted) body. */
+  readonly visible: boolean;
+}) {
   const tc = useCopy();
-  const total = messagesUnreadTotal(hub.updates, hub.support);
+  const locale = useActiveLocale();
+  const router = useRouter();
+  const { colors } = useTheme();
+  const surfaces = v2Surfaces(colors);
+  const wallet = useActivityWallet();
+  const { retry, state } = wallet;
+  useEffect(() => {
+    onRetryReady(retry);
+  }, [onRetryReady, retry]);
+
+  if (state.kind === "loading") {
+    return (
+      <View
+        accessibilityLabel={tc("Loading your activity")}
+        accessibilityRole="progressbar"
+        style={styles.stack}
+        testID="activity-loading"
+      >
+        <ActivityBalanceSkeleton />
+        <ActivityListSkeleton />
+      </View>
+    );
+  }
+  if (state.kind === "unavailable") {
+    return (
+      <SurfaceCard style={styles.unavailable} testID="activity-unavailable">
+        <Text style={[styles.unavailableTitle, { color: surfaces.inkStrong }]}>
+          {tc("We couldn't load your activity")}
+        </Text>
+        <Text style={[styles.unavailableBody, { color: colors.muted }]}>
+          {tc("Check your connection and try again.")}
+        </Text>
+        <SpringPressable
+          accessibilityLabel={tc("Try again")}
+          accessibilityRole="button"
+          contentStyle={[styles.primaryPill, { backgroundColor: colors.primary }]}
+          onPress={() => void retry()}
+        >
+          <Text style={[styles.primaryPillText, { color: colors.onPrimary }]}>
+            {tc("Try again")}
+          </Text>
+        </SpringPressable>
+      </SurfaceCard>
+    );
+  }
+  return (
+    <ActivityReady
+      locale={locale}
+      myCashbackLinked={wallet.myCashbackLinked}
+      onCorrectionLayout={onCorrectionLayout}
+      onScrollToCorrection={onScrollToCorrection}
+      router={router}
+      state={state}
+      transactionsPayload={wallet.transactionsPayload}
+      visible={visible}
+    />
+  );
+}
+
+/**
+ * The module's tab control. The Messages label carries the server's unread
+ * total ("Messages 3", spoken "Messages, 3 unread"); no count when the server
+ * has not answered. Switching is instant: menu-root content never slides.
+ * Labels fit like chrome (`fitLabels`): three tabs with "Messages 99+" (or
+ * "Tin nhắn 99+") are tight at 320dp, and more so at large text.
+ */
+export function MessageModuleTabsV2({ hub }: { readonly hub: ActivityHub }) {
+  const tc = useCopy();
+  const total = hub.chat ? messagesUnreadTotal(hub.chat.updates, hub.chat.support) : null;
   const unread =
     total && (total.count > 0 || total.hasMore)
       ? formatUnreadCount(total.count, total.hasMore)
       : null;
   const messagesLabel = unread
-    ? `${tc(HUB_SEGMENT_LABELS.messages)} ${unread}`
-    : tc(HUB_SEGMENT_LABELS.messages);
+    ? `${tc(ACTIVITY_HUB_SEGMENT_LABELS.messages)} ${unread}`
+    : tc(ACTIVITY_HUB_SEGMENT_LABELS.messages);
+  const segment = hub.view.segment;
   return (
     <PillTabs
-      accessibilityLabel={tc("Activity sections")}
+      accessibilityLabel={tc(messageModuleSectionsLabel(hub.chats))}
+      fitLabels
       onChange={hub.selectSegment}
-      options={ACTIVITY_HUB_SEGMENTS.map((id) => ({
+      options={hub.view.tabs.map((id) => ({
         id,
-        label: id === "messages" ? messagesLabel : tc(HUB_SEGMENT_LABELS[id]),
+        label: id === "messages" ? messagesLabel : tc(ACTIVITY_HUB_SEGMENT_LABELS[id]),
         // Colour and a bare number are never the only cue (plan §10.8).
         accessibilityLabel:
           id === "messages" && unread
@@ -351,7 +458,7 @@ function ActivityHubControl({ hub }: { readonly hub: ActivityHub }) {
             : undefined,
       }))}
       testID="activity-hub-tabs"
-      value={hub.view.segment === "messages" ? "messages" : "activity"}
+      value={segment === "pending" ? "messages" : segment}
     />
   );
 }
@@ -849,6 +956,10 @@ const styles = StyleSheet.create({
   },
   segmentBody: {
     gap: v2Space.md,
+  },
+  // The Promos list brings its own gutters and an edge-to-edge rail.
+  promosSegment: {
+    marginHorizontal: -v2Space.gutter,
   },
   hiddenSegment: {
     display: "none",

@@ -71,7 +71,7 @@ vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic: state.haptic }));
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerShellContext } from "@mobile/navigation/CustomerShellProvider";
 import { bangkokDay } from "@mobile/screens/v2/deals/couponPresentation";
-import { CustomerDealsV2Screen } from "@mobile/screens/v2/deals/CustomerDealsV2Screen";
+import { DealsV2Content } from "@mobile/screens/v2/deals/DealsV2Content";
 
 const DAY = 24 * 60 * 60 * 1000;
 const dayFromToday = (offset: number) =>
@@ -140,13 +140,13 @@ function setFocused(focused: boolean) {
   for (const notify of state.focusListeners) notify();
 }
 
-function mount() {
+function mount(onRetryReady?: (retry: () => unknown) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <ToastProvider>
         <CustomerShellContext.Provider value="v2">
-          <CustomerDealsV2Screen />
+          <DealsV2Content onRetryReady={onRetryReady} />
         </CustomerShellContext.Provider>
       </ToastProvider>
     </QueryClientProvider>,
@@ -169,10 +169,12 @@ beforeEach(() => {
   state.resource = { data: couponRows(), status: "ready" };
 });
 
-describe("v2 Deals (/coupons)", () => {
+describe("v2 Promos (the Message module's Promos tab, v2 /coupons)", () => {
   it("renders only real coupons as tickets, with real expiry and codes", async () => {
     mount();
-    expect(screen.getAllByRole("heading", { name: "Promos" })).toHaveLength(1);
+    // The Message module owns the page title; the tab carries only its subtitle.
+    expect(screen.queryAllByRole("heading", { name: "Promos" })).toHaveLength(0);
+    expect(screen.getByText("Coupons and codes from partner brands")).toBeTruthy();
     expect(screen.getByTestId("deals-v2-count").textContent).toBe("5 coupons");
     for (const id of ["c-code", "c-link", "c-later", "c-plain", "c-orphan"]) {
       expect(screen.getByTestId(`deals-v2-card-${id}`)).toBeTruthy();
@@ -297,6 +299,12 @@ describe("v2 Deals (/coupons)", () => {
     mount();
     expect(screen.getByRole("progressbar", { name: "Loading… Promos" })).toBeTruthy();
     expect(screen.queryByTestId("deals-v2-count")).toBeNull();
+  });
+
+  it("hands the feed's retry to the Message module for its pull-to-refresh", () => {
+    const onRetryReady = vi.fn();
+    mount(onRetryReady);
+    expect(onRetryReady).toHaveBeenCalledWith(state.retry);
   });
 
   it("offers a retry when the feed fails", () => {

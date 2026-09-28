@@ -9,8 +9,9 @@ import {
 } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 
 /*
- * The unread badge on the v2 Activity bottom-bar tab (in-app support chat plan
- * §10.1, S9). Pure: no React, no network.
+ * The unread badge on the v2 Message bottom-bar tab (in-app support chat plan
+ * §10.1, S9; the tab was Activity until the owner's 2026-09-28 call). Pure: no
+ * React, no network.
  *
  * Product truth: the badge is the same server total the Messages pill shows
  * (support unread + updates unread). Nothing is guessed: with the gate closed,
@@ -52,22 +53,26 @@ export function formatActivityTabBadge(unread: ActivityTabUnread | null): string
   return unread.count > 0 ? String(unread.count) : null;
 }
 
-const ACTIVITY_TAB_LABEL_ONE = "Activity, 1 unread message";
-const ACTIVITY_TAB_LABEL_MANY = "Activity, {count} unread messages";
+const MESSAGE_TAB_LABEL = "Message";
+const MESSAGE_TAB_LABEL_ONE = "Message, 1 unread message";
+const MESSAGE_TAB_LABEL_MANY = "Message, {count} unread messages";
 
 /**
  * The tab's screen-reader label. The badge itself is hidden from assistive
- * tech, so the label carries the count: "Activity, 3 unread messages", plain
- * "Activity" without a badge. Past the pill cap it reads "99+".
+ * tech, so the label carries the count: "Message, 3 unread messages", plain
+ * "Message" without a badge. Past the pill cap it reads "99+".
+ *
+ * Only the Message tab has a badge: the badge needs the chat gate on and a
+ * server count, and the tab is named "Activity" only when Messages is hidden.
  */
-export function activityTabAccessibilityLabel(
+export function messageTabAccessibilityLabel(
   tc: (english: string, values?: Readonly<Record<string, string | number>>) => string,
   unread: ActivityTabUnread | null,
 ): string {
-  if (!unread || formatActivityTabBadge(unread) === null) return tc("Activity");
+  if (!unread || formatActivityTabBadge(unread) === null) return tc(MESSAGE_TAB_LABEL);
   if (unread.hasMore || unread.count > UNREAD_DISPLAY_CAP) {
-    return tc(ACTIVITY_TAB_LABEL_MANY, { count: `${UNREAD_DISPLAY_CAP}+` });
+    return tc(MESSAGE_TAB_LABEL_MANY, { count: `${UNREAD_DISPLAY_CAP}+` });
   }
-  if (unread.count === 1) return tc(ACTIVITY_TAB_LABEL_ONE);
-  return tc(ACTIVITY_TAB_LABEL_MANY, { count: unread.count });
+  if (unread.count === 1) return tc(MESSAGE_TAB_LABEL_ONE);
+  return tc(MESSAGE_TAB_LABEL_MANY, { count: unread.count });
 }

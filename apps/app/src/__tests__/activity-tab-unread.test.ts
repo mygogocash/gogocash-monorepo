@@ -2,7 +2,7 @@ import type { CampaignUpdatesSummary } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
-  activityTabAccessibilityLabel,
+  messageTabAccessibilityLabel,
   formatActivityTabBadge,
   resolveActivityTabUnread,
 } from "@mobile/chat/activityTabUnread";
@@ -11,7 +11,7 @@ import { translateCopy } from "@mobile/i18n/messages";
 import type { SupportChatSummary } from "@mobile/screens/v2/activity/messages/activityMessagesModel";
 
 /*
- * S9 — the v2 Activity tab unread badge (in-app support chat plan §10.1).
+ * S9 — the v2 Message tab unread badge (in-app support chat plan §10.1).
  * The count is the server's own (support + updates, as on the Messages pill);
  * no badge when a gate is closed, nothing is known, or the server says 0.
  */
@@ -117,33 +117,33 @@ describe("formatActivityTabBadge", () => {
   });
 });
 
-describe("activityTabAccessibilityLabel", () => {
-  it("is plain Activity without a badge", () => {
-    expect(activityTabAccessibilityLabel(passthrough, null)).toBe("Activity");
-    expect(activityTabAccessibilityLabel(passthrough, { count: 0, hasMore: false })).toBe(
-      "Activity",
+describe("messageTabAccessibilityLabel", () => {
+  it("is plain Message without a badge", () => {
+    expect(messageTabAccessibilityLabel(passthrough, null)).toBe("Message");
+    expect(messageTabAccessibilityLabel(passthrough, { count: 0, hasMore: false })).toBe(
+      "Message",
     );
   });
 
   it("says the real count, singular for one", () => {
-    expect(activityTabAccessibilityLabel(passthrough, { count: 1, hasMore: false })).toBe(
-      "Activity, 1 unread message",
+    expect(messageTabAccessibilityLabel(passthrough, { count: 1, hasMore: false })).toBe(
+      "Message, 1 unread message",
     );
-    expect(activityTabAccessibilityLabel(passthrough, { count: 3, hasMore: false })).toBe(
-      "Activity, 3 unread messages",
+    expect(messageTabAccessibilityLabel(passthrough, { count: 3, hasMore: false })).toBe(
+      "Message, 3 unread messages",
     );
     // The badge caps at 9+; the label does not.
-    expect(activityTabAccessibilityLabel(passthrough, { count: 12, hasMore: false })).toBe(
-      "Activity, 12 unread messages",
+    expect(messageTabAccessibilityLabel(passthrough, { count: 12, hasMore: false })).toBe(
+      "Message, 12 unread messages",
     );
   });
 
   it("reads 99+ past the server cap", () => {
-    expect(activityTabAccessibilityLabel(passthrough, { count: 99, hasMore: true })).toBe(
-      "Activity, 99+ unread messages",
+    expect(messageTabAccessibilityLabel(passthrough, { count: 99, hasMore: true })).toBe(
+      "Message, 99+ unread messages",
     );
-    expect(activityTabAccessibilityLabel(passthrough, { count: 140, hasMore: false })).toBe(
-      "Activity, 99+ unread messages",
+    expect(messageTabAccessibilityLabel(passthrough, { count: 140, hasMore: false })).toBe(
+      "Message, 99+ unread messages",
     );
   });
 
@@ -151,13 +151,36 @@ describe("activityTabAccessibilityLabel", () => {
     for (const locale of ["th", "vi"] as const) {
       const tc = (english: string, values?: Readonly<Record<string, string | number>>) =>
         translateCopy(english, locale, values);
-      const one = activityTabAccessibilityLabel(tc, { count: 1, hasMore: false });
-      const many = activityTabAccessibilityLabel(tc, { count: 7, hasMore: false });
-      expect(one).not.toBe("Activity, 1 unread message");
+      const one = messageTabAccessibilityLabel(tc, { count: 1, hasMore: false });
+      const many = messageTabAccessibilityLabel(tc, { count: 7, hasMore: false });
+      expect(one).not.toBe("Message, 1 unread message");
       expect(one).toContain("1");
-      expect(many).not.toBe("Activity, 7 unread messages");
+      expect(many).not.toBe("Message, 7 unread messages");
       expect(many).toContain("7");
       expect(many).not.toContain("{count}");
     }
+  });
+
+  it("pins the reviewed Thai and Vietnamese wording", () => {
+    const tcIn =
+      (locale: "th" | "vi") =>
+      (english: string, values?: Readonly<Record<string, string | number>>) =>
+        translateCopy(english, locale, values);
+    expect(messageTabAccessibilityLabel(tcIn("th"), null)).toBe("ข้อความ");
+    expect(messageTabAccessibilityLabel(tcIn("th"), { count: 1, hasMore: false })).toBe(
+      "ข้อความ มีข้อความที่ยังไม่ได้อ่าน 1 ข้อความ",
+    );
+    expect(messageTabAccessibilityLabel(tcIn("th"), { count: 4, hasMore: false })).toBe(
+      "ข้อความ มีข้อความที่ยังไม่ได้อ่าน 4 ข้อความ",
+    );
+    expect(messageTabAccessibilityLabel(tcIn("vi"), null)).toBe("Tin nhắn");
+    expect(messageTabAccessibilityLabel(tcIn("vi"), { count: 1, hasMore: false })).toBe(
+      "Tin nhắn, 1 tin nhắn chưa đọc",
+    );
+    expect(messageTabAccessibilityLabel(tcIn("vi"), { count: 4, hasMore: false })).toBe(
+      "Tin nhắn, 4 tin nhắn chưa đọc",
+    );
+    expect(translateCopy("Message sections", "th")).toBe("ส่วนของข้อความ");
+    expect(translateCopy("Message sections", "vi")).toBe("Các mục tin nhắn");
   });
 });

@@ -364,7 +364,7 @@ describe("FavoritesV2Screen — chrome", () => {
     renderScreen();
 
     expect(screen.getAllByTestId("customer-bottom-nav-bar")).toHaveLength(1);
-    for (const name of ["Home", "Promos", "Activity"]) {
+    for (const name of ["Home", "GoGoLink", "Quest", "Activity"]) {
       expect(screen.getByRole("button", { name }).getAttribute("aria-selected")).not.toBe("true");
     }
   });

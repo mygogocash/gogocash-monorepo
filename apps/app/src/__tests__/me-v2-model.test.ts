@@ -115,7 +115,8 @@ describe("resolveMeV2Menu — FE-080 reachability", () => {
           menuItems: legacy.menuItems,
           membershipCardNavigable,
         });
-        // The v2 bottom bar is always on screen with the Me tab (Home, Deals, Activity=/wallet, Me).
+        // The v2 bottom bar is always on screen: Home, GoGoLink, Quest and
+        // Message=/wallet (whose module also holds Promos=/coupons).
         const reachable = new Set([
           ...listMeV2Destinations(menu, { membershipCardNavigable }),
           ...resolveCustomerV2PrimaryItems().map((item) => item.href),
@@ -154,7 +155,7 @@ describe("resolveMeV2Menu — FE-080 reachability", () => {
     // Externals keep their flag and are never turned into in-app routes.
     const externals = menu.groups.flatMap((group) => group.rows).filter((row) => row.external);
     expect(externals.map((row) => row.label)).toEqual(["Help Center", "Connect with GoGoCash"]);
-    // /wallet (Activity tab + cashback strip) and /profile (this page) get no row.
+    // /wallet (the bar's Message tab + cashback strip) and /profile (this page) get no row.
     const all = menu.groups.flatMap((group) => group.rows.map((row) => row.href));
     expect(all).not.toContain("/wallet");
     expect(all).not.toContain("/profile");

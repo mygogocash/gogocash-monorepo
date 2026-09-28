@@ -28,6 +28,13 @@ export type MobileBottomNavItem = {
   readonly href: string;
   readonly icon: string;
   readonly emphasized?: boolean;
+  /**
+   * Where a press lands when that differs from `href`, which stays the tab's
+   * identity (selection, re-tap, auth guard). v2 Message is `/wallet` but
+   * opens on its Messages tab, because a bare `/wallet` link means cashback
+   * history.
+   */
+  readonly landingHref?: string;
 };
 
 export function resolveBottomNavMarket(
