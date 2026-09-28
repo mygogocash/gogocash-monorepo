@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
-import { Request } from 'express';
+import type {
+  AdminAuthenticatedRequest,
+  AuthenticatedRequest,
+} from 'src/auth/authenticated-request';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { TasksService } from './tasksService';
@@ -83,8 +86,10 @@ describe('PointController', () => {
 
   // Build a fake Express request carrying the auth-resolved user, mirroring what
   // FirebaseAuthGuard/AuthAdminGuard set on request['user'].
-  const reqWithUser = (sub: string): Request & { user: { sub: string } } =>
-    ({ user: { sub } }) as Request & { user: { sub: string } };
+  const reqWithUser = (sub: string): AuthenticatedRequest =>
+    ({ user: { sub } }) as unknown as AuthenticatedRequest;
+  const reqWithAdmin = (sub: string): AdminAuthenticatedRequest =>
+    ({ user: { sub } }) as unknown as AdminAuthenticatedRequest;
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -218,7 +223,7 @@ describe('PointController', () => {
   it('createQuestRevision delegates with the authenticated admin actor', () => {
     const input = { request_key: 'quest-revision:test' } as never;
     expect(
-      controller.createQuestRevision(reqWithUser('admin-1'), 'quest-1', input),
+      controller.createQuestRevision(reqWithAdmin('admin-1'), 'quest-1', input),
     ).toBe(RESULT);
     expect(questRevision.createRevision).toHaveBeenCalledWith(
       'quest-1',
@@ -230,7 +235,11 @@ describe('PointController', () => {
   it('publishQuestRevision delegates with the authenticated admin actor', () => {
     const input = { request_key: 'quest-publish:test' } as never;
     expect(
-      controller.publishQuestRevision(reqWithUser('admin-1'), 'quest-1', input),
+      controller.publishQuestRevision(
+        reqWithAdmin('admin-1'),
+        'quest-1',
+        input,
+      ),
     ).toBe(RESULT);
     expect(questRevision.publishRevision).toHaveBeenCalledWith(
       'quest-1',
@@ -271,7 +280,7 @@ describe('PointController', () => {
     });
 
     it('findOne > given a request with no resolved user > then it passes undefined (does not crash)', () => {
-      controller.findOne({} as unknown as Request);
+      controller.findOne({} as unknown as AuthenticatedRequest);
 
       expect(pointService.getPoint).toHaveBeenCalledWith(undefined);
     });

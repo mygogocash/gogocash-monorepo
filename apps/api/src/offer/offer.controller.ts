@@ -21,6 +21,7 @@ import {
   ApiSecurity,
 } from '@nestjs/swagger';
 import { Request } from 'express';
+import { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { CreateAdminOfferDto } from './dto/create-admin-offer.dto';
 import {
   GetMissingOrderDto,
@@ -36,16 +37,6 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { UpdateCouponDto } from './dto/update-offer.dto';
-
-interface AuthenticatedUser {
-  sub?: string;
-  email?: string;
-  [key: string]: unknown;
-}
-
-interface AuthenticatedRequest extends Request {
-  user?: AuthenticatedUser;
-}
 
 import {
   FileFieldsInterceptor,

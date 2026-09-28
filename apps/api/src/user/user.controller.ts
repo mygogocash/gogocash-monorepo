@@ -48,6 +48,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { ApiBearerAuth, ApiResponse, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
+import { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import sharp from 'sharp';
@@ -280,10 +281,10 @@ export class UserController {
   @ApiResponse({ status: 202, description: 'Accepted; always the same body' })
   async recordReferralShare(
     @Body() body: ReportReferralShareDto,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
     try {
-      const user = req['user'] as { sub?: string } | undefined;
+      const user = req.user;
       if (isReferralShareChannel(body?.channel)) {
         await this.userService.recordReferralShare({
           channel: body.channel,
@@ -334,9 +335,9 @@ export class UserController {
   @ApiResponse({ status: 201, description: 'Whether the claim was filed' })
   async fileReferralClaim(
     @Body() body: FileReferralClaimDto,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const user = req['user'] as { sub?: string } | undefined;
+    const user = req.user;
     const result = await this.userService.fileReferralClaim({
       method: body?.method,
       userId: typeof user?.sub === 'string' ? user.sub : '',
@@ -374,8 +375,11 @@ export class UserController {
   @ApiBearerAuth()
   @Post('referral-inviter')
   @ApiResponse({ status: 201, description: 'Whether the inviter was recorded' })
-  async nameMyInviter(@Body() body: NameMyInviterDto, @Req() req: Request) {
-    const user = req['user'] as { sub?: string } | undefined;
+  async nameMyInviter(
+    @Body() body: NameMyInviterDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const user = req.user;
     const result = await this.userService.nameMyInviter({
       code: body?.code,
       userId: typeof user?.sub === 'string' ? user.sub : '',
@@ -389,8 +393,8 @@ export class UserController {
   @ApiBearerAuth()
   @Get('referral-claim')
   @ApiResponse({ status: 200, description: 'Reports this member filed' })
-  async getReferralClaim(@Req() req: Request) {
-    const user = req['user'] as { sub?: string } | undefined;
+  async getReferralClaim(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     return this.userService.listReferralReports({
       userId: typeof user?.sub === 'string' ? user.sub : '',
     });
@@ -450,9 +454,9 @@ export class UserController {
   @Put('update-country')
   updateCountry(
     @Body() updateCountryDto: UpdateCountryDto,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     return this.userService.updateCountry(updateCountryDto, id);
   }
@@ -464,8 +468,8 @@ export class UserController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('account-deletion')
-  requestAccountDeletion(@Req() req: Request) {
-    const user = req['user'] as any;
+  requestAccountDeletion(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     return this.userService.requestAccountDeletion(user?.sub);
   }
 
@@ -474,8 +478,8 @@ export class UserController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('account-deletion/cancel')
-  cancelAccountDeletion(@Req() req: Request) {
-    const user = req['user'] as any;
+  cancelAccountDeletion(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     return this.userService.cancelAccountDeletion(user?.sub);
   }
 
@@ -484,8 +488,8 @@ export class UserController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('profile')
-  findOne(@Req() req: Request) {
-    const user = req['user'] as any;
+  findOne(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.userService.findOne({ _id: new Types.ObjectId(id) });
   }
@@ -496,11 +500,11 @@ export class UserController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Put('profile')
   async updateProfile(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     // @Body() updateUserDto: { data: UpdateUserDto },
     @Body() updateUserDto: UpdateUserDto,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     const userData = await this.userService.findOne({
       _id: new Types.ObjectId(id),
@@ -525,12 +529,12 @@ export class UserController {
     }),
   )
   async uploadProfileAvatar(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @UploadedFile() file: Express.Multer.File,
   ) {
     const avatar = await reencodeAvatarUpload(file);
 
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     const id = new Types.ObjectId(user?.sub);
     const updated = await this.userService.uploadProfileAvatar(id, avatar);
     return { avatar_url: updated?.avatar_url ?? '' };
@@ -542,7 +546,7 @@ export class UserController {
   @ApiBearerAuth()
   @Get('profile/avatar/stream')
   async streamProfileAvatar(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Query('ref') ref: string,
     @Res() res: Response,
   ) {
@@ -550,7 +554,7 @@ export class UserController {
       throw new BadRequestException('Avatar ref is required');
     }
 
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     const id = new Types.ObjectId(user?.sub);
     const { stream, contentType } = await this.userService.streamProfileAvatar(
       id,
@@ -612,10 +616,13 @@ export class UserController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch('locale')
-  updateLocale(@Req() req: Request, @Body() dto: UpdateUserLocaleDto) {
+  updateLocale(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: UpdateUserLocaleDto,
+  ) {
     // Self-scoped: the subject comes from the verified token, never the body, so
     // no caller can rewrite another member's locale.
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     return this.userService.updateLocale(user?.sub ?? '', dto.locale);
   }
 
@@ -625,13 +632,13 @@ export class UserController {
   update(
     @Param('id') _id: string,
     @Body() updateUserDto: UpdateUserDto,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
     // Scope to self: a customer may only edit their OWN record. The `:id`
     // param is ignored (it was an IDOR — any authed user could PATCH any other
     // user by id). Use the verified token subject and the allowlisted path so
     // server-controlled fields can't be mass-assigned either.
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     const selfId = new Types.ObjectId(user?.sub);
     return this.userService.updateProfile(selfId, updateUserDto);
   }
@@ -641,8 +648,8 @@ export class UserController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('balance/me/mycashback')
-  balanceMyCashback(@Req() req: Request) {
-    const user = req['user'] as any;
+  balanceMyCashback(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.userService.getBalanceMyCashback(id);
   }
@@ -684,10 +691,10 @@ export class UserController {
   @ApiBearerAuth()
   @Post('mycashback/claim/email/request')
   requestMyCashbackEmailClaim(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() dto: RequestMyCashbackEmailClaimDto,
   ) {
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     return this.myCashbackClaimService.requestEmailClaim(user?.sub, dto.email);
   }
 
@@ -701,10 +708,10 @@ export class UserController {
   @ApiBearerAuth()
   @Post('mycashback/claim/email/verify')
   verifyMyCashbackEmailClaim(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() dto: VerifyMyCashbackEmailClaimDto,
   ) {
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     return this.myCashbackClaimService.verifyEmailClaim(
       user?.sub,
       dto.email,
@@ -724,10 +731,10 @@ export class UserController {
   @ApiBearerAuth()
   @Post('mycashback/claim/phone')
   claimMyCashbackByPhone(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() dto: ClaimMyCashbackByPhoneDto,
   ) {
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     return this.myCashbackClaimService.claimByPhoneToken(
       user?.sub,
       dto.idToken,

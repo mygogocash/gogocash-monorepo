@@ -39,6 +39,7 @@ import {
   ApiSecurity,
 } from '@nestjs/swagger';
 import { Request } from 'express';
+import { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
@@ -167,8 +168,11 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('signature')
-  getSign(@Req() req: Request, @Body() createWithdrawDto: GETSignDTO) {
-    const user = req['user'] as { sub?: string } | undefined;
+  getSign(
+    @Req() req: AuthenticatedRequest,
+    @Body() createWithdrawDto: GETSignDTO,
+  ) {
+    const user = req.user;
     return this.withdrawService.getSign(createWithdrawDto, user?.sub);
   }
 
@@ -176,8 +180,8 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('check')
-  checkWithdraw(@Req() req: Request) {
-    const user = req['user'] as any;
+  checkWithdraw(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.checkWithdraw(id);
   }
@@ -213,8 +217,8 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('list-check')
-  listCheckWithdraw(@Req() req: Request) {
-    const user = req['user'] as any;
+  listCheckWithdraw(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.listCheckWithdrawNew(id);
   }
@@ -246,8 +250,8 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('check-my-cashback')
-  checkWithdrawMyCashback(@Req() req: Request) {
-    const user = req['user'] as any;
+  checkWithdrawMyCashback(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.checkWithdrawMyCashback(id);
   }
@@ -284,11 +288,11 @@ export class WithdrawController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post()
   create(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() createWithdrawDto: CreateWithdrawDto,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     // Analytics: withdraw_requested emits from WithdrawService.create after
     // the reservation commits (covers request-manual + avoids double-emit).
@@ -319,11 +323,11 @@ export class WithdrawController {
   })
   @Post('request-manual')
   createManualRequest(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() body: CreateManualWithdrawRequestDto,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.createManualWithdrawRequest(
       body,
@@ -382,10 +386,10 @@ export class WithdrawController {
   @ApiBearerAuth()
   @Post('coupons/lookup')
   lookupWithdrawFeeCoupon(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() body: LookupWithdrawFeeCouponDto,
   ) {
-    const user = req['user'] as { sub?: string };
+    const user = req.user;
     return this.withdrawService.lookupWithdrawFeeCoupon(
       body.code,
       user?.sub as string,
@@ -406,8 +410,11 @@ export class WithdrawController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('preview-fee')
-  previewWithdrawFee(@Req() req: Request, @Body() body: PreviewWithdrawFeeDto) {
-    const user = req['user'] as { sub?: string };
+  previewWithdrawFee(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: PreviewWithdrawFeeDto,
+  ) {
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.previewWithdrawFee(body, id as string);
   }
@@ -419,11 +426,11 @@ export class WithdrawController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('bank-transfer')
   createBankTransfer(
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Body() createWithdrawDto: CreateWithdrawDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.createBankTransfer(
       createWithdrawDto,
@@ -456,8 +463,11 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get()
-  findAll(@Param() params: GetWithdrawTransactionsDTO, @Req() req: Request) {
-    const user = req['user'] as any;
+  findAll(
+    @Param() params: GetWithdrawTransactionsDTO,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.findAll(params, id);
   }
@@ -466,11 +476,11 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('detail/:id')
-  withdrawDetail(@Req() req: Request, @Param('id') id: string) {
+  withdrawDetail(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     // IDOR fix: scope the lookup to the authenticated requester so a user can
     // only read their own withdrawal (was readable for ANY ObjectId, leaking
     // email/mobile/amount/tx_hash).
-    const requesterId = (req.user as { sub?: string } | undefined)?.sub;
+    const requesterId = req.user?.sub;
     return this.withdrawService.detailWithdraw(id, requesterId);
   }
 
@@ -482,9 +492,9 @@ export class WithdrawController {
   @Post('methods')
   createWithdrawMethod(
     @Body() createWithdrawMethod: CreateWithdrawMethod,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const user = req['user'] as any;
+    const user = req.user;
     const id = user?.sub;
     // const analyticsContext = extractAnalyticsContext(req, {
     //   userId: id,
@@ -504,10 +514,10 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('methods/:id')
-  getMethodId(@Param('id') id: string, @Req() req: Request) {
+  getMethodId(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     // V-3 IDOR: scope to the authenticated caller so a member can only read
     // their own saved payout method (was readable for ANY method ObjectId).
-    const userId = (req.user as { sub?: string } | undefined)?.sub;
+    const userId = req.user?.sub;
     return this.withdrawService.getMethodId(id, userId);
   }
 
@@ -515,8 +525,8 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('methods-list')
-  getMethodList(@Req() req: Request) {
-    const user = req['user'] as any;
+  getMethodList(@Req() req: AuthenticatedRequest) {
+    const user = req.user;
     const id = user?.sub;
     return this.withdrawService.getMethodList(id);
   }
@@ -526,10 +536,10 @@ export class WithdrawController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Delete('methods/:id')
-  deleteMethodData(@Param('id') id: string, @Req() req: Request) {
+  deleteMethodData(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     // V-3 IDOR: scope to the authenticated caller so a member cannot delete
     // another user's saved payout method by guessing its _id.
-    const userId = (req.user as { sub?: string } | undefined)?.sub;
+    const userId = req.user?.sub;
     return this.withdrawService.deleteMethodData(id, userId);
   }
 
@@ -542,11 +552,11 @@ export class WithdrawController {
   updateMethodData(
     @Param('id') id: string,
     @Body() body: CreateWithdrawMethod,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
     // V-3 IDOR: scope to the authenticated caller so a member cannot overwrite
     // another user's bank details (payout redirect) by guessing its _id.
-    const userId = (req.user as { sub?: string } | undefined)?.sub;
+    const userId = req.user?.sub;
     return this.withdrawService.updateMethodData(id, userId, body);
   }
 
@@ -564,9 +574,9 @@ export class WithdrawController {
   @Patch('payout-details')
   correctPayoutDetails(
     @Body() body: CorrectWithdrawPayoutDetailsDto,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const userId = (req.user as { sub?: string } | undefined)?.sub;
+    const userId = req.user?.sub;
     return this.withdrawService.correctPayoutDetails(userId, body);
   }
 
