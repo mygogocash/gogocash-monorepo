@@ -106,7 +106,8 @@ describe("referral screen > the FAQs answer the rules we actually run", () => {
     expect(questions).toContain("How long does my friend have to shop?");
   });
 
-  it("takes no argument any more — nothing is flag-gated here", () => {
+  it("takes no required argument — nothing is flag-gated here", () => {
+    // #2586's optional `referralRules` only swaps the payout answer.
     expect(referralFaqItems).toHaveLength(0);
   });
 });
