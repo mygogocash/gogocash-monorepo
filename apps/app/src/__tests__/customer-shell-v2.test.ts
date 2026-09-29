@@ -110,9 +110,13 @@ describe("customer shell rollout", () => {
     ["/coupons", "wallet"],
     ["/wallet", "wallet"],
     ["/withdraw/method", "wallet"],
-    ["/quest", "home"],
+    // GoGoLink and Quest are their own v2 tabs (owner 2026-09-27).
+    ["/quest", "quest"],
+    ["/quest/history", "quest"],
+    ["/golink", "golink"],
     ["/services", "home"],
-    ["/golink", "home"],
+    ["/shops", "home"],
+    ["/category/fashion", "home"],
   ])("selects a visible v2 destination for %s", (pathname, expected) => {
     expect(
       resolveBottomNavActiveRouteId({ pathname, shellVariant: "v2" }),

@@ -269,7 +269,11 @@ function moveV2Indicator(
  * selected cell while it is the visible dock. Writes only shared values — no
  * React state — so a menu switch adds no JS-thread render work.
  */
-function useV2IndicatorAuthority(activeIndex: number, reducedMotion: boolean) {
+function useV2IndicatorAuthority(
+  activeIndex: number,
+  reducedMotion: boolean,
+  routeKey: string,
+) {
   const latest = useRef({ activeIndex, reducedMotion });
   const dockRef = useRef<V2IndicatorDock | null>(null);
   const snapNext = useRef(false);
@@ -315,7 +319,11 @@ function useV2IndicatorAuthority(activeIndex: number, reducedMotion: boolean) {
     }
     moveV2Indicator(activeIndex, { reducedMotion, snap: snapNext.current });
     snapNext.current = false;
-  }, [activeIndex, reducedMotion]);
+    // `routeKey`: re-aim after every navigation, not only when the selected
+    // index changes. A tab press moves the marker before the route settles; if
+    // the destination resolves to the tab that was already selected, the index
+    // never changes and the marker would stay on the pressed cell.
+  }, [activeIndex, reducedMotion, routeKey]);
 }
 
 /** `#RRGGBB` / `#RGB` at `alpha`, so the glow stays the theme's own primary. */
@@ -734,6 +742,7 @@ export function CustomerMobileBottomNav({
               activeIndex={v2ActiveIndex}
               count={visibleNavItems.length}
               reducedMotion={reducedMotion}
+              routeKey={normalizePathname(pathname)}
               styles={styles}
               windowWidth={windowWidth}
             />
@@ -862,17 +871,19 @@ function BottomNavBarIndicator({
   activeIndex,
   count,
   reducedMotion,
+  routeKey,
   styles,
   windowWidth,
 }: {
   activeIndex: number;
   count: number;
   reducedMotion: boolean;
+  routeKey: string;
   styles: BottomNavStyles;
   windowWidth: number;
 }) {
   const { colors } = useTheme();
-  useV2IndicatorAuthority(activeIndex, reducedMotion);
+  useV2IndicatorAuthority(activeIndex, reducedMotion, routeKey);
   const { position, visibility } = getV2Indicator();
   /*
    * The v2 bar spans its parent (maxWidth 100%), which is the window on every
