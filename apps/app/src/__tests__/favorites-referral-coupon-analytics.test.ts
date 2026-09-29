@@ -17,6 +17,7 @@ import {
   trackFavoriteAdded,
   trackFavoriteRemoved,
   trackReferralInviteLanded,
+  trackReferralInviterNamed,
   trackReferralLinkShared,
 } from "@mobile/analytics/events";
 import {
@@ -119,6 +120,20 @@ describe("D9 favorites / referral / coupon analytics helpers", () => {
       expect.objectContaining({ link_shape: "ref" }),
     );
     expect(JSON.stringify(capture.mock.calls)).not.toMatch(/referral_id|K7M2QX/);
+  });
+
+  it("trackReferralInviterNamed > emits source and outcome only (no code, no inviter)", () => {
+    const { capture } = makeAdapter();
+    expect(ANALYTICS_EVENTS.referralInviterNamed).toBe("referral_inviter_named");
+    trackReferralInviterNamed({ source: "post_signup", outcome: "self_referral" });
+    expect(capture).toHaveBeenCalledWith(
+      "referral_inviter_named",
+      expect.objectContaining({ source: "post_signup", outcome: "self_referral" }),
+    );
+    const props = capture.mock.calls[0][1] as Record<string, unknown>;
+    for (const key of ["code", "referral_code", "inviter", "inviter_name", "username"]) {
+      expect(props).not.toHaveProperty(key);
+    }
   });
 
   it("trackCouponViewed / Copied > emit coupon/brand/discount props", () => {

@@ -69,25 +69,13 @@ export type CustomerAuthV2ViewModel = {
   };
 };
 
-/** The collapsed "Have an invite code?" field; state lives in the screen. */
-export type AuthV2InviteField = {
-  open: boolean;
-  onToggle(): void;
-  value: string;
-  onChangeText(v: string): void;
-  checking: boolean;
-  /** The code matched an inviter (named in the banner at the top). */
-  found: boolean;
-  missed: boolean;
-};
-
 export type CustomerAuthV2Welcome = {
   /**
    * The intent header. `shop` names the brand when the intent carries it;
    * no rate is ever shown unless the intent carries the live one.
    */
   header: { kind: "generic" } | { kind: "shop"; brandName: string | null };
-  /** Whoever invited this friend (the existing inviter lookup), once found. */
+  /** Who sent the invite link this friend arrived by, once looked up. */
   inviterName: string | null;
   /** Back to where sign-in was asked from (the screen navigates). */
   onClose(): void;
@@ -100,7 +88,6 @@ export type CustomerAuthV2Welcome = {
   /** D11, already split by the screen from `providers.list`. */
   primaryProviders: readonly AuthV2Provider[];
   moreProviders: readonly AuthV2Provider[];
-  invite: AuthV2InviteField;
   /** Code step: back to the phone number and the providers. */
   onTryAnotherMethod(): void;
 };

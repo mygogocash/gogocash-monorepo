@@ -111,6 +111,13 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     styles: ["input"],
   },
   {
+    // Born adopted (2026-09-29): "Did a friend invite you?" after sign-up and
+    // on the Referral page replaced the sign-in invite field (and its
+    // NOT_YET_ADOPTED entries). New, so there was never an older shape.
+    file: "src/referral/NameInviterCard.tsx",
+    styles: ["input"],
+  },
+  {
     // Born adopted (2026-09-27): the v2 support-thread composer (in-app
     // support chat plan §10.5) is new, so there was never an older shape. It
     // is the second v2 text box, beside SearchPillV2; it grows to five lines
@@ -125,14 +132,6 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
  * the record rather than an oversight. Each is a separate, deliberate conversion step.
  */
 const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
-  {
-    // Deliberately matches its NEIGHBOURS rather than the app default: the
-    // owner pointed at the control beside it on the live screen and set that as
-    // the reference (2026-09-18). It lives inside the sign-in form, which is
-    // itself listed below for the same reason.
-    file: "src/components/InviteCodeField.tsx",
-    why: "Sign-in invite code: 44 at 2px, copied from the country control beside it.",
-  },
   // Sign-in's text boxes live in the sections split out of CustomerAuthScreen.
   {
     file: "src/screens/customerAuth/AuthPhoneStep.tsx",
@@ -213,10 +212,6 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   {
     file: "src/screens/v2/auth/AuthEmailStepV2.tsx",
     why: "v2 sign-in (Gojek pattern): 48dp underline email/password fields, no box; browser check pending.",
-  },
-  {
-    file: "src/screens/v2/auth/InviteCodeFieldV2.tsx",
-    why: "Welcome v2 sign-in: collapsed invite code, 48dp underline field like the phone step, no box; browser check pending.",
   },
 ];
 

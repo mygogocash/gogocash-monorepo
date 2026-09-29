@@ -270,6 +270,7 @@ export const EVENT_PAYLOAD_KEYS: Readonly<
   push_opened: ["campaign_id", "notification_type", "hours_since_sent"],
   referral_link_shared: ["share_channel", "source_section"],
   referral_invite_landed: ["link_shape"],
+  referral_inviter_named: ["source", "outcome"],
   referral_signup_attached: ["referrer_cohort", "signup_source"],
   referral_signup_attributed: ["referrer_cohort", "days_from_share"],
   membership_tier_changed: ["from_tier", "to_tier", "direction", "trigger"],

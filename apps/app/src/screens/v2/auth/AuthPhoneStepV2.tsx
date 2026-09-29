@@ -1,4 +1,4 @@
-import { useRef, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { useRef, type ComponentRef, type RefObject } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { SpringPressable } from "@mobile/components/SpringPressable";
@@ -60,7 +60,6 @@ export type AuthPhoneStepV2Props = {
   errorText: string | null;
   cooldownLabel: string | null;
   invalidText: string | null;
-  inviteSlot: ReactNode;
   consent: AuthConsentRowsV2Props;
   /**
    * `merged` is the Welcome v2 "Log in or sign up" layout: compact consent
@@ -94,7 +93,6 @@ export function AuthPhoneStepV2({
   errorText,
   cooldownLabel,
   invalidText,
-  inviteSlot,
   consent,
   layout = "classic",
   submitLabel,
@@ -200,8 +198,6 @@ export function AuthPhoneStepV2({
         {cooldownLabel ? <AuthMessageLine kind="timer" text={cooldownLabel} /> : null}
         {shownInvalidText ? <AuthMessageLine kind="alert" text={shownInvalidText} /> : null}
       </View>
-
-      {inviteSlot}
 
       <AuthConsentRowsV2 {...consent} compact={layout === "merged"} />
 

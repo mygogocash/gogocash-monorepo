@@ -57,7 +57,6 @@ import authHeroImage from "../../assets/auth-login-hero.png";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
-import { InviteCodeField } from "@mobile/components/InviteCodeField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ToastContext } from "@mobile/hooks/useToast";
 import {
@@ -206,7 +205,7 @@ import {
   authDesktopPageHorizontalPadding,
   createAuthScreenStyles,
 } from "@mobile/screens/customerAuth/customerAuthStyles";
-import { useWelcomeInviteCode } from "@mobile/screens/customerAuth/useWelcomeInviteCode";
+import { useInviteLinkInviterName } from "@mobile/screens/customerAuth/useInviteLinkInviterName";
 
 export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = false }: { mode: "login" | "register"; presentation?: "legacy" | "v2"; welcomeV2?: boolean }) {
   // Sign-in and phone one-time code entry: Android window protection
@@ -380,10 +379,11 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
     }
     setSelectedCountry(resolveAuthCountryForRegion(webAuthPage.countries, marketRegion));
   }, [marketRegion, welcomeV2]);
-  // Welcome v2 invite: the inviter lookup lifted out of the field so the
-  // "{name} invited you" banner can sit at the top. Inert while welcomeV2 is
-  // off (the legacy InviteCodeField keeps doing its own).
-  const welcomeInvite = useWelcomeInviteCode(welcomeV2);
+  // Welcome v2: who sent the invite LINK this friend arrived by, for the
+  // "{name} invited you" banner at the top. There is no typed code field on
+  // sign-in any more (owner 2026-09-29): a friend without a link names their
+  // inviter after sign-up instead (NameInviterCard). Inert while welcomeV2 is off.
+  const inviteLinkInviterName = useInviteLinkInviterName(welcomeV2);
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [socialBusyProviderId, setSocialBusyProviderId] = useState<string | null>(null);
   const countryWrapRef = useRef<View>(null);
@@ -2378,7 +2378,6 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
           !sendError && sendCooldownSeconds <= 0 && showLocalPhoneValidationError
             ? tc(sendErrorCopy["invalid-phone"])
             : null,
-        inviteSlot: welcomeV2 ? null : <InviteCodeField />,
         consent,
         layout: welcomeV2 ? "merged" : "classic",
         submitLabel: welcomeV2 ? tc("Continue") : title,
@@ -2446,22 +2445,13 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
                   // needs the Shop now caller to hand it over.
                   { kind: "shop", brandName: null }
                 : { kind: "generic" },
-            inviterName: welcomeInvite.inviterName,
+            inviterName: inviteLinkInviterName,
             onClose: handleCloseAuth,
             language: {
               label: welcomeLanguageChipLabel(locale),
               renderSheet: (onClose) => <CustomerLocaleRegionSheet onClose={onClose} />,
             },
             ...splitWelcomeProviderGroups(authSocialProviders),
-            invite: {
-              open: welcomeInvite.open,
-              onToggle: welcomeInvite.toggle,
-              value: welcomeInvite.typed,
-              onChangeText: welcomeInvite.onChangeText,
-              checking: welcomeInvite.checking,
-              found: welcomeInvite.inviterName !== null,
-              missed: welcomeInvite.missed,
-            },
             onTryAnotherMethod: handleChangePhone,
           }
         : null,

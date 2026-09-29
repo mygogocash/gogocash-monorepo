@@ -91,7 +91,6 @@ function phoneProps(overrides: Partial<AuthPhoneStepV2Props> = {}): AuthPhoneSte
     errorText: null,
     cooldownLabel: null,
     invalidText: null,
-    inviteSlot: null,
     consent: consentProps(),
     submitLabel: "Sign in",
     canSubmit: false,
@@ -284,14 +283,13 @@ describe("AuthPhoneStepV2", () => {
     expect(input.height).not.toBe("48px");
   });
 
-  it("given the invite slot, CTA and email link > then each renders and reports its press", () => {
-    const props = phoneProps({
-      canSubmit: true,
-      inviteSlot: <span data-testid="invite-slot">invite</span>,
-    });
+  it("given the CTA and email link > then each renders and reports its press, and there is no invite code field", () => {
+    const props = phoneProps({ canSubmit: true });
     render(<AuthPhoneStepV2 {...props} />);
 
-    expect(screen.getByTestId("invite-slot")).toBeTruthy();
+    // Owner 2026-09-29: no typed invite code on sign-in; it is asked after sign-up.
+    expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
+    expect(screen.queryByText("Have an invite code?")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(props.onSubmit).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));

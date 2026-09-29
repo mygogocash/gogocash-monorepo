@@ -7,7 +7,6 @@ import type {
 } from "react";
 import { Animated, Platform, Pressable, View } from "react-native";
 
-import { InviteCodeField } from "@mobile/components/InviteCodeField";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { webAuthPage } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -232,16 +231,6 @@ export function AuthPhoneStep({
         </View>
         {phoneErrorNotice}
       </View>
-
-      {/*
-        "Did a friend invite you?" — with the FIELDS, directly
-        under the number, because it is another thing you type.
-        The first attempt put it below the button among the links,
-        where three dividing rules already stack; it read as
-        clutter because it was. Never on the OTP step: a second
-        code field beside the six-digit one is confusing.
-      */}
-      <InviteCodeField />
 
       {privacyConsentRow}
       {ageAttestationRow}

@@ -119,6 +119,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "favorite_removed",
   "referral_link_shared",
   "referral_invite_landed",
+  "referral_inviter_named",
   "coupon_viewed",
   "coupon_copied",
   "compare_kit_open",
@@ -1043,6 +1044,14 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "Friend opened an invite link (no referrer identity)",
+  },
+  referral_inviter_named: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description:
+      "Friend named their inviter by code after sign-up (source + outcome only; no code or inviter)",
   },
   referral_signup_attached: {
     source: "server",

@@ -29,7 +29,9 @@ import {
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
 import { isReferralResourceBlocking } from "@mobile/auth/referralInviteUrl";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useReferralInviteLink } from "@mobile/auth/useReferralInviteLink";
+import { NameInviterCard } from "@mobile/referral/NameInviterCard";
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -102,6 +104,7 @@ export function CustomerReferralScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const inviteLink = useReferralInviteLink();
+  const authGuard = useAuthGuardSession();
   const referralResource = useCustomerAccountResource({
     fixtureData: webReferralPage,
     resourceId: "referral",
@@ -152,6 +155,11 @@ export function CustomerReferralScreen() {
         referralCode={inviteLink.referralCode}
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} resource={referralResource} />
+      {/* "Have an invite code?" (owner 2026-09-29): the friend's own later
+          answer to who invited them, for a member who skipped it after sign-up
+          or found the code afterwards. Signed-in only; it hides itself once
+          answered or once the API says it can no longer be asked. */}
+      {authGuard.ready && authGuard.isAuthed ? <NameInviterCard source="referral_page" /> : null}
       <ReferralStepsSection />
       {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
           the withdraw card sits after the invite activity rather than above it. */}

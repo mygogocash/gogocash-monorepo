@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Redirect, useRouter } from "expo-router";
 
+import { wasPendingReferralConsumed } from "@mobile/auth/pendingReferral";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { useSessionAppChromeStatus } from "@mobile/navigation/appChrome";
 import { useFocusedConsentPromptBlocker } from "@mobile/pdpa/useFocusedConsentPromptBlocker";
+import { NameInviterCard } from "@mobile/referral/NameInviterCard";
 import { resolveHomeGreetingName } from "@mobile/screens/home/homeGreeting";
 import { useTapGuard } from "@mobile/screens/v2/auth/useTapGuard";
 import { YoureInV2View } from "@mobile/screens/v2/auth/YoureInV2View";
@@ -47,6 +49,11 @@ export default function WelcomeRoute() {
   // Read once per mount, spent after the first commit, so a re-render keeps
   // the answer and a second visit does not.
   const [justRegistered] = useState(peekYoureInDue);
+  // Did this signup spend an invite link's referral at /auth/register? Read
+  // once with the latch. A friend who came by a link already named their
+  // inviter; everyone else is asked "Did a friend invite you?" (owner
+  // 2026-09-29), which replaced the typed code field on sign-in.
+  const [arrivedByInviteLink] = useState(wasPendingReferralConsumed);
   useEffect(() => {
     if (justRegistered) spendYoureInDue();
   }, [justRegistered]);
@@ -73,6 +80,7 @@ export default function WelcomeRoute() {
       firstName={resolveHomeGreetingName(
         typeof session?.username === "string" ? session.username : undefined,
       )}
+      inviterSlot={arrivedByInviteLink ? null : <NameInviterCard source="post_signup" />}
       onSetUpPayout={() => guardNavigation(() => router.push("/method/create" as never))}
       onStartShopping={() => guardNavigation(() => router.replace("/" as never))}
     />

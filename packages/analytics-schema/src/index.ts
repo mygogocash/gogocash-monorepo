@@ -1113,6 +1113,32 @@ export interface ReferralInviteLandedProps {
   link_shape: ReferralInviteLinkShape;
 }
 
+/** Where the friend named their inviter by typing a code after sign-up. */
+export type ReferralInviterNamedSource = "post_signup" | "referral_page";
+
+/**
+ * How naming the inviter ended. `named` credited the inviter; the refusals are
+ * the API's own reasons; `refused` is a reason this app does not know yet;
+ * `rate_limited` and `error` never reached a decision. `skipped` is the
+ * post-signup card dismissed without an answer. Never the code or the inviter.
+ */
+export type ReferralInviterNamedOutcome =
+  | "named"
+  | "not_found"
+  | "self_referral"
+  | "already_referred"
+  | "window_closed"
+  | "referral_cycle"
+  | "refused"
+  | "rate_limited"
+  | "error"
+  | "skipped";
+
+export interface ReferralInviterNamedProps {
+  source: ReferralInviterNamedSource;
+  outcome: ReferralInviterNamedOutcome;
+}
+
 export interface ReferralSignupAttachedProps {
   referrer_cohort: string;
   signup_source?: string;
@@ -1742,6 +1768,7 @@ export interface EventPayloadMap {
   push_opened: PushEventProps;
   referral_link_shared: ReferralSharedProps;
   referral_invite_landed: ReferralInviteLandedProps;
+  referral_inviter_named: ReferralInviterNamedProps;
   referral_signup_attached: ReferralSignupAttachedProps;
   referral_signup_attributed: ReferralAttributedProps;
   membership_tier_changed: MembershipTierChangedProps;
@@ -1954,6 +1981,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   push_opened: ["PH"],
   referral_link_shared: ["PH", "GA"],
   referral_invite_landed: ["PH"],
+  referral_inviter_named: ["PH"],
   referral_signup_attached: ["PH", "GA"],
   // PostHog only, by the owner's call on 2026-09-13. The event now carries what
   // a referral COSTS GoGoCash, which is our own economics rather than customer
