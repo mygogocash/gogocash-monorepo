@@ -1,3 +1,4 @@
+import { CASHBACK_ALLOWED_CLAUSE } from './cashback-allowed';
 import type { OfferStatus, PartnerAvailability } from './schemas/offer.schema';
 
 /**
@@ -30,4 +31,6 @@ export const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] as OfferStatus[] },
   partner_availability: { $ne: 'unavailable' as PartnerAvailability },
+  // #2874: the partner does not allow cashback on this programme.
+  ...CASHBACK_ALLOWED_CLAUSE,
 };

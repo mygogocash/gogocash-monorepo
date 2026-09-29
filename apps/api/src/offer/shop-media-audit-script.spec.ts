@@ -37,6 +37,7 @@ describe('audit-shop-media script (#2838)', () => {
 
   it('audits exactly the shops the public API serves', () => {
     expect(LIVE_SHOP_FILTER).toEqual({
+      cashback_allowed: { $ne: false },
       disabled: { $ne: true },
       status: { $nin: ['pending_review', 'rejected'] },
       partner_availability: { $ne: 'unavailable' },

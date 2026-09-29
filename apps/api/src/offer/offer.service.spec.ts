@@ -1632,6 +1632,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
         source: { $ne: 'manual' },
         offer_id: { $type: 'number', $gt: 0 },
         merchant_id: { $type: 'number', $gt: 0 },
@@ -2721,6 +2722,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
       expect(result).toEqual([
         expect.objectContaining({
@@ -2793,6 +2795,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
     });
 
@@ -2870,6 +2873,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
       expect(result).toEqual([
         expect.objectContaining({
@@ -3548,6 +3552,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        cashback_allowed: { $ne: false },
       });
       const expected = [
         {
