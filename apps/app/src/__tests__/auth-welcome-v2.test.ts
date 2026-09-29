@@ -141,6 +141,28 @@ describe("Welcome v2 auth copy is translated (TH first, VI too)", () => {
     expect(translateCopy(english, "vi")).not.toBe(english);
   });
 
+  it.each([
+    "Welcome to GoGoCash!",
+    "Enter or create an account in a few easy steps.",
+    "Log in",
+    "I'm new, sign me up",
+    "Issue with number?",
+    "By continuing, you agree to our",
+    "You also confirm you are at least 20 years old.",
+    "Back",
+  ])("Gojek-flow copy %s has Thai and Vietnamese (owner call 2026-09-30)", (english) => {
+    expect(translateCopy(english, "th")).not.toBe(english);
+    expect(translateCopy(english, "vi")).not.toBe(english);
+  });
+
+  it("the legal notice keeps the 20-year threshold in every language", () => {
+    for (const locale of ["th", "vi"] as const) {
+      expect(translateCopy("You also confirm you are at least 20 years old.", locale)).toContain(
+        "20",
+      );
+    }
+  });
+
   it("the band's only figure is the owner-confirmed 10,000 brands", () => {
     expect(translateCopy("Cashback at 10,000 brands", "th")).toContain("10,000");
     expect(translateCopy("Cashback at 10,000 brands", "vi")).toContain("10.000");

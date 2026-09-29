@@ -533,6 +533,23 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
   const isTabletShell = deviceClass === "tablet";
   const isDesktopShell = deviceClass === "desktop";
   const isWideDesktop = isDesktopShell && width >= 1280;
+  /*
+   * Welcome v2 follows the Gojek sign-in flow (owner call 2026-09-30, option C):
+   * no consent checkboxes. Every action on those screens sits beside
+   * AuthLegalNoticeV2 ("By continuing, you agree to our Terms of Service and
+   * Privacy Notice ... at least 20 years old"), so continuing IS the agreement,
+   * and registration still sends the same evidence (age_attested plus the terms
+   * version and hash). Only where the v2 view actually renders (not the desktop
+   * fallback, which still shows the checkboxes). Legal sign-off on the wording
+   * is an owner follow-up.
+   */
+  const consentByNotice = welcomeV2 && !isDesktopShell;
+  useEffect(() => {
+    if (consentByNotice) {
+      setPrivacyAccepted(true);
+      setAgeAttested(true);
+    }
+  }, [consentByNotice]);
   const tabletFrame = isTabletShell ? getTabletContentFrame(width) : null;
   const usesMobileFormLayout = isMobileShell;
   const usesFullWidthPrimaryAction = isMobileShell || isTabletShell;

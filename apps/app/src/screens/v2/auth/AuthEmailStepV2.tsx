@@ -8,6 +8,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2StatusTone, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 import { AuthConsentRowsV2, type AuthConsentRowsV2Props } from "./AuthConsentRowsV2";
+import { AuthLegalNoticeV2 } from "./AuthLegalNoticeV2";
 import { AuthPrimaryButtonV2 } from "./AuthPrimaryButtonV2";
 import { AUTH_V2_FIELD, AuthMessageLine, AuthTextButtonV2 } from "./authV2Parts";
 
@@ -38,6 +39,11 @@ export type AuthEmailStepV2Props = {
   resetCooldownLabel: string | null;
   resetSentMask: string | null;
   consent: AuthConsentRowsV2Props | null;
+  /**
+   * Welcome v2 (Gojek flow): show the passive legal notice instead of the
+   * consent rows wherever consent is asked. Set by the view.
+   */
+  legalNotice?: boolean;
   canSubmit: boolean;
   busy: boolean;
   onSubmit(): void;
@@ -57,6 +63,7 @@ export function AuthEmailStepV2({
   resetCooldownLabel,
   resetSentMask,
   consent,
+  legalNotice = false,
   canSubmit,
   busy,
   onSubmit,
@@ -219,7 +226,7 @@ export function AuthEmailStepV2({
         </View>
       ) : null}
 
-      {consent ? <AuthConsentRowsV2 {...consent} /> : null}
+      {consent ? legalNotice ? <AuthLegalNoticeV2 /> : <AuthConsentRowsV2 {...consent} /> : null}
 
       <AuthPrimaryButtonV2
         busy={busy}

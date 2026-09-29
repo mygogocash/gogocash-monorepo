@@ -11,6 +11,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { v2Shape, v2Space, v2StatusTone, v2Surfaces } from "@mobile/theme/v2Tokens";
 
 import { AuthConsentRowsV2, type AuthConsentRowsV2Props } from "./AuthConsentRowsV2";
+import { AuthLegalNoticeV2 } from "./AuthLegalNoticeV2";
 import { AuthCountrySheetV2, type AuthV2Country } from "./AuthCountrySheetV2";
 import { AuthPrimaryButtonV2 } from "./AuthPrimaryButtonV2";
 import {
@@ -62,9 +63,10 @@ export type AuthPhoneStepV2Props = {
   invalidText: string | null;
   consent: AuthConsentRowsV2Props;
   /**
-   * `merged` is the Welcome v2 "Log in or sign up" layout: compact consent
-   * rows, and the email route moves under More options (rendered by the
-   * view). `classic` (the default) is today's step.
+   * `merged` is the Welcome v2 layout (Gojek flow): the keypad opens at once,
+   * a passive legal notice under Continue replaces the consent rows, and the
+   * email route moves behind "Issue with number?" (rendered by the view).
+   * `classic` (the default) is today's step.
    */
   layout?: "classic" | "merged";
   submitLabel: string;
@@ -159,6 +161,8 @@ export function AuthPhoneStepV2({
             accessibilityLabel={phonePlaceholder}
             accessibilityState={{ disabled }}
             autoComplete="tel"
+            // Gojek flow: the keypad is up the moment the phone screen opens.
+            autoFocus={layout === "merged"}
             textContentType="telephoneNumber"
             editable={!disabled}
             keyboardType="phone-pad"
@@ -199,7 +203,9 @@ export function AuthPhoneStepV2({
         {shownInvalidText ? <AuthMessageLine kind="alert" text={shownInvalidText} /> : null}
       </View>
 
-      <AuthConsentRowsV2 {...consent} compact={layout === "merged"} />
+      {/* Welcome v2 (Gojek flow): no checkboxes; the passive notice under
+          Continue is the agreement (CustomerAuthScreen consentByNotice). */}
+      {layout === "merged" ? null : <AuthConsentRowsV2 {...consent} />}
 
       <AuthPrimaryButtonV2
         busy={busy}
@@ -207,6 +213,8 @@ export function AuthPhoneStepV2({
         label={submitLabel}
         onPress={onSubmit}
       />
+
+      {layout === "merged" ? <AuthLegalNoticeV2 /> : null}
 
       {layout === "merged" ? null : (
         <AuthTextButtonV2 disabled={disabled} label={emailLinkLabel} onPress={onEmailPress} />

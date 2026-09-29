@@ -207,118 +207,123 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-describe("Welcome v2 auth (merged Log in or sign up)", () => {
-  it("replaces the hero with a brand band and a sheet: Log in or sign up, one-account subtitle", () => {
+/** Welcome v2 intro -> phone screen (either intro button opens the same screen). */
+function openPhoneScreen(button: "Log in" | "I'm new, sign me up" = "Log in") {
+  fireEvent.click(screen.getByRole("button", { name: button }));
+}
+
+/** Welcome v2 has no consent boxes: a valid number is all Continue needs. */
+function fillValidPhone() {
+  fireEvent.change(screen.getByRole("textbox", { name: "Phone Number" }), {
+    target: { value: "0812346789" },
+  });
+}
+
+describe("Welcome v2 auth (Gojek flow, owner call 2026-09-30 option C)", () => {
+  it("opens on the intro: value line, three checks, Log in and I'm new, and the legal notice", () => {
     renderAuth();
 
     expect(screen.getByTestId("login-screen")).toBeTruthy();
-    expect(screen.getByTestId("auth-v2-welcome-header")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
-    const sheet = screen.getByTestId("auth-v2-sheet");
-    const title = screen.getByRole("heading", { name: "Log in or sign up" });
-    expect(sheet.contains(title)).toBe(true);
-    expect(sheet.contains(screen.getByTestId("auth-card"))).toBe(true);
-    expect(screen.getByText("One account for cashback at every brand.")).toBeTruthy();
-    expect(screen.queryByText("Welcome to GoGoCash!")).toBeNull();
-    // Preserved hooks for e2e and Maestro.
-    expect(screen.getByTestId("auth-card").getAttribute("aria-label")).toBe("Sign in form");
-    expect(screen.getByText("Phone number")).toBeTruthy();
-  });
-
-  it("the band carries the headline and three checks as one list, above the sheet", () => {
-    renderAuth();
-
-    const band = screen.getByTestId("auth-v2-welcome-header");
-    const headline = within(band).getByRole("heading", {
-      name: "Get paid back every time you shop",
-    });
-    expect(headline).toBeTruthy();
-    const list = within(band).getByRole("list");
+    const intro = screen.getByTestId("auth-v2-welcome-intro");
     expect(
-      within(list)
+      within(intro).getByRole("heading", { name: "Get paid back every time you shop" }),
+    ).toBeTruthy();
+    expect(
+      within(within(intro).getByRole("list"))
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["Cashback at 10,000 brands", "Free to join", "Withdraw to your bank"]);
-    // The mark is decorative: hidden from assistive tech, no new asset.
-    expect(screen.getByTestId("auth-v2-band-logo").closest("[aria-hidden]")).toBeTruthy();
-    expect(precedes(band, screen.getByTestId("auth-v2-sheet"))).toBe(true);
-    // Close and language sit on the band, labelled, with 44pt targets.
-    expect(band.contains(screen.getByRole("button", { name: "Close sign in" }))).toBe(true);
-    expect(band.contains(screen.getByRole("button", { name: "Language: EN" }))).toBe(true);
-    expect(screen.queryByTestId("auth-v2-invite-banner")).toBeNull();
-    // No reward or member-count copy on the band (D3, D4).
-    expect(band.textContent ?? "").not.toMatch(/reward|bonus|฿/i);
-  });
-
-  it("the old three-icon art strip is gone", () => {
-    const { container } = renderAuth();
-
+    const logIn = within(intro).getByRole("button", { name: "Log in" });
+    const signUp = within(intro).getByRole("button", { name: "I'm new, sign me up" });
+    expect(precedes(logIn, signUp)).toBe(true);
+    expect(within(intro).getByTestId("auth-v2-legal-notice")).toBeTruthy();
+    // Close and language, labelled; no phone field or provider yet.
+    expect(within(intro).getByRole("button", { name: "Close sign in" })).toBeTruthy();
+    expect(within(intro).getByRole("button", { name: "Language: EN" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Phone Number" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with LINE" })).toBeNull();
     expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
-    // The strip drew link, bag and wallet ServiceArt; the band draws none.
-    expect(container.querySelector('[data-testid^="service-art"]')).toBeNull();
+    // No reward or member-count copy (D3, D4).
+    expect(intro.textContent ?? "").not.toMatch(/reward|bonus|฿/i);
   });
 
-  it("one Continue replaces Sign in, with the same enable rule", () => {
+  it.each(["Log in", "I'm new, sign me up"] as const)(
+    "%s opens the one phone screen: Welcome to GoGoCash!, one question for new and returning",
+    (button) => {
+      renderAuth();
+      openPhoneScreen(button);
+
+      expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+      expect(screen.getByRole("heading", { name: "Welcome to GoGoCash!" })).toBeTruthy();
+      expect(screen.getByText("Enter or create an account in a few easy steps.")).toBeTruthy();
+      // Preserved hooks for e2e and Maestro.
+      expect(screen.getByTestId("auth-card").getAttribute("aria-label")).toBe("Sign in form");
+      expect(screen.getByText("Phone number")).toBeTruthy();
+    },
+  );
+
+  it("Back on the phone screen returns to the intro", () => {
     renderAuth();
+    openPhoneScreen();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("auth-v2-welcome-intro")).toBeTruthy();
+  });
 
+  it("no consent boxes: the legal notice sits under Continue, and a valid number enables it", () => {
+    renderAuth();
+    openPhoneScreen();
+
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByTestId("legal-consent-row")).toBeNull();
+    expect(screen.queryByText("Please accept the required terms to continue")).toBeNull();
+    const cont = screen.getByRole("button", { name: "Continue" });
+    const notice = screen.getByTestId("auth-v2-legal-notice");
+    expect(precedes(cont, notice)).toBe(true);
+    expect(notice.textContent).toContain("Terms of Service");
+    expect(notice.textContent).toContain("Privacy Notice");
+    expect(notice.textContent).toContain("at least 20 years old");
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
-    expect(isDisabled(screen.getByRole("button", { name: "Continue" }))).toBe(true);
+    expect(isDisabled(cont)).toBe(true);
 
-    fillValidPhoneAndConsent();
-
+    fillValidPhone();
     expect(isDisabled(screen.getByRole("button", { name: "Continue" }))).toBe(false);
   });
 
-  it("keeps both consent boxes above Continue and above every provider", () => {
+  it("the phone screen asks one thing: other ways in wait behind Issue with number?", () => {
     renderAuth();
+    openPhoneScreen();
 
-    const privacy = screen.getByTestId("legal-consent-row");
-    const age = screen.getByTestId("age-attestation-row");
-    const cont = screen.getByRole("button", { name: "Continue" });
-    const firstProvider = screen.getByRole("button", { name: "Continue with LINE" });
-    expect(precedes(privacy, cont)).toBe(true);
-    expect(precedes(age, cont)).toBe(true);
-    expect(precedes(age, firstProvider)).toBe(true);
-    // Never pre-ticked.
-    expect(screen.getByRole("checkbox", { name: PRIVACY_LABEL }).getAttribute("aria-checked")).toBe(
-      "false",
-    );
-  });
-
-  it("shows LINE, Google and Apple up front; the rest and email wait under More options", () => {
-    renderAuth();
-
-    const primary = screen.getByTestId("auth-v2-provider-list");
-    expect(within(primary).getByText("or")).toBeTruthy();
-    expect(
-      within(primary)
-        .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Continue with LINE", "Continue with Google", "Continue with Apple"]);
-    expect(screen.queryByRole("button", { name: "Continue with Facebook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Use email instead" })).toBeNull();
+    const issue = screen.getByRole("button", { name: "Issue with number?" });
+    expect(issue.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(issue);
+    expect(issue.getAttribute("aria-expanded")).toBe("true");
 
-    const more = screen.getByRole("button", { name: "More options" });
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(more);
-
-    expect(screen.getByRole("button", { name: "Fewer options" }).getAttribute("aria-expanded")).toBe(
-      "true",
+    const list = within(screen.getByTestId("auth-v2-other-methods")).getByTestId(
+      "auth-v2-provider-list",
     );
-    const extra = screen.getByTestId("auth-v2-provider-list-more");
     expect(
-      within(extra)
+      within(list)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
+      "Continue with LINE",
+      "Continue with Google",
+      "Continue with Apple",
       "Continue with Facebook",
       "Continue with Telegram",
       "Continue with X",
       "Continue with Microsoft",
       "Connect Wallet",
     ]);
+    // Continuing is the agreement, so no provider is consent-blocked.
+    expect(isDisabled(screen.getByRole("button", { name: "Continue with LINE" }))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
     expect(screen.getByRole("textbox", { name: "Email address" })).toBeTruthy();
+    // The email step shows the notice too, never the boxes.
+    expect(screen.getByTestId("auth-v2-legal-notice")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("hides the tab bar: sign-in is a full-screen step with its own Close", () => {
@@ -338,21 +343,27 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     expect(routerReplace).toHaveBeenCalledWith("/");
   });
 
-  it("offers the language chip before sign-in", () => {
+  it("offers the language chip before sign-in, on the intro and the phone screen", () => {
     renderAuth();
+    expect(screen.getByRole("button", { name: "Language: EN" })).toBeTruthy();
+    openPhoneScreen();
     expect(screen.getByRole("button", { name: "Language: EN" })).toBeTruthy();
   });
 
-  it("a Shop now callback changes the header to the shop intent", () => {
+  it("a Shop now callback skips the intro and titles the phone screen with the shop intent", () => {
     h.params = { callbackUrl: "/shop/abc123" };
     renderAuth();
 
+    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
     expect(screen.getByRole("heading", { name: "Sign in to get your cashback" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Log in or sign up" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Welcome to GoGoCash!" })).toBeNull();
+    // Nothing to go back to inside sign-in: the way out is Close.
+    expect(screen.getByRole("button", { name: "Close sign in" })).toBeTruthy();
   });
 
   it("lists the launch markets first in the country sheet", () => {
     renderAuth();
+    openPhoneScreen();
 
     fireEvent.click(screen.getByTestId("auth-v2-country-chip"));
     const sheet = screen.getByTestId("auth-v2-country-sheet");
@@ -363,26 +374,29 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     expect(codes).toHaveLength(webAuthPage.countries.length);
   });
 
-  it("an invite link shows who invited them at the top, with no code field to fill", async () => {
+  it("an invite link shows who invited them on the intro and the phone screen, with no code field", async () => {
     h.pendingReferral = "ABC234";
     h.inviter = { username: "Nok", picture: null };
     renderAuth();
 
+    const intro = screen.getByTestId("auth-v2-welcome-intro");
     const banner = await screen.findByTestId("auth-v2-invite-banner");
     await waitFor(() => expect(within(banner).getByText("Nok invited you")).toBeTruthy(), {
       timeout: 2000,
     });
-    const header = screen.getByTestId("auth-v2-welcome-header");
-    expect(precedes(header, screen.getByRole("textbox", { name: "Phone Number" }))).toBe(true);
-    expect(header.contains(banner)).toBe(true);
+    expect(intro.contains(banner)).toBe(true);
     // The inviter chip takes the checks' place; the headline stays.
-    expect(within(header).queryByRole("list")).toBeNull();
-    expect(screen.queryByText("Free to join")).toBeNull();
+    expect(within(intro).queryByRole("list")).toBeNull();
     expect(
-      within(header).getByRole("heading", { name: "Get paid back every time you shop" }),
+      within(intro).getByRole("heading", { name: "Get paid back every time you shop" }),
     ).toBeTruthy();
-    // Owner 2026-09-29: the typed invite code moved to after sign-up. The link's
-    // code is already in the pending store; the banner only reads it.
+
+    openPhoneScreen();
+    const phoneBanner = screen.getByTestId("auth-v2-invite-banner");
+    expect(precedes(phoneBanner, screen.getByRole("textbox", { name: "Phone Number" }))).toBe(
+      true,
+    );
+    // Owner 2026-09-29: the typed invite code moved to after sign-up.
     expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
     expect(captureReferralId).not.toHaveBeenCalled();
     // D3: no welcome-reward copy for the friend.
@@ -400,14 +414,12 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     expect(screen.queryByTestId("auth-v2-invite-banner")).toBeNull();
   });
 
-  it("the sign-in screen has no invite code field, and Continue never waits on one", () => {
+  it("the sign-in screen has no invite code field", () => {
     renderAuth();
+    openPhoneScreen();
 
     expect(screen.queryByRole("button", { name: "Have an invite code?" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Your friend's invite code" })).toBeNull();
-    expect(screen.queryByTestId("auth-v2-invite-field")).toBeNull();
-    fillValidPhoneAndConsent();
-    expect(isDisabled(screen.getByRole("button", { name: "Continue" }))).toBe(false);
   });
 
   it("the classic v2 and legacy sign-in screens have no invite code field either", () => {
@@ -421,23 +433,27 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     expect(screen.queryByText("Have an invite code from a friend?")).toBeNull();
   });
 
-  it("the code step offers Try another method back to the phone and providers", () => {
+  it("the code step's Try another method returns to the phone screen with the other ways open", () => {
     vi.useFakeTimers();
     renderAuth();
-    fillValidPhoneAndConsent();
+    openPhoneScreen();
+    fillValidPhone();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(screen.getByRole("textbox", { name: "Verification code" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try another method" }));
 
     expect(screen.queryByRole("textbox", { name: "Verification code" })).toBeNull();
-    expect(screen.getByTestId("auth-v2-provider-list")).toBeTruthy();
+    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
+    expect(screen.getByTestId("auth-v2-other-methods")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue with LINE" })).toBeTruthy();
   });
 
   it("a returning member hears Welcome back after the code", async () => {
     vi.useFakeTimers();
     renderAuth();
-    fillValidPhoneAndConsent();
+    openPhoneScreen();
+    fillValidPhone();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
       target: { value: "123456" },
@@ -456,7 +472,8 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     h.demoNewUser = true;
     vi.useFakeTimers();
     renderAuth();
-    fillValidPhoneAndConsent();
+    openPhoneScreen("I'm new, sign me up");
+    fillValidPhone();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
       target: { value: "123456" },
@@ -473,7 +490,7 @@ describe("Welcome v2 auth (merged Log in or sign up)", () => {
     h.params = { callbackUrl: "/shop/abc123" };
     vi.useFakeTimers();
     renderAuth();
-    fillValidPhoneAndConsent();
+    fillValidPhone();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
       target: { value: "123456" },
@@ -491,8 +508,11 @@ describe("Welcome v2 off: the v2 view is unchanged", () => {
     renderAuth({ welcomeV2: false });
 
     expect(screen.getByTestId("auth-v2-hero")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-welcome-header")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    // The checkboxes stay wherever Welcome v2 is off.
+    expect(screen.getByTestId("legal-consent-row")).toBeTruthy();
+    expect(screen.queryByTestId("auth-v2-legal-notice")).toBeNull();
     expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Close sign in" })).toBeNull();
     expect(screen.getByTestId("mock-bottom-nav")).toBeTruthy();
@@ -590,7 +610,7 @@ describe("/login route: who gets Welcome v2", () => {
     h.welcome = "live";
     renderRoute();
 
-    expect(screen.getByRole("heading", { name: "Log in or sign up" })).toBeTruthy();
+    expect(screen.getByTestId("auth-v2-welcome-intro")).toBeTruthy();
     expect(screen.queryByTestId("menu-wrapper")).toBeNull();
     expect(screen.queryByTestId("mock-bottom-nav")).toBeNull();
   });
@@ -601,7 +621,7 @@ describe("/login route: who gets Welcome v2", () => {
 
     expect(screen.getByTestId("menu-wrapper")).toBeTruthy();
     expect(screen.getByTestId("auth-v2-hero")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-welcome-header")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
   });
 
   it("legacy shell never gets it, even with welcome_v2 live", () => {
@@ -609,7 +629,7 @@ describe("/login route: who gets Welcome v2", () => {
     renderRoute();
 
     expect(screen.getByTestId("menu-wrapper")).toBeTruthy();
-    expect(screen.queryByTestId("auth-v2-welcome-header")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
     expect(screen.queryByTestId("auth-v2-hero")).toBeNull();
   });
 
@@ -629,7 +649,7 @@ describe("/login route: who gets Welcome v2", () => {
       ),
     );
 
-    expect(screen.queryByTestId("auth-v2-welcome-header")).toBeNull();
+    expect(screen.queryByTestId("auth-v2-welcome-intro")).toBeNull();
     expect(
       (screen.getByRole("textbox", { name: "Phone Number" }) as HTMLInputElement).value,
     ).toBe("0812346789");
