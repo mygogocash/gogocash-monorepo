@@ -22,6 +22,8 @@ import { coerceOptionalDayCount } from 'src/offer/tracking-period.util';
 import { Request, Response } from 'express';
 import { coerceOptionalPolicyCategoryId } from './policy-category-id';
 import { AdminService } from './admin.service';
+import { AdminBannerService } from './admin-banner.service';
+import { AdminMerchandisingService } from './admin-merchandising.service';
 import {
   CreateAdminDto,
   LoginAdminDto,
@@ -283,6 +285,8 @@ export class AdminController {
     private readonly adminScope: AdminScopeService,
     private readonly adminMyCashbackClaim: AdminMyCashbackClaimService,
     private readonly adminActivity: AdminActivityService,
+    private readonly adminBanners: AdminBannerService,
+    private readonly adminMerchandising: AdminMerchandisingService,
     @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
@@ -573,7 +577,7 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.getTopBrands(market, access);
+    return this.adminMerchandising.getTopBrands(market, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -593,7 +597,7 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.saveTopBrands(
+    return this.adminMerchandising.saveTopBrands(
       body,
       market,
       access,
@@ -613,7 +617,7 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.getLandingRails(market, access);
+    return this.adminMerchandising.getLandingRails(market, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -632,7 +636,7 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.saveLandingRails(
+    return this.adminMerchandising.saveLandingRails(
       body,
       market,
       access,
@@ -811,10 +815,6 @@ export class AdminController {
       : HQ_ACCESS;
     return this.adminService.updateFeeRate(updateAdminDto, id, access);
   }
-  // @Get(':id')
-  // findOne(@Param('id') id: string) {
-  //   return this.adminService.findOne(id);
-  // }
   @UseInterceptors(FileInterceptor('file', ADMIN_UPLOAD_LIMITS))
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -1311,7 +1311,7 @@ export class AdminController {
     return this.adminScope
       .resolveFromRequest(req ?? {})
       .then((access) =>
-        this.adminService.updateBannerHome(
+        this.adminBanners.updateBannerHome(
           buildBannerUpdateDto(files, body),
           access,
           market,
@@ -1326,7 +1326,7 @@ export class AdminController {
   @AdminMcpRead()
   @Get('banner-home')
   getBannerHome(@Query('market') market?: string) {
-    return this.adminService.getBannerHome(market);
+    return this.adminBanners.getBannerHome(market);
   }
 
   @UseInterceptors(
@@ -1356,7 +1356,7 @@ export class AdminController {
     return this.adminScope
       .resolveFromRequest(req ?? {})
       .then((access) =>
-        this.adminService.updateSpecificPageBanner(
+        this.adminBanners.updateSpecificPageBanner(
           target,
           buildSpecificPageBannerUpdateDto(files, body),
           access,
@@ -1374,7 +1374,7 @@ export class AdminController {
     @Param('target') target: string,
     @Query('market') market?: string,
   ) {
-    return this.adminService.getSpecificPageBanner(target, market);
+    return this.adminBanners.getSpecificPageBanner(target, market);
   }
 
   @UseInterceptors(
@@ -1404,7 +1404,7 @@ export class AdminController {
     return this.adminScope
       .resolveFromRequest(req ?? {})
       .then((access) =>
-        this.adminService.updateAllBrandBanner(
+        this.adminBanners.updateAllBrandBanner(
           buildBannerUpdateDto(files, body),
           access,
         ),
@@ -1417,7 +1417,7 @@ export class AdminController {
   @Roles('viewer')
   @Get('banner-all-brand-page')
   getAllBrandBanner() {
-    return this.adminService.getAllBrandBanner();
+    return this.adminBanners.getAllBrandBanner();
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
