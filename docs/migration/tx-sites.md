@@ -81,6 +81,7 @@ changing. Add or remove the matching row in the same PR.
 | 49  | `admin/referrals/referral-attribution-repair.service.ts:184` inviter repair and undo (#2608)                                        | referral / W6             | yes          | Conditional update of the referee + unique repair-chain index                              | Referee FOR UPDATE, conditional UPDATE, chained INSERT                                                         | none                |
 | 50  | `admin/money-operations/admin-money-operations.service.ts:1185` held-conversion keep and MyCashback owner link (#2889)              | money-core / W7           | yes          | Conditional updates + uniq_user_mycashback_linked_id                                       | Row FOR UPDATE, conditional UPDATE, unique link table                                                          | none                |
 | 51  | `sponsor/sponsor.service.ts:360` SponsorService.markSlotPaid (campaign paid + slot invoice paid)                                    | money-core / W7           | yes          | Conditional update on sponsor_campaigns {_id, status: pending_payment}, plus doc-level Wr… | Conditional UPDATE (CAS) on sponsor_campaigns, then the invoice UPDATE, in one READ COMMITTED transaction      | none                |
+| 52  | `admin/shop-links/shop-links-xtra-import.service.ts:173` Xtra import apply (#2835)                                                  | catalog / W5              | yes          | Unique involve_shop_id + conditional updates                                               | ON CONFLICT insert, versioned UPDATE, audit INSERT                                                             | none                |
 
 ## Site details
 
@@ -747,6 +748,19 @@ changing. Add or remove the matching row in the same PR.
 - **Concurrency test to write first:** sponsor_mark_slot_paid_race: two admins mark the same campaign paid at once. Invariant: exactly one request succeeds, the campaign is `paid`, the slot invoice is written once, and the loser answers 409. Mirrors `sponsor.mark-slot-paid.spec.ts` on the in-memory double.
 - **Risks:** (a) No admin activity row is written for this money action today (pre-existing); adding one should use appendRequired inside this transaction. (b) The transition check runs before the transaction on a non-session read; the conditional filter is what actually guards the write.
 
+### 52. `apps/api/src/admin/shop-links/shop-links-xtra-import.service.ts:173` — ShopLinksXtraImportService.apply (#2835 Xtra import)
+
+- **Protects:** An admin's confirmed Xtra import writes every planned shop link (creates and updates) and its `shop_link.xtra_imported` admin activity row together, or nothing. A row that changed after the preview aborts the whole import with 409.
+- **Cluster / wave:** catalog / W5
+- **Reads:** `involve_shops` (the Xtra feed) and `shop_links` (existing rows), read before the transaction to build the plan; the plan hash is re-checked before writing.
+- **Writes:** `shop_links` (inserts; updates conditional on the row still matching the plan and not being admin-edited), `admin_activity_events` (appendRequired).
+- **Serializes today on:** The unique `involve_shop_id` index (a parallel import inserting the same shop raises a duplicate and aborts), plus the conditional update filters on existing rows.
+- **Mongo semantics relied on:** Duplicate-key and conditional-update misses abort the transaction (answered as 409), WriteConflict plus the driver's withTransaction retry.
+- **External I/O inside the transaction:** none. The Involve feed is already stored in `involve_shops`; the plan is built before the transaction.
+- **Postgres approach:** READ COMMITTED. INSERT ... ON CONFLICT (involve_shop_id) DO NOTHING RETURNING (abort if a planned insert returns nothing), UPDATE ... WHERE id=$1 AND version=$planned AND admin_edited_at IS NULL (abort on 0 rows), then the audit INSERT.
+- **Concurrency test to write first:** xtra_import_race: two admins confirm the same country's import at once. Invariant: exactly one commits, the other gets 409; no duplicate shop links; exactly one audit row.
+- **Risks:** (a) A large country import runs in one transaction; Mongo's transaction size and time limits apply. (b) admin_activity_events is written inside the transaction; see couplings.
+
 ## Cross-wave couplings (wave-plan implications)
 
 A transaction that writes or reads another wave's collection cannot split across stores. Each item below needs an explicit decision (move the tables together, or change the operation) before its waves are scheduled.
@@ -804,6 +818,7 @@ These scripts under `apps/api/scripts/` also open Mongo transactions. Each is po
   "apps/api/src/admin/money-operations/admin-money-operations.service.ts": 1,
   "apps/api/src/admin/mycashback-claim/admin-mycashback-claim.service.ts": 1,
   "apps/api/src/admin/referrals/referral-attribution-repair.service.ts": 1,
+  "apps/api/src/admin/shop-links/shop-links-xtra-import.service.ts": 1,
   "apps/api/src/admin/stuck-reservations/stuck-reservation-admin.service.ts": 2,
   "apps/api/src/admin/user-admin/user-admin-service.ts": 1,
   "apps/api/src/admin/wallets/wallets.service.ts": 2,
