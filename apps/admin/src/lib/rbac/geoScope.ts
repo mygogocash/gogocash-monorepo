@@ -52,9 +52,7 @@ const LAUNCH_COUNTRY_NAME_TO_CODE: Record<string, string> = Object.fromEntries(
   ]),
 );
 
-export function isAdminGeoScopeKind(
-  value: unknown,
-): value is AdminGeoScopeKind {
+function isAdminGeoScopeKind(value: unknown): value is AdminGeoScopeKind {
   return (
     typeof value === "string" &&
     (ADMIN_GEO_SCOPE_KINDS as readonly string[]).includes(value)

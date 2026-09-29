@@ -17,7 +17,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 /** Badge styling per role for tables/menus. */
-export const ROLE_BADGE_CLASSES: Record<Role, string> = {
+const ROLE_BADGE_CLASSES: Record<Role, string> = {
   super_admin:
     "bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200",
   admin: "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200",

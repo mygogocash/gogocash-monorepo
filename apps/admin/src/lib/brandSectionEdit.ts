@@ -11,7 +11,7 @@ export type BrandSectionEditValues = {
   syncLookup: boolean;
 };
 
-export function normalizeBrandSectionEditValues(
+function normalizeBrandSectionEditValues(
   values: BrandSectionEditValues,
 ): BrandSectionEditValues {
   return {

@@ -65,7 +65,7 @@ function isCouponStarted(
   return start === null || now.getTime() >= start;
 }
 
-export function isCouponExpired(
+function isCouponExpired(
   coupon: Pick<CouponData, "end_date" | "end_time">,
   now: Date = new Date(),
 ): boolean {

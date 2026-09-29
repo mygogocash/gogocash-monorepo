@@ -36,7 +36,7 @@ export function isApprovedConversionStatus(value: unknown): boolean {
  * restores the status the row already stored; inventing `approved` from
  * `paid` (or from `Approved`) would move money the leftover policy refused.
  */
-export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
+const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
   "approved",
   "pending",
 ] as const;

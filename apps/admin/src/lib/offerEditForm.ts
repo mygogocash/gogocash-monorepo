@@ -17,7 +17,7 @@ import {
  * When the API omits the flag (legacy docs), infer from whether product-type
  * rows already exist — otherwise the first save stamps `true` and hides them.
  */
-export function resolveAllProductTypesFlag(offer: {
+function resolveAllProductTypesFlag(offer: {
   all_product_types?: boolean;
   product_types?: unknown;
   product_type?: unknown;

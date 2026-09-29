@@ -2,7 +2,7 @@ import { getOfferDisplayName, type OfferLike } from "@/lib/offerDisplay";
 
 export type QuestWordingLocale = "en" | "th";
 
-export const QUEST_TASK_WORDING_TEMPLATES: ReadonlyArray<{
+const QUEST_TASK_WORDING_TEMPLATES: ReadonlyArray<{
   en: string;
   th: string;
 }> = [
@@ -11,7 +11,7 @@ export const QUEST_TASK_WORDING_TEMPLATES: ReadonlyArray<{
   { en: "Complete a purchase on {brand}", th: "ทำการซื้อที่ {brand}" },
 ];
 
-export function expandQuestWordingTemplate(
+function expandQuestWordingTemplate(
   template: string,
   brandLabel: string,
 ): string {

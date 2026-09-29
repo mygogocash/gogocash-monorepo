@@ -8,7 +8,7 @@ type PolicyAggregateInput = {
   defaultBanner: File | null;
 };
 
-export function normalizePolicyCategoryName(value: string): string {
+function normalizePolicyCategoryName(value: string): string {
   return value.normalize("NFKC").trim().replace(/\s+/g, " ");
 }
 

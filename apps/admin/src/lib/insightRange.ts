@@ -10,7 +10,7 @@
 
 import type { DashboardInsightRangeValue } from "@/types/api";
 
-export const CUSTOM_RANGE_PREFIX = "custom";
+const CUSTOM_RANGE_PREFIX = "custom";
 
 export type CustomRangeParts = { from: string; to: string };
 
@@ -38,7 +38,7 @@ export function parseIsoDateLocal(value: string): Date | null {
   return d;
 }
 
-export function isIsoDate(value: string): boolean {
+function isIsoDate(value: string): boolean {
   return parseIsoDateLocal(value) != null;
 }
 

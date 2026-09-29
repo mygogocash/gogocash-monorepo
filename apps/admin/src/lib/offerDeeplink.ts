@@ -97,7 +97,7 @@ export function formatOfferCashbackLabel(
 }
 
 /** Strip verbose prefixes from labels shown on compact brand cards. */
-export function compactCustomerCashbackLabel(
+function compactCustomerCashbackLabel(
   label: string | null | undefined,
 ): string {
   const trimmed = String(label ?? "").trim();

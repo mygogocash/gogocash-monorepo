@@ -6,13 +6,10 @@ import type {
 
 import client from "@/lib/axios/client";
 import type {
-  BlacklistKeyword,
-  BoostRule,
   CreditScore,
   CreditTier,
   DiscoverItem,
   DiscoverSectionType,
-  FeaturedSearchTerm,
   MembershipTier,
   MissingOrderClaim,
   Paginated,
@@ -442,21 +439,6 @@ export async function getTrackingLinks(params: {
   return { ...page, data: page.data.map(trackingLinkFromApi) };
 }
 
-export async function putMembershipUserTier(userId: string, tierId: string) {
-  const { data } = await client.put(`/admin/membership/users/${userId}/tier`, {
-    tierId,
-  });
-  return data;
-}
-
-export async function putMembershipUserCancel(userId: string) {
-  const { data } = await client.put(
-    `/admin/membership/users/${userId}/cancel`,
-    {},
-  );
-  return data;
-}
-
 export async function putMembershipUserAction(
   userId: string,
   action: "cancel" | "pause" | "resume" | "extend",
@@ -534,15 +516,6 @@ export async function getSubscriptions(params: {
     },
   );
   return paginated<Subscription>(data, params);
-}
-
-export async function getSubscriptionDetail(id: string) {
-  const { data } = await client.get<
-    Subscription & {
-      billingHistory: { date: string; amount: number; status: string }[];
-    }
-  >(`/admin/subscription/subscriptions/${id}`);
-  return data;
 }
 
 export async function putSubscriptionAction(
@@ -1128,14 +1101,6 @@ export async function getMissingOrderDetail(id: string) {
   return data;
 }
 
-export async function putMissingOrderApprove(id: string, note?: string) {
-  const { data } = await client.put(
-    `/admin/missing-orders/${id}/approve`,
-    note?.trim() ? { note: note.trim() } : {},
-  );
-  return data;
-}
-
 export async function putMissingOrderReject(id: string, note?: string) {
   const { data } = await client.put(
     `/admin/missing-orders/${id}/reject`,
@@ -1302,18 +1267,6 @@ export async function postDiscoverItem(
   return data;
 }
 
-export async function putDiscoverItem(
-  type: DiscoverSectionType,
-  id: string,
-  body: Partial<DiscoverItem>,
-) {
-  const { data } = await client.put(
-    `/admin/discover/sections/${type}/items/${id}`,
-    body,
-  );
-  return data;
-}
-
 export async function deleteDiscoverItem(
   type: DiscoverSectionType,
   id: string,
@@ -1417,93 +1370,6 @@ export async function deleteSearchRule(id: string) {
   const { data } = await client.delete<{ success: boolean }>(
     `/admin/search/rules/${id}`,
   );
-  return data;
-}
-
-export async function getFeaturedTerms() {
-  const { data } = await client.get<{ data: FeaturedSearchTerm[] }>(
-    "/admin/search/featured-terms",
-  );
-  return data.data;
-}
-
-export async function postFeaturedTerm(body: Partial<FeaturedSearchTerm>) {
-  const { data } = await client.post<FeaturedSearchTerm>(
-    "/admin/search/featured-terms",
-    body,
-  );
-  return data;
-}
-
-export async function putFeaturedTerm(
-  id: string,
-  body: Partial<FeaturedSearchTerm>,
-) {
-  const { data } = await client.put(`/admin/search/featured-terms/${id}`, body);
-  return data;
-}
-
-export async function deleteFeaturedTerm(id: string) {
-  const { data } = await client.delete(`/admin/search/featured-terms/${id}`);
-  return data;
-}
-
-export async function putFeaturedTermsReorder(order: string[]) {
-  const { data } = await client.put("/admin/search/featured-terms/reorder", {
-    order,
-  });
-  return data;
-}
-
-export async function getBoostRules() {
-  const { data } = await client.get<{ data: BoostRule[] }>(
-    "/admin/search/boost-rules",
-  );
-  return data.data;
-}
-
-export async function postBoostRule(body: Partial<BoostRule>) {
-  const { data } = await client.post<BoostRule>(
-    "/admin/search/boost-rules",
-    body,
-  );
-  return data;
-}
-
-export async function putBoostRule(id: string, body: Partial<BoostRule>) {
-  const { data } = await client.put(`/admin/search/boost-rules/${id}`, body);
-  return data;
-}
-
-export async function deleteBoostRule(id: string) {
-  const { data } = await client.delete(`/admin/search/boost-rules/${id}`);
-  return data;
-}
-
-export async function getSearchBlacklist() {
-  const { data } = await client.get<{ data: BlacklistKeyword[] }>(
-    "/admin/search/blacklist",
-  );
-  return data.data;
-}
-
-export async function postSearchBlacklist(body: Partial<BlacklistKeyword>) {
-  const { data } = await client.post<BlacklistKeyword>(
-    "/admin/search/blacklist",
-    body,
-  );
-  return data;
-}
-
-export async function deleteSearchBlacklist(id: string) {
-  const { data } = await client.delete(`/admin/search/blacklist/${id}`);
-  return data;
-}
-
-export async function postSearchBlacklistImport(keywords: string[]) {
-  const { data } = await client.post("/admin/search/blacklist/import", {
-    keywords,
-  });
   return data;
 }
 

@@ -1,19 +1,8 @@
-import {
-  parsePhoneNumberFromString,
-  AsYouType,
-  CountryCode,
-} from "libphonenumber-js";
-export function formatPhone(value: string, country?: string) {
-  return new AsYouType(country as CountryCode).input(value);
-}
+import { parsePhoneNumberFromString, CountryCode } from "libphonenumber-js";
 
 export function validatePhone(phone: string, country?: CountryCode) {
   const parsed = parsePhoneNumberFromString(phone, country as CountryCode);
   return parsed?.isValid() ?? false;
-}
-export function normalizeE164(phone: string, country?: CountryCode) {
-  const parsed = parsePhoneNumberFromString(phone, country as CountryCode);
-  return parsed?.format("E.164") ?? null;
 }
 
 /** Fallback country used ONLY to derive grouping for numbers stored without a
@@ -24,9 +13,9 @@ const LOCAL_GROUPING_COUNTRY: CountryCode = "TH";
  * Render a stored phone number for READ-ONLY display as `(+66) 81 000 0000`.
  *
  * Never use this on an input's value. Contact editing binds the raw string
- * straight to the request (`user-contact-otp.service.ts` only `.trim()`s it, and
- * `normalizeE164` is not called anywhere), so a formatted value in an editable
- * field would be SAVED with its punctuation — breaking phone search, MyCashback
+ * straight to the request (`user-contact-otp.service.ts` only `.trim()`s it and
+ * nothing normalizes it to E.164), so a formatted value in an editable field
+ * would be SAVED with its punctuation — breaking phone search, MyCashback
  * phone comparison, and the production-unique `mobile_1` index.
  *
  * Grouping comes from libphonenumber rather than a hardcoded 2-3-4 mask, so each

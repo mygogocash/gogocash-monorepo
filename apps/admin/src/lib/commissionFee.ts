@@ -9,8 +9,6 @@
  */
 export const DEFAULT_PLATFORM_FEE_PERCENT = 30;
 
-export const THIRTY_PERCENT_FEE_NET_FACTOR = 0.7;
-
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** User-facing percent with at most 2 decimal digits (0.29, 5.6, 7). */

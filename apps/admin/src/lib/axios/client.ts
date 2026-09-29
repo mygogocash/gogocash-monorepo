@@ -148,11 +148,3 @@ export const fetcherPost = async (
   const res = await client.post(url, { ...config });
   return res.data;
 };
-
-export const fetcherPut = async (
-  args: string | [string, AxiosRequestConfig],
-) => {
-  const [url, config] = Array.isArray(args) ? args : [args];
-  const res = await client.put(url, { ...config });
-  return res.data;
-};

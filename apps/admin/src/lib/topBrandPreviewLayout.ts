@@ -19,9 +19,9 @@
  * changes, one of the pinned suites fails and the mirror must be re-synced.
  */
 
-export const TOP_BRAND_CARD_WIDTH = 176;
-export const TOP_BRAND_GAP = 16;
-export const TOP_BRAND_ROWS_PER_PAGE = 2;
+const TOP_BRAND_CARD_WIDTH = 176;
+const TOP_BRAND_GAP = 16;
+const TOP_BRAND_ROWS_PER_PAGE = 2;
 /** Customer desktop design frame — applies to windows >= 1200 px. */
 export const DESKTOP_CONTENT_FRAME = 1200;
 /** Customer tablet design frame — 1024-1199 px windows (still the pager). */
