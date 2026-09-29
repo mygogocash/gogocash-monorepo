@@ -204,6 +204,11 @@ import {
 import { noteSignInLanding } from "@mobile/screens/v2/auth/youreInLatch";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { resolveHomeGreetingName } from "@mobile/screens/home/homeGreeting";
+import {
+  loadEmailPasswordAuth,
+  loadFirebasePhoneAuth,
+  loadFirebaseSocialAuth,
+} from "@mobile/auth/loadFirebaseAuth";
 
 // Premium polish for the consent checkbox checked state (web-only transform smoothing).
 const webConsentCheckboxMotionStyle = {
@@ -1204,7 +1209,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
             if (!confirmation) {
               throw new Error("Phone OTP confirmation is unavailable.");
             }
-            const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+            const { confirmPhoneOtp } = await loadFirebasePhoneAuth();
             ({ idToken } = await confirmPhoneOtp(confirmation, code));
             verifiedIdTokenRef.current = idToken;
           }
@@ -1541,9 +1546,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
         }
         // Dynamic import mirrors the phone/social flows: the firebase package
         // stays out of fixtures-mode bundles and the render-test transform path.
-        const { registerWithEmail, signInWithEmail } = await import(
-          "@mobile/auth/emailPasswordAuth"
-        );
+        const { registerWithEmail, signInWithEmail } = await loadEmailPasswordAuth();
         const { idToken } =
           emailMode === "signup"
             ? await registerWithEmail(emailInput.trim(), passwordInput)
@@ -1617,9 +1620,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
     const maskedDestination = maskEmailForDisplay(email);
     void (async () => {
       try {
-        const { sendEmailPasswordReset } = await import(
-          "@mobile/auth/emailPasswordAuth"
-        );
+        const { sendEmailPasswordReset } = await loadEmailPasswordAuth();
         await sendEmailPasswordReset(email);
         setResetSentMask(maskedDestination);
         haptics.success();
@@ -2088,9 +2089,8 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
             throw error;
           }
         } else {
-          const { isFirebaseSocialProviderId, signInWithSocialProvider } = await import(
-            "@mobile/auth/firebaseSocialAuth"
-          );
+          const { isFirebaseSocialProviderId, signInWithSocialProvider } =
+            await loadFirebaseSocialAuth();
           if (!isFirebaseSocialProviderId(provider.id)) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
@@ -2209,9 +2209,7 @@ export function CustomerAuthScreen({ mode, presentation = "legacy", welcomeV2 = 
         // Dynamic, like the other Firebase auth calls on this screen: a static
         // import put the Firebase social-auth module on /login's load path
         // for every visitor, although only a returning redirect needs it.
-        const { completeFirebaseSocialRedirect } = await import(
-          "@mobile/auth/firebaseSocialAuth"
-        );
+        const { completeFirebaseSocialRedirect } = await loadFirebaseSocialAuth();
         const pending = await completeFirebaseSocialRedirect({
           clearUnboundUser: nativeReturnRequested,
           providerId: busyProviderId,

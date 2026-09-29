@@ -114,6 +114,7 @@ import questnBanner from "../../assets/account-settings-community/questn.png";
 import telegramBanner from "../../assets/account-settings-community/telegram.png";
 import xBanner from "../../assets/account-settings-community/x.png";
 import youtubeBanner from "../../assets/account-settings-community/youtube.png";
+import { loadEmailPasswordAuth } from "@mobile/auth/loadFirebaseAuth";
 
 type CommunityCardModel =
   (typeof webAccountSettingsPage.community.cards)[number];
@@ -235,7 +236,7 @@ function ChangePasswordSection() {
     void (async () => {
       try {
         const { getEmailPasswordCredentialOwner } =
-          await import("@mobile/auth/emailPasswordAuth");
+          await loadEmailPasswordAuth();
         const firebaseOwner = await getEmailPasswordCredentialOwner();
         const backendEmail =
           typeof sessionSnapshot?.email === "string"
@@ -320,7 +321,7 @@ function ChangePasswordSection() {
         });
       }
       const { changeEmailPassword } =
-        await import("@mobile/auth/emailPasswordAuth");
+        await loadEmailPasswordAuth();
       await changeEmailPassword(newPassword, firebaseOwner.uid);
       if (
         !mobileSessionMatchesIdentity(
@@ -430,7 +431,7 @@ function ResetPasswordViaEmailSection() {
     void (async () => {
       try {
         const { getEmailPasswordCredentialOwner } =
-          await import("@mobile/auth/emailPasswordAuth");
+          await loadEmailPasswordAuth();
         const firebaseOwner = await getEmailPasswordCredentialOwner();
         const backendFirebaseId =
           resolveMobileSessionFirebaseId(sessionSnapshot);
@@ -477,7 +478,7 @@ function ResetPasswordViaEmailSection() {
     setPending(true);
     try {
       const { sendEmailPasswordReset } =
-        await import("@mobile/auth/emailPasswordAuth");
+        await loadEmailPasswordAuth();
       try {
         await sendEmailPasswordReset(backendEmail);
       } catch (error) {

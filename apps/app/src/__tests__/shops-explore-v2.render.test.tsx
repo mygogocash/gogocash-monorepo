@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   pathname: "/shops",
   xtraView: vi.fn(),
   categorySelect: vi.fn(),
+  headerRenders: 0,
 }));
 
 vi.mock("expo-localization", () => ({
@@ -101,6 +102,34 @@ vi.mock("@mobile/analytics/events", async (importOriginal) => ({
   trackXtraShopView: state.xtraView,
 }));
 vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic: vi.fn() }));
+// The shared render stub returns a fresh copy function per render; the real
+// useCopy is a stable useCallback. Keep one identity here so memoized pieces
+// (the list header) behave as they do in the app.
+vi.mock("@mobile/i18n/useCopy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mobile/i18n/useCopy")>();
+  let stable: ReturnType<typeof actual.useCopy> | null = null;
+  return {
+    ...actual,
+    useCopy: () => {
+      const tc = actual.useCopy();
+      stable ??= tc;
+      return stable;
+    },
+  };
+});
+// Counts list-header renders; otherwise the real header.
+vi.mock("@mobile/screens/v2/shops/ShopsExploreListHeader", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/screens/v2/shops/ShopsExploreListHeader")>();
+  const { createElement } = await import("react");
+  return {
+    ...actual,
+    ShopsExploreListHeader: (props: Parameters<typeof actual.ShopsExploreListHeader>[0]) => {
+      state.headerRenders += 1;
+      return createElement(actual.ShopsExploreListHeader, props);
+    },
+  };
+});
 
 import { NavigationContext } from "expo-router/react-navigation";
 
@@ -399,6 +428,19 @@ describe("v2 /shops explore", () => {
     fireEvent.change(screen.getByTestId("shops-v2-search"), { target: { value: "beta" } });
     expect(within(screen.getByTestId("shops-v2-all-shops")).queryByText(COUNT_TEXT)).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("does not re-render the list header for screen state it does not use", async () => {
+    mount();
+    await screen.findByTestId("shops-v2-filter-coupons");
+    const before = state.headerRenders;
+    expect(before).toBeGreaterThan(0);
+
+    // Opening and closing the sort sheet re-renders the screen, not the header.
+    fireEvent.click(screen.getByRole("button", { name: "Sort by: Recommended" }));
+    await screen.findByTestId("shops-v2-sort-sheet-option-cashback_desc");
+
+    expect(state.headerRenders).toBe(before);
   });
 
   it("filters with chips, sorts through the sheet, and empties honestly", async () => {

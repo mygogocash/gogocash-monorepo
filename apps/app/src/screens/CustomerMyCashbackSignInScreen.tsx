@@ -47,6 +47,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
+import { loadFirebasePhoneAuth } from "@mobile/auth/loadFirebaseAuth";
 
 // Mirrors the web LinkMyCashback copy (web link-mycashback/constants.ts).
 //
@@ -471,7 +472,7 @@ export function CustomerMyCashbackSignInScreen() {
         if (!confirmation) {
           throw new Error(tc(linkCopy.claimGenericError));
         }
-        const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+        const { confirmPhoneOtp } = await loadFirebasePhoneAuth();
         const { idToken } = await confirmPhoneOtp(confirmation, otpDigits);
         context = await requireSessionClaimContext(challengeIdentity);
         const result = await context.api.claimByPhone(idToken);

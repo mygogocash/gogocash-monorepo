@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   track: vi.fn(),
+  cardRenders: {} as Record<string, number>,
 }));
 
 vi.mock("expo-localization", () => ({
@@ -48,22 +49,39 @@ vi.mock("@mobile/analytics/bus", () => ({
   trackClientEvent: (event: string, payload: unknown) => state.track(event, payload),
 }));
 vi.mock("@mobile/lib/hapticMoment", () => ({ playHaptic: () => {} }));
-vi.mock("expo-router", () => ({
-  Link: ({ children }: { children: ReactNode }) => children,
-  Redirect: ({ href }: { href: string }) => <span data-testid="redirect">{href}</span>,
-  useRouter: () => ({
+// Counts renders per card id; otherwise the real card.
+vi.mock("@mobile/screens/v2/activity/messages/UpdateCardV2", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/screens/v2/activity/messages/UpdateCardV2")>();
+  const { createElement } = await import("react");
+  return {
+    ...actual,
+    UpdateCardV2: (props: Parameters<typeof actual.UpdateCardV2>[0]) => {
+      state.cardRenders[props.item.id] = (state.cardRenders[props.item.id] ?? 0) + 1;
+      return createElement(actual.UpdateCardV2, props);
+    },
+  };
+});
+vi.mock("expo-router", () => {
+  // One router object for every call, as expo-router's useRouter returns.
+  const router = {
     back: vi.fn(),
     canGoBack: () => false,
-    dismissTo: state.push,
-    navigate: state.push,
-    push: state.push,
-    replace: state.replace,
+    dismissTo: (...args: unknown[]) => state.push(...args),
+    navigate: (...args: unknown[]) => state.push(...args),
+    push: (...args: unknown[]) => state.push(...args),
+    replace: (...args: unknown[]) => state.replace(...args),
     setParams: vi.fn(),
-  }),
-  usePathname: () => "/wallet/updates",
-  useLocalSearchParams: () => state.params,
-  useFocusEffect: () => {},
-}));
+  };
+  return {
+    Link: ({ children }: { children: ReactNode }) => children,
+    Redirect: ({ href }: { href: string }) => <span data-testid="redirect">{href}</span>,
+    useRouter: () => router,
+    usePathname: () => "/wallet/updates",
+    useLocalSearchParams: () => state.params,
+    useFocusEffect: () => {},
+  };
+});
 
 import { ApiError } from "@mobile/api/client";
 import { resetSessionEntrances } from "@mobile/components/v2/useSessionEntrance";
@@ -154,6 +172,7 @@ beforeEach(() => {
   state.push.mockReset();
   state.replace.mockReset();
   state.track.mockReset();
+  state.cardRenders = {};
 });
 
 afterEach(() => {
@@ -476,6 +495,17 @@ describe("Updates feed — ?focus=<id>", () => {
     mount();
     expect(await screen.findByTestId(`update-card-${B}-focus`)).toBeTruthy();
     expect(screen.queryByTestId(`update-card-${A}-focus`)).toBeNull();
+  });
+
+  it("ringing the focused card does not redraw the other cards", async () => {
+    serve({ first: { items: [item({ id: A }), item({ id: B })], next_cursor: null } });
+    state.params = { focus: B };
+    mount();
+    expect(await screen.findByTestId(`update-card-${B}-focus`)).toBeTruthy();
+
+    // B redraws for its ring; A's props are unchanged, so it renders once.
+    expect(state.cardRenders[B]).toBeGreaterThanOrEqual(2);
+    expect(state.cardRenders[A]).toBe(1);
   });
 
   it("pages (a little) to find an older focused card", async () => {

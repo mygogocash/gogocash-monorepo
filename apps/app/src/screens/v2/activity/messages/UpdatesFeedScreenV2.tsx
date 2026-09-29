@@ -1,12 +1,13 @@
 import { isCampaignCtaPathAllowed, type CampaignUpdateItem } from "@gogocash/contracts";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
   View,
+  type ListRenderItemInfo,
   type ViewToken,
 } from "react-native";
 import Animated from "react-native-reanimated";
@@ -51,6 +52,11 @@ const FEED_BACK_HREF = "/wallet?tab=messages";
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 50, minimumViewTime: 300 } as const;
 
+/** Memoized row: a card re-renders only when its own props change. */
+const UpdateRowV2 = memo(UpdateCardV2);
+
+const keyExtractor = (item: CampaignUpdateItem) => item.id;
+
 /*
  * "GoGoCash updates" (`/wallet/updates`, in-app support chat plan §10.3):
  * read-only, newest first, no composer. Every open fetches from the server;
@@ -74,7 +80,10 @@ export function UpdatesFeedScreenV2() {
   const markRead = useMarkCampaignUpdatesRead();
   const { state } = feed;
   const items = state.kind === "ready" ? state.items : EMPTY_ITEMS;
-  const nowMs = Date.now();
+  // One clock reading per feed payload (first load, refetch, refresh, next
+  // page) rather than per render, so the row renderer below stays stable and
+  // unrelated re-renders (pull state, focus flash) do not redraw every card.
+  const nowMs = useMemo(() => Date.now(), [items]);
 
   const listRef = useRef<FlatList<CampaignUpdateItem>>(null);
   const focusId = parseUpdateFocus(params.focus);
@@ -180,6 +189,19 @@ export function UpdatesFeedScreenV2() {
     }
   }, [refreshFeed]);
 
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<CampaignUpdateItem>) => (
+      <UpdateRowV2
+        focused={item.id === focusedId}
+        item={item}
+        locale={locale}
+        nowMs={nowMs}
+        onCtaPress={onCtaPress}
+      />
+    ),
+    [focusedId, locale, nowMs, onCtaPress],
+  );
+
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace(FEED_BACK_HREF as never);
@@ -224,7 +246,7 @@ export function UpdatesFeedScreenV2() {
             items.length === 0 ? styles.listEmpty : null,
           ]}
           data={items}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
           onEndReached={() => void loadMore()}
           onEndReachedThreshold={0.5}
           onScrollToIndexFailed={({ averageItemLength, index }) => {
@@ -247,15 +269,7 @@ export function UpdatesFeedScreenV2() {
               tintColor={colors.primaryDark}
             />
           }
-          renderItem={({ item }) => (
-            <UpdateCardV2
-              focused={item.id === focusedId}
-              item={item}
-              locale={locale}
-              nowMs={nowMs}
-              onCtaPress={onCtaPress}
-            />
-          )}
+          renderItem={renderItem}
           viewabilityConfig={VIEWABILITY}
         />
       ) : (

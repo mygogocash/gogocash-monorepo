@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 // /login must not statically pull in the Firebase social-auth module (and with
 // it the Firebase JS SDK). The redirect-resume effect is the only place the
-// screen needs it on mount, and it loads it with `await import()` like every
-// other Firebase auth call here. The behaviour itself is exercised end to end
+// screen needs it on mount, and it loads it lazily (loadFirebaseAuth.ts) like
+// every other Firebase auth call here. The behaviour itself is exercised end to end
 // by customer-auth-native-return.render.test.tsx through the same dynamic path.
 
 const source = readFileSync(
@@ -33,9 +33,9 @@ describe("CustomerAuthScreen Firebase import path", () => {
     expect(specifiers.filter((s) => s.startsWith("firebase/"))).toEqual([]);
   });
 
-  it("loads completeFirebaseSocialRedirect with a dynamic import", () => {
+  it("loads completeFirebaseSocialRedirect through the lazy Firebase loader", () => {
     expect(source).toMatch(
-      /const \{ completeFirebaseSocialRedirect \} = await import\(\s*"@mobile\/auth\/firebaseSocialAuth"\s*\)/,
+      /const \{ completeFirebaseSocialRedirect \} = await loadFirebaseSocialAuth\(\)/,
     );
   });
 });

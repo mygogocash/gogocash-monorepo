@@ -46,6 +46,9 @@ describe("getCachedFirebaseIdToken", () => {
 
     const first = getCachedFirebaseIdToken();
     const second = getCachedFirebaseIdToken();
+    // firebaseClient loads lazily (keeps the SDK out of the web entry chunk),
+    // so the token read starts after that import settles.
+    await vi.waitFor(() => expect(getFirebaseIdToken).toHaveBeenCalled());
     resolveToken("token-shared");
 
     await expect(first).resolves.toBe("token-shared");

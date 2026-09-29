@@ -1,5 +1,5 @@
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeAll, vi } from "vitest";
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -114,6 +114,17 @@ vi.mock("@testing-library/react", async (importOriginal) => {
 import { cleanup } from "@testing-library/react";
 
 import { resetOfflineGoGoTrackSettingsForTests } from "@mobile/gototrack/useGoGoTrackSettings";
+
+// The Firebase auth modules load lazily through one shared import() (see
+// src/auth/firebaseAuthModules.ts), so a flow that touches any of them — a
+// logout teardown after a 401, the phone reCAPTCHA warm on /login — loads the
+// Firebase SDK asynchronously. Started late in a short test, that load can
+// outlive the file's environment and surface as an unhandled
+// EnvironmentTeardownError. Load the shared module once per file, after the
+// file's own vi.mock() calls are registered, so those flows resolve from cache.
+beforeAll(async () => {
+  await import("@mobile/auth/firebaseAuthModules");
+});
 
 // Unmount React trees between render tests so happy-dom state never leaks.
 afterEach(() => {

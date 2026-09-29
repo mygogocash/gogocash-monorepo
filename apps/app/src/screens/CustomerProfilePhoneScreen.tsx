@@ -50,6 +50,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
+import { loadFirebasePhoneAuth } from "@mobile/auth/loadFirebaseAuth";
 
 // Tap-target expansion for icon/text-only buttons shorter than the 44px minimum
 // (chevron back-link + the text-only "Back" buttons). 12px on each side lifts the
@@ -341,7 +342,7 @@ function PhoneOtpScreen() {
 
       const initiatingIdentity = ownedAttempt.ownerIdentity;
       const { confirmPhoneOtp } =
-        await import("@mobile/auth/firebasePhoneAuth");
+        await loadFirebasePhoneAuth();
       const { idToken } = await confirmPhoneOtp(
         ownedAttempt.confirmation,
         normalizedCode,
