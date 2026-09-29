@@ -390,6 +390,8 @@ interface Session {
 
 ### ApiClient Singleton (`src/lib/api.ts`)
 
+`src/lib/api.ts` is a small barrel that creates the `apiClient` singleton. The methods live in per-domain files under `src/lib/api/client/` (`core.ts` holds base URL resolution and `request`; `offers.ts`, `brands.ts`, `withdraws.ts` and so on hold the endpoints).
+
 Base URL: **`/api/mock`** only (internal build; all data is mock).
 
 All requests include `Authorization: Bearer {token}` from the NextAuth session.
@@ -744,12 +746,12 @@ Others
 2. **Run locally**: `npm run dev` → open [http://localhost:3000](http://localhost:3000) → sign in with admin credentials.
 3. **Key files to read first**:
    - `src/app/(admin)/layout.tsx` — Admin shell layout
-   - `src/lib/api.ts` — API client (all endpoints)
+   - `src/lib/api.ts` — API client barrel; endpoints in `src/lib/api/client/*.ts`
    - `src/hooks/useApi.ts` — React hook wrapping the API client
    - `src/components/auth/AuthGuard.tsx` — Route protection
 4. **Adding a new management page**:
    - Create route: `src/app/(admin)/(others-pages)/your-page/page.tsx`
    - Create component: `src/components/your-feature/YourTable.tsx`
-   - Add API methods to `lib/api.ts` and `hooks/useApi.ts`
+   - Add API methods to the matching `lib/api/client/*.ts` domain file and `hooks/useApi.ts`
    - Add sidebar entry in `layout/AppSidebarContent.tsx` (`navItems` / `othersItems`)
 5. **Follow the pattern**: Every management page uses `SearchTable` + data table + `Pagination`.

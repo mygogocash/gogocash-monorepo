@@ -25,7 +25,7 @@ describe("admin profile is the signed-in operator, not TailAdmin mock", () => {
   });
 
   it("api client > given profile > then it talks to /admin/profile, not customer /user/profile", () => {
-    const api = read("lib/api.ts");
+    const api = read("lib/api/client/auth.ts");
     expect(api).toMatch(/getProfile[\s\S]*?\/admin\/profile/);
     expect(api).toMatch(/updateProfile[\s\S]*?\/admin\/profile/);
     expect(api).toMatch(/changePassword[\s\S]*?\/admin\/change-password/);
