@@ -220,6 +220,19 @@ const QUEST_TASK_OFFER_SELECT =
 /** The customer quest read also needs the link to the Brand that names it. */
 const PUBLIC_QUEST_TASK_OFFER_SELECT = `${QUEST_TASK_OFFER_SELECT} brand_id`;
 
+/**
+ * Conversion fields quest rank reads: the ownership match in
+ * `loadQuestRankRows` and the per-currency sale totals in `getQuestRankList`.
+ */
+const QUEST_RANK_CONVERSION_PROJECTION = {
+  user_id: 1,
+  aff_sub1: 1,
+  conversion_status: 1,
+  currency: 1,
+  sale_amount: 1,
+  conversion_id: 1,
+} as const;
+
 type NormalizedQuestTask = CanonicalQuestTask;
 
 type NormalizedQuestReward = {
@@ -969,7 +982,9 @@ export class PointService {
   }
 
   async getListReferral(id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(id) }, { _id: 1 })
+      .lean<{ _id: Types.ObjectId }>();
     if (!user) {
       return [];
     }
@@ -1198,19 +1213,24 @@ export class PointService {
           Array<{ _id: Types.ObjectId; username?: string; email?: string }>
         >(),
       this.conversionModel
-        .find({
-          $or: [
-            { user_id: { $in: oids }, conversion_status: userScopedStatus },
-            {
-              aff_sub1: { $in: oids.map((oid) => affSub1ForUserId(oid)) },
-              conversion_status: exactStatus,
+        .find(
+          {
+            $or: [
+              { user_id: { $in: oids }, conversion_status: userScopedStatus },
+              {
+                aff_sub1: { $in: oids.map((oid) => affSub1ForUserId(oid)) },
+                conversion_status: exactStatus,
+              },
+            ],
+            datetime_conversion: {
+              $gte: new Date(startDate),
+              $lte: new Date(endDate),
             },
-          ],
-          datetime_conversion: {
-            $gte: new Date(startDate),
-            $lte: new Date(endDate),
           },
-        })
+          // Only what the ownership match here and the rank math in
+          // getQuestRankList read; the raw rows never leave this service.
+          QUEST_RANK_CONVERSION_PROJECTION,
+        )
         .lean(),
     ]);
 
@@ -1389,9 +1409,9 @@ export class PointService {
     startDate?: string,
     endDate?: string,
   ) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) }, { _id: 1 })
+      .lean<{ _id: Types.ObjectId }>();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -1799,9 +1819,9 @@ export class PointService {
     if (!Types.ObjectId.isValid(userId)) {
       throw new UnauthorizedException('User not found');
     }
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) }, { _id: 1 })
+      .lean<{ _id: Types.ObjectId }>();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -1836,9 +1856,9 @@ export class PointService {
     if (!Types.ObjectId.isValid(userId)) {
       throw new UnauthorizedException('User not found');
     }
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) }, { _id: 1 })
+      .lean<{ _id: Types.ObjectId }>();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
@@ -1865,9 +1885,9 @@ export class PointService {
     startDate: string,
     endDate: string,
   ) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) }, { _id: 1 })
+      .lean<{ _id: Types.ObjectId }>();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }

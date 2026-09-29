@@ -16,7 +16,6 @@ import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from './schemas/withdraw.schema';
 import { FeeRate } from './schemas/feeRate.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from './schemas/conversion.schema';
 import { RewardList } from './schemas/rewardList.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -31,7 +30,6 @@ import {
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { InvolveService } from 'src/involve/involve.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
@@ -105,7 +103,6 @@ interface Mocks {
   userModel: ModelMock;
   withdrawModel: ModelMock;
   feeRateModel: ModelMock;
-  offerModel: ModelMock;
   conversionModel: ModelMock;
   rewardListModel: ModelMock;
   questModel: ModelMock;
@@ -120,7 +117,6 @@ interface Mocks {
     append: jest.Mock;
     appendRequired: jest.Mock;
   };
-  involveService: { getConversionAll: jest.Mock };
   pointService: {
     getQuestRankListOfPoint: jest.Mock;
     getQuestAdminLeaderboard: jest.Mock;
@@ -179,7 +175,6 @@ async function buildService(): Promise<Mocks> {
       minimum_withdraw_thb: 100,
     }),
   });
-  const offerModel = makeModelMock();
   const conversionModel = makeModelMock();
   const rewardListModel = makeModelMock();
   const questModel = makeModelMock();
@@ -222,7 +217,6 @@ async function buildService(): Promise<Mocks> {
   walletAdjustmentModel.find.mockReturnValue({
     lean: jest.fn().mockResolvedValue([]),
   });
-  const involveService = { getConversionAll: jest.fn() };
   const pointService = {
     getQuestRankListOfPoint: jest.fn(),
     getQuestAdminLeaderboard: jest.fn(),
@@ -290,7 +284,6 @@ async function buildService(): Promise<Mocks> {
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
       { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
-      { provide: getModelToken(Offer.name), useValue: offerModel },
       { provide: getModelToken(Conversion.name), useValue: conversionModel },
       { provide: getModelToken(RewardList.name), useValue: rewardListModel },
       { provide: getModelToken(Quest.name), useValue: questModel },
@@ -322,7 +315,6 @@ async function buildService(): Promise<Mocks> {
         provide: getModelToken(WalletAdjustment.name),
         useValue: walletAdjustmentModel,
       },
-      { provide: InvolveService, useValue: involveService },
       { provide: PointService, useValue: pointService },
       { provide: getConnectionToken(), useValue: connection },
       {
@@ -349,7 +341,6 @@ async function buildService(): Promise<Mocks> {
     userModel,
     withdrawModel,
     feeRateModel,
-    offerModel,
     conversionModel,
     rewardListModel,
     questModel,
@@ -361,7 +352,6 @@ async function buildService(): Promise<Mocks> {
     membershipModel,
     walletAdjustmentModel,
     adminActivity,
-    involveService,
     pointService,
     notifications,
     opsAlerts,
@@ -6447,6 +6437,73 @@ describe('WithdrawService', () => {
         user_id: userId,
       });
       expect(sort).toHaveBeenCalledWith({ is_default: -1, createdAt: -1 });
+    });
+  });
+
+  describe('listCheckWithdrawNew independent reads', () => {
+    it('listCheckWithdrawNew > given a known user > then the fee, withdraw history and saved-method reads start together', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      let releaseFee: (fee: unknown) => void = () => undefined;
+      const feePending = new Promise((resolve) => {
+        releaseFee = resolve;
+      });
+      mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockReturnValue(feePending),
+      });
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+      mocks.withdrawMethodModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      const pending = mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      // Neither history read waited for the fee row.
+      expect(mocks.withdrawModel.find).toHaveBeenCalledWith({
+        user_id: userId,
+      });
+      expect(mocks.withdrawMethodModel.find).toHaveBeenCalledWith({
+        user_id: userId,
+      });
+
+      releaseFee({ max_cap: 5, system: 30 });
+      const result = await pending;
+      expect(result).toEqual(
+        expect.objectContaining({ withdrawList: [], withdrawMethods: [] }),
+      );
+    });
+
+    it('listCheckWithdrawNew > given no fee row > then it still refuses with 400', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(null),
+      });
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+      mocks.withdrawMethodModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+      await expect(
+        mocks.service.listCheckWithdrawNew(VALID_USER_ID),
+      ).rejects.toMatchObject({ status: 400 });
     });
   });
 

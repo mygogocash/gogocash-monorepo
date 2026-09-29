@@ -35,7 +35,6 @@ import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema'
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
-import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
@@ -109,7 +108,6 @@ describe('AdminService', () => {
     deleteStored: jest.Mock;
     getReadableStream: jest.Mock;
   };
-  let involveService: { getConversionAll: jest.Mock };
   let userService: { getBalanceMyCashback: jest.Mock };
   let jobService: { syncConversionByConversionId: jest.Mock };
   let categoryIntegrity: {
@@ -296,7 +294,6 @@ describe('AdminService', () => {
       deleteStored: jest.fn().mockResolvedValue(undefined),
       getReadableStream: jest.fn(),
     };
-    involveService = { getConversionAll: jest.fn() };
     userService = { getBalanceMyCashback: jest.fn() };
     jobService = { syncConversionByConversionId: jest.fn() };
     categoryIntegrity = {
@@ -416,7 +413,6 @@ describe('AdminService', () => {
         },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: StoredMediaService, useValue: storedMediaService },
-        { provide: InvolveService, useValue: involveService },
         // addManualConversion writes through this rather than the model, so
         // the stub is a jest.fn: any spec that calls it asserts on the call.
         {
@@ -3279,119 +3275,6 @@ describe('AdminService', () => {
         (s: any) => s.$lookup && s.$lookup.from === 'users',
       ).$lookup;
       expect(userLookup.localField).toBe('user_id');
-    });
-  });
-
-  describe('getConversionInvolveAll', () => {
-    const involveRows = (rows: Array<Record<string, unknown>>) =>
-      involveService.getConversionAll.mockResolvedValue({
-        data: { data: rows },
-      });
-
-    // The involve feed stores the GoGoCash user id in aff_sub1, sometimes prefixed
-    // "user_id:". The prefix must be stripped before lookup or the user join misses.
-    it('getConversionInvolveAll > given aff_sub1 prefixed with user_id: > then it strips the prefix and attaches the matched user', async () => {
-      const userId = new Types.ObjectId();
-      involveRows([
-        {
-          aff_sub1: `user_id:${userId.toString()}`,
-          datetime_conversion: '2026-01-01T00:00:00.000Z',
-        },
-      ]);
-      userModel.find.mockReturnValue(
-        makeQuery([{ _id: userId, username: 'bob', email: 'bob@x.co' }]),
-      );
-
-      const result = await service.getConversionInvolveAll(1, 10);
-
-      // Looked up by the stripped id, not the raw "user_id:..." string.
-      const [filter, projection] = userModel.find.mock.calls[0];
-      expect(filter._id.$in.map(String)).toEqual([userId.toString()]);
-      expect(projection).toBe('username email');
-      expect(result.data.data[0].aff_sub1).toBe(userId.toString());
-      expect(result.data.data[0].user).toEqual({
-        username: 'bob',
-        email: 'bob@x.co',
-        _id: userId,
-      });
-    });
-
-    it('getConversionInvolveAll > given no matching user > then user is null on the row', async () => {
-      involveRows([
-        {
-          aff_sub1: 'ffffffffffffffffffffffff',
-          datetime_conversion: '2026-01-01T00:00:00.000Z',
-        },
-      ]);
-      userModel.find.mockReturnValue(makeQuery([]));
-
-      const result = await service.getConversionInvolveAll();
-
-      expect(result.data.data[0].user).toBeNull();
-    });
-
-    it('getConversionInvolveAll > given many rows > then users load in one $in query, not one per row', async () => {
-      const alice = new Types.ObjectId();
-      const bob = new Types.ObjectId();
-      involveRows([
-        { aff_sub1: `user_id:${alice}`, datetime_conversion: '2026-01-01' },
-        { aff_sub1: `user_id:${bob}`, datetime_conversion: '2026-01-03' },
-        { aff_sub1: alice.toString(), datetime_conversion: '2026-01-02' },
-      ]);
-      userModel.find.mockReturnValue(
-        makeQuery([
-          { _id: alice, username: 'alice', email: 'a@x.co' },
-          { _id: bob, username: 'bob', email: 'b@x.co' },
-        ]),
-      );
-
-      const result = await service.getConversionInvolveAll();
-
-      expect(userModel.find).toHaveBeenCalledTimes(1);
-      expect(userModel.findById).not.toHaveBeenCalled();
-      const ids = userModel.find.mock.calls[0][0]._id.$in.map(String);
-      expect(ids.sort()).toEqual([alice.toString(), bob.toString()].sort());
-      // Newest first, as before.
-      expect(
-        result.data.data.map((r: { user: { username: string } }) => [
-          r.user.username,
-        ]),
-      ).toEqual([['bob'], ['alice'], ['alice']]);
-    });
-
-    it('getConversionInvolveAll > given a malformed aff_sub1 > then that row shows no user instead of failing the page', async () => {
-      const alice = new Types.ObjectId();
-      involveRows([
-        { aff_sub1: 'user_id:not-an-id', datetime_conversion: '2026-01-02' },
-        { aff_sub1: `user_id:${alice}`, datetime_conversion: '2026-01-01' },
-        { aff_sub1: undefined, datetime_conversion: '2025-12-31' },
-        { aff_sub1: 12345, datetime_conversion: '2025-12-30' },
-      ]);
-      userModel.find.mockReturnValue(
-        makeQuery([{ _id: alice, username: 'alice', email: 'a@x.co' }]),
-      );
-
-      const result = await service.getConversionInvolveAll();
-
-      expect(result.data.data.map((r: { user: unknown }) => r.user)).toEqual([
-        null,
-        { username: 'alice', email: 'a@x.co', _id: alice },
-        null,
-        null,
-      ]);
-      expect(result.data.data[0].aff_sub1).toBe('not-an-id');
-      expect(userModel.find.mock.calls[0][0]._id.$in.map(String)).toEqual([
-        alice.toString(),
-      ]);
-    });
-
-    it('getConversionInvolveAll > given only malformed rows > then no user query runs', async () => {
-      involveRows([{ aff_sub1: 'garbage', datetime_conversion: '2026-01-01' }]);
-
-      const result = await service.getConversionInvolveAll();
-
-      expect(userModel.find).not.toHaveBeenCalled();
-      expect(result.data.data[0].user).toBeNull();
     });
   });
 
