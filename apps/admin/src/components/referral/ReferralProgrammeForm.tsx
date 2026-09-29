@@ -5,8 +5,14 @@ import toast from "react-hot-toast";
 
 import Label from "@/components/form/Label";
 import TextArea from "@/components/form/input/TextArea";
+import { useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import {
+  REFERRAL_PROGRAMME_LOAD_TOAST,
+  referralProgrammeQueryKey,
+  useReferralProgramme,
+} from "@/lib/query/referralProgrammeQueries";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -62,43 +68,23 @@ export default function ReferralProgrammeForm() {
   const { can } = usePermissions();
   const canManage = can("fee:manage");
 
+  const queryClient = useQueryClient();
+  const programme = useReferralProgramme<ProgrammeResponse>();
   const [draft, setDraft] = useState<ReferralCopyDraft>({});
   const [saved, setSaved] = useState<ReferralCopyDraft>({});
   const [percent, setPercent] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [seededFrom, setSeededFrom] = useState<ProgrammeResponse | null>(null);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<"en" | "th">("en");
+  const loading = programme.isPending;
 
-  // Same shape as FeeForm's load: the work happens inside the effect and a
-  // cancelled flag stops a late response writing into an unmounted page.
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await apiClient.get<ProgrammeResponse>(
-          "/point/admin-referral-programme",
-        );
-        if (cancelled) return;
-        const copy = res?.copy ?? {};
-        setDraft(copy);
-        setSaved(copy);
-        setPercent(
-          typeof res?.referral_bonus_percent === "number"
-            ? res.referral_bonus_percent
-            : null,
-        );
-      } catch (error) {
-        if (cancelled) return;
-        devError("referral programme load failed", error);
-        toast.error(getApiErrorMessage(error));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (!programme.error) return;
+    devError("referral programme load failed", programme.error);
+    toast.error(getApiErrorMessage(programme.error), {
+      id: REFERRAL_PROGRAMME_LOAD_TOAST,
+    });
+  }, [programme.error]);
 
   const problems = useMemo(() => checkReferralCopyDraft(draft), [draft]);
   const problemCount = Object.keys(problems).length;
@@ -113,6 +99,20 @@ export default function ReferralProgrammeForm() {
       ),
     [draft, saved],
   );
+
+  // Take the stored record whenever it changes, unless an edit is in progress.
+  const data = programme.data;
+  if (data && data !== seededFrom && !dirty) {
+    setSeededFrom(data);
+    const copy = data?.copy ?? {};
+    setDraft(copy);
+    setSaved(copy);
+    setPercent(
+      typeof data?.referral_bonus_percent === "number"
+        ? data.referral_bonus_percent
+        : null,
+    );
+  }
 
   const card = useMemo(
     () =>
@@ -145,6 +145,8 @@ export default function ReferralProgrammeForm() {
       const copy = res?.copy ?? body;
       setDraft(copy);
       setSaved(copy);
+      setSeededFrom(res);
+      queryClient.setQueryData(referralProgrammeQueryKey, res);
       toast.success("Referral card wording saved.");
     } catch (error) {
       devError("referral programme save failed", error);

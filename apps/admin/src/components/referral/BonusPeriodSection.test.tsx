@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +32,11 @@ afterEach(() => {
 
 async function show(reward: Record<string, unknown>) {
   api.default.get.mockResolvedValue({ reward });
-  render(<BonusPeriodSection />);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BonusPeriodSection />
+    </QueryClientProvider>,
+  );
   await waitFor(() =>
     expect(screen.getByText("Special bonus period")).toBeTruthy(),
   );
@@ -68,7 +73,10 @@ describe("BonusPeriodSection", () => {
       bonus_period_max_cap: 500,
     });
 
-    expect(screen.getByText("Earned conversion(s): Unlimited")).toBeTruthy();
+    // The heading shows while the programme loads; wait for the saved period.
+    expect(
+      await screen.findByText("Earned conversion(s): Unlimited"),
+    ).toBeTruthy();
     expect(screen.getByText("Max cap: 500")).toBeTruthy();
     expect(
       screen.getByText("Period: 15 Sept 2026 to 15 Oct 2026"),

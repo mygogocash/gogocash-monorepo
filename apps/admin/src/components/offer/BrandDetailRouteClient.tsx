@@ -1,7 +1,6 @@
 "use client";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
-import FormOffer from "@/components/offer/FormOffer";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import ProgrammeBrandHeader from "@/components/brand/ProgrammeBrandHeader";
 import SingleLinkHeader from "@/components/brand/SingleLinkHeader";
@@ -16,6 +15,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useState } from "react";
+import dynamic from "next/dynamic";
+
+// FormOffer is ~5.4k lines. Loading it on demand keeps it out of the route's
+// first-load JS; its chunk downloads while the offer and brand queries run.
+const FormOffer = dynamic(() => import("@/components/offer/FormOffer"), {
+  loading: () => (
+    <div
+      className="h-96 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/[0.02]"
+      aria-hidden
+    />
+  ),
+});
 
 type BrandDetailRouteClientProps = {
   offerId: string;

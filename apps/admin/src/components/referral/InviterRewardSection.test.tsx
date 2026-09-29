@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,7 +43,11 @@ async function openEditor(paused: boolean) {
   api.default.get.mockResolvedValue({
     reward: { ...REWARD, referral_bonus_paused: paused },
   });
-  render(<InviterRewardSection />);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <InviterRewardSection />
+    </QueryClientProvider>,
+  );
   await waitFor(() => expect(screen.getByText("Payouts")).toBeTruthy());
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
 }

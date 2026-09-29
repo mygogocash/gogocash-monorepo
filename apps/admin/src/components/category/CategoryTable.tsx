@@ -5,6 +5,7 @@ import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import React, { useState } from "react";
+import { TablePagination } from "@/components/common/TablePagination";
 import NoData from "@/components/common/NoData";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { OffersQuery } from "@/types/api";
@@ -32,21 +33,23 @@ export default function CategoryTable() {
     page: 1,
   });
 
-  // Fetch offers
-
   const {
     data: categoryData,
     refetch,
     isLoading: isLoadingCategory,
   } = useQuery<ResCategoryList[]>({
     queryKey: ["getCategory", query.search ?? ""],
-    queryFn: () =>
-      fetcher(
-        query?.search
-          ? `/offer/admin/category/list?search=${query.search}`
-          : `/offer/admin/category/list`,
-      ),
+    queryFn: () => fetcher(categoryListPath(query.search)),
   });
+
+  // The category list endpoint takes only `search` and returns every match,
+  // so the table pages the rows it already holds.
+  const total = categoryData?.length ?? 0;
+  const limit = query.limit ?? 10;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(query.page ?? 1, totalPages);
+  const pageStart = (page - 1) * limit;
+  const pageRows = categoryData?.slice(pageStart, pageStart + limit);
   // Handle search
   const handleSearch = (searchValue: string) => {
     const newQuery = { ...query, search: searchValue, page: 1 };
@@ -107,7 +110,7 @@ export default function CategoryTable() {
           <>
             {cardList && (categoryData?.length ?? 0) > 0 ? (
               <div className="flex flex-col gap-3">
-                {categoryData?.map((offer) => (
+                {pageRows?.map((offer) => (
                   <AdminListCard
                     key={offer._id}
                     title={offer.name}
@@ -162,7 +165,7 @@ export default function CategoryTable() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                    {categoryData?.map((offer, index) => (
+                    {pageRows?.map((offer, index) => (
                       <tr
                         key={offer._id}
                         title={
@@ -182,7 +185,7 @@ export default function CategoryTable() {
                         }
                       >
                         <td className="px-6 py-4 whitespace-nowrap">
-                          {index + 1}
+                          {pageStart + index + 1}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center">
@@ -248,9 +251,26 @@ export default function CategoryTable() {
             {categoryData?.length === 0 && !isLoadingCategory && (
               <NoData>No categories found</NoData>
             )}
+
+            <TablePagination
+              page={page}
+              totalPages={totalPages}
+              firstShown={total === 0 ? 0 : pageStart + 1}
+              lastShown={Math.min(pageStart + limit, total)}
+              total={total}
+              noun="categories"
+              onPageChange={(next) => setQuery((q) => ({ ...q, page: next }))}
+            />
           </>
         )}
       </div>
     </div>
   );
+}
+
+/** Category list URL; `search` is user input, so it is URL-encoded. */
+function categoryListPath(search?: string): string {
+  return search
+    ? `/offer/admin/category/list?search=${encodeURIComponent(search)}`
+    : "/offer/admin/category/list";
 }
