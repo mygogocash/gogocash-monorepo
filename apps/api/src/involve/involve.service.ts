@@ -3450,11 +3450,11 @@ export class InvolveService implements OnModuleInit {
     id: string,
   ) {
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const id_user = user._id.toString();
     let token = await this.cacheManager.get('access_token_involve');
@@ -3641,11 +3641,11 @@ export class InvolveService implements OnModuleInit {
       payload = payload.data as RequestGetConversion;
     }
     if (!isValidObjectId(id)) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
     if (!user) {
-      throw new Error('User not found');
+      throw new NotFoundException('User not found');
     }
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
