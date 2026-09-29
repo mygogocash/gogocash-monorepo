@@ -25,6 +25,7 @@ function makeBrandService() {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
 }
 

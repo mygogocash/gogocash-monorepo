@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 
 import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
@@ -52,6 +53,7 @@ describe('QuestTaskCatalogService', () => {
   let service: QuestTaskCatalogService;
   let questModel: { findOne: jest.Mock; findById: jest.Mock };
   let offerModel: { find: jest.Mock };
+  let brandModel: { find: jest.Mock };
   let revisionPreflight: { evaluate: jest.Mock };
   const originalEnv = process.env;
 
@@ -67,6 +69,7 @@ describe('QuestTaskCatalogService', () => {
       findById: jest.fn(),
     };
     offerModel = { find: jest.fn() };
+    brandModel = { find: jest.fn(() => query([])) };
     revisionPreflight = {
       evaluate: jest.fn().mockResolvedValue({ checked: true, blockers: [] }),
     };
@@ -81,6 +84,7 @@ describe('QuestTaskCatalogService', () => {
         },
         { provide: getModelToken(Quest.name), useValue: questModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Brand.name), useValue: brandModel },
       ],
     }).compile();
     service = module.get(QuestTaskCatalogService);
@@ -180,6 +184,79 @@ describe('QuestTaskCatalogService', () => {
     expect(offerModel.find.mock.results[0].value.limit).toHaveBeenCalledWith(
       100,
     );
+  });
+
+  it('given partner programme names > then the public catalogue shows the customer-facing shop name (#2839)', async () => {
+    const questId = new Types.ObjectId();
+    const plainId = new Types.ObjectId();
+    const brandedId = new Types.ObjectId();
+    const brandId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      query([
+        { _id: plainId, offer_name: 'Adidas MY - CPS', extra_point: 50 },
+        {
+          _id: brandedId,
+          offer_name: 'Shopee TH (KOL) - CPS',
+          brand_id: brandId,
+          extra_point: 40,
+        },
+      ]),
+    );
+    brandModel.find.mockReturnValue(
+      query([{ _id: brandId, brand_name: 'Shopee' }]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    const brandTasks = result.tasks.filter(
+      (task) => task.task_kind === 'brand_purchase',
+    );
+    expect(brandTasks.map((task) => task.offer?.name)).toEqual([
+      'Adidas',
+      'Shopee',
+    ]);
+    expect(brandTasks.map((task) => task.wording_en)).toEqual([
+      'Make an order on Adidas',
+      'Make an order on Shopee',
+    ]);
+    expect(brandModel.find).toHaveBeenCalledWith({
+      _id: { $in: [brandId.toHexString()] },
+      disabled: { $ne: true },
+    });
+  });
+
+  it('given partner programme names > then the admin catalogue keeps the stored names (#2839)', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findById.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2099-01-01T00:00:00.000Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      query([{ _id: offerId, offer_name: 'Adidas MY - CPS', extra_point: 50 }]),
+    );
+
+    const result = await service.getAdminCatalog(questId.toHexString());
+
+    expect(result.tasks[0].offer?.name).toBe('Adidas MY - CPS');
+    expect(brandModel.find).not.toHaveBeenCalled();
   });
 
   /**

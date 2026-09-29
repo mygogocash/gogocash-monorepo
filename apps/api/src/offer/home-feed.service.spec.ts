@@ -589,6 +589,23 @@ describe('HomeFeedService composition', () => {
     );
   });
 
+  it('names cards without partner programme text (#2839)', async () => {
+    const offers = offerRows().map((row) =>
+      row._id === OFFER_B
+        ? { ...row, offer_name: 'Bravo MY - CPS' }
+        : row._id === OFFER_C
+          ? { ...row, offer_name_display: 'Charlie (Global) - CPS' }
+          : row,
+    );
+    const { service } = setup({ offers });
+    const { items } = await page(service, { limit: '30' });
+    const byId = new Map(items.map((item) => [item.id, item]));
+    expect(byId.get(String(C2))?.brandName).toBe('Bravo');
+    expect(byId.get(String(C3))?.brandName).toBe('Charlie');
+    // The linked Brand's name still wins.
+    expect(byId.get(String(C1))?.brandName).toBe('Alpha Brand');
+  });
+
   it('drops disabled, expired, unstarted, sold-out and about-to-expire coupons', async () => {
     const { service } = setup();
     const { items } = await page(service, { limit: '30' });

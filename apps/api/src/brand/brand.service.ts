@@ -57,6 +57,7 @@ import {
   projectIntegrationWithBrandPresentation,
 } from './brand-presentation';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
 import {
   AFFILIATE_COMMERCIAL_SYNC_FIELDS,
   buildManagedAffiliateRefreshPatch,
@@ -320,6 +321,8 @@ export class BrandService {
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly adminActivity: AdminActivityService,
     private readonly affiliateProviders: AffiliateProviderRegistry,
+    @InjectModel(BrandGrouping.name)
+    private readonly brandGroupingModel: Model<BrandGrouping>,
   ) {}
 
   private assertBrandCreateAccess(
@@ -2157,16 +2160,75 @@ export class BrandService {
   /**
    * Soft-delete: marks the brand `disabled=true` and disables every variant.
    * Variants stay in the offers collection so historical orders/conversions remain valid.
+   *
+   * #2875 — refused (409 `BRAND_DELETE_BLOCKED`) while the brand still has
+   * linked offers or an active (not undone) grouping record, because the
+   * delete would switch every one of those links off. The admin undoes the
+   * grouping or unlinks first. `force` (superadmin only, checked by the
+   * controller) deletes anyway; the forced delete is recorded before any
+   * write, in the same transaction when one is available.
    */
   async softDelete(
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
     actor?: BrandMutationActor,
-  ): Promise<{ id: string; disabled: true }> {
+    options: { force?: boolean } = {},
+  ): Promise<{ id: string; disabled: true; forced?: true }> {
     await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
+    const force = options.force === true;
+    if (force && !actor?.id?.trim()) {
+      throw new ForbiddenException(
+        'A forced brand delete must come from a signed-in superadmin so it can be recorded.',
+      );
+    }
+    let forced = false;
+    const guard = async (session?: ClientSession) => {
+      const blockers = await this.brandDeleteBlockers(brandId, session);
+      if (!blockers) return;
+      if (!force) {
+        throw new ConflictException(brandDeleteBlockedBody(blockers));
+      }
+      forced = true;
+      const target = (await this.brandModel
+        .findById(
+          brandId,
+          'brand_name is_global default_country',
+          session ? { session } : {},
+        )
+        .lean()) as {
+        brand_name?: string;
+        is_global?: boolean;
+        default_country?: string;
+      } | null;
+      await this.adminActivity.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor!.id,
+          actor_label: actor!.label || actor!.id,
+          action: 'brand.disabled.forced',
+          entity_type: 'brand',
+          entity_id: String(brandId),
+          summary: `Force-deleted brand with ${plural(blockers.linkedOffers, 'link')} and ${plural(blockers.activeGroupings.length, 'active grouping')}`,
+          metadata: {
+            ...activityGeoMetadata(
+              target?.is_global ? [] : [target?.default_country ?? ''],
+              access,
+            ),
+            brand_name: target?.brand_name,
+            linked_offer_count: blockers.linkedOffers,
+            live_linked_offer_count: blockers.liveLinkedOffers,
+            active_grouping_ids: blockers.activeGroupings.map(
+              (grouping) => grouping.id,
+            ),
+          },
+        },
+        session,
+      );
+    };
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
+        await guard();
         const brand = await this.brandModel.findById(brandId);
         if (!brand) throw new NotFoundException('Brand not found.');
         brand.disabled = true;
@@ -2179,6 +2241,7 @@ export class BrandService {
       },
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          await guard(session);
           const brand = await this.brandModel.findByIdAndUpdate(
             brandId,
             { $set: { disabled: true } },
@@ -2200,10 +2263,49 @@ export class BrandService {
         'brand.disabled',
         disabled ?? { _id: result.id },
         access,
-        'Disabled brand',
+        forced ? 'Disabled brand (forced)' : 'Disabled brand',
       );
     }
-    return { id: result.id, disabled: true };
+    return forced
+      ? { id: result.id, disabled: true, forced: true }
+      : { id: result.id, disabled: true };
+  }
+
+  /**
+   * What a delete of this brand would break (#2875): its linked offers (all
+   * of them are switched off) and its grouping records that were not undone.
+   * `null` when nothing blocks the delete.
+   */
+  private async brandDeleteBlockers(
+    brandId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<BrandDeleteBlockers | null> {
+    const options = session ? { session } : {};
+    // Sequential, not Promise.all: operations inside one transaction session
+    // must not run concurrently.
+    const linkedOffers = await this.offerModel.countDocuments(
+      { brand_id: brandId },
+      options,
+    );
+    const liveLinkedOffers = linkedOffers
+      ? await this.offerModel.countDocuments(
+          { brand_id: brandId, disabled: { $ne: true } },
+          options,
+        )
+      : 0;
+    const groupings = await this.brandGroupingModel
+      .find({ brand_id: brandId, status: 'applied' }, '_id country', options)
+      .sort({ applied_at: -1 })
+      .limit(20)
+      .lean();
+    const activeGroupings = (
+      (groupings ?? []) as Array<{ _id: unknown; country?: unknown }>
+    ).map((row) => ({
+      id: String(row._id),
+      country: typeof row.country === 'string' ? row.country : '',
+    }));
+    if (linkedOffers === 0 && activeGroupings.length === 0) return null;
+    return { linkedOffers, liveLinkedOffers, activeGroupings };
   }
 
   private async recordBrandWriteActivity(
@@ -2236,4 +2338,54 @@ export class BrandService {
       },
     });
   }
+}
+
+type BrandDeleteBlockers = {
+  linkedOffers: number;
+  liveLinkedOffers: number;
+  activeGroupings: Array<{ id: string; country: string }>;
+};
+
+/** Machine code of the 409 a blocked brand delete returns (#2875). */
+const BRAND_DELETE_BLOCKED = 'BRAND_DELETE_BLOCKED';
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * The 409 body: a sentence the admin can act on (the admin shows `message`
+ * as is), plus the counts behind it.
+ */
+function brandDeleteBlockedBody(blockers: BrandDeleteBlockers) {
+  const reasons: string[] = [];
+  if (blockers.activeGroupings.length > 0) {
+    const countries = [
+      ...new Set(
+        blockers.activeGroupings
+          .map((grouping) => grouping.country)
+          .filter(Boolean),
+      ),
+    ];
+    reasons.push(
+      `It was made with the grouping tool (${plural(
+        blockers.activeGroupings.length,
+        'active grouping',
+      )}${countries.length ? ` in ${countries.join(', ')}` : ''}). Undo the grouping in Brands > Group links first.`,
+    );
+  }
+  if (blockers.linkedOffers > 0) {
+    reasons.push(
+      `It still has ${plural(blockers.linkedOffers, 'link')} (${blockers.liveLinkedOffers} live), and deleting it would switch every one of them off. Unlink them from this brand first.`,
+    );
+  }
+  return {
+    code: BRAND_DELETE_BLOCKED,
+    message: `This brand cannot be deleted. ${reasons.join(' ')} A superadmin can still delete it with force, which switches all its links off.`,
+    linked_offer_count: blockers.linkedOffers,
+    live_linked_offer_count: blockers.liveLinkedOffers,
+    active_grouping_ids: blockers.activeGroupings.map(
+      (grouping) => grouping.id,
+    ),
+  };
 }

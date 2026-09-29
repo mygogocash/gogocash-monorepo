@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -37,7 +38,9 @@ describe('BrandService', () => {
     findByIdAndUpdate: jest.Mock;
     findOneAndUpdate: jest.Mock;
     updateMany: jest.Mock;
+    countDocuments: jest.Mock;
   };
+  let brandGroupingModel: { find: jest.Mock };
   let brandRouteModel: { find: jest.Mock; findOneAndUpdate: jest.Mock };
   let productImportModel: Record<string, jest.Mock>;
   let catalogProductModel: Record<string, jest.Mock>;
@@ -71,7 +74,10 @@ describe('BrandService', () => {
       findByIdAndUpdate: jest.fn(),
       findOneAndUpdate: jest.fn(),
       updateMany: jest.fn(),
+      // #2875 — no linked offers by default, so a delete is not blocked.
+      countDocuments: jest.fn().mockResolvedValue(0),
     };
+    brandGroupingModel = { find: jest.fn().mockReturnValue(makeLeanQuery([])) };
     brandRouteModel = {
       find: jest.fn().mockReturnValue(makeLeanQuery([])),
       findOneAndUpdate: jest.fn(),
@@ -104,6 +110,7 @@ describe('BrandService', () => {
       policyMediaWrite as never,
       adminActivity as never,
       affiliateProviders as never,
+      brandGroupingModel as never,
     );
   });
 
@@ -545,6 +552,167 @@ describe('BrandService', () => {
         { $set: { disabled: true } },
         { session },
       );
+    });
+
+    describe('#2875 delete guard', () => {
+      const actor = { id: 'admin-1', label: 'root@gogocash.co' };
+
+      it('softDelete > given linked offers > then it refuses with a 409 that says to unlink first, and writes nothing', async () => {
+        const brandId = new Types.ObjectId();
+        offerModel.countDocuments
+          .mockResolvedValueOnce(3) // every linked offer
+          .mockResolvedValueOnce(2); // the live ones
+
+        const error = await service
+          .softDelete(String(brandId), undefined, actor)
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        const body = (error as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+        expect(body).toMatchObject({
+          code: 'BRAND_DELETE_BLOCKED',
+          linked_offer_count: 3,
+          live_linked_offer_count: 2,
+          active_grouping_ids: [],
+        });
+        expect(body.message).toContain('3 links (2 live)');
+        expect(body.message).toContain('Unlink them from this brand first');
+        expect(offerModel.countDocuments).toHaveBeenCalledWith(
+          { brand_id: brandId },
+          { session: { id: 'session' } },
+        );
+        expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > given an active grouping > then it refuses and says to undo the grouping first', async () => {
+        const brandId = new Types.ObjectId();
+        const groupingId = new Types.ObjectId();
+        brandGroupingModel.find.mockReturnValue(
+          makeLeanQuery([{ _id: groupingId, country: 'TH' }]),
+        );
+
+        const error = await service
+          .softDelete(String(brandId), undefined, actor)
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        const body = (error as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+        expect(body.active_grouping_ids).toEqual([String(groupingId)]);
+        expect(body.message).toContain('1 active grouping in TH');
+        expect(body.message).toContain('Undo the grouping');
+        // Only groupings that were not undone count.
+        expect(brandGroupingModel.find).toHaveBeenCalledWith(
+          { brand_id: brandId, status: 'applied' },
+          '_id country',
+          { session: { id: 'session' } },
+        );
+        expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > before activation > still refuses a brand with links', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.countDocuments.mockResolvedValue(1);
+
+        await expect(
+          service.softDelete(String(new Types.ObjectId()), undefined, actor),
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(brandModel.findById).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > given force > then it deletes anyway and records the forced delete before any write', async () => {
+        const brandId = new Types.ObjectId();
+        const groupingId = new Types.ObjectId();
+        const order: string[] = [];
+        offerModel.countDocuments
+          .mockResolvedValueOnce(4)
+          .mockResolvedValueOnce(4);
+        brandGroupingModel.find.mockReturnValue(
+          makeLeanQuery([{ _id: groupingId, country: 'TH' }]),
+        );
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Shopee',
+            default_country: 'TH',
+          }),
+        );
+        adminActivity.appendRequired.mockImplementation(async () => {
+          order.push('audit');
+        });
+        brandModel.findByIdAndUpdate.mockImplementation(async () => {
+          order.push('brand');
+          return { _id: brandId };
+        });
+        offerModel.updateMany.mockImplementation(async () => {
+          order.push('offers');
+          return { modifiedCount: 4 };
+        });
+
+        await expect(
+          service.softDelete(String(brandId), undefined, actor, {
+            force: true,
+          }),
+        ).resolves.toEqual({
+          id: String(brandId),
+          disabled: true,
+          forced: true,
+        });
+
+        expect(order).toEqual(['audit', 'brand', 'offers']);
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'brand.disabled.forced',
+            actor_id: 'admin-1',
+            entity_id: String(brandId),
+            metadata: expect.objectContaining({
+              brand_name: 'Shopee',
+              linked_offer_count: 4,
+              live_linked_offer_count: 4,
+              active_grouping_ids: [String(groupingId)],
+            }),
+          }),
+          { id: 'session' },
+        );
+      });
+
+      it('softDelete > given force without a recorded actor > then it is refused', async () => {
+        await expect(
+          service.softDelete(
+            String(new Types.ObjectId()),
+            undefined,
+            undefined,
+            {
+              force: true,
+            },
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > given force on a brand nothing blocks > then it is an ordinary delete', async () => {
+        const brandId = new Types.ObjectId();
+        brandModel.findByIdAndUpdate.mockResolvedValue({ _id: brandId });
+        brandModel.findById.mockReturnValue(makeLeanQuery({ _id: brandId }));
+        offerModel.updateMany.mockResolvedValue({ modifiedCount: 0 });
+
+        await expect(
+          service.softDelete(String(brandId), undefined, actor, {
+            force: true,
+          }),
+        ).resolves.toEqual({ id: String(brandId), disabled: true });
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
     });
 
     it('softDelete > applying marker > blocks before any brand or offer write', async () => {

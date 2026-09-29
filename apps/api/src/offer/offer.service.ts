@@ -153,6 +153,11 @@ import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.regis
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import { resolveCustomerOfferName } from './offer-display-name';
 import {
+  customerOfferName,
+  loadLinkedBrandNames,
+  withCustomerOfferName,
+} from './customer-offer-names';
+import {
   MARKET_DEDUPE_SELECT,
   type MarketDedupeCandidate,
   selectMarketDuplicateLosers,
@@ -1052,20 +1057,22 @@ export class OfferService implements OnApplicationBootstrap {
 
     const rows = await this.offerModel
       .find(filter)
-      .select('offer_name_display offer_name disabled status')
+      .select('offer_name_display offer_name disabled status brand_id')
       .sort({ offer_name_display: 1, offer_name: 1 })
       .lean();
+    // #2839 — the same shop name the member saw in the app: the linked
+    // Brand's name, else the display/partner name without programme text.
+    // That is also what collapses "Adidas" and "Adidas MY - CPS" to one row.
+    const brandNames = await loadLinkedBrandNames(this.brandModel, rows);
 
     const byBrand = new Map<string, MissingOrderBrandOption>();
     for (const row of rows) {
       const offer = row as unknown as {
         _id: unknown;
-        offer_name_display?: string;
-        offer_name?: string;
         disabled?: boolean;
         status?: string;
       };
-      const brand = (offer.offer_name_display || offer.offer_name || '').trim();
+      const brand = customerOfferName(row, brandNames);
       if (!brand) {
         continue;
       }
@@ -1082,7 +1089,12 @@ export class OfferService implements OnApplicationBootstrap {
       byBrand.set(key, { id: String(offer._id), brand, live });
     }
 
-    return { data: [...byBrand.values()] };
+    // Stored names sort differently from the names shown, so order by what
+    // the member reads. Stable: equal names keep the query's order.
+    const data = [...byBrand.values()].sort((left, right) =>
+      left.brand.localeCompare(right.brand, 'en', { sensitivity: 'base' }),
+    );
+    return { data };
   }
 
   async getFeaturedSearchTerms() {
@@ -2575,13 +2587,17 @@ export class OfferService implements OnApplicationBootstrap {
         'offer_name',
         'offer_name_display',
         'tracking_link',
+        'brand_id',
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
       .lean()) as unknown as Record<string, any>[];
-    return coupons
-      .filter((coupon) => isPublicCouponEligible(coupon, now))
-      .map(pickPublicCoupon);
+    const eligible = coupons.filter((coupon) =>
+      isPublicCouponEligible(coupon, now),
+    );
+    return (await this.withCustomerCouponOfferNames(eligible)).map(
+      pickPublicCoupon,
+    );
   }
 
   /**
@@ -2605,14 +2621,44 @@ export class OfferService implements OnApplicationBootstrap {
         'offer_name_display',
         'tracking_link',
         'logo_circle',
+        'brand_id',
       ])
       .select(PUBLIC_COUPON_SELECT)
       .sort({ end_date: 1, createdAt: -1 })
       .limit(PUBLIC_COUPON_BROWSE_LIMIT)
       .lean()) as unknown as Record<string, any>[];
-    return coupons
-      .filter((coupon) => isPublicCouponEligible(coupon, now))
-      .map(pickPublicCoupon);
+    const eligible = coupons.filter((coupon) =>
+      isPublicCouponEligible(coupon, now),
+    );
+    return (await this.withCustomerCouponOfferNames(eligible)).map(
+      pickPublicCoupon,
+    );
+  }
+
+  /**
+   * #2839 — a coupon names its shop like the shop page does: the linked
+   * Brand's name, else the display/partner name without programme text. Only
+   * `offer_name_display` changes; `brand_id` is read here and never leaves
+   * (`pickPublicCoupon` allowlists the populated offer's fields).
+   */
+  private async withCustomerCouponOfferNames(
+    coupons: Record<string, any>[],
+  ): Promise<Record<string, any>[]> {
+    const populated = (offer: unknown): offer is Record<string, unknown> =>
+      Boolean(offer) &&
+      typeof offer === 'object' &&
+      !(offer instanceof Types.ObjectId);
+    const offers = coupons.map((coupon) => coupon.offer_id).filter(populated);
+    if (offers.length === 0) return coupons;
+    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    return coupons.map((coupon) =>
+      populated(coupon.offer_id)
+        ? {
+            ...coupon,
+            offer_id: withCustomerOfferName(coupon.offer_id, brandNames),
+          }
+        : coupon,
+    );
   }
 
   private questTaskOfferObjectId(
