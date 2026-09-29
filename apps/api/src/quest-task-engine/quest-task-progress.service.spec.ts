@@ -1415,6 +1415,7 @@ function memoryEngine(
     { afterStage: jest.fn().mockResolvedValue(undefined) } as never,
     (options.gogopass?.revenueCatOptions ?? {}) as never,
     claims as never,
+    undefined, // brandModel (#2839): not needed by these rules tests
     options.v2StartLine as never,
   );
   return {
